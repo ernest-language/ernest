@@ -2,6 +2,24 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
+## 0.17.0, unreleased
+
+What changed:
+
+### The toolchain and the shell
+
+- Two local `fn`s of one name in different blocks of one definition kept apart, `{ fn g() : Int = 2; g() }` inside a block that declares a `g` of its own. The two were taken for one, so that a program answered wrong, never ended or stopped the compiler: §5.4.
+- A size in a later alternative's bitstring reading the variable an earlier segment of that bitstring binds, `<<1, n, x:size(n)-bytes>> or <<2, _, n, x:size(n)-bytes>>`. It read a parameter or a `let` of the name `n`, and with none `ern build` ended in an internal error: §5.11.
+- The form's version 6, every definition's hash moving with it, since the two changes above change what a definition hashes to. A node of this release and one of 0.16.1 do not connect, as two minor releases never do: Appendix H, §12.5.
+- A variable that one alternative of a clause binds by a `float` segment and an earlier one binds otherwise, `Number(x) or Raw(<<x:float>>)`, never a negative zero in the clause's body, where `x == 0.0` was `false` for one: §3.1, §5.9.
+- `Io.show` in a local `fn` at a type built from the enclosing function's type variable, `Io.show(xs)` of a `List(a)` under `needs a.show`, compiled, where `ern build` ended in an internal error: §4.9.
+- A `Peer.spawn` of a lambda a `let` binds that holds a local `fn`, and one that a local `fn` makes of a lambda bound outside it, compiled, where `ern build` ended in an internal error: §3.11.
+- A guard on a clause with alternatives that is a block with a local `fn` compiled, where `ern build` ended in an internal error: §5.9.
+- A spawn on a peer of a function that calls `Io.show` at a type built from a requirement's type variable refused, as one that uses `a.show` by itself is. It was accepted, and `ern build` ended in an internal error or the peer showed the value without the type's `show`: §3.11, §4.9.
+- `Code.running` listing a process that waits in the body of a clause with alternatives, `Ping(=reply) or Ask(=reply) -> ...`, where it listed none: Appendix E.28.
+- A fault's trace naming the function whose last expression is a bitstring that is not byte-aligned, where it began at the caller. The frame of a bitstring whose size is past the host's limit has its line: Appendix E.21.
+- A block of 4,000 local `fn`s that name one another built in 1.6 s, where it took 22 s: §5.4.
+
 ## 0.16.1, 2026-12-25
 
 Ernest 0.16.1 is a patch of 0.16.0, for what the first projects met. A fault's line names its process as `Io.show` writes it, so that the processes of one spawn site are told apart. A package's manual page names the package and its version, and `ern install` names the packages installed. `ern build` says which release a manifest's `ernest` should name.

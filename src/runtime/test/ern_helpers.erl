@@ -1,7 +1,7 @@
 %% The helpers the tests share beside their waits (ern_waits): the run's
 %% directory and a fresh one under it, a file written there and a socket
 %% bound there; a module compiled from text, loaded, and unloaded again, a
-%% unit out of the code table among them; a compiled module's interface
+%% unit out of the code table among them; a compiled module's chunk
 %% forged; a mailbox's messages of one tag; a run's fault reports, sent the
 %% test and taken; the side of an Either; the options of a run whose
 %% standard output is let go; a child of a supervisor's group beside a
@@ -13,8 +13,8 @@
 %% installation's package.
 -module(ern_helpers).
 
--export([run_dir/0, tmp/1, tmp/2, write/3, bound/1, loaded/2, unloaded/1, forge/2, taken/1,
-         reporter/0, reported/0, side/1, quiet/0, quiet/1, silent/0, supervised/1,
+-export([run_dir/0, tmp/1, tmp/2, write/3, bound/1, loaded/2, unloaded/1, forge/2, forge/3,
+         taken/1, reporter/0, reported/0, side/1, quiet/0, quiet/1, silent/0, supervised/1,
          captured_output/0, roff_escaped/1, allocated/1, applied/1,
          device/0, device_bytes/1, unnumbered/1, far_process/0, forged_certificate/2,
          record_checked/3, blocks/1, record_of/1, installation/2]).
@@ -99,9 +99,14 @@ unloaded(Module) ->
 %% A compiled module, Beam, with its interface chunk changed by Change.
 -spec forge(binary() | file:filename(), fun((term()) -> term())) -> binary().
 forge(Beam, Change) ->
+    forge(Beam, "ErnI", Change).
+
+%% The same, the chunk changed the one named ForgedId.
+-spec forge(binary() | file:filename(), string(), fun((term()) -> term())) -> binary().
+forge(Beam, ForgedId, Change) ->
     {ok, _, Chunks} = beam_lib:all_chunks(Beam),
     Rewritten = [case Id of
-                     "ErnI" -> {Id, term_to_binary(Change(binary_to_term(Chunk)))};
+                     ForgedId -> {Id, term_to_binary(Change(binary_to_term(Chunk)))};
                      _ -> {Id, Chunk}
                  end || {Id, Chunk} <- Chunks],
     {ok, Forged} = beam_lib:build_module(Rewritten),

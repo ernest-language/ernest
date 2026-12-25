@@ -430,8 +430,10 @@ what_function(_) ->
 
 %% Report §3.11, §4.9: the locals a lambda's or a local fn's body names, its
 %% captures, where the body uses no member of a requirement in force, which
-%% the definition was given as a function, bound to its node; a member of
-%% the requirement of a `fn` declared inside it is that fn's own.
+%% the definition was given as a function, bound to its node; `Io.show` at
+%% a type built from type variables uses each variable's `show` (Appendix
+%% E.1). A member of the requirement of a `fn` declared inside it is that
+%% fn's own.
 body_captures(Name, Function, Uses, Env) ->
     TypeState = ern_typecheck:type_state(Env),
     Resolved = fun(Variable) -> ern_types:resolve(Variable, TypeState) end,
@@ -442,6 +444,10 @@ body_captures(Name, Function, Uses, Env) ->
                        end, Function, []),
     Used = ern_ast:walk(fun(#required_member{variable = Variable, member = Member}, Acc) ->
                             [{Variable, Member} | Acc];
+                           (#shown_type{type = Type, member = show}, Acc) ->
+                            Substituted = ern_types:substitute(Type, TypeState),
+                            [{{tvar, Id}, show}
+                             || Id <- ern_types:value_variables(Substituted, TypeState)] ++ Acc;
                            (_, Acc) ->
                             Acc
                         end, Function, []),

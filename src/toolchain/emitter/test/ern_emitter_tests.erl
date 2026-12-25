@@ -1818,6 +1818,113 @@ local_fn_bindings_test() ->
         "}\n"),
     ?assertEqual(<<"12\n2\n6\n21\n">>, Output).
 
+%% report §5.4: a block's local fn hides one of its name around it, and is
+%% not seen beside its block: two of one name in a block and one inside
+%% it, in the two branches of an `if`, inside each of two others, and each
+%% inside the last, are each its own function. A regression test: the
+%% second had the first's place, so the program answered wrong, never
+%% ended, or was not compiled
+blocks_local_fns_of_one_name_test() ->
+    {ok, Output} = ern_program:run(
+        "fn within() : Int = {\n"
+        "    fn g() : Int = 1;\n"
+        "    let x = {\n"
+        "        fn g() : Int = 2;\n"
+        "        g()\n"
+        "    };\n"
+        "    g() * 10 + x\n"
+        "}\n"
+        "fn branches(first : Bool) : Int =\n"
+        "    if first then {\n"
+        "        fn g() : Int = 1;\n"
+        "        g()\n"
+        "    } else {\n"
+        "        fn g() : Int = 2;\n"
+        "        g()\n"
+        "    }\n"
+        "fn beside() : Int = {\n"
+        "    fn a() : Int = {\n"
+        "        fn g() : Int = 1;\n"
+        "        g()\n"
+        "    };\n"
+        "    fn b() : Int = {\n"
+        "        fn g() : Int = 2;\n"
+        "        g()\n"
+        "    };\n"
+        "    a() * 10 + b()\n"
+        "}\n"
+        "fn nested() : Int = {\n"
+        "    fn nested() : Int = {\n"
+        "        fn nested() : Int = 41;\n"
+        "        nested() + 1\n"
+        "    };\n"
+        "    nested()\n"
+        "}\n"
+        "export fn main() : Unit =\n"
+        "    Io.println(Io.show(#(within(), branches(true), branches(false), beside(),\n"
+        "                         nested())))\n"),
+    ?assertEqual(<<"#(12, 1, 2, 12, 42)\n">>, Output).
+
+%% report §4.9, §3.11, Appendix E.1: a local fn that shows a value of a
+%% type built from the enclosing function's type variables closes over the
+%% members the show uses, called where it stands, through another local fn
+%% and as a value, and one of a requirement of its own takes its own. A
+%% regression test: the compiler ended, the member missing from the lifted
+%% function
+local_fn_shows_variables_type_test() ->
+    {ok, Output} = ern_program:run(
+        "fn described(items : List(a), other : b) : String needs a.show, b.show = {\n"
+        "    fn whole() : String = Io.show(items);\n"
+        "    fn both() : String = whole() <> Io.show(#(other, items));\n"
+        "    fn own(item : c) : String needs c.show = Io.show(#(item, Some(other)));\n"
+        "    String.join(List.map([whole, both], fn(shown) = shown()), \" \") <> own('c')\n"
+        "}\n"
+        "export fn main() : Unit = Io.println(described([1, 2], \"x\"))\n"),
+    ?assertEqual(<<"[1, 2] [1, 2]#(\"x\", [1, 2])#('c', Some(\"x\"))\n">>, Output).
+
+%% report §3.11, §5.4: a spawn on a peer takes a lambda a `let` binds that
+%% holds local fns, one bound outside the local fn that spawns it, alone
+%% and under `restarting`, there through another local fn, and a local fn
+%% before its declaration; each reaches the check of the peer's name,
+%% which no configuration lists. The first three ended the compiler, a
+%% regression test of them. What a peer runs is test/ern_nodes_tests.erl's
+peer_spawn_of_block_functions_test() ->
+    {ok, Output} = ern_program:run(
+        "fn holding(text : String) : Either(Io.Error, Address(Never)) = {\n"
+        "    let worker = fn() = {\n"
+        "        fn last() : Unit = Io.println(text);\n"
+        "        fn count(n : Int) : Unit = if n == 0 then last() else count(n - 1);\n"
+        "        count(3)\n"
+        "    };\n"
+        "    Peer.spawn(\"none\", worker, 100)\n"
+        "}\n"
+        "fn inside(text : String) : Either(Io.Error, Address(Never)) = {\n"
+        "    let worker = fn() = Io.println(text);\n"
+        "    fn start() : Either(Io.Error, Address(Never)) = Peer.spawn(\"none\", worker, 100);\n"
+        "    start()\n"
+        "}\n"
+        "fn restarted(text : String) : Either(Io.Error, Address(Never)) = {\n"
+        "    let worker = fn() = Io.println(text);\n"
+        "    let once = RestartLimit(restarts = 1, within = 1000);\n"
+        "    fn start() : Either(Io.Error, Address(Never)) =\n"
+        "        Peer.spawn(\"none\", restarting(once, worker), 100);\n"
+        "    fn later(n : Int) : Either(Io.Error, Address(Never)) =\n"
+        "        if n == 0 then start() else later(n - 1);\n"
+        "    later(2)\n"
+        "}\n"
+        "fn early(text : String) : Either(Io.Error, Address(Never)) = {\n"
+        "    let started = Peer.spawn(\"none\", worker, 100);\n"
+        "    fn worker() : Unit = Io.println(text);\n"
+        "    started\n"
+        "}\n"
+        "export fn main() : Unit =\n"
+        "    List.forEach([holding(\"x\"), inside(\"x\"), restarted(\"x\"), early(\"x\")],\n"
+        "                 fn(started) = match started {\n"
+        "                     Left(failure) -> Io.println(Io.show(failure))\n"
+        "                   | Right(_) -> Io.println(\"started\")\n"
+        "                 })\n"),
+    ?assertEqual(<<"Io.NotListed\nIo.NotListed\nIo.NotListed\nIo.NotListed\n">>, Output).
+
 %% report §5.4, §5.11: a local fn is free in no block of its own, before
 %% its declaration as after, and a pattern's size expression reads the
 %% names around it, which a local fn captures. A regression test: both
@@ -2120,6 +2227,166 @@ or_pattern_test() ->
     {Result, _} = ern_program:run(Shape ++ Kind ++
         "export fn main() : Unit = Io.println(kind(Circle(0)))\n"),
     ?assertMatch({fault, <<"division by zero">>, _}, Result).
+
+%% report §5.9, §5.11: a size in a later alternative's bitstring is the one
+%% an earlier segment of that bitstring binds, beside a local of the
+%% segment's name outside the pattern, and with none. A regression test:
+%% the first read the outer local, and the second ended the compiler
+or_pattern_size_test() ->
+    Body = fun(Name, Other) ->
+                   "fn " ++ Name ++ "(packet : Bytes, " ++ Other ++ " : Int) : Bytes =\n"
+                   "    match packet {\n"
+                   "        <<1, n, rest:size(n)-bytes, _:bytes>>\n"
+                   "          or <<2, _, n, rest:size(n)-bytes, _:bytes>> -> rest\n"
+                   "      | _ -> <<" ++ Other ++ ">>\n"
+                   "    }\n"
+           end,
+    {ok, Output} = ern_program:run(
+        Body("hiding", "n") ++ Body("alone", "other") ++
+        "export fn main() : Unit = {\n"
+        "    let packets = [<<1, 2, 10, 11, 12>>, <<2, 0, 2, 10, 11, 12>>, <<3>>];\n"
+        "    Io.println(Io.show(List.map(packets, fn(packet) = hiding(packet, 1))));\n"
+        "    Io.println(Io.show(List.map(packets, fn(packet) = alone(packet, 1))))\n"
+        "}\n"),
+    ?assertEqual(<<"[<<10, 11>>, <<10, 11>>, <<1>>]\n[<<10, 11>>, <<10, 11>>, <<1>>]\n">>,
+                 Output).
+
+%% report §3.1, §5.9: there is no negative zero in what an or-pattern binds,
+%% whichever of its alternatives binds by a float segment, the first or a
+%% later one, in a `match` and in a `receive`, read by the clause's guard,
+%% by its body and by a function the body makes. A regression test: the
+%% body read the host's negative zero where a later alternative bound it
+or_pattern_float_test() ->
+    {ok, Output} = ern_program:run(
+        "type Reading = Number(Float) | Raw(Bytes)\n"
+        "fn seen(x : Float) : String = {\n"
+        "    let later = fn() = x == 0.0;\n"
+        "    Io.show(#(x, x == 0.0, later()))\n"
+        "}\n"
+        "fn later(reading : Reading) : String = match reading {\n"
+        "    Number(x) or Raw(<<x:float>>) -> Io.show(#(x, x == 0.0)) <> seen(x)\n"
+        "  | Raw(_) -> \"none\"\n"
+        "}\n"
+        "fn first(reading : Reading) : String = match reading {\n"
+        "    Raw(<<x:float>>) or Number(x) when x == 0.0 -> {\n"
+        "        let made = fn() = x == 0.0;\n"
+        "        Io.show(#(x, made()))\n"
+        "    }\n"
+        "  | _ -> \"other\"\n"
+        "}\n"
+        "fn taken() : String receiving Reading = receive {\n"
+        "    Number(x) or Raw(<<x:float>>) when x == 0.0 -> Io.show(#(x, x == 0.0))\n"
+        "}\n"
+        "export fn main() : Unit receiving Reading = {\n"
+        "    let zero = Raw(<<128, 0, 0, 0, 0, 0, 0, 0>>);\n"
+        "    Io.println(later(zero));\n"
+        "    Io.println(later(Number(0.0)));\n"
+        "    Io.println(first(zero));\n"
+        "    Io.println(first(Number(0.0)));\n"
+        "    send(self(), zero);\n"
+        "    Io.println(taken())\n"
+        "}\n"),
+    ?assertEqual(<<"#(0.0, true)#(0.0, true, true)\n#(0.0, true)#(0.0, true, true)\n"
+                   "#(0.0, true)\n#(0.0, true)\n#(0.0, true)\n">>, Output).
+
+%% report §5.9, §5.4: a guard on an or-pattern may be a block with a local
+%% fn that reads what the alternatives bind, one of them by a float
+%% segment. A regression test: the compiler ended, the local fn made once
+%% for each alternative
+or_pattern_guard_local_fn_test() ->
+    {ok, Output} = ern_program:run(
+        "type Reading = Number(Float) | Raw(Bytes)\n"
+        "fn small(reading : Reading, limit : Float) : Bool = match reading {\n"
+        "    Number(x) or Raw(<<x:float>>) when {\n"
+        "        fn halved(times : Int) : Float =\n"
+        "            if times == 0 then x else halved(times - 1) / 2.0;\n"
+        "        halved(2) < limit\n"
+        "    } -> true\n"
+        "  | _ -> false\n"
+        "}\n"
+        "export fn main() : Unit =\n"
+        "    Io.println(Io.show(List.map([Number(4.0), Number(8.0), Raw(<<4.0:float>>),\n"
+        "                                 Raw(<<8.0:float>>), Raw(<<1>>)],\n"
+        "                                fn(reading) = small(reading, 1.5))))\n"),
+    ?assertEqual(<<"[true, false, true, false, false]\n">>, Output).
+
+%% report §5.9, Appendix E.21: a fault in the body an or-pattern's
+%% alternatives share is traced by the top-level declaration it is written
+%% in and the frame's own line, in the declaration's own body, in a
+%% lambda's and in a local fn's. Written with the body made a function of
+%% the unit
+or_pattern_body_traced_test() ->
+    Traced = fun(Body) ->
+                 {{fault, <<"division by zero">>, Trace}, _} =
+                     ern_program:run(
+                         ['Shared'],
+                         Body ++ "export fn main() : Unit = Io.println(Int.toString(f(7)))\n",
+                         #{}),
+                 frames(Trace)
+             end,
+    ?assertEqual([<<"erlang:'div'/2">>, <<"Shared.f:3">>, <<"Shared.main:6">>],
+                 Traced("fn f(n : Int) : Int = match n {\n"
+                        "    7 or 8 ->\n"
+                        "      10 / (n - 7)\n"
+                        "  | _ -> 0\n"
+                        "}\n")),
+    ?assertMatch([<<"erlang:'div'/2">>, <<"Shared.f:4">>, <<"List.map:", _/binary>>,
+                  <<"Shared.f:2">>, <<"Shared.main:7">>],
+                 Traced("fn f(n : Int) : Int =\n"
+                        "    List.size(List.map([Left(n)], fn(m) = match m {\n"
+                        "        Left(k) or Right(k) ->\n"
+                        "          10 / (k - 7)\n"
+                        "    }))\n\n")),
+    ?assertEqual([<<"erlang:'div'/2">>, <<"Shared.f:3">>, <<"Shared.f:6">>, <<"Shared.main:8">>],
+                 Traced("fn f(n : Int) : Int = {\n"
+                        "    fn g(m : Int) : Int = match m {\n"
+                        "        7 or 8 -> 10 / (m - 7)\n"
+                        "      | _ -> 0\n"
+                        "    };\n"
+                        "    g(n) + 1\n"
+                        "}\n")).
+
+%% report §5.9, §10: the body an or-pattern's alternatives share is in tail
+%% position where the match is, so that a loop through it keeps constant
+%% stack: the stack at the bottom of a hundred thousand passes is the stack
+%% at the bottom of ten. Written with the body made a function of the unit
+or_pattern_body_keeps_constant_stack_test() ->
+    {ok, Output} = ern_program:run(
+        "foreign fn stackSize() : Int = \"ern_emitter_tests:stack_size/0\"\n"
+        "fn depth(n : Int, turn : Either(Int, Int)) : Int = match turn {\n"
+        "    Left(0) or Right(0) -> stackSize()\n"
+        "  | Left(k) or Right(k) ->\n"
+        "        depth(n + 1, if n % 2 == 0 then Left(k - 1) else Right(k - 1))\n"
+        "}\n"
+        "export fn main() : Unit =\n"
+        "    Io.println(Int.toString(depth(0, Left(100000)) - depth(0, Left(10))))\n"),
+    ?assertEqual(<<"0\n">>, Output).
+
+%% report §5.9, §11.1: the body an or-pattern's alternatives share is a
+%% function of the unit, '$N.bodyK', unexported, given what the alternatives
+%% bind and each local outside the pattern that it reads and no other, and
+%% the unit holds no fun for the clause; in a lambda's body its name carries
+%% the lambda's position. Written with the body made a function of the unit
+or_pattern_body_makes_no_fun_test() ->
+    Text = "export fn name(shape : Either(Int, Int), label : String, unused : Int) : String =\n"
+           "    match shape {\n"
+           "        Left(0) or Right(0) -> \"zero\"\n"
+           "      | Left(n) or Right(n) when n > 9 -> label <> Int.toString(n)\n"
+           "      | _ -> \"small\"\n"
+           "    }\n"
+           "export fn names(shapes : List(Either(Int, Int))) : List(Int) =\n"
+           "    List.map(shapes, fn(shape) = match shape { Left(n) or Right(n) -> n })\n",
+    {ok, Typed, _, Env} = ern_typecheck:check_string(['M'], Text),
+    {ok, _, Beam} = ern_compile:compiled(ern_compile:forms(['M'], Typed, Env), []),
+    {beam_file, _, Exports, _, _, Functions} = beam_disasm:file(Beam),
+    ?assertEqual([{'$1', 3}, {'$1.body1', 0}, {'$1.body2', 2}, {'$2', 1}, {'$2.1.body1', 1}],
+                 lists:sort([{Name, Arity} || {function, Name, Arity, _, _} <- Functions,
+                                              lists:prefix("$1", atom_to_list(Name))
+                                                  orelse lists:prefix("$2", atom_to_list(Name))])),
+    ?assertEqual([], [Name || {function, Name, _, _, _} <- Functions,
+                              lists:prefix("-$1", atom_to_list(Name))]),
+    ?assertEqual([], [Name || {Name, _, _} <- Exports,
+                              lists:member($., atom_to_list(Name))]).
 
 %% report §5.9: a guard that is no Erlang guard falls through to the
 %% clauses after it, in each shape: a guard false and a pattern failing,
@@ -2781,17 +3048,62 @@ receive_guard_parentheses_test() ->
         "}\n"),
     ?assertEqual(<<"9\n7\n0\n0\n1\n3\n">>, Output).
 
-%% report §5.9, §4.6: a match guard may read a top-level `let`, which is
-%% read through its getter, so the guard is not compiled as an Erlang guard
+%% report §5.9, §4.6, §11.1: a match guard may read a top-level `let`, a
+%% constant, which is its value there, and a computed one, which is read
+%% through its getter
 match_guard_top_level_let_test() ->
     {ok, Output} = ern_program:run(
         "let limit = 5\n"
-        "fn size(n : Int) : String = match n { m when m > limit -> \"big\" | _ -> \"small\" }\n"
+        "let most = Int.max(limit, 50)\n"
+        "fn size(n : Int) : String = match n {\n"
+        "    m when m > most -> \"huge\"\n"
+        "  | m when m > limit -> \"big\"\n"
+        "  | _ -> \"small\"\n"
+        "}\n"
         "export fn main() : Unit = {\n"
+        "    Io.println(size(90));\n"
         "    Io.println(size(9));\n"
         "    Io.println(size(1))\n"
         "}\n"),
-    ?assertEqual(<<"big\nsmall\n">>, Output).
+    ?assertEqual(<<"huge\nbig\nsmall\n">>, Output).
+
+%% report §5.9, §4.8: a match guard orders by the type's own `compare`, of
+%% two values of the type and through a requirement's member, the clause
+%% after it taken where the order does not hold
+match_guard_orders_by_compare_test() ->
+    {ok, Output} = ern_program:run(
+        "type Age = Age(Int)\n"
+        "fn Age.compare(Age(a), Age(b)) : Ordering = compare(b, a)\n"
+        "fn younger(age : Age, than : Age) : String = match age {\n"
+        "    found when found < than -> \"first\"\n"
+        "  | _ -> \"after\"\n"
+        "}\n"
+        "fn least(x : a, y : a) : a needs a.compare = match x {\n"
+        "    found when found <= y -> found\n"
+        "  | _ -> y\n"
+        "}\n"
+        "export fn main() : Unit = {\n"
+        "    Io.println(younger(Age(2), Age(1)));\n"
+        "    Io.println(younger(Age(1), Age(2)));\n"
+        "    Io.println(Io.show(#(least(Age(1), Age(2)), least(1, 2))))\n"
+        "}\n"),
+    ?assertEqual(<<"first\nafter\n#(M.Age(2), 1)\n">>, Output).
+
+%% report §5.10, §5.11: a float segment with a literal that is not zero
+%% matches the bytes of that Float alone, at each size
+float_literal_segment_test() ->
+    {ok, Output} = ern_program:run(
+        "fn named(b : Bytes) : String = match b {\n"
+        "    <<1.5:float>> -> \"long\"\n"
+        "  | <<1.5:size(32)-float>> -> \"short\"\n"
+        "  | <<-2.5:size(16)-float, rest:bytes>> -> \"half \" <> Io.show(rest)\n"
+        "  | _ -> \"other\"\n"
+        "}\n"
+        "export fn main() : Unit =\n"
+        "    Io.println(Io.show(List.map([<<1.5:float>>, <<1.5:size(32)-float>>,\n"
+        "                                 <<-2.5:size(16)-float, 7>>, <<2.5:float>>, <<>>],\n"
+        "                                named)))\n"),
+    ?assertEqual(<<"[\"long\", \"short\", \"half <<7>>\", \"other\", \"other\"]\n">>, Output).
 
 %% report §3.1, §4.8, §9.6: Int arithmetic, comparison, and the Boolean
 %% operators
@@ -3712,6 +4024,19 @@ foreign_ok_elsewhere_faults_test() ->
                                    " Foreign.atom(\"sleep\"), 1)(0)))\n"),
     ?assertEqual(return_cause("timer:sleep/1", "M.Unit", "is ok"), cause_of(Result6)).
 
+%% report Appendix E.12: Foreign.term is a function value as any function
+%% is, given to another function and bound by a `let`
+foreign_term_value_test() ->
+    {ok, Output} = ern_program:run(
+        "foreign fn size(terms : List(Foreign.Term)) : Int = \"erlang:length/1\"\n"
+        "foreign fn same(a : Foreign.Term, b : Foreign.Term) : Bool = \"erlang:'=:='/2\"\n"
+        "export fn main() : Unit = {\n"
+        "    let term = Foreign.term;\n"
+        "    let terms = List.map([1, 2, 3], Foreign.term);\n"
+        "    Io.println(Io.show(#(size(terms), same(term(1), Foreign.term(1)))))\n"
+        "}\n"),
+    ?assertEqual(<<"#(3, true)\n">>, Output).
+
 %% report §8.4: the proxy in front of an exposed address is one per address
 %% and mailbox type, so exposing the same address twice gives the same one
 foreign_proxy_is_one_test() ->
@@ -3729,9 +4054,8 @@ foreign_proxy_is_one_test() ->
 
 %% report §3.10, §3.8: a foreign type's equality is the host's, of the
 %% terms: a reference equals itself and not another, and two values that
-%% are the same term are equal. `Foreign` has none, which the checker's
-%% tests hold. A regression test, written after the code; it does not
-%% cover a foreign value that holds a function
+%% are the same term are equal. A regression test, written after the code;
+%% it does not cover a foreign value that holds a function
 foreign_equality_test() ->
     {ok, Output} = ern_program:run(
         "foreign type Ref\n"
@@ -4802,6 +5126,31 @@ bitstring_faults_test() ->
                       ?assertEqual([<<"M.main:3">>], frames(Trace))
                   end, Faults).
 
+%% report §7.3, §5.11, Appendix E.21: a bitstring's fault has the frame of
+%% the function that meets it, with the bitstring's line, where the
+%% bitstring is the function's last expression: a bit count a dynamic size
+%% leaves unaligned, a segment that does not fit, and a size past the
+%% host's limit, whose cause is the host's. A regression test: the first
+%% had no frame of the function's, and the last had one without its line
+bitstring_fault_frames_test() ->
+    Fault = fun(Value, Size) ->
+                    {{fault, Cause, Trace}, _} = ern_program:run(
+                        "fn built(value : Int, size : Int) : Bytes =\n"
+                        "    <<value:size(size)>>\n"
+                        "fn power(n : Int) : Int = if n == 0 then 1 else 2 * power(n - 1)\n"
+                        "export fn main() : Unit =\n"
+                        "    Io.println(Io.show(built(" ++ Value ++ ", " ++ Size ++ ")))\n"),
+                    {Cause, frames(Trace)}
+            end,
+    ?assertEqual({<<"bitstring not byte-aligned">>, [<<"M.built:2">>, <<"M.main:5">>]},
+                 Fault("1", "7")),
+    ?assertEqual({<<"segment overflow: 256 does not fit 8 bits">>,
+                  [<<"M.built:2">>, <<"M.main:5">>]},
+                 Fault("256", "8")),
+    ?assertMatch({<<"error:system_limit">>, [<<"M.built:2, segment 1 ", _/binary>>,
+                                             <<"M.main:5">>]},
+                 Fault("1", "power(64)")).
+
 %% report §5.11: a bare segment is an unsigned big-endian int of size 8;
 %% a sized int is big-endian; `signed` alone is 8 bits. A regression test,
 %% written after the code; it does not cover `little` or a pattern with a
@@ -4893,9 +5242,10 @@ bitstring_pattern_binds_test() ->
 %% size fault at construction; a Float narrowed to 16 bits rounds to the
 %% nearest, one too small becomes 0.0, one above the largest 16-bit float
 %% faults; a float pattern does not match the bytes of an infinity or a
-%% NaN; a rest that a dynamic size leaves unaligned does not match. A
+%% NaN; a rest that a dynamic size leaves unaligned does not match, nor
+%% does a pattern whose size is negative, of an Int, a Bytes or a Float. A
 %% regression test, written after the code; it does not cover a 32-bit
-%% float's rounding, nor a negative size in a pattern
+%% float's rounding
 bitstring_edges_test() ->
     Neg = "fn neg() : Int = 0 - List.size([1, 2, 3, 4, 5, 6, 7, 8])\n",
     Main = "export fn main() : Unit = ",
@@ -4920,6 +5270,14 @@ bitstring_edges_test() ->
         "    <<_:size(n), rest:bytes>> -> Int.toString(Bytes.size(rest))\n"
         "  | _ -> \"no\"\n"
         "}\n"
+        "fn sized(n : Int, b : Bytes) : String = match b {\n"
+        "    <<x:size(n)-bytes, _:bytes>> -> Io.show(x)\n"
+        "  | _ -> \"no\"\n"
+        "}\n"
+        "fn float(n : Int, b : Bytes) : String = match b {\n"
+        "    <<x:size(n)-float, _:bytes>> -> Float.toString(x)\n"
+        "  | _ -> \"no\"\n"
+        "}\n"
         ++ Main ++ "{\n"
         "    Io.println(half(<<3.14159:size(16)-float>>));\n"
         "    Io.println(half(<<1.0e-10:size(16)-float>>));\n"
@@ -4929,9 +5287,15 @@ bitstring_edges_test() ->
         "    Io.println(single(<<127, 192, 0, 0>>));\n"
         "    Io.println(half(<<124, 0>>));\n"
         "    Io.println(tail(8, <<1, 2>>));\n"
-        "    Io.println(tail(4, <<1, 2>>))\n"
+        "    Io.println(tail(4, <<1, 2>>));\n"
+        "    Io.println(tail(-8, <<1, 2>>));\n"
+        "    Io.println(sized(1, <<1, 2>>));\n"
+        "    Io.println(sized(-1, <<1, 2>>));\n"
+        "    Io.println(float(64, <<1.5:float>>));\n"
+        "    Io.println(float(-64, <<1.5:float>>))\n"
         "}\n"),
-    ?assertEqual(<<"3.140625\n0.0\n65504.0\nno\nno\nno\nno\n1\nno\n">>, Output).
+    ?assertEqual(<<"3.140625\n0.0\n65504.0\nno\nno\nno\nno\n1\nno\n"
+                   "no\n<<1>>\nno\n1.5\nno\n">>, Output).
 
 %% report §3.1: a zero divisor faults main with its cause
 division_fault_test() ->

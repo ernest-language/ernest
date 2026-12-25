@@ -19,11 +19,12 @@
 %%
 %% The initializer of a binding at N whose initializer is no ground term is
 %% evaluated in '$N.init' (§8.5). The clauses a `match` guard falls through
-%% to are '$N.fallthroughK' where the match stands in the definition's own
-%% body, and '$N.P.fallthroughK' where it stands in the lambda's or the
-%% local function's at P, K counting the definition's (§5.9), so that
-%% Code.running tells the two apart (E.28); no position takes either. A
-%% descriptor's function is '$type_K', K counting the unit's descriptors.
+%% to are '$N.fallthroughK', and the body a clause's alternatives share
+%% '$N.bodyK', where they stand in the definition's own body, and
+%% '$N.P.fallthroughK' and '$N.P.bodyK' where they stand in the lambda's or
+%% the local function's at P, K counting the definition's of both (§5.9),
+%% so that Code.running tells the two apart (E.28); no position takes one.
+%% A descriptor's function is '$type_K', K counting the unit's descriptors.
 %%
 %% What the runtime calls on every unit keeps its name: '$init'/0,
 %% '$deps'/0, '$tests'/0, '$spawned'/2 and '$code'/0. Each function's
@@ -76,30 +77,32 @@
 %% each a parameter the program does not write; outer: while a pattern is
 %% compiled, the variables in scope where it began, else undefined.
 %%
-%% let_lambdas: the Erlang variable a `let` binds to a lambda => the lambda
-%% and the variables in force at it, which its captures are, for a spawn on
-%% a peer that names it (§3.11); entries: each lambda's or local fn's entry
-%% a spawn on a peer starts, by its definition's position and its own
-%% (§8.7, §11.1); builds_functions: whether the unit builds a function
-%% value, a fun of its own code that may be held anywhere
-%% (function_value/2), which the shell reads to keep an input (§11.2).
+%% let_lambdas: the number of a local a `let` binds to a lambda => the
+%% lambda, for a spawn on a peer that names it (§3.11); local_functions:
+%% the lifted functions made so far, by their names (emit_local/2);
+%% entries: each lambda's or local fn's entry a spawn on a peer starts, by
+%% its definition's position and its own (§8.7, §11.1); builds_functions:
+%% whether the unit builds a function value, a fun of its own code that may
+%% be held anywhere (function_value/2), which the shell reads to keep an
+%% input (§11.2).
 %%
 %% guard: whether the expression being compiled is a clause's Erlang
 %% guard, where a selection reads its field in place (select/4).
 %% inner_position: the position of the innermost lambda or local fn whose
 %% body the expression being compiled stands in (Appendix H), or none in
-%% the definition's own body, by which a timed receive's wait and a guard's
-%% fallthrough are named (wait_prefix/1, fallthrough_name/1).
+%% the definition's own body, by which a timed receive's wait and the
+%% functions made of clauses are named (wait_prefix/1,
+%% clause_function_name/2).
 %% caller_site: in the body of a declaration its caller's site is passed to
 %% (caller_sited/1), the Erlang variable of that site, and else none.
-%% fallthroughs: the functions the definition's guards fall through to so
-%% far (fallthrough_name/1).
+%% clause_functions: how many functions are made of the definition's
+%% clauses so far (clause_function_name/2).
 -record(emit_context, {unit, own, definition, declaration, restrictions = #{},
                        variables = #{}, counter = 0, locals = #{}, lifted = [],
                        descriptors = #{}, pattern_guards = [], members = #{}, outer,
-                       let_lambdas = #{}, entries = #{}, builds_functions = false,
-                       guard = false, inner_position = none, caller_site = none,
-                       fallthroughs = 0}).
+                       let_lambdas = #{}, local_functions = #{}, entries = #{},
+                       builds_functions = false, guard = false, inner_position = none,
+                       caller_site = none, clause_functions = 0}).
 %% The unit's own (report §11.1, Appendix H): forms, each definition's
 %% position => {its #definition{}, its form prepared (prepared/2)}; hashes,
 %% each definition's hash => its position, the first's where two bindings
@@ -115,16 +118,11 @@
 %% position, which the unit's '$code'/0 lists with the reach.
 -record(entry, {function, arity, qualified_name, hash, position}).
 %% A local fn of a block (see Blocks): lifted_name, the module function's
-%% name; captured, the free locals of its body that the enclosing scopes or
-%% its block's lets bind; enclosing, the Erlang variables of the enclosing
-%% blocks' local fns it references; references, the local fns of its block
-%% it references; members, the Erlang variables of the enclosing
-%% requirements' members its body uses; snapshot, the variables in force
-%% at its declaration, once passed. All but references are what it closes
-%% over. function: its form, which a spawn on a peer reads (§8.7);
-%% position: its position in its definition; source: where it is written.
--record(local_fn, {lifted_name, captured, enclosing, references, members = [],
-                   snapshot = pending, function, position, source}).
+%% name; captured, what it closes over, each a local by its number or a
+%% member of an enclosing requirement as {Number, Member}, in order;
+%% function: its form, which a spawn on a peer reads (§8.7); position: its
+%% position in its definition.
+-record(local_fn, {lifted_name, captured, function, position}).
 
 %%
 %% Entry points
@@ -186,20 +184,22 @@ entry_name(Definition, Position) ->
 initializer_name(Position) ->
     list_to_atom([$$ | integer_to_list(Position)] ++ ".init").
 
-%% The name of the next function a guard of the definition being compiled
-%% falls through to, which a fault's trace names as the definition
+%% The name of the next function made of clauses of the definition being
+%% compiled: "fallthrough" the clauses a guard falls through to
+%% (fallthrough/4), and "body" the body a clause's alternatives share
+%% (shared_body/4). A fault's trace names it as the definition
 %% (ern_code:function_text/2). Appendix E.28: in a lambda's or a local
 %% fn's body it carries their position, so that Code.running counts a
 %% frame of it as theirs and no definition's (ern_code:frame_function/2).
-fallthrough_name(#emit_context{definition = {Definition, _, _}, inner_position = Inner,
-                               fallthroughs = Count} = Context) ->
+clause_function_name(Kind, #emit_context{definition = {Definition, _, _}, inner_position = Inner,
+                                         clause_functions = Count} = Context) ->
     Within = case Inner of
                  none -> "";
                  _ -> [$. | integer_to_list(Inner)]
              end,
-    Name = list_to_atom([$$ | integer_to_list(Definition)] ++ Within ++ ".fallthrough"
+    Name = list_to_atom([$$ | integer_to_list(Definition)] ++ Within ++ "." ++ Kind
                         ++ integer_to_list(Count + 1)),
-    {Name, Context#emit_context{fallthroughs = Count + 1}}.
+    {Name, Context#emit_context{clause_functions = Count + 1}}.
 
 syntax(#unit{namespace = Namespace, name = ErlangModule, code = Code} = Unit) ->
     {Placed, ForeignPlaced} = placed(Unit),
@@ -502,7 +502,7 @@ entering(Position, #definition{qualified_name = QualifiedName, hash = Hash}, For
     Context#emit_context{definition = {Position, Hash, QualifiedName},
                          declaration = lists:nthtail(length(Namespace), QualifiedName),
                          restrictions = restrictions(Form), variables = #{}, locals = #{},
-                         members = #{}, let_lambdas = #{}, fallthroughs = 0}.
+                         members = #{}, let_lambdas = #{}, clause_functions = 0}.
 
 %% Report §3.9, Appendix H: each type variable a scheme of the form
 %% quantifies, by its number, with its restrictions; a foreign function's
@@ -1173,9 +1173,9 @@ expr_form({bitstring, Segments}, Source, Context) ->
     %% report §5.11: the runtime's bit syntax, each segment's value
     %% checked for its width by ern_bits, a badarg the segment overflow
     %% fault, and the result checked for alignment when a dynamic size
-    %% leaves the bit count open; report §7.3, Appendix E.21: each check
-    %% stands at the bitstring's Source, so that the frame that meets its
-    %% fault has the line
+    %% leaves the bit count open; report §7.3, Appendix E.21: the binary
+    %% and each check stand at the bitstring's Source, so that the frame
+    %% that meets a fault of theirs has the line
     {Compiled, {Context1, Open}} =
         lists:mapfoldl(fun(Segment, {Acc, OpenSoFar}) ->
                            {Spec, Value} = segment_spec(Segment),
@@ -1190,9 +1190,9 @@ expr_form({bitstring, Segments}, Source, Context) ->
     Handler = erl_syntax:clause([erl_syntax:class_qualifier(erl_syntax:atom(error),
                                                             erl_syntax:atom(badarg))],
                                 none, [at(Source, call_remote(ern_bits, overflow, []))]),
-    Built = erl_syntax:try_expr([erl_syntax:binary(Fields)], [], [Handler]),
+    Built = erl_syntax:try_expr([at(Source, erl_syntax:binary(Fields))], [], [Handler]),
     Checked = case Open of
-                  true -> at(Source, call_remote(ern_bits, aligned, [Built]));
+                  true -> framed(Source, call_remote(ern_bits, aligned, [Built]));
                   false -> Built
               end,
     {with_bindings(Bindings, Checked), Context2};
@@ -1201,14 +1201,8 @@ expr_form({block, Statements}, _, Context) ->
     {erl_syntax:block_expr(Forms),
      Context1#emit_context{variables = Context#emit_context.variables,
                            locals = Context#emit_context.locals}};
-expr_form({piped_call, Callee, Args}, Source, Context) ->
-    %% report §11.1: a pipe into a foreign function of the standard
-    %% library's calls the host's function as a call written so does, the
-    %% callee a name, which is not evaluated (§5.1)
-    case is_shim_callee(Callee, Context) of
-        true -> call(Source, Callee, Args, Context);
-        false -> piped(Callee, Args, Context)
-    end;
+expr_form({piped_call, Callee, Args}, _, Context) ->
+    piped(Callee, Args, Context);
 expr_form({call, Callee, Args}, Source, Context) ->
     call(Source, Callee, Args, Context);
 expr_form({'not', Expr}, _, Context) ->
@@ -1251,28 +1245,18 @@ expr_form({'receive', Written, After}, Source, Context) ->
     %% before the receive; a message foreign code sends was checked by the
     %% checker that delivered it (§8.4)
     {Clauses, {Reads, Context1}} = lists:mapfoldl(fun read_before/2, {[], Context}, Written),
-    {Bindings, Receive, Context2} = receive_form(Source, Clauses, After, Context1),
-    {with_bindings(lists:reverse(Reads, Bindings), Receive), Context2}.
+    {Before, Receive, Context2} = receive_form(Source, Clauses, After, Context1),
+    {with_bindings(lists:reverse(Reads, Before), Receive), Context2}.
 
 %% Report §5.1: in `x |> e`, x is evaluated before a callee that is
-%% evaluated at all, and the other arguments after it.
+%% evaluated at all, and the other arguments after it. A callee that is a
+%% name, a constructor or a lambda comes as a call (Appendix H).
 piped(Callee, [Expr | Rest], Context) ->
     {[ExprForm, CalleeForm | RestForms], Context1} = exprs([Expr, Callee | Rest], Context),
     {[PipedName], Context2} = fresh_variables(1, "Piped", Context1),
     Piped = erl_syntax:variable(PipedName),
     Application = erl_syntax:application(CalleeForm, [Piped | RestForms]),
     {erl_syntax:block_expr([erl_syntax:match_expr(Piped, ExprForm), Application]), Context2}.
-
-%% Report §11.1: whether a callee is a name of a foreign function of the
-%% standard library's, which shim/2 gives the host's function of.
-is_shim_callee(Callee, Context) ->
-    case sourced(Callee) of
-        {_, {var, Reference, _}} when element(1, Reference) =/= local,
-                                      element(1, Reference) =/= read ->
-            shim(Reference, Context) =/= none;
-        _ ->
-            false
-    end.
 
 %% Report §4.8, §4.9, §5.1: an operator. One resolved to a member a
 %% requirement names, a member whose own requirement is supplied, or a
@@ -1323,31 +1307,29 @@ read_first(ScrutineeForm, Reads, Clauses, Context) ->
     {Form, Context2} = match_clauses(Scrutinee, Clauses, Context1),
     {with_bindings([Evaluated | lists:reverse(Reads)], Form), Context2}.
 
-%% A receive of Clauses with its `after`, if any: the bindings before it,
-%% and the receive. Appendix E.21: the host's wait holds no line, and gives
-%% the frame of a process that waits the line of the last call before it,
-%% so a receive without an `after` is the bindings and a call of the
-%% runtime's that does nothing, at the receive's line, before it, as a
-%% timed one's read of the time holds its line (waiting/5).
+%% A receive of Clauses with its `after`, if any: what goes before it, and
+%% the receive. Appendix E.21: the host's wait holds no line, and gives the
+%% frame of a process that waits the line of the last call before it, so a
+%% call of the runtime's that does nothing goes before a receive without an
+%% `after`, at the receive's line, as a timed one's read of the time holds
+%% its line (waiting/5).
 receive_form(Source, Clauses, none, Context) ->
-    {Bindings, ClauseForms, Context1} = receive_clauses(Source, Clauses, Context),
+    {ClauseForms, Context1} = receive_clauses(Source, Clauses, Context),
     Marked = at(Source, call_remote(ern_rt, at_receive, [])),
-    {Bindings ++ [Marked], erl_syntax:receive_expr(ClauseForms), Context1};
+    {[Marked], erl_syntax:receive_expr(ClauseForms), Context1};
 receive_form(Source, Clauses, {'after', Timeout, AfterBody}, Context) ->
-    {Bindings, ClauseForms, Context1} = receive_clauses(Source, Clauses, Context),
-    {Enter, Wait, Context2} = timed_receive(Source, ClauseForms, Timeout, AfterBody, Context1),
-    {Bindings ++ Enter, Wait, Context2}.
+    {ClauseForms, Context1} = receive_clauses(Source, Clauses, Context),
+    timed_receive(Source, ClauseForms, Timeout, AfterBody, Context1).
 
-%% A receive's clauses and the bindings they need. Report §6.9: a restart
-%% a supervisor asks for arrives before every other message and is taken
-%% here, first; report §8.4, §6.5: a foreign message that did not match,
-%% and a fault met on a message's way, stand in the mailbox as their fault,
-%% which is taken here before any clause of the program's could bind it,
-%% and raised here, so that its trace is this function's stack where it
-%% has none of where it was met, at the receive's line (§7.3, Appendix E.21).
+%% A receive's clauses. Report §6.9: a restart a supervisor asks for
+%% arrives before every other message and is taken here, first; report
+%% §8.4, §6.5: a foreign message that did not match, and a fault met on a
+%% message's way, stand in the mailbox as their fault, which is taken here
+%% before any clause of the program's could bind it, and raised here, so
+%% that its trace is this function's stack where it has none of where it
+%% was met, at the receive's line (§7.3, Appendix E.21).
 receive_clauses(Source, Clauses, Context) ->
-    {Parts, Context1} = lists:mapfoldl(fun simple_clauses/2, Context, Clauses),
-    {Bindings, OwnForms} = join_parts(Parts),
+    {OwnForms, Context1} = all_simple_clauses(Clauses, Context),
     {[FaultName], Context2} = fresh_variables(1, "Fault", Context1),
     Fault = erl_syntax:variable(FaultName),
     ClauseForms = [erl_syntax:clause([erl_syntax:atom('$ern_restart')], none,
@@ -1355,7 +1337,7 @@ receive_clauses(Source, Clauses, Context) ->
                    erl_syntax:clause([erl_syntax:tuple([erl_syntax:atom('$ern_fault'), Fault])],
                                      none, [at(Source, call_remote(erlang, throw, [Fault]))])
                    | OwnForms],
-    {Bindings, ClauseForms, Context2}.
+    {ClauseForms, Context2}.
 
 %% What the fun of a timed receive's wait is named by. Appendix E.28: the name
 %% tells a frame of a definition's own body, which Code.running finds, from a
@@ -1567,8 +1549,7 @@ local_value(_, Number, #emit_context{variables = Variables, locals = Locals} = C
             {variable_form(Variable), Context};
         _ ->
             #{Number := #local_fn{lifted_name = LiftedName, function = Function}} = Locals,
-            closure(LiftedName, captured_variables(Number, Context), local_arity(Function),
-                    Context)
+            closure(LiftedName, captured_forms(Number, Context), local_arity(Function), Context)
     end.
 
 %% A local fn's arity, its parameters and its requirement's members, which
@@ -1727,13 +1708,10 @@ primitive(['Address', call]) -> {call, 3};
 primitive(['Address', callForever]) -> {call_forever, 2};
 primitive(_) -> none.
 
-closure(LiftedName, Captures, Arity, Context) ->
+closure(LiftedName, CaptureForms, Arity, Context) ->
     {Params, Context1} = fresh_variables(Arity, "Argument", Context),
-    Args = [erl_syntax:variable(Variable) || Variable <- Captures ++ Params],
-    Body = erl_syntax:application(erl_syntax:atom(LiftedName), Args),
-    {erl_syntax:fun_expr([erl_syntax:clause([erl_syntax:variable(Param) || Param <- Params], none,
-                                            [Body])]),
-     Context1}.
+    Args = CaptureForms ++ [erl_syntax:variable(Param) || Param <- Params],
+    {lambda(Params, erl_syntax:application(erl_syntax:atom(LiftedName), Args)), Context1}.
 
 %%
 %% Calls
@@ -1751,12 +1729,10 @@ callee(_, {var, {local, Number}, Supplies}, _, Args, Context) ->
             {erl_syntax:application(variable_form(Variable), ArgForms), Context1};
         _ ->
             #{Number := #local_fn{lifted_name = LiftedName}} = Locals,
-            Captures = [erl_syntax:variable(Variable)
-                        || Variable <- captured_variables(Number, Context)],
             {SupplyForms, Context2} = supply_forms(Supplies, Context1),
-            Application = erl_syntax:application(erl_syntax:atom(LiftedName),
-                                                 Captures ++ ArgForms ++ SupplyForms),
-            {Application, Context2}
+            {erl_syntax:application(erl_syntax:atom(LiftedName),
+                                    captured_forms(Number, Context) ++ ArgForms ++ SupplyForms),
+             Context2}
     end;
 %% Appendix E.1: the library's Io.show, as name_form/5 names it, written by
 %% what the checker supplied for the argument's type
@@ -2009,18 +1985,21 @@ call_remote(ErlangModule, Function, Args) ->
                            Args).
 
 %% Report §7.3, §7.4: a fault with the cause CauseForm, raised where it is
-%% met, at Source, by a call of ern_rt:fault/1 in a `try` with an empty
-%% `after`, so that the host's stack, the fault's trace (Appendix E.21),
-%% holds the function that meets it and each caller beneath. The `try`
-%% keeps the call from being the function's last, which would lose that
-%% function's frame, and its value is the call's, of a type the host's
-%% compiler cannot know. The host's throw written in place, or a value of a
-%% type it knows after the call, would let it infer that a function whose
-%% every way out faults never returns, and make the call of it its
-%% caller's last, the caller's frame gone.
+%% met, at Source.
 raised(Source, CauseForm) ->
-    Call = at(Source, call_remote(ern_rt, fault, [CauseForm])),
-    at(Source, erl_syntax:try_expr([Call], [], [], [erl_syntax:atom(ok)])).
+    framed(Source, call_remote(ern_rt, fault, [CauseForm])).
+
+%% Report §7.3, Appendix E.21: a Call of the runtime's that may fault, at
+%% Source, in a `try` with an empty `after`, so that the host's stack, the
+%% fault's trace, holds the function that meets the fault and each caller
+%% beneath. The `try` keeps the call from being the function's last, which
+%% would lose that function's frame, and its value is the call's, of a type
+%% the host's compiler cannot know. The host's throw written in place, or a
+%% value of a type it knows after the call, would let it infer that a
+%% function whose every way out faults never returns, and make the call of
+%% it its caller's last, the caller's frame gone.
+framed(Source, Call) ->
+    at(Source, erl_syntax:try_expr([at(Source, Call)], [], [], [erl_syntax:atom(ok)])).
 
 %%
 %% The prelude, report §9
@@ -2119,10 +2098,9 @@ lambda(Variables, Body) ->
 %% what an expression or a supply emits, is one of this unit's code, a
 %% lambda's fun, a function of the unit taken as a value, or one bound
 %% beside the values it closes over; a function of another unit's is that
-%% unit's code. A fun the emitter makes for its own use, a timed receive's
-%% loop, a guard's way to the clauses after it or the body alternatives
-%% share, is called where it is made and held by nothing, and is no
-%% function value: it is never what an expression emits.
+%% unit's code. The fun of a timed receive's wait, which the emitter makes
+%% for its own use, is called where it is made and held by nothing, and is
+%% no function value: it is never what an expression emits.
 function_value(Form, Context) ->
     case is_own_function(Form) of
         true -> Context#emit_context{builds_functions = true};
@@ -2132,7 +2110,6 @@ function_value(Form, Context) ->
 is_own_function(Form) ->
     case erl_syntax:type(Form) of
         fun_expr -> true;
-        named_fun_expr -> true;
         implicit_fun -> erl_syntax:type(erl_syntax:implicit_fun_name(Form)) =/= module_qualifier;
         block_expr -> is_own_function(lists:last(erl_syntax:block_expr_body(Form)));
         _ -> false
@@ -2337,7 +2314,6 @@ appended(Expr, Acc, Context) ->
 segments(Form) ->
     case erl_syntax:type(Form) of
         binary -> erl_syntax:binary_fields(Form);
-        string -> [erl_syntax:binary_field(Form)];
         _ -> [erl_syntax:binary_field(Form, [erl_syntax:atom(binary)])]
     end.
 
@@ -2704,7 +2680,7 @@ describe(Type, Holes, Abstract, Context) ->
 %% Seen maps each type enclosing the one being described to the id its mu
 %% binds, so a recursive type refers back instead of unfolding; it is
 %% passed down alone, and a sibling is described in full, since a ref
-%% reaches only an enclosing mu. Scope holds the holes, the abstract types
+%% reaches only an enclosing mu. View holds the holes, the abstract types
 %% and the variables described `unnamed` (check_form/6).
 described({variable, Number}, _, {Holes, _, Unnamed}, _) ->
     case {lists:member(Number, Holes), lists:member(Number, Unnamed)} of
@@ -2712,18 +2688,17 @@ described({variable, Number}, _, {Holes, _, Unnamed}, _) ->
         {_, true} -> unnamed;
         _ -> any
     end;
-described(none, _, _, _) -> any;
-described({tuple, Elements}, Seen, Scope, Context) ->
-    {tuple, all_described(Elements, Seen, Scope, Context)};
-described({arrow, Params, _, Result}, Seen, Scope, Context) ->
+described({tuple, Elements}, Seen, View, Context) ->
+    {tuple, all_described(Elements, Seen, View, Context)};
+described({arrow, Params, _, Result}, Seen, View, Context) ->
     %% report §12.3: a function value from foreign code has its result
     %% checked at each call, against the result's descriptor; report §8.4:
     %% one that crosses into foreign code has each argument checked, against
     %% its parameter's; each cause names the function, which the boundary
     %% writes in
-    {function, length(Params), described(Result, Seen, Scope, Context),
+    {function, length(Params), described(Result, Seen, View, Context),
      return_cause(Result, Context),
-     all_described(Params, Seen, Scope, Context),
+     all_described(Params, Seen, View, Context),
      [argument_cause(Param, Context) || Param <- Params]};
 described({applied, {named, ['Int']}, []}, _, _, _) -> int;
 described({applied, {named, ['Float']}, []}, _, _, _) -> float;
@@ -2736,25 +2711,25 @@ described({applied, {named, ['Bytes']}, []}, _, _, _) -> bytes;
 %% host's `ok` at its top, where a program's own type named Unit, which
 %% its hash references, does not
 described({applied, {named, ['Unit']}, []}, _, _, _) -> unit;
-described({applied, {named, ['Address']}, [MessageType]}, Seen, Scope, Context) ->
+described({applied, {named, ['Address']}, [MessageType]}, Seen, View, Context) ->
     %% the address's messages, for the checker that exposes it, and the
     %% hash of the type it crosses at, by which its check is found (report
     %% §8.4)
-    {address, described(MessageType, Seen, Scope, Context),
+    {address, described(MessageType, Seen, View, Context),
      cause("message does not match ", MessageType, Context), crossed_hash(MessageType)};
-described({applied, {named, ['Reply']}, [AnswerType]}, Seen, Scope, Context) ->
+described({applied, {named, ['Reply']}, [AnswerType]}, Seen, View, Context) ->
     %% the answer's, which a reply that crosses into foreign code is
     %% checked against (report §8.4)
-    {reply, described(AnswerType, Seen, Scope, Context),
+    {reply, described(AnswerType, Seen, View, Context),
      cause("reply does not match ", AnswerType, Context)};
 described({applied, {named, ['Process']}, []}, _, _, _) -> process;
-described({applied, {named, ['List']}, [ElementType]}, Seen, Scope, Context) ->
-    {list, described(ElementType, Seen, Scope, Context)};
-described({applied, {named, ['Map']}, [KeyType, ValueType]}, Seen, Scope, Context) ->
-    {map, described(KeyType, Seen, Scope, Context), described(ValueType, Seen, Scope, Context)};
-described({applied, {named, ['Set']}, [ElementType]}, Seen, Scope, Context) ->
-    {set, described(ElementType, Seen, Scope, Context)};
-described({applied, Reference, Args} = Type, Seen, {_, Abstract, _} = Scope, Context) ->
+described({applied, {named, ['List']}, [ElementType]}, Seen, View, Context) ->
+    {list, described(ElementType, Seen, View, Context)};
+described({applied, {named, ['Map']}, [KeyType, ValueType]}, Seen, View, Context) ->
+    {map, described(KeyType, Seen, View, Context), described(ValueType, Seen, View, Context)};
+described({applied, {named, ['Set']}, [ElementType]}, Seen, View, Context) ->
+    {set, described(ElementType, Seen, View, Context)};
+described({applied, Reference, Args} = Type, Seen, {_, Abstract, _} = View, Context) ->
     case Seen of
         #{Type := Id} ->
             {ref, Id};
@@ -2773,7 +2748,7 @@ described({applied, Reference, Args} = Type, Seen, {_, Abstract, _} = Scope, Con
                     Sum = {con, ern_descriptor:constructor_namespace(QualifiedName),
                            [ern_descriptor:constructor_descriptor(
                               Name, field_names(Fields),
-                              all_described(field_types(Fields, Args), Seen#{Type => Id}, Scope,
+                              all_described(field_types(Fields, Args), Seen#{Type => Id}, View,
                                             Context))
                             || {Name, Fields} <- Constructors]},
                     Descriptor = ern_descriptor:recursive(Id, Sum),
@@ -2787,8 +2762,8 @@ described({applied, Reference, Args} = Type, Seen, {_, Abstract, _} = Scope, Con
             end
     end.
 
-all_described(Types, Seen, Scope, Context) ->
-    [described(Type, Seen, Scope, Context) || Type <- Types].
+all_described(Types, Seen, View, Context) ->
+    [described(Type, Seen, View, Context) || Type <- Types].
 
 %% Report §8.4, §8.7, Appendix H: the hash of the type an address crosses
 %% at, its message type as the form writes it, each reference whole, a
@@ -2982,19 +2957,14 @@ spawned_node({call, Callee, [Limit, Function]}, _, Context) ->
         _ ->
             fail(none, "a spawn on a peer starts a function the checker refuses")
     end;
-spawned_node({lambda, _, _, _, _}, Lambda, #emit_context{variables = Variables} = Context) ->
-    spawned_lambda(Lambda, Variables, Context);
+spawned_node({lambda, _, _, _, _}, Lambda, Context) ->
+    spawned_lambda(Lambda, Context);
 spawned_node({var, {local, Number}, _}, _,
-             #emit_context{variables = Variables, locals = Locals,
-                           let_lambdas = LetLambdas} = Context) ->
-    case {Variables, Locals} of
-        {#{Number := Variable}, _} ->
-            case LetLambdas of
-                #{Variable := {Lambda, Before}} -> spawned_lambda(Lambda, Before, Context);
-                _ -> fail(none, "a spawn on a peer starts a local that names no lambda")
-            end;
-        {_, #{Number := Local}} ->
-            spawned_local(Number, Local, Context)
+             #emit_context{locals = Locals, let_lambdas = LetLambdas} = Context) ->
+    case {LetLambdas, Locals} of
+        {#{Number := Lambda}, _} -> spawned_lambda(Lambda, Context);
+        {_, #{Number := Local}} -> spawned_local(Number, Local, Context);
+        _ -> fail(none, "a spawn on a peer starts a local that names no lambda")
     end;
 spawned_node({var, {foreign, QualifiedName, _}, _}, _, Context) ->
     {foreign_identity(QualifiedName), Context};
@@ -3032,9 +3002,8 @@ running_hash(Named, Context) ->
 foreign_identity(QualifiedName) ->
     erl_syntax:abstract({foreign, [atom_to_binary(Part) || Part <- QualifiedName]}).
 
-%% A lambda a spawn on a peer starts, its captures the variables in force
-%% at it, Scope.
-spawned_lambda(Lambda, Scope, Context) ->
+%% A lambda a spawn on a peer starts, with its captures.
+spawned_lambda(Lambda, Context) ->
     {Source, {lambda, Position, _, _, Body} = Node} = sourced(Lambda),
     Captures = captures(Node),
     Context1 = entry(Position, length(Captures),
@@ -3042,33 +3011,25 @@ spawned_lambda(Lambda, Scope, Context) ->
                          lambda_entry(Function, Body, Source, Captures, Position, Acc)
                      end,
                      Context),
-    {spawned_identity(Position, [variable_form(maps:get(Number, Scope)) || Number <- Captures],
-                      Context1),
-     Context1}.
+    {spawned_identity(Position, Captures, Context1), Context1}.
 
-%% A local fn a spawn on a peer starts, its captures the variables in force
-%% at its declaration, or at the spawn where it comes first (report §5.4).
-spawned_local(Number, #local_fn{snapshot = Snapshot, function = Function,
-                                position = Position} = Local,
-              #emit_context{variables = Variables} = Context) ->
+%% A local fn a spawn on a peer starts, with its captures.
+spawned_local(Number, #local_fn{function = Function, position = Position}, Context) ->
     Captures = captures(Function) -- [Number],
-    Scope = case Snapshot of
-                pending -> Variables;
-                _ -> Snapshot
-            end,
     Context1 = entry(Position, length(Captures),
-                     fun(Entry, Acc) -> local_entry(Entry, Number, Local, Captures, Scope, Acc) end,
-                     Context),
-    {spawned_identity(Position, [variable_form(maps:get(Captured, Scope))
-                                 || Captured <- Captures],
-                      Context1),
-     Context1}.
+                     fun(Entry, Acc) -> local_entry(Entry, Number, Captures, Acc) end, Context),
+    {spawned_identity(Position, Captures, Context1), Context1}.
 
-%% The frame's identity of the lambda or local fn at Position, and its
-%% captures.
-spawned_identity(Position, CaptureForms, #emit_context{definition = {_, Hash, _}}) ->
+%% The frame's identity of the lambda or local fn at Position, and the
+%% values of its Captures, read where the spawn stands: a local has one
+%% number in its definition (Appendix H), so the variable in force there is
+%% the one in force where the lambda or the local fn is written.
+spawned_identity(Position, Captures,
+                 #emit_context{definition = {_, Hash, _}, variables = Variables}) ->
     erl_syntax:tuple([erl_syntax:atom(lambda), erl_syntax:abstract(Hash),
-                      erl_syntax:integer(Position), erl_syntax:list(CaptureForms)]).
+                      erl_syntax:integer(Position),
+                      erl_syntax:list([variable_form(maps:get(Number, Variables))
+                                       || Number <- Captures])]).
 
 %% Report §8.7, §11.1: the entry of the lambda or local fn at Position, made
 %% once however many spawns name it: a function of the unit, named by its
@@ -3092,49 +3053,48 @@ entry(Position, Arity, Made,
 %% a scope of its own, the lambda's at Position.
 lambda_entry(Function, Body, Source, Captures, Position,
              #emit_context{variables = Variables, locals = Locals, members = Members,
-                           let_lambdas = LetLambdas, inner_position = Inner} = Context) ->
+                           inner_position = Inner} = Context) ->
     {Parameters, Context1} = named_variables(["Capture" || _ <- Captures], Context),
-    Scope = Context1#emit_context{variables = maps:from_list(lists:zip(Captures, Parameters)),
-                                  locals = #{}, members = #{}, let_lambdas = #{},
-                                  inner_position = Position},
-    {BodyForms, Context2} = body(Body, Scope),
+    Captured = maps:from_list(lists:zip(Captures, Parameters)),
+    {BodyForms, Context2} = body(Body, Context1#emit_context{variables = Captured, locals = #{},
+                                                             members = #{},
+                                                             inner_position = Position}),
     Clause = at(Source, erl_syntax:clause([erl_syntax:variable(Parameter)
                                            || Parameter <- Parameters], none, BodyForms)),
     Entry = at(Source, erl_syntax:function(erl_syntax:atom(Function), [Clause])),
     Context2#emit_context{variables = Variables, locals = Locals, members = Members,
-                          let_lambdas = LetLambdas, inner_position = Inner,
+                          inner_position = Inner,
                           lifted = [entry_comment(Entry, Context) | Context2#emit_context.lifted]}.
 
 %% A local fn's entry: its lifted function called with what it closes
-%% over, which are its captures, each the variable in force at its
-%% declaration, Scope; nothing else, since a spawn of one that closes over a
-%% local fn or a requirement's member is refused (report §3.11).
-local_entry(Function, Number, #local_fn{lifted_name = LiftedName}, Captures, Scope, Context) ->
-    Parameters = [erl_syntax:variable(variable_atom(maps:get(Captured, Scope)))
-                  || Captured <- Captures],
+%% over, which are its captures; nothing else, since a spawn of one that
+%% closes over a local fn or a requirement's member is refused (report
+%% §3.11).
+local_entry(Function, Number, Captures,
+            #emit_context{variables = Variables, locals = Locals} = Context) ->
+    #{Number := #local_fn{lifted_name = LiftedName}} = Locals,
+    Parameters = parameters(Captures, Variables),
     Call = erl_syntax:application(erl_syntax:atom(LiftedName),
-                                  [erl_syntax:variable(Variable)
-                                   || Variable <- captured_variables(Number, Context)]),
+                                  captured_forms(Number,
+                                                 Context#emit_context{variables = Parameters})),
     Entry = erl_syntax:function(erl_syntax:atom(Function),
-                                [erl_syntax:clause(Parameters, none, [Call])]),
+                                [erl_syntax:clause([erl_syntax:variable(maps:get(Captured,
+                                                                                 Parameters))
+                                                    || Captured <- Captures], none, [Call])]),
     Context#emit_context{lifted = [entry_comment(Entry, Context) | Context#emit_context.lifted]}.
 
 entry_comment(Entry, #emit_context{definition = {_, _, QualifiedName}}) ->
     with_comment(Entry, "the entry of a function of " ++ ern_namespace:text(QualifiedName)
                         ++ " a spawn on a peer starts").
 
-%% Report §3.11: a `let` of a lambda, by the variable it binds, with the
-%% variables in force at the lambda, which a spawn on a peer that names it
-%% captures from.
-let_lambda(Pattern, Expr, #emit_context{variables = Before},
-           #emit_context{variables = Variables, let_lambdas = LetLambdas} = Context) ->
-    case {sourced(Pattern), sourced(Expr)} of
-        {{_, {local, Number}}, {_, {lambda, _, _, _, _}}} ->
-            #{Number := Variable} = Variables,
-            Context#emit_context{let_lambdas = LetLambdas#{Variable => {Expr, Before}}};
-        _ ->
-            Context
-    end.
+%% Report §3.11: the lambdas a block's `let`s bind, each by the number of
+%% its local, for a spawn on a peer that names it.
+let_lambdas(Statements, #emit_context{let_lambdas = LetLambdas} = Context) ->
+    Bound = [{Number, Expr} || Statement <- Statements,
+                               {_, {bind, _, Expr, Pattern}} <- [sourced(Statement)],
+                               {_, {local, Number}} <- [sourced(Pattern)],
+                               {_, {lambda, _, _, _, _}} <- [sourced(Expr)]],
+    Context#emit_context{let_lambdas = maps:merge(LetLambdas, maps:from_list(Bound))}.
 
 %% Report §3.11, Appendix H: the locals a lambda's or a local fn's form
 %% names and does not bind, each once, in the order it first names them,
@@ -3164,17 +3124,18 @@ locals_named(_, Acc) ->
 %% Blocks, report §5.4 and §5.5, with local fns lifted
 %%
 
-%% A local fn becomes a unit function whose leading parameters are the
-%% Erlang variables it closes over: for each free local of its body, the
-%% variable in force at its declaration (report §5.4, §4.6), and, through
-%% the local fns it references, theirs. A use before the declaration
-%% resolves against the variables in force at the use, which §5.4 makes
-%% the same ones. Bodies are emitted when the block ends, every
-%% declaration passed.
+%% A local fn becomes a unit function whose leading parameters are what it
+%% closes over: each free local of its body, each member of an enclosing
+%% requirement it uses, and, through the local fns it references, theirs
+%% (report §5.4, §4.6, §4.9). A call passes them as they are in force where
+%% it stands, which is as they were at the declaration: a local has one
+%% number in its definition (Appendix H), and §5.4 has a local fn used only
+%% after the `let`s it references. Bodies are emitted when the block ends,
+%% every `let` passed.
 
 block(Statements, Context) ->
     Fns = [Statement || Statement <- Statements, is_marked_local_fn(Statement)],
-    Context1 = declare_locals(Fns, Statements, Context),
+    Context1 = declare_locals(Fns, let_lambdas(Statements, Context)),
     {Forms, Context2} = statements(Statements, Context1, []),
     {Forms, emit_locals(Fns, Context2)}.
 
@@ -3198,10 +3159,8 @@ statements([Last], Context, Acc) ->
     end;
 statements([Statement | Rest], Context, Acc) ->
     case sourced(Statement) of
-        {_, {local_fn, Number, _, _}} ->
-            #emit_context{locals = Locals, variables = Variables} = Context,
-            Local = (maps:get(Number, Locals))#local_fn{snapshot = Variables},
-            statements(Rest, Context#emit_context{locals = Locals#{Number => Local}}, Acc);
+        {_, {local_fn, _, _, _}} ->
+            statements(Rest, Context, Acc);
         {Source, {bind, _, Expr, Pattern}} ->
             {Match, Context1} = let_match(Source, Expr, Pattern, Context),
             statements(Rest, Context1, [Match | Acc]);
@@ -3216,13 +3175,11 @@ statements([Statement | Rest], Context, Acc) ->
             statements(Rest, Context1, [Form | Acc])
     end.
 
-%% Report §5.4: a block's `let`, its value matched to its pattern, the
-%% lambda it binds recorded (let_lambda/4).
+%% Report §5.4: a block's `let`, its value matched to its pattern.
 let_match(Source, Expr, Pattern, Context) ->
     {ExprForm, Context1} = expr(Expr, Context),
     {PatternForm, Context2} = pattern(Pattern, Context1),
-    {at(Source, erl_syntax:match_expr(PatternForm, ExprForm)),
-     let_lambda(Pattern, Expr, Context, Context2)}.
+    {at(Source, erl_syntax:match_expr(PatternForm, ExprForm)), Context2}.
 
 %% Report §5.5: the clauses of `let p <- e` on e's value: a Left or None
 %% is the block's value, and the rest of the block runs on the value p
@@ -3246,53 +3203,103 @@ unwrapped(Tag, Pattern, Rest, Context) ->
     Wrapped = erl_syntax:tuple([erl_syntax:atom(Tag), PatternForm]),
     {erl_syntax:clause([Wrapped], none, RestForms), Context2}.
 
-declare_locals([], _Statements, Context) ->
+%% The block's local fns, each as its #local_fn{}, in the scope the block
+%% opens in. What each closes over is found once, for the whole block.
+declare_locals([], Context) ->
     Context;
-declare_locals(Fns, Statements, #emit_context{locals = Locals} = Context) ->
-    Numbers = [Number || Fn <- Fns, {_, {local_fn, Number, _, _}} <- [sourced(Fn)]],
-    BlockLets = lists:append([pattern_numbers(Pattern)
-                              || Statement <- Statements,
-                                 Pattern <- statement_pattern(element(2, sourced(Statement)))]),
-    Declared = [declared_local(Fn, Numbers, BlockLets, Context) || Fn <- Fns],
-    Context#emit_context{locals = maps:merge(Locals, maps:from_list(Declared))}.
+declare_locals(Fns, #emit_context{locals = Locals, definition = {Definition, _, _}} = Context) ->
+    Declared = [{Number, #local_fn{lifted_name = lifted_name(Definition, Position),
+                                   captured = closed_over(Function, Context),
+                                   function = Function, position = Position}}
+                || Fn <- Fns, {_, {local_fn, Number, Position, Function}} <- [sourced(Fn)]],
+    Closed = closed_through(maps:from_list(Declared)),
+    Context#emit_context{locals = maps:merge(Locals, Closed)}.
 
-statement_pattern({bind, _, _, Pattern}) -> [Pattern];
-statement_pattern({unwrap, _, _, _, Pattern}) -> [Pattern];
-statement_pattern(_) -> [].
+%% What a local fn's Function closes over by itself, in order: the locals
+%% its form names and does not bind, an enclosing block's fn standing for
+%% what that fn closes over, and its own block's by its number, itself
+%% among them where it calls itself; what each lambda bound outside it that
+%% it spawns on a peer captures, which the spawn writes (report §3.11); and
+%% the members of the enclosing requirements its body uses, its own
+%% requirement's aside (§4.9).
+closed_over({function, {scheme, _, _, Own}, _, Body} = Function,
+            #emit_context{locals = Locals, members = Members, let_lambdas = LetLambdas}) ->
+    Free = captures(Function),
+    Sent = [Captured || Number <- peer_spawned(Body, []), lists:member(Number, Free),
+                        is_map_key(Number, LetLambdas),
+                        Captured <- captures(maps:get(Number, LetLambdas))],
+    Used = [Member || Member <- required(Body, []), not lists:member(Member, Own),
+                      is_map_key(Member, Members)],
+    Enclosing = fun(Number) ->
+                        case Locals of
+                            #{Number := #local_fn{captured = Captured}} -> Captured;
+                            _ -> [Number]
+                        end
+                end,
+    lists:usort(lists:flatmap(Enclosing, Free ++ Sent) ++ Used).
 
-%% A local fn of the block whose fns are Numbers, as its #local_fn{}, from
-%% the scope the block opens in, Context. Its free locals are those its
-%% form names and does not bind, its own number among them where it calls
-%% itself: the block's fns it references, the locals of the scope or the
-%% block's lets it captures, and the enclosing blocks' fns, whose captures
-%% it closes over in turn (report §4.2, §5.4).
-declared_local(Fn, Numbers, BlockLets,
-               #emit_context{variables = Variables, locals = Locals,
-                             definition = {Definition, _, _}} = Context) ->
-    {Source, {local_fn, Number, Position, {function, Scheme, _, Body} = Function}} =
-        sourced(Fn),
-    Free = lists:usort(captures(Function)),
-    References = [Local || Local <- Free, lists:member(Local, Numbers)],
-    Captured = [Local || Local <- Free, not lists:member(Local, Numbers),
-                         is_map_key(Local, Variables) orelse lists:member(Local, BlockLets)],
-    Enclosing = lists:append([captured_variables(Local, Context)
-                              || Local <- Free, not lists:member(Local, Numbers),
-                                 not lists:member(Local, Captured), is_map_key(Local, Locals)]),
-    {Number, #local_fn{lifted_name = lifted_name(Definition, Position), captured = Captured,
-                       enclosing = lists:usort(Enclosing), references = References,
-                       members = enclosing_members(Body, Scheme, Context), function = Function,
-                       position = Position, source = Source}}.
+%% The local fns of one block, Declared, each closing over what the fns of
+%% the block it references close over, in place of their numbers. Fns that
+%% reference one another close over the same; the others are taken after
+%% those they reference, so that each is read once.
+closed_through(Declared) ->
+    Graph = digraph:new(),
+    [digraph:add_vertex(Graph, Number) || Number := _ <- Declared],
+    [digraph:add_edge(Graph, Number, Referenced)
+     || Number := #local_fn{captured = Captured} <- Declared,
+        Referenced <- Captured, is_map_key(Referenced, Declared)],
+    Condensed = digraph_utils:condensation(Graph),
+    Components = lists:reverse(digraph_utils:topsort(Condensed)),
+    digraph:delete(Condensed),
+    digraph:delete(Graph),
+    lists:foldl(fun(Component, Closed) ->
+                        maps:merge(Closed, closed_component(maps:with(Component, Declared), Closed))
+                end, #{}, Components).
 
-%% Report §4.9: the parameters of the enclosing requirements' members a
-%% local fn's body uses, which it closes over, its own requirement's aside.
-enclosing_members(Body, {scheme, _, _, Own}, #emit_context{members = Members}) ->
-    Used = required(Body, []),
-    lists:usort([maps:get(Key, Members) || Key <- Used, not lists:member(Key, Own),
-                                           is_map_key(Key, Members)]).
+%% The local fns of one Component, which reference one another and those
+%% of the block already Closed.
+closed_component(Component, Closed) ->
+    Reached = fun(Key) ->
+                      case Closed of
+                          #{Key := #local_fn{captured = Captured}} -> Captured;
+                          _ when is_map_key(Key, Component) -> [];
+                          _ -> [Key]
+                      end
+              end,
+    All = lists:usort([Key || _ := #local_fn{captured = Captured} <- Component,
+                              Referenced <- Captured, Key <- Reached(Referenced)]),
+    maps:map(fun(_, Local) -> Local#local_fn{captured = All} end, Component).
 
-%% The members of requirements a form names, each {Number, Member}.
+%% The locals a form gives one of the operations that start a function on a
+%% peer (peer_spawn/6), alone or under `restarting`, before Acc.
+peer_spawned({call, Callee, Args}, Acc) ->
+    Named = case sourced(Callee) of
+                {_, {var, {named, ['Peer', _]}, _}} -> lists:flatmap(fun spawned_number/1, Args);
+                _ -> []
+            end,
+    peer_spawned([Callee | Args], Named ++ Acc);
+peer_spawned(Term, Acc) when is_tuple(Term) ->
+    peer_spawned(tuple_to_list(Term), Acc);
+peer_spawned(Terms, Acc) when is_list(Terms) ->
+    lists:foldl(fun peer_spawned/2, Acc, Terms);
+peer_spawned(_, Acc) ->
+    Acc.
+
+%% The number of the local an argument names, alone or under `restarting`.
+spawned_number(Arg) ->
+    case sourced(Arg) of
+        {_, {var, {local, Number}, _}} -> [Number];
+        {_, {call, _, [_, Restarted]}} -> spawned_number(Restarted);
+        _ -> []
+    end.
+
+%% The members of requirements a form names, each {Number, Member}, `show`
+%% at a type built from type variables naming each variable's (report §4.9,
+%% Appendix E.1).
 required({required, {variable, Number}, Member}, Acc) ->
     [{Number, Member} | Acc];
+required({shown, Type, _}, Acc) ->
+    [{Number, show} || {variable, Number} <- type_variables(Type)] ++ Acc;
 required(Term, Acc) when is_tuple(Term) ->
     required(tuple_to_list(Term), Acc);
 required(Terms, Acc) when is_list(Terms) ->
@@ -3300,56 +3307,51 @@ required(Terms, Acc) when is_list(Terms) ->
 required(_, Acc) ->
     Acc.
 
-%% The Erlang variables a local fn closes over, which its lifted function
-%% takes first, in order, each once.
-captured_variables(Number, #emit_context{locals = Locals, variables = Variables}) ->
-    lists:usort(captured_variables([Number], Locals, Variables, [], [])).
+%% The values a local fn closes over, which its lifted function takes
+%% first, as a call of it passes them where it stands.
+captured_forms(Number, #emit_context{variables = Variables, locals = Locals,
+                                     members = Members}) ->
+    #{Number := #local_fn{captured = Captured}} = Locals,
+    [case Key of
+         {_, _} -> erl_syntax:variable(maps:get(Key, Members));
+         _ -> variable_form(maps:get(Key, Variables))
+     end || Key <- Captured].
 
-captured_variables([], _Locals, _Variables, _Seen, Acc) ->
-    Acc;
-captured_variables([Number | Rest], Locals, Variables, Seen, Acc) ->
-    case lists:member(Number, Seen) of
-        true ->
-            captured_variables(Rest, Locals, Variables, Seen, Acc);
-        false ->
-            #local_fn{captured = Captured, enclosing = Enclosing, references = References,
-                      members = Members, snapshot = Snapshot} = maps:get(Number, Locals),
-            Scope = case Snapshot of pending -> Variables; _ -> Snapshot end,
-            Found = [variable_atom(maps:get(CapturedNumber, Scope))
-                     || CapturedNumber <- Captured]
-                ++ Enclosing
-                ++ Members,
-            captured_variables(References ++ Rest, Locals, Variables, [Number | Seen],
-                               Found ++ Acc)
-    end.
-
-%% The lifted functions of a block, once every declaration has passed.
+%% The lifted functions of a block, once every `let` has passed.
 emit_locals(Fns, Context) ->
     lists:foldl(fun emit_local/2, Context, Fns).
 
+%% A local fn's lifted function, made once: a guard is compiled for each of
+%% its clause's alternatives, and a lambda a `let` binds both where it
+%% stands and as the entry of a spawn on a peer (lambda_entry/6), and with
+%% them the local fns they hold.
 emit_local(Fn, #emit_context{variables = Variables, locals = Locals, members = Members,
-                             definition = {_, _, QualifiedName},
+                             definition = {_, _, QualifiedName}, local_functions = Made,
                              inner_position = Inner} = Context) ->
     {Source, {local_fn, Number, Position, {function, Scheme, Params, Body}}} = sourced(Fn),
-    #local_fn{lifted_name = LiftedName, captured = Captured, snapshot = Snapshot} =
-        maps:get(Number, Locals),
-    Captures = captured_variables(Number, Context),
-    CapturedVariables = maps:from_list([{CapturedNumber, maps:get(CapturedNumber, Snapshot)}
-                                       || CapturedNumber <- Captured]),
-    {Head, Context1} = head_patterns(Params, Scheme,
-                                     Context#emit_context{variables = CapturedVariables,
-                                                          inner_position = Position}),
-    {BodyForms, Context2} = body(Body, Context1),
-    Clause = at(Source, erl_syntax:clause([erl_syntax:variable(Variable) || Variable <- Captures]
-                                          ++ Head, none, BodyForms)),
-    Function = at(Source, erl_syntax:function(erl_syntax:atom(LiftedName), [Clause])),
-    Text = "a local function of " ++ ern_namespace:text(QualifiedName)
-        ++ case local_name(Source) of
-               none -> "";
-               Name -> ", " ++ atom_to_list(Name)
-           end,
-    Context2#emit_context{variables = Variables, members = Members, inner_position = Inner,
-                          lifted = [with_comment(Function, Text) | Context2#emit_context.lifted]}.
+    #{Number := #local_fn{lifted_name = LiftedName, captured = Captured}} = Locals,
+    case Made of
+        #{LiftedName := _} ->
+            Context;
+        _ ->
+            Opened = Context#emit_context{variables = parameters(Captured, Variables),
+                                          local_functions = Made#{LiftedName => true},
+                                          inner_position = Position},
+            {Head, Context1} = head_patterns(Params, Scheme, Opened),
+            {BodyForms, Context2} = body(Body, Context1),
+            Clause = at(Source, erl_syntax:clause(captured_forms(Number, Opened) ++ Head, none,
+                                                  BodyForms)),
+            Function = at(Source, erl_syntax:function(erl_syntax:atom(LiftedName), [Clause])),
+            Text = "a local function of " ++ ern_namespace:text(QualifiedName)
+                ++ case local_name(Source) of
+                       none -> "";
+                       Name -> ", " ++ atom_to_list(Name)
+                   end,
+            Context2#emit_context{variables = Variables, members = Members,
+                                  inner_position = Inner,
+                                  lifted = [with_comment(Function, Text)
+                                            | Context2#emit_context.lifted]}
+    end.
 
 %% The locals a pattern binds, in the order it binds them.
 pattern_numbers(Pattern) ->
@@ -3367,9 +3369,8 @@ match_clauses(ScrutineeForm, Clauses, Context) ->
     InScope = maps:keys(Context#emit_context.variables),
     case lists:all(fun(Clause) -> has_erlang_guard(Clause, InScope) end, Clauses) of
         true ->
-            {Parts, Context1} = lists:mapfoldl(fun simple_clauses/2, Context, Clauses),
-            {Bindings, Forms} = join_parts(Parts),
-            {with_bindings(Bindings, erl_syntax:case_expr(ScrutineeForm, Forms)), Context1};
+            {Forms, Context1} = all_simple_clauses(Clauses, Context),
+            {erl_syntax:case_expr(ScrutineeForm, Forms), Context1};
         false ->
             {[ScrutineeName], Context1} = fresh_variables(1, "Scrutinee", Context),
             Scrutinee = erl_syntax:variable(ScrutineeName),
@@ -3394,28 +3395,20 @@ has_erlang_guard(Clause, InScope) ->
 general_clauses(Scrutinee, Clauses, InScope, #emit_context{variables = Variables} = Context) ->
     case lists:splitwith(fun(Clause) -> has_erlang_guard(Clause, InScope) end, Clauses) of
         {Simple, []} ->
-            {Parts, Context1} = lists:mapfoldl(fun simple_clauses/2, Context, Simple),
-            {Bindings, Forms} = join_parts(Parts),
-            {with_bindings(Bindings, erl_syntax:case_expr(Scrutinee, Forms)), Context1};
+            {Forms, Context1} = all_simple_clauses(Simple, Context),
+            {erl_syntax:case_expr(Scrutinee, Forms), Context1};
         {Simple, [Guarded | After]} ->
             {Fallthrough, Context1} = fallthrough(Scrutinee, After, InScope, Context),
-            {Parts, Context2} = guarded_parts(Simple, Guarded, Fallthrough, Context1),
-            {Bindings, Forms} = join_parts(Parts),
+            {SimpleForms, Context2} = all_simple_clauses(Simple, Context1),
+            {GuardedForms, Context3} = guarded_clauses(Guarded, Fallthrough, Context2),
             Otherwise = erl_syntax:clause([erl_syntax:underscore()], none, [Fallthrough]),
-            {with_bindings(Bindings, erl_syntax:case_expr(Scrutinee, Forms ++ [Otherwise])),
-             Context2#emit_context{variables = Variables}}
+            {erl_syntax:case_expr(Scrutinee, SimpleForms ++ GuardedForms ++ [Otherwise]),
+             Context3#emit_context{variables = Variables}}
     end.
 
-%% The parts of the clauses Simple, whose guards are Erlang guards, and of
-%% the clause Guarded after them, which falls through to Fallthrough.
-guarded_parts(Simple, Guarded, Fallthrough, Context) ->
-    {Parts, Context1} = lists:mapfoldl(fun simple_clauses/2, Context, Simple),
-    {GuardedPart, Context2} = guarded_clauses(Guarded, Fallthrough, Context1),
-    {Parts ++ [GuardedPart], Context2}.
-
-%% The Erlang clauses of a clause whose guard is no Erlang guard, and the
-%% bindings they need: an alternative's each (alternatives/3), the guard
-%% a test inside each, which falls through where it is false.
+%% The Erlang clauses of a clause whose guard is no Erlang guard: an
+%% alternative's each (alternatives/3), the guard a test inside each, which
+%% falls through to Fallthrough where it is false.
 guarded_clauses(Clause, Fallthrough, Context) ->
     {_, {clause, Pattern, Guard, ClauseBody}} = sourced(Clause),
     case sourced(Pattern) of
@@ -3432,7 +3425,7 @@ guarded_clauses(Clause, Fallthrough, Context) ->
         _ ->
             {PatternForm, PatternGuard, Context1} = clause_head(Pattern, none, Context),
             {Test, Context2} = guarded_body(Guard, ClauseBody, Fallthrough, Context1),
-            {{[], [erl_syntax:clause([PatternForm], PatternGuard, [Test])]}, Context2}
+            {[erl_syntax:clause([PatternForm], PatternGuard, [Test])], Context2}
     end.
 
 %% A guard that is no Erlang guard and the body it guards, which falls
@@ -3450,19 +3443,27 @@ guarded_body(Guard, ClauseBody, Fallthrough, Context) ->
 %% raise, which the checker's coverage leaves unreached (report §5.9).
 fallthrough(_, [], _, Context) ->
     {call_remote(erlang, error, [erl_syntax:atom(no_match)]), Context};
-fallthrough(Scrutinee, [First | _] = After, InScope,
-            #emit_context{definition = {_, _, QualifiedName}} = Context) ->
-    {Name, Context1} = fallthrough_name(Context),
+fallthrough(Scrutinee, [First | _] = After, InScope, Context) ->
+    {Name, Context1} = clause_function_name("fallthrough", Context),
     {Body, Context2} = general_clauses(Scrutinee, After, InScope, Context1),
-    ScrutineeName = erl_syntax:variable_name(Scrutinee),
-    Arguments = [Scrutinee | [erl_syntax:variable(Variable) || Variable <- outer_variables(Body),
-                                                               Variable =/= ScrutineeName]],
     {Source, _} = sourced(First),
-    Clause = at(Source, erl_syntax:clause(Arguments, none, [Body])),
+    {Outer, Context3} = clause_function(Source, Name, [Scrutinee], [Body],
+                                        "the clauses a guard falls through to", Context2),
+    {erl_syntax:application(erl_syntax:atom(Name), [Scrutinee | Outer]), Context3}.
+
+%% The function Name of the unit, made of clauses of the definition being
+%% compiled, as Text says. It takes the Parameters given and then every
+%% other variable its body reads from the scope the clauses stand in, each
+%% by the name it has there; those others are answered, since a call passes
+%% them after the parameters.
+clause_function(Source, Name, Parameters, BodyForms, Text,
+                #emit_context{definition = {_, _, QualifiedName}, lifted = Lifted} = Context) ->
+    Outer = [erl_syntax:variable(Variable)
+             || Variable <- outer_variables(erl_syntax:clause(Parameters, none, BodyForms))],
+    Clause = at(Source, erl_syntax:clause(Parameters ++ Outer, none, BodyForms)),
     Function = at(Source, erl_syntax:function(erl_syntax:atom(Name), [Clause])),
-    Text = "the clauses a guard of " ++ ern_namespace:text(QualifiedName) ++ " falls through to",
-    {erl_syntax:application(erl_syntax:atom(Name), Arguments),
-     Context2#emit_context{lifted = [with_comment(Function, Text) | Context2#emit_context.lifted]}}.
+    Comment = Text ++ " in " ++ ern_namespace:text(QualifiedName),
+    {Outer, Context#emit_context{lifted = [with_comment(Function, Comment) | Lifted]}}.
 
 %% The variables a form reads from the scope it stands in, in the order it
 %% first names them, which is the form's and not its names', so that a
@@ -3539,7 +3540,12 @@ simple_clause(Source, Pattern, Guard, ClauseBody, #emit_context{variables = Vari
     {at(Source, erl_syntax:clause([PatternForm], GuardForm, BodyForms)),
      Context2#emit_context{variables = Variables}}.
 
-%% The Erlang clauses of one Ernest clause and the bindings they need.
+%% The Erlang clauses of Clauses, whose guards are Erlang guards or none.
+all_simple_clauses(Clauses, Context) ->
+    {Forms, Context1} = lists:mapfoldl(fun simple_clauses/2, Context, Clauses),
+    {lists:append(Forms), Context1}.
+
+%% The Erlang clauses of one Ernest clause.
 simple_clauses(Clause, Context) ->
     {Source, {clause, Pattern, Guard, ClauseBody}} = sourced(Clause),
     case sourced(Pattern) of
@@ -3556,53 +3562,57 @@ simple_clauses(Clause, Context) ->
             alternatives(Clause, MakeClause, Context);
         _ ->
             {Form, Context1} = simple_clause(Source, Pattern, Guard, ClauseBody, Context),
-            {{[], [Form]}, Context1}
+            {[Form], Context1}
     end.
-
-join_parts(Parts) ->
-    {lists:append([PartBindings || {PartBindings, _} <- Parts]),
-     lists:append([PartForms || {_, PartForms} <- Parts])}.
 
 with_bindings([], Form) -> Form;
 with_bindings(Bindings, Form) -> erl_syntax:block_expr(Bindings ++ [Form]).
 
 %% Report §5.9: a clause with pattern alternatives is one Erlang clause per
-%% alternative. The body is compiled once, into a fun over the variables
-%% every alternative binds, and each clause calls it; MakeClause builds a
-%% clause from the clause's source, the pattern form, the Ernest guard, and
-%% that call.
+%% alternative. The body is compiled once, to a function of the unit
+%% (shared_body/4), and each clause's last call is of it, so that a loop
+%% through the body keeps constant stack (§10). MakeClause builds a clause
+%% from the clause's source, the pattern form, the Ernest guard, and that
+%% call.
 alternatives(Clause, MakeClause, Context) ->
     {Source, {clause, Pattern, Guard, ClauseBody}} = sourced(Clause),
     {_, {alternatives, [First | _] = Alternatives}} = sourced(Pattern),
-    Numbers = pattern_numbers(First),
-    {[BodyName], Context1} = fresh_variables(1, "Body", Context),
-    #emit_context{variables = Variables, pattern_guards = Guards} = Context1,
-    BodyFunction = erl_syntax:variable(BodyName),
-    {_, PatternContext} = pattern(First, Context1#emit_context{pattern_guards = []}),
-    Params = bound_variables(Numbers, PatternContext),
-    {BodyForms, BodyContext} = body(ClauseBody,
-                                    PatternContext#emit_context{pattern_guards = Guards}),
-    Bind = erl_syntax:match_expr(BodyFunction,
-                                 erl_syntax:fun_expr([erl_syntax:clause(Params, none, BodyForms)])),
-    {Forms, Context2} =
-        lists:mapfoldl(fun(Alternative, Acc) ->
-                           {PatternForm, Acc1} =
-                               pattern(Alternative, Acc#emit_context{pattern_guards = []}),
-                           Args = bound_variables(Numbers, Acc1),
-                           Call = [at(Source, erl_syntax:application(BodyFunction, Args))],
-                           {Form, Acc2} = MakeClause(Source, PatternForm, Guard, Call, Acc1),
-                           #emit_context{variables = Before, pattern_guards = Kept} = Acc,
-                           {Form, Acc2#emit_context{variables = Before, pattern_guards = Kept}}
-                       end, BodyContext#emit_context{variables = Variables}, Alternatives),
-    {{[Bind], Forms}, Context2}.
+    {Call, Context1} = shared_body(Source, First, ClauseBody, Context),
+    lists:mapfoldl(fun(Alternative,
+                       #emit_context{variables = Variables, pattern_guards = Guards} = Acc) ->
+                       {PatternForm, Acc1} =
+                           pattern(Alternative, Acc#emit_context{pattern_guards = []}),
+                       {Form, Acc2} = MakeClause(Source, PatternForm, Guard, [Call(Acc1)], Acc1),
+                       {Form, Acc2#emit_context{variables = Variables, pattern_guards = Guards}}
+                   end, Context1, Alternatives).
 
-%% The Erlang variables of the locals a pattern bound.
-bound_variables(Numbers, #emit_context{variables = Variables}) ->
-    [erl_syntax:variable(variable_atom(maps:get(Number, Variables))) || Number <- Numbers].
+%% The body a clause's alternatives share, as a function of the unit of the
+%% locals each alternative binds, which are those First binds, and its call
+%% where an alternative has bound them. Report §3.1: the call gives each as
+%% the program reads it, since one alternative may bind by a float segment
+%% what another binds plainly.
+shared_body(Source, First, ClauseBody,
+            #emit_context{variables = Variables, pattern_guards = Guards} = Context) ->
+    Numbers = pattern_numbers(First),
+    {_, #emit_context{variables = Bound} = Context1} = pattern(First, Context),
+    Locals = parameters(Numbers, Bound),
+    {Name, Context2} = clause_function_name("body", Context1#emit_context{pattern_guards = Guards}),
+    {BodyForms, Context3} =
+        body(ClauseBody, Context2#emit_context{variables = maps:merge(Variables, Locals)}),
+    Parameters = [erl_syntax:variable(maps:get(Number, Locals)) || Number <- Numbers],
+    {Outer, Context4} = clause_function(Source, Name, Parameters, BodyForms,
+                                        "a body alternatives share", Context3),
+    Call = fun(#emit_context{variables = InForce}) ->
+                   Given = [variable_form(maps:get(Number, InForce)) || Number <- Numbers],
+                   at(Source, erl_syntax:application(erl_syntax:atom(Name), Given ++ Outer))
+           end,
+    {Call, Context4#emit_context{variables = Variables}}.
 
 %% Report §6.3's guard expression over the locals in Bound, the clause's
 %% and the enclosing function's: it is an Erlang guard. A name bound at top
-%% level is read through its getter, a call, so it is not one.
+%% level, a computed binding's read through its getter, a call (§11.1), is
+%% taken for none, a constant's with it, but where it was read before the
+%% clauses (read_before/2).
 is_erlang_guard(Guard, Bound) ->
     {_, Node} = sourced(Guard),
     is_guard_node(Node, Bound).
@@ -3716,15 +3726,15 @@ pattern_form({bitstring, Segments}, _, #emit_context{outer = Outer} = Context) -
     %% here, in the scope before the pattern and of the earlier segments;
     %% a `bytes` segment is Erlang's `binary`, so an unaligned rest fails
     %% the match
-    Segment = fun(SegmentForm, {Acc, SizeScope}) ->
+    Segment = fun(SegmentForm, {Acc, InForce}) ->
                   {Spec, ValuePattern} = segment_spec(SegmentForm),
-                  {SizeForm, Acc1} = size_form(Spec, Acc#emit_context{variables = SizeScope}),
+                  {SizeForm, Acc1} = size_form(Spec, Acc#emit_context{variables = InForce}),
                   {ValueForm, Acc2} =
                       bits_pattern_value(Spec, ValuePattern,
                                          Acc1#emit_context{variables = Acc#emit_context.variables}),
                   Bound = maps:with(pattern_numbers(ValuePattern), Acc2#emit_context.variables),
                   {erl_syntax:binary_field(ValueForm, SizeForm, type_specs(Spec)),
-                   {Acc2, maps:merge(SizeScope, Bound)}}
+                   {Acc2, maps:merge(InForce, Bound)}}
               end,
     {Fields, {Context1, _}} = lists:mapfoldl(Segment, {Context, Outer}, Segments),
     {erl_syntax:binary(Fields), Context1}.
@@ -3884,16 +3894,21 @@ bind(Number, Name, #emit_context{variables = Variables, counter = Counter} = Con
 
 %% Report §3.1: a variable a float segment bound may hold the runtime's
 %% negative zero, so the map holds {zero, V} and each read is V + 0.0,
-%% which is 0.0 for either zero and V otherwise; a capture passes V itself,
-%% and the reads inside normalize it the same way.
+%% which is 0.0 for either zero and V otherwise; a fun that captures it
+%% holds V itself, and the reads inside normalize it the same way.
 variable_form({zero, Variable}) ->
     erl_syntax:infix_expr(erl_syntax:variable(Variable), erl_syntax:operator('+'),
                           erl_syntax:float(0.0));
 variable_form(Variable) ->
     erl_syntax:variable(Variable).
 
-variable_atom({zero, Variable}) -> Variable;
-variable_atom(Variable) -> Variable.
+%% The locals Numbers as the parameters of a function a call gives them, each
+%% by the variable it has in Variables, which holds no negative zero there,
+%% since a call gives it as a read does (variable_form/1).
+parameters(Numbers, Variables) ->
+    maps:map(fun(_, {zero, Variable}) -> Variable;
+                (_, Variable) -> Variable
+             end, maps:with(Numbers, Variables)).
 
 erlang_variable(none, Count) ->
     list_to_atom("L_" ++ integer_to_list(Count));

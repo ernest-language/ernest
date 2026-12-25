@@ -4650,6 +4650,15 @@ twins(Dir, Changed) ->
             "    fn local() : Unit =\n"
             "        Io.println(\"local ran \" <> Int.toString(n + 37));\n"
             "    Io.println(\"local: \" <> started(Peer.spawn(server, local, waitMs())));\n"
+            "    let bound = fn() = {\n"
+            "        fn total(k : Int) : Int = if k == 0 then n else 1 + total(k - 1);\n"
+            "        Io.println(\"bound ran \" <> Int.toString(total(38)))\n"
+            "    };\n"
+            "    Io.println(\"bound: \" <> started(Peer.spawn(server, bound, waitMs())));\n"
+            "    let told = fn() = Io.println(\"told ran \" <> Int.toString(n + 39));\n"
+            "    fn telling() : Either(Io.Error, Address(Never)) =\n"
+            "        Peer.spawn(server, told, waitMs());\n"
+            "    Io.println(\"told: \" <> started(telling()));\n"
             "    let once = RestartLimit(restarts = 1, within = 1000);\n"
             "    let restarted = Peer.spawn(server, restarting(once, Twin.worked), waitMs());\n"
             "    Io.println(\"restarting: \" <> started(restarted))\n"
@@ -4687,9 +4696,10 @@ twins(Dir, Changed) ->
 %% lacks, the server saying which, and the answer carrying it (Appendix
 %% E.1); one whose reach lacks both names one of them. A function that
 %% names no binding of a module whose binding the server never ran spawns.
-%% A lambda and a local fn spawn by identity with what they captured, and
-%% `restarting(limit, f)` spawns. Written with the code, after it: a
-%% regression test
+%% A lambda and a local fn spawn by identity with what they captured, a
+%% lambda a `let` binds that holds a local fn and one a local fn spawns
+%% among them, and `restarting(limit, f)` spawns. Written with the code,
+%% after it: a regression test
 two_builds_test_() ->
     ern_harness:nodes_test({waits, 8}, fun two_builds/1).
 
@@ -4718,12 +4728,13 @@ two_builds(Base) ->
     [ern_harness:has(Out, Line)
      || Line <- ["stable: Some(42)", "shape: Io.OtherType", "same: Right",
                  "changed: Right", "binding: " ++ Binding, "module: " ++ Module,
-                 "names no binding: Right", "lambda: Right", "local: Right", "restarting: Right"]],
+                 "names no binding: Right", "lambda: Right", "local: Right", "bound: Right",
+                 "told: Right", "restarting: Right"]],
     ?assertMatch([_], [Lacked || Lacked <- [Binding, Module],
                                  string:find(Out, "lacks two: " ++ Lacked) =/= nomatch]),
     [ern_harness:has(ServerOut, Line)
-     || Line <- ["same ran", "quiet ran", "lambda ran 42", "local ran 43", "restarting ran",
-                 "the first build"]],
+     || Line <- ["same ran", "quiet ran", "lambda ran 42", "local ran 43", "bound ran 44",
+                 "told ran 45", "restarting ran", "the first build"]],
     ?assertEqual(nomatch, string:find(ServerOut, "the second build")),
     ?assertEqual(nomatch, string:find(ServerOut, "never run on the server")),
     ?assertEqual(nomatch, string:find(ServerErr, "Asker.spawned:25")),

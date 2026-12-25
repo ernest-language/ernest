@@ -58,20 +58,21 @@ Each build is an agent's, from a brief that names its lines. A line under *By th
 
 **The canonical form and the emitter**
 
-- **C2b 1, 2**: local functions of one name in different blocks share a number, and a program answers wrong, never ends or stops the compiler. A size in a second alternative reads an outer variable. Both change what a definition hashes to, so `FORM_VERSION` becomes 6. Appendix H moves it only with a release that changes the form, so the fixes go out in 0.17.0 and in no patch of 0.16.
-- **C2b 14, 15, 16, 17, 18, 19**: a test each.
-- **C2b 3, 4, 6, 7, 8, 9, 10, 11, 12, 13**: comments, names and clauses nothing reaches.
-- **C3 2, 3, 4, 5, 6, 7, 8**: a negative zero through an or-pattern, four programs that stop the compiler, a process `Code.running` misses, and a trace that loses its function.
-- **C3 9**: the binary form stands at its source, so the fault has its line. Its cause stays `error:system_limit`, the host's limit of §7.4.
-- **C3 10**: §5.11 gains the sentence that a segment's fault may come after a later segment is evaluated.
-- **C3 11, 12**: the typed generator writes or-patterns with guards and `as`, and each rule without a test gains one.
-- **C3 13, 14, 15, 16, 17, 18, 19, 20, 21**: comments, a name and clauses nothing reaches. C3 21's two are removed only where a run shows that nothing reaches them.
+- **C2b 1, 2**: local functions of one name in different blocks share a number, and a program answers wrong, never ends or stops the compiler. A size in a second alternative reads an outer variable. Both change what a definition hashes to, so `FORM_VERSION` becomes 6. Appendix H moves it only with a release that changes the form, so the fixes go out in 0.17.0 and in no patch of 0.16. Done 2026-12-25.
+- **C2b 14, 15, 16, 17, 18, 19**: a test each. Done 2026-12-25.
+- **C2b 3, 4, 6, 7, 8, 9, 10, 11, 12, 13**: comments, names and clauses nothing reaches. Done 2026-12-25.
+- **C3 2, 3, 4, 5, 6, 7, 8**: a negative zero through an or-pattern, four programs that stop the compiler, a process `Code.running` misses, and a trace that loses its function. Done 2026-12-25.
+- **C3 9**: the binary form stands at its source, so the fault has its line. Its cause stays `error:system_limit`, the host's limit of §7.4. Done 2026-12-25.
+- **C3 10**: §5.11 gains the sentence that a segment's fault may come after a later segment is evaluated. Done 2026-12-25.
+- **C3 11, 12**: the typed generator writes or-patterns with guards and `as`, and each rule without a test gains one. Done 2026-12-25. The false guard's waits for C3 1.
+- **C3 13, 14, 15, 16, 17, 18, 19, 20, 21**: comments, a name and clauses nothing reaches. C3 21's two are removed only where a run shows that nothing reaches them. Done 2026-12-25.
 
 **The checker**
 
 - **C2a 2, 3**: two holes in equality's soundness, first: functions and addresses are compared.
 - **C2a 1, 4, 5**: three crashes of the compiler.
-- **C2a 6, 7, 8, 10, 11, 12, 13**: sound programs refused, one unsound one accepted, and two notes. C2a 6's code follows §3.9's value positions as the report has them.
+- **C2a 6, 7, 8, 10, 12, 13**: sound programs refused, and two notes. C2a 6's code follows §3.9's value positions as the report has them.
+- **C2a 11**: an unsound program accepted, a peer's body that shows a value of a requirement's type. Done 2026-12-25, with the emitter's build.
 - **C2a 14**: a test for each rule named.
 - **C2a 15, 16, 17, 18, 19, 20, 21, 22, 23, 24**: names, comments and code written twice.
 
@@ -194,9 +195,9 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **By the session**
 
-- **C1 4**: §11.6's sentence loses "or an operator". An operator after a closing brace begins the next line, as the layout has it.
-- **C1 8**: §11.6 says that an `if` after a `then` begins the next line.
-- **C2b 5; C6a 15**: two lines of the map.
+- **C1 4**: §11.6's sentence loses "or an operator". An operator after a closing brace begins the next line, as the layout has it. Done 2026-12-25.
+- **C1 8**: §11.6 says that an `if` after a `then` begins the next line. Done 2026-12-25.
+- **C2b 5; C6a 15**: two lines of the map. Done 2026-12-25.
 - **E1 2, 5, 6, 7, 8, 10, 16, 18, 21**: pages, and E.14's and E.18's sentences. E1 15's comments point at one copy.
 - **E1 15**: the comments alone. The helpers stay in each module, as E1 23 has it.
 - **E3a 9, 10, 13**: pages, and G.13's sentences.

@@ -1032,6 +1032,64 @@ records_not_of_kind_test() ->
                   end, Forms),
     ?assertEqual([<<"Right(Unit)">>], ran(Program)).
 
+%% Appendix E.28, Appendix H: a compiled form that records a definition with
+%% another form than its hash is of is Invalid, a definition alone and a
+%% member of a group alike, and with a group's members of other positions
+%% than its forms have, and the form as it was built loads. Written after
+%% the code
+forged_forms_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "plug/numbers.ern",
+          "export fn one() : Int = 1\n"
+          "export fn isEven(n : Int) : Bool = if n == 0 then true else isOdd(n - 1)\n"
+          "export fn isOdd(n : Int) : Bool = if n == 0 then false else isEven(n - 1)\n"),
+    built(Lib, "plug/numbers.ern"),
+    Numbers = filename:join(Lib, "plug/numbers.erc"),
+    {ok, Beam} = file:read_file(Numbers),
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit =\n"
+                 "    Io.println(Io.show(Code.load(Path(\"" ++ Numbers ++ "\"))))\n"),
+    built(Dir, "main.ern"),
+    Program = filename:rootname(Main) ++ ".erc",
+    %% each literal of the definition named another value of its kind
+    Changed = fun(Name) ->
+                      fun(#definition{qualified_name = QualifiedName, form = Form} = Definition) ->
+                              case lists:last(QualifiedName) of
+                                  Name -> Definition#definition{form = other_literals(Form)};
+                                  _ -> Definition
+                              end
+                      end
+              end,
+    Swapped = fun(#definition{group = {Hash, Position}} = Definition) ->
+                      Definition#definition{group = {Hash, 3 - Position}};
+                 (Definition) ->
+                      Definition
+              end,
+    lists:foreach(
+      fun(Change) ->
+              Forged = ern_helpers:forge(
+                         Beam, binary_to_list(ern_canonical:chunk_name()),
+                         fun({Version, #recorded{definitions = Definitions} = Recorded}) ->
+                                 Others = lists:map(Change, Definitions),
+                                 ?assertNotEqual(Definitions, Others),
+                                 {Version, Recorded#recorded{definitions = Others}}
+                         end),
+              ok = file:write_file(Numbers, Forged),
+              ?assertEqual([<<"Left(Io.Invalid)">>], ran(Program))
+      end, [Changed(one), Changed(isOdd), Swapped]),
+    ok = file:write_file(Numbers, Beam),
+    ?assertEqual([<<"Right(Unit)">>], ran(Program)).
+
+%% A form with each integer literal one more and each Bool literal the
+%% other.
+other_literals({literal, int, Value}) -> {literal, int, Value + 1};
+other_literals({literal, bool, Value}) -> {literal, bool, not Value};
+other_literals(Term) when is_tuple(Term) ->
+    list_to_tuple(other_literals(tuple_to_list(Term)));
+other_literals(Terms) when is_list(Terms) -> lists:map(fun other_literals/1, Terms);
+other_literals(Term) -> Term.
+
 %% Appendix E.28, report §4.1, §11.1: a module of a cycle through the load
 %% path is Invalid, whichever of its modules is loaded: Plug.A uses Plug.B,
 %% and B, compiled against an earlier A that used nothing, uses A. A
@@ -1532,6 +1590,92 @@ running_after_a_fallthrough_program() ->
     "    List.forEach(processes, ping);\n"
     "    counted(\"untimed\", List.size(Code.running(untimed)));\n"
     "    counted(\"timed\", List.size(Code.running(timed)));\n"
+    "    counted(\"lambda host\", List.size(Code.running(lambdaHost)));\n"
+    "    counted(\"local host\", List.size(Code.running(localHost)));\n"
+    "    List.forEach(processes, fn(process) = send(process, Stop))\n"
+    "}\n".
+
+%% Appendix E.28, report §5.9: a process that waits in the body an
+%% or-pattern's alternatives share, in the definition's own body, is
+%% listed, whether the clause is a receive's or a match's, though the tail
+%% call to that body leaves no other frame of the definition on its stack;
+%% one that waits in such a body in a lambda written in the definition, or
+%% in a local fn of it spawned, is not, so each host is listed alone. A
+%% regression test: the first two were not listed
+running_in_a_shared_body_test() ->
+    Dir = tmp(),
+    Main = write(Dir, "main.ern", running_in_a_shared_body_program()),
+    built(Dir, "main.ern"),
+    ?assertEqual([<<"received 1">>, <<"matched 1">>, <<"lambda host 1">>, <<"local host 1">>],
+                 ran(filename:rootname(Main) ++ ".erc")).
+
+running_in_a_shared_body_program() ->
+    "type Msg = Ping(reply : Reply(Unit)) | Ask(reply : Reply(Unit)) | Stop\n\n"
+    "fn received() : Unit receiving Msg = receive {\n"
+    "    Ping(=reply) or Ask(=reply) -> {\n"
+    "        answer(reply, Unit);\n"
+    "        receive {\n"
+    "            Stop -> Unit\n"
+    "        }\n"
+    "    }\n"
+    "  | Stop -> Unit\n"
+    "}\n\n"
+    "fn matched(n : Int) : Unit receiving Msg = match n {\n"
+    "    1 or 2 -> receive {\n"
+    "        Ping(=reply) -> {\n"
+    "            answer(reply, Unit);\n"
+    "            receive {\n"
+    "                Stop -> Unit\n"
+    "            }\n"
+    "        }\n"
+    "    }\n"
+    "  | _ -> Unit\n"
+    "}\n\n"
+    "fn lambdaHost() : Unit receiving Msg = {\n"
+    "    let _ = hosting(spawn(fn() : Unit receiving Msg = receive {\n"
+    "        Ping(=reply) or Ask(=reply) -> {\n"
+    "            answer(reply, Unit);\n"
+    "            receive {\n"
+    "                Stop -> Unit\n"
+    "            }\n"
+    "        }\n"
+    "    }));\n"
+    "    Unit\n"
+    "}\n\n"
+    "fn localHost() : Unit receiving Msg = {\n"
+    "    fn served() : Unit receiving Msg = receive {\n"
+    "        Ping(=reply) or Ask(=reply) -> {\n"
+    "            answer(reply, Unit);\n"
+    "            receive {\n"
+    "                Stop -> Unit\n"
+    "            }\n"
+    "        }\n"
+    "    };\n"
+    "    let _ = hosting(spawn(served));\n"
+    "    Unit\n"
+    "}\n\n"
+    "// The wait of a host, whose frame lies beneath, for the process it spawned.\n"
+    "fn hosting(inner : Address(Msg)) : Unit receiving Msg = receive {\n"
+    "    Ping(=reply) -> {\n"
+    "        ping(inner);\n"
+    "        answer(reply, Unit);\n"
+    "        receive {\n"
+    "            Stop -> send(inner, Stop)\n"
+    "        }\n"
+    "    }\n"
+    "}\n\n"
+    "fn ping(process : Address(Msg)) : Unit = {\n"
+    "    let _ = Address.call(process, fn(reply) = Ping(=reply), 5000);\n"
+    "    Unit\n"
+    "}\n\n"
+    "fn counted(name : String, count : Int) : Unit =\n"
+    "    Io.println(name <> \" \" <> Int.toString(count))\n\n"
+    "export fn main() : Unit = {\n"
+    "    let processes = [spawn(received), spawn(fn() = matched(1)), spawn(lambdaHost),\n"
+    "                     spawn(localHost)];\n"
+    "    List.forEach(processes, ping);\n"
+    "    counted(\"received\", List.size(Code.running(received)));\n"
+    "    counted(\"matched\", List.size(Code.running(matched)));\n"
     "    counted(\"lambda host\", List.size(Code.running(lambdaHost)));\n"
     "    counted(\"local host\", List.size(Code.running(localHost)));\n"
     "    List.forEach(processes, fn(process) = send(process, Stop))\n"

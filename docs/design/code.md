@@ -151,9 +151,9 @@ The log's *The Argument's Four Decisions* and *Sites, Sessions and Their Names* 
 
 The call names `f` by its hash alone, so its names are those the units that hold it list it under. A name's definitions are read from the code lists of the units that hold functions under its namespace, each function listed with its mailbox type's hash. That hash is `Never`'s where the function receives nothing or is process-only, and `none` where the type holds any other variable, which no `Code.running` names (`ern_canonical:mailbox_hash/1`; the log's *What `running` Finds, Built*). How the stacks are read, and the sixty-four frames the host keeps of one, are Appendix E.28's (§10).
 
-A frame is `f`'s where it is a frame of `f`'s function, of a timed receive's wait written in `f`'s own body, or of the clauses a guard there falls through to. Where the match is in `f`'s tail, the frame of those clauses is the only frame of `f` a process has.
+A frame is `f`'s where it is a frame of `f`'s function, of a timed receive's wait written in `f`'s own body, of the clauses a guard there falls through to, or of the body an or-pattern's alternatives there share. Where the `match` or the `receive` is in `f`'s tail, the frame of those clauses or of that body is the only frame of `f` a process has.
 
-A frame of a lambda or a local fn written in `f` is theirs and no definition's, and so is a frame of the clauses a guard in their body falls through to. The emitter names each so that the name tells which (`ern_code:frame_function/2`; §5.9; Appendix E.28; the log's *`Code.running` Past a Guard*).
+A frame of a lambda or a local fn written in `f` is theirs and no definition's, and so is a frame of such clauses or of such a body in it. The emitter names each so that the name tells which (`ern_code:frame_function/2`; §5.9; Appendix E.28; the log's *`Code.running` Past a Guard*).
 
 ## The host's counts
 

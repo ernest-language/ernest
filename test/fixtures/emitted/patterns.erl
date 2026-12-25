@@ -44,20 +44,20 @@
 
 %% Patterns.side
 '$8'(Shape_8) ->
-    begin
-        Body_9 = fun (Size_10) -> Size_10 end,
-        case Shape_8 of
-            {'Circle', Size_11} -> Body_9(Size_11);
-            {'Square', Size_12} -> Body_9(Size_12);
-            'Dot' -> 0
-        end
+    case Shape_8 of
+        {'Circle', Size_10} -> '$8.body1'(Size_10);
+        {'Square', Size_11} -> '$8.body1'(Size_11);
+        'Dot' -> 0
     end.
 
 %% Patterns.whole
-'$9'(List_13) ->
-    case List_13 of
-        All_16 = [First_14 | Rest_15] -> All_16;
+'$9'(List_12) ->
+    case List_12 of
+        All_15 = [First_13 | Rest_14] -> All_15;
         [] -> []
     end.
 
 '$spawned'('$3', []) -> '$3'().
+
+%% a body alternatives share in Patterns.side
+'$8.body1'(Size_9) -> Size_9.

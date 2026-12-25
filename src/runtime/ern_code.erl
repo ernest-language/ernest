@@ -917,11 +917,12 @@ held_function(_) -> [].
 %% '$3.2', the entry a spawn on a peer starts one by, '$3.2.entry', and a
 %% fun the host compiles one to, `-'$3'/1-fun-0-` and `-'$3.init'/0-fun-0-`,
 %% alike, and so are the clauses a `match` guard falls through to,
-%% '$3.fallthrough1' and '$3.2.fallthrough1' (§5.9). A unit an exchange
-%% made names each by the name its code frame gave it, as text, the
-%% sender's, `Counter.worker` (§12.7). None for any other function, the
-%% unit's '$init'/0 among them, and for a module that is no unit, which
-%% keep the host's names.
+%% '$3.fallthrough1' and '$3.2.fallthrough1', and the body a clause's
+%% alternatives share, '$3.body1' and '$3.2.body1' (§5.9). A unit an
+%% exchange made names each by the name its code frame gave it, as text,
+%% the sender's, `Counter.worker` (§12.7). None for any other function,
+%% the unit's '$init'/0 among them, and for a module that is no unit,
+%% which keep the host's names.
 -spec function_text(module(), atom()) -> string() | none.
 function_text(Unit, Function) ->
     case erlang:function_exported(Unit, '$code', 0) andalso Unit:'$code'() of
@@ -953,11 +954,11 @@ value_text(Function) ->
 
 %% The function of the definition whose code a function of a unit is, by
 %% the function's name: '$3' of '$3', '$3.init', '$3.2', '$3.fallthrough1',
-%% '$3.2.entry' and '$3.2.fallthrough1', and of a fun the host compiles in
-%% one, -Function/Arity-fun-Index-, or a named one, a receive's wait among
-%% them, -Function/Arity-Name/Arity-Index-, Function, the name of a fun
-%% where the fun is made in one, holding no `/` before its own; none for
-%% any other name.
+%% '$3.body1', '$3.2.entry', '$3.2.fallthrough1' and '$3.2.body1', and of a
+%% fun the host compiles in one, -Function/Arity-fun-Index-, or a named
+%% one, a receive's wait among them, -Function/Arity-Name/Arity-Index-,
+%% Function, the name of a fun where the fun is made in one, holding no `/`
+%% before its own; none for any other name.
 defining("-" ++ Fun) ->
     case string:split(string:trim(Fun, leading, "-"), "/") of
         [Enclosing, _] -> defining(Enclosing);
@@ -969,6 +970,7 @@ defining("$" ++ Numbered) ->
         [Number, _] -> existing_atom("$" ++ Number);
         [Number, _, "entry"] -> existing_atom("$" ++ Number);
         [Number, _, "fallthrough" ++ _] -> existing_atom("$" ++ Number);
+        [Number, _, "body" ++ _] -> existing_atom("$" ++ Number);
         _ -> none
     end;
 defining(_) ->
@@ -1212,14 +1214,15 @@ dependencies(Unit) ->
 %% among them (namespaces/1).
 %%
 %% A lambda's and a local function's frames are their own functions', '$N.P'
-%% or a fun, and no definition's, and so are those of the clauses a guard
-%% in their body falls through to, '$N.P.fallthroughK'; a wait of a timed
-%% receive written in the definition's own body is the definition's, and
-%% so are the clauses a guard there falls through to, '$N.fallthroughK',
-%% whose frame is the definition's only one where the match is in its tail
-%% (§5.9). A unit's function is one by its name, at one arity, so a frame
-%% is matched by its name alone. The scan reads each process's stack once,
-%% its input being the node's processes.
+%% or a fun, and no definition's, and so are those of the functions made of
+%% clauses in their body, '$N.P.fallthroughK' and '$N.P.bodyK'. A wait of a
+%% timed receive written in the definition's own body is the definition's,
+%% and so are the clauses a guard there falls through to, '$N.fallthroughK',
+%% and the body a clause's alternatives there share, '$N.bodyK', whose
+%% frame is the definition's only one where the `match` or the `receive` is
+%% in its tail (§5.9). A unit's function is one by its name, at one arity,
+%% so a frame is matched by its name alone. The scan reads each process's
+%% stack once, its input being the node's processes.
 %%
 %% Appendix E.28, report §10: the host keeps at most the innermost 64
 %% frames of a stack, which the runtime sets at its start
@@ -1265,8 +1268,8 @@ runs(Pid, Functions) ->
 %% The function a frame is a frame of, by its module and its name. A timed
 %% receive's wait written in a definition's own body is a fun the host
 %% names -Function/Arity-Wait_N/0-Index- (ern_emitter's wait_prefix/1), and
-%% is its function's; the clauses a guard there falls through to,
-%% '$N.fallthroughK', are '$N''s (ern_emitter's fallthrough_name/1).
+%% is its function's; a function made of clauses there, '$N.fallthroughK'
+%% and '$N.bodyK', is '$N''s (ern_emitter's clause_function_name/2).
 frame_function(Module, Function) ->
     Own = {Module, Function},
     case atom_to_list(Function) of
@@ -1285,6 +1288,7 @@ frame_function(Module, Function) ->
         "$" ++ Numbered ->
             case string:split(Numbered, ".") of
                 [Number, "fallthrough" ++ _] -> {Module, list_to_existing_atom("$" ++ Number)};
+                [Number, "body" ++ _] -> {Module, list_to_existing_atom("$" ++ Number)};
                 _ -> Own
             end;
         _ ->

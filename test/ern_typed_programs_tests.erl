@@ -9,10 +9,11 @@
 %% value is a finding too.
 %%
 %% Two rounds. The pure programs: `let`, `if`, `match` over every pattern
-%% form, constructors positional and named, records with selection and
-%% update, tuples, lists, lambdas, helper functions, structural recursion,
-%% and the operations of Int and String with a few of List and Option;
-%% each prints `Io.show` of its value. The processes, a few shapes around
+%% form but a bitstring and a literal of another type than Int,
+%% constructors positional and named, records with selection and update,
+%% tuples, lists, lambdas, helper functions, structural recursion, and the
+%% operations of Int and String with a few of List and Option; each prints
+%% `Io.show` of its value. The processes, a few shapes around
 %% the same expressions: a worker that sends its value back, a server that
 %% answers a call, a receive that times out, and a receive that nothing
 %% will answer, a deadlock.
@@ -611,8 +612,8 @@ leaf(Type, #{vars := Vars} = Scope) ->
 %% The forms an expression of Type may take, each with a weight.
 forms(Type, #{vars := Vars, helpers := Helpers}) ->
     Common = [{literal, 3}, {'if', 2}, {block, 2}, {match_option, 1}, {match_list, 1},
-              {match_shape, 1}, {match_tuple, 1}, {match_int, 1}, {lambda_call, 1},
-              {with_default, 1}, {fold, 1}],
+              {match_shape, 1}, {match_tuple, 1}, {match_int, 1}, {match_alternatives, 2},
+              {lambda_call, 1}, {with_default, 1}, {fold, 1}],
     Var = [{var, 3} || lists:keymember(Type, 2, Vars)],
     Call = [{helper_call, 3} || lists:keymember(Type, 4, Helpers)],
     Local = [{local_call, 3} || lists:any(fun({_, {fn, _, Result}}) -> Result =:= Type;
@@ -721,6 +722,23 @@ form(match_int, Type, Scope, Depth) ->
     Bound = fresh("n"),
     Last = {{variable_pattern, Bound}, none, generate(Type, bind(Scope, Bound, int), Depth)},
     scrutinized(int, Scope, Depth, Clauses ++ [Last]);
+form(match_alternatives, Type, Scope, Depth) ->
+    {Bound, Whole} = {fresh("k"), fresh("all")},
+    {Matched, BoundType, Patterns, Guard} = alternatives(Bound),
+    {Written, Outer} = case rand:uniform(3) of
+                           1 -> {[{as_pattern, Pattern, Whole} || Pattern <- Patterns],
+                                 bind(Scope, Whole, Matched)};
+                           _ -> {Patterns, Scope}
+                       end,
+    Inner = bind(Outer, Bound, BoundType),
+    Held = case Guard of
+               none -> none;
+               ordered -> {binop, '>', {var, Bound}, generate(int, Inner, 1)};
+               any -> generate(bool, Inner, 2)
+           end,
+    scrutinized(Matched, Scope, Depth,
+                [{{alternatives_pattern, Written}, Held, generate(Type, Inner, Depth)},
+                 {{wildcard_pattern}, none, generate(Type, Scope, Depth)}]);
 form(lambda_call, Type, Scope, Depth) ->
     {Param, ParamType} = {fresh("z"), base_type()},
     Body = generate(Type, bind(Scope, Param, ParamType), Depth),
@@ -820,6 +838,32 @@ form(update, point, Scope, Depth) ->
 form(update, {box, Inner} = Type, Scope, Depth) ->
     {update, 'Box', generate(Type, Scope, Depth), [{item, generate(Inner, Scope, Depth)}]}.
 
+%% Report §5.9: the alternatives of a clause that leaves a value to the
+%% next, each binding Bound: the type they match, the type of Bound, their
+%% patterns, and the guard the clause may have. No guard stands on
+%% alternatives that match one value both, `#(Some(k), _)` and
+%% `#(_, Some(k))`, since a guard the host tests is tried at the later one
+%% where it is false at the first, and any other guard is not.
+alternatives(Bound) ->
+    Variable = {variable_pattern, Bound},
+    Guard = pick([none, ordered, any]),
+    case rand:uniform(3) of
+        1 ->
+            Sides = [{constructor_pattern, 'Circle', {positional, Variable}},
+                     {constructor_pattern, 'Rect', {named, [{pick([w, h]), Variable}]}}],
+            {shape, int, shuffle(Sides), Guard};
+        2 ->
+            Least = rand:uniform(7) - 4,
+            {int, int, [{as_pattern, {literal_pattern, Literal}, Bound}
+                        || Literal <- lists:seq(Least, Least + rand:uniform(2))], Guard};
+        _ ->
+            Type = base_type(),
+            Some = {constructor_pattern, 'Some', {positional, Variable}},
+            Sides = [{tuple_pattern, [Some, {wildcard_pattern}]},
+                     {tuple_pattern, [{wildcard_pattern}, Some]}],
+            {{tuple, [{option, Type}, {option, Type}]}, Type, shuffle(Sides), none}
+    end.
+
 %% A local fn of the block's type declared after its bindings, which its
 %% body sees and the block's last expression may call (report §5.4).
 local_fn(Type, Scope, Depth) ->
@@ -883,8 +927,7 @@ literal({box, Inner}, Scope, Depth) ->
 bind(#{vars := Vars} = Scope, Name, Type) ->
     Scope#{vars => [{Name, Type} | Vars]}.
 
-%% A name no other of the program has, numbered as a move is (numbered/2),
-%% so that no counter is carried through the generator.
+%% A name no other of the program has.
 fresh(Prefix) ->
     Prefix ++ integer_to_list(erlang:unique_integer([positive])).
 
@@ -974,7 +1017,10 @@ pattern_text({tuple_pattern, Patterns}) ->
     ["#(", lists:join(", ", [pattern_text(Pattern) || Pattern <- Patterns]), ")"];
 pattern_text({list_pattern, Patterns}) ->
     ["[", lists:join(", ", [pattern_text(Pattern) || Pattern <- Patterns]), "]"];
-pattern_text({cons_pattern, Head, Tail}) -> [pattern_text(Head), " :: ", pattern_text(Tail)].
+pattern_text({cons_pattern, Head, Tail}) -> [pattern_text(Head), " :: ", pattern_text(Tail)];
+pattern_text({as_pattern, Pattern, Name}) -> ["(", pattern_text(Pattern), " as ", Name, ")"];
+pattern_text({alternatives_pattern, Patterns}) ->
+    lists:join(" or ", [pattern_text(Pattern) || Pattern <- Patterns]).
 
 %%
 %% The interpreter: the program's value by the report's rules, a value an
@@ -1093,6 +1139,17 @@ matched({list_pattern, Patterns}, Values, Env) when length(Patterns) =:= length(
     all_matched(lists:zip(Patterns, Values), Env);
 matched({cons_pattern, Head, Tail}, [Value | Values], Env) ->
     all_matched([{Head, Value}, {Tail, Values}], Env);
+matched({as_pattern, Pattern, Name}, Value, Env) ->
+    case matched(Pattern, Value, Env) of
+        {true, Bound} -> {true, Bound#{Name => Value}};
+        false -> false
+    end;
+%% report §5.9: the first alternative that matches
+matched({alternatives_pattern, [Pattern | Patterns]}, Value, Env) ->
+    case matched(Pattern, Value, Env) of
+        {true, Bound} -> {true, Bound};
+        false -> matched({alternatives_pattern, Patterns}, Value, Env)
+    end;
 matched(_, _, _) -> false.
 
 all_matched([], Env) -> {true, Env};

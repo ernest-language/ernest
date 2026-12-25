@@ -266,7 +266,7 @@ stdlib_types_test() ->
                           [[{Namespace, Declaration}
                             || Declaration <- declarations(code_lines(Body))]
                            || {Namespace, Body} <- Sections])),
-    Compiled = [{Namespace, rename(compiled_declaration(TypeInfo, stdlib_file(Namespace)))}
+    Compiled = [{Namespace, rename(compiled_declaration(TypeInfo))}
                 || #interface{namespace = Namespace, types = Types}
                        <- ern_prelude:stdlib_interfaces(),
                    TypeInfo <- maps:values(Types)],
@@ -305,7 +305,6 @@ libraries_test() ->
     TypeState = ern_typecheck:type_state(ern_typecheck:prelude_env()),
     lists:foreach(
       fun({Library, Namespace, Body}) ->
-          SourceFile = filename:join(["src/libs", Library, Library ++ ".ern"]),
           {ok, Erc} = file:read_file(filename:join(["build/libs", Library,
                                                     Library ++ ".erc"])),
           {ok, #{interface := #interface{namespace = Namespace, types = Types,
@@ -316,7 +315,7 @@ libraries_test() ->
                            || {QualifiedName, Scheme} <- maps:to_list(Values)])),
           same(lists:sort([rename(unmarked(Declaration))
                            || Declaration <- declarations(code_lines(Body))]),
-               lists:sort([rename(compiled_declaration(TypeInfo, SourceFile))
+               lists:sort([rename(compiled_declaration(TypeInfo))
                            || TypeInfo <- maps:values(Types)]))
       end, Sections).
 
@@ -354,11 +353,9 @@ rename(Declaration) ->
             Declaration
     end.
 
-%% A compiled type's declaration, as the appendix writes it, the field
-%% order read from the module's source.
+%% A compiled type's declaration, as the appendix writes it.
 compiled_declaration(#type_info{foreign = true, qualified_name = QualifiedName,
-                                param_names = ParamNames},
-                     _SourceFile) ->
+                                param_names = ParamNames}) ->
     %% report §3.8: a foreign type has no constructors, and its parameters
     %% are written by the names its declaration gives them
     Head = case ParamNames of
@@ -367,8 +364,7 @@ compiled_declaration(#type_info{foreign = true, qualified_name = QualifiedName,
            end,
     normalize(lists:flatten(["foreign type ", atom_to_list(lists:last(QualifiedName)), Head]));
 compiled_declaration(#type_info{abstract = true, qualified_name = QualifiedName, params = Params,
-                                derives = Derives},
-                     _SourceFile) ->
+                                derives = Derives}) ->
     %% report §4.4, §11.4: an abstract type is listed without its
     %% constructors, its parameters named in order, and ending in its
     %% `derives`
@@ -380,8 +376,7 @@ compiled_declaration(#type_info{abstract = true, qualified_name = QualifiedName,
     lists:flatten(["abstract type ", atom_to_list(lists:last(QualifiedName)), Head,
                    [" derives " ++ atom_to_list(Derives) || Derives =/= undefined]]);
 compiled_declaration(#type_info{qualified_name = QualifiedName, params = Params,
-                                constructors = Constructors},
-                     SourceFile) ->
+                                constructors = Constructors}) ->
     Namespace = lists:droplast(QualifiedName),
     Names = maps:from_list(lists:zip([Id || {tvar, Id} <- Params],
                                      [[Char] || Char <- lists:seq($a, $a + length(Params) - 1)])),
@@ -389,26 +384,13 @@ compiled_declaration(#type_info{qualified_name = QualifiedName, params = Params,
                [] -> "";
                _ -> "(" ++ lists:join(", ", [maps:get(Id, Names) || {tvar, Id} <- Params]) ++ ")"
            end,
-    Order = declared_fields(SourceFile),
-    ConstructorTexts = [constructor_text(ConstructorInfo, Namespace, Names, Order)
+    ConstructorTexts = [constructor_text(ConstructorInfo, Namespace, Names)
                         || ConstructorInfo <- Constructors],
     normalize(lists:flatten(["type ", atom_to_list(lists:last(QualifiedName)), Head, " = ",
                              lists:join(" | ", ConstructorTexts)])).
 
-%% The field names of each constructor of a module's source, in the order
-%% declared, which the interface does not keep (its fields are canonical).
-declared_fields(File) ->
-    {ok, Source} = file:read_file(File),
-    {ok, Declarations} = ern_parser:parse_string(Source),
-    Types = [TypeDeclaration || #type_declaration{} = TypeDeclaration <- Declarations]
-        ++ [TypeDeclaration
-            || #abstract_declaration{declaration = TypeDeclaration} <- Declarations],
-    maps:from_list([{Constructor, [Field || #field{name = Field} <- Fields]}
-                    || #type_declaration{constructors = Constructors} <- Types,
-                       #constructor{name = Constructor, fields = {named, Fields}} <- Constructors]).
-
 constructor_text(#constructor_info{name = Constructor, fields = Fields, scheme = Scheme},
-                 Namespace, Names, Order) ->
+                 Namespace, Names) ->
     Name = atom_to_list(Constructor),
     FieldTypes = case Scheme of
                      #scheme{type = {tfn, ParamTypes, _, _}} -> ParamTypes;
@@ -418,13 +400,9 @@ constructor_text(#constructor_info{name = Constructor, fields = Fields, scheme =
         {none, _} -> Name;
         {positional, [Type]} -> Name ++ "(" ++ type_text(Type, Namespace, Names) ++ ")";
         {{named, FieldNames}, Types} ->
-            Typed = lists:zip(FieldNames, Types),
-            Declared = maps:get(Constructor, Order),
-            FieldText = fun(Field) ->
-                            atom_to_list(Field) ++ " : "
-                                ++ type_text(proplists:get_value(Field, Typed), Namespace, Names)
-                        end,
-            Name ++ "(" ++ lists:join(", ", [FieldText(Field) || Field <- Declared]) ++ ")"
+            FieldTexts = [atom_to_list(Field) ++ " : " ++ type_text(Type, Namespace, Names)
+                          || {Field, Type} <- lists:zip(FieldNames, Types)],
+            Name ++ "(" ++ lists:join(", ", FieldTexts) ++ ")"
     end.
 
 type_text({tvar, Id}, _, Names) -> maps:get(Id, Names);

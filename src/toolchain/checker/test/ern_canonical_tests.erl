@@ -44,6 +44,11 @@ hash(Text, Name) ->
 form(Text, Name) ->
     (definition(Text, Name))#definition.form.
 
+%% The body of the function of Text, the last part of its form.
+body(Text, Name) ->
+    {function, _, _, _, Body} = form(Text, Name),
+    Body.
+
 %% The hash of a term as Appendix H takes it, written out here as the
 %% appendix states it.
 sha(Term) ->
@@ -87,17 +92,17 @@ literal_bytes_test() ->
 %% form, of the encoding or of the version changes it
 literal_hashes_test() ->
     Expected = [{"fn f() : Int = 42",
-                 "f4425c567e609de37ab01bafac0cc1796207410a90503bab22adfdb3b996e3e2"},
+                 "40269154b75991f8c5d0b7e580cdcfa1ae2bda3924abbe79435363142b1cab2d"},
                 {"fn f() : Float = 1.5",
-                 "4719673ef772601e18e1182b2e8dfad084177e90c33b256ed15801185aa2a2ea"},
+                 "25b3d80add00cd5dc9027fd7183efd34257d6e236dbb7e2083486d492d3644a6"},
                 {"fn f() : String = \"hé\"",
-                 "164dda3b51be05c799955a77118f9decc6b3674adfc064301289a9bc2ec92884"},
+                 "518d81c4e3b35d135cc34ada08791f9e6cd5bada3386f95e87485ebdb43a41ac"},
                 {"fn f() : Char = 'é'",
-                 "0bf30c3e7f5d7fb84d090e43d6ba4b68699e19c2e8001564c3a479625172712b"}],
+                 "c7cad619f89dfc56f15a2be381fa450986e8179b8577ad184baa7ea8309fa65f"}],
     [?assertEqual({Text, list_to_binary(Hex)},
                   {Text, binary:encode_hex(hash(Text, f), lowercase)})
      || {Text, Hex} <- Expected],
-    ?assertEqual(5, ern_canonical:form_version()).
+    ?assertEqual(6, ern_canonical:form_version()).
 
 %% report Appendix H, §8.7: a type's definition, and a service's message type,
 %% hash to the values written here, computed once from the appendix's
@@ -107,11 +112,11 @@ literal_hashes_test() ->
 %% no type's hash was written out
 type_hashes_test() ->
     Shape = "type Shape = Circle(Float) | Rect(w : Float, h : Float)",
-    ?assertEqual(<<"b29560734f205c5ea5be1fd4c26bde6798277ea835e5432b3052a0224eaf76c0">>,
+    ?assertEqual(<<"a226bedfc707bfcdb728133fc3f7e0e7712683f3bc822e29829381097f3fe2cf">>,
                  binary:encode_hex(hash(Shape, 'Shape'), lowercase)),
     {#{services := Services}, _} =
         canonical("let k : Peer.Service(Option(Int)) = Peer.service(\"k\")\n"),
-    ?assertEqual(<<"b9362a1277cc4a5f2ee55b2d410f09b41d7df2fe31aa553f1543cd238fa7ac36">>,
+    ?assertEqual(<<"216f7880c6f1d6fbbfe00f14d8891cc358a79396d2d01e798572d96e2786b9fe">>,
                  binary:encode_hex(maps:get({tcon, ['Option'], [{tcon, ['Int'], []}]}, Services),
                                    lowercase)).
 
@@ -125,7 +130,7 @@ function_form_test() ->
                 [{local, 1}],
                 {operator, '+', {var, {local, 1}, []}, {literal, int, 1}, {runtime, Int}}},
     ?assertEqual(Expected, form("fn inc(x : Int) : Int = x + 1", inc)),
-    ?assertEqual(sha({ernest_form, 5, Expected}), hash("fn inc(x : Int) : Int = x + 1", inc)).
+    ?assertEqual(sha({ernest_form, 6, Expected}), hash("fn inc(x : Int) : Int = x + 1", inc)).
 
 %% report Appendix H: a type's form, its qualified name, its arity, whether
 %% it derives compare, the compare its module declares, none here, and its
@@ -139,7 +144,7 @@ type_form_test() ->
                     {'Rect', {named, [{w, Float}, {h, Float}]}}],
     Expected = {type, ['T', 'Shape'], 0, false, none, Constructors},
     ?assertEqual(Expected, form(Text, 'Shape')),
-    ?assertEqual(sha({ernest_form, 5, Expected}), hash(Text, 'Shape')),
+    ?assertEqual(sha({ernest_form, 6, Expected}), hash(Text, 'Shape')),
     Derived = Text ++ " derives compare",
     ?assertEqual({type, ['T', 'Shape'], 0, true, {in_group, 2}, Constructors},
                  form(Derived, 'Shape')),
@@ -158,9 +163,98 @@ no_constructor_form_test() ->
     Text = "type Void(a, b)\nfn f(v : Void(Int, Never)) : Int = 1\n",
     Expected = {type, ['T', 'Void'], 2, false, none, []},
     ?assertEqual(Expected, form(Text, 'Void')),
-    ?assertEqual(sha({ernest_form, 5, Expected}), hash(Text, 'Void')),
+    ?assertEqual(sha({ernest_form, 6, Expected}), hash(Text, 'Void')),
     ?assert(holds({applied, {hash, hash(Text, 'Void')}, [applied('Int'), applied('Never')]},
                   form(Text, f))).
+
+%% report Appendix H, §5.9, §5.10: the form of a pattern's alternatives, each
+%% binding the numbers the first gave, and of an `as`, whose local is
+%% numbered after those of the pattern it names. Written after the code
+alternatives_form_test() ->
+    Text = "fn f(p : #(Int, Int)) : Int =\n"
+           "    match p {\n"
+           "        #(1, x) as whole or #(x, _) as whole -> g(whole, x)\n"
+           "    }\n"
+           "fn g(p : #(Int, Int), n : Int) : Int = n\n",
+    Whole = {local, 3},
+    ?assertEqual({match, {var, {local, 1}, []},
+                  [{clause,
+                    {alternatives, [{as, {tuple, [{literal, int, 1}, {local, 2}]}, Whole},
+                                    {as, {tuple, [{local, 2}, wildcard]}, Whole}]},
+                    none,
+                    {call, {var, {hash, hash(Text, g)}, []},
+                     [{var, Whole, []}, {var, {local, 2}, []}]}}]},
+                 body(Text, f)).
+
+%% report Appendix H, §5.11: the form of a bitstring, in a pattern and in an
+%% expression: each segment holds its kind, its size, its unit, its byte
+%% order and its sign, those not written by their defaults, and then its
+%% value; a size that is an integer literal is a constant and any other an
+%% expression, which reads an earlier segment's local. Written after the
+%% code
+bitstring_form_test() ->
+    Text = "fn f(packet : Bytes) : Bytes =\n"
+           "    match packet {\n"
+           "        <<n, x:size(n)-bytes, _:bytes>> -> <<x:bytes, n:size(16)-little-signed>>\n"
+           "      | <<r:float, c:utf8>> -> <<r:float-size(32), c:utf16-little>>\n"
+           "      | _ -> packet\n"
+           "    }\n",
+    Local = fun(Number) -> {var, {local, Number}, []} end,
+    ?assertEqual({match, Local(1),
+                  [{clause,
+                    {bitstring, [{segment, int, {const, 8}, 1, big, unsigned, {local, 2}},
+                                 {segment, bytes, {expr, Local(2)}, 8, big, unsigned, {local, 3}},
+                                 {segment, bytes, none, 8, big, unsigned, wildcard}]},
+                    none,
+                    {bitstring, [{segment, bytes, none, 8, big, unsigned, Local(3)},
+                                 {segment, int, {const, 16}, 1, little, signed, Local(2)}]}},
+                   {clause,
+                    {bitstring, [{segment, float, {const, 64}, 1, big, unsigned, {local, 4}},
+                                 {segment, utf8, none, 1, big, unsigned, {local, 5}}]},
+                    none,
+                    {bitstring, [{segment, float, {const, 32}, 1, big, unsigned, Local(4)},
+                                 {segment, utf16, none, 1, little, unsigned, Local(5)}]}},
+                   {clause, wildcard, none, Local(1)}]},
+                 body(Text, f)).
+
+%% report Appendix H, §6.3: the form of a `receive`, its clauses and then its
+%% `after`, the time and the body, or `none`. Written after the code
+receive_form_test() ->
+    Clause = {clause, {local, 1}, {operator, '>', {var, {local, 1}, []}, {literal, int, 0},
+                                   {runtime, applied('Int')}},
+              {var, {local, 1}, []}},
+    ?assertEqual({'receive', [Clause], {'after', {literal, int, 10}, {literal, int, 0}}},
+                 body("fn f() : Int receiving Int ="
+                      " receive { n when n > 0 -> n | after 10 -> 0 }", f)),
+    ?assertEqual({'receive', [Clause], none},
+                 body("fn f() : Int receiving Int = receive { n when n > 0 -> n }", f)).
+
+%% report Appendix H, §5.1, §5.7: a pipe whose callee is not a name, a
+%% constructor or a lambda is a `piped_call`, whose first argument is
+%% evaluated before the callee, and every other pipe the call it fills.
+%% Written after the code
+piped_call_form_test() ->
+    One = {literal, int, 1},
+    [?assertEqual({Text, Expected}, {Text, body("fn f(g : (Int) -> Int) : Int = " ++ Text, f)})
+     || {Text, Expected} <-
+            [{"1 |> { g }", {piped_call, {block, [{var, {local, 1}, []}]}, [One]}},
+             {"1 |> g", {call, {var, {local, 1}, []}, [One]}},
+             {"1 |> g()", {call, {var, {local, 1}, []}, [One]}}]].
+
+%% report Appendix H, §5.5: the form of `let p <- e`, by the type it unwraps
+%% and the type of what it unwraps to. Written after the code
+unwrap_form_test() ->
+    Unwrapped = fun(Sum) ->
+                        {block, [{unwrap, {named, [Sum]}, applied('Int'), {var, {local, 1}, []},
+                                  {local, 2}},
+                                 {construct, {constructor, {named, [Sum]}, 2},
+                                  {positional, {var, {local, 2}, []}}}]}
+                end,
+    ?assertEqual(Unwrapped('Option'),
+                 body("fn f(o : Option(Int)) : Option(Int) = { let n <- o; Some(n) }", f)),
+    ?assertEqual(Unwrapped('Either'),
+                 body("fn f(e : Either(String, Int)) : Either(String, Int) ="
+                      " { let n <- e; Right(n) }", f)).
 
 %% report Appendix H, §3.5, §3.10: a derived compare is hashed as the
 %% written one Appendix H states, its fields compared by the prelude's
@@ -298,14 +392,14 @@ group_form_test() ->
              end,
     Even = Member(even, true, 2),
     Odd = Member(odd, false, 1),
-    GroupHash = sha({ernest_form, 5, {group, [Even, Odd]}}),
+    GroupHash = sha({ernest_form, 6, {group, [Even, Odd]}}),
     #definition{hash = EvenHash, form = EvenForm, group = EvenGroup} = definition(Text, even),
     #definition{hash = OddHash, form = OddForm, group = OddGroup} = definition(Text, odd),
     ?assertEqual({Even, Odd}, {EvenForm, OddForm}),
     ?assertEqual({GroupHash, 1}, EvenGroup),
     ?assertEqual({GroupHash, 2}, OddGroup),
-    ?assertEqual(sha({ernest_member, 5, GroupHash, 1}), EvenHash),
-    ?assertEqual(sha({ernest_member, 5, GroupHash, 2}), OddHash),
+    ?assertEqual(sha({ernest_member, 6, GroupHash, 1}), EvenHash),
+    ?assertEqual(sha({ernest_member, 6, GroupHash, 2}), OddHash),
     %% a function that names itself alone is no group: itself is position 1
     #definition{form = Count, group = none} =
         definition("fn count(n : Int) : Int = if n == 0 then 0 else count(n - 1)", count),
@@ -439,6 +533,64 @@ local_names_and_layout_test() ->
     %% a second name
     ?assertNotEqual(hash("fn f(x : Int) : Int = { let y = x + 1; y }", f),
                     hash("fn f(x : Int) : Int = { let y = x + 1; x }", f)).
+
+%% report Appendix H, §5.4: a block's local functions are numbered as the
+%% walk enters it, each of them the next number, whatever another block of
+%% the definition names its own, beside it or around it: the same
+%% definition with a name for each hashes the same, and one whose inner
+%% function calls itself does not hash as one whose inner function calls
+%% the outer. A regression test: the second function of a name took the
+%% first one's number
+blocks_functions_numbered_test() ->
+    Beside = fun(Second) ->
+                     "fn f() : #(Int, Int) =\n"
+                     "    #({ fn g() : Int = 1; g() },\n"
+                     "      { fn " ++ Second ++ "() : Int = 2; " ++ Second ++ "() })\n"
+             end,
+    ?assertEqual({tuple, [block_of(1, 1), block_of(2, 2)]}, body(Beside("g"), f)),
+    ?assertEqual(hash(Beside("h"), f), hash(Beside("g"), f)),
+    Within = fun(Inner, Called) ->
+                     "fn f() : Int = {\n"
+                     "    fn g() : Int = {\n"
+                     "        fn " ++ Inner ++ "() : Int = 41;\n"
+                     "        " ++ Called ++ "()\n"
+                     "    };\n"
+                     "    g()\n"
+                     "}\n"
+             end,
+    ?assertEqual(hash(Within("h", "h"), f), hash(Within("g", "g"), f)),
+    ?assertNotEqual(hash(Within("h", "g"), f), hash(Within("g", "g"), f)).
+
+%% The block that declares a local function of no parameter at Number, whose
+%% body is the integer Value, and calls it.
+block_of(Number, Value) ->
+    {block, [{function, {scheme, [], {arrow, [], none, applied('Int')}, []}, [],
+              {literal, int, Value}},
+             {call, {var, {local, Number}, []}, []}]}.
+
+%% report Appendix H, §5.11: a size in a bitstring pattern names what an
+%% earlier segment of its bitstring binds, in each of a pattern's
+%% alternatives, and not a local of the name outside the pattern: a
+%% parameter of the segment's name is another local, so the definition
+%% hashes as the one that names the segment's variable apart. A regression
+%% test: a later alternative's size read the outer local, and with no such
+%% local the compiler ended
+alternative_size_test() ->
+    Text = fun(Name) ->
+                   "fn f(packet : Bytes, n : Int) : Bytes =\n"
+                   "    match packet {\n"
+                   "        <<1, " ++ Name ++ ", x:size(" ++ Name ++ ")-bytes, _:bytes>>\n"
+                   "          or <<2, _, " ++ Name
+                   ++ ", x:size(" ++ Name ++ ")-bytes, _:bytes>> ->\n"
+                   "            x\n"
+                   "      | _ -> <<>>\n"
+                   "    }\n"
+           end,
+    ?assertEqual(hash(Text("k"), f), hash(Text("n"), f)),
+    Sized = {segment, bytes, {expr, {var, {local, 3}, []}}, 8, big, unsigned, {local, 4}},
+    {match, _, [{clause, {alternatives, [{bitstring, First}, {bitstring, Second}]}, _, _} | _]} =
+        body(Text("n"), f),
+    ?assertEqual([Sized, Sized], [lists:nth(3, First), lists:nth(4, Second)]).
 
 %% report §4.2, §8.7, Appendix H: a `use` is gone once the module's names
 %% resolve, so a module that writes `Box.seal` under `use Lib.Box` has the
@@ -813,7 +965,7 @@ type_reference_test() ->
 %% a form holds each type as its expansion, so a module that names its
 %% types by aliases has the definitions and the hashes of the module that
 %% writes the expansions, a type's fields, a function's types and a
-%% binding's among them, under version 5 of the form
+%% binding's among them, under version 6 of the form
 alias_left_out_test() ->
     Aliased = "type alias Pair(a) = #(a, a)\n"
               "type alias Forest = List(Tree)\n"
@@ -829,8 +981,8 @@ alias_left_out_test() ->
                              <- definitions(Text)]
              end,
     ?assertEqual(Hashed(Expanded), Hashed(Aliased)),
-    ?assertEqual(sha({ernest_form, 5, form(Expanded, swap)}), hash(Aliased, swap)),
-    ?assertEqual(5, ern_canonical:form_version()).
+    ?assertEqual(sha({ernest_form, 6, form(Expanded, swap)}), hash(Aliased, swap)),
+    ?assertEqual(6, ern_canonical:form_version()).
 
 %% report Appendix H: a use of Address.call holds the type of the answer
 %% its reply is checked against, and an operator the runtime applies the
@@ -872,7 +1024,7 @@ local_requirement_test() ->
 %% report Appendix H, §8.7: a service's message type stands in the form of
 %% the definition that makes the service as `{service, Type}`, so that a
 %% change to the type changes that definition's hash; the type's hash, which
-%% the service carries, is that of `{ernest_type, 5, Type}`, a declared type
+%% the service carries, is that of `{ernest_type, 6, Type}`, a declared type
 %% of the program by its hash and a built-in one by its name. A regression
 %% test, written after the code
 service_type_hash_test() ->
@@ -886,9 +1038,9 @@ service_type_hash_test() ->
     MsgHash = hash(First, 'Msg'),
     Msg = {applied, {hash, MsgHash}, []},
     ?assert(holds({var, {named, ['Peer', service]}, [{service, Msg}]}, form(First, one))),
-    ?assertEqual(sha({ernest_type, 5, Msg}), maps:get({tcon, ['T', 'Msg'], []}, Services)),
+    ?assertEqual(sha({ernest_type, 6, Msg}), maps:get({tcon, ['T', 'Msg'], []}, Services)),
     Option = {applied, {named, ['Option']}, [Msg]},
-    ?assertEqual(sha({ernest_type, 5, Option}),
+    ?assertEqual(sha({ernest_type, 6, Option}),
                  maps:get({tcon, ['Option'], [{tcon, ['T', 'Msg'], []}]}, Services)),
     Second = Text("Add(Int) | Sub(Int)"),
     ?assertNotEqual(hash(First, one), hash(Second, one)),
@@ -898,7 +1050,7 @@ service_type_hash_test() ->
 
 %% Appendix E.28, Appendix H: a function's mailbox type's hash, by which
 %% Code.running finds the definitions of a name at it, that of `{ernest_type,
-%% 5, Type}` as a service's message type's is; Never's for a function that
+%% 6, Type}` as a service's message type's is; Never's for a function that
 %% receives nothing, one that is process-only and one that receives Never;
 %% and none for one whose mailbox type holds a type variable. A regression
 %% test, written after the code
@@ -913,8 +1065,8 @@ mailbox_hash_test() ->
                   {function, _, Scheme, _, _} = form(Text, Name),
                   ern_canonical:mailbox_hash(Scheme)
               end,
-    Never = sha({ernest_type, 5, applied('Never')}),
-    ?assertEqual(sha({ernest_type, 5, {applied, {hash, hash(Text, 'Msg')}, []}}), Mailbox(stop)),
+    Never = sha({ernest_type, 6, applied('Never')}),
+    ?assertEqual(sha({ernest_type, 6, {applied, {hash, hash(Text, 'Msg')}, []}}), Mailbox(stop)),
     ?assertEqual([Never, Never, Never], [Mailbox(Name) || Name <- [pure, skip, never]]),
     ?assertEqual(none, Mailbox(listed)).
 
@@ -973,7 +1125,7 @@ compressed_chunk_test() ->
     {ok, Bytes} = file:read_file(filename:join(ern_prelude:stdlib_directory(), "list.erc")),
     {ok, {_, [{_, Chunk}]}} = beam_lib:chunks(Bytes, [binary_to_list(ern_canonical:chunk_name())]),
     ?assertMatch(<<131, 80, _/binary>>, Chunk),
-    {5, #recorded{definitions = Written} = Recorded} = binary_to_term(Chunk),
+    {6, #recorded{definitions = Written} = Recorded} = binary_to_term(Chunk),
     ?assertEqual({ok, Recorded}, ern_canonical:read(Bytes)),
     ?assert(length(Written) > 10).
 

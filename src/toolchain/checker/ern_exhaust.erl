@@ -174,7 +174,6 @@ simplify(#p_constructor{span = Span, namespace = Namespace, name = Name, args = 
     SubPatterns = case {Fields, Args} of
                       {none, _} -> [];
                       {positional, {positional, Pattern}} -> [simplify(Pattern, Env)];
-                      {{named, Names}, none} -> [wild || _ <- Names];
                       {{named, Names}, {named, FieldPatterns}} ->
                           [field_pattern(FieldName, FieldPatterns, Env) || FieldName <- Names]
                   end,

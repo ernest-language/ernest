@@ -68,7 +68,6 @@ describe(Type, Env, Namespace) ->
 %% is passed down alone, and a sibling is described in full, since a ref
 %% reaches only an enclosing mu.
 descriptor({tvar, _}, _, _) -> any;
-descriptor(none, _, _) -> any;
 descriptor({ttuple, Elements}, Seen, Scope) ->
     {tuple, descriptors(Elements, Seen, Scope)};
 descriptor({tfn, Params, _, Result}, Seen, Scope) ->

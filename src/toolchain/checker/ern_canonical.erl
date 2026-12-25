@@ -1,16 +1,18 @@
 %% The canonical form of report Appendix H: each definition of a checked
 %% module as the term its hash is taken of, the hashes, and the chunk
-%% "ErnC" of a compiled module that holds them (§8.7, §11.1). The emitter
-%% calls module/5 and writes the chunk, and the interface carries each
-%% definition's hash by its qualified name (interface/2), by which a
+%% "ErnC" of a compiled module that holds them (§8.7, §11.1). module/4
+%% makes them for a build, which gives them to the compile (ern_build), and
+%% module/5 for a compile that was given none, a shell's input's among them
+%% (ern_compile). The emitter writes the chunk, and the interface carries
+%% each definition's hash by its qualified name (interface/2), by which a
 %% dependent's forms name it, and each function's reach, the bindings and
 %% the foreign declarations it names transitively, by which a dependent's
 %% reaches take it in (§11.1).
 %%
-%% Beside the chunk and the interface, module/4 gives the emitter the hash
-%% of each type a service is made at, and the identity and the reach of
-%% each lambda and local function, by its span, which a spawn on a peer
-%% names (§8.7).
+%% Beside the chunk and the interface, the emitter is given the hash of
+%% each type a service is made at, and the identity and the reach of each
+%% lambda and local function, by its span, which a spawn on a peer names
+%% (§8.7).
 %%
 %% The back end is given too, in each definition beside its form, its
 %% sourced form, the form with the source woven in, each node's line and
@@ -53,7 +55,7 @@
 -include_lib("checker/include/ern_types.hrl").
 -include_lib("checker/include/ern_canonical.hrl").
 
--define(FORM_VERSION, 5).
+-define(FORM_VERSION, 6).
 -define(CHUNK, <<"ErnC">>).
 %% Appendix H: the form of the prelude's type Never.
 -define(NEVER_FORM, {applied, {named, ['Never']}, []}).
@@ -203,64 +205,69 @@ module(Namespace, Typed, Env, Standard) ->
 %% namespace.
 -spec module([atom()], [tuple()], ern_typecheck:env(), boolean(), [atom()]) -> canonical().
 module(Namespace, Typed, Env, Standard, FormNamespace) ->
-    Own = maps:from_list([{QualifiedName, Kind}
-                          || Declaration <- Typed,
-                             {QualifiedName, Kind} <- declared(Namespace, Declaration)]),
+    Declared = [{QualifiedName, Kind, Declaration}
+                || Declaration <- Typed, {QualifiedName, Kind} <- declared(Namespace, Declaration)],
+    ForeignFunctions = [{QualifiedName, Declaration}
+                        || {QualifiedName, foreign, #foreign_fn_declaration{} = Declaration}
+                               <- Declared],
+    Own = maps:from_list([{QualifiedName, Kind} || {QualifiedName, Kind, _} <- Declared]),
     Walk = #walk{env = Env, namespace = Namespace, form_namespace = FormNamespace,
                  standard = Standard, own = Own},
     Opened = [{QualifiedName, Kind, opened(Declaration, Walk)}
-              || Declaration <- Typed,
-                 {QualifiedName, Kind} <- declared(Namespace, Declaration), Kind =/= foreign],
+              || {QualifiedName, Kind, Declaration} <- Declared, Kind =/= foreign],
+    Walked = [{QualifiedName, DefinitionWalk} || {QualifiedName, _, {_, DefinitionWalk}} <- Opened],
     Definitions = closed([{QualifiedName, Kind, Form}
                           || {QualifiedName, Kind, {Form, _}} <- Opened]),
-    References = lists:usort(lists:append([Walked#walk.references
-                                           || {_, _, {_, Walked}} <- Opened])),
+    Closing = lists:foldl(fun closing/2, #{}, Definitions),
+    References = lists:usort(lists:append([DefinitionWalk#walk.references
+                                           || {_, DefinitionWalk} <- Walked])),
     Reaches = reaches(Definitions, maps:from_list([{Hash, ern_typecheck:reach(QualifiedName, Env)}
                                                    || {QualifiedName, Hash} <- References])),
-    Closing = lists:foldl(fun closing/2, #{}, Definitions),
-    ByName = maps:from_list([{QualifiedName, Definition}
-                             || #definition{qualified_name = QualifiedName} = Definition
-                                    <- Definitions]),
-    ForeignSchemes = [{QualifiedName, closed_scheme(Scheme, Walk)}
-                      || #foreign_fn_declaration{scheme = Scheme} = Declaration <- Typed,
-                         {QualifiedName, foreign} <- declared(Namespace, Declaration)],
+    {ForeignSchemes, ForeignLinks} = foreign_schemes(ForeignFunctions, Walk, Closing),
     #{definitions => Definitions,
-      positions => positions(Namespace, Typed, Definitions),
-      foreign_schemes => maps:from_list([{QualifiedName, close(Form, Closing)}
-                                         || {QualifiedName, {Form, _}} <- ForeignSchemes]),
-      links => lists:usort(lists:append([Walked#walk.links || {_, _, {_, Walked}} <- Opened]
-                                        ++ [Walked#walk.links
-                                            || {_, {_, Walked}} <- ForeignSchemes])),
-      identities => maps:from_list([{QualifiedName, Hash}
-                                    || #definition{qualified_name = QualifiedName,
-                                                   hash = Hash} <- Definitions]
-                                   ++ [{QualifiedName, foreign}
-                                       || QualifiedName := foreign <- Own]),
+      positions => positions(Definitions, ForeignFunctions),
+      foreign_schemes => ForeignSchemes,
+      links => lists:usort(lists:append([ForeignLinks | [DefinitionWalk#walk.links
+                                                         || {_, DefinitionWalk} <- Walked]])),
+      identities => identities(Definitions, Own),
       references => References,
       reaches => maps:from_list([{QualifiedName, maps:get(Hash, Reaches)}
                                  || #definition{qualified_name = QualifiedName, kind = function,
                                                 hash = Hash} <- Definitions]),
-      functions => maps:from_list(
-                     lists:append([functions(maps:get(QualifiedName, ByName), Walked, Reaches)
-                                    || {QualifiedName, _, {_, Walked}} <- Opened])),
+      functions => spanned_functions(Definitions, maps:from_list(Walked), Reaches),
       services => maps:from_list([{Type, type_hash(close(Form, Closing))}
-                                  || {_, _, {_, Walked}} <- Opened,
-                                     {Type, Form} <- Walked#walk.services]),
-      shims => shims(Namespace, Typed, Standard)}.
+                                  || {_, #walk{services = Services}} <- Walked,
+                                     {Type, Form} <- Services]),
+      shims => shims(ForeignFunctions, Standard)}.
+
+%% The scheme of each foreign function as a form writes it, by its
+%% qualified name, and the links of their walks.
+foreign_schemes(ForeignFunctions, Walk, Closing) ->
+    Schemes = [{QualifiedName, closed_scheme(Scheme, Walk)}
+               || {QualifiedName, #foreign_fn_declaration{scheme = Scheme}} <- ForeignFunctions],
+    {maps:from_list([{QualifiedName, close(Form, Closing)}
+                     || {QualifiedName, {Form, _}} <- Schemes]),
+     lists:append([Links || {_, {_, #walk{links = Links}}} <- Schemes])}.
+
+%% Each definition's hash by its qualified name, and `foreign` for each
+%% foreign declaration of the module's own.
+identities(Definitions, Own) ->
+    maps:from_list([{QualifiedName, Hash}
+                    || #definition{qualified_name = QualifiedName, hash = Hash} <- Definitions]
+                   ++ [{QualifiedName, foreign} || QualifiedName := foreign <- Own]).
 
 %% Report §11.1: the host's module and function each exported foreign
 %% declaration of a module of the standard library names, by which a
 %% dependent's code calls the host's function in place of the declaration's,
 %% the library's code being the floor's (§8.7); none for any other module,
 %% whose foreign function a call reaches through its check (§8.4).
-shims(_, _, false) ->
+shims(_, false) ->
     #{};
-shims(Namespace, Typed, true) ->
+shims(ForeignFunctions, true) ->
     maps:from_list([{QualifiedName, {HostModule, HostFunction}}
-                    || #foreign_fn_declaration{export = true,
-                                               implementation = Implementation} = Declaration
-                           <- Typed,
-                       {QualifiedName, foreign} <- declared(Namespace, Declaration),
+                    || {QualifiedName, #foreign_fn_declaration{export = true,
+                                                               implementation = Implementation}}
+                           <- ForeignFunctions,
                        {ok, {HostModule, HostFunction, _}}
                            <- [ern_typecheck:foreign_implementation(Implementation)]]).
 
@@ -288,10 +295,9 @@ interface(Interface, #{identities := Identities, reaches := Reaches, positions :
 %% definitions in the order of their forms, counted from 1, a type taking
 %% its position though it has no function, then its foreign functions in
 %% the order the module declares them.
-positions(Namespace, Typed, Definitions) ->
+positions(Definitions, ForeignFunctions) ->
     Defined = [QualifiedName || #definition{qualified_name = QualifiedName} <- Definitions],
-    Foreign = [QualifiedName || #foreign_fn_declaration{} = Declaration <- Typed,
-                                {QualifiedName, foreign} <- declared(Namespace, Declaration)],
+    Foreign = [QualifiedName || {QualifiedName, _} <- ForeignFunctions],
     maps:from_list([{QualifiedName, Number}
                     || {Number, QualifiedName} <- lists:enumerate(Defined ++ Foreign)]).
 
@@ -346,8 +352,8 @@ member_qualified(TypeQualifiedName, Member) ->
 %% compare}` for `['Int', 'Int.compare']` and `{['Main', 'Stack'],
 %% compare}` for `['Main', 'Stack.compare']`, the inverse of
 %% member_qualified/2; none for a value's, whose name holds no `.`.
--spec member_of([atom()]) -> {[atom()], atom()} | none.
-member_of([_ | _] = QualifiedName) ->
+-spec member_of([atom(), ...]) -> {[atom()], atom()} | none.
+member_of(QualifiedName) ->
     Namespace = lists:droplast(QualifiedName),
     case string:split(atom_to_list(lists:last(QualifiedName)), ".") of
         [TypeText, [_ | _] = MemberText] when TypeText =/= [] ->
@@ -360,9 +366,7 @@ member_of([_ | _] = QualifiedName) ->
             {TypeQualifiedName, list_to_atom(MemberText)};
         _ ->
             none
-    end;
-member_of(_) ->
-    none.
+    end.
 
 %% Report §6.9, §11.5: a qualified name as a name prints it, a prelude
 %% type's member as its type's name and its own, `Int.compare` for `['Int',
@@ -480,26 +484,22 @@ closed(Opened) ->
                         Members = lists:sort(fun(A, B) ->
                                                  maps:get(A, Sources) =< maps:get(B, Sources)
                                              end, Component),
-                        Pairs = component(Members, ByName, Closed),
-                        {Pairs ++ Acc,
-                         lists:foldl(fun closing/2, Closed,
-                                     [Definition || {Definition, _} <- Pairs])}
+                        Definitions = component(Members, ByName, Closed),
+                        {Definitions ++ Acc, lists:foldl(fun closing/2, Closed, Definitions)}
                     end, {[], #{}}, Components),
     lists:sort(fun(#definition{qualified_name = A}, #definition{qualified_name = B}) ->
                        maps:get(A, Sources) =< maps:get(B, Sources)
-               end, [Definition || {Definition, _} <- Hashed]).
+               end, Hashed).
 
 %% Report Appendix H: a definition alone is hashed as its form; a group of
 %% two or more as its forms in source order, and each member as the
-%% group's hash and its position. The form is the sourced form
-%% stripped, and each comes with its sourced form closed.
+%% group's hash and its position. The form is the sourced form stripped.
 component([QualifiedName], ByName, Closed) ->
     {Kind, Opened} = maps:get(QualifiedName, ByName),
     Sourced = close(Opened, Closed#{QualifiedName => {in_group, 1}}),
     Form = stripped(Sourced),
-    [{#definition{qualified_name = QualifiedName, kind = Kind, form = Form,
-                  hash = hash(hashed([Form])), sourced = Sourced},
-      Sourced}];
+    [#definition{qualified_name = QualifiedName, kind = Kind, form = Form,
+                 hash = hash(hashed([Form])), sourced = Sourced}];
 component(Members, ByName, Closed) ->
     InGroup = maps:from_list([{QualifiedName, {in_group, Position}}
                               || {Position, QualifiedName} <- lists:enumerate(Members)]),
@@ -508,10 +508,9 @@ component(Members, ByName, Closed) ->
              || QualifiedName <- Members, {Kind, Opened} <- [maps:get(QualifiedName, ByName)],
                 Sourced <- [close(Opened, Linking)]],
     GroupHash = hash(hashed([Form || {_, _, Form, _} <- Forms])),
-    [{#definition{qualified_name = QualifiedName, kind = Kind, form = Form,
-                  hash = member_hash(GroupHash, Position),
-                  group = {GroupHash, Position}, sourced = Sourced},
-      Sourced}
+    [#definition{qualified_name = QualifiedName, kind = Kind, form = Form,
+                 hash = member_hash(GroupHash, Position),
+                 group = {GroupHash, Position}, sourced = Sourced}
      || {Position, {QualifiedName, Kind, Form, Sourced}} <- lists:enumerate(Forms)].
 
 %% A hashed definition as the reference that names it: a binding by its
@@ -703,11 +702,18 @@ unit_reaches(Definitions, Others) ->
                  <- Definitions,
              Kind =/= type, {{_, Position}, Function} <- lambdas(Hash, Form)]).
 
-%% Report §8.7: each lambda and local function of a definition by its span,
-%% with the definition's qualified name, its position and its reach; the
-%% walk met them in the order of their positions.
-functions(#definition{qualified_name = QualifiedName, hash = Hash, form = Form}, Walked, Reaches) ->
-    Spans = lists:reverse(Walked#walk.functions),
+%% Report §8.7: each lambda and local function of the module's definitions
+%% by its span, with its definition's qualified name, its position and its
+%% reach; the walk of its definition, in Walked by the definition's name,
+%% met them in the order of their positions.
+spanned_functions(Definitions, Walked, Reaches) ->
+    maps:from_list(lists:append([spanned(Definition, maps:get(QualifiedName, Walked), Reaches)
+                                 || #definition{qualified_name = QualifiedName} = Definition
+                                        <- Definitions])).
+
+spanned(#definition{qualified_name = QualifiedName, hash = Hash, form = Form},
+        #walk{functions = Met}, Reaches) ->
+    Spans = lists:reverse(Met),
     Found = lambdas(Hash, Form),
     length(Spans) =:= length(Found)
         orelse erlang:error({functions_out_of_order, ern_namespace:text(QualifiedName)}),
@@ -1057,7 +1063,7 @@ at(Node, Form, Name) ->
     {'$at', {Line, Column, Name}, Form}.
 
 expr_form(#e_literal{kind = Kind, value = Value}, Walk) ->
-    {{literal, Kind, literal(Kind, Value)}, Walk};
+    {{literal, Kind, Value}, Walk};
 expr_form(#e_var{referent = {prelude, ['Address', Name]} = Referent, supplies = Supplies,
                  type = Type}, Walk)
   when Name =:= call; Name =:= callForever ->
@@ -1089,7 +1095,8 @@ expr_form(#e_bitstring{segments = Segments}, Walk) ->
                                     end, Walk, Segments),
     {{bitstring, Forms}, Walk1};
 expr_form(#e_block{statements = Statements}, #walk{scope = Scope} = Walk) ->
-    %% report §5.4: a block's local functions are named in all of it
+    %% report §5.4, Appendix H: a block's local functions are named in all of
+    %% it, and each is a new local, whatever another block names its own
     Walk1 = lists:foldl(fun(#fn_declaration{name = Name}, Acc) -> element(2, bind(Name, Acc));
                            (_, Acc) -> Acc
                         end, Walk, Statements),
@@ -1153,10 +1160,6 @@ expr_form(#e_receive{clauses = Clauses, 'after' = After}, Walk) ->
                                  {{'after', TimeoutForm, BodyForm}, Acc}
                          end,
     {{'receive', ClauseForms, AfterForm}, Walk2}.
-
-%% Report Appendix H: a literal's value in its fixed encoding.
-literal(string, Value) when is_list(Value) -> unicode:characters_to_binary(Value);
-literal(_, Value) -> Value.
 
 %% Report §4.8, Appendix H: what an operator or a negation is: the member it
 %% resolves to, or the runtime's own operation, at its operand's type where
@@ -1362,10 +1365,10 @@ pattern_part(Pattern, Walk) ->
 pattern_form(#p_wildcard{}, Walk) ->
     {wildcard, Walk};
 pattern_form(#p_var{name = Name}, Walk) ->
-    {Number, Walk1} = bind(Name, Walk),
+    {Number, Walk1} = bind_in_pattern(Name, Walk),
     {{local, Number}, Walk1};
 pattern_form(#p_literal{kind = Kind, value = Value}, Walk) ->
-    {{literal, Kind, literal(Kind, Value)}, Walk};
+    {{literal, Kind, Value}, Walk};
 pattern_form(#p_constructor{span = Span, namespace = Namespace, name = Name, args = Args},
              #walk{env = Env} = Walk) ->
     {Constructor, Walk1} = constructor(Span, Namespace, Name, Walk),
@@ -1405,7 +1408,7 @@ pattern_form(#p_cons{head = Head, tail = Tail}, Walk) ->
     {{cons, HeadForm, TailForm}, Walk1};
 pattern_form(#p_as{pattern = Pattern, name = Name} = As, Walk) ->
     {Form, Walk1} = pattern_part(Pattern, Walk),
-    {Number, Walk2} = bind(Name, Walk1),
+    {Number, Walk2} = bind_in_pattern(Name, Walk1),
     {{as, Form, at(As, {local, Number}, Name)}, Walk2};
 pattern_form(#p_or{alternatives = Alternatives}, Walk) ->
     {Forms, Walk1} = lists:mapfoldl(fun pattern_part/2, Walk, Alternatives),
@@ -1413,27 +1416,31 @@ pattern_form(#p_or{alternatives = Alternatives}, Walk) ->
 pattern_form(#p_bitstring{segments = Segments}, #walk{segments = Outside} = Walk) ->
     {Forms, Walk1} =
         lists:mapfoldl(fun(#bit_segment{value = Value, specs = Specs},
-                           #walk{bound = Before, segments = Earlier} = Acc) ->
-                           {Form, #walk{bound = After} = Acc1} =
+                           #walk{segments = Earlier} = Acc) ->
+                           {Form, #walk{scope = Scope} = Acc1} =
                                segment(Specs, fun(Acc2) -> pattern_part(Value, Acc2) end, Acc),
-                           %% report §5.11: what the segment bound, which a
-                           %% later segment's size may name
-                           Bound = maps:without(maps:keys(Before), After),
+                           %% report §5.11: the variable the segment binds,
+                           %% which a later segment's size may name
+                           Bound = maps:with([Name || #p_var{name = Name} <- [Value]], Scope),
                            {Form, Acc1#walk{segments = maps:merge(Earlier, Bound)}}
                        end, Walk#walk{segments = #{}}, Segments),
     {{bitstring, Forms}, Walk1#walk{segments = Outside}}.
 
-%% A local bound: the number its pattern's first alternative gave, or the
-%% next.
-bind(Name, #walk{scope = Scope, bound = Bound, locals = Locals} = Walk) ->
+%% A local a pattern binds: the number the pattern's first alternative gave
+%% the name, or the next.
+bind_in_pattern(Name, #walk{scope = Scope, bound = Bound} = Walk) ->
     case Bound of
         #{Name := Number} ->
             {Number, Walk#walk{scope = Scope#{Name => Number}}};
         _ ->
-            Number = Locals + 1,
-            {Number, Walk#walk{scope = Scope#{Name => Number}, bound = Bound#{Name => Number},
-                               locals = Number}}
+            {Number, Walk1} = bind(Name, Walk),
+            {Number, Walk1#walk{bound = Bound#{Name => Number}}}
     end.
+
+%% A new local, the next number.
+bind(Name, #walk{scope = Scope, locals = Locals} = Walk) ->
+    Number = Locals + 1,
+    {Number, Walk#walk{scope = Scope#{Name => Number}, locals = Number}}.
 
 %%
 %% The chunk, report §11.1

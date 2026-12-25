@@ -164,6 +164,7 @@ A unit's functions are named by position (§11.1), as `ern_emitter`'s header com
 - `'$N.P.entry'` for an entry;
 - `'$N.init'` for a binding's initializer;
 - `'$N.fallthroughK'` for the clauses a `match` guard falls through to, and `'$N.P.fallthroughK'` where the match stands in a lambda or a local fn;
+- `'$N.bodyK'` for the body a clause's alternatives share, and `'$N.P.bodyK'` in a lambda or a local fn;
 - `'$type_K'` for a descriptor.
 
 An arrival's `'$lacked_K'` for a lacked function is `ern_arrival`'s. The functions the runtime calls keep their names: `'$init'/0`, `'$deps'/0`, `'$tests'/0`, `'$spawned'/2` and `'$code'/0`. The `position` of a function's `#back_end{}` in the interface says where a dependent calls it.
@@ -181,7 +182,7 @@ Each construct's function says how it is written:
 - A local `fn` is lifted to `'$N.P'` (§5.4).
 - `let p <- e` is a `case` (§5.5).
 - A selected field (§3.5, §8.4).
-- A clause's alternatives, `alternatives/3` (§5.9).
+- A clause's alternatives, `alternatives/3` (§5.9). The body they share is a function of the unit, `shared_body/4`, which each alternative's clause calls last.
 - A `match` with a guard that is no Erlang guard, `general_clauses/4` and `fallthrough/4` (§5.9). The clauses after such a guard are a function of the unit, given what they read, and the guard falls through to it by a tail call.
 - A top-level `let` is a getter over `persistent_term` that its initializer fills (§8.5, §11.1). The initializer is an exported function of its own, `initializer_function/2`. `'$init'/0` calls it by the unit's name, in dependency order, a call the host's type pass does not follow (`init_function/2`).
 - A top-level `let` whose initializer is a ground term, `ground/2`, is read as its value, `term_form/1`, in its module and in a dependent (§11.1). A dependent has the value through the `term` of the binding's `#back_end{}` in the interface and a `#linked{}`'s `term`. `'$init'/0` gives the binding its value before any initializer runs.
@@ -204,8 +205,8 @@ A unit is the module's Erlang name, `ern@` and its path (§11.1), unless `compil
 
 | Chunk | Owner | Holds |
 |---|---|---|
-| `ErnI` | `ern_interface`: `encode/2`, `read/1`, `written/1`, `hash/1` | a format number, the canonical interface, and what §11.1's recompile rule compares, `references` and `builds_functions` among them |
-| `ErnC` | `ern_canonical`: `module/4`, `closed/1`, `recorded_source/1`, `read/1` | `{FormVersion, #recorded{}}`, the records of `ern_canonical.hrl` (§8.7, Appendix H) |
+| `ErnI` | `ern_interface`: `encode/2`, `read/1`, `written/1`, `hash/1` | a format number, the normalized interface, and what §11.1's recompile rule compares, `references` and `builds_functions` among them |
+| `ErnC` | `ern_canonical`: `module/4`, `encode/1`, `recorded_source/1`, `read/1` | `{FormVersion, #recorded{}}`, the records of `ern_canonical.hrl` (§8.7, Appendix H) |
 | `Docs` | `ern_docs`: `ern_docs:build/4`, `read/1`, `doc_key/2` | EEP 48's documentation, an entry per declaration §11.4 renders, an abstract type's constructors marked private, which a page leaves out, a member's signature its form (`member_form/4`) and its metadata its type and name, by which a page orders it, its `BeamLanguage` `ernest` |
 
 Each chunk is read through `ern_chunk`. A name a shell session declares is written under its session's namespace (*The shell*) in a form and in `'$code'/0` (`form_name/2` in `ern_canonical` and in `ern_emitter`; Appendix H, §11.2). The session makes the namespace as it starts (`ern_shell:form_namespace/1`), and every printed name leaves out the node's key it carries (`ern_namespace:printed_segment_text/1`, `printed_segments/1`; [`design/code.md`](design/code.md)'s *Hashes and identities*).
@@ -445,7 +446,7 @@ A job that reads no manifest of the working directory, but `ern unpack`, reads t
 
 `ern build` started in a root package builds its named packages first, in `ern_package:built_order/1`'s order (`ern_build:packages_built/4`), a module that fails or is not compiled held in the package's `failed` (`is_failed/2`). The root package's `src` and `build` are the roots of a path under that `src` (§11.1, §11.9). Where a namespace is looked for, what a job takes of its root package and how the named packages are built are [`design/code.md`](design/code.md)'s *Loading at run time*.
 
-`ern run`, `ern test` and `ern shell` also install `ern_signals`, for a test that calls the job, and lower the host's logger to warnings.
+Each job that runs Ernest, `ern unpack`, `ern install` and `ern uninstall` among them, also installs `ern_signals`, for a test that calls the job, and lowers the host's logger to warnings (`run_started/0`).
 
 - **`ern build`** (§11.1): `modules_of/4` finds the modules, and `parse_all/3` parses each to find what it uses. The parse keeps none of a module's declarations, which the module's turn parses again where the module is not current (`build/9`). `order/2` puts each module after those it uses, and otherwise in the order of their paths (`ordered/2`). It orders them over a `digraph` that holds the build root's and the load path's modules too (`recorded_uses/4`), and `module_cycle/1` refuses a cycle. A checked module is written once every module its forms name is checked (`built/4`).
 - **`ern run`** (§11.2): `program/3` loads the `.erc` and its dependencies (`loaded_unit/5`, `no_cycle/2`) and calls `run_main`. `reporting_options/2` gives the run `report_fault/4` as its `faults`.

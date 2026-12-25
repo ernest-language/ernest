@@ -8,12 +8,11 @@
 -include_lib("parser/include/ern_ast.hrl").
 
 %% Report §5.11: the specifiers of a segment as one map, kind, size (none,
-%% {const, Count}, or {expr, Expr}, Count counted in units), unit, endian,
-%% sign, with the defaults,
-%% or the error of a conflict, a sign or byte order the kind does not
-%% take, or an impossible width, with its error code (§11.5). The unit is
-%% what a size counts, 8 bits for `bytes` and 1 otherwise; no specifier
-%% sets it.
+%% {const, Count}, or {expr, Expr}, Count counted in units), unit, endian
+%% and sign, with the defaults, or the error of a conflict, a sign or byte
+%% order the kind does not take, or an impossible width, with its error
+%% code (§11.5). The unit is what a size counts, 8 bits for `bytes` and 1
+%% otherwise; no specifier sets it.
 -spec spec([term()]) -> {ok, map()} | {error, ern_error_code:code(), string()}.
 spec(Specs) ->
     try
@@ -25,30 +24,21 @@ spec(Specs) ->
                    none when Kind =:= float -> {const, 64};
                    Given -> Given
                end,
-        case {Kind, Spec} of
-            {int, _} -> ok;
-            {_, #{sign := Sign}} ->
-                throw({'misplaced-specifier',
-                       "`" ++ atom_to_list(Sign) ++ "` applies to an `int` segment only, not a `"
-                       ++ atom_to_list(Kind) ++ "` one"});
-            _ -> ok
-        end,
-        case {Kind, Spec} of
-            {_, #{endian := Endian}} when Kind =:= bytes; Kind =:= utf8 ->
-                throw({'misplaced-specifier',
-                       "`" ++ atom_to_list(Endian) ++ "` applies to an `int`, `float`, `utf16`"
-                       " or `utf32` segment, not a `" ++ atom_to_list(Kind) ++ "` one"});
-            _ -> ok
-        end,
-        IsUtf = lists:member(Kind, [utf8, utf16, utf32]),
-        not (IsUtf andalso maps:is_key(size, Spec))
+        Kind =:= int orelse not is_map_key(sign, Spec)
+            orelse throw({'misplaced-specifier',
+                          "`" ++ atom_to_list(maps:get(sign, Spec)) ++ "` applies to an `int`"
+                          " segment only, not a `" ++ atom_to_list(Kind) ++ "` one"}),
+        not lists:member(Kind, [bytes, utf8]) orelse not is_map_key(endian, Spec)
+            orelse throw({'misplaced-specifier',
+                          "`" ++ atom_to_list(maps:get(endian, Spec)) ++ "` applies to an `int`,"
+                          " `float`, `utf16` or `utf32` segment, not a `" ++ atom_to_list(Kind)
+                          ++ "` one"}),
+        not lists:member(Kind, [utf8, utf16, utf32]) orelse not is_map_key(size, Spec)
             orelse throw({'misplaced-specifier', "a utf segment has no size"}),
-        case {Kind, Size} of
-            %% a float's unit is a bit
-            {float, {const, Count}} when Count =/= 16, Count =/= 32, Count =/= 64 ->
-                throw({'float-segment-size', "a float segment is 16, 32, or 64 bits"});
-            _ -> ok
-        end,
+        %% a float's unit is a bit
+        Kind =/= float orelse lists:member(Size, [{const, 16}, {const, 32}, {const, 64}])
+            orelse element(1, Size) =:= expr
+            orelse throw({'float-segment-size', "a float segment is 16, 32, or 64 bits"}),
         {ok, Spec#{kind => Kind, size => Size, unit => Unit,
                    endian => maps:get(endian, Spec, big), sign => maps:get(sign, Spec, unsigned)}}
     catch

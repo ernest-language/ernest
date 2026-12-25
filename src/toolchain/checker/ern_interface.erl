@@ -24,11 +24,11 @@
 chunk_name() ->
     ?CHUNK.
 
-%% The chunk's bytes: the build's facts beside the interface in canonical
-%% form, and the format they are written in.
+%% The chunk's bytes: the build's facts beside the interface, normalized,
+%% and the format they are written in.
 -spec encode(map(), #interface{}) -> binary().
 encode(Facts, Interface) ->
-    term_to_binary(Facts#{format => ?FORMAT, interface => canonical(Interface, keep)}).
+    term_to_binary(Facts#{format => ?FORMAT, interface => normalized(Interface, keep)}).
 
 %% A chunk of another format, from another version of the compiler, reads
 %% as an error, which makes the module stale (report §11.1) and which a
@@ -78,7 +78,7 @@ recorded_build(Beam) ->
 %% `.erc` or has it from the module's check (ern_build).
 -spec written(#interface{}) -> #interface{}.
 written(Interface) ->
-    interface(canonical(Interface, keep)).
+    interface(normalized(Interface, keep)).
 
 interface({interface, Namespace, Types, Values, Lets, PrivateTypes, BackEnd, PrivateValues,
            Params, Aliases, PrivateNames}) ->
@@ -129,39 +129,39 @@ hash(#interface{values = Values, back_end = BackEnd} = Interface) ->
                 Kept =/= #back_end{}},
     Bodiless = Interface#interface{back_end = Held, private_values = #{}, params = #{},
                                    private_names = #{}},
-    crypto:hash(sha256, term_to_binary(canonical(Bodiless, strip))).
+    crypto:hash(sha256, term_to_binary(normalized(Bodiless, strip))).
 
 %% Quantified variables renumbered and maps as sorted lists, so that equal
 %% interfaces have equal bytes (report §11.1). VariableNames, keep or
 %% strip: the hash leaves the variables' names out, since a renamed
 %% annotation changes no dependent.
-canonical(#interface{namespace = Namespace, types = Types, values = Values, lets = Lets,
-                     private_types = PrivateTypes, back_end = BackEnd,
-                     private_values = PrivateValues, params = Params, aliases = Aliases,
-                     private_names = PrivateNames},
-          VariableNames) ->
+normalized(#interface{namespace = Namespace, types = Types, values = Values, lets = Lets,
+                      private_types = PrivateTypes, back_end = BackEnd,
+                      private_values = PrivateValues, params = Params, aliases = Aliases,
+                      private_names = PrivateNames},
+           VariableNames) ->
     {interface, Namespace,
-     lists:sort([{QualifiedName, canonical_type(TypeInfo, VariableNames)}
+     lists:sort([{QualifiedName, normalized_type(TypeInfo, VariableNames)}
                  || {QualifiedName, TypeInfo} <- maps:to_list(Types)]),
-     lists:sort([{QualifiedName, canonical_scheme(Scheme, #{}, VariableNames)}
+     lists:sort([{QualifiedName, normalized_scheme(Scheme, #{}, VariableNames)}
                  || {QualifiedName, Scheme} <- maps:to_list(Values)]),
      lists:sort(Lets),
      %% report §11.1: a change to a private type an exported declaration
      %% names changes how a dependent describes a value of it, so it is in
      %% the hash
-     lists:sort([{QualifiedName, canonical_type(TypeInfo, VariableNames)}
+     lists:sort([{QualifiedName, normalized_type(TypeInfo, VariableNames)}
                  || {QualifiedName, TypeInfo} <- maps:to_list(PrivateTypes)]),
      lists:sort(maps:to_list(BackEnd)),
      lists:sort(maps:to_list(PrivateValues)),
      lists:sort(maps:to_list(Params)),
-     lists:sort([{QualifiedName, canonical_alias(AliasInfo, VariableNames)}
+     lists:sort([{QualifiedName, normalized_alias(AliasInfo, VariableNames)}
                  || {QualifiedName, AliasInfo} <- maps:to_list(Aliases)]),
      lists:sort(maps:to_list(PrivateNames))}.
 
 %% Report §3.12: an alias's parameters numbered by place, and its body over
 %% the same numbers, the names its declaration writes left out of the hash.
-canonical_alias(#alias_info{params = Params, param_names = ParamNames, body = Body} = AliasInfo,
-                VariableNames) ->
+normalized_alias(#alias_info{params = Params, param_names = ParamNames, body = Body} = AliasInfo,
+                 VariableNames) ->
     Numbers = maps:from_list([{Id, Number} || {Number, {tvar, Id}} <- lists:enumerate(Params)]),
     AliasInfo#alias_info{params = [{tvar, maps:get(Id, Numbers)} || {tvar, Id} <- Params],
                          param_names = case VariableNames of
@@ -173,8 +173,8 @@ canonical_alias(#alias_info{params = Params, param_names = ParamNames, body = Bo
 %% A type's parameters numbered by place, and its constructors' schemes
 %% over the same numbers; the names its declaration writes are left out of
 %% the hash, as a value's variables' are.
-canonical_type(#type_info{params = Params, param_names = ParamNames,
-                          constructors = Constructors} = TypeInfo, VariableNames) ->
+normalized_type(#type_info{params = Params, param_names = ParamNames,
+                           constructors = Constructors} = TypeInfo, VariableNames) ->
     Numbers = maps:from_list([{Id, Number} || {Number, {tvar, Id}} <- lists:enumerate(Params)]),
     TypeInfo#type_info{
       params = [{tvar, maps:get(Id, Numbers)} || {tvar, Id} <- Params],
@@ -183,13 +183,13 @@ canonical_type(#type_info{params = Params, param_names = ParamNames,
                         strip -> []
                     end,
       constructors = [Constructor#constructor_info{
-                        scheme = canonical_scheme(Scheme, Numbers, VariableNames)}
+                        scheme = normalized_scheme(Scheme, Numbers, VariableNames)}
                       || #constructor_info{scheme = Scheme} = Constructor <- Constructors]}.
 
 %% Given: the numbers some quantified variables have already, a type's
 %% parameters; the rest are numbered after them in the order quantified.
-canonical_scheme(#scheme{quantified = Quantified, type = Type, names = Names,
-                         requirement = Requirement}, Given, VariableNames) ->
+normalized_scheme(#scheme{quantified = Quantified, type = Type, names = Names,
+                          requirement = Requirement}, Given, VariableNames) ->
     Rest = [Id || {Id, _} <- Quantified, not is_map_key(Id, Given)],
     Numbers = maps:merge(Given, maps:from_list([{Id, maps:size(Given) + Number}
                                                 || {Number, Id} <- lists:enumerate(Rest)])),

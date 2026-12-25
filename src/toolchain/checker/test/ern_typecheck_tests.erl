@@ -1513,8 +1513,11 @@ spawn_captures_read_at_definition_end_test() ->
 %% lambda among them, and a let-bound lambda is a function; a function
 %% that came in a message is refused, its captures unseen. A member of the
 %% requirement in force is a function the definition was given, whether an
-%% operator, `<` or a callee's requirement supplied from it uses it, and
-%% one supplied at a known type is no capture
+%% operator, `<`, a callee's requirement supplied from it or `Io.show` at a
+%% type built from its variable (Appendix E.1) uses it, and one supplied at
+%% a known type is no capture. The last of those is a regression test: the
+%% spawn was accepted, and the compiler ended or the peer showed the value
+%% without the member
 spawn_captures_through_forms_test() ->
     Spawn = fun(Parameters, Body) ->
                 peer_ok("type Box(a) = Box(item : a)\ntype Holder(a) = Holder(c : a)\n"
@@ -1567,7 +1570,10 @@ spawn_captures_through_forms_test() ->
     ?assertEqual(Uses("a.compare"), Member("a.compare", "let _ = z < z")),
     ?assertEqual(Uses("a.+"), Member("a.+", "let _ = z + z")),
     ?assertEqual(Uses("a.compare"), Member("a.compare", "let _ = OrderedSet.fromList([z])")),
-    ?assertEqual(ok, Member("a.compare", "let _ = OrderedSet.fromList([1]); let _ = 1 < 2")).
+    ?assertEqual(ok, Member("a.compare", "let _ = OrderedSet.fromList([1]); let _ = 1 < 2")),
+    ?assertEqual(Uses("a.show"), Member("a.show", "let _ = Io.show(z)")),
+    ?assertEqual(Uses("a.show"), Member("a.show", "let _ = Io.show(#(1, [z]))")),
+    ?assertEqual(ok, Member("a.show", "let _ = Io.show(#(1, [2]))")).
 
 %% report §3.11, §8.1: the process a spawn on a peer starts has a mailbox
 %% type known whole where it is written, which crosses; one that is a
@@ -4311,6 +4317,11 @@ local_fn_used_before_let_test() ->
     ?assertEqual("local function g is used before `let k`, which it references",
                  refusal("fn f(n : Int) = { let a = List.map([n], g); let k = 2; fn g(x) = x * k;"
                          " a }")),
+    %% through a local fn that names it back
+    ?assertEqual("local function even is used before `let k`, which it references",
+                 refusal("fn f(n : Int) = { let a = even(n); let k = true;"
+                         " fn even(x) = if x == 0 then true else odd(x - 1);"
+                         " fn odd(x) = if x == 0 then k else even(x - 1); a }")),
     ?assertEqual(ok, ok("fn f(n : Int) = { let k = 2; let a = g(n); fn g(x) = x * k; a }")),
     ?assertEqual(ok, ok("fn f(n : Int) = { fn g(x) = x * 2; let a = g(n); let k = 2; a + k }")),
     %% a use is of the name free where it stands: a lambda's parameter, a
