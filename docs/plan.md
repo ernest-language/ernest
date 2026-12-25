@@ -137,6 +137,14 @@ at a commit, by the release the review came before:
   the `ernest` names an earlier minor, by its first two numbers. §11.9's sentence is written
   first.
 
+- **384. The report read whole** (the log's *The Report Read Whole Before 0.17.0, Decided*). In
+  the release review before 0.17.0, K of [`reviews/full.md`](reviews/full.md) reads the whole
+  report cold, in place of its reading of the diff, and G reads its register. P reads the diff,
+  as [`reviews/release.md`](reviews/release.md) has it. The reading waits for the sentences of
+  item 383 and for items 354 and 363, which change §4.2. The report is too long for one reader,
+  so the session cuts it into parts before the briefs are written, and says how many agents
+  run. A sentence is cut where G marks it, and not by its length alone.
+
 ---
 
 ## Milestone 0.18.0 (the map's square)
