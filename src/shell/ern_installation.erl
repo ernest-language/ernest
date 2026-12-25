@@ -44,11 +44,12 @@ given() ->
 
 %% Report §11.9: the command as `Ernest.Install.Command`, a path named as a
 %% job names one, from the working directory where it lies under it, as
-%% §11.5 writes a path.
+%% §11.5 writes a path, and an empty one empty, which names nothing.
 -spec command() -> {'Install', ern_rt:option(binary())} | {'Uninstall', binary()}.
 command() ->
     case given() of
         {{install, none}, _, _} -> {'Install', 'None'};
+        {{install, ""}, _, _} -> {'Install', {'Some', <<>>}};
         {{install, Path}, _, _} -> {'Install', {'Some', text(ern_job:shown(Path))}};
         {{uninstall, Name}, _, _} -> {'Uninstall', text(Name)}
     end.
@@ -189,7 +190,7 @@ manifest_written(Entries) ->
     Json = ern_conf:written({object, [{<<"ernest">>, text(ern_package:running_release())},
                                       {<<"packages">>, Packages}]}),
     Manifest = filename:join(ern_tree:build("package"), "package.conf"),
-    try ern_job:write_output(Manifest, Json, 8#644) of
+    try ern_job:write_output(Manifest, Json, {unless_refused, 8#644}) of
         ok -> {'Right', 'Unit'}
     catch
         throw:{cli_error, Refusal} -> {'Left', text(Refusal)}
@@ -363,7 +364,8 @@ package_pages(#named_package{version = Version, src = Src, build = Build}, Uncom
 %% refused with its path and the host's reason.
 -spec page_written({'Path', binary()}, binary()) -> {'Right', 'Unit'} | {'Left', binary()}.
 page_written({'Path', Page}, Text) ->
-    try ern_job:write_output(unicode:characters_to_list(Page), Text, 8#644) of
+    File = unicode:characters_to_list(Page),
+    try ern_job:write_output(File, Text, {unless_refused, 8#644}) of
         ok -> {'Right', 'Unit'}
     catch
         throw:{cli_error, Refusal} -> {'Left', text(Refusal)}

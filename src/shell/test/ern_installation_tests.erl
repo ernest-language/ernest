@@ -121,6 +121,39 @@ member_modes() ->
                                                                     "/shut"]]),
     ?assertEqual([".unpack", "tip", "tip-1.0.0.tar.gz"], names(lib(Tree))).
 
+%% report §11.9, §11.1: where the host refuses to change a mode, each
+%% directory and file the jobs write keeps the one the host's mask gave it,
+%% and the jobs say nothing of it: a package entered, one that uses it, a
+%% later version of the first, over which the second is compiled again, and
+%% the second taken out. Where the host refuses to close the directory a
+%% package is written in to other users, the job is refused, and the
+%% installation stands as it stood
+refused_modes_test_() ->
+    {timeout, 120, fun refused_modes/0}.
+
+refused_modes() ->
+    Tree = installation(),
+    Work = tmp(),
+    package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    package(Work, "leaf-later", "leaf", "1.1.0", [], "export fn one() : Int =\n    3\n"),
+    package(Work, "mid", "0.1.0", [{"leaf", "1.0.0"}],
+            "export fn two() : Int =\n    Leaf.one() + 1\n"),
+    Refused = fun(Which) ->
+                  "umask 027 && export " ++ ern_unpack_tests:modes_refused(Work, Which)
+              end,
+    [?assertEqual({Words, {0, "", ""}},
+                  {Words, ern(Tree, Work, Words, Refused(all_but_private))})
+     || Words <- ["install leaf", "install mid", "install leaf-later", "uninstall mid"]],
+    ?assertEqual([{"leaf", 8#750}, {"leaf/VERSION", 8#640}, {"leaf/build", 8#750},
+                  {"leaf/build/leaf.erc", 8#640}, {"leaf/package.conf", 8#640},
+                  {"leaf/src", 8#750}, {"leaf/src/leaf.ern", 8#640}],
+                 [{Name, mode(filename:join(lib(Tree), Name))}
+                  || Name <- every_name(lib(Tree)), Name =/= ".unpack"]),
+    ?assertEqual({8#640, [8#640]}, {mode(manifest(Tree)), [mode(Page) || Page <- pages(Tree)]}),
+    ?assertEqual({1, "", lines([lib(Tree) ++ "/.leaf-1.0.0.private: permission denied"])},
+                 ern(Tree, Work, "install leaf", Refused(all))),
+    ?assertEqual({0, "", lines(["leaf 1.1.0 is installed"])}, ern(Tree, Work, "install")).
+
 %% report §11.9: `ern install` copies a package's directory a file at a
 %% time, and holds no file whole: a package whose `priv` holds a file of
 %% 100 MB is installed while the most the host holds resident grows by less
@@ -168,6 +201,63 @@ replaces() ->
     ?assertEqual([".unpack", "leaf", "mid"], names(Lib)),
     ?assertMatch({match, _}, re:run(read(manifest(Tree)), "\"version\": \"1.1.0\"")),
     ?assertEqual({0, "11\n", ""}, ern(Tree, Work, "run main.erc")).
+
+%% report §11.9: an install removes first what a run left beside the
+%% package's name, a directory, an unpacking's private one and a link, which
+%% is not followed, and nothing beside another name
+leftovers_test_() ->
+    {timeout, 120, fun leftovers/0}.
+
+leftovers() ->
+    Tree = installation(),
+    Work = tmp(),
+    package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    write(Work, "target/kept", <<"kept">>),
+    write(lib(Tree), ".leaf-0.9.0/half/written", <<"x">>),
+    write(lib(Tree), ".leaf-1.0.0.private/leaf-1.0.0/src/gone.ern", <<"x">>),
+    ok = file:make_symlink(filename:join(Work, "target"), lib(Tree) ++ "/.leaf-old"),
+    write(lib(Tree), ".leafy-1.0.0", <<"another's">>),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "install leaf")),
+    ?assertEqual([".leafy-1.0.0", ".unpack", "leaf"], names(lib(Tree))),
+    ?assertEqual(["leaf.ern"], names(lib(Tree) ++ "/leaf/src")),
+    ?assertEqual(["kept"], names(filename:join(Work, "target"))).
+
+%% report §11.9: where the installation's manifest cannot be kept aside
+%% whole, here past the size the host lets the job write a file at, the
+%% change is put back and the installation stands as it stood, its manifest
+%% as it was and nothing beside it: of an uninstall and of an install of
+%% another version. The next job then reads the manifest. An archive that
+%% cannot be copied whole beside the package is left there neither
+kept_manifest_test_() ->
+    {timeout, 120, fun kept_manifest/0}.
+
+kept_manifest() ->
+    Tree = installation(),
+    Work = tmp(),
+    package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "install leaf")),
+    package(Work, "leaf", "1.1.0", [], "export fn one() : Int =\n    2\n"),
+    Manifest = <<(read(manifest(Tree)))/binary, (binary:copy(<<"\n">>, 1 bsl 16))/binary>>,
+    ok = file:write_file(manifest(Tree), Manifest),
+    Refusal = [lib(Tree) ++ "/.leaf-package.conf: file too large"],
+    %% 64 blocks of 512 bytes, and the signal a write past them sends let be,
+    %% so that the write answers its error
+    Bounded = "trap '' XFSZ && ulimit -f 64",
+    [begin
+         ?assertEqual({1, "", lines_of(Job, Refusal)}, ern(Tree, Work, Job ++ " leaf", Bounded)),
+         ?assertEqual(Manifest, read(manifest(Tree))),
+         ?assertEqual([".unpack", "leaf"], names(lib(Tree))),
+         ?assertEqual(<<"1.0.0\n">>, read(lib(Tree) ++ "/leaf/VERSION"))
+     end || Job <- ["uninstall", "install"]],
+    tar(Work ++ "/leaf-1.2.0.tar.gz",
+        [{"leaf-1.2.0/package.conf", manifest_text([])}, {"leaf-1.2.0/VERSION", <<"1.2.0\n">>},
+         {"leaf-1.2.0/src/leaf.ern", <<"export fn one() : Int =\n    1\n">>}
+         | [{"leaf-1.2.0/priv/" ++ Name, crypto:strong_rand_bytes(20 bsl 10)}
+            || Name <- ["a", "b", "c"]]]),
+    ?assertEqual({1, "", lines([lib(Tree) ++ "/.leaf-1.2.0.tar.gz: file too large"])},
+                 ern(Tree, Work, "install leaf-1.2.0.tar.gz", Bounded)),
+    ?assertEqual([".unpack", "leaf"], names(lib(Tree))),
+    ?assertEqual({0, "", lines(["leaf 1.0.0 is installed"])}, ern(Tree, Work, "install")).
 
 %% report §11.9, §11.1: a version a package that uses it does not build
 %% over: the build's error at that package's source, then the last line,
@@ -652,6 +742,34 @@ archive_build() ->
     ?assertEqual({0, "", ""}, ern(Tree, Work, "build main.ern")),
     ?assertEqual({0, "1\n", ""}, ern(Tree, Work, "run main.erc")).
 
+%% report §11.9, §11.2: an archive's `ebin` is held to `ern unpack`'s tests
+%% against every other installed package's, and to the host's modules and
+%% the units' names, a line each that names the archive given, and nothing
+%% of it is installed
+archive_ebin_test_() ->
+    {timeout, 120, fun archive_ebin/0}.
+
+archive_ebin() ->
+    Tree = installation(),
+    Work = tmp(),
+    Leaf = package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    write(Leaf, "ebin/ern_shared_util.beam", <<"beam">>),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "install leaf")),
+    tar(Work ++ "/mid-0.1.0.tar.gz",
+        [{"mid-0.1.0/package.conf", manifest_text([])},
+         {"mid-0.1.0/VERSION", <<"0.1.0\n">>},
+         {"mid-0.1.0/src/mid.ern", <<"export fn two() : Int =\n    2\n">>}
+         | [{"mid-0.1.0/ebin/" ++ Name, <<"beam">>}
+            || Name <- ["lists.beam", "ern@mid.beam", "ern_shared_util.beam"]]]),
+    Archive = "mid-0.1.0.tar.gz: ",
+    ?assertEqual({1, "", lines([Archive ++ "lists.beam is the host's own module, which is found"
+                                " first",
+                                Archive ++ "ern@mid.beam is named as a unit is",
+                                Archive ++ "ern_shared_util.beam is leaf's too, and the host"
+                                " loads one"])},
+                 ern(Tree, Work, "install mid-0.1.0.tar.gz")),
+    ?assertEqual([".unpack", "leaf"], names(lib(Tree))).
+
 %%
 %% A directory's refusals
 %%
@@ -707,6 +825,21 @@ directory_refusals() ->
                  ern(Tree, Outside, "install " ++ Work ++ "/bare")),
     ?assertEqual([".unpack"], names(lib(Tree))),
     ?assertNot(filelib:is_file(manifest(Tree))).
+
+%% report §11, §11.9: an empty path names nothing and is refused so, as
+%% every job refuses one, though the working directory holds a package,
+%% which is not installed
+empty_path_test_() ->
+    {timeout, 120, fun empty_path/0}.
+
+empty_path() ->
+    Tree = installation(),
+    Leaf = package(tmp(), "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    ?assertEqual({1, "", "ern install: : no such file or directory\n"},
+                 ern(Tree, Leaf, "install ''")),
+    ?assertEqual([".unpack"], names(lib(Tree))),
+    ?assertEqual({0, "", lines(["no package is installed; ern install dir installs one"])},
+                 ern(Tree, Leaf, "install")).
 
 %% report §11.9: the job reads at most 4 KiB of a `VERSION`, a longer one
 %% not of its form, of a package's directory and of its archive, and

@@ -18,7 +18,8 @@ export type Entry =
 
 // A member's kind as the host names it: a directory, a regular file, tar's
 // contiguous file among them, one of a kind the host does not know, a pax
-// global header among them, and any other, a link, a named pipe or a device.
+// global header among them, and any other, a link, a named pipe, a device or
+// a sparse file.
 type Kind = Directory | Regular | Unknown | Other
 
 // A member of an archive as the host lists it, in the archive's order,
@@ -147,9 +148,11 @@ fn isWritten(unpacked : Unpacked) : Bool =
     }
 
 // Report §11.9: a member's name is the archive's directory, alone or with
-// segments after it, none `..`; an empty segment and a `.` name nothing.
+// segments after it, none `..`; an empty segment, before a leading `/` too,
+// and a `.` name nothing. The name is parted as the host parts a path, at
+// each `/`, whatever character follows it (`Path.split`).
 fn segments(name : String) : List(String) =
-    List.filter(String.split(name, "/"), fn(segment) = segment != "" && segment != ".")
+    List.filter(Path.split(Path(name)), fn(segment) = segment != "/" && segment != ".")
 
 fn memberRefusals(member : Member, directory : String) : List(String) = {
     let kind = match member.kind {
@@ -169,13 +172,14 @@ fn memberRefusals(member : Member, directory : String) : List(String) = {
 
 // Report §11.9: a member of its kind and of its name as what it unpacks,
 // by its segments under the archive's directory, and nothing of the
-// directory's `build` or under it, which `ern build` writes from `src`; a
-// file may be run where its member's mode lets its owner run it.
+// directory's `build` or under it, in any case of its letters, which `ern
+// build` writes from `src`; a file may be run where its member's mode lets
+// its owner run it.
 fn unpackedMember(member : Member, directory : String) : Option(Unpacked) =
     match #(member.kind, segments(member.name)) {
         #(_, named) when List.contains(named, "..") ->
             None
-      | #(_, _ :: "build" :: _) ->
+      | #(_, _ :: top :: _) when isDirectory(top, "build") ->
             None
       | #(Directory, first :: rest) when first == directory ->
             Some(Made(segments = rest))
@@ -184,6 +188,12 @@ fn unpackedMember(member : Member, directory : String) : Option(Unpacked) =
       | _ ->
             None
     }
+
+// Report §11.9: whether a segment under the archive's directory is the
+// directory `name` there, `build` or `ebin`, which it is in any case of its
+// letters, since a file system may fold them.
+fn isDirectory(segment : String, name : String) : Bool =
+    String.toAsciiLower(segment) == name
 
 fn segmentsOf(unpacked : Unpacked) : List(String) =
     match unpacked {
@@ -205,12 +215,14 @@ fn lastOfEach(unpacked : List(#(String, Unpacked))) : List(#(String, Unpacked)) 
 }
 
 /// Report §11.9: a package's `ebin` is the regular files directly under
-/// it, and its `.beam` files those whose names end so.
+/// it, in any case of its letters, and its `.beam` files those whose names
+/// end so, each once.
 export fn ebinOf(unpacked : List(Unpacked)) : List(String) =
-    List.filterMap(unpacked, fn(one) = match one {
-        Written(segments = ["ebin", name]) when String.endsWith(name, ".beam") -> Some(name)
+    List.unique(List.filterMap(unpacked, fn(one) = match one {
+        Written(segments = [top, name]) when isDirectory(top, "ebin")
+            && String.endsWith(name, ".beam") -> Some(name)
       | _ -> None
-    })
+    }))
 
 // Report §11.9: the archive holds a manifest and a `VERSION` of its form,
 // `held`, that says the version of the package `name` it is held to.
@@ -324,7 +336,7 @@ export fn staged(staging : Path,
         // The bits the mask leaves a new file are those it leaves a new
         // directory but the bits to run it, and a directory closed to
         // others while it holds nothing keeps from them what is written in
-        // it (`Fs.setMode`).
+        // it (`Fs.setMode`), so a host that refuses to close it is refused.
         let made <- refusedAt(private, Fs.stat(private, fileMs));
         let _ <- refusedAt(private, Fs.setMode(private, 0o700, fileMs));
         let root = match source {
@@ -340,8 +352,8 @@ export fn staged(staging : Path,
         };
         let plain = Int.bitAnd(made.mode, 0o666);
         let _ <- List.tryForEach(unpacked, fn(one) = given(root, one, modes, plain));
-        let _ <- match modes {
-            Masked -> Right(Unit)
+        match modes {
+            Masked -> Unit
           | Open -> opened(root)
         };
         refusedAt(staging, Fs.rename(root, staging, fileMs))
@@ -378,9 +390,25 @@ fn copied(directory : Path, root : Path, unpacked : Unpacked) : Either(String, U
               | None -> fault("a path under a package's directory has a parent")
             };
             let _ <- refusedAt(parent, Fs.makeDir(parent, fileMs));
-            refusedAt(path, Fs.copy(under(directory, segments), path, fileMs))
+            refusedAt(path, contentCopied(under(directory, segments), path))
         }
     }
+
+/// Report §11.9, Appendix E.17: a file's content copied to a new file. The
+/// new file is made first, since a copy onto a file that is there changes no
+/// mode, which the host may refuse: the job sets the mode itself
+/// (`modeSet`).
+export fn contentCopied(source : Path, destination : Path) : Either(Io.Error, Unit) = {
+    let _ <- Fs.write(destination, <<>>, fileMs);
+    Fs.copy(source, destination, fileMs)
+}
+
+/// Report §11.9: a file or a directory given its mode, or left with the one
+/// it has where the host refuses to change it, saying nothing.
+export fn modeSet(path : Path, mode : Int) : Unit = {
+    let _ = Fs.setMode(path, mode, fileMs);
+    Unit
+}
 
 // Report §11.9, Appendix E.17: a directory under `root` made, and a file
 // there given its mode: under the host's mask, the bits it leaves a new
@@ -401,18 +429,24 @@ fn given(root : Path, unpacked : Unpacked, modes : Modes, plain : Int) : Either(
               | #(Open, true) -> 0o755
               | #(Open, false) -> 0o644
             };
-            refusedAt(path, Fs.setMode(path, mode, fileMs))
+            modeSet(path, mode);
+            Right(Unit)
         }
     }
 
 // Report §11.9: each directory at and under `directory` one every user may
 // read and its owner alone write, whatever the host's mask, which made it
-// and those above its files.
-fn opened(directory : Path) : Either(String, Unit) = {
-    let _ <- refusedAt(directory, Fs.setMode(directory, 0o755, fileMs));
-    let held <- refusedAt(directory, Fs.list(directory, fileMs));
-    List.tryForEach(List.filter(held, fn(found) = found.kind == Fs.Directory),
-                    fn(found) = opened(found.path))
+// and those above its files; the entries of one the host refuses to list
+// keep their modes.
+fn opened(directory : Path) : Unit = {
+    modeSet(directory, 0o755);
+    match Fs.list(directory, fileMs) {
+        Right(held) ->
+            List.forEach(List.filter(held, fn(found) = found.kind == Fs.Directory),
+                         fn(found) = opened(found.path))
+      | Left(_) ->
+            Unit
+    }
 }
 
 fn under(directory : Path, segments : List(String)) : Path =

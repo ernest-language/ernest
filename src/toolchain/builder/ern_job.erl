@@ -397,8 +397,11 @@ write_output(File, Data) ->
     write_output(File, Data, undefined).
 
 %% Mode is the file's, which it is written with: undefined for the one it
-%% has or else the mask's, or a mode.
--spec write_output(file:filename(), iodata(), non_neg_integer() | undefined) -> ok.
+%% has or else the mask's, or a mode, which the write is refused without, or
+%% `{unless_refused, Mode}` for a mode the file does without where the host
+%% refuses it (report §11.9).
+-spec write_output(file:filename(), iodata(),
+                   non_neg_integer() | {unless_refused, non_neg_integer()} | undefined) -> ok.
 write_output(File, Data, Mode) ->
     write_at(File, File, Data, Mode).
 
@@ -419,9 +422,9 @@ write_at(File, Place, Data, Mode) ->
            end,
     {New, Device} = made_beside(File, Place, 0),
     %% the mode before the data, so that what is private is never readable
-    Steps = [fun() -> file:change_mode(New, Kept) end || is_integer(Kept)]
-        ++ [fun() -> file:write(Device, Data) end, fun() -> file:close(Device) end,
-            fun() -> file:rename(New, Place) end],
+    Steps = [fun() -> moded(New, Kept) end,
+             fun() -> file:write(Device, Data) end, fun() -> file:close(Device) end,
+             fun() -> file:rename(New, Place) end],
     case lists:foldl(fun(Step, ok) -> Step(); (_, Failed) -> Failed end, ok, Steps) of
         ok ->
             ok;
@@ -429,6 +432,20 @@ write_at(File, Place, Data, Mode) ->
             _ = file:close(Device),
             _ = file:delete(New),
             fail(shown(File) ++ ": " ++ file:format_error(Error))
+    end.
+
+%% The file New given its mode, as write_output/3 takes one. Where the file
+%% was made with that mode the host is not asked, since a file system that
+%% refuses to change a mode may refuse that too (report §11.9).
+moded(_, undefined) ->
+    ok;
+moded(New, {unless_refused, Mode}) ->
+    _ = file:change_mode(New, Mode),
+    ok;
+moded(New, Mode) ->
+    case file:read_file_info(New, [raw]) of
+        {ok, #file_info{mode = Made}} when Made band 8#7777 =:= Mode -> ok;
+        _ -> file:change_mode(New, Mode)
     end.
 
 %% The file a path names, its links followed, as the host follows them, up

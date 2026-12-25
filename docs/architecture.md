@@ -499,7 +499,7 @@ The shell is an Ernest program over `Terminal`: `src/shell/ernest/shell.ern`, th
 `ern_unpack` answers the program's `foreign fn`s:
 
 - the entries;
-- an archive's members and its regular files' bytes, as `erl_tar` reads them from memory, the regular files alone extracted (`members/1`, `files/2`);
+- an archive's members and its regular files' bytes, as `erl_tar` reads them from memory, the regular files alone extracted (`members/1`, `files/2`). `erl_tar` reads through a reader of the module's own (`read/3`), which gives it a sparse file's header as a named pipe's (`sparse_refused/2`) and no read past 1 MiB, and what `erl_tar` raises is the archive's refusal;
 - the lock on `lib/.unpack`, which `ern_os:job_locked/1`'s helper holds for the program's process until that process ends (`hold/1`);
 - whether a `.beam` names a module the host finds first (`is_found_first/1`);
 - a `VERSION`'s form, `ern_package`'s test (`held_version/1`, `version_of/1`).

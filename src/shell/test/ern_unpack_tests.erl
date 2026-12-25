@@ -4,9 +4,10 @@
 %% a hostile one needs no tool.
 -module(ern_unpack_tests).
 
-%% An archive of members given header by header, which the tests of `ern
-%% install` write too (ern_installation_tests).
--export([archive/1]).
+%% An archive of members given header by header, and a host that refuses to
+%% change a mode, which the tests of `ern install` use too
+%% (ern_installation_tests).
+-export([modes_refused/2, archive/1]).
 
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kernel/include/file.hrl").
@@ -378,6 +379,71 @@ build_test() ->
         ?assertEqual(["leaf.erc"], names("lib/leaf/build"))
     end).
 
+%% report §11.9: a member's `build` is that directory in any case of its
+%% letters, and nothing under it is unpacked, where a `build` further down
+%% and another name of its first letters are
+build_case_test() ->
+    in_root(fun() ->
+        Archive = package_archive("leaf", "1.2.0",
+                                  [{<<"leaf-1.2.0/Build/leaf.erc">>, $0, 8#644, <<"shipped">>},
+                                   {<<"leaf-1.2.0/BUILD/">>, $5, 8#755, <<>>},
+                                   {<<"leaf-1.2.0/priv/Build">>, $0, 8#644, <<"b">>},
+                                   {<<"leaf-1.2.0/Builder">>, $0, 8#644, <<"b">>}]),
+        put_archive("leaf", "1.2.0", Archive),
+        manifest([{"leaf", "1.2.0", none, digest(Archive)}]),
+        ?assertEqual({0, <<>>}, unpack()),
+        ?assertEqual(["Builder", "VERSION", "package.conf", "priv"], names("lib/leaf")),
+        ?assertEqual(["Build"], names("lib/leaf/priv"))
+    end).
+
+%% report §11.9: where the host refuses to change a file's mode, the file
+%% keeps the one it was made with, one its member's owner may run among
+%% them, and the job says nothing of it; where it refuses to close the
+%% directory the job unpacks into to other users, the entry is refused, and
+%% nothing is left beside the archive
+refused_modes_test() ->
+    in_root(fun() ->
+        Archive = package_archive("leaf", "1.2.0",
+                                  [{<<"leaf-1.2.0/run.sh">>, $0, 8#755, <<"#!/bin/sh\n">>}]),
+        put_archive("leaf", "1.2.0", Archive),
+        manifest([{"leaf", "1.2.0", none, digest(Archive)}]),
+        {ok, Root} = file:get_cwd(),
+        Run = fun(Refused) ->
+                  os:cmd(modes_refused(Root, Refused) ++ " '"
+                         ++ filename:join(ern_tree:tree(), "bin/ern") ++ "' unpack 2>&1; echo $?")
+              end,
+        ?assertEqual("ern unpack: lib/.leaf-1.2.0.private: permission denied\n1\n", Run(all)),
+        ?assertEqual([".unpack", "leaf-1.2.0.tar.gz"], names("lib")),
+        ?assertEqual("0\n", Run(all_but_private)),
+        Plain = 8#666 band bnot ern_os:umask(),
+        ?assertEqual([{"lib/leaf/VERSION", Plain}, {"lib/leaf/package.conf", Plain},
+                      {"lib/leaf/run.sh", Plain}],
+                     [{Path, Mode} || {Path, regular, Mode, _} <- tree("lib/leaf")]),
+        ?assertEqual([".unpack", "leaf", "leaf-1.2.0.tar.gz"], names("lib"))
+    end).
+
+%% The shell's words, before a command, by which the host refuses the
+%% command every change of a mode, as a file system that keeps none of its
+%% own does, or every one but a directory's closing to other users: a
+%% library made under Dir and loaded before the system's, whose `chmod`
+%% refuses.
+-spec modes_refused(file:filename(), all | all_but_private) -> string().
+modes_refused(Dir, Refused) ->
+    Taken = case Refused of
+                all -> "0";
+                all_but_private -> "mode == 0700"
+            end,
+    Source = filename:join(Dir, "refused.c"),
+    Library = filename:join(Dir, atom_to_list(Refused) ++ ".so"),
+    ok = file:write_file(Source,
+                         ["#define _GNU_SOURCE\n#include <errno.h>\n#include <fcntl.h>\n"
+                          "#include <sys/stat.h>\n"
+                          "int chmod(const char *path, mode_t mode)\n{\n    if (", Taken, ")\n"
+                          "        return fchmodat(AT_FDCWD, path, mode, 0);\n"
+                          "    errno = EPERM;\n    return -1;\n}\n"]),
+    "" = os:cmd("cc -shared -fPIC -o '" ++ Library ++ "' '" ++ Source ++ "'"),
+    "LD_PRELOAD='" ++ Library ++ "'".
+
 %% report §11.9: an empty segment names nothing wherever it stands in a
 %% name, before a leading `/` too: an archive whose directory's and regular
 %% file's names begin so is unpacked as one whose names do not, a directory
@@ -515,6 +581,164 @@ members_test() ->
         ?assertEqual([".unpack", "leaf-1.2.0.tar.gz"], names("lib"))
     end).
 
+%% report §11.9: a member's name is parted at each `/`, before a combining
+%% mark too, which is one character with the `/` before it: a directory and
+%% a file whose names climb one level so are refused, and nothing is made
+%% beside the package; a member so named under `build` is not unpacked, and
+%% one elsewhere is, by its name
+combining_names_test() ->
+    in_root(fun() ->
+        Mark = <<16#301/utf8>>,
+        Up = package_archive("up", "1.0.0",
+                             [{<<"up-1.0.0/../", Mark/binary, "d/">>, $5, 8#755, <<>>},
+                              {<<"up-1.0.0/../", Mark/binary, "f">>, $0, 8#644, <<"f">>}]),
+        Leaf = package_archive("leaf", "1.2.0",
+                               [{<<"leaf-1.2.0/build/", Mark/binary, "x">>, $0, 8#644, <<"x">>},
+                                {<<"leaf-1.2.0/priv/", Mark/binary, "x">>, $0, 8#644, <<"x">>}]),
+        put_archive("up", "1.0.0", Up),
+        put_archive("leaf", "1.2.0", Leaf),
+        manifest([{"up", "1.0.0", none, digest(Up)}, {"leaf", "1.2.0", none, digest(Leaf)}]),
+        ?assertEqual({1, lines([["lib/up-1.0.0.tar.gz: up-1.0.0/../", Mark, Name,
+                                 " is no member's name"] || Name <- ["d", "f"]])},
+                     unpack()),
+        ?assertEqual([".unpack", "leaf", "leaf-1.2.0.tar.gz", "up-1.0.0.tar.gz"], names("lib")),
+        ?assertEqual(["VERSION", "package.conf", "priv"], names("lib/leaf")),
+        ?assertEqual([[16#301, $x]], names("lib/leaf/priv"))
+    end).
+
+%% report §11.9: a sparse file is refused as neither a directory nor a
+%% regular file, by its name, and the members after it are read as they
+%% stand, the `VERSION` among them: one of GNU tar's own form, whose map
+%% goes on in blocks after its header, and one of pax's, which its records
+%% say, in an archive compressed and in one that is not. The job reads
+%% nothing of a file whose holes are 400 MB: the host's allocators grow by
+%% less than 32 MB
+sparse_test_() ->
+    {timeout, 60, fun sparse/0}.
+
+sparse() ->
+    in_root(fun() ->
+        Around = fun(Dir, Members) ->
+                     Name = fun(Of) -> <<Dir/binary, "/", Of/binary>> end,
+                     archive([{Name(<<"package.conf">>), $0, 8#644, manifest_text([])}]
+                             ++ [Member(Name) || Member <- Members]
+                             ++ [{Name(<<"VERSION">>), $0, 8#644, <<"1.0.0\n">>},
+                                 {Name(<<"fifo">>), $6, 8#644, <<>>}])
+                 end,
+        Gnu = fun(Of) -> fun(Name) -> sparse_file(Name(Of), 400 bsl 20) end end,
+        Pax = [fun(_) ->
+                   {<<"PaxHeader/x">>, $x, 8#644,
+                    <<(pax_record(<<"GNU.sparse.major">>, <<"1">>))/binary,
+                      (pax_record(<<"GNU.sparse.realsize">>, <<"419430400">>))/binary>>}
+               end,
+               fun(Name) -> {Name(<<"pax">>), $0, 8#644, <<"0\n">>} end],
+        Members = [Gnu(<<"first">>), Gnu(<<"second">>) | Pax],
+        Archives = [{"packed", Around(<<"packed-1.0.0">>, Members)},
+                    {"plain", zlib:gunzip(Around(<<"plain-1.0.0">>, Members))}],
+        [put_archive(Name, "1.0.0", Archive) || {Name, Archive} <- Archives],
+        manifest([{Name, "1.0.0", none, digest(Archive)} || {Name, Archive} <- Archives]),
+        {Base, _} = allocated(),
+        ?assertEqual({1, lines([["lib/", Name, "-1.0.0.tar.gz: ", Name, "-1.0.0/", Member,
+                                 " is neither a directory nor a regular file"]
+                                || {Name, _} <- Archives,
+                                   Member <- ["first", "second", "pax", "fifo"]])},
+                     unpack()),
+        {_, Most} = allocated(),
+        ?assert(Most - Base < 32 bsl 20),
+        ?assertEqual([".unpack", "packed-1.0.0.tar.gz", "plain-1.0.0.tar.gz"], names("lib"))
+    end).
+
+%% report §11.9: an archive the host raises on is refused with its reason in
+%% one line, a pax record whose value is no number and a long name of no
+%% byte, and so is one whose pax records are longer than 1 MiB, of which the
+%% job holds none; each stops no other package, one with a pax comment among
+%% them
+unreadable_records_test_() ->
+    {timeout, 60, fun unreadable_records/0}.
+
+unreadable_records() ->
+    in_root(fun() ->
+        Records = fun(Key, Value) ->
+                      {<<"PaxHeader/x">>, $x, 8#644, pax_record(Key, Value)}
+                  end,
+        Before = fun(Name, Member) ->
+                     Dir = list_to_binary([Name, "-1.0.0"]),
+                     archive([Member,
+                              {<<Dir/binary, "/package.conf">>, $0, 8#644, manifest_text([])},
+                              {<<Dir/binary, "/VERSION">>, $0, 8#644, <<"1.0.0\n">>}])
+                 end,
+        Archives = [{"user", Before("user", Records(<<"uid">>, <<"abc">>))},
+                    {"name", Before("name", {<<"././@LongLink">>, $L, 8#644, <<>>})},
+                    {"long", Before("long", Records(<<"comment">>, zeros_text(2 bsl 20)))},
+                    {"good", Before("good", Records(<<"comment">>, zeros_text(4096)))}],
+        [put_archive(Name, "1.0.0", Archive) || {Name, Archive} <- Archives],
+        manifest([{Name, "1.0.0", none, digest(Archive)} || {Name, Archive} <- Archives]),
+        ?assertEqual({1, lines(["lib/user-1.0.0.tar.gz: bad argument",
+                                "lib/name-1.0.0.tar.gz: function_clause",
+                                "lib/long-1.0.0.tar.gz: file too large"])},
+                     unpack()),
+        ?assertEqual(["VERSION", "package.conf"], names("lib/good")),
+        ?assertEqual(lists:sort([".unpack", "good" | [Name ++ "-1.0.0.tar.gz"
+                                                      || {Name, _} <- Archives]]),
+                     names("lib"))
+    end).
+
+%% report §11.9: an archive whose earlier member keeps a later one from
+%% being written is refused as a write that fails is, its directory named: a
+%% directory before a file of its name, a file before a member under it, and
+%% a file whose member's mode keeps its owner from writing it before another
+%% of its name. Each stops no other package, one that holds a member of a
+%% kind the host does not know, passed over whatever its name, among them,
+%% and nothing of a refused one is left
+write_refusals_test() ->
+    in_root(fun() ->
+        Archives = [{Name, package_archive(Name, "1.0.0", Members)}
+                    || {Name, Members} <-
+                           [{"dirfile", [{<<"dirfile-1.0.0/x/">>, $5, 8#755, <<>>},
+                                         {<<"dirfile-1.0.0/x/y">>, $0, 8#644, <<"y">>},
+                                         {<<"dirfile-1.0.0/x">>, $0, 8#644, <<"x">>}]},
+                            {"under", [{<<"under-1.0.0/x">>, $0, 8#644, <<"x">>},
+                                       {<<"under-1.0.0/x/y">>, $0, 8#644, <<"y">>}]},
+                            {"shut", [{<<"shut-1.0.0/x">>, $0, 8#444, <<"one">>},
+                                      {<<"shut-1.0.0/x">>, $0, 8#644, <<"two">>}]},
+                            {"unknown", [{<<"other-1.0/../x">>, $Z, 8#644, <<"z">>}]}]],
+        [put_archive(Name, "1.0.0", Archive) || {Name, Archive} <- Archives],
+        manifest([{Name, "1.0.0", none, digest(Archive)} || {Name, Archive} <- Archives]),
+        ?assertEqual({1, lines(["lib/.dirfile-1.0.0.private: illegal operation on a directory",
+                                "lib/.under-1.0.0.private: no such file or directory",
+                                "lib/.shut-1.0.0.private: permission denied"])},
+                     unpack()),
+        ?assertEqual(["VERSION", "package.conf"], names("lib/unknown")),
+        ?assertEqual(lists:sort([".unpack", "unknown" | [Name ++ "-1.0.0.tar.gz"
+                                                         || {Name, _} <- Archives]]),
+                     names("lib"))
+    end).
+
+%% report §11.9: a `lib` the job cannot write into is refused at its lock
+%% where `lib/.unpack` is not there, and at each entry it must unpack where
+%% it is, one that stands stopping at nothing; one it cannot read is refused
+%% at each entry
+lib_unwritable_test() ->
+    in_root(fun() ->
+        Archive = package_archive("leaf", "1.2.0", []),
+        put_archive("leaf", "1.2.0", Archive),
+        whole("held", "1.0.0"),
+        manifest([{"held", "1.0.0", none, none}, {"leaf", "1.2.0", none, digest(Archive)}]),
+        ok = file:change_mode("lib", 8#555),
+        try
+            ?assertEqual({1, lines(["lib/.unpack: permission denied"])}, unpack()),
+            ok = file:change_mode("lib", 8#755),
+            write("lib/.unpack", <<>>),
+            ok = file:change_mode("lib", 8#555),
+            ?assertEqual({1, lines(["lib/.leaf-1.2.0.private: permission denied"])}, unpack()),
+            ok = file:change_mode("lib", 8#311),
+            ?assertEqual({1, lines(["lib: permission denied"])}, unpack())
+        after
+            ok = file:change_mode("lib", 8#755)
+        end,
+        ?assertEqual([".unpack", "held", "leaf-1.2.0.tar.gz"], names("lib"))
+    end).
+
 %% report §11.9: an archive that holds no manifest, one that holds no
 %% `VERSION`, one whose `VERSION` is not of its form, and one whose `VERSION`
 %% says another version; a directory named `VERSION` is none
@@ -622,6 +846,29 @@ beams_test() ->
                                 " loads one"])},
                      unpack()),
         ?assertEqual([".unpack", "leaf-1.2.0.tar.gz", "mid-0.4.0.tar.gz", "under"], names("lib"))
+    end).
+
+%% report §11.9: a member's `ebin` is that directory in any case of its
+%% letters: a `.beam` under `EBIN` is held to the refusals of `ebin`'s, one
+%% that stands under both said once
+beams_case_test() ->
+    in_root(fun() ->
+        Beam = fun(Dir, Name) -> {<<Dir/binary, "/", Name/binary>>, $0, 8#644, <<>>} end,
+        Leaf = package_archive("leaf", "1.2.0",
+                               [Beam(<<"leaf-1.2.0">>, <<"EBIN/lists.beam">>),
+                                Beam(<<"leaf-1.2.0">>, <<"ebin/lists.beam">>),
+                                Beam(<<"leaf-1.2.0">>, <<"Ebin/util.beam">>)]),
+        Mid = package_archive("mid", "0.4.0", [Beam(<<"mid-0.4.0">>, <<"ebin/util.beam">>)]),
+        put_archive("leaf", "1.2.0", Leaf),
+        put_archive("mid", "0.4.0", Mid),
+        manifest([{"leaf", "1.2.0", none, digest(Leaf)}, {"mid", "0.4.0", none, digest(Mid)}]),
+        ?assertEqual({1, lines(["lib/leaf-1.2.0.tar.gz: lists.beam is the host's own module,"
+                                " which is found first",
+                                "lib/leaf-1.2.0.tar.gz: util.beam is mid's too, and the host"
+                                " loads one",
+                                "lib/mid-0.4.0.tar.gz: util.beam is leaf's too, and the host"
+                                " loads one"])},
+                     unpack())
     end).
 
 %%
@@ -878,14 +1125,15 @@ lock_link_test() ->
 
 %% A tar archive compressed by gzip of Members, each its name, its type
 %% flag, its mode and its bytes, in order, each written as a ustar header
-%% and its blocks.
--spec archive([{binary(), char(), non_neg_integer(), binary()}]) -> binary().
+%% and its blocks, or a member's blocks themselves.
+-spec archive([{binary(), char(), non_neg_integer(), binary()} | binary()]) -> binary().
 archive(Members) ->
-    Tar = << <<(member(Name, Type, Mode, Bytes))/binary>>
-             || {Name, Type, Mode, Bytes} <- Members >>,
+    Tar = << <<(member(Member))/binary>> || Member <- Members >>,
     zlib:gzip(<<Tar/binary, 0:(1024 * 8)>>).
 
-member(Name, Type, Mode, Bytes) ->
+member(Blocks) when is_binary(Blocks) ->
+    Blocks;
+member({Name, Type, Mode, Bytes}) ->
     <<(header(Name, Type, Mode, byte_size(Bytes)))/binary, Bytes/binary,
       (zeros((512 - byte_size(Bytes) rem 512) rem 512))/binary>>.
 
@@ -896,9 +1144,27 @@ header(Name, Type, Mode, Size) ->
               (octal(0, 12))/binary, "        ", Type, (zeros(100))/binary, "ustar", 0, "00",
               (zeros(32))/binary, (zeros(32))/binary, (octal(0, 8))/binary, (octal(0, 8))/binary,
               (zeros(155 + 12))/binary>>,
-    <<Before:148/binary, _:8/binary, After/binary>> = Blank,
+    summed(Blank).
+
+%% The header Blank with its checksum, which counts itself as spaces.
+summed(Blank) ->
+    <<Before:148/binary, "        ", After/binary>> = Blank,
     Sum = list_to_binary(io_lib:format("~6.8.0B", [lists:sum(binary_to_list(Blank))])),
     <<Before/binary, Sum/binary, 0, " ", After/binary>>.
+
+%% The blocks of a sparse file of Size bytes as GNU tar writes one: its
+%% header, whose map of four pieces goes on in two blocks after it, and the
+%% one block of the file's bytes, the one piece that is not empty, which is
+%% the first.
+sparse_file(Name, Size) ->
+    <<Before:148/binary, _:8/binary, Kind:101/binary, _/binary>> = header(Name, $S, 8#644, 512),
+    Piece = fun(Offset, Count) -> <<(octal(Offset, 12))/binary, (octal(Count, 12))/binary>> end,
+    Empty = binary:copy(Piece(Size, 0), 21),
+    Map = <<(Piece(0, 512))/binary, (binary:part(Empty, 0, 24 * 3))/binary, 1>>,
+    Header = <<Before/binary, "        ", Kind/binary, "ustar  ", 0, (zeros(121))/binary,
+               Map/binary, (octal(Size, 12))/binary, (zeros(17))/binary>>,
+    <<(summed(Header))/binary, Empty/binary, 1, (zeros(7))/binary, Empty/binary, 0,
+      (zeros(7))/binary, (binary:copy(<<"x">>, 512))/binary>>.
 
 octal(Value, Width) ->
     <<(list_to_binary(io_lib:format("~*.8.0B", [Width - 1, Value])))/binary, 0>>.
@@ -959,7 +1225,7 @@ deflated(Stream, {Name, {zeros, Size}}) ->
     [zlib:deflate(Stream, header(Name, $0, 8#644, Size))
      | [zlib:deflate(Stream, Megabyte) || _ <- lists:seq(1, Size bsr 20)]];
 deflated(Stream, {Name, Type, Mode, Bytes}) ->
-    zlib:deflate(Stream, member(Name, Type, Mode, Bytes)).
+    zlib:deflate(Stream, member({Name, Type, Mode, Bytes})).
 
 put_archive(Name, Version, Bytes) ->
     write(["lib/", Name, "-", Version, ".tar.gz"], Bytes).

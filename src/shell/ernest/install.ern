@@ -183,10 +183,7 @@ fn held(package : Path, job : String) : Either(List(String), Place) = {
     let lock = lib <> Path(".unpack");
     let fresh = !isThere(lock);
     let _ <- asList(Rules.locked(lock));
-    let _ <- if fresh then
-        asList(Rules.refusedAt(lock, Fs.setMode(lock, 0o644, Rules.fileMs)))
-    else
-        Right(Unit);
+    if fresh then Rules.modeSet(lock, 0o644) else Unit;
     let manifestStood = isThere(manifest);
     let entries <- if manifestStood then readManifest() else Right([]);
     Right(Place(=package, =lib, =manifest, =manifestStood, =entries))
@@ -210,7 +207,8 @@ fn madeOpen(directory : Path) : Either(String, Unit) =
           | None -> Right(Unit)
         };
         let _ <- Rules.refusedAt(directory, Fs.makeDir(directory, Rules.fileMs));
-        Rules.refusedAt(directory, Fs.setMode(directory, 0o755, Rules.fileMs))
+        Rules.modeSet(directory, 0o755);
+        Right(Unit)
     }
 
 // A path where it is there, or else the nearest directory above it that
@@ -624,13 +622,15 @@ fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
     let _ <- asList(Rules.leftoversRemoved(place.lib, name));
     let _ <- Rules.staged(staging, entering.source, entering.unpacked, Rules.Open);
     let _ <- Rules.withdrawnUnless(staging, match archiveBytes {
-        Some(bytes) -> {
-            let _ <- Rules.refusedAt(stagedArchive, Fs.write(stagedArchive, bytes, Rules.fileMs));
-            Rules.refusedAt(stagedArchive, Fs.setMode(stagedArchive, 0o644, Rules.fileMs))
-        }
+        Some(bytes) ->
+            Either.mapLeft(Fs.write(stagedArchive, bytes, Rules.fileMs), fn(error) = {
+                let _ = removedAt(stagedArchive);
+                Rules.refusal(stagedArchive, error)
+            })
       | None ->
             Right(Unit)
     });
+    if Option.isSome(archiveBytes) then Rules.modeSet(stagedArchive, 0o644) else Unit;
     let changed = {
         let _ <- keptAside(place, name, stood);
         let _ <- List.tryForEach(renames, fn(#(from, to)) = renamed(from, to));
@@ -691,17 +691,12 @@ fn reachedFrom(uses : Uses, pending : List(String), seen : List(String)) : List(
 //
 
 // Report §11.9: what stands at the package's name kept aside before the
-// job writes it: the manifest copied to `lib/.<name>-package.conf`, every
-// user may read it, the directory at its name renamed `lib/.<name>-kept`,
+// job writes it: the manifest copied to `lib/.<name>-package.conf`
+// (`manifestCopied`), the directory at its name renamed `lib/.<name>-kept`,
 // and its entry's archive `lib/.<name>-kept.tar.gz`, each where it is
 // there.
 fn keptAside(place : Place, name : String, stood : Option(Rules.Entry)) : Either(String, Unit) = {
-    let copy = keptManifest(place, name);
-    let _ <- if place.manifestStood then {
-        let _ <- Rules.refusedAt(copy, Fs.copy(place.manifest, copy, Rules.fileMs));
-        Rules.refusedAt(copy, Fs.setMode(copy, 0o644, Rules.fileMs))
-    } else
-        Right(Unit);
+    let _ <- if place.manifestStood then manifestCopied(place, name) else Right(Unit);
     let package = place.lib <> Path(name);
     let _ <- if isThere(package) then renamed(package, keptPackage(place, name)) else Right(Unit);
     match stood {
@@ -712,6 +707,24 @@ fn keptAside(place : Place, name : String, stood : Option(Rules.Entry)) : Either
       | None ->
             Right(Unit)
     }
+}
+
+// Report §11.9: the manifest copied to its name aside, every user may read
+// it. It is copied under another name and renamed once whole, since a copy
+// at that name is put back as the manifest (`putBack`); a copy that fails is
+// removed, and the refusal names the name aside.
+fn manifestCopied(place : Place, name : String) : Either(String, Unit) = {
+    let kept = keptManifest(place, name);
+    let copy = place.lib <> Path(".\{name}-package.conf.new");
+    let copied = {
+        let _ <- Rules.contentCopied(place.manifest, copy);
+        Rules.modeSet(copy, 0o644);
+        Fs.rename(copy, kept, Rules.fileMs)
+    };
+    Either.mapLeft(copied, fn(error) = {
+        let _ = removedAt(copy);
+        Rules.refusal(kept, error)
+    })
 }
 
 fn keptManifest(place : Place, name : String) : Path =

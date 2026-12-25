@@ -144,10 +144,14 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **Install and unpack**
 
-- **E2 1**: the manifest's copy is written whole under another name before it can be put back.
-- **E2 6**: `ern install` goes on where the host refuses a change of mode, as §11.9 says, but for the private directory's `0o700`. `ern unpack` does the same, and §11.9 says it of both.
-- **T 1; E2 7**: `ern install ''` is refused as every other job refuses an empty path.
-- **C5 6, 7**: a test each.
+- **E2 1**: the manifest's copy is written whole under another name before it can be put back. Done 2026-12-25.
+- **E2 6**: `ern install` goes on where the host refuses a change of mode, as §11.9 says, but for the private directory's `0o700`. `ern unpack` does the same, and §11.9 says it of both. Done 2026-12-25.
+- **T 1; E2 7**: `ern install ''` is refused as every other job refuses an empty path. Done 2026-12-25.
+- **C5 6, 7**: a test each. Done 2026-12-25.
+- **S2 1**: a member's name is parted as the host parts it, before a combining mark too. Done 2026-12-25.
+- **S2 3**: a sparse file is refused, and pax records or a name longer than 1 MiB. Done 2026-12-25.
+- **S2 6**: an archive the host raises on is refused with its reason, and stops no other package. Done 2026-12-25.
+- **S2 15**: a member's `build` or `ebin` is that directory in any case of its letters. Done 2026-12-25.
 
 **The standard library**
 
@@ -2697,6 +2701,42 @@ Counts are over `src`, `tools`, `examples` and `tour`, doc examples left out.
 - **Not at all**: report §0 and §11.4, `site/templates/README.md`, `docs/architecture.md`.
 - I opened `checklist.md` at the start. It names some other readers' findings, none on `tools/`. I read no other reader's brief, list or scratch.
 - The clone is unchanged. The large scratch trees are removed, about 3 MB is left, and no process of mine runs.
+
+### Reader S2
+
+The four lines that build 3 fixed. The others stand here with their fixes.
+
+**S2 1. An archive makes directories outside the installation.**
+1. Place: `src/shell/ernest/unpack/rules.ern:152` (`segments`), used by `memberRefusals` (154) and `unpackedMember` (174). The directory is made in `given` (390). Report §11.9.
+2. Quote: `List.filter(String.split(name, "/"), fn(segment) = segment != "" && segment != ".")`
+3. What is wrong:
+   - `String.split` cuts at graphemes. A `/` before a combining mark (U+0301), or after a prepended character (U+0600), is part of a larger grapheme and is not seen. The host sees it.
+   - A segment `../<U+0301><U+0600>/..` therefore holds two `..` and one name. It passes the test for `..` and climbs one level. Repeated, it climbs as far as wanted.
+   - A regular file is stopped by `erl_tar`'s own check. A directory member is made with `Fs.makeDir`, which has no such check.
+   - `Path.split` had this case and was changed to cut by bytes; its comment names the combining mark. This copy was not changed.
+   - Who meets it: only one who builds the archive on purpose.
+   - Who supplies it: the archive's author. `ern install` takes any archive. `ern unpack` takes one whose digest the project wrote.
+   - The gain is empty directories, with names the author chooses, wherever the installing user may write. That is anywhere, where the superuser installs.
+4. Shown with `S/tar/climb.py`. The 362-byte archive, given to `ern install`, made `S/escaped/made-by-archive`, eight levels above the unpacked root.
+   - The job ended with status 1 and `…/lib/.leaf-0.1.0.private: already exists`, which names neither the member nor the cause. The directories stay. `ern unpack` did the same.
+   - Two smaller effects of the same line: `leaf-0.1.0/../<U+0301>x`, a file, is written beside the package's directory and left there. `leaf-0.1.0/build/<U+0301>x` is installed with status 0, though §11.9 unpacks nothing under `build`.
+5. Fix: split the name with `Path.split`, or by bytes, and refuse as today. The user sees only the refusal §11.9 already gives.
+
+**S2 3. `ern install` and `ern unpack` take a sparse member's hole into memory.**
+1. Place: `src/shell/ern_unpack.erl:72` (`members/1`), over `erl_tar:table`.
+2. Quote, §11.9: "holds no file whole in memory but the `VERSION`".
+3. `erl_tar` reads a GNU sparse member's hole as real bytes. Who meets it: only one who builds the archive on purpose. Who supplies it: the archive's author.
+4. Shown: a 296-byte archive with a 1 GB hole took a peak of 2.2 GB. It then installed a 1 GB file that fills 1 GB of disk, status 0. A 298-byte archive with a 2 GB hole took 4.3 GB. The size field reaches 64 GB. A pax comment is read whole too: a 306 KB archive with a 300 MB comment took 1.03 GB.
+5. Fix: refuse a sparse member as "neither a directory nor a regular file", before the host reads past it. The user sees a refusal.
+
+**S2 6. A malformed pax record faults the job where §11.9 refuses the archive.**
+1. Place: `src/shell/ern_unpack.erl:128` (`read/2`), under `members/1`, `files/2` and `extracted/3`.
+2. Quote: `Answer = Read(Reader),` with nothing that catches a raise.
+3. §11.9 refuses an archive the host cannot read with the host's reason. Here the user gets a fault and an Erlang trace, and `ern unpack` says nothing of its other packages. Who supplies it: the archive's author.
+4. Shown: a 289-byte archive with the record `uid=abc` printed `Ernest.Install.main faulted: foreign function ern_unpack:members/1 raised error:badarg` and a trace through `erl_tar:do_merge_pax/2`, status 1. `size=x` and `mtime=x` do the same. Nothing is left behind.
+5. Fix: catch the raise in `read/2` and answer it as a refusal. The user sees the refusal.
+
+**S2 15. `EBIN/` and `Build/` in an archive pass the tests on `ebin` and `build`.** Shown: `leaf-0.1.0/EBIN/lists.beam` and `leaf-0.1.0/Build/leaf.erc` were installed. It is harmless on Linux. On a file system that folds case they would land in `ebin` and `build`, past the tests. Supplier: the archive's author. Fix: none on Linux; compare names folded if macOS is promised.
 
 ### Reader T
 

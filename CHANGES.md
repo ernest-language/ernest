@@ -32,6 +32,13 @@ What changed:
 - A literal in a bitstring segment of 4,194,304 bits or more checked as in any other, where `ern build` ended in an internal error. A refusal at a segment wider than 64 bits writes what it holds as `0 to 2^128 - 1`: §5.11.
 - The label `Down here is this module's type, and the prelude's is Prelude.Down` given for a foreign type too. It is no longer given for a parameter or a `let` that has the name of a function of the module: §4.2, §11.5.
 - A block of 4,000 local `fn`s that name one another built in 1.6 s, where it took 22 s: §5.4.
+- `ern unpack` and `ern install` parting a member's name at each `/`, before a combining mark too, as the host parts it, where such a `/` was read as a part of the name beside it: §11.9.
+- `ern unpack` and `ern install` refusing an archive that holds a sparse file, `leaf-1.2.0/priv/table is neither a directory nor a regular file`. One of GNU tar's form was unpacked with its holes held in memory, and one of pax's as a file of other bytes: §11.9.
+- `ern unpack` and `ern install` refusing an archive with a pax record the host cannot take, `lib/leaf-1.2.0.tar.gz: bad argument`, where the job ended in a fault and unpacked no other package. A name longer than 1 MiB, or pax records longer than that before one member, are refused too, `file too large`: §11.9.
+- `ern unpack` and `ern install` taking a member's `build` or `ebin` for that directory in any case of its letters. One under `Build` is not unpacked, and a `.beam` under `EBIN` is held to the refusals of `ebin`'s: §11.9.
+- `ern install`, `ern uninstall` and `ern unpack` going on where the host refuses to change a file's or a directory's mode, which it then keeps, where each was refused. A host that refuses to close to other users the directory a package is first written in is still refused: §11.9.
+- `ern install` and `ern uninstall` leaving the installation's manifest as it was where the disk is full. The job put an empty copy in its place, and every job that read it was then refused, `package.conf: is not JSON`: §11.9.
+- `ern install ''` refused, `ern install: : no such file or directory`, as `ern build ''` is, where it installed the package in the working directory: §11.9.
 
 ## 0.16.1, 2026-12-25
 
