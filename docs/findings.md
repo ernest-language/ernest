@@ -35,7 +35,7 @@ In a fresh clone at `45f23c36`, OTP 29: `make`, `make test-full`, `make cover` a
 
 ### First, alone
 
-- **C7b 1**: `log_index_names_every_section_test` cuts a date of any year from an entry's title. As it stands it fails with the first entry of 2027.
+- **C7b 1**: `log_index_names_every_section_test` cuts a date of any year from an entry's title, where it failed with the first entry of 2027. Done 2026-12-25.
 
 ### To decide with the user
 
@@ -208,16 +208,16 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 ### Known
 
-- **C4c 7**: an empty text repeated 2^70 times faults.
-- **C6a 6**: `ern format -` waits on a standard input that is a directory. Report 39 of `otp_bugs.md` names the job too.
-- **C6b 9**: the known issue on `ern doc`'s times covers an edit in the page's own second. The host gives a file's time in whole seconds, and a page as new as its source written again would be written at each run of that second.
+- **C4c 7**: an empty text repeated 2^70 times faults. Done 2026-12-25.
+- **C6a 6**: `ern format -` waits on a standard input that is a directory. Report 39 of `otp_bugs.md` names the job too. Done 2026-12-25.
+- **C6b 9**: the known issue on `ern doc`'s times covers an edit in the page's own second. The host gives a file's time in whole seconds, and a page as new as its source written again would be written at each run of that second. Done 2026-12-25.
 
 ### Felt
 
-- **E2 23**: entry 378, texts joined with nothing between them.
-- **E2 26; E3a 26**: entry 377 gains the counts, 32 `let _ =` in the libraries, the examples and the tour.
-- **E3a 25; E3b 23**: entry 376 gains the counts, 44 `let`s that fill one hole.
-- **E3b 25**: entry 379, a listing's entry has a path and no name.
+- **E2 23**: entry 378, texts joined with nothing between them. Done 2026-12-25.
+- **E2 26; E3a 26**: entry 377 gains the counts, 32 `let _ =` in the libraries, the examples and the tour. Done 2026-12-25.
+- **E3a 25; E3b 23**: entry 376 gains the count, 30 `let`s that fill one hole. Done 2026-12-25.
+- **E3b 25**: entry 379, a listing's entry has a path and no name. Done 2026-12-25.
 
 ### Dropped
 

@@ -2390,7 +2390,7 @@ OTP 29.1.3, erts 17.1.2, stdlib 8.1.2, on Linux x86_64.
 
 ### 39. An fd port on a descriptor that cannot be read sends nothing
 
-Not filed, and no action is planned from us: a program meets it only where its standard input is a directory or a descriptor open for writing alone. There `Io.readLine()` and `Io.read()` wait without end, which report §12.1 states (`src/runtime/ern_stdin.erl`'s `open_input/0`). Found on 2026-11-20 (the log's *A Node's End Waits for No Send*), and reproduced with OTP alone on 2026-12-09 by item 251's reading, the log's *The Report States What the Code Does, Built*.
+Not filed, and no action is planned from us: a program meets it only where its standard input is a directory or a descriptor open for writing alone. There `Io.readLine()` and `Io.read()` wait without end, which report §12.1 states (`src/runtime/ern_stdin.erl`'s `open_input/0`). So does `ern format -`, whose job opens its input the same way. Found on 2026-11-20 (the log's *A Node's End Waits for No Send*), and reproduced with OTP alone on 2026-12-09 by item 251's reading, the log's *The Report States What the Code Does, Built*.
 
 **Title:** An {fd, 0, 1} port on a directory or a write-only descriptor sends no data, no eof and no exit
 
