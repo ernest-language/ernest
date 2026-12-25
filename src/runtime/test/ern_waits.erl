@@ -4,11 +4,11 @@
 %% another or no longer (waiting/1, running/1, calling/1, watching/2,
 %% unwatched/2); holding no large binary (freed/2); with messages in its
 %% mailbox (queued/2); having called or returned from a function
-%% (called/3, returned/3); the reaper having looked (looked/1); the
-%% deliveries to a process delivered (delivered/1); processes ended
-%% (ended/1); a process of the operating system's ended, by its number
-%% (number_ended/1, number_watched/1). All but the last three trace the
-%% process (traced/3) and stop as they return.
+%% (called/3, returned/3); having sent another a message (sent/3); the
+%% reaper having looked (looked/1); the deliveries to a process delivered
+%% (delivered/1); processes ended (ended/1); a process of the operating
+%% system's ended, by its number (number_ended/1, number_watched/1). All
+%% but the last three trace the process (traced/3) and stop as they return.
 %%
 %% Beside them: a heap with room (with_room/1), whether a process holds a
 %% large binary (references/2), the timers a process arms and cancels
@@ -30,9 +30,9 @@
 -module(ern_waits).
 
 -export([with_room/1, until/2, freed/2, references/2, waiting/1, running/1, calling/1,
-         watching/2, unwatched/2, queued/2, called/3, returned/3, looked/1, delivered/1,
-         ended/1, number_ended/1, number_watched/1, timers/3, forever/0, wait/1, flushed/1,
-         reaper_held/2, told/1, standing/1]).
+         watching/2, unwatched/2, queued/2, called/3, returned/3, sent/3, looked/1,
+         delivered/1, ended/1, number_ended/1, number_watched/1, timers/3, forever/0, wait/1,
+         flushed/1, reaper_held/2, told/1, standing/1]).
 
 %% What Work answers, every process it starts given a heap with room. The
 %% host collects a process when its heap fills, which a new process's small
@@ -326,6 +326,20 @@ returned(Pid, {Module, Function, Arguments}, Action) ->
     after
         erlang:trace_pattern(MFA, false, [local])
     end.
+
+%% Until Pid has sent Other a message after Action, which runs once Pid's
+%% sends are traced, or Pid has ended, Action then not run where it had
+%% ended before. What Pid sent stands in the mailbox of an Other that is
+%% held suspended.
+-spec sent(pid(), pid(), fun(() -> term())) -> ok | ended.
+sent(Pid, Other, Action) ->
+    traced(Pid, [send], fun(MonitorRef) ->
+                            _ = Action(),
+                            receive
+                                {trace, Pid, send, _, Other} -> ok;
+                                {'DOWN', MonitorRef, process, Pid, _} -> ended
+                            end
+                        end).
 
 %% Report §8.6: until the runtime's reaper has looked for a deadlock Count
 %% times, or has ended with its run. A process of the run that waits here

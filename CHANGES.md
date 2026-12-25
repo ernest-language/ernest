@@ -6,6 +6,14 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 What changed:
 
+### The language and the report
+
+- A `kill` of a process that runs a long native call holding up no other kill and no spawn, where each could wait until the call returned. The process killed ends as its call returns, as before: §6.9, §12.
+- A restart that a supervisor asks for while the child's `send` or call waits in an adapted address's function restarting the child. It faulted the address's target with `throw:'$ern_restart'`, and the child ran on past its `send`: §6.5, §6.9.
+- An alarm, a subscription to the terminal's keys, to faults or to the program's end that a wrap asks for as its process restarts dropped with the wrap, where the new run was given it. One to the program's end asked for as the process ended stayed, so that no deadlock was found: §6.9, Appendix E.15, E.16, E.21, E.23.
+- The entry process's fault once the end's wait is over, as the streams are flushed after another process's `Os.exit`, not reported, as no other process's is: §8.6.
+- `Os.exit` in a wrap neither telling nor waiting for the wrap's own process where that process subscribes to the program's end, as when the process calls it itself: §8.6, §6.9.
+
 ### The toolchain and the shell
 
 - Two local `fn`s of one name in different blocks of one definition kept apart, `{ fn g() : Int = 2; g() }` inside a block that declares a `g` of its own. The two were taken for one, so that a program answered wrong, never ended or stopped the compiler: §5.4.
@@ -39,6 +47,7 @@ What changed:
 - `ern install`, `ern uninstall` and `ern unpack` going on where the host refuses to change a file's or a directory's mode, which it then keeps, where each was refused. A host that refuses to close to other users the directory a package is first written in is still refused: §11.9.
 - `ern install` and `ern uninstall` leaving the installation's manifest as it was where the disk is full. The job put an empty copy in its place, and every job that read it was then refused, `package.conf: is not JSON`: §11.9.
 - `ern install ''` refused, `ern install: : no such file or directory`, as `ern build ''` is, where it installed the package in the working directory: §11.9.
+- A value whose type is a type variable, which a foreign type's own variable leaves open at the prompt, printed as the host writes its term, `[1,2] : a`, as `Foreign.term` of it is. It was read by its shape, `[1, 2] : a`: §11.2, Appendix E.1.
 
 ## 0.16.1, 2026-12-25
 

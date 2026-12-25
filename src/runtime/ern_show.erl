@@ -1,8 +1,7 @@
 %% Report Appendix E.1: a value as Ernest writes it, by the descriptor of
-%% its type (ern_boundary); where the type is a variable, the descriptor is
-%% `any` and the value is read by its runtime representation (§12.2). A
-%% value of a foreign type, and a term that reads as none of Ernest's
-%% forms, is the host's term as the host writes it (host_term/2).
+%% its type (ern_descriptor). A value of a foreign type is the host's term
+%% as the host writes it (host_term/2), and so is one whose type is a
+%% variable, `any`, which only foreign code gives.
 %%
 %% Report §11.2: the shell prints to a depth and a length and shows what it
 %% cut as `...`, and the host cuts a foreign value's term at the length;
@@ -37,7 +36,7 @@ text(Characters) -> unicode:characters_to_binary(Characters).
 %% foreign type's, which the host cuts (host_term/2). A value written
 %% without nesting, a number or a string, is not below it: depth counts the
 %% brackets a reader would have to open, and a depth of 0 is where
-%% by_type/4 and represented/2 stop at the first bracket.
+%% by_type/4 stops at the first bracket.
 deeper(#limits{depth = unbounded} = Limits) -> Limits;
 deeper(#limits{depth = Depth} = Limits) -> Limits#limits{depth = Depth - 1}.
 
@@ -54,10 +53,11 @@ parts(Items, Limits, Show) ->
     {Kept, Cut} = limited(Items, Limits),
     [Show(Item) || Item <- Kept] ++ ["..." || Cut].
 
-by_type(any, Value, _, Limits) -> represented(Value, Limits);
 %% report Appendix E.1, §11.2: a foreign type's value is the host's own
-%% term, which the session's depth does not cut
-by_type(foreign, Value, _, Limits) -> host_term(Value, Limits);
+%% term, which the session's depth does not cut, and so is a value whose
+%% type is a variable
+by_type(Unread, Value, _, Limits) when Unread =:= foreign; Unread =:= any ->
+    host_term(Value, Limits);
 %% report Appendix E.1: a negative number with `-` before it, as the host
 %% writes one
 by_type(int, Value, _, _) -> integer_to_binary(Value);
@@ -141,59 +141,6 @@ number(Pid) ->
     [_, Number, _] = string:split(string:trim(pid_to_list(Pid), both, "<>"), ".", all),
     Number.
 
-%% By the runtime's representation alone.
-represented(Value, _) when is_integer(Value) -> integer_to_binary(Value);
-represented(Value, _) when is_float(Value) -> ern_literal:float_text(Value);
-represented(Value, _) when is_atom(Value) -> atom_to_list(Value);
-represented(Value, Limits) when is_binary(Value) ->
-    case ern_fs:is_utf8(Value) of
-        true -> ern_literal:string_text(Value);
-        false -> bytes(Value, Limits)
-    end;
-represented(Pid, _) when is_pid(Pid) -> address(Pid);
-%% a Reply and an address foreign code gave (ern_rt), the Reply checked
-%% for its shape before it was armed (ern_boundary)
-represented({foreign_reply, _, _, _}, _) -> "<reply>";
-represented({foreign, Pid, Process, _, _} = Address, _) when is_pid(Pid), is_pid(Process) ->
-    address(Address);
-represented(Function, _) when is_function(Function) -> "<function>";
-represented(Value, #limits{depth = 0}) when is_list(Value); is_tuple(Value); is_map(Value) ->
-    "...";
-represented(List, Limits) when is_list(List) ->
-    %% a foreign value may be an improper list, which Ernest has no form
-    %% for, and is the host's term
-    case proper(List) of
-        true ->
-            Show = fun(Item) -> represented(Item, deeper(Limits)) end,
-            ["[", join(parts(List, Limits, Show)), "]"];
-        false ->
-            host_term(List, Limits)
-    end;
-%% an adapted address is the runtime's own term (report §6.5),
-%% and is written as every address is, by the process behind it
-represented({adapted, Function, _, _, _} = Address, _) when is_function(Function, 1) ->
-    address(Address);
-represented(Tuple, Limits) when is_tuple(Tuple) ->
-    Shown = fun(Items) -> join([represented(Item, deeper(Limits)) || Item <- Items]) end,
-    case tuple_to_list(Tuple) of
-        [Tag | Fields] = Items ->
-            case is_constructor(Tag) of
-                true -> [atom_to_list(Tag), "(", Shown(Fields), ")"];
-                false -> ["#(", Shown(Items), ")"]
-            end;
-        [] ->
-            ["#(", ")"]
-    end;
-represented(Map, Limits) when is_map(Map) ->
-    Pair = fun({Key, Item}) ->
-               ["#(", represented(Key, deeper(Limits)), ", ",
-                represented(Item, deeper(Limits)), ")"]
-           end,
-    ["Map.fromList([", join(parts(lists:sort(maps:to_list(Map)), Limits, Pair)), "])"];
-%% a reference, a port or a bitstring that is no binary, none of them one
-%% of Ernest's forms
-represented(Value, Limits) -> host_term(Value, Limits).
-
 %% Report Appendix E.1: a term as the host writes it on one line, `~0tp`
 %% of `io_lib:format/2`, each control character, format character and line
 %% or paragraph separator the host writes as itself in Ernest's escape, as
@@ -205,20 +152,6 @@ host_term(Value, #limits{length = Length}) ->
     escaped(io_lib:format("~0tP", [Value, Length])).
 
 escaped(Characters) -> [control(Char, line) || Char <- lists:flatten(Characters)].
-
-%% Report §12.2: a constructor's atom is its source spelling, capitalized;
-%% any other first atom, `true` among them, begins a tuple.
-is_constructor(Tag) when is_atom(Tag) ->
-    case atom_to_list(Tag) of
-        [First | _] -> First >= $A andalso First =< $Z;
-        [] -> false
-    end;
-is_constructor(_) ->
-    false.
-
-proper([]) -> true;
-proper([_ | Tail]) -> proper(Tail);
-proper(_) -> false.
 
 %% Report Appendix E.1: bytes as their numbers, `<<1, 22>>`, each appended
 %% to the answer as the walk reaches its byte, so that no list of the bytes

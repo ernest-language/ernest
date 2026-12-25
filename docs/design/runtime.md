@@ -186,9 +186,9 @@ A refused load and a case's end kill a chain by its root, and mark the root in t
 
 The mark stays for the launch, since a process of the runtime's own may act for one of the chain and no look finds it. Such a process may ask to spawn into the chain until the reaper takes the end of the process it acts for (§11.2, §6.9; `ern_rt:kill_started/1`; the log's *What a Test Started Ends With It, Built*).
 
-A refused load and a case's end kill the processes each look finds together. The killer suspends each before it ends any, and a suspended process takes its exit as it stands. So no caller among them runs to meet its callee's end and fault with `callee was killed`.
+A refused load and a case's end kill the processes each look finds together. The killer suspends each before it ends any, and a suspended process takes its exit as it stands. So no caller among them runs to meet its callee's end and fault with `callee was killed`. One that runs native code is suspended as the code returns, before it runs anything more (below).
 
-Two kinds are not held so, and neither makes a call. One is an open file, which the killer ends unsuspended (below). The other is a process that traps exits, a socket, a listener or a running program's process. It takes its exit as a message once let go, and runs (§11.2; `ern_rt:killing/2`; the log's *A Fault the Case's End Causes, Built*).
+Two kinds are not held so, and neither makes a call. One is an open file, which the killer ends unsuspended (below). The other is a process that traps exits, a socket, a listener or a running program's process. It takes its exit as a message once let go, and runs (§11.2; `ern_rt:killing/3`; the log's *A Fault the Case's End Causes, Built*).
 
 A line of the toolchain's own that a program's own process says waits until standard error has taken it, so that it stands in order with the program's output. The lines the runner says of the end's wait are not waited for. Each goes to standard error's process as a fault's line does, before the subscribers it names are told and before the end's flush. So a stalled stream keeps the runner from no word (`ern_rt:say/2`; §8.6, §11.2; the log's *The Runner Waits for No Line*).
 
@@ -360,6 +360,8 @@ A restart runs in the restarting process, in six steps (§6.9). The captures the
 
 Then the clock and the terminal cancel what the old run asked of each, with the deliveries each started to it, and answer, as the gateway does. After them the reaper cancels the process's own monitors, its subscriptions and its requests of `Test.ends`, with every delivery to it, and answers. The reaper comes after so that a monitor a delivery of the clock's or the terminal's asked for is canceled with the rest.
 
+A delivery acts for its recipient, so a wrap's alarm, monitor or subscription is the recipient's. One asked for by a delivery that has ended since is dropped, as the delivery's own work is: the clock, the terminal and the reaper each ask whether the asker lives as they take the request (`ern_rt:is_asker_alive/1`). So what an ended delivery asked for reaches no new run (§6.9, E.15, E.21, E.23).
+
 To end what the old run opened, the restart takes the new run's start, and then reads the processes that watch the restarting one, as `Process.owned` reads. It keeps each whose row names the process, is not given and opened after the old run began.
 
 A resource's moment is written once it watches its owner and before its open answers. So one the read misses is the new run's, and one whose moment is not yet written is the old run's. One opened before a run began is never that run's, however late its process runs. A process that opened nothing pays that one read.
@@ -382,7 +384,9 @@ A monitor made after the end gives the reaper a second end of the process, which
 
 Every end the runtime gives a process from outside it but the program's end goes through one kill. The launch's killer carries it out, a process no program can name, made with the reaper at the run's start. The killer suspends the victim, reads its call's mark, drops the callee's row and the peer's note, ends the victim and lets it go. It carries out one kill after another, a chain's processes in one kill (*The process model*). It is there before any kill, so a kill needs no room in a full table (§6.9, §12.9).
 
-An open file makes no call, and the host suspends no process while it makes a read of the host's for it, a read that may never return. So the killer ends an open file at once, unsuspended (E.17; `ern_rt:killing/2`). A kill of a process of another node is a frame, which that node carries out as its own kill (§12.6).
+A victim that runs native code cannot be stopped, and ends when the code returns (§12). So the killer asks the host for each suspension and does not wait for it. The host holds a process at once unless it runs native code, and one read of the process, answered after the suspension, tells the two apart. For a victim in native code the killer asks the host to say when the process is suspended, and goes on with other kills. The host suspends the process as the code returns, before it runs anything more. At the host's word the killer ends it as any victim. The kill is a source meanwhile (§8.6; `ern_rt:suspended/3`).
+
+An open file makes no call, and the host suspends no process while it makes a read of the host's for it, a read that may never return. So the killer ends an open file at once, unsuspended (E.17; `ern_rt:killing/3`). A kill of a process of another node is a frame, which that node carries out as its own kill (§12.6).
 
 The killer is collected once its mailbox is empty after a kill, before it waits, so that it holds no heap of the largest kill of the launch (`ern_rt:killer/0`).
 

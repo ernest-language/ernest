@@ -438,9 +438,9 @@ arm({'fun', _, ResultDescriptor, _, Make, _}, Value, Bound) ->
     Make(Value, closed(ResultDescriptor, Bound), Bound);
 arm({address, MessageDescriptor, _, Hash}, Value, Bound) when is_pid(Value) ->
     ern_rt:held(Value, MessageDescriptor, Bound, Hash);
-%% report §8.4: "A `Process` foreign code gives that names a check's process
-%% (§10) is the process behind the check on the check's node, and the
-%% check's process on any other", where no row leads to it; one lookup
+%% report §8.4: a Process foreign code gives that names a check's process
+%% is the process behind the check on the check's node, and stays as it is
+%% on any other, where no row leads to it; one lookup
 arm(process, Value, _) ->
     ern_rt:process_of(Value);
 arm({reply, AnswerDescriptor, _}, {Alias, Pid} = Value, Bound)
@@ -657,14 +657,14 @@ expose({mu, Id, Descriptor}, Value, Bound) -> expose(Descriptor, Value, Bound#{I
 expose({ref, Id}, Value, Bound) -> expose(maps:get(Id, Bound), Value, Bound);
 expose(_, Value, _) -> Value.
 
-%% Report §8.4: "That check lasts until the process the address names ends,
-%% and there is one for each distinct address that has crossed, at each
-%% type it crossed at": one checker per address and Hash, the hash of the
-%% type it crosses at (§8.7), however often and from whatever module the
-%% address is exposed (ern_rt:checker_for/3), so that foreign code is given
-%% one address for each check. It checks against the descriptor, the
-%% bindings and the cause of the crossing that made it, as §12.3 prints
-%% the type.
+%% Report §8.4: a check of an address that crosses into foreign code: one
+%% checker per address and Hash, the hash of the type it crosses at
+%% (§8.7), however often and from whatever module the address is exposed
+%% (ern_rt:checker_for/3), so that foreign code is given one address for
+%% each check. It lasts until the process the address names ends, or until
+%% foreign code or a `kill` on this node ends the checker itself. It checks
+%% against the descriptor, the bindings and the cause of the crossing that
+%% made it, as §12.3 prints the type.
 %%
 %% The checker watches the process behind the address by the host's
 %% monitor. A message that does not match is that process's fault, sent as

@@ -402,6 +402,50 @@ restart_ends_subscription_test() ->
     ?assertEqual({'Some', {'Right', 'Unit'}}, wait(subscribed)),
     ?assertEqual(none, wait(got)).
 
+%% report §6.9, §12.1: a restart ends so too the subscription a delivery to
+%% the process asks for as it restarts, the ask standing in the terminal's
+%% mailbox behind the word of the restart. The terminal is held suspended
+%% while both are sent, and the clock, which ends the delivery as it takes
+%% the restart, until the terminal has answered a later ask; the terminal
+%% monitors each process it holds a subscription of. A regression test: the
+%% old run's keys came to the new run
+subscribed_as_restart_waits_test() ->
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               Tty = ern_rt:system_process(terminal),
+               Clock = ern_rt:system_process(clock),
+               EntryProcess = erlang:self(),
+               Asking = fun(_Down) ->
+                            EntryProcess ! {asking, erlang:self()},
+                            receive go -> ok end,
+                            subscribe(Tty, fun(Event) -> {old, Event} end)
+                        end,
+               Target = ern_rt:spawn(fun() -> ok end, <<"target">>),
+               Run = fun() ->
+                         case ern_rt:start_cause() of
+                             'First' ->
+                                 ern_rt:monitor(Target, Asking),
+                                 receive crash -> ern_rt:fault(<<"boom">>) end;
+                             _ ->
+                                 receive never -> ok end
+                         end
+                     end,
+               Restarting = ern_rt:spawn(ern_rt:restarting('Unlimited', Run), <<"worker">>),
+               Delivery = receive {asking, Asker} -> Asker end,
+               [erlang:suspend_process(Pid) || Pid <- [Tty, Clock]],
+               ok = ern_waits:sent(Restarting, Tty, fun() -> Restarting ! crash end),
+               ok = ern_waits:sent(Delivery, Tty, fun() -> Delivery ! go end),
+               erlang:resume_process(Tty),
+               {'Some', {'Right', 'Unit'}} = subscribe(Tty),
+               {monitors, Watched} = erlang:process_info(Tty, monitors),
+               Self ! {held, [lists:member({process, Pid}, Watched)
+                              || Pid <- [EntryProcess, Restarting]]},
+               erlang:resume_process(Clock)
+           end, <<"main">>,
+           #{stdout => fun(_) -> ok end, stderr => fun(_) -> ok end, keys => fun silent/0}),
+    ?assertEqual([true, false], wait(held)).
+
 %% report §6.9, §12.1: a subscription ends with its process, and so does a
 %% call its wrap makes in the courier, the call's records dropped as its
 %% own end of the call drops them: the callee's row goes. A regression

@@ -1,6 +1,5 @@
 %% The shim behind Io.show (report Appendix E.1): the value is written by
-%% the descriptor of its type at the call, which the compiler passes, and
-%% by the runtime's representation where the call has no type to give. And
+%% the descriptor of its type at the call, which the compiler passes. And
 %% Io.Error for a reason of the host's, which the system modules answer,
 %% the one mapping of the host's errors to it.
 -module(ern_io).
@@ -8,6 +7,9 @@
 -export([show/1, show/2, host_error/2, helper_error/1, helper_error/2, helper_reason/1,
          path_error/2, other/2, folded/1, limited/0]).
 
+%% Report §8.4, §9.4: the function Io.show's declaration names, at the
+%% count of its parameters. The compiler calls show/2, and nothing calls
+%% this one.
 -spec show(term()) -> binary().
 show(Value) -> show(Value, any).
 

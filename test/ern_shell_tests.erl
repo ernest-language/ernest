@@ -562,6 +562,27 @@ private_foreign_type_at_the_prompt() ->
     has(Output, <<":1:69: [node-bound-value] the function Peer.compute runs captures m, whose type"
                   " Box is bound to its node, since it holds a value of the foreign type Own\n">>).
 
+%% report §11.2, Appendix E.1: a value whose type is a foreign type's own
+%% variable, which nothing fixes, is printed as the host writes its term,
+%% as `Foreign.term` of it is. A regression test: it was printed by its
+%% representation, `[1, 2] : a`
+value_of_a_variables_type_test_() ->
+    ern_harness:counted_test({waits, 1}, fun value_of_a_variables_type/0).
+
+value_of_a_variables_type() ->
+    Dir = ern_helpers:tmp("ern_variable_value_"),
+    ok = file:write_file(filename:join(Dir, "cell.ern"),
+                         ["export foreign type Cell(a)\n",
+                          "export foreign fn wrap(count : Int, held : List(Int)) : Cell(a) =\n",
+                          "    \"lists:duplicate/2\"\n",
+                          "export foreign fn get(cell : Cell(a)) : a =\n",
+                          "    \"erlang:hd/1\"\n"]),
+    {0, Output} = source_root_session(Dir, [":load Cell\n",
+                                            "Cell.get(Cell.wrap(1, [1, 2]))\n",
+                                            "Foreign.term([1, 2])\n"]),
+    has(Output, <<"[1,2] : a\n">>),
+    has(Output, <<"[1,2] : Foreign.Term\n">>).
+
 %% report §3.12, §11.2: `:reload` compiles again an alias of the session
 %% whose expansion names a type the reload changes, a declaration that
 %% names an alias whose body the reload changes, an alias and a

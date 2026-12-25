@@ -351,8 +351,9 @@ stdin_left() ->
 %% that takes none, and the moment it began; a wait on a peer, which
 %% the runtime marks (ern_peer's on_peer/2), is limited and names none. A
 %% regression test of the callee, the limit and the moment, written after
-%% the code; a callee of another node is ern_nodes_tests' processes_test's,
-%% a compute's wait compute_caller_test's and a load's ern_code_load_tests'
+%% the code; a callee of another node is ern_nodes_tests'
+%% processes_on_peers_test_'s, a compute's wait compute_caller_test's and
+%% a load's ern_code_load_tests'
 process_status_test() ->
     Self = self(),
     Gate = ern_rt_tests_stdin_gate,
@@ -963,18 +964,33 @@ screen_exit_test() ->
 %% written with the sentence: the end waited for its own caller, which
 %% never returns, until a second termination
 exiting_subscriber_is_not_waited_for_test() ->
+    ?assertEqual({{exit, 3}, []}, exited_by_a_subscriber(fun() -> ern_rt:exit_program(3) end)).
+
+%% report §8.6, §6.9: nor is a subscriber whose wrap calls Os.exit, here a
+%% monitor's, since what a wrap does is its process's. A regression test:
+%% the end told the subscriber and waited for its answer
+exiting_wraps_subscriber_is_not_waited_for_test() ->
+    Exiting = fun() ->
+                  Ended = ern_rt:spawn(fun() -> ok end, <<"M.ended:2">>),
+                  ern_rt:monitor(Ended, fun(_Down) -> ern_rt:exit_program(3) end),
+                  receive {told, Reply} -> ern_rt:answer(Reply, 'Unit') end
+              end,
+    ?assertEqual({{exit, 3}, []}, exited_by_a_subscriber(Exiting)).
+
+%% The outcome of a run whose entry process subscribes to the end and then
+%% does Exiting, and what the runner said of the end's wait.
+exited_by_a_subscriber(Exiting) ->
     Self = self(),
     Outcome = ern_rt:run_main(
                 fun() ->
                     ern_rt:termination(ern_rt:adapted(ern_rt:self(),
                                                       fun(Reply) -> {told, Reply} end)),
-                    ern_rt:exit_program(3)
+                    Exiting()
                 end, <<"main">>,
                 ern_helpers:quiet(#{say => fun(Line) ->
                                                Self ! {said, iolist_to_binary(Line)}
                                            end})),
-    ?assertEqual({exit, 3}, Outcome),
-    ?assertEqual([], ern_helpers:taken(said)).
+    {Outcome, ern_helpers:taken(said)}.
 
 %% report §8.6, §11.2: a termination once the end has begun cuts its wait
 %% short, whoever began the end: here an Os.exit began it and a subscriber
@@ -3211,10 +3227,7 @@ monitor_asked_as_restart_waits_test() ->
                Delivery = receive {asking, Asker} -> Asker end,
                DeliveryRef = erlang:monitor(process, Delivery),
                erlang:suspend_process(Clock),
-               erlang:trace(Restarting, true, [send]),
-               Restarting ! crash,
-               receive {trace, Restarting, send, {new_run, _, _}, Clock} -> ok end,
-               erlang:trace(Restarting, false, [send]),
+               ok = ern_waits:sent(Restarting, Clock, fun() -> Restarting ! crash end),
                Delivery ! go,
                receive {'DOWN', DeliveryRef, process, Delivery, _} -> ok end,
                erlang:resume_process(Clock),
@@ -3227,6 +3240,190 @@ monitor_asked_as_restart_waits_test() ->
                Self ! {left, receive {left, Left} -> Left end}
            end, <<"main">>, ern_helpers:quiet(#{faults => fun(_, _) -> ok end})),
     ?assertEqual([], ern_waits:wait(left)).
+
+%% report §6.9, Appendix E.15: an alarm is canceled so too: one that an
+%% alarm's delivery asks for while its process restarts, the ask standing
+%% in the clock's mailbox behind the word of the restart, is not set for
+%% the new run, the clock having ended the delivery as it took the
+%% restart. The clock is held suspended while both are sent, has taken both
+%% once it answers a cancel, and monitors each process it holds an alarm
+%% of. A regression test: the alarm was set, and its message reached the
+%% new run
+alarm_asked_as_restart_waits_test() ->
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               EntryProcess = erlang:self(),
+               Clock = ern_rt:system_process(clock),
+               Asking = fun(_Fired) ->
+                            EntryProcess ! {asking, erlang:self()},
+                            receive go -> ok end,
+                            alarm(Clock, 600000, ern_rt:adapted(ern_rt:self(), fun(_) -> old end)),
+                            tick
+                        end,
+               Run = fun() ->
+                         case ern_rt:start_cause() of
+                             'First' ->
+                                 alarm(Clock, 0, ern_rt:adapted(ern_rt:self(), Asking)),
+                                 receive crash -> ern_rt:fault(<<"boom">>) end;
+                             _ ->
+                                 EntryProcess ! new_run,
+                                 waiting()
+                         end
+                     end,
+               Restarting = ern_rt:spawn(ern_rt:restarting('Unlimited', Run), <<"Main.main:5">>),
+               Delivery = receive {asking, Asker} -> Asker end,
+               erlang:suspend_process(Clock),
+               ok = ern_waits:sent(Restarting, Clock, fun() -> Restarting ! crash end),
+               ok = ern_waits:sent(Delivery, Clock, fun() -> Delivery ! go end),
+               erlang:resume_process(Clock),
+               receive new_run -> ok end,
+               false = cancel(Clock, make_ref()),
+               {monitors, Watched} = erlang:process_info(Clock, monitors),
+               Self ! {held, lists:member({process, Restarting}, Watched)}
+           end, <<"main">>, ern_helpers:quiet(#{faults => fun(_, _) -> ok end})),
+    ?assertEqual(false, ern_waits:wait(held)).
+
+%% report §6.9, Appendix E.21, E.23: a subscription to faults, and one to
+%% the program's end, is canceled so too: one that a subscription's
+%% courier, at work on the report of the fault its process restarts from,
+%% asks for once the reaper has taken the restart is none of the new
+%% run's. The killer is held suspended, so that the reaper, which has let
+%% the old run's subscription go, waits for the courier's end while the
+%% courier asks. A regression test: the subscription to faults was made
+%% for the new run
+subscribed_as_restart_is_taken_test() ->
+    Self = self(),
+    Subscribe = fun(Asked) ->
+                    ern_rt:Asked(ern_rt:adapted(ern_rt:self(), fun(Told) -> {told, Told} end))
+                end,
+    ok = ern_rt:run_main(
+           fun() ->
+               EntryProcess = erlang:self(),
+               Reaper = ern_rt:launch_reaper(),
+               Killer = killer(),
+               Left = fun(Asked) ->
+                          Asking = fun(_Report) ->
+                                       EntryProcess ! {asking, erlang:self()},
+                                       receive go -> put(going, true) end,
+                                       Subscribe(Asked),
+                                       receive never -> ok end
+                                   end,
+                          Run = fun() ->
+                                    case ern_rt:start_cause() of
+                                        'First' ->
+                                            ern_rt:faults(ern_rt:adapted(ern_rt:self(), Asking)),
+                                            EntryProcess ! subscribed,
+                                            receive crash -> ern_rt:fault(<<"boom">>) end;
+                                        _ ->
+                                            EntryProcess ! new_run,
+                                            waiting()
+                                    end
+                                end,
+                          Restarting = ern_rt:spawn_monitored(
+                                         ern_rt:restarting('Unlimited', Run),
+                                         fun(Down) -> {ended, Down} end, <<"Main.main:5">>),
+                          receive subscribed -> ok end,
+                          erlang:suspend_process(Killer),
+                          ok = ern_waits:sent(Reaper, Killer, fun() -> Restarting ! crash end),
+                          Courier = receive {asking, Asker} -> Asker end,
+                          Courier ! go,
+                          ok = ern_waits:until(Courier, fun(Status) ->
+                                                            Status =:= waiting
+                                                                andalso is_going(Courier)
+                                                        end),
+                          erlang:resume_process(Killer),
+                          receive new_run -> ok end,
+                          %% the reaper answers once it has taken what came before
+                          ern_rt:demonitor(Reaper),
+                          Rows = subscribed(Restarting),
+                          ern_rt:kill(Restarting),
+                          receive {ended, _} -> Rows end
+                      end,
+               Self ! {left, [Left(faults), Left(termination)]}
+           end, <<"main">>, ern_helpers:quiet(#{faults => fun(_, _) -> ok end})),
+    ?assertEqual([[], []], ern_waits:wait(left)).
+
+%% report §6.9, §8.6, Appendix E.23: a delivery to a process that has
+%% ended ends with it, and so does what it asks for: a subscription to the
+%% program's end that a Down's delivery makes while the reaper takes its
+%% process's end is none, so that no row of it is left for the look to
+%% take for a source. The run's reporter, which the reaper calls with the
+%% process's fault before it ends the deliveries to it, holds the end
+%% until the delivery has asked. A regression test: the row stayed, and no
+%% deadlock was found after it
+subscribed_as_its_process_ends_test() ->
+    Self = self(),
+    Noted = ets:new(noted, [public]),
+    Reported = fun(_, _) ->
+                   [{delivery, Delivery}] = ets:lookup(Noted, delivery),
+                   Delivery ! go,
+                   ok = ern_waits:until(Delivery, fun(Status) ->
+                                                      Status =:= waiting
+                                                          andalso is_going(Delivery)
+                                                  end)
+               end,
+    ok = ern_rt:run_main(
+           fun() ->
+               EntryProcess = erlang:self(),
+               Asking = fun(_Down) ->
+                            EntryProcess ! {asking, erlang:self()},
+                            receive go -> put(going, true) end,
+                            ern_rt:termination(ern_rt:adapted(ern_rt:self(),
+                                                              fun(Told) -> {told, Told} end)),
+                            receive never -> ok end
+                        end,
+               Target = ern_rt:spawn(fun() -> ok end, <<"Main.main:3">>),
+               Ending = ern_rt:spawn_monitored(
+                          fun() ->
+                              ern_rt:monitor(Target, Asking),
+                              receive crash -> ern_rt:fault(<<"boom">>) end
+                          end, fun(Down) -> {ended, Down} end, <<"Main.main:5">>),
+               receive {asking, Asker} -> ets:insert(Noted, {delivery, Asker}) end,
+               Ending ! crash,
+               receive {ended, _} -> ok end,
+               %% the reaper answers once it has ended the deliveries
+               ern_rt:demonitor(Ending),
+               Self ! {left, subscribed(Ending)}
+           end, <<"main">>, ern_helpers:quiet(#{faults => Reported})),
+    ?assertEqual([], ern_waits:wait(left)).
+
+%% Appendix E.21, E.23, report §8.6: a subscription to faults and one to
+%% the program's end end with their process, before its Down comes: no row
+%% of either is left, and a program left waiting on nothing is found
+%% deadlocked, which it is not while a subscriber of its end lives. Written
+%% with the code
+subscriptions_end_with_their_process_test() ->
+    Self = self(),
+    Outcome = ern_rt:run_main(
+                fun() ->
+                    Subscribing = fun() ->
+                                      ern_rt:faults(ern_rt:self()),
+                                      ern_rt:termination(ern_rt:self()),
+                                      Self ! {held, subscribed(erlang:self())}
+                                  end,
+                    Subscriber = ern_rt:spawn_monitored(Subscribing, fun(Down) -> {ended, Down} end,
+                                                        <<"M.subscriber:2">>),
+                    receive {ended, _} -> Self ! {left, subscribed(Subscriber)} end,
+                    ern_waits:forever()
+                end, <<"M.main">>, ern_helpers:quiet()),
+    ?assertEqual([ern_faults, ern_terminating], ern_waits:wait(held)),
+    ?assertEqual([], ern_waits:wait(left)),
+    ?assertMatch({fault, <<"deadlock">>, _}, Outcome).
+
+%% Whether Pid has noted that it goes on, in its dictionary.
+is_going(Pid) ->
+    erlang:process_info(Pid, {dictionary, going}) =:= {{dictionary, going}, true}.
+
+%% Report Appendix E.21, E.23: the tables that hold a subscription of Pid.
+subscribed(Pid) ->
+    [Table || Table <- [ern_faults, ern_terminating], ets:member(Table, Pid)].
+
+%% The launch's killer, which the reaper holds.
+killer() ->
+    {links, Links} = erlang:process_info(ern_rt:launch_reaper(), links),
+    [Killer] = [Pid || Pid <- Links, is_pid(Pid), is_killer(Pid)],
+    Killer.
 
 %% report §6.9, §9.5: demonitor ends every monitor the caller holds on a
 %% process, a restart monitor beside a monitor, so the process's end tells
@@ -3518,6 +3715,32 @@ fault_at_the_programs_end_not_reported_test() ->
 restarting_at_the_programs_end_not_restarted_test() ->
     Restarting = fun(Run) -> ern_rt:restarting({'RestartLimit', 1, 60000}, Run) end,
     ?assertEqual({{ern, program_end}, [], 1}, faulted_at_the_end(Restarting)).
+
+%% report §8.6, §11.2: and so for the entry process, where another
+%% process's Os.exit began the end: a fault it meets once the end's wait is
+%% over is not reported, and it dies with the reason ProgramEnd. The end's
+%% flush has it fault and waits for its end. A regression test: its fault
+%% was reported
+entry_process_at_the_programs_end_not_reported_test() ->
+    Self = self(),
+    Flush = fun() ->
+                EntryProcess = receive {entry_process, Pid} -> Pid end,
+                MonitorRef = erlang:monitor(process, EntryProcess),
+                EntryProcess ! go,
+                receive
+                    {'DOWN', MonitorRef, process, _, ExitReason} -> Self ! {ended, ExitReason}
+                end
+            end,
+    ?assertEqual({exit, 3},
+                 ern_rt:run_main(
+                   fun() ->
+                       Self ! {entry_process, erlang:self()},
+                       _ = ern_rt:spawn(fun() -> ern_rt:exit_program(3) end, <<"M.exiting:1">>),
+                       receive go -> ern_rt:fault(<<"late">>) end
+                   end, <<"M.main">>,
+                   ern_helpers:quiet(#{faults => ern_helpers:reporter(), flush => Flush}))),
+    ?assertEqual({ern, program_end}, ern_waits:wait(ended)),
+    ?assertEqual([], ern_helpers:reported()).
 
 %% How a process of the run's ended, what was reported, and how many runs
 %% its function began, where the process, spawned from Spawned of its
@@ -4621,6 +4844,102 @@ kills_of_each_other_end_test() ->
                 end, <<"main">>, Quiet),
     ?assertMatch({fault, <<"deadlock">>, _}, Outcome).
 
+%% report §12, §6.9, §8.6: a kill of a process in a long native call holds
+%% no other kill and no spawn: a process killed after it ends, and one
+%% spawned after it starts, while the call goes on. The killed process ends
+%% when the call returns, its reason `Killed`, with nothing run after it.
+%% The call is the host's read of a pipe, held until the test's writer
+%% closes its end. A regression test: the later kill waited for the read
+kill_in_a_native_call_holds_nothing_test() ->
+    Self = self(),
+    {Read, Writer} = held_read(),
+    ok = ern_rt:run_main(
+           fun() ->
+               EntryProcess = erlang:self(),
+               Killed = fun(Function, Name) ->
+                            Pid = ern_rt:spawn_monitored(Function, fun(Down) -> {Name, Down} end,
+                                                         <<"M.main:3">>),
+                            Name =:= reading andalso (ok = reading(Writer)),
+                            ern_rt:kill(Pid),
+                            Pid
+                        end,
+               Reading = Killed(fun() -> Read(), EntryProcess ! {ran_on, erlang:self()} end,
+                                reading),
+               _ = Killed(fun waiting/0, idle),
+               receive {idle, Idle} -> ok end,
+               _ = ern_rt:spawn(fun() -> EntryProcess ! spawned end, <<"M.main:4">>),
+               receive spawned -> ok end,
+               Lived = erlang:is_process_alive(Reading),
+               Writer ! close,
+               receive {reading, Ended} -> ok end,
+               Self ! {ended, {Idle, Lived, Ended, flush()}}
+           end, <<"main">>, ern_helpers:quiet()),
+    ?assertMatch({{'Down', _, 'Killed', _}, true, {'Down', _, 'Killed', _}, []},
+                 ern_waits:wait(ended)).
+
+%% report §12, §6.9, §11.2: a kill of several together, as a case's end
+%% kills what the case started, one of them in a long native call: the
+%% others end meanwhile, a caller beside its callee, neither faulting with
+%% `callee was killed`, and the kill is done once the call has returned and
+%% the last has ended
+kill_together_with_a_native_call_test() ->
+    Self = self(),
+    {Read, Writer} = held_read(),
+    ok = ern_rt:run_main(
+           fun() ->
+               EntryProcess = erlang:self(),
+               Started = fun(Function, Name) ->
+                             ern_rt:spawn_monitored(Function, fun(Down) -> Down end, Name)
+                         end,
+               Root = ern_rt:spawn_root(
+                        fun() ->
+                            Callee = Started(fun waiting/0, <<"M.callee:1">>),
+                            Caller = Started(fun() ->
+                                                 ern_rt:call_forever(Callee, fun(R) -> {ask, R} end)
+                                             end, <<"M.caller:2">>),
+                            Reading = Started(Read, <<"M.reading:3">>),
+                            EntryProcess ! {started, [Callee, Caller, Reading]},
+                            waiting()
+                        end, <<"M.root:4">>),
+               [Callee, Caller, Reading] = receive {started, Pids} -> Pids end,
+               ok = ern_waits:calling(Caller),
+               ok = reading(Writer),
+               Ended = fun(Name) -> fun(Down) -> {Name, Down} end end,
+               [ern_rt:monitor(Pid, Ended(Pid)) || Pid <- [Callee, Caller]],
+               Killer = erlang:spawn(fun() ->
+                                         Sites = ern_rt:kill_started([Root]),
+                                         EntryProcess ! {killed, Sites}
+                                     end),
+               Reasons = [receive {Pid, {'Down', Pid, Reason, _}} -> Reason end
+                          || Pid <- [Callee, Caller]],
+               Lived = [erlang:is_process_alive(Pid) || Pid <- [Reading, Killer]],
+               Writer ! close,
+               receive {killed, Sites} -> ok end,
+               Self ! {ended, {Reasons, Lived, Sites, erlang:is_process_alive(Reading)}}
+           end, <<"main">>, ern_helpers:quiet(#{faults => ern_helpers:reporter()})),
+    ?assertEqual({['Killed', 'Killed'], [true, true],
+                  [<<"M.callee:1">>, <<"M.caller:2">>, <<"M.reading:3">>], false},
+                 ern_waits:wait(ended)),
+    ?assertEqual([], ern_helpers:reported()).
+
+%% A long native call, the host's read of a pipe to its end, and the
+%% pipe's writer, which opens the pipe once the read has, and closes it
+%% when told `close`.
+held_read() ->
+    Pipe = filename:join(ern_helpers:tmp("native"), "pipe"),
+    "" = os:cmd("mkfifo " ++ Pipe),
+    Writer = spawn_link(fun() ->
+                            {ok, File} = file:open(Pipe, [write, raw]),
+                            receive {reading, From} -> From ! reading end,
+                            receive close -> file:close(File) end
+                        end),
+    {fun() -> prim_file:read_file(Pipe) end, Writer}.
+
+%% Until the read of Writer's pipe is under way, its end of the pipe open.
+reading(Writer) ->
+    Writer ! {reading, erlang:self()},
+    receive reading -> ok end.
+
 %% report §8.6, §6.6, §8.2: a call waiting on a system process is a
 %% pending I/O, which the look reads from the caller's CALL key: here
 %% standard output's process holds a write without answering, waiting in
@@ -5249,8 +5568,7 @@ killer_holds_no_heap_of_its_kill_test() ->
                MonitorRef = erlang:monitor(process, Victim),
                ern_rt:kill(Victim),
                receive {'DOWN', MonitorRef, process, Victim, _} -> ok end,
-               {links, Links} = erlang:process_info(ern_rt:launch_reaper(), links),
-               [Killer] = [Pid || Pid <- Links, is_pid(Pid), is_killer(Pid)],
+               Killer = killer(),
                Before = memory_at_rest(Killer),
                _ = ern_rt:kill_started([Root]),
                Self ! {killer, {Before, memory_at_rest(Killer)}}
@@ -5558,29 +5876,42 @@ answering() ->
 %% waits again with the ask's priority message taken and counted, and no
 %% second restart comes. A child runs towards its wait from a wait of the
 %% test's, which takes no ask, so that the ask comes before the call or the
-%% sleep notes the reference it is taken by. Written with the code
+%% sleep notes the reference it is taken by. Written with the code.
+%%
+%% Report §6.5, §6.9: and so where the sleep is in the function of an
+%% adapted address the child sends to, or calls through: the restart is the
+%% child's, which runs the function, and the process behind the address
+%% meets nothing and returns. A regression test: that process faulted
 restart_reaches_every_wait_test() ->
     Self = self(),
-    Cases = [{Wait, When} || Wait <- [call, sleep], When <- [waiting, towards]],
+    Cases = [{Wait, When} || Wait <- [call, sleep, sent, called], When <- [waiting, towards]],
     ok = ern_rt:run_main(
            fun() ->
                EntryProcess = erlang:self(),
-               Silent = ern_rt:spawn(fun() -> receive never -> ok end end, <<"M.silent:1">>),
+               Silent = ern_rt:spawn_monitored(fun() -> receive never -> ok end end,
+                                               fun(Down) -> {silent, Down} end,
+                                               <<"M.silent:1">>),
                Self ! {restarts, [restarted(EntryProcess, Silent, Case) || Case <- Cases]},
-               ern_rt:kill(Silent)
+               ern_rt:process_of(Silent) ! never,
+               receive {silent, {'Down', _, Reason, _}} -> Self ! {silent, Reason} end
            end, <<"main">>, ern_helpers:quiet()),
     ?assertEqual([{Case, ['First', 'Asked'], {1, 1}, []} || Case <- Cases],
-                 ern_waits:wait(restarts)).
+                 ern_waits:wait(restarts)),
+    ?assertEqual('Returned', ern_waits:wait(silent)).
 
 %% The restarts of restart_reaches_every_wait_test's child in one case: its
 %% starts' causes, its count of asks and of priority messages taken once it
 %% waits again, and the starts after that, which the host orders before
 %% its end.
 restarted(EntryProcess, Silent, {Wait, When} = Case) ->
+    Ask = fun(Reply) -> {ask, Reply} end,
+    Sleeping = ern_rt:adapted(Silent, fun(Message) -> ern_rt:sleep(600000), Message end),
     Waited = fun() ->
                  case Wait of
-                     call -> ern_rt:call_forever(Silent, fun(Reply) -> {ask, Reply} end);
-                     sleep -> ern_rt:sleep(600000)
+                     call -> ern_rt:call_forever(Silent, Ask);
+                     sleep -> ern_rt:sleep(600000);
+                     sent -> ern_rt:send(Sleeping, sent);
+                     called -> ern_rt:call_forever(Sleeping, Ask)
                  end
              end,
     Run = fun() ->
@@ -6182,14 +6513,43 @@ alarm_at_follows_the_clock() ->
            end, <<"main">>, ern_helpers:quiet(#{time => Time})),
     ?assertEqual({waiting, true, waiting, waiting, fired, fired}, ern_waits:wait(ended)).
 
+%% report Appendix E.15, Appendix E.0 rule 8: an alarm whose timer comes
+%% before its moment, as the first of one further off than the host's
+%% timers reach does, is set again under its reference: it fires once the
+%% moment has come, with the time then, and a cancel ends it as any. The
+%% run's clock reads the time the test sets, which stands while the timer
+%% comes, and the test waits until the clock has set the alarm again.
+%% Written with the code
+alarm_set_again_before_its_moment_test() ->
+    Self = self(),
+    Time = atomics:new(1, []),
+    ok = ern_rt:run_main(
+           fun() ->
+               Clock = ern_rt:system_process(clock),
+               Address = ern_rt:self(),
+               SetAgain = fun(At) ->
+                              Alarm = ern_rt:call_forever(
+                                        Clock, fun(Reply) -> {'AlarmAt', At, Address, Reply} end),
+                              ok = ern_waits:called(Clock, {ern_clock, timed_alarm, 5}, 1),
+                              Alarm
+                          end,
+               Fires = SetAgain(10),
+               Early = receive Any -> Any after 0 -> none end,
+               atomics:put(Time, 1, 10),
+               Fired = receive At -> At end,
+               Canceled = SetAgain(20),
+               Self ! {alarms, {Early, Fired, [cancel(Clock, Alarm) || Alarm <- [Fires, Canceled]]}}
+           end, <<"main">>, ern_helpers:quiet(#{time => fun() -> atomics:get(Time, 1) end})),
+    ?assertEqual({none, 10, [false, true]}, ern_waits:wait(alarms)).
+
 %% report Appendix E.15, §8.6: an alarm keeps its reference while the clock
 %% sets its timer again, at a change of the clock, so a cancel after the
 %% change ends it and answers true, a second answers false, and the alarm,
 %% ended, is no source: a wait for nothing else is a deadlock. The test's
 %% clock stands in for the host's, as alarm_at_follows_the_clock_test_'s
 %% does, and the change and the cancel go to the clock in that order.
-%% Written with the code; it does not cover a timer set again past the
-%% host's longest wait, which no test waits for
+%% Written with the code; a timer set again as it comes before its moment
+%% is alarm_set_again_before_its_moment_test's
 cancel_after_the_clock_is_set_test_() ->
     {timeout, 30, fun cancel_after_the_clock_is_set/0}.
 
@@ -6809,7 +7169,8 @@ kill_dead_test() ->
 %% Appendix E.21, report §6.5, §6.9: `kill` ends a process by its identity: its
 %% monitor sees `Killed`, a second kill of the ended process does nothing, and
 %% the caller goes on. A regression test, written after the code; the kill of a
-%% process of another node is ern_rt_tests' and ern_peer_tests'
+%% process of another node is kill_out_of_reach_vanishes_test's and
+%% ern_peer_tests'
 kill_by_identity_test() ->
     {ok, Output} = ern_program:run(
         "type Msg = Died(Down)\n"

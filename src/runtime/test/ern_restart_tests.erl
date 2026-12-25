@@ -83,6 +83,34 @@ restart_limit_test() ->
     ?assertEqual({ok, <<"start\nended 1\n">>}, ern_program:run(Program("0"))),
     ?assertEqual({ok, <<"start\nended 1\n">>}, ern_program:run(Program("-2"))).
 
+%% report §6.9: the limit counts the restarts within its last milliseconds
+%% alone: a process under a limit of one restart restarts from a second
+%% fault and a third, each met once the window after the restart before it
+%% has passed, which the program sleeps through once the new run has
+%% answered. Written with the code; a fault within the window is
+%% restart_limit_test's
+restart_limits_window_passes_test() ->
+    {ok, Output} = ern_program:run(
+        "type Msg = Crash | Ping(reply : Reply(Unit))\n"
+        "fn loop() : Unit receiving Msg = receive {\n"
+        "    Crash -> fault(\"crash\")\n"
+        "  | Ping(=reply) -> { answer(reply, Unit); loop() }\n"
+        "}\n"
+        ++ ?UP ++
+        "fn restarts(s : Address(Msg), faults : Int, within : Int) : Bool =\n"
+        "    if faults == 0 then true else {\n"
+        "        send(s, Crash);\n"
+        "        let restarted = up(s);\n"
+        "        Clock.sleep(within);\n"
+        "        restarted && restarts(s, faults - 1, within)\n"
+        "    }\n"
+        "export fn main() : Unit = {\n"
+        "    let within = 20;\n"
+        "    let s = spawn(restarting(RestartLimit(restarts = 1, =within), loop));\n"
+        "    Io.println(Bool.toString(restarts(s, 3, within)))\n"
+        "}\n"),
+    ?assertEqual(<<"true\n">>, Output).
+
 %% report §6.9, §9.5: a restart monitor, `monitorRestarts` called and taken
 %% as a value, is told of a restart with the reason `Restarted` and the
 %% process's spawn site, and stands until the process ends, which it is

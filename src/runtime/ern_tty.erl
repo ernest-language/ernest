@@ -127,13 +127,20 @@ loop(Subscribers, Reader, Pending, Size) ->
         %% report §3.5: the fields are in declared order, `address` before `reply`
         {'Subscribe', Address, Reply} ->
             {Subscribers1, Reader1, Size1} =
-                subscription(Address, Reply, Subscribers, Reader, Size),
+                case ern_rt:is_asker_alive(Address) of
+                    true -> subscription(Address, Reply, Subscribers, Reader, Size);
+                    %% report §6.9: a delivery ended with its process's old run
+                    false -> {Subscribers, Reader, Size}
+                end,
             loop(Subscribers1, Reader1, Pending, Size1);
         {'DOWN', _, process, Pid, _} ->
             %% report §12.1: a subscription ends when its process dies
             loop(unsubscribe(Pid, Subscribers, Reader), Reader, Pending, Size);
         {new_run, Pid, Ref} ->
-            %% report §6.9: and when it restarts, with the keys on their way
+            %% report §6.9: and when it restarts, with the keys on their
+            %% way; the deliveries to it end first, and one's ask for keys
+            %% that waits here is then none
+            ern_rt:abandoned(Pid),
             Left = unsubscribe(Pid, Subscribers, Reader),
             Pid ! {Ref, fresh},
             loop(Left, Reader, Pending, Size);

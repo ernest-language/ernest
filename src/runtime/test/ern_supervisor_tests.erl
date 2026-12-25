@@ -199,6 +199,36 @@ limit_ends_the_group_test() ->
         "}\n"),
     ?assertEqual(<<"killed\n">>, Output).
 
+%% Appendix E.22, report §6.9: the group's limit counts the faults within
+%% its last milliseconds alone: under a limit of one, a child restarts
+%% from a second fault and a third, each made once the count of the one
+%% before has left the window. The group holds the window by an alarm, so
+%% the program waits until the clock, which monitors a process while it
+%% holds an alarm of it, holds none of the group's, and until its message
+%% has come to the group. Each new run counts from 0 again. Written with
+%% the code
+limits_window_passes_test() ->
+    {ok, Output} = supervised("OneForOne", "RestartLimit(restarts = 1, within = 20)", ["a"],
+        "foreign fn systemProcess(name : Foreign.Term) : Process ="
+        " \"ern_rt:system_process/1\"\n"
+        "foreign fn unwatched(clock : Process, group : Process) : Foreign.Term ="
+        " \"ern_waits:unwatched/2\"\n"
+        "foreign fn deliveredTo(group : Process) : Foreign.Term = \"ern_waits:delivered/1\"\n"
+        "fn restart(faults : Int, clock : Process, group : Process) : Unit =\n"
+        "    if faults == 0 then Unit else {\n"
+        "        let _ = askUntil(a);\n"
+        "        send(a, Boom);\n"
+        "        Io.println(show(a));\n"
+        "        let _ = unwatched(clock, group);\n"
+        "        let _ = deliveredTo(group);\n"
+        "        restart(faults - 1, clock, group)\n"
+        "    }\n"
+        "export fn main() : Unit = {\n"
+        "    let clock = systemProcess(Foreign.atom(\"clock\"));\n"
+        "    restart(3, clock, Process.fromAddress(sup))\n"
+        "}\n"),
+    ?assertEqual(<<"0\n0\n0\n">>, Output).
+
 %% Appendix E.22: kill(Process.fromAddress(sup)) stops the group, the
 %% children killed in the reverse of the order they were spawned, each once
 %% the one before has ended. So at a child's Down each child spawned after

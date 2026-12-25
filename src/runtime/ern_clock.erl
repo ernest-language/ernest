@@ -68,13 +68,20 @@ clock_loop(Clock) ->
 
 %% An alarm, answered once it is counted, so that the caller goes on
 %% waiting only on what is counted (report §8.6), with the reference that
-%% names it to a cancel (Appendix E.15).
+%% names it to a cancel (Appendix E.15). Report §6.9: one whose asker has
+%% ended, a delivery this process ended as it took its recipient's restart
+%% (alarms_canceled/2), is none, so that none is set for the new run.
 alarm(Moment, Address, Reply, Clock) ->
-    ern_rt:source_begin(),
-    Alarm = erlang:make_ref(),
-    Armed = armed(Alarm, Moment, Address, Clock),
-    ern_rt:answer(Reply, Alarm),
-    Armed.
+    case ern_rt:is_asker_alive(Address) of
+        true ->
+            ern_rt:source_begin(),
+            Alarm = erlang:make_ref(),
+            Armed = armed(Alarm, Moment, Address, Clock),
+            ern_rt:answer(Reply, Alarm),
+            Armed;
+        false ->
+            Clock
+    end.
 
 %% Appendix E.15: a cancel, asked by any process of the node: an alarm the
 %% clock still holds, which has neither fired nor ended, is forgotten with
@@ -196,5 +203,5 @@ without_monitor(Pid, MonitorRefs) ->
 
 %% The next wait towards an alarm's moment, at most ?SLICE; 0 once it has
 %% come.
-wait({monotonic, Deadline}, _Time) -> ern_rt:remaining(Deadline);
+wait({monotonic, Deadline}, _ReadTime) -> ern_rt:remaining(Deadline);
 wait({time, At}, ReadTime) -> min(?SLICE, max(0, At - ReadTime())).

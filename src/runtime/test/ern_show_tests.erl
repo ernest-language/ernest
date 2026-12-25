@@ -1,5 +1,4 @@
-%% The printer of Appendix E.1, by a type's descriptor and, where there is
-%% none, by the runtime's representation (report §12.2).
+%% The printer of Appendix E.1, by a type's descriptor.
 -module(ern_show_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -28,7 +27,6 @@ text_classes_shown_test() ->
                "\\u{2028}\\u{202E}z">>,
     Shown = <<"\"\\\"q\\\" \\\\ \\n\\t\\r", Others/binary, "\"">>,
     ?assertEqual(Shown, ern_show:show(string, Text)),
-    ?assertEqual(Shown, ern_show:show(any, Text)),
     ?assertEqual(<<"[", Shown/binary, ", \"\"]">>, ern_show:show({list, string}, [Text, <<>>])),
     ?assertEqual(<<"\"q\" \\ \\n\\t\\r", Others/binary>>, ern_show:controls(Text, line)),
     ?assertEqual(<<"\"q\" \\ \n\\t\\r", Others/binary>>, ern_show:controls(Text, lines)),
@@ -50,15 +48,21 @@ controls_bidirectional_test() ->
                       ?assertEqual({Char, <<"a", Written/binary, "b">>},
                                    {Char, ern_show:controls(<<"a", Char/utf8, "b">>, line)})
                   end,
-                  [{16#061C, <<"\\u{61C}">>}, {16#200E, <<"\\u{200E}">>},
-                   {16#200F, <<"\\u{200F}">>}, {16#202A, <<"\\u{202A}">>},
-                   {16#202B, <<"\\u{202B}">>}, {16#202C, <<"\\u{202C}">>},
-                   {16#202D, <<"\\u{202D}">>}, {16#202E, <<"\\u{202E}">>},
-                   {16#2066, <<"\\u{2066}">>}, {16#2067, <<"\\u{2067}">>},
-                   {16#2068, <<"\\u{2068}">>}, {16#2069, <<"\\u{2069}">>},
-                   {16#2028, <<"\\u{2028}">>}, {16#2029, <<"\\u{2029}">>},
-                   {16#00A0, <<16#00A0/utf8>>}, {16#00E9, <<16#00E9/utf8>>}]),
+                  bidirectional_and_separators()),
     ?assertEqual(<<"a\\u{202E}b">>, ern_show:controls(<<"a", 16#202E/utf8, "b">>, lines)).
+
+%% What each bidirectional control and each line or paragraph separator is
+%% written as, {Character, Written}, and two characters beside them that
+%% are written as themselves.
+bidirectional_and_separators() ->
+    [{16#061C, <<"\\u{61C}">>}, {16#200E, <<"\\u{200E}">>},
+     {16#200F, <<"\\u{200F}">>}, {16#202A, <<"\\u{202A}">>},
+     {16#202B, <<"\\u{202B}">>}, {16#202C, <<"\\u{202C}">>},
+     {16#202D, <<"\\u{202D}">>}, {16#202E, <<"\\u{202E}">>},
+     {16#2066, <<"\\u{2066}">>}, {16#2067, <<"\\u{2067}">>},
+     {16#2068, <<"\\u{2068}">>}, {16#2069, <<"\\u{2069}">>},
+     {16#2028, <<"\\u{2028}">>}, {16#2029, <<"\\u{2029}">>},
+     {16#00A0, <<16#00A0/utf8>>}, {16#00E9, <<16#00E9/utf8>>}].
 
 %% report §2.1, Appendix E.1: Io.show writes a string and a character as
 %% their literals are written, and a literal writes a bidirectional
@@ -76,14 +80,7 @@ show_bidirectional_test() ->
                       ?assertEqual({Char, <<"[\"", Written/binary, "\"]">>},
                                    {Char, ern_show:show({list, string}, [<<Char/utf8>>])})
                   end,
-                  [{16#061C, <<"\\u{61C}">>}, {16#200E, <<"\\u{200E}">>},
-                   {16#200F, <<"\\u{200F}">>}, {16#202A, <<"\\u{202A}">>},
-                   {16#202B, <<"\\u{202B}">>}, {16#202C, <<"\\u{202C}">>},
-                   {16#202D, <<"\\u{202D}">>}, {16#202E, <<"\\u{202E}">>},
-                   {16#2066, <<"\\u{2066}">>}, {16#2067, <<"\\u{2067}">>},
-                   {16#2068, <<"\\u{2068}">>}, {16#2069, <<"\\u{2069}">>},
-                   {16#2028, <<"\\u{2028}">>}, {16#2029, <<"\\u{2029}">>},
-                   {16#00A0, <<16#00A0/utf8>>}, {16#00E9, <<16#00E9/utf8>>}]).
+                  bidirectional_and_separators()).
 
 %% report Appendix E.1, §2.1, §11: Io.show writes a format character,
 %% Unicode's category Cf, one beyond U+FFFF among them, as its escape in a
@@ -114,13 +111,11 @@ by_type_test() ->
     %% a negative number with `-` before it; a regression test, written after
     %% the code
     ?assertEqual(<<"#(-1, -2.5)">>, ern_show:show({tuple, [int, float]}, {-1, -2.5})),
-    %% an Int alone is written by one conversion, by its descriptor and by
-    %% its representation, a negative one and one past a machine word among
-    %% them, and so at a depth of 0, since a number is no bracket (report
-    %% §11.2); written with the change to the conversion
+    %% an Int alone is written by one conversion, a negative one and one
+    %% past a machine word among them, and so at a depth of 0, since a
+    %% number is no bracket (report §11.2); written with the change to the
+    %% conversion
     ?assertEqual(<<"-12">>, ern_show:show(int, -12)),
-    ?assertEqual(<<"-12">>, ern_show:show(any, -12)),
-    ?assertEqual(<<"#(-1, [2])">>, ern_show:show(any, {-1, [2]})),
     ?assertEqual(<<"-18446744073709551616">>, ern_show:show(int, -(1 bsl 64))),
     ?assertEqual(<<"7">>, ern_show:show(int, 7, 0, 0)),
     ?assertEqual(<<"[1, -2, ...]">>, ern_show:show({list, int}, [1, -2, 3], 2, 2)),
@@ -187,47 +182,39 @@ foreign_cut_test() ->
 
 %% report §11.2, Appendix E.1: with a length, bytes are shown to it and
 %% `...` last where they hold more: none, fewer than the length, as many,
-%% and one more, by their type and, not being UTF-8, by the representation,
-%% a length of 0 among them, which shows `...` alone; with no length, as
-%% `:set length 0` gives and Io.show writes, every byte, of none and of
-%% more than the shell's hundred
+%% and one more, a length of 0 among them, which shows `...` alone; with no
+%% length, as `:set length 0` gives and Io.show writes, every byte, of none
+%% and of more than the shell's hundred
 bytes_cut_test() ->
     ?assertEqual(<<"<<>>">>, ern_show:show(bytes, <<>>, 10, 3)),
     ?assertEqual(<<"<<>>">>, ern_show:show(bytes, <<>>, 10, 0)),
     ?assertEqual(<<"<<...>>">>, ern_show:show(bytes, <<1>>, 10, 0)),
-    ?assertEqual(<<"<<...>>">>, ern_show:show(any, <<255>>, 10, 0)),
     ?assertEqual(<<"<<0, ...>>">>, ern_show:show(bytes, <<0, 255>>, 10, 1)),
     ?assertEqual(<<"<<>>">>, ern_show:show(bytes, <<>>)),
     ?assertEqual(<<"<<0, 22, 255>>">>, ern_show:show(bytes, <<0, 22, 255>>)),
     ?assertEqual(<<"<<1, 2>>">>, ern_show:show(bytes, <<1, 2>>, 10, 3)),
     ?assertEqual(<<"<<1, 2, 3>>">>, ern_show:show(bytes, <<1, 2, 3>>, 10, 3)),
     ?assertEqual(<<"<<1, 2, 3, ...>>">>, ern_show:show(bytes, <<1, 2, 3, 4>>, 10, 3)),
-    ?assertEqual(<<"<<255, 2, 3>>">>, ern_show:show(any, <<255, 2, 3>>, 10, 3)),
-    ?assertEqual(<<"<<255, 2, 3, ...>>">>, ern_show:show(any, <<255, 2, 3, 4>>, 10, 3)),
     Whole = iolist_to_binary(["<<", lists:join(", ", lists:duplicate(150, "7")), ">>"]),
     ?assertEqual(Whole, ern_show:show(bytes, binary:copy(<<7>>, 150), 10, unbounded)).
 
 %% report §11.2, Appendix E.1: at the shell's depth and length, 10 and 100,
-%% bytes of 1 MB are shown as their first hundred and `...`, by their type
-%% and, not being UTF-8, by the representation, within a heap of the bytes'
-%% size. A regression test: every byte was listed, two of the host's words
+%% bytes of 1 MB are shown as their first hundred and `...`, within a heap
+%% of the bytes' size. A regression test: every byte was listed, two of the host's words
 %% each, before the length cut the list, and bytes of 10 MB took the
 %% shell's prompt past 2 GB
 large_bytes_cut_test() ->
     Bytes = binary:copy(<<255>>, 1000000),
     Shown = iolist_to_binary(["<<", lists:join(", ", lists:duplicate(100, "255")), ", ...>>"]),
-    [?assertEqual({Descriptor, Shown},
-                  {Descriptor, bounded(byte_size(Bytes),
-                                       fun() -> ern_show:show(Descriptor, Bytes, 10, 100) end)})
-     || Descriptor <- [bytes, any]].
+    ?assertEqual(Shown, bounded(byte_size(Bytes),
+                                fun() -> ern_show:show(bytes, Bytes, 10, 100) end)).
 
-%% report Appendix E.1, §2.5, §11.2: a text of 1 MB is shown whole, by its
-%% type and by the representation, and written as a fault's cause, on one
-%% line and on its lines, a text of words and one with escapes in every 8
-%% bytes, and bytes of 1 MB are shown whole, each within a heap of the
-%% input's size. A regression test: each made a list of every character
-%% or byte, two of the host's words each, and 10 MB of text peaked at
-%% 2.1 GB and 10 MB of bytes at 4.1 GB
+%% report Appendix E.1, §2.5, §11.2: a text of 1 MB is shown whole, and
+%% written as a fault's cause, on one line and on its lines, a text of
+%% words and one with escapes in every 8 bytes, and bytes of 1 MB are shown
+%% whole, each within a heap of the input's size. A regression test: each
+%% made a list of every character or byte, two of the host's words each,
+%% and 10 MB of text peaked at 2.1 GB and 10 MB of bytes at 4.1 GB
 large_text_shown_test() ->
     Count = 1000000 div 8,
     Words = binary:copy(<<"Word é "/utf8>>, Count),
@@ -236,9 +223,8 @@ large_text_shown_test() ->
                {Dense, <<"\"", (binary:copy(<<"a\\\"b\\\\\\u{202E}\\n">>, Count))/binary, "\"">>,
                 binary:copy(<<"a\"b\\\\u{202E}\\n">>, Count),
                 binary:copy(<<"a\"b\\\\u{202E}\n">>, Count)}],
-    [?assertEqual({Shown, Shown, Line, Lines},
+    [?assertEqual({Shown, Line, Lines},
                   {bounded(byte_size(Text), fun() -> ern_show:show(string, Text) end),
-                   bounded(byte_size(Text), fun() -> ern_show:show(any, Text) end),
                    bounded(byte_size(Text), fun() -> ern_show:controls(Text, line) end),
                    bounded(byte_size(Text), fun() -> ern_show:controls(Text, lines) end)})
      || {Text, Shown, Line, Lines} <- Written],
@@ -260,19 +246,15 @@ bounded(Size, Show) ->
     end.
 
 %% report Appendix E.1: a `Set` of `Bool` prints its elements ascending,
-%% `false` before `true`, by its descriptor, and a `Map` with `Bool` keys
-%% its pairs so, by the descriptor and by the representation alone; report
-%% §12.2: by the representation alone a set is the host's map from each
-%% element to []. A regression test, written after the code; the order of
-%% the other types the sentence names is not covered here
+%% `false` before `true`, and a `Map` with `Bool` keys its pairs so. A
+%% regression test, written after the code; the order of the other types
+%% the sentence names is not covered here
 bool_ascending_test() ->
     Set = sets:from_list([true, false]),
     ?assertEqual(<<"Set.fromList([false, true])">>, ern_show:show({set, bool}, Set)),
-    ?assertEqual(<<"Map.fromList([#(false, []), #(true, [])])">>, ern_show:show(any, Set)),
     Map = #{true => 1, false => 0},
     ?assertEqual(<<"Map.fromList([#(false, 0), #(true, 1)])">>,
-                 ern_show:show({map, bool, int}, Map)),
-    ?assertEqual(<<"Map.fromList([#(false, 0), #(true, 1)])">>, ern_show:show(any, Map)).
+                 ern_show:show({map, bool, int}, Map)).
 
 %% report Appendix E.1: a constructor outside the prelude is written as code
 %% outside its module writes it, under its module's namespace, at any
@@ -299,18 +281,13 @@ identity_test() ->
     ?assertEqual(<<"<process.84>">>, ern_show:show(process, Pid)),
     ?assertEqual(<<"<address.84>">>, ern_show:show({address, any, <<>>, none}, Pid)),
     ?assertEqual(<<"<address.84>">>,
-                 ern_show:show({address, any, <<>>, none}, ern_rt:adapted(Pid, fun(X) -> X end))),
-    %% and where the type is a variable, by the representation. A
-    %% regression test: an adapted address read as a tuple,
-    %% `#(adapted, <function>, <address 84>)`
-    ?assertEqual(<<"<address.84>">>, ern_show:show(any, ern_rt:adapted(Pid, fun(X) -> X end))).
+                 ern_show:show({address, any, <<>>, none}, ern_rt:adapted(Pid, fun(X) -> X end))).
 
 %% report Appendix E.1, §8.3, §8.4: a process of another node by its peer's
 %% name before its number, the name as this node's configuration lists it,
 %% and an address as the process behind it does: the peer's process's own,
 %% one adapted over it, and one foreign code gave, a check of this node
-%% held with the process behind it; each by its descriptor and by the
-%% representation
+%% held with the process behind it
 peer_identity_test() ->
     Node = ern_carrier:name(<<"the store's key">>),
     Pid = pid_of(Node, 84),
@@ -319,9 +296,9 @@ peer_identity_test() ->
     listed([{<<"store">>, Node}],
            fun() ->
                ?assertEqual(<<"<process.store.84>">>, ern_show:show(process, Pid)),
-               [?assertEqual(<<"<address.store.84>">>, ern_show:show(Descriptor, Address))
-                || Descriptor <- [{address, any, <<>>, none}, any],
-                   Address <- [Pid, Adapted, Given]]
+               [?assertEqual(<<"<address.store.84>">>,
+                             ern_show:show({address, any, <<>>, none}, Address))
+                || Address <- [Pid, Adapted, Given]]
            end).
 
 %% report Appendix E.1: a peer's name written as it stands in the
@@ -332,7 +309,8 @@ name_as_listed_test() ->
            fun() ->
                ?assertEqual(<<"<process.eu.store.84>">>,
                             ern_show:show(process, pid_of(Dotted, 84))),
-               ?assertEqual(<<"<address.the store.7>">>, ern_show:show(any, pid_of(Spaced, 7))),
+               ?assertEqual(<<"<address.the store.7>">>,
+                            ern_show:show({address, any, <<>>, none}, pid_of(Spaced, 7))),
                ?assertEqual(<<"<process.förråd.84>"/utf8>>,
                             ern_show:show(process, pid_of(Swedish, 84)))
            end).
@@ -370,13 +348,16 @@ listed(Peers, Test) ->
         ok = ern_peer:configure([], #{})
     end.
 
-%% report Appendix E.1: a value reads by the representation, and as the
-%% host writes its term where it reads as none of Ernest's forms; an
-%% improper list, which only foreign code can make, is one such
-representation_test() ->
-    ?assertEqual(<<"97">>, ern_show:show(any, $a)),
-    ?assertEqual(<<"[1, 2]">>, ern_show:show(any, [1, 2])),
-    ?assertEqual(<<"[1|2]">>, ern_show:show(any, [1 | 2])),
-    ?assertEqual(<<"#(ok, 1)">>, ern_show:show(any, {ok, 1})),
-    ?assertEqual(<<"Ready(1)">>, ern_show:show(any, {'Ready', 1})),
-    ?assertEqual(<<"false">>, ern_show:show(any, false)).
+%% report Appendix E.1, §11.2: a value whose type is a variable, which a
+%% foreign type's own variable leaves in a session, is written as a value
+%% of a foreign type is, by the host, alone and inside a value of Ernest's,
+%% and cut as one is, by the length and not by the depth. A regression
+%% test: it was written by its representation as one of Ernest's forms,
+%% `{}` as `#()`
+variable_type_test() ->
+    Terms = [97, [1, 2], [1 | 2], {}, {1}, {ok, 1}, {'Some', <<"x">>}, <<"å"/utf8>>, #{1 => []},
+             self(), ern_rt:adapted(self(), fun(X) -> X end)],
+    [?assertEqual({Term, ern_show:show(foreign, Term)}, {Term, ern_show:show(any, Term)})
+     || Term <- Terms],
+    ?assertEqual(<<"#(1, {'Some',{}})">>, ern_show:show({tuple, [int, any]}, {1, {'Some', {}}})),
+    ?assertEqual(<<"[{a,{...}}]">>, ern_show:show({list, any}, [{a, {b, {c}}}], 1, 3)).

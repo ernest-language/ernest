@@ -46,7 +46,8 @@
 -export([send/2, deliver/2, faulted/3, fault_ended/1, kept/1, acting_for/1, launch_reaper/0,
          process_of/1, held/4, is_never_given/1, is_started/1, is_address/1, spawn/2, caller_site/0,
          spawn_monitored/3, spawn_root/2, spawn_monitored_root/3, self/0,
-         current/0, adapted/2, call/3, call/4, call_timed/3, call_forever/2, call_forever/3,
+         current/0, adapted/2, is_asker_alive/1, call/3, call/4, call_timed/3, call_forever/2,
+         call_forever/3,
          call_limited/2, call_unlimited/2, take_limited/2, take_unlimited/2, call_until_ended/2,
          close_until_ended/1, finished_by/2,
          compute/4, answer/2, refuse/2,
@@ -100,9 +101,9 @@
 -receives({ernest_wait, [waited_answer/3, forever_answer/2, until_ended/2, finisher_ended/1,
                          waited_end/4, evaluated_lives/1, slept/1, sleep_until/2,
                          tracer_answer/2, waited_down/3, reaper_deliveries/1, wait_forever/0]}).
--receives({answered_at_once, [spawn_with_monitors/4, faults/1, ask_monitor/2, demonitor/1,
-                              spawned/7, kill_all/1, opened/3, asked_of_run/1, unwatched/2,
-                              evaluator_ended/2, checker_for/3, ask_before/0]}).
+-receives({answered_at_once, [spawn_with_monitors/4, faults/1, termination/1, ask_monitor/2,
+                              demonitor/1, spawned/7, kill_all/1, opened/3, asked_of_run/1,
+                              unwatched/2, evaluator_ended/2, checker_for/3, ask_before/0]}).
 -receives({own_process, [said_later/0, wait_for_later/0, kept_loop/2, reaper_loop/2, settler/4,
                          killer_loop/1, wait_for_ends/1, ended_program/0, counted_link/3,
                          delivery_ended/1, fault_courier/0, courier_ended/1,
@@ -124,16 +125,16 @@
 %%
 %% Report §6.6, §6.9, §8.7: CALL is the call's record in the caller too,
 %% which its end of the call reads (uncalled/0), Process.status reads
-%% (status/1), a kill reads before it kills (killing/2), a deadlock's report
+%% (status/1), a kill reads before it kills (killing/3), a deadlock's report
 %% reads for the callee (waiting/1, §12.4), and a supervisor's ask reads for
 %% the reference the wait takes the ask by (ask_restart/1); a process makes
 %% one call at a time, since a call that a request or an adapted address's
-%% function makes ends before the call it is made for is noted (call/4).
+%% function makes ends before the call it is made for is noted (noted/3).
 -define(FOREIGN, '$ern_foreign').
 -define(TIMED, '$ern_timed').
 -define(CALL, '$ern_call').
 -define(LOAD, '$ern_load').
-%% Report §6.6, Appendix E.21: a call's mark under its caller's CALL key:
+%% Report §6.6, Appendix E.21: a call's record under its caller's CALL key:
 %% the callee, a process or, for a compute, the peer's gateway; the reply,
 %% the reference its wait takes the answer and a restart's ask by, which a
 %% close's wait for its callee's finisher replaces with its own
@@ -214,9 +215,10 @@
 %% host ends while it waits, which keeps its CALL key no longer, is found
 %% here, its call dropped and the peer told (left_call/1).
 -define(CALLEES, ern_callees).
-%% Appendix E.21: each subscription to faults, {Subscriber, Address}, in a table
-%% of its own, so that a fault reads the subscriptions and not every
-%% process's row
+%% Appendix E.21: each subscription to faults, {Subscriber, Address,
+%% Courier}, Courier the process that carries the faults to it
+%% (fault_courier/0), in a table of its own, so that a fault reads the
+%% subscriptions and not every process's row
 -define(FAULTS, ern_faults).
 %% Appendix E.23: each subscription to the program's end, {Subscriber,
 %% Address, Told}, by the subscriber, the latest of each, which the end
@@ -224,8 +226,9 @@
 %% the reference of that telling, which the telling's delivery reads
 %% (told_run/4), and goes with the row at a restart (report §6.9)
 -define(TERMINATING, ern_terminating).
-%% report §8.6: what a system process, a listener, a socket or a running
-%% program holds that can still deliver, {{source, Holder}, Count}, and the
+%% report §8.6: what can still deliver, {{source, Holder}, Count}, Holder a
+%% system process, a listener, a socket, a running program, a delivery, a
+%% courier, or a kill under way, by its reference (source_begin/1), and the
 %% processes the system modules opened, {{opened, Pid}, Owner, Moment}: few
 %% rows, so that the deadlock check reads them without reading every
 %% process's; Appendix E.21, E.28: an opened process's owner, which
@@ -233,12 +236,14 @@
 %% it opened, `opening` until it has and `given` once it is given to
 %% another, which a restart of its owner reads (opened_since/1); Appendix
 %% E.17: and of those, each open file, {{open_file, Pid}}, which a kill
-%% reads (killing/2); Appendix E.18: and each listener, {{listener, Pid}},
-%% which a restart closes (opened_ended/1)
+%% reads (killing/3); Appendix E.18: and each listener, {{listener, Pid}},
+%% which a restart closes (opened_ended/1); Appendix E.28: and each that
+%% has exited or closed and lives on, {{spent, Pid}}, which keeps its
+%% owner's evaluator alive no longer (spent/1)
 -define(HELD, ern_held).
 %% report §6.9: each delivery a process started to a recipient,
-%% {{Recipient, Starter, Pid}}, ordered, so that a restart of the recipient
-%% reads its own deliveries and no other process's
+%% {{Recipient, Of, Starter, Pid}} (counted_link/3), ordered, so that a
+%% restart of the recipient reads its own deliveries and no other process's
 -define(DELIVERIES, ern_deliveries).
 %% report §8.4: each checker, {{checker, Key}, Checker}, Key the address
 %% and the hash of the type it crossed at, and what it stands in front of,
@@ -383,7 +388,7 @@
 %% table, made as it begins and gone with the table at its end
 %% (launched/1, end_program/3): its runner; the reference that tags it,
 %% which the runner's messages carry; its reaper, none until it is started;
-%% its killer, which carries out every kill (killing/2), none
+%% its killer, which carries out every kill (killing/3), none
 %% until it is started; its standard error process while it takes the
 %% toolchain's own lines, none before it starts and once the end has
 %% written the program's output (say/2, §12.5); and what the options give
@@ -461,7 +466,7 @@ deliver(Address, Message) ->
 
 %% The way a message goes, an adapted address's functions of this node
 %% applied first, in the sender, so that a call that one of them makes ends
-%% before the call it is applied for begins (call/4): the address and the
+%% before the call it is applied for begins (noted/3): the address and the
 %% message that reach it, a fault for the target, or nothing where the
 %% address is of a launch that has ended.
 %%
@@ -480,6 +485,10 @@ adapted_way({adapted, Function, Target, Maker, Launch}, Message) when node(Maker
             try Function(Message) of
                 Adapted -> adapted_way(Target, Adapted)
             catch
+                throw:'$ern_restart' ->
+                    %% report §6.9: a restart asked of the sender, met at a
+                    %% wait in the function, is the sender's
+                    throw('$ern_restart');
                 Class:Error:Stack ->
                     %% report §7.3: the trace is where the fault was met,
                     %% here, though the target faults
@@ -909,6 +918,16 @@ current() ->
 adapted(Target, Function) ->
     {adapted, Function, Target, erlang:self(), launch()}.
 
+%% Report §6.9: whether the process that asked a system process for what is
+%% to come to Address, an alarm or the terminal's keys, lives: the maker of
+%% an adapted address, which its ask made it for, and otherwise the process
+%% itself. A delivery a restart or an end of its recipient ended asks for
+%% nothing, though its ask stands in the system process's mailbox behind
+%% the word of the restart (ern_clock:alarm/4, ern_tty:loop/4).
+-spec is_asker_alive(address()) -> boolean().
+is_asker_alive({adapted, _, _, Maker, _}) -> erlang:is_process_alive(Maker);
+is_asker_alive(Asker) -> erlang:is_process_alive(Asker).
+
 %%
 %% Report §6.6
 %%
@@ -925,17 +944,27 @@ call(Address, Request, Ms) ->
 %% the caller's mailbox as it begins. The host's receive skips them where
 %% the reference every clause carries is made in the function that waits,
 %% and the wait is reached by direct calls of this module's, never through
-%% a fun: so each call makes its monitor itself, its reply's alias, and
-%% calls its wait directly, and the settling's flush is skipped so too.
+%% a fun: so each of the functions a call is made by (answered_within/5,
+%% call_forever/3, until_answered/4) makes its monitor itself, its reply's
+%% alias, and calls its wait directly, and the settling's flush is skipped
+%% so too.
 -spec call(address(), fun((reply()) -> term()), integer(), check()) ->
           'None' | {'Some', term()}.
 call(Address, Request, Ms, Check) ->
+    case answered_within(Address, callee_of(Address), Request, Ms, Check) of
+        {ended, _} -> 'None';
+        Answer -> Answer
+    end.
+
+%% Report §6.6: a call of Address, the process behind it Callee, with a
+%% time, Ms, answered as waited_answer/3 answers it, a restart asked of the
+%% caller taken here (§6.9).
+answered_within(Address, Callee, Request, Ms, Check) ->
     %% report §6.6: the clock starts at the call, before the request is
-    %% made and delivered, and the call's mark keeps the moment (Appendix
+    %% made and delivered, and the call's record keeps the moment (Appendix
     %% E.21)
     Since = monotonic(),
     Deadline = deadline(Since, Ms),
-    Callee = callee_of(Address),
     Reply = erlang:monitor(process, Callee, [{alias, demonitor}]),
     Call = #call{callee = Callee, reply = Reply, since = Since, limited = true},
     Answer = try
@@ -948,7 +977,6 @@ call(Address, Request, Ms, Check) ->
              end,
     case Answer of
         restart -> restart_by_reference();
-        {ended, _} -> 'None';
         _ -> Answer
     end.
 
@@ -986,33 +1014,21 @@ callee_of(Address) ->
 %% restarts does, the call answering `Left(Timeout)` at once.
 -spec call_timed(address(), fun((reply()) -> term()), integer()) -> term().
 call_timed(Address, Request, Ms) ->
-    Since = monotonic(),
     Callee = callee_of(Address),
     case Ms > 0 of
-        true -> timed_call(Address, Request, Callee, Since, deadline(Since, Ms));
+        true -> timed_answer(answered_within(Address, Callee, Request, Ms, none));
         false -> {'Left', 'Timeout'}
     end.
 
-timed_call(Address, Request, Callee, Since, Deadline) ->
-    Reply = erlang:monitor(process, Callee, [{alias, demonitor}]),
-    Call = #call{callee = Callee, reply = Reply, since = Since, limited = true},
-    Answer = try
-                 noted(Address, Request, Call),
-                 timed(),
-                 waited_answer(Reply, Deadline, none)
-             after
-                 untimed(),
-                 settled(Reply)
-             end,
-    case Answer of
-        {'Some', Answered} -> Answered;
-        'None' -> {'Left', 'Timeout'};
-        {ended, ExitReason} -> timed_ended(reason(ExitReason));
-        restart -> restart_by_reference()
+timed_answer({'Some', Answer}) ->
+    Answer;
+timed_answer('None') ->
+    {'Left', 'Timeout'};
+timed_answer({ended, ExitReason}) ->
+    case reason(ExitReason) of
+        'ProgramEnd' -> end_with_program();
+        _ -> {'Left', 'Closed'}
     end.
-
-timed_ended('ProgramEnd') -> end_with_program();
-timed_ended(_) -> {'Left', 'Closed'}.
 
 %% Report §6.6: the answer, or None after the deadline or at once when the
 %% callee restarts before it answers, or how the callee ended where it ends
@@ -1244,7 +1260,7 @@ until_ended(Reply, Call) ->
 %% no row, which may deliver (calling_the_foreign/1).
 %%
 %% Report §6.9, §10: the reply's alias goes with the callee's Down, so the
-%% wait takes a restart's ask by its own monitor's, which the call's mark
+%% wait takes a restart's ask by its own monitor's, which the call's record
 %% names from then on, read again for an ask counted meanwhile.
 finished(Finisher, Call) ->
     Finishing = erlang:monitor(process, Finisher, [{alias, demonitor}]),
@@ -1748,74 +1764,77 @@ kill(Pid) ->
     ?UNIT.
 
 %% Report §6.9, §6.6, §8.6, §8.7: Pid, a process of this node, ended from
-%% outside it, How its exit reason, or {found, Cause}, a fault the runtime
-%% finds in it, whose trace is its stack as it is found (§7.3). Every end
-%% the runtime gives from outside to a process that may be in a call comes
-%% here but the program's end, which ends every process and the tables with
-%% them: the prelude's kill and a peer's (kill/1, ern_peer:frame/2), a
-%% delivery ended with its recipient (abandoned/1), an end's teller cut
-%% short (cut_short/2), a compute's process its second note ends
-%% (drop_note/1), a courier (ern_tty, courier_ended/1), and a deadlock's
-%% fault or a system process's given to the entry process (found_fault/2);
-%% what a case or a refused load started comes to killed_together/1.
+%% outside it, KillReason its exit reason, or {found, Cause}, a fault the
+%% runtime finds in it, whose trace is its stack as it is found (§7.3).
+%% Every end the runtime gives from outside to a process that may be in a
+%% call comes here but the program's end, which ends every process and the
+%% tables with them: the prelude's kill and a peer's (kill/1,
+%% ern_peer:frame/2), a delivery ended with its recipient (abandoned/1), an
+%% end's teller cut short (cut_short/2), a compute's process its second
+%% note ends (drop_note/1), a courier (ern_tty, courier_ended/1), and a
+%% deadlock's fault or a system process's given to the entry process
+%% (found_fault/2); what a case or a refused load started comes to
+%% killed_together/1.
 %%
 %% A process ended so runs no `after`, so the call it waits in is ended
-%% first (killing/2), by a process no process can name, and so none can
+%% first (killing/3), by a process no process can name, and so none can
 %% suspend: two processes that kill each other at once would otherwise each
 %% be suspended by the other for ever, a hang the look cannot see. It is
-%% the launch's killer, which carries the kills out one after another and
-%% is there from the run's start, so that a full table of the host's stops
-%% none of them, a program's kill that makes room and the end's among them
-%% (killer/0, §12.9). Report §8.6: the kill is a source until it is done,
-%% since the look sees neither the killer's work nor the end it brings.
+%% the launch's killer, which carries the kills out in the order they come
+%% and is there from the run's start, so that a full table of the host's
+%% stops none of them, a program's kill that makes room and the end's among
+%% them (killer/0, §12.9). Report §8.6: the kill is a source until it is
+%% done, since the look sees neither the killer's work nor the end it
+%% brings.
 %%
 %% A process that kills itself, by the prelude's kill, waits in no call as
 %% it kills, since a call's request and an adapted address's functions are
-%% made before the call is noted (call/4), so it ends at once.
+%% made before the call is noted (noted/3), so it ends at once.
 -spec killed(pid(), term()) -> ok.
 killed(Pid, {ern, killed} = ExitReason) when Pid =:= erlang:self() ->
     exit(Pid, ExitReason),
     ok;
-killed(Pid, How) ->
+killed(Pid, KillReason) ->
     %% report §6.9: a kill of a process that has ended does nothing
     case erlang:is_process_alive(Pid) of
         false -> ok;
-        true -> kill_sent([Pid], How)
+        true -> kill_sent([Pid], KillReason)
     end.
 
 %% Report §11.2, §6.9, Appendix E.28: Pids, processes of this node a case
 %% or a refused load started, killed as killed/2 kills one, and together,
-%% by one kill of the launch's killer (killing/2), so that none runs once
+%% by one kill of the launch's killer (killing/3), so that none runs once
 %% one of them has ended: a caller whose callee the kill ends first does
 %% not fault with `callee was killed`.
 killed_together(Pids) ->
     kill_sent(Pids, {ern, killed}).
 
-%% A kill of Pids, each ended by How, sent to the launch's killer, a
-%% source until the killer has carried it out (killing/2); none for no
+%% A kill of Pids, each ended by KillReason, sent to the launch's killer, a
+%% source until the killer has carried it out (killing/3); none for no
 %% process. Where no run is in progress, and so no call's records are
 %% there to drop, each is ended at once: a spawn's answer that comes
 %% between two runs ends the process it names so (ern_peer), and a kill
 %% together that the program's end has met ends its processes so.
-kill_sent([], _How) ->
+kill_sent([], _KillReason) ->
     ok;
-kill_sent(Pids, How) ->
+kill_sent(Pids, KillReason) ->
     case launch_field(#launch.killer, none) of
         none ->
-            lists:foreach(fun(Pid) -> exit(Pid, How) end, Pids);
+            lists:foreach(fun(Pid) -> exit(Pid, KillReason) end, Pids);
         Killer ->
             Kill = make_ref(),
             source_begin(Kill),
-            Killer ! {kill, Pids, How, Kill},
+            Killer ! {kill, Pids, KillReason, Kill},
             ok
     end.
 
 %% Report §6.9, §8.6, §12.9: the launch's killer, a process of the runtime's
-%% own that no process can name, which carries out every kill, one after
-%% another (killed/2, killed_together/1). It is started with the run and
-%% held by the reaper, so that it ends with the run (reaper_held/2). Report
-%% §8.7: it waits on no peer, the host placing a call's second note however
-%% much waits for the callee's node.
+%% own that no process can name, which carries out every kill (killed/2,
+%% killed_together/1). It is started with the run and held by the reaper,
+%% so that it ends with the run (reaper_held/2). Report §8.7: it waits on
+%% no peer, the host placing a call's second note however much waits for
+%% the callee's node; and report §12: on no native code a process it ends
+%% runs, whose return the host tells it by a message (suspended/3).
 %%
 %% The killer's heap grows to hold a kill's processes, and a heap stays as
 %% large as it grew until it is next collected, which one that waits is
@@ -1828,8 +1847,13 @@ killer() ->
 
 killer_loop(Wait) ->
     receive
-        {kill, Pids, How, Kill} ->
-            try killing(Pids, How) after source_end(Kill) end,
+        {kill, Pids, KillReason, Kill} ->
+            try killing(Pids, KillReason, Kill) after source_end(Kill) end,
+            killer_loop(0);
+        {{returned, Pid, KillReason, Kill}, _} ->
+            try suspended_ended(suspended(Pid, KillReason, Kill), KillReason)
+            after source_end(Kill)
+            end,
             killer_loop(0)
     after Wait ->
         erlang:garbage_collect(),
@@ -1838,11 +1862,8 @@ killer_loop(Wait) ->
 
 %% A kill carried out: each of Pids but an open file suspended before any
 %% is ended, so that none can end its call and begin another meanwhile, and
-%% none runs once one has ended; then each ended, by How, its CALL key read
-%% and its call's records dropped as its own end of the call drops them
-%% (uncalled/2); and then each let go, once every exit is on its way, which
-%% each takes before it runs again. A suspended process takes its exit as
-%% it stands, so none meets the end of another, its callee among them.
+%% none runs once one has ended (suspended/3); and then each ended
+%% (suspended_ended/2).
 %%
 %% Two kinds are not held so, and neither makes a call, so neither faults
 %% for a callee the kill ended (report §11.2): an open file, ended at once
@@ -1852,33 +1873,51 @@ killer_loop(Wait) ->
 %% Report Appendix E.17, §6.9: the host suspends no process while it makes
 %% a read of the host's for it, which may never return, so an open file is
 %% ended unsuspended, and is dead to every process from then on.
-killing(Pids, How) ->
+killing(Pids, KillReason, Kill) ->
     {Files, Others} = lists:partition(fun is_open_file/1, Pids),
-    Suspended = [Pid || Pid <- Others, suspended(Pid)],
-    lists:foreach(fun(Pid) -> exit(Pid, How) end, Files),
-    lists:foreach(fun(Pid) -> suspended_ended(Pid, How) end, Suspended),
-    lists:foreach(fun unsuspended/1, Suspended).
+    Suspended = lists:flatmap(fun(Pid) ->
+                                  true = erlang:suspend_process(Pid, [asynchronous]),
+                                  suspended(Pid, KillReason, Kill)
+                              end, Others),
+    lists:foreach(fun(Pid) -> exit(Pid, KillReason) end, Files),
+    suspended_ended(Suspended, KillReason).
 
-%% Pid suspended, or false where it had ended, or ended as it was being
-%% suspended, killed by another kill among the ways.
-suspended(Pid) ->
-    try
-        erlang:suspend_process(Pid)
-    catch
-        error:badarg -> false;
-        error:exited -> false
-    end.
-
-%% A suspended Pid ended: its CALL key read, its call's records dropped as
-%% its own end of the call drops them (uncalled/2), and its exit sent.
-suspended_ended(Pid, How) ->
-    case erlang:process_info(Pid, [{dictionary, ?CALL} | stack_asked(How)]) of
-        [{_, Call} | Stack] ->
-            uncalled(Pid, Call),
-            exit(Pid, exit_reason(Pid, How, Call, Stack));
+%% Pid, whose suspension the host was asked for, with what its end reads of
+%% it, its CALL key and the stack KillReason asks for (stack_asked/1),
+%% where the host holds it, and none where it has ended. The host answers
+%% a read of a process once it has taken what the killer sent it before,
+%% so one shown neither suspended nor ended runs native code, which the
+%% host cannot stop, or is being collected.
+%%
+%% Report §12, §6.9: a process killed while its native code runs ends when
+%% that code returns: the host suspends it there, before it runs anything
+%% more, and tells the killer by a message, which ends it then
+%% (killer_loop/1), and the killer goes on with other kills meanwhile. The
+%% kill is a source until it is done (§8.6).
+suspended(Pid, KillReason, Kill) ->
+    case erlang:process_info(Pid, [status, {dictionary, ?CALL} | stack_asked(KillReason)]) of
+        [{status, suspended}, {_, Call} | Stack] ->
+            [{Pid, Call, Stack}];
         undefined ->
-            true
+            [];
+        _ ->
+            source_begin(Kill),
+            erlang:suspend_process(Pid, [unless_suspending,
+                                         {asynchronous, {returned, Pid, KillReason, Kill}}]),
+            []
     end.
+
+%% Each process of Suspended ended by KillReason, its call's records
+%% dropped as its own end of the call drops them (uncalled/2) and its exit
+%% sent; and then each let go, once every exit is on its way, which each
+%% takes before it runs again. A suspended process takes its exit as it
+%% stands, so none meets the end of another, its callee among them.
+suspended_ended(Suspended, KillReason) ->
+    lists:foreach(fun({Pid, Call, Stack}) ->
+                      uncalled(Pid, Call),
+                      exit(Pid, exit_reason(Pid, KillReason, Call, Stack))
+                  end, Suspended),
+    lists:foreach(fun({Pid, _, _}) -> unsuspended(Pid) end, Suspended).
 
 unsuspended(Pid) ->
     _ = try erlang:resume_process(Pid) catch error:badarg -> false end,
@@ -1996,7 +2035,10 @@ reaper_loop(Reaper, Wait) ->
         {new_run, Pid, Ref} ->
             reaper_loop(new_run(Pid, Ref, Reaper));
         {faults, From, Ref, Address} ->
-            subscribed_to_faults(From, Ref, Address),
+            From ! {Ref, subscribed(From, Address, fun subscribed_to_faults/2)},
+            reaper_loop(Reaper);
+        {termination, From, Ref, Address} ->
+            From ! {Ref, subscribed(From, Address, fun subscribed_to_termination/2)},
             reaper_loop(Reaper);
         {reports_flushed, From, Ref} ->
             reports_flushed(From, Ref),
@@ -2198,7 +2240,7 @@ monitored(Pid, Caller, From, Monitor, Ref, Reaper) ->
 monitor_asked(Pid, Caller, Caller, Monitor, Reaper) ->
     monitor_stood(Pid, Caller, Monitor, Reaper);
 monitor_asked(Pid, Caller, From, Monitor, Reaper) ->
-    case erlang:is_process_alive(From) andalso erlang:is_process_alive(Caller) of
+    case is_asked(From, Caller) of
         true ->
             Reaper1 = monitor_stood(Pid, Caller, Monitor#monitor{asker = From}, Reaper),
             asked_by(From, Pid, Caller, Reaper1);
@@ -2512,9 +2554,9 @@ ends_dropped(Asker, #reaper{ends = Ends} = Reaper) ->
 %% where no subscriber waits", a process that faults before it is ended
 %% dies with the reason ProgramEnd, and its fault is not reported (§11.2);
 %% while the end waits, a fault is the process's own. Whether a fault of
-%% Pid is so: the entry process's own fault is its own; the runner marks
-%% the wait over once the end's wait has returned (run_main/3); and a
-%% subscription's row stands while its subscriber's run lives (died/2,
+%% Pid is so: the runner marks the wait over once the end's wait has
+%% returned (run_main/3), the entry process's fault its own until then; and
+%% a subscription's row stands while its subscriber's run lives (died/2,
 %% new_run/3), so that with none standing no subscriber waits.
 %%
 %% The process that faults asks it as it meets the fault, so that the
@@ -2527,7 +2569,7 @@ ends_dropped(Asker, #reaper{ends = Ends} = Reaper) ->
 is_program_ending(Pid) ->
     case ets_lookup(?LAUNCH, entry_process) of
         [{_, Pid}] ->
-            false;
+            is_wait_over();
         [{_, Entry}] ->
             is_wait_over() orelse
                 (ets:info(?TERMINATING, size) =:= 0 andalso not erlang:is_process_alive(Entry));
@@ -3060,13 +3102,14 @@ spawns_killed(Roots) ->
 
 %% Report §6.9: each process killed, together (killed_together/1), and
 %% waited for, so that a refused load answers, and a case has ended, once
-%% what it killed has ended (§11.2).
+%% what it killed has ended (§11.2). The ends come in no order, so each is
+%% taken as it comes, by the tag its monitor gives them all.
 -spec kill_all([pid()]) -> ok.
 kill_all(Pids) ->
-    MonitorRefs = [erlang:monitor(process, Pid) || Pid <- Pids],
+    Ended = make_ref(),
+    lists:foreach(fun(Pid) -> erlang:monitor(process, Pid, [{tag, Ended}]) end, Pids),
     killed_together(Pids),
-    lists:foreach(fun(MonitorRef) -> receive {'DOWN', MonitorRef, process, _, _} -> ok end end,
-                  MonitorRefs).
+    lists:foreach(fun(_) -> receive {Ended, _, process, _, _} -> ok end end, Pids).
 
 %% Appendix E.21: Process.live, the live processes the runtime started or
 %% adopted, the system processes excepted, which are the runtime's. Report
@@ -3792,11 +3835,11 @@ status_of(Pid, Info) ->
     end.
 
 %% Appendix E.21: what a process does, which the host's status does not
-%% tell of a wait: one that waits with a call's mark, a load's or a wait's
-%% on a peer or a restart's is Calling, read from the mark, and one that
+%% tell of a wait: one that waits with a call's key, a load's or that of a
+%% wait on a peer or a restart's is Calling, read from the key, and one that
 %% waits with none is Receiving.
 %%
-%% One the host holds, its status suspended, is Suspended whatever mark it
+%% One the host holds, its status suspended, is Suspended whatever key it
 %% carries: in a send to another node, while a kill of it is under way, or
 %% at a port of the node's own that takes no more, which the status does
 %% not tell apart. Every other status of the host's is Running, its work in
@@ -3820,7 +3863,7 @@ activity(_, _, _, _) ->
     'Running'.
 
 %% Appendix E.21: a call's callee as Process.Calling gives it, the process
-%% itself, or None for a compute's peer, whose gateway the mark holds, for a
+%% itself, or None for a compute's peer, whose gateway the record holds, for a
 %% system process, and for a load's evaluator, the runtime's own, of which
 %% no Process is given.
 callee({ern_gateway, _}) ->
@@ -3880,8 +3923,8 @@ matching_rows(Table, Pattern) ->
 %% fault of every process the runtime started, Address being the caller seen
 %% through its wrap. A process holds one subscription, the latest, which
 %% ends when it dies or restarts (died/2, new_run/3). The reaper makes the
-%% subscription's courier, so that a kill of the caller as it subscribes
-%% leaves none behind. Report §7.4, §12.5: where the host's table of
+%% subscription and its courier, so that a kill of the caller as it
+%% subscribes leaves none behind. Report §7.4, §12.5: where the host's table of
 %% processes has no room for the courier, the caller faults with the host's
 %% class and reason, `Fault("error:system_limit")`, as a spawn does.
 -spec faults(address()) -> 'Unit'.
@@ -3893,18 +3936,35 @@ faults(Address) ->
         {Ref, subscribed} -> ?UNIT
     end.
 
-%% Appendix E.21: a subscription to faults made in the reaper, its row the
-%% subscriber, its address and its courier: the subscriber's own courier
-%% where it holds a subscription, its address the new one, and else one
-%% made now, held by the reaper and acting for the subscriber (§6.5,
-%% reaper_held/2). A subscriber that has ended before its row is written
-%% holds none.
-subscribed_to_faults(From, Ref, Address) ->
+%% Report §6.9, Appendix E.21, E.23: a subscription From asked for, of the
+%% process behind Address, made by the reaper, which takes that process's
+%% restart and its end too, so that one that ended or restarted since holds
+%% none (is_asked/2): what a delivery to it asked for as the reaper ended
+%% it (abandoned/1) stands in the reaper's mailbox behind the restart or
+%% the end, and is none. The answer to From.
+subscribed(From, Address, Subscribe) ->
     Subscriber = process_of(Address),
+    case is_asked(From, Subscriber) of
+        true -> Subscribe(Subscriber, Address);
+        false -> subscribed
+    end.
+
+%% Report §6.9: whether what Asker asked of the reaper for Recipient, as
+%% the process itself or as one that acts for it (current/0), stands: a
+%% process of the runtime's own that a restart or an end of Recipient ended
+%% asks for nothing, nor does anything for a Recipient that has ended.
+is_asked(Asker, Recipient) ->
+    erlang:is_process_alive(Asker) andalso erlang:is_process_alive(Recipient).
+
+%% Appendix E.21: a subscription to faults, its row the subscriber, its
+%% address and its courier: the subscriber's own courier where it holds a
+%% subscription, its address the new one, and else one made now, held by
+%% the reaper and acting for the subscriber (§6.5, reaper_held/2).
+subscribed_to_faults(Subscriber, Address) ->
     case ets_lookup(?FAULTS, Subscriber) of
         [_] ->
             ets:update_element(?FAULTS, Subscriber, {2, Address}),
-            From ! {Ref, subscribed};
+            subscribed;
         [] ->
             try reaper_held(erlang:self(), fun() ->
                                                acting_for(Subscriber),
@@ -3912,10 +3972,9 @@ subscribed_to_faults(From, Ref, Address) ->
                                            end) of
                 Courier ->
                     ets:insert(?FAULTS, {Subscriber, Address, Courier}),
-                    erlang:is_process_alive(Subscriber) orelse faults_ended(Subscriber),
-                    From ! {Ref, subscribed}
+                    subscribed
             catch
-                error:system_limit -> From ! {Ref, system_limit}
+                error:system_limit -> system_limit
             end
     end.
 
@@ -3966,24 +4025,28 @@ reports_flushed(From, Ref) ->
     end.
 
 %% Appendix E.23, report §8.6: Os.subscribeTermination, the caller
-%% subscribed to the program's end, Address being the caller seen through
-%% its wrap. A process holds one subscription, the latest, which ends when
-%% it dies or restarts (died/2, new_run/3); a later one in the same run
-%% takes the place of the first and keeps the end's telling of the run,
-%% where the end has told it. One made while the end waits is told at once:
-%% the runner that waits is told of it, and tells it.
+%% subscribed to the program's end by the reaper, Address being the caller
+%% seen through its wrap. A process holds one subscription, the latest,
+%% which ends when it dies or restarts (died/2, new_run/3).
 -spec termination(address()) -> 'Unit'.
 termination(Address) ->
-    Subscriber = process_of(Address),
-    try ets:update_element(?TERMINATING, Subscriber, {2, Address})
-            orelse ets:insert(?TERMINATING, {Subscriber, Address, false})
-    catch _:_ -> true
-    end,
+    Ref = make_ref(),
+    launch_reaper() ! {termination, erlang:self(), Ref, Address},
+    receive {Ref, subscribed} -> ?UNIT end.
+
+%% Appendix E.23: a subscription to the program's end: a later one in the
+%% same run takes the place of the first and keeps the end's telling of the
+%% run, where the end has told it. Report §8.6: one made while the end
+%% waits is told at once: the runner that waits is told of it, and tells
+%% it.
+subscribed_to_termination(Subscriber, Address) ->
+    ets:update_element(?TERMINATING, Subscriber, {2, Address})
+        orelse ets:insert(?TERMINATING, {Subscriber, Address, false}),
     case ets_lookup(?LAUNCH, ending) of
         [{ending, Runner, Launch}] -> Runner ! {subscribed, Launch, Subscriber};
         [] -> ok
     end,
-    ?UNIT.
+    subscribed.
 
 %% Report §11.2, Appendix E.21: a fault, which each subscriber is sent as a
 %% FaultReport through its subscription's courier, counted as a source
@@ -4498,7 +4561,7 @@ opened(Pid, Site, Owner) ->
     end.
 
 %% Report Appendix E.17: an open file, opened under its site (opened/3) and
-%% marked as one, by which a kill knows it (killing/2).
+%% marked as one, by which a kill knows it (killing/3).
 -spec opened_file(pid(), pid()) -> ok.
 opened_file(Pid, Owner) ->
     try ets:insert(?HELD, {{open_file, Pid}}) catch _:_ -> true end,
@@ -4656,7 +4719,7 @@ deadline(Ms) ->
     deadline(monotonic(), Ms).
 
 %% The same, from the moment Since, which a wait that keeps its start reads
-%% once for both (call/4).
+%% once for both (answered_within/5).
 -spec deadline(integer(), integer()) -> integer().
 deadline(Since, Ms) ->
     Since + max(0, Ms).
@@ -4669,7 +4732,7 @@ remaining(Deadline) ->
 %% Appendix E.15: Clock.sleep, the one wait for a time alone (§6.3, §6.8),
 %% which takes no message and leaves the mailbox as it was; a fault that
 %% stands in the mailbox does not reach it (§6.3). Report §8.6: it holds
-%% TIMED while it waits, as a call's wait does (call/4).
+%% TIMED while it waits, as a call's wait does (answered_within/5).
 %%
 %% Report §6.9, §10, §12.9: in a process that runs no restarting function
 %% no restart can be asked, and the sleep reads no message. In one that
@@ -5862,7 +5925,8 @@ arguments() ->
 %% the caller waits for its own end there, inside foreign code for the
 %% look, since the runner brings it (entered_foreign/0), and its own
 %% subscription to the end goes first, since it is neither told nor
-%% waited for, a caller that never returns answering nothing.
+%% waited for, a caller that never returns answering nothing. Report §6.9:
+%% the caller is the process a wrap acts for (current/0).
 %%
 %% Report §11.2: in the shell and under `ern test` it faults the caller
 %% instead, and so it does in a
@@ -5886,7 +5950,7 @@ exit_program(Status) ->
             fault(format("exited with status ~B", [Status]));
         false ->
             {Runner, Launch} = launch_runner(),
-            true = ets:delete(?TERMINATING, erlang:self()),
+            true = ets:delete(?TERMINATING, current()),
             Runner ! {exit, Launch, Status},
             entered_foreign(),
             receive after infinity -> ok end
@@ -6762,10 +6826,10 @@ restarts(F, Allowed, Times, Level, Begun) ->
             %% report §6.9: a restart asked for is no fault, counts against
             %% no limit, and is not reported; the calls waiting on the
             %% process end as at a fault
-            started_again('Asked'),
             Begun1 = fresh_run(Begun, Level),
             restarted(asked),
             tell_restart_monitors(),
+            started_again('Asked'),
             restarts(F, Allowed, Times, Level, Begun1);
         throw:'$ern_restart' ->
             throw('$ern_restart');

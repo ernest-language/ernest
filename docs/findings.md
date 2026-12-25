@@ -80,10 +80,10 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The runtime's processes**
 
-- **C4a 1**: a kill waits behind another kill's native call. The killer goes on with other kills meanwhile.
-- **C4a 2, 3, 4, 5, 6**: a restart that faults another process, two leftovers of an ended run, a fault reported after the end, and an `Os.exit` in a wrap.
-- **C4a 7, 8, 9, 10**: a test each.
-- **C4a 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27**: comments, names and code written twice.
+- **C4a 1**: a kill waits behind another kill's native call. The killer goes on with other kills meanwhile. Done 2026-12-25.
+- **C4a 2, 3, 4, 5, 6**: a restart that faults another process, two leftovers of an ended run, a fault reported after the end, and an `Os.exit` in a wrap. Done 2026-12-25.
+- **C4a 7, 8, 9, 10**: a test each. Done 2026-12-25.
+- **C4a 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27**: comments, names and code written twice. Done 2026-12-25. C4a 27's `show/1` stays, since the compiler refuses a foreign function whose implementation names another count of parameters.
 
 **Sockets, files, programs and the terminal**
 
