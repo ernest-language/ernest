@@ -8,15 +8,16 @@
 %% receive, self, and the functions that deliver into the caller's mailbox
 %% force that effect to be a mailbox type.
 %%
-%% Per definition, after inference, as post_checks/3 runs them: what was
-%% deferred, operators, selections, `<-` and receive guards' orderings
-%% (report §4.8, §3.5, §5.5, §6.3); a call of `self` or `monitor` whose
-%% variable a `fn`'s `: T` left free (§4.5); a spawned function's mailbox
-%% type that nothing fixed, which is Never (§6.2); what each requirement is
-%% supplied with (§4.9); rigidity of annotation variables (§3.9); match
+%% Per definition of a group, after inference, as end_inference/3 runs them:
+%% what was deferred, operators, selections, `<-` and receive guards'
+%% orderings (report §4.8, §3.5, §5.5, §6.3); a call of `self` or `monitor`
+%% whose variable a `fn`'s `: T` left free (§4.5); a spawned function's
+%% mailbox type that nothing fixed, which is Never (§6.2); and what each
+%% requirement is supplied with (§4.9). Then, per definition, as
+%% post_checks/3 runs them: rigidity of annotation variables (§3.9); match
 %% exhaustiveness (ern_exhaust); the restrictions instances carry (§3.9,
 %% §3.10); and a `receiving m` that names no mailbox type (§4.5). Errors
-%% are collected per definition; checking continues with the next.
+%% are collected per group; checking continues with the next.
 -module(ern_typecheck).
 
 -export([check/3, check_resolved/6, check_resolved/7, check/5, check/7, hidden_prelude_types/2,
@@ -78,6 +79,9 @@
 %% declares it, checked on first demand (a reference, or an operator
 %% resolving to it); typed: the declarations of the groups checked so
 %% far, the latest first; diagnostics: their errors
+%% under_way: the groups under inference, each the qualified names of its
+%% declarations and the declarations, the group demanded last first
+%% (demand/2)
 %% let_order: the module's top-level lets in the order §8.5 evaluates
 %% them, which the emitter reads
 %% generalizing: whether the lambda about to be inferred is a binding's
@@ -106,7 +110,7 @@
               locals = #{}, effect = none, type_state, pending = [], deferred = [], standing = [],
               mailboxes = [], receives = [], annotation_variables = #{}, rigid = [],
               effect_origin = undefined, declared_none = false, receiving_use = undefined,
-              groups = #{}, typed = [], diagnostics = [], let_order = [],
+              groups = #{}, under_way = [], typed = [], diagnostics = [], let_order = [],
               generalizing = false, provided = [], inferring = [], requirement = [], failed = [],
               signature = [], definition, private_types = #{},
               private_values = #{}, back_end = #{}, foreign = #{}, uses = #{}, binder = none,
@@ -179,7 +183,7 @@
 %% place (report §4.2), which a name of the module's that a binding hides is
 %% written qualified in, and in no longer form (own_shortest/2)
 %%
-%% definition_type: the type of the definition whose uses post_checks/3
+%% definition_type: the type of the definition whose uses end_inference/3
 %% supplies, once it is inferred, whose variables are those a signature
 %% could name, which a requirement's error reads (open_help/4); while a
 %% `fn`'s body is inferred, the `fn`'s, under which a lambda a block's
@@ -641,7 +645,8 @@ hidden_prelude_types(Names, #env{types = Types}) ->
 hidden_notes(Declarations, Diagnostics, Seeded) ->
     {PreludeTypes, PreludeConstructors} = prelude_names(Seeded),
     PreludeValues = [QualifiedName || {[_] = QualifiedName, _, _, _} <- ern_prelude:values()],
-    Types = [Name || #type_declaration{name = Name} <- declared_types(Declarations)],
+    Types = [Name || #type_declaration{name = Name} <- declared_types(Declarations)]
+        ++ [Name || #foreign_type_declaration{name = Name} <- Declarations],
     Aliases = [Name || #alias_declaration{name = Name} <- Declarations],
     ConstructorNames = [Name || #type_declaration{constructors = Constructors}
                                     <- declared_types(Declarations),
@@ -676,25 +681,22 @@ top_value_name(#let_declaration{name = Name}) -> [Name];
 top_value_name(#foreign_fn_declaration{member_of = undefined, name = Name}) -> [Name];
 top_value_name(_) -> [].
 
-%% Each unqualified use of a hidden name, its span and what it names.
+%% Each unqualified use of a hidden name, its span and what it names; a
+%% name a local binds is the local's (report §5.4).
 hidden_uses(Declarations, Hidden) ->
-    Uses = fun Walk(#t_named{namespace = [], name = Name, span = Span} = Node) ->
-                   [{Span, Kind, Name} || Kind <- [type, alias], lists:member({Kind, Name}, Hidden)]
-                       ++ Walk(Node#t_named.args);
-               Walk(#e_constructor{namespace = [], name = Name, span = Span} = Node) ->
-                   [{Span, constructor, Name} || lists:member({constructor, Name}, Hidden)]
-                       ++ Walk(Node#e_constructor.base) ++ Walk(Node#e_constructor.args);
-               Walk(#p_constructor{namespace = [], name = Name, span = Span} = Node) ->
-                   [{Span, constructor, Name} || lists:member({constructor, Name}, Hidden)]
-                       ++ Walk(Node#p_constructor.args);
-               Walk(#e_var{namespace = [], name = Name, span = Span}) ->
-                   [{Span, value, Name} || lists:member({value, Name}, Hidden)];
-               Walk(Node) when is_tuple(Node) ->
-                   lists:append([Walk(Child) || Child <- tuple_to_list(Node)]);
-               Walk(Nodes) when is_list(Nodes) -> lists:append([Walk(Child) || Child <- Nodes]);
-               Walk(_) -> []
+    Uses = fun(#t_named{namespace = [], name = Name, span = Span}, Acc) ->
+                   [{Span, type, Name}, {Span, alias, Name} | Acc];
+              (#e_constructor{namespace = [], name = Name, span = Span}, Acc) ->
+                   [{Span, constructor, Name} | Acc];
+              (#p_constructor{namespace = [], name = Name, span = Span}, Acc) ->
+                   [{Span, constructor, Name} | Acc];
+              (_, Acc) ->
+                   Acc
            end,
-    Uses(Declarations).
+    ValueUses = [{Span, value, Name}
+                 || #e_var{name = Name, span = Span} <- ern_ast:free_uses(Declarations, [])],
+    [Use || {_, Kind, Name} = Use <- ern_ast:walk(Uses, Declarations, ValueUses),
+            lists:member({Kind, Name}, Hidden)].
 
 %% A diagnostic whose primary span holds a use of a hidden name gains the
 %% note at that use.
@@ -1250,8 +1252,9 @@ derived_word({Word, _}) -> Word;
 derived_word(undefined) -> undefined.
 
 %% Report §11.1, §11.2: an environment with the interfaces given added,
-%% each one's names, types and positions taking the place of what it held of
-%% that module: what a module's code is linked through once the modules it
+%% each name an interface carries taking the place of what the environment
+%% held of it, and a name of the module that it does not carry staying as
+%% held: what a module's code is linked through once the modules it
 %% names are compiled, the build's emit of a module after those its forms
 %% reference (ern_build), and the shell's load of a compiled module beside
 %% another unit of its name (ern_compile:from_compiled/7).
@@ -1320,8 +1323,7 @@ signature_scheme(Syntax, Env) ->
     Substituted = ern_types:substitute(Type, TypeState2),
     TypeState3 = ern_types:leave(TypeState2),
     Kept = [Id || {tvar, Id} <- maps:values(AnnotationVariables)],
-    {Scheme, TypeState4} = ern_types:generalize(Substituted, Kept, TypeState3),
-    {Scheme, Env#env{type_state = TypeState4}}.
+    {ern_types:generalize(Substituted, Kept, TypeState3), Env#env{type_state = TypeState3}}.
 
 %%
 %% Annotations: syntactic types to semantic types. AnnotationVariables maps
@@ -1402,7 +1404,8 @@ expansion(Params, Body, Args) ->
                                                                Args))).
 
 %% Report §3.10, §4.7, §9.2: a parameter declared `k=` puts the equality
-%% restriction on every variable of its argument, wherever the type is
+%% restriction on every variable its argument holds, as `==` on a value of
+%% the argument does (ern_types:equality_variables/2), wherever the type is
 %% written, an alias's expansion among them (§3.12); an argument that holds
 %% a function or an address is refused at the type's first operation, not
 %% here.
@@ -1415,7 +1418,8 @@ keys_restricted({tcon, QualifiedName, Args}, Env) ->
            end,
     Restricted = [{tvar, Id} || Key <- Keys,
                                 lacks_equality(Key, Env#env{type_state = TypeState}) =:= false,
-                                Id <- ern_types:free_variables(Key, TypeState)],
+                                Id <- ern_types:equality_variables(
+                                        ern_types:substitute(Key, TypeState), TypeState)],
     lists:foldl(fun(Type, Acc) -> ern_types:add_restriction(Type, equality, Acc) end, TypeState,
                 Restricted);
 keys_restricted({ttuple, Elements}, Env) ->
@@ -1886,12 +1890,15 @@ at_parameters(_, _, _, _, _) ->
 %% Report §3.12, §11.5: a type of a recursive group named through an alias,
 %% at its arguments, and in the module's own alias's body with its arguments
 %% in its parameters' places, where one found in the body is refused at the
-%% alias as written and labels the name in the body.
+%% alias as written and labels the name in the body. The body of an alias
+%% at another number of arguments than it takes is not read, that being
+%% the error of the declaration that writes it (§3.12).
 through_alias(#t_named{name = Named, args = Args} = Annotation, Declaring, Params, Group,
               #env{alias_bodies = Bodies} = Env) ->
     lists:foreach(fun(Arg) -> at_parameters(Arg, Declaring, Params, Group, Env) end, Args),
     case Bodies of
-        #{Named := {AliasParams, Body}} when Annotation#t_named.namespace =:= [] ->
+        #{Named := {AliasParams, Body}}
+          when Annotation#t_named.namespace =:= [], length(AliasParams) =:= length(Args) ->
             Arguments = maps:from_list(lists:zip(AliasParams, Args)),
             try
                 at_parameters(substituted(Body, Arguments), Declaring, Params, Group, Env)
@@ -2072,8 +2079,8 @@ named_nodes(Annotation) ->
                     (_, Acc) -> Acc
                  end, Annotation, []).
 
-%% The qualified name a named type names, or none where it names no type,
-%% an alias among what names none.
+%% The qualified name a named type names, in a list, empty where it names
+%% no type, an alias among what names none.
 known_type_name(#t_named{span = Span, namespace = Namespace, name = Name}, Env) ->
     try lookup_type_name(Span, Namespace, Name, Env) of
         {alias, _, _} -> [];
@@ -2115,31 +2122,32 @@ group_arity(Diagnostic, _TypeDeclaration, _Groups, _Env) ->
 %% occurs in a value position of the type's fields, or in no field at all;
 %% one of a built-in or foreign type always is. Report §3.10: a declared
 %% type holds an argument whose parameter its fields hold, read as a value
-%% position is, an abstract type of another module through the fields its
-%% interface carries, and the private types they name (§11.1); `m` of
-%% `Peer.Service(m)` it does not. The type state is given the types that
-%% have a parameter that is not a value position, and those with one that
-%% is not held.
+%% position is; `m` of `Peer.Service(m)` it does not. An abstract type of
+%% another module is read through the fields its interface carries, and the
+%% private types they name (§11.1), so that a type is read in every module
+%% as it is in its own. The type state is given the types that have a
+%% parameter that is not a value position, and those with one that is not
+%% held.
 param_state(#env{types = Types, private_types = PrivateTypes, type_state = TypeState}) ->
-    IsValue = param_occurrences(Types, fun in_value/3, fun in_no_field/1),
-    IsHeld = param_occurrences(maps:merge(PrivateTypes, Types), fun in_value/3,
+    Declared = maps:from_list([{QualifiedName, TypeInfo}
+                               || QualifiedName := #type_info{foreign = false,
+                                                              params = [_ | _]} = TypeInfo
+                                      <- maps:merge(PrivateTypes, Types)]),
+    IsValue = param_occurrences(Declared, fun in_no_field/1),
+    IsHeld = param_occurrences(Declared,
                                fun(#type_info{params = Params}) -> [false || _ <- Params] end),
     HasFalse = fun(_, Flags) -> lists:member(false, Flags) end,
     ern_types:set_held_params(maps:filter(HasFalse, IsHeld),
                               ern_types:set_effect_params(maps:filter(HasFalse, IsValue),
                                                           TypeState)).
 
-%% For each declared type with parameters, whether each parameter occurs in
-%% its fields as Occurs says, or holds from the start as Given says. A
-%% parameter may occur only as an argument of another type, or of its own,
-%% so the occurrences are a least fixpoint over every declared type in
-%% scope.
-param_occurrences(Types, Occurs, Given) ->
-    Declared = maps:from_list([{QualifiedName, TypeInfo}
-                               || QualifiedName := #type_info{foreign = false,
-                                                              params = [_ | _]} = TypeInfo
-                                      <- Types]),
-    param_fixpoint(Declared, Occurs, maps:map(fun(_, TypeInfo) -> Given(TypeInfo) end, Declared)).
+%% For each of the declared types with parameters, whether each parameter
+%% occurs in a value position of its fields, or holds from the start as
+%% Given says. A parameter may occur only as an argument of another type,
+%% or of its own, so the occurrences are a least fixpoint over every
+%% declared type in scope.
+param_occurrences(Declared, Given) ->
+    param_fixpoint(Declared, maps:map(fun(_, TypeInfo) -> Given(TypeInfo) end, Declared)).
 
 %% Report §3.9: whether each of a type's parameters occurs in no field of
 %% the type, `m` of `Peer.Service(m)`, which makes it a value position.
@@ -2166,36 +2174,24 @@ mentions(Id, {tfn, Params, Effect, Result}) ->
 mentions(_, _) ->
     false.
 
-param_fixpoint(Declared, Occurs, Occurring) ->
+param_fixpoint(Declared, Occurring) ->
     Occurring1 = maps:map(fun(QualifiedName, TypeOccurring) ->
                               type_occurring(maps:get(QualifiedName, Declared), TypeOccurring,
-                                             Occurs, Occurring)
+                                             Occurring)
                           end, Occurring),
     case Occurring1 =:= Occurring of
         true -> Occurring;
-        false -> param_fixpoint(Declared, Occurs, Occurring1)
+        false -> param_fixpoint(Declared, Occurring1)
     end.
 
 %% One step of the fixpoint for one type: a parameter occurs where it did,
-%% or where Occurs finds it in a field.
-type_occurring(#type_info{params = Params} = TypeInfo, TypeOccurring, Occurs, Occurring) ->
-    Fields = field_types(TypeInfo),
-    [Occurred orelse lists:any(fun(FieldType) -> Occurs(Id, FieldType, Occurring) end, Fields)
+%% or in a value position of a field, given which parameters of the
+%% declared types do so far.
+type_occurring(#type_info{params = Params} = TypeInfo, TypeOccurring, Occurring) ->
+    InValue = lists:append([ern_types:value_positions(FieldType, Occurring)
+                            || FieldType <- field_types(TypeInfo)]),
+    [Occurred orelse lists:member(Id, InValue)
      || {Occurred, {tvar, Id}} <- lists:zip(TypeOccurring, Params)].
-
-%% Does variable Id occur in a value position of the type, given which
-%% parameters of the declared types are value positions so far?
-in_value(Id, {tvar, Id}, _IsValue) ->
-    true;
-in_value(Id, {tcon, QualifiedName, Args}, IsValue) ->
-    lists:any(fun(Arg) -> in_value(Id, Arg, IsValue) end,
-              ern_types:args_in_value(QualifiedName, Args, IsValue));
-in_value(Id, {ttuple, Elements}, IsValue) ->
-    lists:any(fun(Element) -> in_value(Id, Element, IsValue) end, Elements);
-in_value(Id, {tfn, Params, _, Result}, IsValue) ->
-    lists:any(fun(Part) -> in_value(Id, Part, IsValue) end, [Result | Params]);
-in_value(_, _, _) ->
-    false.
 
 type_declaration_of(#type_declaration{} = TypeDeclaration) -> [TypeDeclaration];
 type_declaration_of(#abstract_declaration{declaration = TypeDeclaration}) -> [TypeDeclaration];
@@ -2391,33 +2387,54 @@ group_qualified_name(Declaration, Env) ->
 %% under inference demands one of its names first (report §4.8: an
 %% operator names its member only once the operand type is known, so the
 %% reference graph cannot order it). A failed group gets placeholders so
-%% later groups report their own errors.
-run_group(Group, #env{groups = UncheckedGroups} = Env) ->
+%% later groups report their own errors. Report §3.9: a group that names
+%% one of its own through such a member is checked again from its start
+%% with the groups on the way, as the one group they are (demand/2).
+run_group(Group, #env{groups = UncheckedGroups, under_way = UnderWay} = Env) ->
     Keys = [group_qualified_name(Declaration, Env) || Declaration <- Group],
     case maps:is_key(hd(Keys), UncheckedGroups) of
         false ->
             Env;
         true ->
-            Env1 = Env#env{groups = maps:without(Keys, UncheckedGroups)},
+            Env1 = Env#env{groups = maps:without(Keys, UncheckedGroups),
+                           under_way = [{Keys, Group} | UnderWay]},
             try check_group(Group, Env1) of
-                {Typed, Env2} -> Env2#env{typed = lists:reverse(Typed, Env2#env.typed)}
+                {Typed, Env2} -> Env2#env{typed = lists:reverse(Typed, Env2#env.typed),
+                                          under_way = UnderWay}
             catch
+                throw:{one_group, Keys, Others} ->
+                    run_group(in_declared_order(Others ++ Group), Env);
                 throw:{Kind, _} = Thrown when Kind =:= type_error; Kind =:= type_errors ->
                     Failed = placeholder_group(Group, Env1),
-                    Failed#env{typed = lists:reverse(Group, Failed#env.typed),
+                    Failed#env{under_way = UnderWay,
+                               typed = lists:reverse(Group, Failed#env.typed),
                                diagnostics = diagnostics(Thrown) ++ Failed#env.diagnostics}
             end
     end.
 
+in_declared_order(Declarations) ->
+    [Declaration || {_, Declaration} <- lists:sort([{start_of(ern_ast:span(Declaration)),
+                                                     Declaration}
+                                                    || Declaration <- Declarations])].
+
 %% A name demanded before its group ran: the group is checked now, with
 %% the demanding definition's own scope set aside whole, each of its fields
-%% as a new environment has it, and restored after.
-demand(QualifiedName, #env{groups = UncheckedGroups} = Env) ->
+%% as a new environment has it, and restored after. Report §3.9: a name of
+%% a group under inference that another group stands between closes a
+%% circle: the groups demanded since name one another and are one group,
+%% which run_group/2 checks as such, no type of theirs being known yet.
+demand(QualifiedName, #env{groups = UncheckedGroups, under_way = UnderWay} = Env) ->
+    IsElsewhere = fun({Keys, _}) -> not lists:member(QualifiedName, Keys) end,
     case UncheckedGroups of
         #{QualifiedName := Group} ->
             restore_scope(run_group(Group, cleared_scope(Env)), Env);
         _ ->
-            Env
+            case lists:splitwith(IsElsewhere, UnderWay) of
+                {[_ | _] = Between, [{Keys, _} | _]} ->
+                    throw({one_group, Keys, lists:append([Group || {_, Group} <- Between])});
+                _ ->
+                    Env
+            end
     end.
 
 %% A definition's own scope set aside: Checked, the environment after it,
@@ -2729,15 +2746,27 @@ placeholder_group(Group, Env) ->
                              catch
                                  throw:{type_error, #diagnostic{}} -> Placed
                              end,
-                    {Generalized, TypeState1} =
-                        ern_types:generalize(Variable, ern_types:leave(Shaped#env.type_state)),
-                    Scheme = with_requirement(Generalized,
+                    TypeState1 = ern_types:leave(Shaped#env.type_state),
+                    Scheme = with_requirement(ern_types:generalize(Variable, TypeState1),
                                               maps:get(QualifiedName, Shaped#env.globals),
                                               TypeState1),
+                    Published = supplying(Declaration, Scheme,
+                                          Acc#env{type_state = TypeState1}),
                     Acc#env{type_state = TypeState1,
-                            globals = maps:put(QualifiedName, Scheme, Acc#env.globals),
+                            globals = maps:put(QualifiedName, Published, Acc#env.globals),
                             failed = [QualifiedName | Acc#env.failed]}
                 end, Env, Group).
+
+%% The scheme of a failed definition as its uses read it. Report §4.8,
+%% §4.9: a member whose signature breaks its shape needs nothing where it
+%% supplies a requirement: the variable of its own requirement may stand
+%% for the member's type itself, whose member would be supplied without end.
+supplying(Declaration, Scheme, Env) ->
+    try member_shape(Declaration, Scheme, Env) of
+        ok -> Scheme
+    catch
+        throw:{type_error, #diagnostic{}} -> Scheme#scheme{requirement = []}
+    end.
 
 check_group(Group, Env) ->
     lists:foreach(fun ern_scope:check_names/1, Group),
@@ -2762,21 +2791,26 @@ check_group(Group, Env) ->
                 {{TypedDeclaration, Post}, Acc1}
             end,
     {TypedAndPost, Env3} = lists:mapfoldl(Check, Env2, in_checking_order(Group)),
-    {Typed, Env4} = lists:mapfoldl(fun({TypedDeclaration, Post}, Acc) ->
-                                       post_checks(TypedDeclaration, Post, Acc)
+    {Ended, Env4} = lists:mapfoldl(fun({TypedDeclaration, Post}, Acc) ->
+                                       {Supplied, Post1, Acc1} =
+                                           end_inference(TypedDeclaration, Post, Acc),
+                                       {{Supplied, Post1}, Acc1}
                                    end, Env3, TypedAndPost),
+    lists:foreach(fun({Declaration, Post}) -> post_checks(Declaration, Post, Env4) end, Ended),
     %% report §3.11: a spawn on a peer, read once the whole definition is
     %% inferred, since a local fn's end leaves the types of what its lambdas
     %% capture from around it to the definition that encloses it, and once
-    %% its mailbox type nothing fixed is Never (post_checks/3)
-    lists:foreach(fun({Declaration, {_, Post}}) -> ern_bound:check(Declaration, posted(Post, Env4))
-                  end, lists:zip(Typed, TypedAndPost)),
+    %% its mailbox type nothing fixed is Never (end_inference/3)
+    lists:foreach(fun({Declaration, Post}) -> ern_bound:check(Declaration, posted(Post, Env4))
+                  end, Ended),
     Env5 = Env4#env{type_state = ern_types:leave(Env4#env.type_state),
                     inferring = Env#env.inferring},
     %% generalize and publish; the typed AST is substituted so consumers read
     %% resolved types off the nodes
-    Publish = fun(Declaration, Acc) -> publish(Declaration, Placeholder(Declaration), Acc) end,
-    lists:mapfoldl(Publish, Env5, Typed).
+    Publish = fun({Declaration, _}, Acc) ->
+                  publish(Declaration, Placeholder(Declaration), Acc)
+              end,
+    lists:mapfoldl(Publish, Env5, Ended).
 
 %% Report §11.5: Env as a definition's check left it, its messages printed
 %% under the names its annotations write.
@@ -2839,11 +2873,11 @@ with_requirement(Scheme, #scheme{requirement = Requirement}, TypeState) ->
 generalized(#let_declaration{span = Span, name = Name, annotation = Annotation, body = Body},
             Variable, #env{type_state = TypeState} = Env) ->
     case is_value_form(Body) of
-        true -> ern_types:generalize(Variable, TypeState);
+        true -> {ern_types:generalize(Variable, TypeState), TypeState};
         false -> call_scheme(Span, Name, Annotation, Variable, Env)
     end;
 generalized(_, Variable, #env{type_state = TypeState}) ->
-    ern_types:generalize(Variable, TypeState).
+    {ern_types:generalize(Variable, TypeState), TypeState}.
 
 %% Report §4.6: the scheme of a top-level let whose initializer is or holds
 %% a call, which has the type the call gives, generalized where that type
@@ -2859,7 +2893,7 @@ call_scheme(Span, Name, Annotation, Variable, #env{type_state = TypeState} = Env
         true ->
             {ern_types:monomorphic(ern_types:substitute(Variable, TypeState)), TypeState};
         false ->
-            ern_types:generalize(Variable, TypeState);
+            {ern_types:generalize(Variable, TypeState), TypeState};
         Held ->
             TypeState1 = settled_call_type(Variable, TypeState),
             %% report §11.5: one a failed definition left open is that
@@ -2913,7 +2947,7 @@ writes_variable(Annotation, Variable, TypeState) ->
 %% stands as a type argument, `m` of `Test.Case(m)`, a type argument being
 %% a type (§6.2, §11.2). A spawned function's unfixed mailbox type is Never
 %% by now (unfixed_mailboxes/2), and any other variable left, a
-%% process-only one among them, is the binding's error (call_scheme/4). A
+%% process-only one among them, is the binding's error (call_scheme/5). A
 %% mark a call of `self` or `monitor` left is the definition's, which has
 %% ended, as generalization reads it (§3.9).
 settled_call_type(Type, TypeState) ->
@@ -4067,24 +4101,17 @@ restored_scope(#env{locals = Locals, generalized = Generalized, local_fn_params 
 %% Post checks per definition
 %%
 
-post_checks(Declaration, none, Env) ->
-    {Declaration, Env};
-post_checks(Declaration,
-            #post_check{span = Span, type = Type, effect = Effect, effect_origin = Origin,
-                        rigid = Rigid, pending = Pending, deferred = Deferred,
-                        standing = Standing, mailboxes = Mailboxes, receives = Receives,
-                        requirement = Requirement, signature = Signature,
-                        definition = Definition},
-            Env) ->
+%% Report §3.9: a definition's inference ended: what it deferred solved,
+%% its spawns' mailbox types fixed and its requirements supplied, with the
+%% #post_check{} its checks read (post_checks/3), whose pending restrictions
+%% hold what those gave. Each definition of a group ends its inference
+%% before the checks of any, since one's end may fix a type another holds.
+end_inference(Declaration, none, Env) ->
+    {Declaration, none, Env};
+end_inference(Declaration, #post_check{type = Type} = Post, Env) ->
     %% report §11.5: its messages print under the names its annotations
     %% write, as its inference's did
-    Solved = solve_deferred(with_rigid(Rigid,
-                                       Env#env{effect = Effect, effect_origin = Origin,
-                                               pending = Pending, deferred = Deferred,
-                                               standing = Standing, mailboxes = Mailboxes,
-                                               receives = Receives, requirement = Requirement,
-                                               signature = Signature,
-                                               definition = Definition})),
+    Solved = solve_deferred(in_definition(Post, Env)),
     %% report §4.5: what a call left free is read as the body left it,
     %% before §6.2 makes a mailbox type nothing fixed Never
     read_standing(Type, Solved),
@@ -4098,24 +4125,43 @@ post_checks(Declaration,
     {Supplied, Env2} = supplied(Declaration,
                                 Env1#env{definition_type = Type,
                                          definition_level = ern_types:level(Env1#env.type_state)}),
-    TypedBody = body(Supplied),
-    rigid_annotation_variables(Span, Rigid, Env2),
-    ern_exhaust:check(TypedBody, Env2),
-    check_pending_restrictions(TypedBody, Env2),
+    Restored = restore_scope(Env2, Env),
+    {Supplied, Post#post_check{pending = Env2#env.pending},
+     Restored#env{mailboxes = Env2#env.mailboxes ++ Env#env.mailboxes,
+                  receives = Env2#env.receives ++ Env#env.receives}}.
+
+%% What a definition's types are checked for once its group's inference has
+%% ended (end_inference/3).
+post_checks(_Declaration, none, _Env) ->
+    ok;
+post_checks(Declaration, #post_check{span = Span, type = Type, rigid = Rigid} = Post, Env) ->
+    Within = in_definition(Post, Env),
+    rigid_annotation_variables(Span, Rigid, Within),
+    ern_exhaust:check(body(Declaration), Within),
+    check_pending_restrictions(body(Declaration), Within),
     %% the lesser error last, so that a restriction the body breaks is what
     %% a refusal names first
-    needless_effect(Declaration, Type, Env2),
-    {Supplied, with_rigid(Env#env.rigid,
-                          Env2#env{effect = Env#env.effect, effect_origin = Env#env.effect_origin,
-                                   pending = Env#env.pending, deferred = Env#env.deferred,
-                                   standing = Env#env.standing,
-                                   mailboxes = Env2#env.mailboxes ++ Env#env.mailboxes,
-                                   receives = Env2#env.receives ++ Env#env.receives,
-                                   requirement = Env#env.requirement,
-                                   signature = Env#env.signature,
-                                   definition = Env#env.definition,
-                                   definition_type = Env#env.definition_type,
-                                   definition_level = Env#env.definition_level})}.
+    needless_effect(Declaration, Type, Within).
+
+%% Env with the scope of a definition as its body's inference left it.
+in_definition(#post_check{effect = Effect, effect_origin = Origin, rigid = Rigid,
+                          pending = Pending, deferred = Deferred, standing = Standing,
+                          mailboxes = Mailboxes, receives = Receives,
+                          requirement = Requirement, signature = Signature,
+                          definition = Definition},
+              Env) ->
+    with_rigid(Rigid, Env#env{effect = Effect, effect_origin = Origin, pending = Pending,
+                              deferred = Deferred, standing = Standing, mailboxes = Mailboxes,
+                              receives = Receives, requirement = Requirement,
+                              signature = Signature, definition = Definition}).
+
+%% Report §3.10: of a local fn's pending restrictions, those on a type
+%% that holds a variable of an enclosing definition, whose end may fix it
+%% and reads them.
+enclosing_pending(#post_check{pending = Pending}, #env{type_state = TypeState}) ->
+    [Restriction || #pending_restriction{id = Id} = Restriction <- Pending,
+                    lists:any(fun(Held) -> ern_types:is_enclosing(Held, TypeState) end,
+                              ern_types:free_variables({tvar, Id}, TypeState))].
 
 %% Report §6.2, §3.11, Appendix E.21: as a definition of type Type ends,
 %% each mailbox type its spawns', computes' and runs' functions were given
@@ -5231,41 +5277,39 @@ derived_fixpoint(Reading, TypeDeclarations, Declarations, Env, Requirements) ->
 derived_requirement(#type_declaration{name = Name, params = Params, constructors = Constructors},
                     TypeDeclarations, Requirements, Declarations, Env) ->
     Known = {TypeDeclarations, Requirements, Declarations},
-    Reached = lists:usort(lists:append([reach(Annotation, compare, Name, Known, Env)
-                                        || #constructor{fields = Fields} <- Constructors,
-                                           Annotation <- field_annotations(Fields)])),
-    [{Param, Member} || Param <- Params, {Reaching, Member} <- Reached, Reaching =:= Param].
+    Needed = lists:usort(lists:append([needed_members(expanded(Annotation, Env), compare, Name,
+                                                      Known, Env)
+                                       || #constructor{fields = Fields} <- Constructors,
+                                          Annotation <- field_annotations(Fields)])),
+    [{Param, Member} || Param <- Params, {Needing, Member} <- Needed, Needing =:= Param].
 
 field_annotations(none) -> [];
 field_annotations({positional, Annotation}) -> [Annotation];
 field_annotations({named, Fields}) -> [Annotation || #field{annotation = Annotation} <- Fields].
 
-%% The members of the derived type's parameters a field's Member reaches:
-%% a parameter's own, and through a named type's member the members its
-%% requirement names at the type's arguments.
-reach(#t_var{name = Param}, Member, _MemberOf, _Known, _Env) ->
+%% The members of the derived type's parameters a field's Member reaches,
+%% read from the field's annotation as expanded/2 gives it: a parameter's
+%% own, and through a named type's member the members its requirement names
+%% at the parts of the type (type_routes/2).
+needed_members(#t_var{name = Param}, Member, _MemberOf, _Known, _Env) ->
     [{Param, Member}];
 %% report §3.10: a tuple's compare reaches its components'
-reach(#t_tuple{elements = Elements}, compare, MemberOf, Known, Env) ->
-    lists:append([reach(Element, compare, MemberOf, Known, Env) || Element <- Elements]);
-reach(#t_named{span = Span, namespace = Namespace, name = Name, args = Args} = Annotation, Member,
-      MemberOf, Known, Env) ->
+needed_members(#t_tuple{elements = Elements}, compare, MemberOf, Known, Env) ->
+    lists:append([needed_members(Element, compare, MemberOf, Known, Env) || Element <- Elements]);
+needed_members(#t_named{span = Span, namespace = Namespace, name = Name} = Annotation, Member,
+               MemberOf, Known, Env) ->
     case lookup_type_name(Span, Namespace, Name, Env) of
-        %% report §3.12, §11.5: an alias is read as its expansion, written
-        %% where the alias stands, and one whose declaration has an error
-        %% draws no error of its own
-        {alias, _, #alias_info{body = failed}} ->
+        %% report §3.12, §11.5: an alias left unexpanded has its error
+        %% where it is declared or at the field, and none here
+        {alias, _, _} ->
             [];
-        {alias, _, AliasInfo} ->
-            Expansion = expansion_syntax(ern_ast:span(Annotation), AliasInfo, Args, Env),
-            reach(Expansion, Member, MemberOf, Known, Env);
         {QualifiedName, _} ->
-            reach_named(QualifiedName, Annotation, Member, MemberOf, Known, Env)
+            needed_of_named(QualifiedName, Annotation, Member, MemberOf, Known, Env)
     end;
-reach(Annotation, Member, MemberOf, _Known, Env) ->
+needed_members(Annotation, Member, MemberOf, _Known, Env) ->
     cannot_derive(MemberOf, Annotation, Member, Env).
 
-reach_named(QualifiedName, #t_named{args = Args} = Annotation, Member, MemberOf, Known, Env) ->
+needed_of_named(QualifiedName, Annotation, Member, MemberOf, Known, Env) ->
     case member_requirement(QualifiedName, Member, Known, Env) of
         none ->
             %% report §4.2, §11.5: a member another module keeps private is
@@ -5273,9 +5317,8 @@ reach_named(QualifiedName, #t_named{args = Args} = Annotation, Member, MemberOf,
             private_member(ern_ast:span(Annotation), QualifiedName, Member, Env),
             cannot_derive(MemberOf, Annotation, Member, Env);
         {ok, Routes} ->
-            lists:append([reach(Argument, Needed, MemberOf, Known, Env)
-                          || {ArgumentRoute, Needed} <- Routes,
-                             Argument <- argument_at(Args, ArgumentRoute)])
+            lists:append([needed_members(Part, Needed, MemberOf, Known, Env)
+                          || {Route, Needed} <- Routes, Part <- part_at(Annotation, Route)])
     end.
 
 %% Report §3.12, §11.4: an alias's expansion at its arguments Args as a type
@@ -5306,12 +5349,15 @@ written_type({tfn, Params, Effect, Result}, Span, Arguments, Env) ->
                    end}.
 
 %% Report §11.4, §3.12: an annotation as a page writes it, each alias it
-%% names written as its expansion (expansion_syntax/4).
--spec expanded(tuple(), env()) -> tuple().
+%% names written as its expansion (expansion_syntax/4); one that names no
+%% type, or an alias at another number of arguments than it takes, is left
+%% as written, being an error where it is checked.
+-spec expanded(tuple() | undefined, env()) -> tuple() | undefined.
 expanded(#t_named{span = Span, namespace = Namespace, name = Name, args = Args} = Node, Env) ->
     Expanded = [expanded(Arg, Env) || Arg <- Args],
     try lookup_type_name(Span, Namespace, Name, Env) of
-        {alias, _, #alias_info{body = Body} = AliasInfo} when Body =/= failed ->
+        {alias, _, #alias_info{params = Params, body = Body} = AliasInfo}
+          when Body =/= failed, length(Params) =:= length(Args) ->
             expansion_syntax(Span, AliasInfo, Expanded, Env);
         _ ->
             Node#t_named{args = Expanded}
@@ -5354,7 +5400,7 @@ cannot_derive(MemberOf, Annotation, Member, Env) ->
          " type has a compare").
 
 %% The requirement of the member Member of the type QualifiedName, each of
-%% its members with the route, through the type's arguments, to the type
+%% its members with the route, through the type's parts, to the type
 %% variable it names: a derived compare's as reached so far, a member of
 %% this module's as its declaration writes it, another's as its interface
 %% has it; none where the type has no such member.
@@ -5362,7 +5408,7 @@ member_requirement(QualifiedName, Member, {TypeDeclarations, Requirements, Decla
                    #env{namespace = Namespace} = Env) ->
     case is_own_type_namespace(QualifiedName, Namespace) of
         true -> own_member_requirement(lists:last(QualifiedName), Member, TypeDeclarations,
-                                       Requirements, Declarations);
+                                       Requirements, Declarations, Env);
         false ->
             case maps:get(session_member(QualifiedName, Member, Env), Env#env.globals, undefined) of
                 #scheme{type = {tfn, [First | _], _, _}, requirement = Requirement} ->
@@ -5373,55 +5419,62 @@ member_requirement(QualifiedName, Member, {TypeDeclarations, Requirements, Decla
             end
     end.
 
-own_member_requirement(Name, compare, TypeDeclarations, Requirements, _Declarations)
+own_member_requirement(Name, compare, TypeDeclarations, Requirements, _Declarations, _Env)
   when is_map_key(Name, Requirements) ->
     [#type_declaration{params = Params}] =
         [TypeDeclaration || #type_declaration{name = Derived} = TypeDeclaration <- TypeDeclarations,
                             Derived =:= Name],
     {ok, [{[index_of(Param, Params)], Needed} || {Param, Needed} <- maps:get(Name, Requirements)]};
-own_member_requirement(Name, Member, _TypeDeclarations, _Requirements, Declarations) ->
+own_member_requirement(Name, Member, _TypeDeclarations, _Requirements, Declarations, Env) ->
     case [Declaration || Declaration <- Declarations,
                          declaration_key(Declaration) =:= {Name, Member}] of
         [#fn_declaration{params = Params, requirement = Members}] ->
             %% the variable's place is read from whichever parameter the
-            %% member annotates; a requirement names a variable the
-            %% signature writes, so one does
+            %% member annotates, an alias as its expansion (report §3.12)
+            Annotations = [expanded(Annotation, Env) || #param{annotation = Annotation} <- Params],
             {ok, lists:usort([{Route, Needed}
                               || #member{member_of = Variable, name = Needed} <- Members,
-                                 #param{annotation = Annotation} <- Params,
+                                 Annotation <- Annotations,
                                  Route <- annotation_routes(Annotation, Variable)])};
         [_] -> {ok, []};
         [] -> none
     end.
 
-%% The routes through a type's arguments to a variable, a route a list of
-%% argument indexes.
-type_routes({tcon, _, Args}, Id) ->
-    lists:append([case Arg of
+%% The routes through a type's parts to a variable, a route a list of the
+%% parts' indexes, the same for a type and for the annotation that writes
+%% it.
+type_routes(Type, Id) ->
+    lists:append([case Part of
                       {tvar, Id} -> [[Index]];
-                      _ -> [[Index | Route] || Route <- type_routes(Arg, Id)]
-                  end || {Index, Arg} <- lists:enumerate(Args)]);
-type_routes(_, _) ->
-    [].
+                      _ -> [[Index | Route] || Route <- type_routes(Part, Id)]
+                  end || {Index, Part} <- lists:enumerate(type_parts(Type))]).
 
-annotation_routes(#t_named{args = Args}, Variable) ->
-    lists:append([case Arg of
+type_parts({tcon, _, Args}) -> Args;
+type_parts({ttuple, Elements}) -> Elements;
+type_parts({tfn, Params, Effect, Result}) -> [Effect, Result | Params];
+type_parts(_) -> [].
+
+annotation_routes(Annotation, Variable) ->
+    lists:append([case Part of
                       #t_var{name = Variable} -> [[Index]];
-                      _ -> [[Index | Route] || Route <- annotation_routes(Arg, Variable)]
-                  end || {Index, Arg} <- lists:enumerate(Args)]);
-annotation_routes(_, _) ->
-    [].
+                      _ -> [[Index | Route] || Route <- annotation_routes(Part, Variable)]
+                  end || {Index, Part} <- lists:enumerate(annotation_parts(Annotation))]).
 
-%% The annotation at a route through a named type's arguments, if it has one.
-argument_at(Args, [Index]) when Index =< length(Args) ->
-    [lists:nth(Index, Args)];
-argument_at(Args, [Index | Route]) when Index =< length(Args) ->
-    case lists:nth(Index, Args) of
-        #t_named{args = Inner} -> argument_at(Inner, Route);
-        _ -> []
-    end;
-argument_at(_, _) ->
-    [].
+annotation_parts(#t_named{args = Args}) -> Args;
+annotation_parts(#t_tuple{elements = Elements}) -> Elements;
+annotation_parts(#t_fn{params = Params, effect = Effect, result_type = Result}) ->
+    [Effect, Result | Params];
+annotation_parts(_) -> [].
+
+%% The part of an annotation at a route, if it has one.
+part_at(Annotation, []) ->
+    [Annotation];
+part_at(Annotation, [Index | Route]) ->
+    Parts = annotation_parts(Annotation),
+    case Index =< length(Parts) of
+        true -> part_at(lists:nth(Index, Parts), Route);
+        false -> []
+    end.
 
 %% Report §3.5: the derived member, `fn T.compare(left : T(a), right : T(a))
 %% : Ordering`, which orders two values by constructor in declaration order
@@ -6139,8 +6192,7 @@ known_member(Span, QualifiedName, Type, Member, Need, Outer, Env) ->
             private_member(Span, QualifiedName, Member, Env1),
             no_member(Span, Type, Member, Need, Outer, Env1);
         {Scheme, Env1} ->
-            {Requirement, TypeState} = member_at(Span, Scheme, Type, Member, Need,
-                                                 Env1#env.rigid, Env1#env.type_state),
+            {Requirement, Env2} = member_at(Span, Scheme, Type, Member, Need, Env1),
             Outer1 = case Outer of
                          undefined -> {Type, Member};
                          _ -> Outer
@@ -6149,21 +6201,24 @@ known_member(Span, QualifiedName, Type, Member, Need, Outer, Env) ->
                             {operator, Operator} -> {operand, Operator};
                             _ -> Need
                         end,
-            {Supplies, Env2} =
+            {Supplies, Env3} =
                 lists:mapfoldl(fun({Instanced, Needed}, Acc) ->
                                    supply(Span, Instanced, Needed, Supplying, Outer1, Acc)
-                               end, Env1#env{type_state = TypeState}, Requirement),
+                               end, Env2, Requirement),
             {#known_member{qualified_name = QualifiedName, member = Member,
-                           supplies = Supplies}, Env2}
+                           supplies = Supplies}, Env3}
     end.
 
-%% The member's instance at the type, and its requirement there: its
-%% operands are the type, and where it supplies a requirement its result
-%% is too. Report §4.9, §3.5: a member whose own type fixes a variable of
-%% the annotations in scope, Rigid, which stands for every type, does not
-%% fit, and is refused where it is needed.
-member_at(Span, Scheme, Type, Member, Need, Rigid, TypeState) ->
+%% The requirement of the member's instance at the type, whose operands
+%% are the type, and whose result is too where it supplies a requirement.
+%% Report §3.10: the equality constraint the instance carries is checked at
+%% the definition's end, as a name's is. Report §4.9, §3.5: a member whose
+%% own type fixes a variable of the annotations in scope, which stands for
+%% every type, does not fit, and is refused where it is needed.
+member_at(Span, Scheme, Type, Member, Need,
+          #env{rigid = Rigid, type_state = TypeState, pending = Pending} = Env) ->
     {Instance, Requirement, TypeState1} = ern_types:instance(Scheme, TypeState),
+    Constrained = instance_pending(Instance, Span, TypeState1),
     {Operands, Result, TypeState2} = operands(Member, Type, TypeState1),
     Shape = member_shape_at(Member, Type),
     Fitted = case ern_types:unify(Operands, Instance, TypeState2) of
@@ -6175,11 +6230,12 @@ member_at(Span, Scheme, Type, Member, Need, Rigid, TypeState) ->
                  {error, _} ->
                      misfit(Span, Type, Member, Shape, Instance, Need, TypeState2)
              end,
-    case {element(1, Need), Member} of
-        {operator, _} -> {Requirement, Fitted};
-        {_, compare} -> {Requirement, Fitted};
-        _ -> {Requirement, answers(Span, Type, Member, Shape, Result, Need, Fitted)}
-    end.
+    Answering = case {element(1, Need), Member} of
+                    {operator, _} -> Fitted;
+                    {_, compare} -> Fitted;
+                    _ -> answers(Span, Type, Member, Shape, Result, Need, Fitted)
+                end,
+    {Requirement, Env#env{type_state = Answering, pending = Constrained ++ Pending}}.
 
 %% A member's function type over operands of the type, its effect and its
 %% result open; a member whose own check failed has a variable for its
@@ -6539,8 +6595,8 @@ resolve_select(Span, Field, OperandType, #env{type_state = TypeState} = Env) ->
 %% name resolves to (§4.2): each is refused before its constructors are
 %% read, whether or not it has the field.
 reached_type(Span, QualifiedName, Shown,
-             #env{types = Types, local_types = LocalTypes, private_types = PrivateTypes}) ->
-    IsOwn = maps:get(lists:last(QualifiedName), LocalTypes, undefined) =:= QualifiedName,
+             #env{types = Types, private_types = PrivateTypes} = Env) ->
+    IsOwn = is_own_type(QualifiedName, Env),
     case {Types, PrivateTypes} of
         {#{QualifiedName := #type_info{abstract = true}}, _} when not IsOwn ->
             fail(Span, 'abstract-fields',
@@ -7237,7 +7293,7 @@ lambda(#e_lambda{span = LambdaSpan, params = Params, result_type = ResultAnnotat
                     generalizing = false},
     %% report §3.9, §4.9: the variables a generalized lambda's annotations
     %% name are rigid until its definition ends, where its requirements are
-    %% supplied (let_binding/2, post_checks/3); a lambda not generalized
+    %% supplied (let_binding/2, end_inference/3); a lambda not generalized
     %% names none of its own
     {Expr#e_lambda{params = TypedParams, body = TypedBody, type = Own}, Opened,
      Env3#env.receiving_use, with_rigid(New ++ Env#env.rigid, restored_scope(Env, Env4))}.
@@ -8180,12 +8236,11 @@ guard_operand(Operand, _) ->
 
 %% Whether a name's referent is a top-level `let`, of this module or another.
 -spec is_top_let(term(), env()) -> boolean().
-is_top_let(#own_declaration{member_of = MemberOf, name = Name},
-           #env{namespace = Namespace, lets = Lets}) ->
-    is_map_key(Namespace ++ [Part || Part <- [MemberOf], Part =/= undefined] ++ [Name], Lets);
+is_top_let(#own_declaration{member_of = MemberOf, name = Name}, #env{lets = Lets} = Env) ->
+    is_map_key(value_qualified_name(Env, MemberOf, Name), Lets);
 is_top_let(#remote_declaration{namespace = Namespace, member_of = MemberOf, name = Name},
            #env{lets = Lets}) ->
-    is_map_key(Namespace ++ [Part || Part <- [MemberOf], Part =/= undefined] ++ [Name], Lets);
+    is_map_key(ern_canonical:qualified(Namespace, MemberOf, Name), Lets);
 is_top_let({prelude, QualifiedName}, #env{lets = Lets}) ->
     is_map_key(QualifiedName, Lets);
 is_top_let(_, _) ->
@@ -8197,8 +8252,7 @@ is_top_let(_, _) ->
 is_foreign(#own_declaration{member_of = MemberOf, name = Name}, #env{foreign = Foreign} = Env) ->
     is_map_key(value_qualified_name(Env, MemberOf, Name), Foreign);
 is_foreign(#remote_declaration{namespace = Namespace, member_of = MemberOf, name = Name}, Env) ->
-    identity(Namespace ++ [Part || Part <- [MemberOf], Part =/= undefined] ++ [Name], Env)
-        =:= foreign;
+    identity(ern_canonical:qualified(Namespace, MemberOf, Name), Env) =:= foreign;
 is_foreign(_, _) ->
     false.
 
@@ -8211,7 +8265,7 @@ declaration_scheme(#own_declaration{member_of = MemberOf, name = Name}, Env) ->
     global_scheme(value_qualified_name(Env, MemberOf, Name), Env);
 declaration_scheme(#remote_declaration{namespace = Namespace, member_of = MemberOf, name = Name},
                    Env) ->
-    global_scheme(Namespace ++ [Part || Part <- [MemberOf], Part =/= undefined] ++ [Name], Env);
+    global_scheme(ern_canonical:qualified(Namespace, MemberOf, Name), Env);
 declaration_scheme(_, _) ->
     undefined.
 
@@ -8683,7 +8737,7 @@ read_standing(Type, #env{standing = Standing, type_state = TypeState,
 %% free as it ends: those in the value positions of its type, and those a
 %% deferred check of the enclosing definition holds, which its end may fix,
 %% since a lambda ends before the definition it stands in; a `fn`'s are
-%% resolved by then (post_checks/3).
+%% resolved by then (end_inference/3).
 held_variables(Type, #env{type_state = TypeState, deferred = Deferred}) ->
     ern_types:value_variables(ern_types:substitute(Type, TypeState), TypeState)
         ++ ern_types:free_variables({ttuple, [waited(Item) || Item <- Deferred]}, TypeState).
@@ -9454,9 +9508,10 @@ plain_local_fn(#fn_declaration{span = DeclarationSpan, member_of = MemberOf, nam
 %% Report §3.9, §6.2, §4.9: a group of a block's local fns inferred as a
 %% top-level group is (check_group/2): each member's body checked in the
 %% scope of its declaration (declared_scope/3), a call within the group at
-%% the called fn's own type, then each one's post checks in that scope,
-%% its spawns' mailbox types fixed, its operators resolved and its
-%% requirements supplied, and then each is generalized.
+%% the called fn's own type, then each one's inference ended in that
+%% scope, its spawns' mailbox types fixed, its operators resolved and its
+%% requirements supplied, then each one's post checks, and then each is
+%% generalized.
 infer_local_group(Group, Env, #local_fns{declarations = Declarations,
                                          placeholders = Placeholders} = Local) ->
     lists:foreach(fun(Name) -> plain_local_fn(maps:get(Name, Declarations)) end, Group),
@@ -9471,14 +9526,19 @@ infer_local_group(Group, Env, #local_fns{declarations = Declarations,
     {TypedAndPost, Env1} =
         lists:mapfoldl(Check, Entered,
                        in_checking_order([maps:get(Name, Declarations) || Name <- Group])),
-    PostCheck = fun({Checked, Post, Scope}, Acc) ->
-                    {Ended, Posted} = post_checks(Checked, Post, restored_scope(Scope, Acc)),
-                    {Ended, restored_scope(Acc, Posted)}
-                end,
-    {Typed, Env2} = lists:mapfoldl(PostCheck, Env1, TypedAndPost),
+    End = fun({Checked, Post, Scope}, Acc) ->
+              {Supplied, Post1, Acc1} = end_inference(Checked, Post, restored_scope(Scope, Acc)),
+              {{Supplied, Post1, Scope}, restored_scope(Acc, Acc1)}
+          end,
+    {Ended, Env2} = lists:mapfoldl(End, Env1, TypedAndPost),
+    lists:foreach(fun({Checked, Post, Scope}) ->
+                      post_checks(Checked, Post, restored_scope(Scope, Env2))
+                  end, Ended),
+    Pending = lists:append([enclosing_pending(Post, Env2) || {_, Post, _} <- Ended]),
     Left = Env2#env{type_state = ern_types:leave(Env2#env.type_state),
-                    inferring = Env#env.inferring},
-    lists:foldl(fun generalized_local_fn/2, {Left, Local}, Typed).
+                    pending = Pending ++ Env2#env.pending, inferring = Env#env.inferring},
+    lists:foldl(fun generalized_local_fn/2, {Left, Local},
+                [Checked || {Checked, _, _} <- Ended]).
 
 %% Report §5.4: Env with the bindings a local fn's body reads: those in
 %% force at its declaration where the statements have reached it, beside
@@ -9509,12 +9569,12 @@ as_now(Names, Now, Then) ->
 %% Report §3.9: a local fn of a group that has ended generalized at the
 %% block's level, its scheme in scope, on its declaration and in what a
 %% help reads of it (local_fn_params/2).
-generalized_local_fn(#fn_declaration{name = Name} = Declaration, {Env, Local}) ->
-    {Generalized, TypeState} =
-        ern_types:generalize(maps:get(Name, Local#local_fns.placeholders), Env#env.type_state),
+generalized_local_fn(#fn_declaration{name = Name} = Declaration,
+                     {#env{type_state = TypeState} = Env, Local}) ->
+    Generalized = ern_types:generalize(maps:get(Name, Local#local_fns.placeholders), TypeState),
     Scheme = with_requirement(Generalized, maps:get(Name, Env#env.locals), TypeState),
     {Written, Around, _} = maps:get(Name, Env#env.local_fn_params),
-    {Env#env{type_state = TypeState, locals = maps:put(Name, Scheme, Env#env.locals),
+    {Env#env{locals = maps:put(Name, Scheme, Env#env.locals),
              local_fn_params = maps:put(Name, {Written, Around, Scheme}, Env#env.local_fn_params),
              generalized = maps:put(Name, Scheme, Env#env.generalized)},
      Local#local_fns{ended = maps:put(Name, Declaration#fn_declaration{scheme = Scheme},
@@ -9715,18 +9775,18 @@ let_binding(#binding{span = BindingSpan, pattern = Pattern, annotation = Annotat
                 Ended = unfixed_mailboxes(ExprType, solve_deferred(Env3)),
                 %% report §4.9, Appendix E.1, E.12, §8.7: and its requirements,
                 %% and what a `show`, a `Foreign.term` or a `Peer.service`
-                %% reads, are supplied then, as a local fn's are (post_checks/3),
+                %% reads, are supplied then, as a local fn's are (end_inference/3),
                 %% so that an argument a supply fixes as the member's (§4.8) is
                 %% fixed in its type; report §3.9: a variable its annotations
                 %% name is still every type there
                 {SuppliedExpr, Read} = supplied(TypedExpr, Ended),
                 rigid_annotation_variables(BindingSpan, Read#env.rigid -- Env#env.rigid, Read),
                 TypeState1 = ern_types:leave(Read#env.type_state),
-                {Scheme, TypeState2} = ern_types:generalize(ExprType, TypeState1),
+                Scheme = ern_types:generalize(ExprType, TypeState1),
                 #p_var{name = Name} = Pattern,
                 {SuppliedExpr,
                  with_rigid(Env#env.rigid,
-                            Read#env{type_state = TypeState2, generalizing = false,
+                            Read#env{type_state = TypeState1, generalizing = false,
                                      deferred = Env#env.deferred,
                                      locals = maps:put(Name, Scheme, Env3#env.locals),
                                      generalized = maps:put(Name, Scheme,
@@ -10175,17 +10235,17 @@ bit_pattern(#bit_segment{span = Span, value = SegmentValue, specs = Specs} = Seg
 %% Report §5.11: a literal the compiler sees not fitting a segment of
 %% constant width is a compile-time error, in a construction and in a
 %% pattern, which it would never match; any other value is checked at
-%% construction, as the runtime's ern_bits checks it.
+%% construction, as the runtime's ern_bits checks it. The bits the literal
+%% takes are compared with the segment's, so that no number is built of a
+%% width the program gives.
 literal_fits(Literal, int, Value, #{kind := int, size := {const, Bits}, sign := Sign}) ->
-    {Signedness, Low, High} =
-        case Sign of
-            unsigned -> {"an unsigned", 0, (1 bsl Bits) - 1};
-            signed -> {"a signed", -(1 bsl (Bits - 1)), (1 bsl (Bits - 1)) - 1}
-        end,
-    (Value >= Low andalso Value =< High)
-        orelse fail(ern_ast:span(Literal), 'literal-overflows-segment',
-                    io_lib:format("the literal does not fit ~s segment of ~B bits, which holds"
-                                  " ~B to ~B", [Signedness, Bits, Low, High]));
+    {Fits, Signedness} = case Sign of
+                             unsigned -> {Value >= 0 andalso bits_of(Value) =< Bits, "an unsigned"};
+                             signed -> {bits_of(Value) < Bits, "a signed"}
+                         end,
+    Fits orelse fail(ern_ast:span(Literal), 'literal-overflows-segment',
+                     io_lib:format("the literal does not fit ~s segment of ~B bits, which holds ~s",
+                                   [Signedness, Bits, segment_range(Sign, Bits)]));
 literal_fits(Literal, float, Value, #{kind := float, size := {const, Bits}}) ->
     Largest = case Bits of
                   16 -> 65504.0;
@@ -10199,6 +10259,23 @@ literal_fits(Literal, float, Value, #{kind := float, size := {const, Bits}}) ->
                                   [Bits, float_to_list(Largest, [short])]));
 literal_fits(_, _, _, _) ->
     ok.
+
+%% The bits a number takes besides a sign: those of n for a number n of 0
+%% or more, and those of -n - 1 for one below.
+bits_of(0) -> 0;
+bits_of(Value) when Value < 0 -> bits_of(-Value - 1);
+bits_of(Value) -> length(integer_to_list(Value, 2)).
+
+%% The numbers an int segment holds, written out up to a width of 64 bits
+%% and as the powers of 2 the report gives past it.
+segment_range(unsigned, Bits) when Bits =< 64 ->
+    io_lib:format("0 to ~B", [(1 bsl Bits) - 1]);
+segment_range(signed, Bits) when Bits =< 64 ->
+    io_lib:format("~B to ~B", [-(1 bsl (Bits - 1)), (1 bsl (Bits - 1)) - 1]);
+segment_range(unsigned, Bits) ->
+    io_lib:format("0 to 2^~B - 1", [Bits]);
+segment_range(signed, Bits) ->
+    io_lib:format("-2^~B to 2^~B - 1", [Bits - 1, Bits - 1]).
 
 check_sizes(Specs, Env) ->
     lists:mapfoldl(fun({size, SizeExpr}, Acc) ->
@@ -10814,18 +10891,16 @@ lookup_constructor(Span, ['Prelude'], Name, _Site, #env{constructors = Construct
 lookup_constructor(Span, ['Prelude' | _] = Namespace, Name, _Site, _Env) ->
     prelude_one(Span, Namespace, Name);
 lookup_constructor(Span, Namespace, Name, _Site,
-                   #env{constructors = Constructors, types = Types,
-                        local_types = LocalTypes} = Env) ->
+                   #env{constructors = Constructors, types = Types} = Env) ->
     ernest_qualified(Span, "constructor", Namespace, Name, Env),
     QualifiedName = Namespace ++ [Name],
     case Constructors of
         #{QualifiedName := ConstructorInfo} ->
             #constructor_info{type_qualified_name = TypeQualifiedName} = ConstructorInfo,
             %% report §4.4: an abstract type's constructor is its module's alone
-            Local = maps:get(lists:last(TypeQualifiedName), LocalTypes, undefined),
-            IsLocal = Local =:= TypeQualifiedName,
+            IsOwn = is_own_type(TypeQualifiedName, Env),
             case Types of
-                #{TypeQualifiedName := #type_info{abstract = true}} when not IsLocal ->
+                #{TypeQualifiedName := #type_info{abstract = true}} when not IsOwn ->
                     fail(Span, 'abstract-constructor',
                          ern_namespace:text(QualifiedName)
                          ++ " is the constructor of an abstract type and is not visible"
@@ -11217,7 +11292,7 @@ interface_of(Declarations, #env{namespace = Namespace, types = Types, globals = 
 private_names(Declarations, PrivateTypes, #env{namespace = Namespace, types = Types}) ->
     Private = [Namespace ++ [Name]
                || Declaration <- Declarations,
-                  {false, Name} <- [type_exported(Declaration)]],
+                  {false, Name} <- [type_export_and_name(Declaration)]],
     Foreign = [Namespace ++ [Name]
                || #foreign_type_declaration{export = false, name = Name} <- Declarations],
     maps:from_list(
@@ -11235,12 +11310,12 @@ private_names(Declarations, PrivateTypes, #env{namespace = Namespace, types = Ty
 
 %% Whether a type's declaration exports it, and its name; none for any
 %% other declaration.
-type_exported(#type_declaration{export = Export, name = Name}) -> {Export, Name};
-type_exported(#abstract_declaration{export = Export,
-                                     declaration = #type_declaration{name = Name}}) ->
+type_export_and_name(#type_declaration{export = Export, name = Name}) -> {Export, Name};
+type_export_and_name(#abstract_declaration{export = Export,
+                                           declaration = #type_declaration{name = Name}}) ->
     {Export, Name};
-type_exported(#foreign_type_declaration{export = Export, name = Name}) -> {Export, Name};
-type_exported(_) -> none.
+type_export_and_name(#foreign_type_declaration{export = Export, name = Name}) -> {Export, Name};
+type_export_and_name(_) -> none.
 
 %% Report §11.5: the names the module's own functions' declarations give
 %% their parameters, by qualified name, as §11.4 names them (param_names/1).
@@ -11985,8 +12060,7 @@ differing_help(_, _, _, _) -> undefined.
 %% one, has none. The field is of the found type where it unifies with it
 %% at the type expected and binds no annotation's variable (§3.9).
 constructor_help({mismatch, _, _}, Expected, Actual,
-                 #env{type_state = TypeState, types = Types, local_types = LocalTypes,
-                      rigid = Rigid} = Env) ->
+                 #env{type_state = TypeState, types = Types, rigid = Rigid} = Env) ->
     Whole = {ern_types:substitute(Expected, TypeState), ern_types:substitute(Actual, TypeState)},
     case {ern_types:mismatch_pair(Expected, Actual, TypeState), Whole} of
         {Whole, {{tcon, QualifiedName, _}, _}} ->
@@ -11994,9 +12068,7 @@ constructor_help({mismatch, _, _}, Expected, Actual,
                 #type_info{constructors = [#constructor_info{fields = positional,
                                                              scheme = Scheme} = Constructor],
                            abstract = Abstract} ->
-                    IsVisible = not Abstract
-                        orelse maps:get(lists:last(QualifiedName), LocalTypes, undefined)
-                                   =:= QualifiedName,
+                    IsVisible = not Abstract orelse is_own_type(QualifiedName, Env),
                     case IsVisible andalso is_wrapped(Scheme, Expected, Actual, Rigid, TypeState) of
                         true -> "write `" ++ constructor_code(Constructor, Env) ++ "(...)`";
                         false -> undefined

@@ -61,7 +61,7 @@ generalize_by_level_test() ->
     {A, TypeState1} = ern_types:fresh(TypeState),
     {B, TypeState2} = ern_types:fresh(TypeState1),
     TypeState3 = ern_types:leave(TypeState2),
-    {#scheme{quantified = Quantified, type = Type}, _} =
+    #scheme{quantified = Quantified, type = Type} =
         ern_types:generalize({tfn, [A], none, B}, TypeState3),
     ?assertEqual(2, length(Quantified)),
     ?assertMatch({tfn, [{tvar, _}], none, {tvar, _}}, Type).
@@ -74,7 +74,7 @@ no_generalize_outer_variable_test() ->
     {Inner, TypeState3} = ern_types:fresh(TypeState2),
     TypeState4 = unify_ok(Inner, list(Outer), TypeState3),
     TypeState5 = ern_types:leave(TypeState4),
-    {#scheme{quantified = Quantified}, _} =
+    #scheme{quantified = Quantified} =
         ern_types:generalize({tfn, [Inner], none, Inner}, TypeState5),
     ?assertEqual([], Quantified).
 
@@ -83,11 +83,11 @@ instantiate_copies_restrictions_test() ->
     TypeState = ern_types:enter(ern_types:new()),
     {A, TypeState1} = ern_types:fresh(TypeState, [equality]),
     TypeState2 = ern_types:leave(TypeState1),
-    {Scheme, TypeState3} = ern_types:generalize({tfn, [A, A], none, bool()}, TypeState2),
-    {{tfn, [{tvar, FirstId}, {tvar, SecondId}], none, _}, TypeState4} =
-        ern_types:instantiate(Scheme, TypeState3),
+    Scheme = ern_types:generalize({tfn, [A, A], none, bool()}, TypeState2),
+    {{tfn, [{tvar, FirstId}, {tvar, SecondId}], none, _}, TypeState3} =
+        ern_types:instantiate(Scheme, TypeState2),
     ?assertEqual(FirstId, SecondId),
-    ?assertEqual([equality], ern_types:restrictions(FirstId, TypeState4)).
+    ?assertEqual([equality], ern_types:restrictions(FirstId, TypeState3)).
 
 %% report §3.9, §6.1, §11.5: a function's own effect variable that occurs
 %% nowhere else is none, in a result's function type too; one within a
@@ -100,24 +100,24 @@ elide_unused_effect_test() ->
     {E, TypeState1} = ern_types:fresh(TypeState),
     TypeState2 = ern_types:leave(TypeState1),
     %% an effect variable used nowhere else becomes none
-    {#scheme{type = Unused}, _} = ern_types:generalize({tfn, [int()], E, int()}, TypeState2),
+    #scheme{type = Unused} = ern_types:generalize({tfn, [int()], E, int()}, TypeState2),
     ?assertEqual({tfn, [int()], none, int()}, Unused),
     %% one that also appears on a callback stays a variable
-    {#scheme{type = Shared}, _} =
+    #scheme{type = Shared} =
         ern_types:generalize({tfn, [{tfn, [int()], E, int()}], E, int()}, TypeState2),
     ?assertMatch({tfn, [{tfn, [_], {tvar, _}, _}], {tvar, _}, _}, Shared),
     %% one that is a parameter's function's own, and nothing else, stays
-    {#scheme{type = Parameter}, _} =
+    #scheme{type = Parameter} =
         ern_types:generalize({tfn, [{tfn, [int()], E, int()}], none, int()}, TypeState2),
     ?assertMatch({tfn, [{tfn, [_], {tvar, _}, _}], none, _}, Parameter),
     ?assertEqual("((Int) -> Int receiving e) -> Int", ern_types:format(Parameter, TypeState2)),
     %% one that is a result's function's own becomes none
-    {#scheme{type = Result}, _} =
+    #scheme{type = Result} =
         ern_types:generalize({tfn, [], none, {tfn, [int()], E, int()}}, TypeState2),
     ?assertEqual({tfn, [], none, {tfn, [int()], none, int()}}, Result),
     %% a process-only one stays too
     TypeState3 = ern_types:add_restriction(E, process_only, TypeState2),
-    {#scheme{type = ProcessOnly}, _} = ern_types:generalize({tfn, [int()], E, int()}, TypeState3),
+    #scheme{type = ProcessOnly} = ern_types:generalize({tfn, [int()], E, int()}, TypeState3),
     ?assertMatch({tfn, [_], {tvar, _}, _}, ProcessOnly).
 
 %% report §11.5
@@ -165,7 +165,7 @@ format_call_test() ->
     {A, TypeState1} = ern_types:fresh(TypeState),
     {B, TypeState2} = ern_types:fresh(TypeState1),
     {E, TypeState3} = ern_types:fresh(TypeState2),
-    {Scheme, _} = ern_types:generalize({tfn, [list(A), {tfn, [A], E, B}], E, list(B)}, TypeState3),
+    Scheme = ern_types:generalize({tfn, [list(A), {tfn, [A], E, B}], E, list(B)}, TypeState3),
     ?assertEqual({"(xs : List(a), ", "f : (a) -> b receiving e", ") : List(b) receiving e"},
                  ern_types:format_call(Scheme, [xs, f], 1, TypeState3)),
     ?assertEqual({"(", "List(a)", ", (a) -> b receiving e) -> List(b) receiving e"},

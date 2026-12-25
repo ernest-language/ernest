@@ -58,8 +58,9 @@ at a commit, by the release the review came before:
   The lines under *To decide with the user* are taken one at a time, and each verdict is then
   built as the others are. The security lines stand outside the repository, in the session's
   notes, until their fix is pushed. Built: the canonical form and the emitter (the log's *The
-  Canonical Form and the Emitter, Built*). What is left: the other builds, and the decisions.
-  `make test-full` runs before the commit that closes the item.
+  Canonical Form and the Emitter, Built*), and the checker (*The Checker's Findings, Built*).
+  What is left: the other builds, and the decisions. `make test-full` runs before the commit
+  that closes the item.
 
 - **354. A shown constructor's whole name** (issue 121, the log's *The Issues of ernest-httpd's
   0.7.0 Review, Planned* and *A Shown Constructor's Whole Name, Decided*). `Io.show` writes a

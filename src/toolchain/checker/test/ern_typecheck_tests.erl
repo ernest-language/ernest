@@ -30,6 +30,12 @@ refusal(Text) ->
     {error, [#diagnostic{message = Message} | _]} = check(Text),
     Message.
 
+%% The first diagnostic's line, column and message.
+refused_at(Text) ->
+    {error, [#diagnostic{span = Span, message = Message} | _]} = check(Text),
+    {Line, Column, _} = ern_diagnostic:span(Span),
+    {Line, Column, Message}.
+
 refusal_and_help(Text) ->
     {error, [#diagnostic{message = Message, help = Help} | _]} = check(Text),
     {Message, Help}.
@@ -159,6 +165,35 @@ effect_only_type_argument_test() ->
                  refusal("type V(e) = V(f : (Int) -> Unit receiving e, v : e)\n"
                          "fn run(h : V(e), x : Int) : Unit receiving e = h.f(x)\n"
                          "fn usePlain() : Unit = run(V(f = fn(x) = Unit, v = 1), 1)\n")).
+
+%% report §3.9, §11.1: an argument of another module's abstract type is a
+%% value position as it is in that module, read through the private types
+%% its representation names: what a call binds to none there, a call from a
+%% dependent does, and what no call there does none does.
+value_position_through_a_private_type_test() ->
+    Job = fun(Field) ->
+              "type Hidden(m) = Hidden(run : " ++ Field ++ ")\n"
+              "type Deeper(m) = Deeper(Hidden(m))\n"
+              "export abstract type Job(m) = Job(Deeper(m))\n"
+              "export foreign fn job(f : () -> Unit receiving m) : Job(m) = \"erlang:hd/1\"\n"
+              "export fn both(job : Job(m), f : List(() -> Unit receiving m)) : Int = 1\n"
+          end,
+    Uses = fun(Prefix) ->
+               "fn idle() : Unit = Unit\n"
+               "let idles : List(() -> Unit) = [idle]\n"
+               "fn use() : Int = " ++ Prefix ++ "both(" ++ Prefix ++ "job(idle), idles)\n"
+           end,
+    Effect = Job("() -> Unit receiving m"),
+    ?assertEqual(ok, ok(Effect ++ Uses(""))),
+    ?assertEqual(ok, imported(Effect, Uses("A."))),
+    Value = Job("List(m)"),
+    Refused = fun(Callee) ->
+                  "the argument does not fit " ++ Callee ++ ": expected List(() -> Unit receiving"
+                  " m), found List(() -> Unit) (a function that receives nothing and one that"
+                  " receives do not match)"
+              end,
+    ?assertEqual(Refused("both"), refusal(Value ++ Uses(""))),
+    ?assertEqual(Refused("A.both"), imported(Value, Uses("A."))).
 
 %% report §3.9: a type argument whose parameter occurs in no field of its
 %% type is a value position, as `m` of `Peer.Service(m)`: a variable that
@@ -911,6 +946,66 @@ operator_member_on_demand_test() ->
                         "export fn Vec.+(Vec(a), Vec(b)) : Vec = Vec(a <> b)\n"),
     ?assertEqual(["`<>` is not defined on Int"], Messages).
 
+%% report §3.9, §4.8, §4.9: a member that a function reaches by an operator
+%% or by a requirement, and that names the function, is of one group with
+%% it: each has the type the group's one inference gives, whichever stands
+%% first, with a member of a second type between them too, and a use at
+%% another type than the member's own is refused as a recursive call is.
+circle_through_a_member_test() ->
+    Box = "export type Box(a) = Box(a)\n",
+    Twice = "export fn twice(b : Box(a)) = b + b\n",
+    Plus = "export fn Box.+(l : Box(a), r : Box(a)) : Box(a) = if true then l else twice(r)\n",
+    Uses = "fn f() = #(Box(1) + Box(2), Box(\"a\") + Box(\"b\"), twice(Box(1.0)))\n",
+    [begin
+         ?assertEqual({Text, ok}, {Text, ok(Text)}),
+         ?assertEqual("(M.Box(a)) -> M.Box(a)", type_of(Text, twice)),
+         ?assertEqual("(M.Box(a), M.Box(a)) -> M.Box(a)", member_type_of(Text, 'Box', '+'))
+     end || Text <- [Box ++ Twice ++ Plus ++ Uses, Box ++ Plus ++ Twice ++ Uses,
+                     Uses ++ Box ++ Plus ++ Twice]],
+    Tree = "export type Tree(a) = Leaf(a) | Node(List(Tree(a)))\n",
+    Sorted = "export fn sorted(ts : List(Tree(a))) needs a.compare = List.sort(ts)\n",
+    Compare = "export fn Tree.compare(l : Tree(a), r : Tree(a)) : Ordering needs a.compare =\n"
+              "    match #(l, r) {\n"
+              "        #(Leaf(x), Leaf(y)) -> compare(x, y)\n"
+              "      | #(Node(xs), Node(ys)) -> compare(sorted(xs), sorted(ys))\n"
+              "      | _ -> Equal\n"
+              "    }\n",
+    [begin
+         ?assertEqual("(List(M.Tree(a))) -> List(M.Tree(a)) needs a.compare",
+                      type_of(Text, sorted)),
+         ?assertEqual("(M.Tree(a), M.Tree(a)) -> Ordering needs a.compare",
+                      member_type_of(Text, 'Tree', compare)),
+         ?assertEqual(ok, ok(Text ++ "fn f() = #(sorted([Leaf(1)]), sorted([Leaf(\"a\")]))\n"))
+     end || Text <- [Tree ++ Sorted ++ Compare, Tree ++ Compare ++ Sorted]],
+    Between = Box ++ "export type Cup(a) = Cup(Box(a))\n"
+              "export fn first(b : Box(a)) = b + b\n"
+              "export fn Box.+(l : Box(a), r : Box(a)) : Box(a) = {\n"
+              "    let Cup(both) = Cup(l) + Cup(r);\n"
+              "    both\n"
+              "}\n"
+              "export fn Cup.+(l : Cup(a), r : Cup(a)) : Cup(a) = {\n"
+              "    let Cup(b) = l;\n"
+              "    if true then r else Cup(first(b))\n"
+              "}\n",
+    ?assertEqual("(M.Box(a)) -> M.Box(a)", type_of(Between, first)),
+    ?assertEqual("(M.Cup(a), M.Cup(a)) -> M.Cup(a)", member_type_of(Between, 'Cup', '+')),
+    Fixed = fun(Doubled) ->
+                Box ++ "fn valued(b) : Int = {\n"
+                "    let Box(n) = b;\n"
+                "    let _ = " ++ Doubled ++ ";\n"
+                "    n * 1\n"
+                "}\n"
+                "fn Box.+(l : Box(a), r : Box(a)) : Box(a) = plus(l, r)\n"
+                "fn plus(l : Box(a), r : Box(a)) : Box(a) = {\n"
+                "    let _ = if false then valued(l) else 0;\n"
+                "    l\n"
+                "}\n"
+            end,
+    ?assertEqual({8, 1, "type variable a in the annotation is used as Int"},
+                 refused_at(Fixed("plus(b, b)"))),
+    ?assertEqual({7, 1, "type variable a in the annotation is used as Int"},
+                 refused_at(Fixed("b + b"))).
+
 
 %% report §4.2, §11.5: an error at a use of a name the module's own
 %% declaration hides from the prelude labels that use with the prelude's
@@ -925,6 +1020,29 @@ hidden_prelude_name_test() ->
     {error, [#diagnostic{labels = Others}]} =
         ern_typecheck:check_string(['M'], "type Outcome = Unknown(Int)\nfn f() : Int = \"x\"\n"),
     ?assertEqual([], [Label || {_, Label} <- Others, string:find(Label, "Prelude.") =/= nomatch]).
+
+%% report §4.2, §5.4, §11.5: a foreign type hides the prelude's as a type
+%% does, and a local of a hidden value's name is the local, whose use has
+%% no such label.
+hidden_prelude_name_of_a_local_test() ->
+    Notes = fun(Text) ->
+                #diagnostic{labels = Labels} = diagnostic(Text),
+                [Label || {_, Label} <- Labels, string:find(Label, "Prelude.") =/= nomatch]
+            end,
+    [?assertEqual({Declaration, ["Down here is this module's type, and the prelude's is"
+                                 " Prelude.Down"]},
+                  {Declaration, Notes(Declaration ++ "\nfn f(d : Down(Int)) : Int = 1\n")})
+     || Declaration <- ["type Down = Down | Up", "foreign type Down"]],
+    Fault = "fn fault(x : Int) : Int = x\n",
+    ?assertEqual(["fault here is this module's value, and the prelude's is Prelude.fault"],
+                 Notes(Fault ++ "fn f() : String = fault(1)\n")),
+    [?assertEqual({Text, []}, {Text, Notes(Fault ++ Text)})
+     || Text <- ["fn f(fault : Int) : Int = fault(1)\n",
+                 "fn f() : Int = { let fault = 1; fault(1) }\n",
+                 "fn f(fault : Int) : Int = { fn g(n : Int) : Int = fault(n); g(1) }\n",
+                 "fn f() : Int = (fn(fault : Int) = fault(1))(2)\n",
+                 "fn f(o : Option(Int)) : Int = match o { Some(fault) -> fault(1) | None -> 0 }"
+                 "\n"]].
 
 %%
 %% What crosses to another node (report §3.11)
@@ -3153,6 +3271,25 @@ equality_constrains_held_variables_test() ->
     ?assertEqual(ok, imported(Tagged, Same("A.Tag"))),
     ?assertEqual(ok, imported(Tagged, Same("A.Wrapped"))),
     ?assertEqual(Unequal, imported(Tagged, Same("A.Held"))).
+
+%% report §3.10, §9.2: a type that a `k=` parameter takes gives the equality
+%% constraint to the variables it holds and to no other, as `==` on a value
+%% of it does: a map's key in an annotation constrains no variable that no
+%% field holds.
+key_constrains_held_variables_test() ->
+    Size = fun(Type) ->
+               "export " ++ Type ++ "\n"
+               "export fn size(m : Map(Key(a), Int), given : a) : Int = Map.size(m)\n"
+           end,
+    Use = "fn use() : Int = size(Map.empty, fn(n : Int) = n)\n",
+    ?assertEqual("(Map(M.Key(a), Int), a) -> Int",
+                 type_of(Size("type Key(a) = Key(Int)"), size)),
+    ?assertEqual(ok, ok(Size("type Key(a) = Key(Int)") ++ Use)),
+    ?assertEqual("(Map(M.Key(a=), Int), a=) -> Int",
+                 type_of(Size("type Key(a) = Key(List(a))"), size)),
+    ?assertEqual("(Int) -> Int, a function type, does not support equality, which size requires"
+                 " of a Map's key, in its second argument",
+                 refusal(Size("type Key(a) = Key(List(a))") ++ Use)).
 
 %% report §4.9, §9.4, Appendix E.1, §11.5: Io.show needs a.show, which a
 %% call supplies: at a type variable of the signature the requirement's, and
@@ -8087,6 +8224,107 @@ deferred_operator_keeps_its_members_equality_test() ->
                                   "    z\n"
                                   "}\n")).
 
+%% report §3.10, §4.9: a member that supplies a requirement keeps its
+%% equality constraint, as one an operator resolves to does: a call of
+%% `compare`, a tuple's order, a function of the library and one of the
+%% module's own are refused at the type without equality, at the name that
+%% needs the member, and accepted at any other.
+supplied_member_keeps_its_equality_test() ->
+    Box = "type Box(a) = Box(a)\n"
+          "fn Box.compare(Box(x) : Box(a), Box(y) : Box(a)) : Ordering =\n"
+          "    if x == y then Equal else Less\n",
+    Vec = "type Vec(a) = Vec(List(a))\n"
+          "fn Vec.+(Vec(xs) : Vec(a), Vec(ys) : Vec(a)) : Vec(a) =\n"
+          "    if xs == ys then Vec(xs) else Vec(xs <> ys)\n"
+          "fn total(xs : List(a), zero : a) : a needs a.+ =\n"
+          "    List.foldLeft(xs, zero, fn(l, r) = l + r)\n",
+    Function = "(Int) -> Int, a function type, does not support equality, but it is compared"
+               " here",
+    Address = "Address(Int), the type of an address, does not support equality, but it is"
+              " compared here; compare the processes behind addresses,"
+              " `Process.fromAddress(a)`",
+    Derived = "type W(a) = W(Box(a)) derives compare\n",
+    [begin
+         ?assertEqual({Text, {4 + Above, Column, Function}},
+                      {Text, refused_at(Before ++ "fn f(g : (Int) -> Int) =\n" ++ Text)}),
+         ?assertEqual({Text, {4 + Above, Column, Address}},
+                      {Text, refused_at(Before ++ "fn f(g : Address(Int)) =\n" ++ Text)}),
+         ?assertEqual({Text, ok}, {Text, ok(Before ++ "fn f(g : Int) =\n" ++ Text)})
+     end
+     || {Before, Above, Text, Column} <-
+            [{Box, 1, "compare(Box(g), Box(g))", 1},
+             {Box, 1, "#(Box(g), 1) < #(Box(g), 1)", 1},
+             {Box, 1, "List.sort([Box(g)])", 1},
+             {Box, 1, "OrderedSet.fromList([Box(g)])", 1},
+             {Box ++ Derived, 2, "compare(W(Box(g)), W(Box(g)))", 1},
+             {Vec, 3, "total([Vec([g])], Vec([g]))", 1}]],
+    %% the constraint reaches the type of a function that a requirement is
+    %% supplied in
+    ?assertEqual("(List(M.Box(a=))) -> List(M.Box(a=))",
+                 type_of("export " ++ Box ++ "export fn f(xs : List(Box(a))) = List.sort(xs)\n",
+                         f)).
+
+%% report §3.10, §3.9, §5.4: a local `fn` that compares a value of the
+%% enclosing definition is refused where that definition fixes the value's
+%% type later, as the comparison standing in its body is, one local `fn`
+%% deep or two; and accepted at a type with equality.
+local_fn_compares_an_enclosing_value_test() ->
+    Record = fun(Type) -> "type Rec = Rec(field : " ++ Type ++ ")\n" end,
+    Function = "(Int) -> Int, a function type, does not support equality, but it is compared"
+               " here",
+    [begin
+         ?assertEqual({Compared, {5, Column, Function}},
+                      {Compared, refused_at(Record("(Int) -> Int") ++ Text)}),
+         ?assertEqual({Compared, ok}, {Compared, ok(Record("Int") ++ Text)})
+     end
+     || {Compared, Column} <- [{"x == x", 5},
+                               {"let same = fn() = x == x; same()", 23},
+                               {"fn same() = x == x; same()", 17},
+                               {"fn same() = { fn inner() = x == x; inner() }; same()", 32}],
+        Text <- ["fn f(r) : Bool = {\n"
+                 "    let x = r.field;\n"
+                 "    let answer = { " ++ "\n    " ++ Compared ++ " };\n"
+                 "    let _ : Rec = r;\n"
+                 "    answer\n"
+                 "}\n"]].
+
+%% report §3.9, §3.10: what a group's end asks of a type is read once the
+%% whole group is inferred, a module's group and a block's alike: a member
+%% compares a value, or names its type by a variable of its annotation,
+%% and another, which stands after it, fixes that type at its own end, by
+%% a selection it left open.
+group_ends_together_test() ->
+    Group = fun(Same) ->
+                ["fn compared(r) = same(given(r))",
+                 "fn same(" ++ Same ++ " then true else again()",
+                 "fn given(r) = {\n"
+                 "    let _ = again();\n"
+                 "    let picked = r.field;\n"
+                 "    let _ : Rec = r;\n"
+                 "    picked\n"
+                 "}",
+                 "fn again() =\n"
+                 "    match List.last([]) { Some(r) -> compared(r) | None -> false }"]
+            end,
+    Module = fun(Type, Same) ->
+                 "type Rec = Rec(field : " ++ Type ++ ")\n" ++ lists:join("\n", Group(Same))
+             end,
+    Block = fun(Type, Same) ->
+                "type Rec = Rec(field : " ++ Type ++ ")\n"
+                "fn outer(first : Rec) = {\n" ++ lists:join(";\n", Group(Same))
+                    ++ ";\n compared(first)\n}"
+            end,
+    Equal = "x) = if x == x",
+    Annotated = "x : a) = if List.size([x]) == 1",
+    [begin
+         ?assertEqual("(Int) -> Int, a function type, does not support equality, but it is"
+                      " compared here",
+                      refusal(lists:flatten(Text("(Int) -> Int", Equal)))),
+         ?assertEqual(ok, ok(lists:flatten(Text("Int", Equal)))),
+         ?assertEqual("type variable a in the annotation is used as Int",
+                      refusal(lists:flatten(Text("Int", Annotated))))
+     end || Text <- [Module, Block]].
+
 %%
 %% Bitstrings (report §5.11)
 %%
@@ -8106,6 +8344,36 @@ literal_does_not_fit_test() ->
     ?assertEqual(Byte, refusal("fn f(b : Bytes) : Int = match b { <<256>> -> 1 | _ -> 0 }")),
     ?assertEqual(ok, ok("fn f() : Bytes = <<255, -1:signed, 65504.0:size(16)-float>>")),
     ?assertEqual(ok, ok("fn f(n : Int) : Bytes = <<n + 256>>")).
+
+%% report §5.11: a literal is accepted at each end of what its segment
+%% holds and refused one past it, at any width: one whose numbers the host
+%% cannot build too, in a construction and in a pattern. A regression
+%% test: the checker stopped at such a width.
+literal_at_a_segments_ends_test() ->
+    Construct = fun(Segment) -> "fn f() : Bytes = <<" ++ Segment ++ ">>\n" end,
+    Match = fun(Segment) ->
+                "fn f(b : Bytes) : Int = match b { <<" ++ Segment ++ ">> -> 1 | _ -> 0 }\n"
+            end,
+    [begin
+         ?assertEqual({Segment, ok}, {Segment, ok(Construct(Segment))}),
+         ?assertEqual({Segment, ok}, {Segment, ok(Match(Segment))})
+     end || Segment <- ["0", "255", "0:signed", "127:signed", "-1:signed", "-128:signed",
+                        "0:size(0)", "65535:size(16)", "-32768:size(16)-signed",
+                        "5:size(4194304)", "5:size(4194304)-signed", "-5:size(4194304)-signed",
+                        "5:size(8000000000)"]],
+    Unsigned = "the literal does not fit an unsigned segment of ",
+    Signed = "the literal does not fit a signed segment of ",
+    [begin
+         ?assertEqual({Segment, Message}, {Segment, refusal(Construct(Segment))}),
+         ?assertEqual({Segment, Message}, {Segment, refusal(Match(Segment))})
+     end || {Segment, Message} <-
+                [{"256", Unsigned ++ "8 bits, which holds 0 to 255"},
+                 {"128:signed", Signed ++ "8 bits, which holds -128 to 127"},
+                 {"-129:signed", Signed ++ "8 bits, which holds -128 to 127"},
+                 {"-1:size(64)", Unsigned ++ "64 bits, which holds 0 to 18446744073709551615"},
+                 {"-1:size(4194304)", Unsigned ++ "4194304 bits, which holds 0 to 2^4194304 - 1"},
+                 {integer_to_list(1 bsl 71) ++ ":size(72)-signed",
+                  Signed ++ "72 bits, which holds -2^71 to 2^71 - 1"}]].
 
 %% report §5.11: a construction is Bytes; each segment's value has its
 %% specifier's type; the specifiers have their defaults and cannot
@@ -8527,6 +8795,41 @@ requirement_variable_test() ->
                  refusal_and_help("fn f(x : a) : a receiving e needs e.compare = x")),
     ?assertEqual(ok, ok("fn f() : List(a) needs a.compare = []")).
 
+%% report §3.9, §4.6, §4.9: a type variable that a mailbox type holds stands
+%% in a value position, as in any other type: a requirement names it, it is
+%% never none, a value whose type leaves it open is not known whole, and a
+%% top-level `let` that is not generalized leaves it to an annotation. The
+%% mailbox type's own variable stands in an effect position.
+variable_in_a_mailbox_type_test() ->
+    Cell = "export type Cell(a) = Put(a)\n",
+    Larger = Cell ++ "export fn larger(best : a) : Unit receiving Cell(a) needs a.compare =\n"
+             "    receive { Put(next) -> larger(if best < next then next else best) }\n",
+    ?assertEqual("(a) -> Unit receiving M.Cell(a) needs a.compare", type_of(Larger, larger)),
+    ?assertEqual("larger needs the compare of (Int) -> Int, and (Int) -> Int has no compare",
+                 refusal(Larger ++ "fn f() = spawn(fn() = larger(fn(n : Int) = n))\n")),
+    Each = Cell ++ "fn each(fs : List(() -> Unit receiving a)) : Unit receiving Cell(a) =\n"
+           "    receive { Put(_) -> Unit }\n"
+           "fn idle() : Unit = Unit\n"
+           "let idles : List(() -> Unit) = [idle]\n",
+    ?assertEqual({6, 15, "the argument does not fit each: expected List(() -> Unit receiving a),"
+                         " found List(() -> Unit) (a function that receives nothing and one that"
+                         " receives do not match)"},
+                 refused_at(Each ++ "fn f() = each(idles)\n")),
+    Made = Cell ++ "fn made() = fn() = receive { Put(_) -> Unit }\n",
+    ?assertEqual({"the type of server, () -> Unit receiving Cell(a), is not determined, and a"
+                  " top-level `let` whose initializer is no value is not generalized where its"
+                  " type holds a function",
+                  "annotate it, `let server : () -> Unit receiving Cell(...) = ...`"},
+                 refusal_and_help(Made ++ "let server = made()\n")),
+    ?assertEqual(ok, ok(Made ++ "let server : () -> Unit receiving Cell(Int) = made()\n")),
+    ?assertEqual("the type () -> Unit receiving Cell(a) is not known whole here, and Io.show"
+                 " writes a value by its type",
+                 refusal(Made ++ "fn f() : String = Io.show(made())\n")),
+    ?assertEqual("e is an effect variable, and a requirement names a type variable in a value"
+                 " position",
+                 refusal("fn f(g : () -> Unit receiving e) : Unit receiving e needs e.compare ="
+                         " g()\n")).
+
 %% report §4.9, §11.5: a requirement names a variable's member once, the
 %% second naming refused and the first labeled, an operator's and a local
 %% fn's alike; one member on two variables is no repetition. Written with
@@ -8752,6 +9055,56 @@ derives_test() ->
                                 "    compare(x, y)\n"
                                 "export type Holder(a) = Holder(Wrap(a)) derives compare\n",
                                 'Holder', compare)).
+
+%% report §3.5, §3.12, §4.9: a derived compare's requirement is read from the
+%% type its field's member is declared at, an alias in either read as its
+%% expansion, and through whatever part of that type holds the variable, a
+%% tuple's component and a function's result among them, in one module and
+%% from another.
+derives_through_a_members_type_test() ->
+    Pair = "export type Pair(a, b) = Pair(first : a, second : b)\n"
+           "export type alias Ranked(a) = Pair(Int, a)\n"
+           "export type alias Flip(x, y) = Pair(y, x)\n",
+    Compare = fun(Type) ->
+                  "export fn Pair.compare(l : " ++ Type ++ ", r : " ++ Type ++ ") : Ordering"
+                  " needs a.compare = Equal\n"
+              end,
+    Board = fun(Type) ->
+                "export type Board(a, b) = Board(" ++ Type ++ ") derives compare\n"
+            end,
+    [begin
+         Given = {Declared, Field},
+         Printed = "(M.Board(a, b), M.Board(a, b)) -> Ordering" ++ Requirement,
+         ?assertEqual({Given, Printed},
+                      {Given, member_type_of(Pair ++ Compare(Declared) ++ Board(Field), 'Board',
+                                             compare)}),
+         Qualified = re:replace(Field, "Pair|Ranked|Flip", "A.&", [global, {return, list}]),
+         ?assertEqual({Given, ok},
+                      {Given, imported(Pair ++ Compare(Declared), Board(Qualified))})
+     end || {Declared, Field, Requirement} <-
+                [{"Ranked(a)", "Ranked(b)", " needs b.compare"},
+                 {"Ranked(a)", "Pair(Int, a)", " needs a.compare"},
+                 {"Flip(a, b)", "Pair(a, b)", " needs b.compare"},
+                 {"Pair(Int, List(a))", "Pair(Int, List(a))", " needs a.compare"},
+                 {"Pair(Int, Pair(a, b))", "Pair(Int, Flip(a, b))", " needs b.compare"},
+                 {"Pair(Int, #(b, a))", "Pair(Int, #(b, a))", " needs a.compare"},
+                 {"Pair(Int, () -> a)", "Pair(Int, () -> a)", " needs a.compare"}]],
+    ?assertEqual("compare needs Pair(Int, a).compare : (Pair(Int, a), Pair(Int, a)) -> Ordering,"
+                 " and the member's type is (Pair(Int, List(c)), Pair(Int, List(c))) -> Ordering",
+                 refusal(Pair ++ Compare("Pair(Int, List(a))") ++ Board("Pair(Int, a)"))).
+
+%% report §4.8, §4.9: a member refused for its signature, which takes any
+%% type, supplies a requirement at its own type with that one error. A
+%% regression test: the checker supplied the member's own requirement at
+%% that type without end.
+misshapen_member_supplies_test() ->
+    Pair = "type Pair = Pair(Int)\n"
+           "fn Pair.compare(l : a, r : a) : Ordering needs a.compare = compare(l, r)\n",
+    [?assertEqual(["Pair.compare must have the type (Pair, Pair) -> Ordering needs a.compare, not"
+                   " (a, a) -> Ordering needs a.compare"], refusals(Pair ++ Use))
+     || Use <- ["fn f() = List.sort([Pair(1)])\n",
+                "fn f() = Pair(1) < Pair(2)\n",
+                "type Both = Both(Pair) derives compare\n"]].
 
 %% report §3.10, §9.3, §9.6, §4.9, §3.5: a tuple and a list are ordered
 %% where every component type is, component by component, and Option and
@@ -11583,6 +11936,15 @@ code_running_result_variable_test() ->
                  peer_refusal("fn id(x : a) : a = x\n"
                               "fn f() : Int = List.size(Code.running(id))\n")).
 
+%% report §11.5, Appendix E.28: a function whose signature has an error is
+%% listed by a `Code.running` with no error of its own, the signature's
+%% being the one the module has.
+code_running_of_a_failed_signature_test() ->
+    {error, Diagnostics} = with_peer("fn work(x : Nope) : Unit = Unit\n"
+                                     "fn watch() : Int = List.size(Code.running(work))\n"),
+    ?assertEqual(["unknown type Nope"],
+                 [Message || #diagnostic{message = Message} <- Diagnostics]).
+
 %% report §11.5: where no name is near, the one to three names of its kind
 %% that the namespace exports that begin with the one written, so
 %% compared, are named in order by code point, one, two or three; more
@@ -12183,6 +12545,27 @@ alias_is_no_constructor_test() ->
     ?assertEqual({"unknown constructor Point", Help},
                  refusal_and_help("type alias Point = #(Int, Int)\n"
                                   "fn f(x : Point) : Int = match x { Point(a) -> a }\n")).
+
+%% report §3.12, §3.9, §11.5: an alias at another number of arguments than
+%% it takes, in the body of an alias that a field of a recursive type
+%% names, is refused at that body and nowhere else.
+alias_arity_beside_a_recursive_type_test() ->
+    Pair = "type alias Pair(a, b) = #(a, b)\n",
+    [begin
+         {error, Diagnostics} = check(Text),
+         ?assertEqual({Text, [{ErrorCode, Line, Message}]},
+                      {Text, [{Code, element(1, ern_diagnostic:span(Span)), Found}
+                              || #diagnostic{code = Code, span = Span, message = Found}
+                                     <- Diagnostics]})
+     end || {Text, ErrorCode, Line, Message} <-
+                [{Pair ++ "type alias Kids = Pair(Tree)\ntype Tree = Node(Kids) | Leaf\n",
+                  'type-argument-count', 2, "Pair takes 2 type arguments, not 1"},
+                 {Pair ++ "type alias Kids = Pair(Tree)\n"
+                          "type Tree = Node(Kids) | Wrap(Tree)\n",
+                  'type-argument-count', 2, "Pair takes 2 type arguments, not 1"},
+                 {Pair ++ "type alias Kids(a) = List(Pair(Tree(a), Int, Int))\n"
+                          "type Tree(a) = Node(Kids(a)) | Wrap(Tree(a)) | Leaf(a)\n",
+                  'type-argument-count', 2, "Pair takes 2 type arguments, not 3"}]].
 
 %% report §3.1, §3.12: a constructor named as an alias is refused, with the
 %% alias and the wrapper where what is written reads as the alias, and the

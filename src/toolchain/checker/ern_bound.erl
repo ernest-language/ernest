@@ -36,9 +36,9 @@
 %% Report §3.11: false where a value of the type crosses to another node,
 %% and else what binds it there, as a phrase: a function, a value of a
 %% foreign type, an alarm, the address of a resource or its message type,
-%% or an address or a reply whose message type is bound, read through what the type holds,
-%% a private type of another module among it (§11.1, ern_typecheck:found_in/3), as a
-%% message ends with it (binds/3).
+%% or an address or a reply whose message type is bound, read through what
+%% the type holds, a private type of another module among it (§11.1,
+%% ern_typecheck:found_in/3), as a message ends with it (binds/3).
 -spec binds(ern_types:type(), ern_typecheck:env()) -> false | string().
 binds(Type, Env) ->
     binds(Type, message, Env).
@@ -321,10 +321,18 @@ running_argument(_) -> "a function an expression computes".
 %% The type is the declaration's as the checker holds it, a scheme's own
 %% variables apart from the type state's (ern_typecheck:declaration_type/2),
 %% and prints so; its variables are read in a state of none, since no
-%% substitution here applies to a scheme's own.
-declared_running(Span, {Written, Declared}, Scheme, Never, Env) ->
+%% substitution here applies to a scheme's own. Report §11.5: a declaration
+%% whose signature has an error has a variable for its type, and the error
+%% is that one's alone.
+declared_running(Span, Names, Scheme, Never, Env) ->
     TypeState = ern_typecheck:type_state(Env),
-    {tfn, _, Effect, Result} = Type = ern_typecheck:declaration_type(Scheme, TypeState),
+    case ern_typecheck:declaration_type(Scheme, TypeState) of
+        {tvar, _} -> ok;
+        {tfn, _, _, _} = Type -> function_running(Span, Names, Type, Scheme, Never, TypeState)
+    end.
+
+function_running(Span, {Written, Declared}, {tfn, _, Effect, Result} = Type, Scheme, Never,
+                 TypeState) ->
     Shown = fun(Part) ->
                 ern_types:format_scheme(Scheme#scheme{type = Part, requirement = []}, TypeState)
             end,

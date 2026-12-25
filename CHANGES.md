@@ -18,6 +18,19 @@ What changed:
 - A spawn on a peer of a function that calls `Io.show` at a type built from a requirement's type variable refused, as one that uses `a.show` by itself is. It was accepted, and `ern build` ended in an internal error or the peer showed the value without the type's `show`: §3.11, §4.9.
 - `Code.running` listing a process that waits in the body of a clause with alternatives, `Ping(=reply) or Ask(=reply) -> ...`, where it listed none: Appendix E.28.
 - A fault's trace naming the function whose last expression is a bitstring that is not byte-aligned, where it began at the caller. The frame of a bitstring whose size is past the host's limit has its line: Appendix E.21.
+- A member that a requirement is supplied with keeping its equality constraint, `List.sort([Box(f)])` of a function `f` refused where `fn Box.compare` tests what the box holds with `==`, as `Box(f) < Box(f)` is. The program was accepted, and it compared two functions, or two addresses: §3.10, §4.9.
+- A comparison in a local `fn` of a value of the function around it refused where the value proves to be a function or an address, as the same comparison outside the `fn` is. It was accepted: §3.10, §5.4.
+- Functions that use one another read alike in whatever order they are written, where some programs were accepted in one order and refused in another. A `==` on a function's value among them is refused, and so is an annotation's type variable that they use as one type: §3.9, §3.10.
+- A member and a function that use each other compiled, `fn Tree.compare` that calls a function that sorts trees, where `ern build` refused the program or ended in an internal error: §3.9, §4.8.
+- A type variable inside a mailbox type, the `a` of `receiving Pairs(a)`, read as one in any other type. A requirement may name it, `fn larger() : Unit receiving Pairs(a) needs a.compare`, which was refused. It is never none, where a call could give the type `receiving Cell(none)` or end `ern build` in an internal error. A top-level `let` and an `Io.show` whose type leaves such a variable open are refused until an annotation fixes it: §3.9, §4.6, §4.9.
+- A `derives compare` over a field whose type declares its `compare` at an alias, a tuple or a function type, `fn Pair.compare(l : Ranked(a), r : Ranked(a))`, compiled. It was refused with a help to change a signature that the program does not write: §3.5, §3.12.
+- A call that gives a function to another module's abstract type accepted wherever that module may write it, where one was refused if the type holds the function through a private type: §3.9, §11.1.
+- A `Map`'s key in an annotation putting the equality constraint on the type variables the key holds and on no other, `Map(Tag(a), Int)` of a `type Tag(a) = Tag(Int)` constraining no `a`: §3.10.
+- A member declared at any type, `fn Pair.compare(l : a, r : a)` with `needs a.compare`, refused where the program sorts pairs, where `ern build` never ended: §4.8.
+- An alias written at another number of arguments than it takes, inside an alias that a recursive type names, refused where it stands, where `ern build` ended in an internal error: §3.12.
+- `Code.running` of a function whose signature names an unknown type refused for that type alone, where `ern build` ended in an internal error: Appendix E.28.
+- A literal in a bitstring segment of 4,194,304 bits or more checked as in any other, where `ern build` ended in an internal error. A refusal at a segment wider than 64 bits writes what it holds as `0 to 2^128 - 1`: §5.11.
+- The label `Down here is this module's type, and the prelude's is Prelude.Down` given for a foreign type too. It is no longer given for a parameter or a `let` that has the name of a function of the module: §4.2, §11.5.
 - A block of 4,000 local `fn`s that name one another built in 1.6 s, where it took 22 s: §5.4.
 
 ## 0.16.1, 2026-12-25

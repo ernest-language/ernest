@@ -11,7 +11,7 @@
          instance/2, unknown_instance/2, value_positions_marked/2, replace_variables/2,
          mismatch_pair/3, format/2, format_annotation/2, format_pair/4, format_pair/5,
          instance_names/3, named_as_declared/2, value_variables/2, equality_variables/2,
-         value_args/3, args_in_value/3, set_scope/5, printing/1, from_root/2, set_forms/2,
+         value_args/3, value_positions/2, set_scope/5, printing/1, from_root/2, set_forms/2,
          code_namespace/2, as_code/1, set_effect_params/2, set_held_params/2, with_in_scope/2,
          type_name_text/2, format_scheme/2, format_with_requirement/3, format_call/4,
          format_params/3, format_error/1]).
@@ -415,10 +415,10 @@ monomorphic(Type) -> #scheme{quantified = [], type = Type}.
 %% stands in one of the scheme's type is marked again at each instance,
 %% and one that stands in none, whose body called `self` or `monitor`
 %% without showing the address, may be none at a call (§3.9).
--spec generalize(type(), type_state()) -> {#scheme{}, type_state()}.
+-spec generalize(type(), type_state()) -> #scheme{}.
 generalize(Type, TypeState) -> generalize(Type, [], TypeState).
 
--spec generalize(type(), [id()], type_state()) -> {#scheme{}, type_state()}.
+-spec generalize(type(), [id()], type_state()) -> #scheme{}.
 generalize(Type, Keep, #type_state{level = Level, variables = Variables} = TypeState) ->
     Quantifies = fun(Id) ->
                      (maps:get(Id, Variables))#type_variable.level > Level
@@ -431,7 +431,7 @@ generalize(Type, Keep, #type_state{level = Level, variables = Variables} = TypeS
                                           Name <- [(maps:get(Id, Variables))#type_variable.name],
                                           Name =/= undefined]),
     Quantified = [{Id, (maps:get(Id, Variables))#type_variable.restrictions} || Id <- Ids],
-    {#scheme{quantified = Quantified, type = Elided, names = Names}, TypeState}.
+    #scheme{quantified = Quantified, type = Elided, names = Names}.
 
 %% Report §3.9, §11.5: a function type's own effect variable that occurs
 %% nowhere else in the type, is not process-only and is one Elides takes,
@@ -479,9 +479,10 @@ count_variables({tfn, Params, Effect, Result}, Counts) ->
     lists:foldl(fun count_variables/2, Counts, Params ++ [Effect, Result]);
 count_variables(none, Counts) -> Counts.
 
+effect_positions({tfn, Params, {tvar, Id}, Result}, Acc) ->
+    lists:foldl(fun effect_positions/2, [Id | Acc], Params ++ [Result]);
 effect_positions({tfn, Params, Effect, Result}, Acc) ->
-    Acc1 = case Effect of {tvar, Id} -> [Id | Acc]; _ -> Acc end,
-    lists:foldl(fun effect_positions/2, Acc1, Params ++ [Result]);
+    lists:foldl(fun effect_positions/2, Acc, Params ++ [Effect, Result]);
 effect_positions({tcon, _, Args}, Acc) -> lists:foldl(fun effect_positions/2, Acc, Args);
 effect_positions({ttuple, Elements}, Acc) -> lists:foldl(fun effect_positions/2, Acc, Elements);
 effect_positions(_, Acc) -> Acc.
@@ -754,7 +755,7 @@ effect_only_variables(Type, TypeState) ->
 %% occurs in no value position of the type's fields.
 -spec value_variables(type() | none, type_state()) -> [id()].
 value_variables(Type, #type_state{effect_params = EffectParams}) ->
-    lists:usort(value_positions(Type, EffectParams, [])).
+    lists:usort(value_positions(Type, EffectParams)).
 
 %% Report §3.10: the variable ids a substituted type holds, which `==` on a
 %% value of it gives the equality constraint: a tuple holds its components,
@@ -764,7 +765,7 @@ value_variables(Type, #type_state{effect_params = EffectParams}) ->
 %% equality, is read as value_variables/2 reads it.
 -spec equality_variables(type() | none, type_state()) -> [id()].
 equality_variables(Type, #type_state{held_params = HeldParams}) ->
-    lists:usort(value_positions(Type, HeldParams, [])).
+    lists:usort(value_positions(Type, HeldParams)).
 
 %% The arguments of a type in value positions, those whose parameter occurs
 %% in a value position of the type's fields (report §3.9).
@@ -791,20 +792,29 @@ args_in_value(QualifiedName, Args, IsValue) ->
 %% `receiving`.
 effect_variables(Type) -> lists:usort(effect_positions(Type, [])).
 
-value_positions({tvar, Id}, _EffectParams, Acc) ->
+%% Report §3.9: the variable ids in value positions of a substituted type,
+%% given which parameters of the declared types are ones, IsValue
+%% (args_in_value/3): a mailbox type's variable alone stands in an effect
+%% position, and one a mailbox type holds as in any other type.
+-spec value_positions(type() | none, #{qualified_name() => [boolean()]}) -> [id()].
+value_positions(Type, IsValue) ->
+    value_positions(Type, IsValue, []).
+
+value_positions({tvar, Id}, _IsValue, Acc) ->
     [Id | Acc];
-value_positions({tcon, QualifiedName, Args}, EffectParams, Acc) ->
-    value_positions_list(args_in_value(QualifiedName, Args, EffectParams), EffectParams, Acc);
-value_positions({ttuple, Elements}, EffectParams, Acc) ->
-    value_positions_list(Elements, EffectParams, Acc);
-value_positions({tfn, Params, _Effect, Result}, EffectParams, Acc) ->
-    value_positions_list(Params ++ [Result], EffectParams, Acc);
-value_positions(none, _EffectParams, Acc) ->
+value_positions({tcon, QualifiedName, Args}, IsValue, Acc) ->
+    value_positions_list(args_in_value(QualifiedName, Args, IsValue), IsValue, Acc);
+value_positions({ttuple, Elements}, IsValue, Acc) ->
+    value_positions_list(Elements, IsValue, Acc);
+value_positions({tfn, Params, {tvar, _}, Result}, IsValue, Acc) ->
+    value_positions_list(Params ++ [Result], IsValue, Acc);
+value_positions({tfn, Params, Effect, Result}, IsValue, Acc) ->
+    value_positions_list(Params ++ [Effect, Result], IsValue, Acc);
+value_positions(none, _IsValue, Acc) ->
     Acc.
 
-value_positions_list(Types, EffectParams, Acc) ->
-    lists:foldl(fun(Type, TypeAcc) -> value_positions(Type, EffectParams, TypeAcc) end, Acc,
-                Types).
+value_positions_list(Types, IsValue, Acc) ->
+    lists:foldl(fun(Type, TypeAcc) -> value_positions(Type, IsValue, TypeAcc) end, Acc, Types).
 
 %% The module being checked, the session's types, the prelude's type names
 %% they hide, which print as `Prelude.x` (report §11.5), and the names the

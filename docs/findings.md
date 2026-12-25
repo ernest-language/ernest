@@ -69,14 +69,14 @@ Each build is an agent's, from a brief that names its lines. A line under *By th
 
 **The checker**
 
-- **C2a 2, 3**: two holes in equality's soundness, first: functions and addresses are compared.
-- **C2a 1, 4, 5**: three crashes of the compiler.
-- **C2a 6, 7, 8, 10, 12, 13**: sound programs refused, and two notes. C2a 6's code follows §3.9's value positions as the report has them.
+- **C2a 2, 3**: two holes in equality's soundness, first: functions and addresses are compared. Done 2026-12-25.
+- **C2a 1, 4, 5**: three crashes of the compiler. Done 2026-12-25.
+- **C2a 6, 7, 8, 10, 12, 13**: sound programs refused, and two notes. C2a 6's code follows §3.9's value positions as the report has them. Done 2026-12-25.
 - **C2a 11**: an unsound program accepted, a peer's body that shows a value of a requirement's type. Done 2026-12-25, with the emitter's build.
-- **C2a 14**: a test for each rule named.
-- **C2a 15, 16, 17, 18, 19, 20, 21, 22, 23, 24**: names, comments and code written twice.
+- **C2a 14**: a test for each rule named. Done 2026-12-25.
+- **C2a 15, 16, 17, 18, 19, 20, 21, 22, 23, 24**: names, comments and code written twice. Done 2026-12-25.
 
-The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the compiler, `ern_typecheck:literal_fits/4` raising `system_limit`.
+The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the compiler, `ern_typecheck:literal_fits/4` raising `system_limit`. Done 2026-12-25.
 
 **The runtime's processes**
 

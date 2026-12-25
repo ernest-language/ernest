@@ -81,11 +81,11 @@ free_names(Node, Bound) ->
     [Name || #e_var{name = Name} <- free_uses(Node, Bound)].
 
 %% Report §5.4, §3.11: the uses of the unqualified names free in an
-%% expression, outside the names Bound around it, each a name node with
-%% what the checker set on it, once for each use. A lambda's parameters, a
-%% clause's pattern, a block's bindings from the statement after them and
-%% a local fn's name throughout its block bind. A pattern's bitstring size
-%% expressions read names too (§5.11).
+%% expression or a declaration, outside the names Bound around it, each a
+%% name node with what the checker set on it, once for each use. A fn's or
+%% a lambda's parameters, a clause's pattern, a block's bindings from the
+%% statement after them and a local fn's name throughout its block bind. A
+%% pattern's bitstring size expressions read names too (§5.11).
 -spec free_uses(term(), [atom()]) -> [#e_var{}].
 free_uses(Node, Bound) ->
     lists:reverse(free_uses(Node, Bound, [])).
@@ -100,6 +100,8 @@ free_uses(#e_block{statements = Statements}, Bound, Met) ->
     Fns = [Name || #fn_declaration{name = Name} <- Statements],
     {_, Met1} = lists:foldl(fun statement_free_uses/2, {Fns ++ Bound, Met}, Statements),
     Met1;
+free_uses(#fn_declaration{params = Params, body = Body}, Bound, Met) ->
+    free_uses(Body, param_names(Params) ++ Bound, Met);
 free_uses(#clause{pattern = Pattern, guard = Guard, body = Body}, Bound, Met) ->
     Bound1 = bound_names(Pattern) ++ Bound,
     Met1 = lists:reverse(pattern_free_uses(Pattern, Bound), Met),
@@ -116,8 +118,6 @@ free_uses(_, _, Met) ->
 statement_free_uses(#binding{pattern = Pattern, expr = Expr}, {Bound, Met}) ->
     {bound_names(Pattern) ++ Bound,
      lists:reverse(pattern_free_uses(Pattern, Bound), free_uses(Expr, Bound, Met))};
-statement_free_uses(#fn_declaration{params = Params, body = Body}, {Bound, Met}) ->
-    {Bound, free_uses(Body, param_names(Params) ++ Bound, Met)};
 statement_free_uses(Statement, {Bound, Met}) ->
     {Bound, free_uses(Statement, Bound, Met)}.
 

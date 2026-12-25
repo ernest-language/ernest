@@ -6942,6 +6942,67 @@ derived_compare_test() ->
     ?assertEqual(<<"[M.Dot, M.Circle(2), M.Circle(3), M.Rect(w = 1, h = 1), M.Rect(w = 1, h = 2)]\n"
                    "true\ntrue\nEqual\n">>, Output).
 
+%% report §3.9, §4.8, §4.9: a member and a function that sorts by it, each
+%% of which uses the other, order the values of two types, each by the
+%% compare its use supplies.
+member_and_function_of_one_group_test() ->
+    {ok, Output} =
+        ern_program:run(
+            "type Tree(a) = Leaf(a) | Node(List(Tree(a)))\n"
+            "fn ordered(trees : List(Tree(a))) : List(Tree(a)) needs a.compare = List.sort(trees)\n"
+            "fn Tree.compare(l : Tree(a), r : Tree(a)) : Ordering needs a.compare =\n"
+            "    match #(l, r) {\n"
+            "        #(Leaf(x), Leaf(y)) -> compare(x, y)\n"
+            "      | #(Leaf(_), Node(_)) -> Less\n"
+            "      | #(Node(_), Leaf(_)) -> Greater\n"
+            "      | #(Node(xs), Node(ys)) -> compare(ordered(xs), ordered(ys))\n"
+            "    }\n"
+            "export fn main() : Unit = {\n"
+            "    Io.println(Io.show(ordered([Node([Leaf(1)]), Leaf(2), Leaf(1)])));\n"
+            "    let one = Node([Leaf(\"b\"), Leaf(\"a\")]);\n"
+            "    Io.println(Io.show(compare(one, Node([Leaf(\"a\"), Leaf(\"b\")]))))\n"
+            "}\n"),
+    ?assertEqual(<<"[M.Leaf(1), M.Leaf(2), M.Node([M.Leaf(1)])]\nEqual\n">>, Output).
+
+%% report §3.9, §4.9: a server whose messages hold a type variable names
+%% its member in a requirement, and orders by the compare its spawn
+%% supplies.
+requirement_of_a_mailbox_types_variable_test() ->
+    {ok, Output} =
+        ern_program:run(
+            "type Pairs(a) = Larger(first : a, second : a, reply : Reply(a))\n"
+            "fn larger() : Unit receiving Pairs(a) needs a.compare =\n"
+            "    receive {\n"
+            "        Larger(=first, =second, =reply) -> {\n"
+            "            answer(reply, if first < second then second else first);\n"
+            "            larger()\n"
+            "        }\n"
+            "    }\n"
+            "export fn main() : Unit = {\n"
+            "    let server = spawn(fn() : Unit receiving Pairs(String) = larger());\n"
+            "    let question = fn(reply) = Larger(first = \"b\", second = \"a\", =reply);\n"
+            "    Io.println(Io.show(Address.call(server, question, 5000)))\n"
+            "}\n"),
+    ?assertEqual(<<"Some(\"b\")\n">>, Output).
+
+%% report §3.5, §3.12, §4.9: a derived compare orders a field by the member
+%% declared at an alias of its type, whose requirement it takes at the
+%% parameter the alias puts there.
+derived_compare_through_an_alias_test() ->
+    {ok, Output} =
+        ern_program:run(
+            "type Pair(a, b) = Pair(first : a, second : b)\n"
+            "type alias Flip(x, y) = Pair(y, x)\n"
+            "fn Pair.compare(l : Flip(a, b), r : Flip(a, b)) : Ordering needs a.compare =\n"
+            "    compare(l.second, r.second)\n"
+            "type Box(a, b) = Box(Pair(a, b)) derives compare\n"
+            "fn box(n : Int, text : String) = Box(Pair(first = fn() = n, second = text))\n"
+            "export fn main() : Unit = {\n"
+            "    Io.println(Io.show(compare(box(2, \"a\"), box(1, \"b\"))));\n"
+            "    Io.println(Io.show(compare(box(2, \"a\"), box(1, \"a\"))))\n"
+            "}\n"),
+    ?assertEqual(<<"Less\nEqual\n">>, Output).
+
 %% report §5.6, §4.9: a record filled from a namespace holds its
 %% declarations, a requirement's members supplied at the record's type;
 %% written after the code
