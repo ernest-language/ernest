@@ -29,6 +29,9 @@ shell, its server ernest-httpd 0.7.0 on Ernest 0.16.0, as a patch's deploy leave
 stays at 0.x, with no promise of stability, and 1.0 has no date (the log's *Ernest Stays at
 0.x*).
 
+The code half of a full review ran over `45f23c36` on 2026-12-25, and its findings are open in
+[`findings.md`](findings.md). They come before the milestone's other items (item 383).
+
 A finding that an item names as a release review's is a line of `docs/findings.md` as it stood
 at a commit, by the release the review came before:
 
@@ -47,6 +50,15 @@ at a commit, by the release the review came before:
 
 - **373. The developer documents' sentences**, built (the log's *The Developer Documents'
   Sentences, Built*).
+
+- **383. The full review's findings** ([`findings.md`](findings.md), the log's *The Full Review's
+  Code Half, Sorted*). Its lines stand by build, in no order between the builds but one: the
+  canonical form and the emitter, and the checker's two holes in equality, come first. Each
+  build is an agent's, from a brief that names its lines, and `make test` runs before its commit.
+  The lines under *To decide with the user* are taken one at a time, and each verdict is then
+  built as the others are. The security lines stand outside the repository, in the session's
+  notes, until their fix is pushed. What is left: every build, and the decisions. `make
+  test-full` runs before the commit that closes the item.
 
 - **354. A shown constructor's whole name** (issue 121, the log's *The Issues of ernest-httpd's
   0.7.0 Review, Planned* and *A Shown Constructor's Whole Name, Decided*). `Io.show` writes a

@@ -1220,7 +1220,8 @@ log_index_names_every_section_test() ->
                 || File <- ern_repository:files(["docs/log/*.md"]),
                    {2, Head, Anchor} <- anchored(heads(ern_repository:read(File))),
                    Head =/= <<"Index">>],
-    Titles = [hd(binary:split(Head, <<", 2026-">>)) || {_, Head, _} <- Sections],
+    Titles = [re:replace(Head, ", \\d{4}-\\d{2}-\\d{2}$", "", [{return, binary}])
+              || {_, Head, _} <- Sections],
     ?assert(length(Titles) > 500),
     ?assertEqual([], Titles -- [Name || [Name, _, _] <- Named]),
     Places = [{File, Anchor} || {File, _, Anchor} <- Sections],
