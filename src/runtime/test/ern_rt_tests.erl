@@ -6830,12 +6830,39 @@ held_until_the_entry_ends() ->
     MonitorRef = erlang:monitor(process, ern_rt:entry_process()),
     receive {'DOWN', MonitorRef, process, _, _} -> true end.
 
+%% report §5.11: a signed segment of n bits holds -2^(n-1) to 2^(n-1) - 1
+%% and an unsigned one 0 to 2^n - 1, however wide, and a negative size holds
+%% no value. A regression test: a signed segment too wide for the host to
+%% make its bound held no value, and 0 at a negative size was refused by
+%% the host, the cause naming neither
+segment_range_test() ->
+    Holds = fun(Value, Bits, Sign) ->
+                try ern_bits:int(Value, Bits, Sign) =:= Value
+                catch throw:{ern, fault, <<"segment overflow: ", _/binary>>} -> false
+                end
+            end,
+    [?assertEqual({Bits, [false, true, true, false]},
+                  {Bits, [Holds(Value, Bits, signed)
+                          || Value <- [-Half - 1, -Half, Half - 1, Half]]})
+     || Bits <- [1, 2, 8, 64, 65], Half <- [1 bsl (Bits - 1)]],
+    [?assertEqual({Bits, [false, true, true, false]},
+                  {Bits, [Holds(Value, Bits, unsigned)
+                          || Value <- [-1, 0, (1 bsl Bits) - 1, 1 bsl Bits]]})
+     || Bits <- [0, 1, 8, 64, 65]],
+    [?assert(Holds(Value, Bits, signed))
+     || Bits <- [4194304, 80000000, 1 bsl 70], Value <- [5, -5, 0, -1]],
+    [?assertNot(Holds(Value, Bits, Sign))
+     || Sign <- [signed, unsigned], Bits <- [-1, -8, -(1 bsl 70)], Value <- [-1, 0, 5]],
+    [?assertNot(Holds(Value, 0, signed)) || Value <- [-1, 0, 1]].
+
 %% report §5.11: a segment overflow's cause says what did not fit,
 %% the value and the segment's width, where the check knows them. A
 %% regression test, written after the code: the cause named neither; it
 %% does not cover the frame's line, the emitter's
 segment_overflow_cause_test() ->
     Cause = fun(Check) -> try Check() catch throw:{ern, fault, Text} -> Text end end,
+    ?assertEqual(<<"segment overflow: 0 does not fit -8 bits">>,
+                 Cause(fun() -> ern_bits:int(0, -8, unsigned) end)),
     ?assertEqual(<<"segment overflow: 300 does not fit 8 bits">>,
                  Cause(fun() -> ern_bits:int(300, 8, unsigned) end)),
     ?assertEqual(<<"segment overflow: -129 does not fit 8 signed bits">>,

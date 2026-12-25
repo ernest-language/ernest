@@ -315,13 +315,14 @@ tells() ->
 %% changed `limits` is read and checked, and the node keeps the limits it
 %% booted with until its next start, and says so.
 %%
-%% The node says that it read the file, each peer added, removed or
+%% The node says that it read the file, each peer removed, added or
 %% renamed, and that a change to `limits` holds from its next start, or why
 %% the reload was refused. Whatever fails as the file is read and checked
 %% refuses the reload, the host's reason named where it is not a refusal,
 %% so that the signal handler, in whose process this runs, never fails and
-%% the node takes every later signal; the measures, the one
-%% change made before the checks end, are restored where theirs fails
+%% the node takes every later signal. Two changes are made before the
+%% checks end: a missing certificate, which is the key's and stays, and the
+%% measures, which are restored where theirs fails
 %% (ern_node:measures_changed/3).
 -spec reload() -> ok.
 reload() ->
@@ -366,10 +367,12 @@ changed(#configuration{config_dir = ConfigDir, public_key = Key, listen = Listen
     %% handler too, and so every later signal. Its cast waits for nothing.
     lists:foreach(fun(#peer{public_key = Old}) -> net_kernel:async_disconnect(name(Old)) end,
                   Removed),
-    [["the peer ", Name, " was added"]
-     || #peer{name = Name, public_key = Added} <- NewPeers,
-        not lists:keymember(Added, #peer.public_key, Peers)]
-        ++ [["the peer ", Name, " was removed"] || #peer{name = Name} <- Removed]
+    %% the removals first, since a peer whose key changed is one removed and
+    %% one added under one name
+    [["the peer ", Name, " was removed"] || #peer{name = Name} <- Removed]
+        ++ [["the peer ", Name, " was added"]
+            || #peer{name = Name, public_key = Added} <- NewPeers,
+               not lists:keymember(Added, #peer.public_key, Peers)]
         ++ [["the peer ", Name, " is now named ", NewName]
             || #peer{name = Name, public_key = PeerKey} <- Peers,
                #peer{name = NewName, public_key = NewPeerKey} <- NewPeers,
@@ -435,7 +438,7 @@ peer(Host) ->
 %% may give falsely, and checks no dialed name against a certificate that
 %% signs itself, so on the client's side the rule takes a key only where it
 %% gives the host dialed (dialed/0), and the node says which peer answered
-%% the dial of which.
+%% the dial of which, or that a node not listed answered the dial of which.
 -spec verify(#'OTPCertificate'{}, term(), client | server) ->
           {valid, client | server} | {unknown, client | server} | {fail, term()}.
 verify(_Certificate, {extension, _}, Side) ->
@@ -451,8 +454,19 @@ verify(Certificate, _Event, Side) ->
                                           " than its key gives"]),
             {fail, other_host};
         {{unlisted, Digest}, _} ->
-            say_later(["a node with the key ", Digest, " was refused: no peer has its key"]),
+            say_later(["a node with the key ", Digest, " was refused: no peer has its key",
+                       dial_answered(Side)]),
             {fail, not_listed}
+    end.
+
+%% What the line of a node refused for its key adds where this node dialed
+%% it: the peer whose dial it answered, or nothing where that is not known.
+dial_answered(server) ->
+    [];
+dial_answered(client) ->
+    case dialed() of
+        {dialed, Host} -> ["; it answered the dial of ", host_named(Host)];
+        unknown -> []
     end.
 
 %% A listed key whose certificate names its own host: taken on the server's

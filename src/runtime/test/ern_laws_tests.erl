@@ -782,7 +782,7 @@ float_laws_test_() ->
     laws([{"abs, min, max, negate, compare", fun two_floats/1, fun float_order/1},
           {"round to the nearest, ties to even; truncate, floor, ceil", fun finite/1,
            fun float_roundings/1},
-          {"sqrt, log, asin, acos: None outside their domains", fun finite/1,
+          {"sqrt, log, asin, acos: the host's, None outside their domains", fun finite/1,
            fun float_domains/1},
           {"pow: None for a negative base to a fraction and for 0 to a negative power",
            fun float_and_exponent/1, fun float_pow/1},
@@ -822,12 +822,19 @@ float_roundings(Real) ->
     Float(round)(Real) =:= round_even(Real) andalso Float(truncate)(Real) =:= trunc(Real)
         andalso Float(floor)(Real) =:= floor(Real) andalso Float(ceil)(Real) =:= ceil(Real).
 
+%% Report Appendix E.9, §3.1: `sqrt`, `log`, `asin` and `acos` are the
+%% host's floating-point library's within their domains, none a negative
+%% zero, and None outside them.
 float_domains(Real) ->
     Float = ern_named:functions('ern@float'),
-    is_tuple(Float(sqrt)(Real)) =:= (Real >= 0)
-        andalso is_tuple(Float(log)(Real)) =:= (Real > 0)
-        andalso is_tuple(Float(asin)(Real)) =:= (abs(Real) =< 1)
-        andalso is_tuple(Float(acos)(Real)) =:= (abs(Real) =< 1).
+    lists:all(fun({Name, true, Host}) ->
+                      {'Some', Answer} = Float(Name)(Real),
+                      Answer == Host(Real) andalso Answer =/= -0.0;
+                 ({Name, false, _}) ->
+                      Float(Name)(Real) =:= 'None'
+              end, [{sqrt, Real >= 0, fun math:sqrt/1}, {log, Real > 0, fun math:log/1},
+                    {asin, abs(Real) =< 1, fun math:asin/1},
+                    {acos, abs(Real) =< 1, fun math:acos/1}]).
 
 float_pow({Base, Exponent}) ->
     Float = ern_named:functions('ern@float'),

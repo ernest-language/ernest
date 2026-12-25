@@ -260,8 +260,9 @@ unit_load_fills_table_test() ->
         ?assertEqual({absent, [Answer, Missing]}, receive {absent, _} = Absent -> Absent end),
         Called = ern_code:called(Unit),
         ?assertEqual(#{Unit => true}, Called),
-        ?assertEqual([{Unit, lists, reverse}], ern_code:foreign(Called, ['Tablefill', backwards])),
-        ?assertEqual([{Unit, lists, reverse}],
+        ?assertEqual([{Unit, {lists, reverse, 1}}],
+                     ern_code:foreign(Called, ['Tablefill', backwards])),
+        ?assertEqual([{Unit, {lists, reverse, 1}}],
                      ern_code:foreign(Called, [<<"Tablefill">>, <<"backwards">>])),
         ?assertEqual(#held_function{unit = Unit, function = '$6',
                                     arity = 1, reach = {[], [['Tablefill', backwards]]}},
@@ -614,15 +615,15 @@ host_counts_test() ->
 %% report §11.2: a limit is said where the host's use has reached four fifths
 %% of it, and not below; one said already is not said again
 four_fifths_test() ->
-    ?assertEqual([], ern_code:nearing([{module_names, 52428, 65536}], [])),
-    ?assertEqual([module_names], ern_code:nearing([{module_names, 52429, 65536}], [])),
+    ?assertEqual([], ern_code:limits_reached([{module_names, 52428, 65536}], [])),
+    ?assertEqual([module_names], ern_code:limits_reached([{module_names, 52429, 65536}], [])),
     ?assertEqual([lambdas, atoms],
-                 ern_code:nearing([{module_names, 1, 65536}, {exports, 419430, 524288},
-                                   {lambdas, 419431, 524288}, {atoms, 1048576, 1048576}],
-                                  [])),
-    ?assertEqual([atoms], ern_code:nearing([{lambdas, 524288, 524288},
-                                            {atoms, 900000, 1048576}],
-                                           [lambdas])).
+                 ern_code:limits_reached([{module_names, 1, 65536}, {exports, 419430, 524288},
+                                          {lambdas, 419431, 524288}, {atoms, 1048576, 1048576}],
+                                         [])),
+    ?assertEqual([atoms], ern_code:limits_reached([{lambdas, 524288, 524288},
+                                                   {atoms, 900000, 1048576}],
+                                                  [lambdas])).
 
 %% report §11.2: the host's counts are kept as sums, the host's own from
 %% the first load on: a unit loaded adds a module name, an export entry for

@@ -66,6 +66,24 @@ compressed_bound_test() ->
     Nested = zlib:compress(Inner),
     ?assertEqual(error, ern_chunk:term(<<131, 80, (byte_size(Inner)):32, Nested/binary>>)).
 
+%% report §12.7: a term a peer's frame holds is read as a chunk is, but one
+%% that is compressed is refused, since no node sends one
+uncompressed_test() ->
+    Term = {ernest_form, 6, [{var, 1}, {literal, string, <<"x">>}]},
+    ?assertEqual({ok, Term}, ern_chunk:uncompressed(term_to_binary(Term))),
+    Compressed = term_to_binary(lists:duplicate(1000, Term), [compressed]),
+    ?assertMatch(<<131, 80, _/binary>>, Compressed),
+    ?assertMatch({ok, _}, ern_chunk:term(Compressed)),
+    ?assertEqual(error, ern_chunk:uncompressed(Compressed)),
+    ?assertEqual(error, ern_chunk:uncompressed(<<>>)).
+
+%% report §11, §11.1: a chunk with a name that is no UTF-8, as one damaged
+%% byte leaves it, is no term, as a chunk cut short is none. A regression
+%% test: the host's decoder raised, and the job that read the `.erc` failed
+name_not_utf8_test() ->
+    ?assertEqual({ok, {name, 1}}, ern_chunk:term(<<131, 104, 2, 119, 4, "name", 97, 1>>)),
+    ?assertEqual(error, ern_chunk:term(<<131, 104, 2, 119, 4, "na", 16#FF, "e", 97, 1>>)).
+
 %% report §11: a compiled module whose atoms the host cannot read, its atom
 %% chunk empty, a name in it not UTF-8, or a name running past the chunk, is
 %% no compiled module to a chunk's read and to the host's digest alike, as

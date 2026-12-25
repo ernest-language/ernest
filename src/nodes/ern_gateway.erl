@@ -37,6 +37,7 @@
 -export([start/0, reloaded/0, departing/0, work/2, outcome/2]).
 
 -include_lib("nodes/include/ern_node.hrl").
+-include_lib("runtime/include/ern_rt.hrl").
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md).
 -receives({answered_at_once, [start/0, asked/1]}).
@@ -130,7 +131,7 @@ gateway(Workers, Ends, Deadline, Departed) ->
             gateway(Workers, Ends, Deadline, Departed);
         %% report §12.6: a compute's frame is its call's first note, recorded
         %% here before the worker for its peer starts its process
-        {ern_frame, From, {compute, Alias, _, _, _}} = Frame
+        {ern_frame, From, #compute{alias = Alias}} = Frame
           when is_pid(From), node(From) =/= node(), is_reference(Alias),
                node(Alias) =:= node(From) ->
             noted(fun() -> ern_rt:note_compute(From, Alias) end),

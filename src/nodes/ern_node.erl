@@ -840,8 +840,9 @@ same_family(ConfigDir, Shown, Text, PeerFamily, Listen) ->
                                    ++ Other ++ ", and this node runs over " ++ Own ++ Why)
     end.
 
-%% A public key in PEM: the DER of its SubjectPublicKeyInfo, which the
-%% host's decoder reads; one it cannot read is no public key (report §12.5).
+%% Report §12.5: an ed25519 public key in PEM, as every node's is: the DER
+%% of its SubjectPublicKeyInfo, which the host's decoder reads; one it
+%% cannot read is no public key, and one of another kind no node holds.
 public_key_der(ConfigDir, Shown, Pem) when is_binary(Pem) ->
     Decoded = try
                   [{Entry, public_key:pem_entry_decode(Entry)}
@@ -849,8 +850,13 @@ public_key_der(ConfigDir, Shown, Pem) when is_binary(Pem) ->
               catch _:_ -> none
               end,
     case Decoded of
-        [{{'SubjectPublicKeyInfo', Der, not_encrypted}, _}] -> Der;
-        _ -> fail(ConfigDir, ?CONF, Shown ++ " is not one public key in PEM")
+        [{{'SubjectPublicKeyInfo', Der, not_encrypted},
+          {#'ECPoint'{}, {namedCurve, ?'id-Ed25519'}}}] ->
+            Der;
+        [{{'SubjectPublicKeyInfo', _, not_encrypted}, _}] ->
+            fail(ConfigDir, ?CONF, Shown ++ " is not an ed25519 key");
+        _ ->
+            fail(ConfigDir, ?CONF, Shown ++ " is not one public key in PEM")
     end;
 public_key_der(ConfigDir, Shown, _) ->
     fail(ConfigDir, ?CONF, Shown ++ " is not a string").

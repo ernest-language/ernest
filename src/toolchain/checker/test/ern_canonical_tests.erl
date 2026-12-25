@@ -1129,6 +1129,35 @@ compressed_chunk_test() ->
     ?assertEqual({ok, Recorded}, ern_canonical:read(Bytes)),
     ?assert(length(Written) > 10).
 
+%% report §12.7, Appendix H: the bytes of a code frame that are the hash's
+%% are read as data alone: a definition's as it was written, and none where
+%% they are compressed, hold a function or a name that is no UTF-8, or hold
+%% more names new to the host than half of those it has room for, of which
+%% none is made
+verified_data_alone_test_() ->
+    {timeout, 60, fun verified_data_alone/0}.
+
+verified_data_alone() ->
+    #definition{hash = Hash, form = Form} = definition("fn one() : Int = 1\n", one),
+    Bytes = ern_canonical:bytes(ern_canonical:hashed([Form])),
+    ?assertEqual({ok, [Form]}, ern_canonical:verified([Hash], Bytes)),
+    Verified = fun(Other) -> ern_canonical:verified([crypto:hash(sha256, Other)], Other) end,
+    Version = ern_canonical:form_version(),
+    Compressed = term_to_binary({ernest_form, Version, lists:duplicate(1000, Form)}, [compressed]),
+    ?assertMatch(<<131, 80, _/binary>>, Compressed),
+    ?assertEqual(error, Verified(Compressed)),
+    ?assertEqual(error, Verified(term_to_binary({ernest_form, Version, fun erlang:halt/0}))),
+    ?assertEqual(error, Verified(<<131, 104, 3, 119, 11, "ernest_form", 97, Version,
+                                   119, 2, 16#FF, 16#FE>>)),
+    Before = erlang:system_info(atom_count),
+    Names = [<<"ern_canonical_test_name_", (integer_to_binary(Number))/binary>>
+             || Number <- lists:seq(1, (erlang:system_info(atom_limit) - Before) div 2 + 1)],
+    Many = iolist_to_binary([131, 104, 3, 119, 11, "ernest_form", 97, Version, 108,
+                             <<(length(Names)):32>>,
+                             [[119, byte_size(Name), Name] || Name <- Names], 106]),
+    ?assertEqual(error, Verified(Many)),
+    ?assertEqual(Before, erlang:system_info(atom_count)).
+
 %% report §11.1, Appendix H: a chunk of another version of the form reads as
 %% an error that names the form's version. A regression test, written after
 %% the fix: the error named the compiler's version, which the check does

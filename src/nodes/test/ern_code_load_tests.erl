@@ -872,6 +872,29 @@ package_namespace_test() ->
                  ran(filename:rootname(Main) ++ ".erc",
                      ["--package-dir", Pkg, "--load-path", Decoy])).
 
+%% Appendix E.28: Code.load and Code.hashes answer NotFound for a path with
+%% no file, the empty path, a path under a file and a file's with a slash
+%% after it among them, and take a path with a `..` in it that names one. A
+%% regression test: Code.load took the empty path as the working directory,
+%% answering Invalid, and a slash after a file's name as none
+path_with_no_file_test() ->
+    Dir = tmp(),
+    write(Dir, "plug/leaf.ern", "export let word : String = \"leaf\"\n"),
+    built(Dir, "plug/leaf.ern"),
+    Leaf = filename:join(Dir, "plug/leaf.erc"),
+    Paths = lists:join("\", \"", ["", filename:join(Dir, "none.erc"), Leaf ++ "/x", Leaf ++ "/",
+                                  Leaf ++ "/.", filename:join(Dir, "plug/../plug/leaf.erc")]),
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit =\n"
+                 "    List.forEach([\"" ++ Paths ++ "\"], fn(path) = {\n"
+                 "        let hashes = Either.map(Code.hashes(Path(path)), fn(_) = Unit);\n"
+                 "        Io.println(Io.show(#(Code.load(Path(path)), hashes)))\n"
+                 "    })\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual(lists:duplicate(5, <<"#(Left(Io.NotFound), Left(Io.NotFound))">>)
+                 ++ [<<"#(Right(Unit), Right(Unit))">>],
+                 ran(filename:rootname(Main) ++ ".erc", [])).
+
 %% Appendix E.28, report §11.9: Code.load answers Invalid for a file given
 %% in a named package's build at another namespace than the package's, and
 %% loads the package's own module beside it

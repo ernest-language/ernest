@@ -13,6 +13,7 @@ What changed:
 - An alarm, a subscription to the terminal's keys, to faults or to the program's end that a wrap asks for as its process restarts dropped with the wrap, where the new run was given it. One to the program's end asked for as the process ended stayed, so that no deadlock was found: §6.9, Appendix E.15, E.16, E.21, E.23.
 - The entry process's fault once the end's wait is over, as the streams are flushed after another process's `Os.exit`, not reported, as no other process's is: §8.6.
 - `Os.exit` in a wrap neither telling nor waiting for the wrap's own process where that process subscribes to the program's end, as when the process calls it itself: §8.6, §6.9.
+- A signed bitstring segment of 4,194,304 bits or more taking each value it holds, `<<5:size(4194304)-signed>>`, where it faulted with `segment overflow: 5 does not fit 4194304 signed bits`. An unsigned `0` at a negative size faults with a text that names both, `segment overflow: 0 does not fit -8 bits`: §5.11.
 
 ### The toolchain and the shell
 
@@ -49,6 +50,10 @@ What changed:
 - `ern install ''` refused, `ern install: : no such file or directory`, as `ern build ''` is, where it installed the package in the working directory: §11.9.
 - A value whose type is a type variable, which a foreign type's own variable leaves open at the prompt, printed as the host writes its term, `[1,2] : a`, as `Foreign.term` of it is. It was read by its shape, `[1, 2] : a`: §11.2, Appendix E.1.
 - A node's start that the host refuses to write `ernest.pid` for, on a full disk, leaving no file, where it left an empty one: §12.5.
+- A node refusing to start where `ernest.conf` gives a peer a `public-key` that is no ed25519 key, `ernest.conf: peer "store"'s public-key is not an ed25519 key`, where it started and that peer could never connect. A reload refuses such a file too: §12.5, Appendix C.
+- A reload that removes a peer and adds one saying the removal first, so that a peer given a new key reads `the peer store was removed` and then `the peer store was added`: §12.5.
+- The line of a node whose dial of a listed peer is answered by a key that no peer has naming the peer dialed. It ends `was refused: no peer has its key; it answered the dial of the peer store`, where it read as a stranger's dial: §12.5.
+- A damaged `.erc` whose bytes the host cannot decode refused as one another build of `ern` wrote, and compiled again by `ern build`, where some ended the job in an internal error: §11, §11.1.
 
 ### The library
 
@@ -60,6 +65,9 @@ What changed:
 - `Os.start` at a limit of processes answering `Left(Other("resource temporarily unavailable"))`, as every other function writes that error, where it wrote the host's `Resource temporarily unavailable`. So too for each other error that Erlang names: Appendix E.1, E.23.
 - A change of the terminal's size told every subscriber where a process subscribes just after it, where those subscribed before were not told: §12.1, Appendix E.16.
 - `Terminal.subscribe` in a program that reads its standard input as lines faulting with `the terminal is already read as lines`, where the terminal's mode could not be set too and it answered that: §12.1.
+- `Peer.spawn`, `Peer.compute` and the functions beside them answering `Left(NotLoaded(text))` where the peer already holds the function, and the module that one of its foreign functions calls lacks that function there, or is a file the peer's host refuses. The process was started, and it faulted at the call, a compute's caller with it: §8.7, Appendix E.27.
+- `Peer.spawn`, `Peer.compute` and the functions beside them given 0 or less sending the peer nothing, where the function could run there though its caller was answered `Left(Timeout)`. `Peer.utilization` given so asks the peer nothing. A name not listed is answered `Left(NotListed)`, as before: Appendix E.0, E.27.
+- `Code.load` of an empty path, and of a path with a `/` after a file's name, `leaf.erc/`, answering `Left(NotFound)`, as `Code.hashes` and `Fs.read` do. The first answered `Left(Invalid)`, and the second loaded the file: Appendix E.28.
 
 ## 0.16.1, 2026-12-25
 

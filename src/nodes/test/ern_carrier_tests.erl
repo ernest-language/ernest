@@ -188,16 +188,18 @@ listed_test() ->
 %% the client's side the rule takes a listed key only where it gives the
 %% host the process that dialed recorded as it asked the peer's address,
 %% the process the connection's own monitors, and refuses another listed
-%% key, the node saying which peer answered the dial of which; a check
-%% that finds no process that dialed refuses the key, saying so, and fails
-%% in nothing of the host's. A regression test: a listed key was taken for
-%% any peer dialed, and a check that found none that had dialed raised a
-%% badmatch; test/ern_nodes_tests.erl's answered_by_another_key_test_ dials
-%% through the host's TLS
+%% key, the node saying which peer answered the dial of which, and a key
+%% not listed, the node saying whose dial it answered; a check that finds
+%% no process that dialed refuses the key, saying so, and fails in nothing
+%% of the host's. A regression test: a listed key was taken for any peer
+%% dialed, a check that found none that had dialed raised a badmatch, and
+%% the line of a key not listed named no peer; test/ern_nodes_tests.erl's
+%% answered_by_another_key_test_ dials through the host's TLS
 dialed_test() ->
     Own = configured(),
     Peer = configured(),
     Other = configured(),
+    Stranger = configured(),
     Self = self(),
     Peers = [#peer{name = <<"store">>, public_key = Peer#configuration.public_key,
                    address = {{127, 0, 0, 1}, 8654}},
@@ -221,20 +223,25 @@ dialed_test() ->
                                  erlang:demonitor(MonitorRef),
                                  Verified
                              end,
-                   Self ! {verified, Checked(certificate(Peer)), Checked(certificate(Other))},
-                   Self ! {unknown, ern_carrier:verify(certificate(Peer),
-                                                       {bad_cert, selfsigned_peer}, client)}
+                   Self ! {verified, [Checked(certificate(Node))
+                                      || Node <- [Peer, Other, Stranger]]},
+                   Self ! {unknown, [ern_carrier:verify(certificate(Node),
+                                                        {bad_cert, selfsigned_peer}, client)
+                                     || Node <- [Peer, Stranger]]}
            end,
     Said = fun(Bytes) -> Self ! {said, Bytes} end,
     ?assertEqual(ok, ern_rt:run_main(Main, <<"main">>, #{stdout => Said, stderr => Said})),
     Dialer ! done,
-    ?assertEqual({verified, {valid, client}, {fail, not_dialed}},
-                 receive {verified, _, _} = Verified -> Verified end),
-    ?assertEqual({said, <<"the peer desk was refused: it answered the dial of the peer store\n">>},
-                 receive {said, _} = Line -> Line end),
-    ?assertEqual({unknown, {fail, not_dialed}}, receive {unknown, _} = Unknown -> Unknown end),
-    ?assertEqual({said, <<"the peer store was refused: the dial it answered is not known\n">>},
-                 receive {said, _} = Line -> Line end).
+    ?assertEqual({verified, [{valid, client}, {fail, not_dialed}, {fail, not_listed}]},
+                 receive {verified, _} = Verified -> Verified end),
+    ?assertEqual({unknown, [{fail, not_dialed}, {fail, not_listed}]},
+                 receive {unknown, _} = Unknown -> Unknown end),
+    Unlisted = "a node with the key " ++ digest(Stranger#configuration.public_key)
+               ++ " was refused: no peer has its key",
+    [?assertEqual({said, iolist_to_binary([Line, "\n"])}, receive {said, _} = Heard -> Heard end)
+     || Line <- ["the peer desk was refused: it answered the dial of the peer store",
+                 Unlisted ++ "; it answered the dial of the peer store",
+                 "the peer store was refused: the dial it answered is not known", Unlisted]].
 
 %% report §12.5: the lines a node says of its connections: a peer connected,
 %% by its name, or by its key's digest where it is not listed; a peer lost,
@@ -315,6 +322,36 @@ handshake_name_escaped_test() ->
                    "the node x\\u{1B}yz was refused: it stands on another floor, another"
                    " release or build of ern or another major release of OTP\n">>,
                  iolist_to_binary(?capturedOutput)).
+
+%% report §12.5, §8.7: a reload says that it read the file, and then each
+%% peer removed, each added and each renamed, so that a peer whose key
+%% changed is said removed and then added under its one name. A regression
+%% test: it was said added and then removed, as if it were gone
+reload_lines_test() ->
+    #configuration{config_dir = Dir} = Own = configured(),
+    [Store, StoreAgain, Desk, Till, Gate] =
+        [Key || #configuration{public_key = Key} <- [configured() || _ <- lists:seq(1, 5)]],
+    Running = Own#configuration{peers = [#peer{name = <<"store">>, public_key = Store},
+                                         #peer{name = <<"desk">>, public_key = Desk},
+                                         #peer{name = <<"till">>, public_key = Till}]},
+    Listed = [#{<<"name">> => Name,
+                <<"public-key">> =>
+                    public_key:pem_encode([{'SubjectPublicKeyInfo', Key, not_encrypted}])}
+              || {Name, Key} <- [{<<"store">>, StoreAgain}, {<<"counter">>, Till},
+                                 {<<"gate">>, Gate}]],
+    ok = file:write_file(filename:join(Dir, "ernest.conf"),
+                         json:encode(#{<<"listen">> => <<"0.0.0.0:8654">>, <<"peers">> => Listed})),
+    Self = self(),
+    Main = fun() ->
+                   ok = ern_carrier:list(Running),
+                   ok = ern_carrier:reload()
+           end,
+    Said = fun(Bytes) -> Self ! {said, Bytes} end,
+    ?assertEqual(ok, ern_rt:run_main(Main, <<"main">>, #{stdout => Said, stderr => Said})),
+    [?assertEqual({said, <<Line/binary, "\n">>}, receive {said, _} = Got -> Got end)
+     || Line <- [<<"ernest.conf was read again">>, <<"the peer store was removed">>,
+                 <<"the peer desk was removed">>, <<"the peer store was added">>,
+                 <<"the peer gate was added">>, <<"the peer till is now named counter">>]].
 
 %% report §12.5: a reload whose reading fails with anything but a refusal,
 %% as a failure of the runtime's helper would, is refused, the node saying

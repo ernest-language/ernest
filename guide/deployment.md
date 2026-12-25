@@ -59,6 +59,7 @@ A file is refused before anything runs, with a line that names the fault, where 
 - names a field twice;
 - holds a number, whole or not, too large for the host to read;
 - names a peer twice;
+- gives a peer a public key that is not an ed25519 key;
 - gives two peers one key;
 - lists this node's own key as a peer's;
 - names a peer with an empty name;
@@ -389,7 +390,8 @@ The first column is the line as it is written. A peer is named by its name in `e
 | `the peer b was lost: it closed` | The connection broke at once: `b`'s process died or its machine closed the socket, or this node connected while `b` stopped in order. | Look at `b`'s machine and journal. |
 | `the peer b was lost: it fell silent` | `b` was found silent in 45 to 75 seconds and lost when the host closed the connection (section 2.3): network, or a frozen machine. A restart here of a process that `b` monitored or called waited until this line, and so did this node's own end, where it had begun. | Look at the network between them; `b` reconnects at the next operation. |
 | `the peer b's connection was replaced by another from the same node` | `b` dialed anew while the old connection was believed alive, as after a restart; or two nodes were started from one copied directory, which have one key and are one node to their peers. | None after a restart; where the line repeats, look for a second node started from a copy of `b`'s directory. |
-| `a node with the key ... was refused: no peer has its key` | A node dialed in whose key this node's `peers` does not list, named by its key's digest; or this node's own dial of a listed address reached a stranger, named the same way. | Add its key under `peers`, then `ern reload`; or ignore a stranger. |
+| `a node with the key ... was refused: no peer has its key` | A node dialed in whose key this node's `peers` does not list, named by its key's digest. | Add its key under `peers`, then `ern reload`; or ignore a stranger. |
+| `a node with the key ... was refused: ...; it answered the dial of the peer b` | This node dialed the address listed for `b`, and the node there holds a key this node's `peers` does not list, as where `b`'s directory was made again. | List `b`'s new key, or check `b`'s address, then `ern reload`. |
 | `a node named ... was refused: its key gives another name` | A node dialed in under a name that is not the one its key gives, named as it named itself. | Check which key is listed beside which address on the dialing node. |
 | `the peer c was refused: it answered the dial of the peer b` | This node dialed the address listed for `b`, and the node there holds `c`'s key. | Check which address is listed beside which key on this node. |
 | `the peer b was refused: its certificate names another host than its key gives` | A certificate signed by `b`'s key names another host than that key gives. A node does not start from such a directory (report §12.5), so `b`'s key is used by something that is no node started from `b`'s directory. | Make `b`'s directory again with `ern config` on `b`'s machine, and give its peers the new key. |

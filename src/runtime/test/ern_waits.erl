@@ -30,8 +30,8 @@
 %% (told/1), and for a program's end (number_ended/1).
 -module(ern_waits).
 
--export([with_room/1, until/2, freed/2, references/2, waiting/1, running/1, calling/1,
-         watching/2, unwatched/2, queued/2, called/3, returned/3, sent/3, looked/1,
+-export([with_room/1, until/2, traces_arrived/1, freed/2, references/2, waiting/1, running/1,
+         calling/1, watching/2, unwatched/2, queued/2, called/3, returned/3, sent/3, looked/1,
          delivered/1, ended/1, number_ended/1, number_watched/1, lock_awaited/2, timers/3,
          armed_again/2, forever/0, wait/1, flushed/1, reaper_held/2, told/1, standing/1]).
 
@@ -178,6 +178,7 @@ last_trace(Pid, Last) ->
 
 %% Until every trace message Pid made before now is in the mailbox, which
 %% the host tells.
+-spec traces_arrived(pid()) -> ok.
 traces_arrived(Pid) ->
     Delivered = erlang:trace_delivered(Pid),
     receive {trace_delivered, Pid, Delivered} -> ok end.

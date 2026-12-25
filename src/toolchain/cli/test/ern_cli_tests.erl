@@ -9274,7 +9274,7 @@ code_table_test() ->
       end, Definitions),
     Called = ern_code:called('ern@main'),
     ?assertMatch(#{'ern@main' := true, 'ern@geo@shape' := true}, Called),
-    ?assertMatch([{_, lists, sum}], ern_code:foreign(Called, ['Geo', 'Shape', sum])),
+    ?assertMatch([{_, {lists, sum, 1}}], ern_code:foreign(Called, ['Geo', 'Shape', sum])),
     %% the standard library's definitions, which its units hold as a
     %% program's do
     {ok, ListBeam} = file:read_file(filename:join(ern_prelude:stdlib_directory(), "list.erc")),

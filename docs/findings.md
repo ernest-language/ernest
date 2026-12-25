@@ -50,6 +50,8 @@ One question at a time, after Christmas. Each stands with what is recommended.
 - **T 10**: `:set rows n` counts the rows the shell draws again, and hides nothing. Recommended: the setting goes, since `:output` already sends a program's output elsewhere.
 - **T 13**: `Tab` after `:load` offers the modules under the source root alone, and `:load` takes a package's too. Recommended: it offers the named packages' modules, and not the libraries', which are in scope unloaded.
 - **T 21, 23**: a rename leaves the old `.erl` of `--emit-erl` and the old page of `ern doc --man`. `--libs-dir` shortens `--load-path`. Recommended: the leftovers stay, as §11.1 and §11.4 say, and `--libs-dir` goes, since a package's `ebin` serves what it was made for.
+- **C6b 2**: two `Code.load`s at once race. One is refused, or a binding is evaluated twice. One load at a time mends it, as the shell has it (§11.2). The report does not say what a load asked for within a load does, by a binding that calls `Code.load` or by a process it starts, which works today. Recommended: such a load runs at once, as part of the one in progress, and every other waits, the shell's among them. What it costs: a binding that never ends then holds every later load on the node. E.28's sentence is written first.
+- **B 4**: `the binding Work.limit has no value here` is a peer's text, read on the node that asked, where the value is. E.1 quotes four such texts. Recommended: `has no value on the peer store` where the asker reads it, and `here` in the peer's own line. E.1's texts and §8.7's sentence are written first.
 - **B 6 to 15**: what an output leaves out. Recommended to take, first where a process waits: its queued messages (6), its frame under `:processes` (7), and the ended callee as `Io.show` writes a process (8). Then what went wrong: why a dial failed (9), the outermost frames of a cut trace (10), and the case `ern test` ran at a signal (11). Then the program's own frame in `Killed` (12), the term a check refused (13), and a line's number and an ended peer's words (15). That the host ended a process by a link (14) is read in the code first.
 
 ### To fix, by build
@@ -99,20 +101,21 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **Code, peers and nodes**
 
-- **C4c 1**: a peer that holds a unit asks for the foreign function too, and answers `NotLoaded`. The known issue beside it closes.
-- **C4c 2**: a spawn and a compute given 0 send nothing, as *A Wait Given 0* of 2026-12-02 mended `Fs` and `Os.run`.
-- **C6b 2**: one load at a time on a node, from the placing to the settling.
-- **C4c 4, 6; E1 9**: a signed segment of 4,194,304 bits, and `Code.load` of the empty path.
-- **C7a 2**: a reload says the removals before the additions.
-- **C6b 7**: a peer's `public-key` that is no ed25519 key is refused as the node's own is, with a sentence in §12.5. Input is never accepted silently.
-- **B 3, 4**: the line for a dial that met another key names the peer that was dialed. A peer's reason names the peer in place of `here`.
-- **C4c 5; C6b 10, 11, 12**: a test each.
-- **C4c 8 to 25; C6b 17, 21, 23**: comments, names and code written twice.
+- **C4c 1**: a peer that holds a unit asks for the foreign function too, and answers `NotLoaded`. The known issue beside it closes. Done 2026-12-25.
+- **C4c 2**: a spawn and a compute given 0 send nothing, as *A Wait Given 0* of 2026-12-02 mended `Fs` and `Os.run`. Done 2026-12-25.
+- **C4c 4, 6; E1 9**: a signed segment of 4,194,304 bits, and `Code.load` of the empty path. Done 2026-12-25.
+- **C7a 2**: a reload says the removals before the additions. Done 2026-12-25.
+- **C6b 7**: a peer's `public-key` that is no ed25519 key is refused as the node's own is, with a sentence in §12.5. Input is never accepted silently. Done 2026-12-25.
+- **B 3**: the line for a dial that met another key names the peer that was dialed. §12.5 says so. Done 2026-12-25.
+- **C4c 5; C6b 10, 11, 12**: a test each. Done 2026-12-25.
+- **C4c 8 to 22, 24, 25; C6b 17, 21, 23**: comments, names and code written twice. Done 2026-12-25.
+- **S1 5**: a peer's code frame is read as data alone, never compressed, its new names counted before one is made. Done 2026-12-25.
 
 **The builder, the shared code and the pages**
 
 - **C6b 1, 3**: a stale `.erc` is no module for a name's look-up, and an incremental build refuses what a clean one does. §11.1's sentences are written first.
-- **C6b 4, 5, 6, 8**: a help lost beside `lib`, a link replaced, and two internal errors.
+- **C6b 4, 5, 6**: a help lost beside `lib`, a link replaced, and an internal error.
+- **C6b 8**: a damaged `.erc` refused in words, built with S1 5, whose function it is. Done 2026-12-25.
 - **T 4**: `ern test` of a directory that holds sources and no `.erc` is refused as a source named alone is, `build it first: ern build src`. §11.2 says so.
 - **T 7**: a package under `lib` that is not built has the ending an installed one has.
 - **T 15, 18, 19**: a manifest that is not JSON says its line and column, a stale module's refusal says the place in the source, and "build it again" has one text.
@@ -231,6 +234,7 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 - **C4a 25; C6a 10; C6b 13**: a module divided. *The Largest Modules Read* of 2026-12-12 read each, and a split must make the code better for its reader.
 - **C4a 28**: `ern_rt:wait_forever/0` was put there on 2026-12-19, so that the look reads it as Ernest's.
+- **C4c 23**: `ern_rt_tests` calls `ern_waits:called/3` since the runtime's build, so its export stands.
 - **C6a 5**: §11 refuses a job whose path the host will not say anything of. §11.6's sentence is of a file that is there and cannot be read.
 - **E1 11**: *Map.forEach* stands over `maps:foreach/2` by the decision of 2026-12-14.
 - **E1 19**: `List.tryMap` is a loop by item 303. Its two names in `partitionOnto` become `kept` and `rest` with the library's build.
@@ -2707,7 +2711,7 @@ Counts are over `src`, `tools`, `examples` and `tour`, doc examples left out.
 
 ### Reader S1
 
-The three lines that build 4b fixed. The others stand here with their fixes.
+The lines that are fixed. The others stand here with their fixes.
 
 **S1 2. `Tcp.Verified(file)` takes a server's own certificate in the file as an authority for every other host.**
 - Place: `src/runtime/ern_tcp.erl:729-745`, `pinned/3`; Appendix E.18, `report/library.md:780`.
@@ -2726,6 +2730,12 @@ The three lines that build 4b fixed. The others stand here with their fixes.
 - What is wrong: the host's match takes `a*.name` and a bare `*`. The input comes from a far end whose certificate an authority in the file signed with such a name, which a public authority should not do.
 - Shown: the name `a*.localhost` for `ab.localhost` gave `ACCEPTED`, and so did `*` for `localhost`. Curl refused `a*.corp.test` for `ab.corp.test` and took `*.corp.test`. I tried curl and Python and no browser.
 - Fix: take `*` only as the whole first label with a dot after it, or have E.18 name the host's match. The first changes what a user sees, in a rare case.
+
+**S1 5. A listed peer's code frame is decoded without a bound on its size or its atoms.**
+- Place: `src/toolchain/checker/ern_canonical.erl:803`, `binary_to_term(Bytes)`; `src/nodes/ern_exchange.erl:311`, `binary_to_term(Sources, [safe])`.
+- What is wrong: the hash checked first is one the peer chose. §8.7 trusts a listed peer to run anything, so this guards only against a faulty one.
+- Shown by calling `ern_canonical:verified/2` directly, not between nodes: a 97,221-byte form grew the host's memory by 100 MB. A 2,000,007-byte one made about 200,000 atoms, of the host's 1,048,576. Both then answered `error`. The second place is by reading alone.
+- Fix: refuse a compressed term, and count the names first as `ern_chunk:names/2` does. No user sees it.
 
 **S1 6. The helper looks at a file and then opens it in a way that can wait forever.**
 - Place: `src/runtime/c_src/ern_exec.c:1071-1073` and `:1110-1112`, `is_unopened` and then `open` without `O_NONBLOCK`.

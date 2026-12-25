@@ -6,6 +6,8 @@
 %% Regression tests, written after the code.
 -module(ern_exchange_tests).
 
+-export([reach_at_a_full_table/0]).
+
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("checker/include/ern_canonical.hrl").
 -include_lib("emitter/include/ern_unit.hrl").
@@ -791,11 +793,12 @@ not_loaded_from_reach() ->
 %% those the hash it names is taken of, one that names a hash that was not
 %% lacked, one whose form with its source's lines is not its form once
 %% they are taken out, one whose sources name an atom its form does not,
-%% one with a source too few, one that declares a foreign function its form
-%% does not call, one whose declaration's host module is not text, a reach
-%% of another shape, a reach whose foreign declaration's place is no line
-%% and column, one whose place is before the first line and column, and a
-%% request for a reach of no identity.
+%% one whose sources are compressed, one with a source too few, one that
+%% declares a foreign function its form does not call, one whose
+%% declaration's host module is not text, a reach of another shape, a reach
+%% whose foreign declaration's place is no line and column, one whose place
+%% is before the first line and column, and a request for a reach of no
+%% identity.
 %%
 %% The exchange asked of the peer goes with its forms, a later frame of it
 %% passed over, and the spawn the peer asked for with it, none waiting on
@@ -822,7 +825,8 @@ faulty_frame_test() ->
                          end,
                Bytes = ern_canonical:bytes(ern_canonical:hashed([Form])),
                Name = [<<"Exfaulty">>, <<"held">>],
-               Sources = term_to_binary([{Name, Form, []}]),
+               <<131, Plain/binary>> = Sources = term_to_binary([{Name, Form, []}]),
+               Compressed = <<131, 80, (byte_size(Plain)):32, (zlib:compress(Plain))/binary>>,
                Declared = fun(HostModule, Source) ->
                               term_to_binary([{Name, Form,
                                                [declaration([<<"Exfaulty">>, <<"now">>],
@@ -843,6 +847,7 @@ faulty_frame_test() ->
                               <<131, 108, 1:32, 104, 3, 108, 1:32, 109, 3:32, "abc", 106,
                                 119, 12, "ern_unknown1", 106, 106>>}
                          end,
+                         fun(Ref) -> {code_frame, Ref, [Hash], Bytes, Compressed} end,
                          fun(Ref) -> {code_frame, Ref, [Hash], Bytes, term_to_binary([])} end,
                          fun(Ref) ->
                              {code_frame, Ref, [Hash], Bytes,
@@ -878,21 +883,67 @@ faulty_frame_test() ->
            end,
     {Said, Options} = stderr_kept(),
     ?assertEqual(ok, run(Main, Options)),
-    ?assertEqual({faulty, [[], [], [], [], [], [], []], []},
+    ?assertEqual({faulty, lists:duplicate(8, []), []},
                  receive {faulty, _, _} = Got -> Got end),
-    ?assertEqual(lists:duplicate(11, <<"the node nohost sent a frame this node cannot read, and"
+    ?assertEqual(lists:duplicate(12, <<"the node nohost sent a frame this node cannot read, and"
                                       " this node ends its connection\n">>),
                  Said()),
     ?assertError(badarg, binary_to_existing_atom(<<"ern_unknown1">>)).
 
+%% report §12.7: a frame of an exchange that another node sends than the one
+%% it asked, or that comes out of its order, a code frame before the reach
+%% or a second reach, is one this node cannot read, though the asked node's
+%% in its order is taken. Another node's is that node's fault, whose
+%% connection ends, and the exchange waits on for the node it asked
+misplaced_frame_test() ->
+    Elsewhere = ern_helpers:far_process(),
+    {_, _, Defined} = compiled(['Exmisplaced'], "export fn held() : Int = 40 + 5\n"),
+    #definition{hash = Hash} = Held = maps:get(['Exmisplaced', held], Defined),
+    Work = {function, Hash},
+    Self = self(),
+    Main = fun() ->
+               true = register(ern_gateway, self()),
+               ok = ern_exchange:start(),
+               Asking = fun() ->
+                            ok = ern_exchange:lacking(self(), spawned(make_ref(), Work), Work),
+                            receive {ern_frame, From, {reach_request, R, _}} -> {From, R} end
+                        end,
+               Answers = fun(Exchange, From, Frame) ->
+                             Exchange ! {ern_frame, From, Frame},
+                             ok = catch_up(),
+                             waiting()
+                         end,
+               {Exchange, Ref} = Asking(),
+               Reach = {reach, Ref, [Hash], [], []},
+               First = [Answers(Exchange, From, Frame)
+                        || {From, Frame} <- [{Elsewhere, Reach}, {self(), Reach},
+                                             {Elsewhere, code_frame(Ref, [Held])}, {self(), Reach},
+                                             {self(), code_frame(Ref, [Held])}]],
+               {_, Early} = Asking(),
+               Second = [Answers(Exchange, self(), Frame)
+                         || Frame <- [code_frame(Early, [Held]), {reach, Early, [Hash], [], []}]],
+               Self ! {misplaced, Ref, First, Second}
+           end,
+    {Said, Options} = stderr_kept(),
+    ?assertEqual(ok, run(Main, Options)),
+    {misplaced, Ref, First, Second} = receive {misplaced, _, _, _} = Got -> Got end,
+    ?assertEqual([[], [{lacks, Ref, [Hash]}], [], [], []], First),
+    ?assertEqual([[], []], Second),
+    Ends = <<" sent a frame this node cannot read, and this node ends its connection\n">>,
+    ?assertEqual([<<Node/binary, Ends/binary>>
+                  || Node <- [<<"the node nodeer">>, <<"the node nodeer">>, <<"the node nohost">>,
+                              <<"the node nohost">>]],
+                 Said()),
+    ?assertEqual(none, ern_code:spawnable({hash, Hash})).
+
 %% report §12.7: a loss drops the exchanges asked of the lost peer, with
 %% their forms: a spawn of another node's that waited on one asks its own
 %% node anew, and the spawns the lost peer asked for go, none waiting on
-%% them now; an exchange that lost every spawn waiting on it goes too, and a
-%% reach of it that comes later is passed over. Another node's process is a
-%% pid made for a node this host never connects to, whose frames go nowhere
+%% them now, and a reach of an exchange dropped so that comes later is
+%% passed over. Another node's process is a pid made for a node this host
+%% never connects to, whose frames go nowhere
 loss_test() ->
-    Elsewhere = binary_to_term(<<131, 88, 119, 13, "other@node.er", 0:32, 1:32, 1:32>>),
+    Elsewhere = ern_helpers:far_process(),
     Work = {function, <<8:256>>},
     Self = self(),
     Main = fun() ->
@@ -915,6 +966,113 @@ loss_test() ->
     ?assertEqual(ok, run(Main, Options)),
     ?assertEqual({lost, [], []}, receive {lost, _, _} = Got -> Got end),
     ?assertEqual([], Said()).
+
+%% report §12.7: the loss of a peer whose spawn joined an exchange asked of
+%% another node drops that spawn alone, and the exchange goes on for the
+%% others that wait on it: the reach that comes then answers the one of the
+%% node asked, and the node says nothing of the lost peer's
+joined_peer_lost_test() ->
+    Elsewhere = ern_helpers:far_process(),
+    Work = {function, <<13:256>>},
+    Self = self(),
+    Main = fun() ->
+               true = register(ern_gateway, self()),
+               ok = ern_exchange:start(),
+               SpawnRef = make_ref(),
+               ok = ern_exchange:lacking(self(), spawned(SpawnRef, Work), Work),
+               {Exchange, Ref} = receive {ern_frame, From, {reach_request, R, _}} -> {From, R} end,
+               ok = ern_exchange:lacking(Elsewhere, spawned(make_ref(), Work), Work),
+               ok = ern_exchange:lost(node(Elsewhere)),
+               Exchange ! {ern_frame, self(), {reach, Ref, [<<13:256>>],
+                                               [{[<<"Exjoined">>, <<"note">>], <<14:256>>}], []}},
+               Answer = receive {ern_frame, _, {answer, SpawnRef, A}} -> A end,
+               ok = catch_up(),
+               Self ! {joined, Answer, waiting()}
+           end,
+    {Said, Options} = stderr_kept(),
+    ?assertEqual(ok, run(Main, Options)),
+    Text = <<"the binding Exjoined.note has no value here">>,
+    ?assertEqual({joined, {failed, {'NotLoaded', Text}}, []},
+                 receive {joined, _, _} = Got -> Got end),
+    ?assertEqual([<<"the node nohost's spawn at M.f:1 was not loaded: ", Text/binary, "\n">>],
+                 Said()).
+
+%% report §12.7: a reach that arrives whole and does not hold the function
+%% the spawn asked for answers the spawn Other, saying so, which the node
+%% says too
+reach_without_its_function_test() ->
+    {_, _, Defined} = compiled(['Exother'], "export fn held() : Int = 40 + 6\n"),
+    #definition{hash = Hash} = Held = maps:get(['Exother', held], Defined),
+    Work = {function, <<15:256>>},
+    Self = self(),
+    Main = fun() ->
+               true = register(ern_gateway, self()),
+               ok = ern_exchange:start(),
+               SpawnRef = make_ref(),
+               ok = ern_exchange:lacking(self(), spawned(SpawnRef, Work), Work),
+               {Exchange, Ref} = receive {ern_frame, From, {reach_request, R, _}} -> {From, R} end,
+               Exchange ! {ern_frame, self(), {reach, Ref, [Hash], [], []}},
+               [Hash] = receive {ern_frame, _, {lacks, Ref, L}} -> L end,
+               Exchange ! {ern_frame, self(), code_frame(Ref, [Held])},
+               Answer = receive {ern_frame, _, {answer, SpawnRef, A}} -> A end,
+               ok = catch_up(),
+               Self ! {answered, Answer}
+           end,
+    {Said, Options} = stderr_kept(),
+    ?assertEqual(ok, run(Main, Options)),
+    Text = <<"the reach that arrived does not hold the function">>,
+    ?assertEqual({answered, {failed, {'Other', Text}}},
+                 receive {answered, _} = Got -> Got end),
+    ?assertEqual([<<"the node nohost's spawn at M.f:1 was not loaded: ", Text/binary, "\n">>],
+                 Said()).
+
+%% report §7.4, §12.5, Appendix E.27: a reach that arrives while the host's
+%% table of processes is full, which keeps the host's compiler from
+%% starting, answers the spawn as one the node cannot start, the node
+%% saying nothing, and the exchange lives on: the spawn that comes once
+%% there is room has its reach taken
+reach_at_a_full_table_test_() ->
+    {timeout, 60,
+     fun() ->
+         ?assertEqual({{failed, {'Other', <<"error:system_limit">>}}, true, []},
+                      ern_helpers:in_a_small_host(?MODULE, reach_at_a_full_table, []))
+     end}.
+
+%% The spawn's answer at the full table, whether the later one started, and
+%% what the node said.
+-spec reach_at_a_full_table() -> {term(), boolean(), [binary()]}.
+reach_at_a_full_table() ->
+    {_, _, Defined} = compiled(['Exfull'], "export fn held() : Unit = Unit\n"),
+    #definition{hash = Hash} = Held = maps:get(['Exfull', held], Defined),
+    Work = {function, Hash},
+    Self = self(),
+    Main = fun() ->
+               true = register(ern_gateway, self()),
+               ok = ern_exchange:start(),
+               Answered = fun(Before) ->
+                              SpawnRef = make_ref(),
+                              ok = ern_exchange:lacking(self(), spawned(SpawnRef, Work), Work),
+                              {Exchange, Ref} = receive {ern_frame, From, {reach_request, R, _}} ->
+                                                        {From, R}
+                                                end,
+                              Exchange ! {ern_frame, self(), {reach, Ref, [Hash], [], []}},
+                              receive {ern_frame, _, {lacks, Ref, _}} -> ok end,
+                              Filled = Before(),
+                              Exchange ! {ern_frame, self(), code_frame(Ref, [Held])},
+                              {receive {ern_frame, _, {answer, SpawnRef, A}} -> A end, Filled}
+                          end,
+               {Full, Filled} = Answered(fun ern_helpers:filled_table/0),
+               Ending = [{Pid, erlang:monitor(process, Pid)} || Pid <- Filled],
+               [exit(Pid, kill) || Pid <- Filled],
+               [receive {'DOWN', MonitorRef, process, Pid, _} -> ok end
+                || {Pid, MonitorRef} <- Ending],
+               {Later, []} = Answered(fun() -> [] end),
+               Self ! {answered, Full, element(1, Later) =:= spawned}
+           end,
+    {Said, Options} = stderr_kept(),
+    ok = run(Main, Options),
+    {answered, Full, Started} = receive {answered, _, _} = Got -> Got end,
+    {Full, Started, Said()}.
 
 %% report §12.7: a spawner's node that no longer holds what it is asked for,
 %% the shell having let go of an input whose spawn gave up, answers a reach

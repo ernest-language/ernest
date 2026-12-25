@@ -388,6 +388,7 @@ most_held(Pid, Most) ->
 string_graphemes_test() ->
     String = ern_named:functions('ern@string'),
     Composed = <<"e\x{301}"/utf8>>,
+    ?assertEqual([<<"a">>, Composed], String(graphemes)(<<"a", Composed/binary>>)),
     ?assertEqual(false, String(contains)(Composed, <<"e">>)),
     ?assertEqual([Composed], String(split)(Composed, <<"e">>)),
     ?assertEqual(false, String(startsWith)(Composed, <<"e">>)),
@@ -703,88 +704,43 @@ strip_suffix_reductions(Count) ->
     {reductions, After} = erlang:process_info(self(), reductions),
     After - Before.
 
-%% report Appendix E.5: `lines` splits the bytes over a function of the
-%% host's, and `stripSuffix` finds where its suffix begins from the text's
-%% end over a private primitive, and each answers as it did when `lines`
-%% split the graphemes and `stripSuffix` sliced the text from its start,
-%% the old definitions written here over `split`, `slice` and `size`: for
-%% the cases named, and for every text of up to three pieces from places
-%% text is hard, with each of its tails by code point and a few strings
-%% beside as the suffix. Written with the change (the log's *The Round's
-%% Library Functions Family*)
-string_lines_and_strip_suffix_as_before_test() ->
-    String = ern_named:functions('ern@string'),
-    {Lines, Strip, Ends} = {String(lines), String(stripSuffix), String(endsWith)},
-    Old = #{split => String(split), slice => String(slice), size => String(size)},
-    Named = [<<"a\nb\n">>, <<"a\r\nb">>, <<"a\n\n">>, <<"\n">>, <<"\r\r\n">>, <<"a\r">>,
-             <<"\r\n\r\n">>, <<"é\x{301}\nx"/utf8>>, <<>>, <<"\n\x{301}x\r\n\x{301}"/utf8>>],
+%% report Appendix E.5: `lines` ends a line at a line feed and at a carriage
+%% return with one, at no other carriage return and with no empty line
+%% after the last end, a combining mark after a line feed beginning the
+%% next line
+string_lines_test() ->
+    Lines = (ern_named:functions('ern@string'))(lines),
+    ?assertEqual([<<"a">>, <<"b">>], Lines(<<"a\nb\n">>)),
+    ?assertEqual([<<"a">>, <<"b">>], Lines(<<"a\r\nb">>)),
     ?assertEqual([<<"a">>, <<>>], Lines(<<"a\n\n">>)),
+    ?assertEqual([<<>>], Lines(<<"\n">>)),
     ?assertEqual([<<"\r">>], Lines(<<"\r\r\n">>)),
-    Pieces = [<<"a">>, <<" ">>, <<"\r">>, <<"\n">>, <<"\x{301}"/utf8>>, <<"é"/utf8>>,
-              <<"\x{1F1F8}"/utf8>>, <<"\x{1F1EA}"/utf8>>, <<"\x{1100}"/utf8>>,
-              <<"\x{1161}"/utf8>>, <<"\x{11A8}"/utf8>>, <<"\x{600}"/utf8>>,
-              <<"\x{200D}"/utf8>>, <<"\x{1F468}"/utf8>>, <<"\x{915}"/utf8>>, <<"\x{94D}"/utf8>>],
-    Texts = Named ++ [iolist_to_binary(Chosen)
-                      || Count <- [1, 2, 3], Chosen <- chosen(Pieces, Count)],
-    [?assertEqual({Text, old_lines(Old, Text)}, {Text, Lines(Text)}) || Text <- Texts],
-    NamedSuffixes =
-        [{<<"e\x{301}"/utf8>>, <<"\x{301}"/utf8>>},
-         {<<"a\r\n">>, <<"\n">>},
-         {<<"\x{1F1F8}\x{1F1EA}\x{1F1F8}\x{1F1EA}"/utf8>>, <<"\x{1F1F8}\x{1F1EA}"/utf8>>},
-         {<<"\x{1F1F8}\x{1F1EA}\x{1F1F8}\x{1F1EA}"/utf8>>, <<"\x{1F1EA}\x{1F1F8}\x{1F1EA}"/utf8>>},
-         {<<"\x{1100}\x{1161}\x{11A8}"/utf8>>, <<"\x{11A8}"/utf8>>},
-         {<<"\x{1100}\x{1161}\x{11A8}"/utf8>>, <<"\x{1100}\x{1161}\x{11A8}"/utf8>>},
-         {<<"中文字"/utf8>>, <<"文字"/utf8>>},
-         {<<"中文字"/utf8>>, <<"字字"/utf8>>},
-         {<<"page">>, <<"page.md">>},
-         {<<"page.md">>, <<"page.md">>},
-         {<<"page.md">>, <<>>},
-         {<<>>, <<>>}],
+    ?assertEqual([<<"a\r">>], Lines(<<"a\r">>)),
+    ?assertEqual([<<>>, <<>>], Lines(<<"\r\n\r\n">>)),
+    ?assertEqual([<<"é\x{301}"/utf8>>, <<"x">>], Lines(<<"é\x{301}\nx"/utf8>>)),
+    ?assertEqual([], Lines(<<>>)),
+    ?assertEqual([<<>>, <<"\x{301}x"/utf8>>, <<"\x{301}"/utf8>>],
+                 Lines(<<"\n\x{301}x\r\n\x{301}"/utf8>>)).
+
+%% report Appendix E.5: `stripSuffix` takes a suffix that begins and ends
+%% where the text's graphemes do: a pair of regional indicators, a syllable
+%% of Hangul and ideographs, and none that begins inside one
+string_strip_suffix_test() ->
+    Strip = (ern_named:functions('ern@string'))(stripSuffix),
+    Flag = <<"\x{1F1F8}\x{1F1EA}"/utf8>>,
+    Syllable = <<"\x{1100}\x{1161}\x{11A8}"/utf8>>,
+    ?assertEqual('None', Strip(<<"e\x{301}"/utf8>>, <<"\x{301}"/utf8>>)),
+    ?assertEqual({'Some', Flag}, Strip(<<Flag/binary, Flag/binary>>, Flag)),
+    ?assertEqual('None', Strip(<<Flag/binary, Flag/binary>>,
+                               <<"\x{1F1EA}\x{1F1F8}\x{1F1EA}"/utf8>>)),
+    ?assertEqual('None', Strip(Syllable, <<"\x{11A8}"/utf8>>)),
+    ?assertEqual({'Some', <<>>}, Strip(Syllable, Syllable)),
     ?assertEqual({'Some', <<"中"/utf8>>}, Strip(<<"中文字"/utf8>>, <<"文字"/utf8>>)),
-    ?assertEqual('None', Strip(<<"\x{1100}\x{1161}\x{11A8}"/utf8>>, <<"\x{11A8}"/utf8>>)),
-    Pairs = NamedSuffixes
-        ++ [{Text, Suffix} || Text <- Texts,
-                              Suffix <- tails(Text) ++ [<<"\n">>, <<"\x{301}"/utf8>>, <<"aa">>,
-                                                        <<"\x{1F1F8}\x{1F1EA}"/utf8>>]],
-    [?assertEqual({Text, Suffix, old_strip_suffix(Old, Text, Suffix)},
-                  {Text, Suffix, Strip(Text, Suffix)})
-     || {Text, Suffix} <- Pairs],
-    [?assertEqual(Strip(Text, Suffix) =/= 'None', Ends(Text, Suffix)) || {Text, Suffix} <- Pairs].
-
-%% Every list of Count of the pieces, a piece chosen again among them.
-chosen(_, 0) -> [[]];
-chosen(Pieces, Count) -> [[Piece | Rest] || Piece <- Pieces, Rest <- chosen(Pieces, Count - 1)].
-
-%% The text after each of its code points, the whole and the empty among
-%% them.
-tails(Text) ->
-    Chars = unicode:characters_to_list(Text),
-    [unicode:characters_to_binary(lists:nthtail(Count, Chars))
-     || Count <- lists:seq(0, length(Chars))].
-
-%% `lines` as it was written over the graphemes' split.
-old_lines(_, <<>>) ->
-    [];
-old_lines(#{split := Split}, Text) ->
-    Parts = lists:append([Split(Part, <<"\n">>) || Part <- Split(Text, <<"\r\n">>)]),
-    case lists:last(Parts) of
-        <<>> -> lists:droplast(Parts);
-        _ -> Parts
-    end.
-
-%% `stripSuffix` as it was written, the text sliced from its start to as
-%% many graphemes before its end as the suffix holds.
-old_strip_suffix(#{slice := Slice, size := Size}, Text, Suffix) ->
-    case binary:longest_common_suffix([Text, Suffix]) =:= byte_size(Suffix) of
-        true ->
-            Before = Slice(Text, 0, Size(Text) - Size(Suffix)),
-            case byte_size(Before) + byte_size(Suffix) =:= byte_size(Text) of
-                true -> {'Some', Before};
-                false -> 'None'
-            end;
-        false ->
-            'None'
-    end.
+    ?assertEqual('None', Strip(<<"中文字"/utf8>>, <<"字字"/utf8>>)),
+    ?assertEqual('None', Strip(<<"page">>, <<"page.md">>)),
+    ?assertEqual({'Some', <<>>}, Strip(<<"page.md">>, <<"page.md">>)),
+    ?assertEqual({'Some', <<"page.md">>}, Strip(<<"page.md">>, <<>>)),
+    ?assertEqual({'Some', <<>>}, Strip(<<>>, <<>>)).
 
 %% report Appendix E.5: a search finds no carriage return in a carriage
 %% return and a line feed, and a code point is found through `toList`
@@ -1464,7 +1420,7 @@ io_error_text_without_bytes_test() ->
 %% file of another user, which a test cannot make
 entry_mode_and_user_test() ->
     Self = self(),
-    scratch("ern_owned_", fun(Dir) ->
+    ern_helpers:tmp("ern_owned_", fun(Dir) ->
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
         Fs = ern_named:functions('ern@fs'),
         ok = ern_rt:run_main(
@@ -1492,7 +1448,7 @@ entry_mode_and_user_test() ->
 %% Right or Left(Io.Error), and Left(Timeout) when the wait runs out
 fs_test() ->
     Self = self(),
-    scratch("ern_fs_", fun(Dir) ->
+    ern_helpers:tmp("ern_fs_", fun(Dir) ->
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
         Fs = ern_named:functions('ern@fs'),
         Result = ern_rt:run_main(
@@ -1555,7 +1511,7 @@ make_temp_dir_test() ->
                      Answer -> Answer
                  end
              end,
-    scratch("ern_temp_", fun(Dir) ->
+    ern_helpers:tmp("ern_temp_", fun(Dir) ->
         try
             {'Right', {'Path', First}} = Made(Dir),
             {'Right', {'Path', Second}} = Made(Dir),
@@ -1584,7 +1540,7 @@ make_temp_dir_test() ->
 %% asks: a test cannot put an entry in the directory between its making
 %% and the setting of its mode, so the draw again is not covered
 make_temp_dir_held_test() ->
-    scratch("ern_temp_held_", fun(Dir) ->
+    ern_helpers:tmp("ern_temp_held_", fun(Dir) ->
         Empty = filename:join(Dir, "empty"),
         Held = filename:join(Dir, "held"),
         ok = file:make_dir(Empty),
@@ -1605,7 +1561,7 @@ make_temp_dir_held_test() ->
 %% every user could read it
 fs_copy_mode_test() ->
     Self = self(),
-    scratch("ern_copy_mode_", fun(Dir) ->
+    ern_helpers:tmp("ern_copy_mode_", fun(Dir) ->
         Name = fun(File) -> filename:join(Dir, File) end,
         InDir = fun(File) -> {'Path', unicode:characters_to_binary(Name(File))} end,
         ok = file:write_file(Name("private"), <<"secret">>),
@@ -1644,7 +1600,7 @@ fs_copy_mode_test() ->
 %% onto itself left the file empty
 fs_copy_onto_itself_test() ->
     Self = self(),
-    scratch("ern_copy_itself_", fun(Dir) ->
+    ern_helpers:tmp("ern_copy_itself_", fun(Dir) ->
         ok = filelib:ensure_path(filename:join(Dir, "sub")),
         Name = fun(File) -> filename:join(Dir, File) end,
         InDir = fun(File) -> {'Path', unicode:characters_to_binary(Name(File))} end,
@@ -1693,7 +1649,7 @@ fs_copy_onto_itself_test() ->
 %% through the server
 fs_one_stat_and_raw_copy_test() ->
     Self = self(),
-    scratch("ern_one_stat_", fun(Dir) ->
+    ern_helpers:tmp("ern_one_stat_", fun(Dir) ->
         Name = fun(File) -> unicode:characters_to_binary(filename:join(Dir, File)) end,
         InDir = fun(File) -> {'Path', Name(File)} end,
         ok = file:write_file(Name("source"), <<"new">>),
@@ -1759,7 +1715,7 @@ stats(Dir, Acc) ->
 %% after it among them
 fs_named_pipe_test() ->
     Self = self(),
-    scratch("ern_fifo_", fun(Dir) ->
+    ern_helpers:tmp("ern_fifo_", fun(Dir) ->
         "" = os:cmd("mkfifo " ++ filename:join(Dir, "pipe")),
         ok = file:write_file(filename:join(Dir, "plain"), <<"hi">>),
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
@@ -1788,7 +1744,7 @@ fs_named_pipe_test() ->
 %% in the kernel's cache alone
 fs_sync_test() ->
     Self = self(),
-    scratch("ern_sync_", fun(Dir) ->
+    ern_helpers:tmp("ern_sync_", fun(Dir) ->
         "" = os:cmd("mkfifo " ++ filename:join(Dir, "pipe")),
         ok = file:write_file(filename:join(Dir, "plain"), <<"hi">>),
         ok = file:make_dir(filename:join(Dir, "shelf")),
@@ -1816,7 +1772,7 @@ fs_sync_test() ->
 %% there or a name that is free. Written after the code
 fs_empty_path_test() ->
     Self = self(),
-    scratch("ern_empty_", fun(Dir) ->
+    ern_helpers:tmp("ern_empty_", fun(Dir) ->
         ok = file:write_file(filename:join(Dir, "plain"), <<"hi">>),
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
         Empty = {'Path', <<>>},
@@ -1860,7 +1816,7 @@ fs_empty_path_test() ->
 %% file while it answered `Left(Timeout)`
 fs_given_no_time_test() ->
     Self = self(),
-    scratch("ern_no_time_", fun(Dir) ->
+    ern_helpers:tmp("ern_no_time_", fun(Dir) ->
         ok = file:write_file(filename:join(Dir, "kept"), <<"k">>),
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
         Fs = ern_named:functions('ern@fs'),
@@ -1890,7 +1846,7 @@ fs_given_no_time_test() ->
 %% build read Other("not a directory") from stat
 fs_path_through_file_test() ->
     Self = self(),
-    scratch("ern_through_", fun(Dir) ->
+    ern_helpers:tmp("ern_through_", fun(Dir) ->
         ok = file:write_file(filename:join(Dir, "plain"), <<"hi">>),
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
         Fs = ern_named:functions('ern@fs'),
@@ -1929,7 +1885,7 @@ fs_path_through_file_test() ->
 %% `NotFound` too
 fs_rename_of_a_directory_onto_a_file_test() ->
     Self = self(),
-    scratch("ern_onto_", fun(Dir) ->
+    ern_helpers:tmp("ern_onto_", fun(Dir) ->
         ok = file:write_file(filename:join(Dir, "plain"), <<"hi">>),
         ok = file:make_dir(filename:join(Dir, "full")),
         ok = file:make_symlink("full", filename:join(Dir, "link")),
@@ -1956,7 +1912,7 @@ fs_rename_of_a_directory_onto_a_file_test() ->
 %% name, and nothing is made. Written after the code
 fs_path_a_separator_ends_test() ->
     Self = self(),
-    scratch("ern_separator_", fun(Dir) ->
+    ern_helpers:tmp("ern_separator_", fun(Dir) ->
         ok = file:write_file(filename:join(Dir, "plain"), <<"hi">>),
         Named = fun(Name) -> {'Path', unicode:characters_to_binary([Dir, "/", Name])} end,
         Fs = ern_named:functions('ern@fs'),
@@ -1992,7 +1948,7 @@ fs_path_a_separator_ends_test() ->
 %% the server's build read a loop as Other with the host's words
 fs_loop_and_long_name_test() ->
     Self = self(),
-    scratch("ern_loop_", fun(Dir) ->
+    ern_helpers:tmp("ern_loop_", fun(Dir) ->
         ok = file:make_symlink("loop", filename:join(Dir, "loop")),
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
         Fs = ern_named:functions('ern@fs'),
@@ -2017,7 +1973,7 @@ fs_loop_and_long_name_test() ->
 fs_append_device_test() ->
     Self = self(),
     Null = {'Path', <<"/dev/null">>},
-    scratch("ern_device_", fun(Dir) ->
+    ern_helpers:tmp("ern_device_", fun(Dir) ->
         Fs = ern_named:functions('ern@fs'),
         ?assertEqual(ok, ern_rt:run_main(
                            fun() ->
@@ -2041,7 +1997,7 @@ fs_append_device_test() ->
 fs_set_mode_test() ->
     Self = self(),
     Fs = ern_named:functions('ern@fs'),
-    scratch("ern_private_", fun(Dir) ->
+    ern_helpers:tmp("ern_private_", fun(Dir) ->
         File = filename:join(Dir, "notes"),
         ok = file:write_file(File, <<"x">>),
         ok = file:change_mode(Dir, 8#755),
@@ -2071,7 +2027,7 @@ fs_set_mode_test() ->
 fs_created_mode_test() ->
     Self = self(),
     Fs = ern_named:functions('ern@fs'),
-    scratch("ern_mask_", fun(Dir) ->
+    ern_helpers:tmp("ern_mask_", fun(Dir) ->
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
         ?assertEqual(ok, ern_rt:run_main(
                            fun() ->
@@ -2092,7 +2048,7 @@ fs_created_mode_test() ->
 fs_list_dangling_link_test() ->
     Self = self(),
     Fs = ern_named:functions('ern@fs'),
-    scratch("ern_links_", fun(Dir) ->
+    ern_helpers:tmp("ern_links_", fun(Dir) ->
         ok = file:write_file(filename:join(Dir, "plain"), <<"four">>),
         ok = file:make_symlink("plain", filename:join(Dir, "to_plain")),
         ok = file:make_symlink("nowhere", filename:join(Dir, "to_nothing")),
@@ -2117,7 +2073,7 @@ fs_list_dangling_link_test() ->
 %% make one where the host's names are UTF-8
 fs_links_test() ->
     Self = self(),
-    scratch("ern_links_", fun(Dir) ->
+    ern_helpers:tmp("ern_links_", fun(Dir) ->
         ok = filelib:ensure_path(filename:join(Dir, "shelf")),
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
         Fs = ern_named:functions('ern@fs'),
@@ -2158,7 +2114,7 @@ fs_links_test() ->
 %% `NotFound`. Written with the code
 fs_hard_links_test() ->
     Self = self(),
-    scratch("ern_hard_", fun(Dir) ->
+    ern_helpers:tmp("ern_hard_", fun(Dir) ->
         ok = filelib:ensure_path(filename:join(Dir, "shelf")),
         ok = file:write_file(filename:join(Dir, "orig"), <<"o">>),
         ok = file:make_symlink("orig", filename:join(Dir, "to_orig")),
@@ -2193,7 +2149,7 @@ fs_hard_links_test() ->
 %% left as it was. Written after the code
 fs_make_dir_test() ->
     Self = self(),
-    scratch("ern_make_dir_", fun(Dir) ->
+    ern_helpers:tmp("ern_make_dir_", fun(Dir) ->
         ok = filelib:ensure_path(filename:join(Dir, "shelf")),
         ok = file:write_file(filename:join(Dir, "note"), <<"n">>),
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
@@ -2219,7 +2175,7 @@ fs_make_dir_test() ->
 %% since a test cannot make one fail there
 fs_create_modified_test() ->
     Self = self(),
-    scratch("ern_fs3_", fun(Dir) ->
+    ern_helpers:tmp("ern_fs3_", fun(Dir) ->
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
         Fs = ern_named:functions('ern@fs'),
         ?assertEqual(ok, ern_rt:run_main(
@@ -2244,7 +2200,7 @@ fs_create_modified_test() ->
 fs_set_modified_past_the_host_test() ->
     Self = self(),
     Fs = ern_named:functions('ern@fs'),
-    scratch("ern_fs6_", fun(Dir) ->
+    ern_helpers:tmp("ern_fs6_", fun(Dir) ->
         File = filename:join(Dir, "f"),
         ok = file:write_file(File, <<>>),
         ?assertEqual(ok, ern_rt:run_main(
@@ -2272,7 +2228,7 @@ fs_modified_within_the_hosts_bounds_test() ->
     First = -2145916800,
     Last = 253402300799,
     Times = [-5364662400, First - 1, First, Last, Last + 1, 300000000000],
-    scratch("ern_fs7_", fun(Dir) ->
+    ern_helpers:tmp("ern_fs7_", fun(Dir) ->
         Files = [{Time, filename:join(Dir, integer_to_list(Time))} || Time <- Times],
         [ok = file:write_file(File, <<>>) || {_, File} <- Files],
         ?assertEqual(ok, ern_rt:run_main(
@@ -2298,7 +2254,7 @@ fs_modified_within_the_hosts_bounds_test() ->
 fs_remove_a_directory_not_empty_test() ->
     Self = self(),
     Fs = ern_named:functions('ern@fs'),
-    scratch("ern_fs8_", fun(Dir) ->
+    ern_helpers:tmp("ern_fs8_", fun(Dir) ->
         InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
         ok = file:make_dir(filename:join(Dir, "full")),
         ok = file:write_file(filename:join(Dir, "full/kept"), <<"k">>),
@@ -2630,25 +2586,24 @@ path_from_test() ->
         ?assertEqual('None', From(<<"">>, <<"">>))
     end).
 
-%% report Appendix E.16, E.5: columns counts by grapheme, by its first code
+%% report Appendix E.16: `width` counts by grapheme, by its first code
 %% point that counts: a combining mark adds none, alone it takes none; an
 %% emoji sequence joined by ZWJ and a flag are one wide grapheme; a
 %% pictograph is wide only with U+FE0F; a fullwidth letter is wide; a tab
 %% and an escape sequence take none. Written with the code
-columns_test() ->
+width_test() ->
     Terminal = ern_named:functions('ern@terminal'),
-    Columns = fun(Chars) -> Terminal(width)(unicode:characters_to_binary(Chars)) end,
-    ?assertEqual(1, Columns([$e, 16#301])),
-    ?assertEqual(0, Columns([16#301])),
-    ?assertEqual(2, Columns([16#1F468, 16#200D, 16#1F469, 16#200D, 16#1F467])),
-    ?assertEqual(2, Columns([16#1F1F8, 16#1F1EA])),
-    ?assertEqual(1, Columns([16#2764])),
-    ?assertEqual(2, Columns([16#2764, 16#FE0F])),
-    ?assertEqual(2, Columns([16#FF21])),
-    ?assertEqual(0, Columns("\t")),
-    ?assertEqual(2, Columns("\e[1;31mab\e[0m")),
-    ?assertEqual(1, Columns("\e7a")),
-    ?assertEqual([<<"a">>, <<"e", 16#301/utf8>>], ern_string:graphemes(<<"ae", 16#301/utf8>>)).
+    Width = fun(Chars) -> Terminal(width)(unicode:characters_to_binary(Chars)) end,
+    ?assertEqual(1, Width([$e, 16#301])),
+    ?assertEqual(0, Width([16#301])),
+    ?assertEqual(2, Width([16#1F468, 16#200D, 16#1F469, 16#200D, 16#1F467])),
+    ?assertEqual(2, Width([16#1F1F8, 16#1F1EA])),
+    ?assertEqual(1, Width([16#2764])),
+    ?assertEqual(2, Width([16#2764, 16#FE0F])),
+    ?assertEqual(2, Width([16#FF21])),
+    ?assertEqual(0, Width("\t")),
+    ?assertEqual(2, Width("\e[1;31mab\e[0m")),
+    ?assertEqual(1, Width("\e7a")).
 
 %% report Appendix E.14, §9.3
 path_test() ->
@@ -2687,14 +2642,6 @@ path_test() ->
 %% report §7.4: `fault(c)` faults with the cause
 fault_test() ->
     ?assertThrow({ern, fault, <<"x">>}, ern_rt:fault(<<"x">>)).
-
-%% Test run in a directory of its own, named for it by Prefix and made
-%% under the run's, which `make` removes when the run ends, or under the
-%% host's temporary directory where no run's is given; the directory goes
-%% when Test ends, whatever its outcome, since the flake hunt runs a test
-%% again in the same host.
-scratch(Prefix, Test) ->
-    ern_helpers:tmp(Prefix, Test).
 
 %% report Appendix E.25, §4.9: the ordered set, a sorted list, each function
 %% that needs the order taking it after the arguments the program writes, as

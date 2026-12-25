@@ -27,16 +27,13 @@ register_node(Name, Port) ->
 
 %% Report §8.7, §12.5: the number of this start, drawn, which marks every address
 %% of the start; and the address and the port the listener bound, which
-%% the node says once at every start, the port the host's where `listen`
-%% let the host pick it, an IPv6 address in brackets as `listen` writes
-%% one.
+%% the node says once at every start, written as `listen` writes them, the
+%% port the host's where `listen` let the host pick it.
 -spec register_node(term(), inet:port_number(), atom()) -> {ok, pos_integer()}.
 register_node(_Name, Port, _Family) ->
     case ern_carrier:configuration() of
-        #configuration{listen = {{_, _, _, _} = Address, _}} ->
-            ern_carrier:say(["listening on ", inet:ntoa(Address), ":", integer_to_list(Port)]);
         #configuration{listen = {Address, _}} ->
-            ern_carrier:say(["listening on [", inet:ntoa(Address), "]:", integer_to_list(Port)]);
+            ern_carrier:say(["listening on ", ern_node:listen_text({Address, Port})]);
         _ ->
             ok
     end,

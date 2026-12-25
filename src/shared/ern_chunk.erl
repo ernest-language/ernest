@@ -5,7 +5,8 @@
 %% compiler writes, and no more names new to the host than half of what the
 %% host has room left for, so that no one chunk can be what fills it. A
 %% compressed chunk, as the canonical forms are written (§11.1), is
-%% inflated first and its bytes read the same way.
+%% inflated first and its bytes read the same way. A peer's code frame is
+%% read the same way too, but never inflated (§12.7, uncompressed/1).
 %%
 %% A chunk's bytes and the module's digest are read here too, through the
 %% host's reader. It answers bytes that are no compiled module with its
@@ -15,7 +16,7 @@
 %% host will load the module's code, which only its loader can tell.
 -module(ern_chunk).
 
--export([term/1, read/2, md5/1, is_loadable/2]).
+-export([term/1, uncompressed/1, read/2, md5/1, is_loadable/2]).
 
 %% Report §11: the host's digest answers its raise as a value its
 %% specification leaves out (docs/otp_bugs.md, 18), which Dialyzer would
@@ -37,9 +38,15 @@ term(<<131, 80, Size:32, Compressed/binary>>) ->
         true -> inflated(Size, Compressed);
         false -> error
     end;
-term(<<131, Body/binary>>) ->
+term(Bytes) ->
+    uncompressed(Bytes).
+
+%% Report §12.7: the term a peer's frame holds as bytes, read as a chunk is,
+%% but that a compressed one, which no node sends, is refused.
+-spec uncompressed(binary()) -> {ok, term()} | error.
+uncompressed(<<131, Body/binary>>) ->
     plain(Body);
-term(_) ->
+uncompressed(_) ->
     error.
 
 %% Report §11: the chunk Name of the compiled module Beam, its bytes,
@@ -93,13 +100,22 @@ plain(Body) ->
     try names(Body, #{}) of
         {Names, <<>>} ->
             case fits(Names) of
-                true -> {ok, binary_to_term(<<131, Body/binary>>)};
+                true -> decoded(Body);
                 false -> error
             end;
         _ ->
             error
     catch
         error:function_clause -> error
+    end.
+
+%% The host's decoder refuses what the walk of the bytes takes, a name that
+%% is no UTF-8 or too long, or a float that is no number.
+decoded(Body) ->
+    try binary_to_term(<<131, Body/binary>>) of
+        Term -> {ok, Term}
+    catch
+        error:badarg -> error
     end.
 
 %% The names in the term that begins Bytes, and the bytes after it. Each

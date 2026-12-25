@@ -204,6 +204,7 @@ A node refuses to start where `ernest.conf`:
 - gives a field it does not know or one twice;
 - holds a number, whole or not, too large for the host to read;
 - names a peer or an entry of `services` twice;
+- gives a peer a public key that is no ed25519 key;
 - gives two peers one public key;
 - lists its own key as a peer's;
 - names under a service of `services` a peer it does not list;
@@ -239,7 +240,9 @@ Each line names the peer by its name in `ernest.conf`, by its key's digest where
 
 A connection's lines read `the peer store connected`, `the peer store ended`, `the peer store was lost: it fell silent`, `the peer store was lost: it closed` and `the peer store's connection was replaced by another from the same node`. A line of a connection the node did not take names no peer. Each is written as `ern run` writes a fault's line, its time first where standard error is neither a terminal nor a journal (§11.2). A node says which address and port it listens on as it starts to, `listening on 127.0.0.1:51204`, once.
 
-A dial answered by another listed peer than the one dialed is refused by the dialing node, which says which peer answered the dial of which, `the peer c was refused: it answered the dial of the peer b`; the answering node says nothing. A dial from another floor is refused by the node dialed, which alone says so. A spawn or a compute a peer asked for that this node did not start is said, with what the node lacked, `the peer b's spawn at $Session1.input 2:1 was not loaded: the binding $Session1.limit has no value here`, and so is a frame this node could not read or deliver (below). A node that nears a limit of the host's on the code it holds says so (§11.2). Nothing is said for a message or a call, and the host's own reports of its nodes are not written.
+A dial answered by another listed peer than the one dialed is refused by the dialing node, which says which peer answered the dial of which, `the peer c was refused: it answered the dial of the peer b`; the answering node says nothing. A dial answered by a node that is not listed is refused so too, `a node with the key … was refused: no peer has its key; it answered the dial of the peer b`. A dial from another floor is refused by the node dialed, which alone says so.
+
+A spawn or a compute a peer asked for that this node did not start is said, with what the node lacked, `the peer b's spawn at $Session1.input 2:1 was not loaded: the binding $Session1.limit has no value here`, and so is a frame this node could not read or deliver (below). A node that nears a limit of the host's on the code it holds says so (§11.2). Nothing is said for a message or a call, and the host's own reports of its nodes are not written.
 
 **A reload.** At the hangup signal, which `ern reload` sends (§11.2) and `kill -HUP` sends as well (§8.6), the node reads its configuration directory again, as its start reads it.
 

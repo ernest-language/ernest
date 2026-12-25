@@ -804,15 +804,19 @@ is_verified(Definitions) ->
                           end, maps:values(Groups)).
 
 %% The forms the verified bytes hold, of this version of the form: a
-%% definition's alone, or a group's of as many members as were named.
+%% definition's alone, or a group's of as many members as were named. The
+%% bytes are read as data alone, none of them compressed and their new
+%% names counted before one is made (ern_chunk:uncompressed/1).
 decoded(Bytes, Count) ->
-    try binary_to_term(Bytes) of
-        {ernest_form, ?FORM_VERSION, {group, Forms}} when length(Forms) =:= Count -> {ok, Forms};
-        {ernest_form, ?FORM_VERSION, {group, _}} -> error;
-        {ernest_form, ?FORM_VERSION, Form} when Count =:= alone -> {ok, [Form]};
-        _ -> error
-    catch
-        error:badarg -> error
+    case ern_chunk:uncompressed(Bytes) of
+        {ok, {ernest_form, ?FORM_VERSION, {group, Forms}}} when length(Forms) =:= Count ->
+            {ok, Forms};
+        {ok, {ernest_form, ?FORM_VERSION, {group, _}}} ->
+            error;
+        {ok, {ernest_form, ?FORM_VERSION, Form}} when Count =:= alone ->
+            {ok, [Form]};
+        _ ->
+            error
     end.
 
 %%

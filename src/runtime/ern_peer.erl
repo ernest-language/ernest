@@ -33,9 +33,8 @@
          offer/2, find/2, spawn/3, spawn/4, spawn_monitored/4, spawn_monitored/5, compute/3,
          compute/4, compute_anywhere/2, compute_anywhere/3, pick/0, utilization/2,
          utilization_answered/2, peers/0, utilizations/0, set_utilization/1, hold_utilization/3,
-         hold_answer/3, drop_utilization/1, frame/2,
-         restart_told/1, watchers_told/1, lacking/1, failed/4, unstarted/2, ms/1, reach_lacked/2,
-         foreign_lacked/1, lost/2]).
+         hold_answer/3, drop_utilization/1, frame/2, restart_told/1, watchers_told/1, lacking/1,
+         failed/4, unstarted/2, time_limit/1, reach_lacked/2, foreign_lacked/1, lost/2]).
 
 -export_type([identity/0]).
 
@@ -288,13 +287,16 @@ spawn_monitored(Name, Spawned, Wrap, Ms, Site) ->
 %% does not arrive (ern_exchange), whose answer comes through this node's
 %% gateway to the waiting process while it waits; a monitored spawn's
 %% process waits on the peer until its monitor is made, so that it is
-%% monitored from its start, and a failed one leaves no monitor.
+%% monitored from its start, and a failed one leaves no monitor. One given
+%% 0 or less has run out as it begins, nothing sent (Appendix E.0 rule 8).
 spawned(Name, Spawned, Wrap, Ms, Site) ->
     case node_of(Name) of
         none ->
             {'Left', 'NotListed'};
         _ when node() =:= nonode@nohost ->
             {'Left', 'Unreachable'};
+        _ when Ms =< 0 ->
+            {'Left', 'Timeout'};
         Node ->
             Since = ern_rt:monotonic(),
             Deadline = ern_rt:deadline(Since, Ms),
@@ -304,7 +306,8 @@ spawned(Name, Spawned, Wrap, Ms, Site) ->
             Gateway = {ern_gateway, Node},
             MonitorRef = erlang:monitor(process, Gateway),
             erlang:send(Gateway, {ern_frame, erlang:self(),
-                                  {spawn, Ref, Spawned, Site, Wrap =/= none, Ms}}),
+                                  #spawn{ref = Ref, function = Spawned, site = Site,
+                                         monitored = Wrap =/= none, ms = Ms}}),
             ern_rt:entered_foreign(),
             Answer = try on_peer(Since,
                                  fun() -> spawn_answer({Node, Ref}, MonitorRef, Deadline) end)
@@ -386,22 +389,27 @@ compute_anywhere(Spawned, Ms, Site) ->
 %% The compute on the peer's node, whose frame is the call's first note,
 %% carrying the milliseconds the caller waits as a spawn's frame does, and
 %% whose wait is a call's (ern_rt:compute/4); a fault it carries back names
-%% the peer by Name and the compute by its site (§8.7).
+%% the peer by Name and the compute by its site (§8.7). One given 0 or less
+%% has run out as it begins, nothing sent (Appendix E.0 rule 8).
+computed(_Node, _Name, _Spawned, Ms, _Site) when Ms =< 0 ->
+    {'Left', 'Timeout'};
 computed(Node, Name, Spawned, Ms, Site) ->
-    ern_rt:compute(Node, fun(Alias) -> {compute, Alias, Spawned, Site, Ms} end,
-                   ern_rt:deadline(Ms), {Name, Site}).
+    ern_rt:compute(Node, fun(Alias) ->
+                             #compute{alias = Alias, function = Spawned, site = Site, ms = Ms}
+                         end, ern_rt:deadline(Ms), {Name, Site}).
 
 %% Report Appendix E.27: the peer a compute that names none runs on, the one
 %% picked: of the peers whose utilization this node may use, each heard from
 %% within two of its own intervals, which its telling or its answer
 %% carried, so that a peer that tells seldom is as usable as one that tells
-%% often, two drawn at random, by the host's generator, and the less busy
-%% taken, the first drawn of two equally busy, and one taken as it is;
-%% `NotListed` where no peer is listed, and `Unreachable` where none has a
-%% utilization to use, in an initializer among them, before the node holds
-%% any. The peer is answered by its name on the carrier and the name the
+%% often, two drawn at random by the host, and the less busy taken, the
+%% first drawn of two equally busy, and one taken as it is; `NotListed`
+%% where no peer is listed, and `Unreachable` where none has a utilization
+%% to use, in an initializer among them, before the node holds any. The
+%% peer is answered by its name on the carrier and the name the
 %% configuration lists it under as it was picked, which a compute's carried
 %% fault names. A read of the peers' rows and a draw, and no frame (§10).
+%% Exported for its tests.
 -spec pick() -> {picked, node(), binary()} | 'NotListed' | 'Unreachable'.
 pick() ->
     case peers() of
@@ -441,7 +449,8 @@ drawn(Usable) ->
 %% Report §12.6, Appendix E.27: how busy the peer named is, the Float its
 %% gateway answers through an alias, as a find's is answered, within the
 %% time; `Unreachable` where its gateway cannot be reached
-%% (utilization_answered/2).
+%% (utilization_answered/2), and `Timeout`, nothing sent, where the time is
+%% 0 or less (Appendix E.0 rule 8).
 %%
 %% The hold always finds the table: the node asks a peer only once it is on
 %% the carrier, whose start starts the gateway, which makes the table,
@@ -454,6 +463,8 @@ utilization(Name, Ms) ->
             {'Left', 'NotListed'};
         _ when node() =:= nonode@nohost ->
             {'Left', 'Unreachable'};
+        _ when Ms =< 0 ->
+            {'Left', 'Timeout'};
         Node ->
             Since = ern_rt:monotonic(),
             Deadline = ern_rt:deadline(Since, Ms),
@@ -469,6 +480,7 @@ utilization(Name, Ms) ->
 %% check a telling passes (ern_gateway), a utilization of 0.0 or above and
 %% an interval of 1 or more; an attached shell's own node tells none and
 %% answers the Float alone, which is not held, and no other answer is held.
+%% Exported for its test.
 -spec utilization_answered(node(), term()) -> {'Right', float()} | {'Left', atom()}.
 utilization_answered(Node, {Utilization, Interval})
   when is_float(Utilization), Utilization >= 0.0, is_integer(Interval), Interval >= 1 ->
@@ -541,7 +553,8 @@ hold_utilization(Node, Utilization, Interval) ->
 %% dist.c): a row held after the drop is seen here as no longer connected
 %% and dropped, and one held before it the drop removes. A connection
 %% opened again between the answer and the hold keeps the answer as that
-%% connection's, until the peer's next telling replaces it.
+%% connection's, until the peer's next telling replaces it. Exported for
+%% its test.
 -spec hold_answer(node(), float(), pos_integer()) -> ok.
 hold_answer(Node, Utilization, Interval) ->
     ok = hold_utilization(Node, Utilization, Interval),
@@ -608,7 +621,7 @@ frame(From, {find, Name, Hash, Alias})
 %% report §12.6: a spawn's site is the spawner's words, read as UTF-8 here,
 %% once, as the frame arrives: a site that is not is a frame no compiler
 %% writes, which this node cannot read
-frame(From, {spawn, Ref, Spawned, Site, Monitored, Ms})
+frame(From, #spawn{ref = Ref, function = Spawned, site = Site, monitored = Monitored, ms = Ms})
   when is_reference(Ref), is_binary(Site), is_boolean(Monitored), is_integer(Ms) ->
     with_function(Spawned, Site,
                   fun(Found) ->
@@ -618,7 +631,7 @@ frame(From, {spawn, Ref, Spawned, Site, Monitored, Ms})
                       Read
                   end);
 %% report §12.6: a compute's site, read as a spawn's is
-frame(From, {compute, Alias, Spawned, Site, Ms})
+frame(From, #compute{alias = Alias, function = Spawned, site = Site, ms = Ms})
   when is_reference(Alias), node(Alias) =:= node(From), is_binary(Site), is_integer(Ms) ->
     with_function(Spawned, Site,
                   fun(Found) ->
@@ -768,12 +781,12 @@ computed_here({found, Function, Unit, {Bindings, Foreigns}}, Alias, From, Site) 
     end.
 
 %% Report §8.7, Appendix E.27: the process a peer's spawn or compute, Kind,
-%% asks the run in progress to start, Asked, where this node holds every
-%% module the reach's foreign declarations call: `{started, Pid}`, or what
+%% asks the run in progress to start, Asked, where this node has every host
+%% function the reach's foreign declarations call: `{started, Pid}`, or what
 %% the peer is answered, with what the node says of it, where none starts,
 %% as spawned_here/5 and computed_here/4 say.
 started_here(Kind, Unit, Foreigns, Site, Asked) ->
-    case absent_module(Unit, Foreigns) of
+    case absent_host_function(Unit, Foreigns) of
         none ->
             case ern_rt:asked_of_run(Asked) of
                 {answered, Pid} when is_pid(Pid) -> {started, Pid};
@@ -805,32 +818,32 @@ lacking(Lacked) ->
 %% the exchange, that this node starts no process for, answered with Error,
 %% `NotLoaded(text)` or `Other(text)`, as frame/2 answers one; and what the
 %% node says of it, Lacked being what it lacked or why it did not start it.
--spec failed(pid(), tuple(), {'NotLoaded', binary()} | {'Other', binary()}, iodata()) ->
+-spec failed(pid(), #spawn{} | #compute{}, {'NotLoaded', binary()} | {'Other', binary()},
+             iodata()) ->
           {not_loaded, spawn | compute, binary(), iodata()}.
-failed(From, {spawn, Ref, _Spawned, _Site, _Monitored, _Ms} = Body, Error, Lacked) ->
+failed(From, #spawn{ref = Ref} = Body, Error, Lacked) ->
     erlang:send({ern_gateway, node(From)},
                 {ern_frame, erlang:self(), {answer, Ref, {failed, Error}}}),
     unstarted(Body, Lacked);
-failed(_From, {compute, Alias, _Spawned, _Site, _Ms} = Body, Error, Lacked) ->
+failed(_From, #compute{alias = Alias} = Body, Error, Lacked) ->
     ern_rt:computed(Alias, Error),
     unstarted(Body, Lacked).
 
 %% Report §12.5: what the node says of a spawn or a compute frame, read by
 %% frame/2, that it starts no process for, Lacked being what it lacked or
 %% why it did not start it, answered or not.
--spec unstarted(tuple(), iodata()) -> {not_loaded, spawn | compute, binary(), iodata()}.
-unstarted({spawn, _Ref, _Spawned, Site, _Monitored, _Ms}, Lacked) ->
+-spec unstarted(#spawn{} | #compute{}, iodata()) ->
+          {not_loaded, spawn | compute, binary(), iodata()}.
+unstarted(#spawn{site = Site}, Lacked) ->
     {not_loaded, spawn, Site, Lacked};
-unstarted({compute, _Alias, _Spawned, Site, _Ms}, Lacked) ->
+unstarted(#compute{site = Site}, Lacked) ->
     {not_loaded, compute, Site, Lacked}.
 
 %% Report §12.6: the milliseconds the sender of a spawn or a compute frame,
 %% read by frame/2, waits for its answer, which the frame carries.
--spec ms(tuple()) -> integer().
-ms({spawn, _Ref, _Spawned, _Site, _Monitored, Ms}) ->
-    Ms;
-ms({compute, _Alias, _Spawned, _Site, Ms}) ->
-    Ms.
+-spec time_limit(#spawn{} | #compute{}) -> integer().
+time_limit(#spawn{ms = Ms}) -> Ms;
+time_limit(#compute{ms = Ms}) -> Ms.
 
 %% Report §12.7: what this node lacks of a reach a peer gave, before any of
 %% its code crosses, or none: the first foreign declaration whose module is
@@ -843,40 +856,46 @@ ms({compute, _Alias, _Spawned, _Site, Ms}) ->
 %% gives is.
 -spec reach_lacked([{[binary()], binary()}], [#foreign_function{}]) -> iolist() | none.
 reach_lacked(Bindings, Foreigns) ->
-    case [Lacked || Foreign <- Foreigns, Lacked <- [foreign_lacked(Foreign)], Lacked =/= none] of
-        [Lacked | _] ->
-            Lacked;
-        [] ->
+    case first_lacked([foreign_lacked(Foreign) || Foreign <- Foreigns]) of
+        none ->
             case [Binding || {QualifiedName, Hash} = Binding <- Bindings,
                              not has_value(QualifiedName, Hash)] of
                 [] -> none;
                 [Binding | _] -> absent(Binding)
-            end
+            end;
+        Lacked ->
+            Lacked
     end.
 
 %% Report §12.7: what this node lacks of a foreign declaration's
-%% implementation, its module, a module here that the host refused to
-%% load, or the function in it at the declaration's arity, or none; the
-%% module is loaded first where it is on the code path, as the declaring
-%% module's call would load it, so that its name and its functions' are
-%% atoms here once it answers none. A unit an exchange makes asks it of
-%% each foreign function its definitions call beyond the reach
+%% implementation (host_lacked/4), or none. A unit an exchange makes asks
+%% it of each foreign function its definitions call beyond the reach
 %% (ern_arrival).
 -spec foreign_lacked(#foreign_function{}) -> iolist() | none.
 foreign_lacked(#foreign_function{qualified_name = QualifiedName, scheme = Scheme,
                                  host_module = HostModule, host_function = HostFunction}) ->
-    Module = ["the module ", host_name(HostModule), ", which ", qualified_text(QualifiedName),
-              " calls, "],
+    host_lacked(HostModule, HostFunction, ern_canonical:scheme_arity(Scheme),
+                qualified_text(QualifiedName)).
+
+%% Report §8.7, §12.7: what this node lacks of the host's function a
+%% foreign declaration calls, Named the declaration's name as a line writes
+%% it: its module, a module here that the host refused to load, or the
+%% function in it at the declaration's arity, or none; the module is
+%% loaded first where it is on the code path, as the declaring module's
+%% call would load it, so that its name and its functions' are atoms here
+%% once it answers none.
+host_lacked(HostModule, HostFunction, Arity, Named) ->
+    Module = called_module(HostModule, Named),
     case is_present(HostModule) andalso code:ensure_loaded(binary_to_atom(HostModule)) of
         {module, Loaded} ->
-            Arity = ern_canonical:scheme_arity(Scheme),
             Exported = case existing_atoms([HostFunction]) of
                            [Function] -> erlang:function_exported(Loaded, Function, Arity);
                            none -> false
                        end,
             case Exported of
                 true -> none;
-                false -> [Module | no_function(HostFunction, Arity)]
+                false -> [Module, "has no function ", host_name(HostFunction), "/",
+                          integer_to_list(Arity), " here"]
             end;
         %% report §8.7: a file here that the host refuses to load, whose
         %% reason the host's report beside the line gives (§12.3)
@@ -886,8 +905,9 @@ foreign_lacked(#foreign_function{qualified_name = QualifiedName, scheme = Scheme
             [Module, "is not here"]
     end.
 
-no_function(HostFunction, Arity) ->
-    ["has no function ", host_name(HostFunction), "/", integer_to_list(Arity), " here"].
+%% The host's module a line names first, by the declaration that calls it.
+called_module(HostModule, Named) ->
+    ["the module ", host_name(HostModule), ", which ", Named, " calls, "].
 
 %% Report Appendix E.27, §12.3: a host module or function, a peer's text or
 %% the text of this node's atom, as the host writes the atom of that name,
@@ -920,7 +940,7 @@ is_present(HostModule) ->
 %% it, or as a constant a unit lists, by its hash (report §4.6); one whose
 %% names are no atoms here is held nowhere but so.
 has_value(QualifiedName, Hash) ->
-    ern_code:ground(Hash) =/= none
+    ern_code:is_constant(Hash)
         orelse case existing_atoms(QualifiedName) of
                    none -> false;
                    Names -> ern_code:absent_binding([{Names, Hash}]) =:= none
@@ -977,23 +997,20 @@ existing_atoms(Names) ->
     catch error:badarg -> none
     end.
 
-%% Report §12.7: the first foreign declaration of a reach whose module is not
-%% on this node, as what this node lacked, or none: each found in the units
-%% the code of Unit, which runs the function, calls (ern_code:called/1),
-%% one whose call a unit an exchange made linked to a fault, the node
-%% lacking its module or its function as its code arrived, by the
-%% declaration that unit records (ern_code:declared/2), which names them.
-absent_module(_Unit, []) ->
+%% Report §8.7: the first foreign declaration of a reach whose host's
+%% function this node lacks, as what it lacked (host_lacked/4), or none:
+%% each found in the units the code of Unit, which runs the function,
+%% calls (ern_code:called/1), one whose call a unit an exchange made linked
+%% to a fault, the node lacking its module or its function as its code
+%% arrived, by the declaration that unit records (ern_code:declared/2),
+%% which names them.
+absent_host_function(_Unit, []) ->
     none;
-absent_module(Unit, QualifiedNames) ->
+absent_host_function(Unit, QualifiedNames) ->
     Called = ern_code:called(Unit),
-    case [Lacked || QualifiedName <- QualifiedNames,
-                    Lacked <- [lacked_module(Called, QualifiedName)], Lacked =/= none] of
-        [] -> none;
-        [First | _] -> First
-    end.
+    first_lacked([lacked_host_function(Called, QualifiedName) || QualifiedName <- QualifiedNames]).
 
-lacked_module(Called, QualifiedName) ->
+lacked_host_function(Called, QualifiedName) ->
     Named = qualified_text(QualifiedName),
     case ern_code:foreign(Called, QualifiedName) of
         [] ->
@@ -1009,12 +1026,16 @@ lacked_module(Called, QualifiedName) ->
                     ["this node does not have ", Named]
             end;
         Implementations ->
-            case [HostModule || {_, HostModule, _} <- Implementations,
-                                not ern_code:present(HostModule)] of
-                [] -> none;
-                [HostModule | _] -> ["the module ", host_name(atom_to_binary(HostModule)),
-                                     ", which ", Named, " calls, is not here"]
-            end
+            first_lacked([host_lacked(atom_to_binary(HostModule), atom_to_binary(HostFunction),
+                                      Arity, Named)
+                          || {_, {HostModule, HostFunction, Arity}} <- Implementations])
+    end.
+
+%% The first of what was asked after that this node lacks, or none.
+first_lacked(Asked) ->
+    case [Lacked || Lacked <- Asked, Lacked =/= none] of
+        [] -> none;
+        [First | _] -> First
     end.
 
 %% Report §12.7: what this node lacks of a declaration whose call a unit an
@@ -1024,8 +1045,7 @@ lacked_module(Called, QualifiedName) ->
 %% unit's code still calls the fault for.
 linked_to_fault(#foreign_function{host_module = HostModule} = Declaration, Named) ->
     case foreign_lacked(Declaration) of
-        none -> ["the module ", host_name(HostModule), ", which ", Named,
-                 " calls, was not here when its code arrived"];
+        none -> [called_module(HostModule, Named), "was not here when its code arrived"];
         Lacked -> Lacked
     end.
 

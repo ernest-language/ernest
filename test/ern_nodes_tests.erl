@@ -209,11 +209,34 @@ answered_by_another_key_test_() ->
     ern_harness:nodes_test({waits, 5}, fun answered_by_another_key/1).
 
 answered_by_another_key(Base) ->
+    {ErrA, _} = answered_by_c(Base, fun(C) -> [{"c", C, none}] end),
+    ern_harness:has(ErrA, "the peer c was refused: it answered the dial of the peer b"),
+    %% the line as the deployment guide quotes it
+    ern_deployment_tests:cataloged(ErrA, "7", "refused: it answered the dial",
+                                   [{"c", "c"}, {"b", "b"}]).
+
+%% report §12.5: the same where a lists c's key nowhere, as where b's
+%% directory was made again and a holds its old key: the line names the
+%% node by its key and the peer whose dial it answered. A regression test:
+%% it named no peer, and read as a stranger's who had dialed
+answered_by_an_unlisted_key_test_() ->
+    ern_harness:nodes_test({waits, 5}, fun answered_by_an_unlisted_key/1).
+
+answered_by_an_unlisted_key(Base) ->
+    {ErrA, C} = answered_by_c(Base, fun(_) -> [] end),
+    ern_harness:has(ErrA, "a node with the key " ++ digest(C) ++ " was refused: "
+                          "no peer has its key; it answered the dial of the peer b"),
+    ern_deployment_tests:cataloged(ErrA, "7", "; it answered the dial", [{"b", "b"}]).
+
+%% What a says as it dials b, whose address the holder of c's key answers,
+%% a listing beside b the peers Beside gives of c's directory; and c's
+%% directory.
+answered_by_c(Base, Beside) ->
     PortB = ern_harness:free_port(),
     A = ern_harness:made(Base, "a", none),
     B = ern_harness:made(Base, "b", none),
     C = ern_harness:made(Base, "c", none),
-    ern_harness:lists(A, [{"b", B, PortB}, {"c", C, none}]),
+    ern_harness:lists(A, [{"b", B, PortB} | Beside(C)]),
     Root = filename:join(Base, "build"),
     Program = ern_harness:program(Root),
     {Holder, Held} = answering(Root, ern_harness:name(B), ern_harness:key_files(C),
@@ -224,10 +247,8 @@ answered_by_another_key(Base) ->
     {0, _} = Held(),
     {OutA, ErrA} = ern_harness:said(A),
     ern_harness:has(OutA, "utilization: Left(Io.Unreachable)"),
-    ern_harness:has(ErrA, "the peer c was refused: it answered the dial of the peer b"),
-    %% the line as the deployment guide quotes it
-    ern_deployment_tests:cataloged(ErrA, "7", "answered the dial", [{"c", "c"}, {"b", "b"}]),
-    ?assertEqual(nomatch, string:find(ErrA, "connected")).
+    ?assertEqual(nomatch, string:find(ErrA, "connected")),
+    {ErrA, C}.
 
 %% report §8.7, §12.6: a node that ends tells each peer connected when it
 %% begins to stop so, and then its connections close, telling none how
@@ -2826,6 +2847,78 @@ spawn_on_peer(Base) ->
     ern_harness:has(StoreOut, "the store squares 64"),
     ern_harness:has(StoreOut, "the peers here: [\"desk\", \"third\"]"),
     ?assertEqual(nomatch, string:find(StoreOut, "never initialized")).
+
+%% report Appendix E.0 rule 8, E.27: a spawn, a monitored spawn, a compute
+%% on a peer named or picked and a utilization given 0 or less have run out
+%% as they begin: each answers `Left(Timeout)`, and nothing is sent, so
+%% that the peer runs none of the functions; a name that is no peer's
+%% answers `Left(NotListed)` first. A regression test: each was sent, and
+%% the peer started what it was asked
+given_no_time_test_() ->
+    ern_harness:nodes_test({waits, 6}, fun given_no_time/1).
+
+given_no_time(Base) ->
+    PortStore = ern_harness:free_port(),
+    Store = ern_harness:made(Base, "store", PortStore),
+    Desk = ern_harness:made(Base, "desk", none),
+    ern_harness:lists(Store, [{"desk", Desk, none}]),
+    ern_harness:lists(Desk, [{"store", Store, PortStore}]),
+    Source = filename:join(Base, "src"),
+    ok = filelib:ensure_path(Source),
+    ok = file:write_file(filename:join(Source, "store.ern"), <<"
+// The store waits until it is stopped.
+export fn main() : Unit receiving Int = {
+    Io.println(\"ready\");
+    receive { _ -> Unit }
+}
+">>),
+    ok = file:write_file(filename:join(Source, "desk.ern"), [<<"
+type Msg = Ended(Down)
+
+// What each function the peer is asked to run says there.
+fn ran(asking : String) : Unit = Io.println(asking <> \" ran\")
+
+// What is asked of the peer of the name within the milliseconds, each answer
+// on a line.
+fn asked(name : String, ms : Int) : Unit receiving Msg = {
+    Io.println(\"spawn: \" <> Io.show(Peer.spawn(name, fn() = ran(\"spawn\"), ms)));
+    let monitored = Peer.spawnMonitored(name, fn() = ran(\"monitored\"), Ended, ms);
+    Io.println(\"monitored: \" <> Io.show(monitored));
+    Io.println(\"compute: \" <> Io.show(Peer.compute(name, fn() = ran(\"compute\"), ms)));
+    Io.println(\"utilization: \" <> Io.show(Peer.utilization(name, ms)))
+}
+
+// Once the desk holds the store's utilization, which a picked compute needs,
+// all of it with no time, and then a compute that has some.
+export fn main() : Unit receiving Msg = {
+    match Peer.utilization(\"store\", waitMs()) {
+        Right(_) -> Unit
+      | Left(error) -> Io.println(\"no store: \" <> Io.show(error))
+    };
+    asked(\"store\", 0);
+    asked(\"store\", -5);
+    asked(\"nobody\", 0);
+    let picked = Peer.computeAnywhere(fn() = ran(\"picked\"), 0);
+    Io.println(\"picked: \" <> Io.show(picked));
+    let last = Peer.compute(\"store\", fn() = ran(\"last\"), waitMs());
+    Io.println(\"last: \" <> Io.show(last))
+}
+">>, ern_harness:wait_ms_declaration()]),
+    0 = ern_harness:built(["--build-root", filename:join(Base, "build"), Source]),
+    WaitStore = ern_harness:start(Store, filename:join([Base, "build", "store.erc"]), []),
+    ern_harness:prints(Store, "ready"),
+    ?assertEqual(0, (ern_harness:start(Desk, filename:join([Base, "build", "desk.erc"]), []))()),
+    ern_harness:stop(Store, WaitStore),
+    {Out, _} = ern_harness:said(Desk),
+    {StoreOut, _} = ern_harness:said(Store),
+    Asked = fun(Error) ->
+                [Asking ++ ": Left(Io." ++ Error ++ ")"
+                 || Asking <- ["spawn", "monitored", "compute", "utilization"]]
+            end,
+    ?assertEqual(Asked("Timeout") ++ Asked("Timeout") ++ Asked("NotListed")
+                 ++ ["picked: Left(Io.Timeout)", "last: Right(Unit)", ""],
+                 string:split(Out, "\n", all)),
+    ?assertEqual("ready\nlast ran\n", StoreOut).
 
 %% report §8.7, §6.7, Appendix E.27, §11.2, E.21: work on a peer is a
 %% function run there for its value, answered within the time or a failure.

@@ -379,7 +379,7 @@ The code table's keys are:
 
 The module's header comment gives each row.
 
-- The table's lookups are `function/2`, `function_text/2`, `value_text/1`, `spawnable/1`, `holders/1`, `linkable/1`, `valued/1`, `holder/1`, `ground/1`, `forms/1`, `recorded/2`, `definitions/2`, `decoded/1`, `called/1`, `absent_binding/1,2`, `foreign/2`, `declared/1,2` and `present/1`. Where several units hold an identity, `answering/1` picks one (§8.7, §11.2).
+- The table's lookups are `function/2`, `function_text/2`, `value_text/1`, `spawnable/1`, `holders/1`, `linkable/1`, `holder_with_value/1`, `holder/1`, `is_constant/1`, `grounded/1`, `forms/1`, `recorded/2`, `definitions/2`, `decoded/1`, `called/1`, `absent_binding/1,2`, `foreign/2`, `declared/1,2` and `present/1`. Where several units hold an identity, `answering/1` picks one (§8.7, §11.2).
 - `running/1` is `Code.running`, and `hashes/1` is `Code.hashes` (E.28).
 - `is_free/1`, `is_held/2`, `fresh_unit/1`, `made_beside/3` and `placement/4` name and place a unit for the shell's load and `Code.load`. `binding_keys/1` gives the values a refused load erases.
 - The host's limits (§11.2) are `counts/0`, the sums `ern_code_sums` keeps (`summed/1`), and `nearing/0`. `ern_carrier:say_limits/0` says the lines at a run's start, at each arrival and `Code.load`, and at each load of the shell's.

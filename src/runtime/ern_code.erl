@@ -57,14 +57,13 @@
 -module(ern_code).
 
 -export([ensure_loaded/1, own_loaded/1, own_file/1, own_builds/0, load_runtime/0,
-         without_application/1, own_modules/0, load/4, documented/1, chunk/1,
-         chunks/0, loaded/2, loaded/3, unloaded/1, spawnable/1, holders/1, linkable/1, valued/1,
-         holder/1, ground/1, grounded/1, forms/1, recorded/2, definitions/2, decoded/1,
-         called/1, absent_binding/1, absent_binding/2, foreign/2, declared/1, declared/2,
-         present/1, function/2,
-         function_text/2, value_text/1, is_free/1, is_held/2, fresh_unit/1, made_beside/3,
-         placement/4, running/1, hashes/1, is_unopened/1, binding_keys/1, nearing/0, nearing/1,
-         nearing/2, counts/0]).
+         without_application/1, own_modules/0, load/4, documented/1, chunk/1, chunks/0, loaded/2,
+         loaded/3, unloaded/1, spawnable/1, holders/1, linkable/1, holder_with_value/1, holder/1,
+         is_constant/1, grounded/1, forms/1, recorded/2, definitions/2, decoded/1, called/1,
+         absent_binding/1, absent_binding/2, foreign/2, declared/1, declared/2, present/1,
+         function/2, function_text/2, value_text/1, is_free/1, is_held/2, fresh_unit/1,
+         made_beside/3, placement/4, running/1, hashes/1, is_unopened/1, binding_keys/1, nearing/0,
+         nearing/1, limits_reached/2, counts/0]).
 
 -include_lib("checker/include/ern_canonical.hrl").
 -include_lib("checker/include/ern_types.hrl").
@@ -79,7 +78,7 @@
 %% the holder's own. Code.hashes reads its file through the host's file
 %% server, whose functions the look reads on top of the process's stack as
 %% the host's work, and Code.running reads the host's stacks.
--receives({foreign_wait, [made/0]}).
+-receives({foreign_wait, [table_made/0]}).
 -receives({own_process, [hold/1]}).
 
 -define(TABLE, ern_code).
@@ -558,45 +557,46 @@ linkable(Hash) ->
 %% run in progress, the latest loaded of those, and its getter, which
 %% every unit exports (ern_emitter); none where no unit holds it with its
 %% value, which the exchange's `NotLoaded` answers first.
--spec valued({binding, [atom()], binary()}) -> {module(), atom()} | none.
-valued(Key) ->
+-spec holder_with_value({binding, [atom()], binary()}) -> {module(), atom()} | none.
+holder_with_value(Key) ->
     case [{Unit, Getter} || {_, Unit, {binding, {_, Getter} = Kept}} <- lookup(Key),
                             ern_rt:binding_value(Unit, Kept) =/= absent] of
         [] -> none;
-        Valued -> lists:last(Valued)
+        Holders -> lists:last(Holders)
     end.
 
 %% Report §12.7: the unit a unit an exchange makes reads a top-level
-%% binding through, by its identity, and its getter: the one valued/1
-%% answers, or where no unit holds it with its value, the latest loaded of
-%% those that hold it, whose code reads it once a load or a run gives it a
-%% value, and faults until then (ern_rt:binding/1), which no process
-%% reaches, since a spawn whose reach names the binding reads it there
-%% first (absent_binding/2); none where no unit holds it.
+%% binding through, by its identity, and its getter: the one
+%% holder_with_value/1 answers, or where no unit holds it with its value,
+%% the latest loaded of those that hold it, whose code reads it once a
+%% load or a run gives it a value, and faults until then
+%% (ern_rt:binding/1), which no process reaches, since a spawn whose reach
+%% names the binding reads it there first (absent_binding/2); none where
+%% no unit holds it.
 -spec holder({binding, [atom()], binary()}) -> {module(), atom()} | none.
 holder(Key) ->
-    case {valued(Key), [{Unit, Getter} || {_, Unit, {binding, {_, Getter}}} <- lookup(Key)]} of
-        {none, []} -> none;
-        {none, Held} -> lists:last(Held);
-        {Valued, _} -> Valued
+    case holder_with_value(Key) of
+        none ->
+            case [{Unit, Getter} || {_, Unit, {binding, {_, Getter}}} <- lookup(Key)] of
+                [] -> none;
+                Holders -> lists:last(Holders)
+            end;
+        Holder ->
+            Holder
     end.
 
-%% Report §11.1, §8.7: the value of a top-level binding whose initializer is
-%% a ground term, by the hash of its form, as a unit that holds it lists
-%% it, which a unit an exchange makes holds where its code reads the
-%% binding; none for any other binding. One hash is one form, so every
-%% unit that holds it lists one value, whatever the binding's name.
--spec ground(binary()) -> {term, term()} | none.
-ground(Hash) ->
-    case grounded(Hash) of
-        {_, _, Term} -> {term, Term};
-        none -> none
-    end.
+%% Report §4.6: whether a top-level binding's initializer is a constant, by
+%% the hash of its form, whose value a unit that holds it lists.
+-spec is_constant(binary()) -> boolean().
+is_constant(Hash) ->
+    lookup({constant, Hash}) =/= [].
 
-%% Report §4.6, §8.7: the same with the unit that lists it, the first loaded
-%% of those, and its getter, which a unit that reads the value names as it
-%% would read it, its code calling that unit (ern_arrival); none for a
-%% binding no unit lists so.
+%% Report §4.6, §8.7, §11.1: a constant's value, by the hash of its form,
+%% with the unit that lists it, the first loaded of those, and its getter,
+%% which a unit that reads the value names as it would read it, its code
+%% calling that unit (ern_arrival); none for a binding no unit lists so.
+%% One hash is one form, so every unit that holds it lists one value,
+%% whatever the binding's name.
 -spec grounded(binary()) -> {module(), atom(), term()} | none.
 grounded(Hash) ->
     case lookup({constant, Hash}) of
@@ -751,11 +751,11 @@ called([Unit | Units], Called) ->
 %% reach names before any of its code crosses (§12.7, The exchange), where
 %% no unit of this node runs the function yet. Report §4.6: a constant has
 %% its value wherever its form is, which a unit lists with its value
-%% (ground/1), evaluated nowhere.
+%% (grounded/1), evaluated nowhere.
 -spec absent_binding([{[atom()], binary()}]) -> {[atom()], binary()} | none.
 absent_binding(Bindings) ->
     case [Binding || {QualifiedName, Hash} = Binding <- Bindings,
-                     lookup({constant, Hash}) =:= [],
+                     not is_constant(Hash),
                      not lists:any(fun({_, Holder, {binding, Key}}) ->
                                            ern_rt:binding_value(Holder, Key) =/= absent
                                    end, lookup({binding, QualifiedName, Hash}))] of
@@ -768,7 +768,7 @@ absent_binding(Bindings) ->
 %% reads it, or none. It is read in the units Unit's code calls (called/1)
 %% that hold it, and has its value where each of them has been initialized
 %% and gave it one (§8.5), or where one of them lists it as a constant with
-%% its value (§4.6, ground/1); one no such unit holds has none here. Nothing
+%% its value (§4.6, grounded/1); one no such unit holds has none here. Nothing
 %% is initialized because a peer asked.
 -spec absent_binding(module(), [{[atom()], binary()}]) -> {[atom()], binary()} | none.
 absent_binding(_Unit, []) ->
@@ -795,12 +795,12 @@ held_with_value(QualifiedName, Hash, Called) ->
 
 %% A foreign declaration's implementations by its qualified name, its
 %% segments atoms or text, each the unit of Called that holds it
-%% (called/1) with the host's module and function it names (§8.4); none
-%% where none of them does.
--spec foreign(#{module() => true}, [atom() | binary()]) -> [{module(), module(), atom()}].
+%% (called/1) with the host's function it names, at the arity of its
+%% declared type (§8.4); none where none of them does.
+-spec foreign(#{module() => true}, [atom() | binary()]) -> [{module(), mfa()}].
 foreign(Called, QualifiedName) ->
-    [{Holder, HostModule, HostFunction}
-     || {_, Holder, {foreign, HostModule, HostFunction, _, _}}
+    [{Holder, {HostModule, HostFunction, Arity}}
+     || {_, Holder, {foreign, HostModule, HostFunction, _, Arity}}
             <- lookup({foreign, texts(QualifiedName)}),
         is_map_key(Holder, Called)].
 
@@ -915,7 +915,7 @@ held_function(_) -> [].
 %% it is written in is, `Geo.area`, the frame's line its own, as a spawn
 %% site at the same place is (E.21): one lifted to a function of its own,
 %% '$3.2', the entry a spawn on a peer starts one by, '$3.2.entry', and a
-%% fun the host compiles one to, `-'$3'/1-fun-0-` and `-'$3.init'/0-fun-0-`,
+%% fun the host compiles one to, `-$3/1-fun-0-` and `-$3.init/0-fun-0-`,
 %% alike, and so are the clauses a `match` guard falls through to,
 %% '$3.fallthrough1' and '$3.2.fallthrough1', and the body a clause's
 %% alternatives share, '$3.body1' and '$3.2.body1' (§5.9). A unit an
@@ -1049,7 +1049,7 @@ fresh_unit(Namespace, Number) ->
 -spec made_beside([atom()], #recorded{}, fun((module()) -> boolean())) ->
           {free, module()} | {held, module()} | {error, binary()}.
 made_beside(Namespace, Recorded, Takes) ->
-    beside(Namespace, made(Recorded, Takes), none, 2).
+    beside(Namespace, made_test(Recorded, Takes), none, 2).
 
 %% The walk of a module's names from the version Number for a unit a load
 %% made: Made asked of each unit the host holds, with the load's record
@@ -1092,7 +1092,7 @@ version_unit(Namespace, Number) ->
 %% form records Recorded, given the load's record encoded or none: whether
 %% Takes takes the unit and it was made from the same forms, with the
 %% record encoded as far as the test needed it.
-made(Recorded, Takes) ->
+made_test(Recorded, Takes) ->
     fun(Unit, Encoded) ->
             case Takes(Unit) of
                 true -> made_from(Unit, Recorded, Encoded);
@@ -1144,10 +1144,6 @@ made_from(Unit, Recorded, Encoded) ->
 %% uses, under its Erlang name where the host holds no code of it, and else
 %% under a name of its own, `ern@counter$2` (fresh_unit/1). Or the refusal
 %% of a name the host does not hold.
-%%
-%% The units asked whether a load made them from these forms are the name's
-%% the host holds other code of, in order, the load's record encoded once
-%% at most among them (made_from/3).
 -spec placement([atom()], binary(), #recorded{} | none, [{[atom()], module() | unknown}]) ->
           {held | file | forms, module()} | {error, binary()}.
 placement(Namespace, Beam, Recorded, Dependencies) ->
@@ -1163,21 +1159,28 @@ placement(Namespace, Beam, Recorded, Dependencies) ->
         {false, true} ->
             {forms, Plain};
         {false, false} ->
-            Made = made(form_recorded(Recorded, Beam),
-                        fun(Unit) -> dependencies(Unit) =:= DependencyUnits end),
-            {IsMade, Encoded} = case erlang:module_loaded(Plain) of
-                                    true -> Made(Plain, none);
-                                    false -> {false, none}
-                                end,
-            case IsMade of
-                true ->
-                    {held, Plain};
-                false ->
-                    case beside(Namespace, Made, Encoded, 2) of
-                        {held, Unit} -> {held, Unit};
-                        {free, Unit} -> {forms, Unit};
-                        {error, _} = Error -> Error
-                    end
+            placed_beside(Namespace, Plain, form_recorded(Recorded, Beam), DependencyUnits)
+    end.
+
+%% The placement of a module whose Erlang name, Plain, the host holds other
+%% code of: the first of the name's units, in order, that a load made from
+%% the forms Recorded records linked to DependencyUnits, the load's record
+%% encoded once at most among them (made_from/3), or a unit to be made
+%% under the first name the host holds no code of.
+placed_beside(Namespace, Plain, Recorded, DependencyUnits) ->
+    Made = made_test(Recorded, fun(Unit) -> dependencies(Unit) =:= DependencyUnits end),
+    {IsMade, Encoded} = case erlang:module_loaded(Plain) of
+                            true -> Made(Plain, none);
+                            false -> {false, none}
+                        end,
+    case IsMade of
+        true ->
+            {held, Plain};
+        false ->
+            case beside(Namespace, Made, Encoded, 2) of
+                {held, Unit} -> {held, Unit};
+                {free, Unit} -> {forms, Unit};
+                {error, _} = Error -> Error
             end
     end.
 
@@ -1337,11 +1340,9 @@ is_unopened(Path) ->
         {error, _} -> false
     end.
 
-%% Appendix E.28, E.1: a path that names no file, one whose directory does
-%% not exist or is a file among them, is `NotFound`; any other reason the
-%% host gives is its Io.Error.
+%% Appendix E.28, E.1: a directory is no `.erc`; any other reason the host
+%% gives is its Io.Error, `NotFound` where the path names no file.
 -spec read_error(atom()) -> term().
-read_error(enotdir) -> 'NotFound';
 read_error(eisdir) -> 'Invalid';
 read_error(Error) -> ern_io:host_error(Error, fun file:format_error/1).
 
@@ -1380,7 +1381,8 @@ nearing() ->
     ensure(),
     confirmed(estimated(), fun counts/0).
 
-%% The same, the host's counts being Counts.
+%% The same, the host's counts being Counts: for the tests, which give
+%% counts the host has not.
 -spec nearing([count()]) -> [binary()].
 nearing(Counts) ->
     ensure(),
@@ -1390,22 +1392,22 @@ nearing(Counts) ->
 %% four fifths, where Estimated brings one there not said before.
 confirmed(Estimated, Read) ->
     Said = [HostTable || {HostTable, _, _} <- Estimated, ets:member(?TABLE, {said, HostTable})],
-    case nearing(Estimated, Said) of
+    case limits_reached(Estimated, Said) of
         [] ->
             [];
         _ ->
             Counts = Read(),
             rebased(Counts),
-            Near = nearing(Counts, Said),
+            Near = limits_reached(Counts, Said),
             true = ets:insert(?TABLE, [{{said, HostTable}} || HostTable <- Near]),
             [line(HostTable, Entries, Limit) || {HostTable, Entries, Limit} <- Counts,
                                                  lists:member(HostTable, Near)]
     end.
 
 %% The limits of Counts the host's use has reached four fifths of, but
-%% those Said already.
--spec nearing([count()], [host_table()]) -> [host_table()].
-nearing(Counts, Said) ->
+%% those Said already; exported for its test.
+-spec limits_reached([count()], [host_table()]) -> [host_table()].
+limits_reached(Counts, Said) ->
     [HostTable || {HostTable, Entries, Limit} <- Counts, 5 * Entries >= 4 * Limit,
                   not lists:member(HostTable, Said)].
 
@@ -1458,7 +1460,7 @@ text(atoms) -> "atoms".
 %% export entries and the lambdas it reports only in its system
 %% information, each an index table, as its crash dumps show them, with
 %% its `limit` and its `entries`. The information is read once for the
-%% three.
+%% three. Exported for the tests, which compare it with the host's own.
 -spec counts() -> [count()].
 counts() ->
     Information = erlang:system_info(info),
@@ -1485,11 +1487,11 @@ indexed(HostTable, Name, Information) ->
 %% made.
 ensure() ->
     case ets:whereis(?TABLE) of
-        undefined -> made();
+        undefined -> table_made();
         _ -> ok
     end.
 
-made() ->
+table_made() ->
     Caller = erlang:self(),
     {Holder, MonitorRef} = erlang:spawn_monitor(fun() -> hold(Caller) end),
     %% report §8.6: the holder is no process the look reads, so the wait

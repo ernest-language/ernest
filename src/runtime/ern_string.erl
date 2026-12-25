@@ -1,10 +1,10 @@
 %% The primitives of String (report Appendix E.5, E.0 rule 1): Erlang's
 %% Unicode operations, each returning what the declared type says; the rest
 %% of String is Ernest over them, so every search matches whole graphemes.
-%% One stands on a host function whose answer no Ernest value is,
-%% `binary_to_integer/2`'s raise, one on a decoder whose answer no Ernest
-%% type describes, and one on `binary:split/3` with an option no Ernest
-%% value writes. And `words` closes in Erlang its difference from
+%% Two stand on a host function whose answer no Ernest value is, the raises
+%% of `binary_to_integer/2` and `binary_to_float/1`, one on a decoder whose
+%% answer no Ernest type describes, and one on `binary:split/3` with an
+%% option no Ernest value writes. And `words` closes in Erlang its difference from
 %% `string:lexemes/2`, which splits at a grapheme equal to a separator,
 %% where E.5 splits at a grapheme whose first code point is White_Space.
 %%
@@ -79,8 +79,11 @@ next_match(Text, Part, Boundary, Index) ->
             case walk(Text, Boundary, Index, Offset) of
                 {Offset, MatchIndex} ->
                     case walk(Text, Offset, MatchIndex, Offset + Length) of
-                        {End, _} when End =:= Offset + Length -> {MatchIndex, Offset};
-                        _ -> next_after(Text, Part, Offset, MatchIndex)
+                        {End, _} when End =:= Offset + Length ->
+                            {MatchIndex, Offset};
+                        _ ->
+                            {Boundary1, Index1} = step(Text, Offset, MatchIndex),
+                            next_match(Text, Part, Boundary1, Index1)
                     end;
                 {Boundary1, Index1} ->
                     %% the candidate began inside a grapheme, which ends at
@@ -89,22 +92,14 @@ next_match(Text, Part, Boundary, Index) ->
             end
     end.
 
-next_after(Text, Part, Offset, MatchIndex) ->
-    case step(Text, Offset, MatchIndex) of
-        {Offset, _} -> none;
-        {Boundary1, Index1} -> next_match(Text, Part, Boundary1, Index1)
-    end.
-
 %% From the grapheme boundary Boundary, which Index graphemes precede, to
-%% the first boundary at or past Offset: that boundary and the graphemes
-%% before it.
+%% the first boundary at or past Offset, which is at most the string's end:
+%% that boundary and the graphemes before it.
 walk(_, Boundary, Index, Offset) when Boundary >= Offset ->
     {Boundary, Index};
 walk(Text, Boundary, Index, Offset) ->
-    case step(Text, Boundary, Index) of
-        {Boundary, Index} -> {Boundary, Index};
-        {Boundary1, Index1} -> walk(Text, Boundary1, Index1, Offset)
-    end.
+    {Boundary1, Index1} = step(Text, Boundary, Index),
+    walk(Text, Boundary1, Index1, Offset).
 
 %% Past the grapheme at the boundary; at the end, the boundary itself.
 step(Text, Boundary, Index) ->

@@ -108,13 +108,16 @@ cannot(#found{namespace = Namespace}, Reason) ->
 
 %% The module at Path and every module it uses, directly or through
 %% another, each once, those it uses before it, found under the module's
-%% root and then on the load path Given. Appendix E.28: a path that names
-%% a named pipe, a device or a socket is `NotAFile`, and is not opened; a
-%% module of the reach is found where a regular file stands
-%% (compiled_file/2). Report §11.9: a module at a named package's
-%% namespace outside that package's build, and one in a named package's
-%% build at another namespace, is `Invalid`.
+%% root and then on the load path Given. Appendix E.28: a path with no file
+%% is `NotFound`, asked of the path as it was given, since the one made
+%% absolute has lost what the host refuses, the empty path and a slash
+%% after a file's name; one that names a named pipe, a device or a socket
+%% is `NotAFile`, and is not opened; a module of the reach is found where a
+%% regular file stands (compiled_file/2). Report §11.9: a module at a named
+%% package's namespace outside that package's build, and one in a named
+%% package's build at another namespace, is `Invalid`.
 reach(Path, Given) ->
+    names_a_file(Path) orelse refuse('NotFound'),
     File = ern_job:absolute(unicode:characters_to_list(Path)),
     ern_code:is_unopened(File) andalso refuse('NotAFile'),
     #found{namespace = Namespace} = Module = found(File, any),
@@ -127,6 +130,12 @@ reach(Path, Given) ->
     Libraries = ern_tree:libraries(),
     lists:foreach(fun(Found) -> not_hiding(Found, Libraries, Given) end, Reach),
     Reach.
+
+names_a_file(Path) ->
+    case file:read_file_info(Path, [raw]) of
+        {error, Error} -> Error =/= enoent andalso Error =/= enotdir;
+        {ok, _} -> true
+    end.
 
 %% Appendix E.28, report §11.1: a module of the load at the namespace of a
 %% library's module on which a module of a library or of a named package of
@@ -201,7 +210,6 @@ compiled_file(Namespace, LoadPath) ->
 found(File, Expected) ->
     Beam = case file:read_file(File) of
                {ok, Bytes} -> Bytes;
-               {error, Error} when Error =:= enoent; Error =:= enotdir -> refuse('NotFound');
                {error, eisdir} -> refuse('Invalid');
                {error, Error} -> refuse(ern_io:host_error(Error, fun file:format_error/1))
            end,

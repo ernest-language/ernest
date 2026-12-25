@@ -10,10 +10,17 @@
 
 -export([int/3, float/2, bytes/2, aligned/1, overflow/0]).
 
+%% Report §5.11: an integer its segment holds, a negative size holding none;
+%% a signed one's bits from the sign's up are all 0 or all 1. The value is
+%% shifted, since a wide segment's bound is more than an integer of the
+%% host's holds.
 -spec int(integer(), integer(), signed | unsigned) -> integer().
-int(Value, Bits, unsigned) when is_integer(Value), Value >= 0, Value bsr Bits =:= 0 -> Value;
+int(Value, Bits, unsigned)
+  when is_integer(Value), Value >= 0, Bits >= 0, Value bsr Bits =:= 0 ->
+    Value;
 int(Value, Bits, signed)
-  when is_integer(Value), Value >= -(1 bsl (Bits - 1)), Value < 1 bsl (Bits - 1) ->
+  when is_integer(Value), Bits > 0,
+       (Value bsr (Bits - 1) =:= 0 orelse Value bsr (Bits - 1) =:= -1) ->
     Value;
 int(Value, Bits, unsigned) -> overflow("~B does not fit ~B bits", [Value, Bits]);
 int(Value, Bits, signed) -> overflow("~B does not fit ~B signed bits", [Value, Bits]).

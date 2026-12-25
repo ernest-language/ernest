@@ -178,7 +178,7 @@ loop(State) ->
 %% its time is the milliseconds its spawner waits, from its frame's coming,
 %% so that it never runs out before the spawner's own.
 asked(From, Body, Identity, #state{exchanges = Exchanges, asked = Asked} = State) ->
-    Deadline = ern_rt:deadline(ern_peer:ms(Body)),
+    Deadline = ern_rt:deadline(ern_peer:time_limit(Body)),
     case Asked of
         #{Identity := Ref} ->
             #{Ref := #exchange{waiting = Waiting, deadline = Latest} = Exchange} = Exchanges,
@@ -308,7 +308,13 @@ framed(Hashes, Bytes, Forms, Sources) ->
             end,
     [member(Hash, Form, Source, Group(Position))
      || {Position, {Hash, Form, Source}}
-            <- lists:enumerate(lists:zip3(Hashes, Forms, binary_to_term(Sources, [safe])))].
+            <- lists:enumerate(lists:zip3(Hashes, Forms, sources(Sources)))].
+
+%% The term a code frame's sources are the bytes of. It is read once its
+%% form is, whose atoms are all it holds, so that reading it makes none;
+%% and compressed sources, which no node sends, are none.
+sources(<<131, Tag, _/binary>> = Sources) when Tag =/= 80 ->
+    binary_to_term(Sources, [safe]).
 
 member(Hash, Form, {Name, Sourced, Calls}, Group) ->
     Kind = kind(Form),
@@ -468,8 +474,9 @@ answered(Waiting, Error, Lacked) ->
 
 %% Report §12.7: a loss of Node, or a faulty frame from it, whose connection
 %% then ends: each exchange asked of it dropped with its forms, its spawns
-%% of other nodes asking their own anew within the time the exchange had,
-%% and every spawn of Node's dropped, none waiting on it any more.
+%% of other nodes asking their own anew within the time the exchange had;
+%% and each spawn of Node's dropped from an exchange asked of another node,
+%% whose own spawn, the first that waits, keeps the exchange.
 dropped(Node, #state{exchanges = Exchanges} = State) ->
     maps:fold(fun(Ref, #exchange{node = Asked, identity = Identity, waiting = Waiting,
                                  deadline = Deadline} = Exchange,
@@ -477,7 +484,6 @@ dropped(Node, #state{exchanges = Exchanges} = State) ->
                   Others = [Frame || {From, _} = Frame <- Waiting, node(From) =/= Node],
                   case Asked of
                       Node -> again(Identity, Others, Deadline, ended(Ref, Acc));
-                      _ when Others =:= [] -> ended(Ref, Acc);
                       _ -> kept(Ref, Exchange#exchange{waiting = Others}, Acc)
                   end
               end, State, Exchanges).
@@ -558,10 +564,10 @@ reach(Key, Hash) ->
                             {lists:usort([Defined || #definition{hash = Defined, kind = Kind}
                                                          <- Definitions,
                                                      Kind =/= binding orelse Defined =:= Hash
-                                                         orelse is_constant(Defined)]),
+                                                         orelse ern_code:is_constant(Defined)]),
                              [{ern_namespace:text_segments(QualifiedName), BindingHash}
                               || {QualifiedName, BindingHash} <- Bindings,
-                                 not is_constant(BindingHash)],
+                                 not ern_code:is_constant(BindingHash)],
                              Implemented};
                         {none, _} ->
                             none
@@ -589,14 +595,10 @@ reached_definitions([Hash | Hashes], Found, Read) ->
                                                               <- Members])),
             References = ern_canonical:references(forms(Members)),
             Referenced = [Referenced || {hash, Referenced} <- References]
-                ++ [Referenced || {binding, _, Referenced} <- References, is_constant(Referenced)],
+                ++ [Referenced || {binding, _, Referenced} <- References,
+                                  ern_code:is_constant(Referenced)],
             reached_definitions(Referenced ++ Hashes, Found1, Read1)
     end.
-
-%% Report §4.6: whether a binding's form is a constant, whose value this
-%% node's code table lists by its hash.
-is_constant(Hash) ->
-    ern_code:ground(Hash) =/= none.
 
 %% The foreign declarations of a function's reach, each with the module and
 %% the function of the host its declaration calls, as text, its declared
@@ -629,7 +631,7 @@ implementations(Unit, Foreigns, Read) ->
 %% or the declaration a unit records; none where neither is held.
 implementation(Called, QualifiedName, Read) ->
     case ern_code:foreign(Called, QualifiedName) of
-        [{Holder, HostModule, HostFunction} | _] ->
+        [{Holder, {HostModule, HostFunction, _}} | _] ->
             case declared(Holder, ern_namespace:text_segments(QualifiedName), Read) of
                 {#foreign_function{} = Declared, Read1} ->
                     {Declared#foreign_function{host_module = atom_to_binary(HostModule),

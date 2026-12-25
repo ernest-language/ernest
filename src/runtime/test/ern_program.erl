@@ -35,14 +35,18 @@ run(Namespace, Text, Options) ->
 %% The same of a unit loaded already.
 -spec run_loaded(module(), map()) -> {ern_rt:outcome(), Output :: binary()}.
 run_loaded(ErlangModule, Options) ->
+    run_loaded([ErlangModule], ErlangModule, Options).
+
+%% The main of ErlangModule run once each of ErlangModules is initialized.
+run_loaded(ErlangModules, ErlangModule, Options) ->
     Self = self(),
     %% standard error is read with standard output, where `Io.debug` writes
     %% (Appendix E.1), unless the test reads it apart
     Collect = fun(Written) -> Self ! {out, Written} end,
     Result = ern_rt:run_main(fun() -> (ern_named:main(ErlangModule))() end, <<"main">>,
                              (maps:merge(#{stderr => Collect}, maps:remove(standard, Options)))
-                                 #{init => fun() -> init(ErlangModule) end, stdout => Collect,
-                                   stdin => fun() -> eof end}),
+                                 #{init => fun() -> lists:foreach(fun init/1, ErlangModules) end,
+                                   stdout => Collect, stdin => fun() -> eof end}),
     {Result, collect([])}.
 
 %% The same of a program of several modules, each {Namespace, Text}, in the
@@ -62,13 +66,7 @@ run_modules(Sources) ->
                            {ok, #{interface := Compiled}} = ern_interface:read(Beam),
                            {ErlangModule, Interfaces ++ [Compiled]}
                        end, [], Sources),
-    Self = self(),
-    Collect = fun(Written) -> Self ! {out, Written} end,
-    Result = ern_rt:run_main(fun() -> (ern_named:main(lists:last(ErlangModules)))() end,
-                             <<"main">>,
-                             #{init => fun() -> lists:foreach(fun init/1, ErlangModules) end,
-                               stdout => Collect, stderr => Collect, stdin => fun() -> eof end}),
-    {Result, collect([])}.
+    run_loaded(ErlangModules, lists:last(ErlangModules), #{}).
 
 %% The runner's job (report §8.5): top-level lets before main.
 -spec init(module()) -> term().

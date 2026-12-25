@@ -184,7 +184,7 @@ libraries() ->
 
 %% Appendix E.0 shape rule 6, docs/reviews/release.md step 5: each module's
 %% documentation, read and parsed once, held to four rules, a test each: its
-%% releases (since/2), a doc block on every exported declaration
+%% releases (since/3), a doc block on every exported declaration
 %% (documented/1), every exported function called by an example
 %% (coverage/2) and every name under `See also` known (see_also/2).
 doc_rules_test_() ->

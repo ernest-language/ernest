@@ -320,8 +320,9 @@ linked(Unit, Compiled, ForeignFunctions, Reach, Env) ->
                                              qualified_name = QualifiedName} <- Compiled]),
     {Deferred, Direct} = lists:partition(fun({binding, _, Hash} = Reference) ->
                                                  is_map_key(Hash, Arrived)
-                                                     andalso ern_code:valued(Reference) =:= none
-                                                     andalso ern_code:grounded(Hash) =:= none;
+                                                     andalso ern_code:holder_with_value(Reference)
+                                                             =:= none
+                                                     andalso not ern_code:is_constant(Hash);
                                             (_) ->
                                                  false
                                          end, External),

@@ -1,5 +1,7 @@
-%% Report §8.2: the system modules, Terminal, Os, Fs and Tcp, in programs
-%% run as the runner runs them (ern_program:run/3).
+%% Report §8.2: the system modules, Terminal, Os, Fs and Tcp, and Process
+%% (Appendix E.21), which tells of the processes they open and runs a
+%% program's own, in programs run as the runner runs them
+%% (ern_program:run/3).
 -module(ern_system_module_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -1062,6 +1064,43 @@ tcp_host_read_as_ip_address_test() ->
                        Output)
       end).
 
+%% Appendix E.18: a write answers Right(Unit) once the socket has taken the
+%% bytes, and Left(Closed) once the connection has closed; the far end's
+%% close is learned here by a read, so that the answer does not depend on
+%% when the host reports it
+tcp_write_answers_closed_test() ->
+    {ok, Output} = ern_program:run(
+        [
+        "export fn main() : Unit = match Tcp.listen(\"127.0.0.1\", 0) {\n"
+        "    Right(l) -> match Tcp.port(l) {\n"
+        "        Right(port) -> {\n"
+        "            let _ = spawn(fn() = match Tcp.accept(l, 5000) {\n"
+        "                Right(s) -> {\n"
+        "                    let _ = Tcp.read(s, 5000);\n"
+        "                    Tcp.close(s)\n"
+        "                }\n"
+        "              | Left(_) -> Unit\n"
+        "            });\n"
+        "            match Tcp.connect(\"127.0.0.1\", port, 1000) {\n"
+        "                Right(c) -> {\n"
+        "                    let taken = Tcp.write(c, <<1>>, 5000);\n"
+        "                    let ended = Tcp.read(c, 5000);\n"
+        "                    Io.println(Io.show(#(taken, ended, Tcp.write(c, <<2>>, 5000))))\n"
+        "                }\n"
+        "              | Left(e) -> Io.println(Io.show(e))\n"
+        "            }\n"
+        "        }\n"
+        "      | Left(e) -> Io.println(Io.show(e))\n"
+        "    }\n"
+        "  | Left(e) -> Io.println(Io.show(e))\n"
+        "}\n"]),
+    ?assertEqual(<<"#(Right(Unit), Left(Io.Closed), Left(Io.Closed))\n">>, Output).
+
+%%
+%% Report Appendix E.21: Process, its status, what it owns, and the
+%% functions that run others, run and runEach.
+%%
+
 %% Appendix E.18, E.21, E.23: a listener, a socket and a running program are
 %% processes of the program's: Process.live lists them, and Process.status
 %% gives the function that opened each as its site. A regression test: the
@@ -1481,38 +1520,6 @@ process_run_each_caller_ends_test() ->
                    "M.runs:14 Killed\n"
                    "M.runs:14 Killed\n">>, Output).
 
-%% Appendix E.18: a write answers Right(Unit) once the socket has taken the
-%% bytes, and Left(Closed) once the connection has closed; the far end's
-%% close is learned here by a read, so that the answer does not depend on
-%% when the host reports it
-tcp_write_answers_closed_test() ->
-    {ok, Output} = ern_program:run(
-        [
-        "export fn main() : Unit = match Tcp.listen(\"127.0.0.1\", 0) {\n"
-        "    Right(l) -> match Tcp.port(l) {\n"
-        "        Right(port) -> {\n"
-        "            let _ = spawn(fn() = match Tcp.accept(l, 5000) {\n"
-        "                Right(s) -> {\n"
-        "                    let _ = Tcp.read(s, 5000);\n"
-        "                    Tcp.close(s)\n"
-        "                }\n"
-        "              | Left(_) -> Unit\n"
-        "            });\n"
-        "            match Tcp.connect(\"127.0.0.1\", port, 1000) {\n"
-        "                Right(c) -> {\n"
-        "                    let taken = Tcp.write(c, <<1>>, 5000);\n"
-        "                    let ended = Tcp.read(c, 5000);\n"
-        "                    Io.println(Io.show(#(taken, ended, Tcp.write(c, <<2>>, 5000))))\n"
-        "                }\n"
-        "              | Left(e) -> Io.println(Io.show(e))\n"
-        "            }\n"
-        "        }\n"
-        "      | Left(e) -> Io.println(Io.show(e))\n"
-        "    }\n"
-        "  | Left(e) -> Io.println(Io.show(e))\n"
-        "}\n"]),
-    ?assertEqual(<<"#(Right(Unit), Left(Io.Closed), Left(Io.Closed))\n">>, Output).
-
 %%
 %% Report §12.1, Appendix E.18, E.23: a write returns once its stream has
 %% taken the bytes, and waits while the stream is behind. Regression
@@ -1623,6 +1630,10 @@ tcp_write_waits_test() ->
         "  | Left(e) -> Io.println(Io.show(e))\n"
         "}\n"),
     ?assertEqual(<<"#(false, 4194304)\nLeft(Io.Closed)\n">>, Output).
+
+%%
+%% Report Appendix E.0 shape rule 8: a request given no time.
+%%
 
 %% Appendix E.18, E.23, E.0 shape rule 8: a request given no time answers
 %% `Left(Timeout)` before any other answer, on a process that has ended as

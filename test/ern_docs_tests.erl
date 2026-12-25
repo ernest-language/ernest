@@ -1119,7 +1119,7 @@ runtime_frames_test() ->
 
 %% The tag of each frame a file's code reads: of a receive's pattern that
 %% names it, `{ern_frame, From, {call_waits, Callee, Reply}}`, and of a
-%% `frame` function's clause, its second argument.
+%% `frame` function's clause, its second argument, a record's its name.
 frames_read(File) ->
     {ok, Forms} = epp_dodger:quick_parse_file(filename:join(?ROOT, File)),
     received_frames(Forms)
@@ -1149,6 +1149,7 @@ frame_tag(_) -> [].
 
 body_tag({atom, _, Tag}) -> [Tag];
 body_tag({tuple, _, [{atom, _, Tag} | _]}) -> [Tag];
+body_tag({record, _, Tag, _}) -> [Tag];
 body_tag(_) -> [].
 
 %% The sentence of a document that lists the frames, its backticks dropped.

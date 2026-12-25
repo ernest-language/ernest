@@ -91,17 +91,13 @@ hibernated(Binary) ->
 %% before now taken, and every trace message Waiter made before then is
 %% with its tracer.
 settled(Waiter, Pid) ->
-    ok = traces_arrived(Pid),
+    ok = ern_waits:traces_arrived(Pid),
     ok = ern_waits:until(Waiter, fun(Status) ->
                                      Status =:= waiting
                                          andalso erlang:process_info(Waiter, message_queue_len)
                                                      =:= {message_queue_len, 0}
                                  end),
-    traces_arrived(Waiter).
-
-traces_arrived(Pid) ->
-    Delivered = erlang:trace_delivered(Pid),
-    receive {trace_delivered, Pid, Delivered} -> ok end.
+    ern_waits:traces_arrived(Waiter).
 
 %% How many messages Tag the mailbox held, each taken out.
 counted(Tag) ->

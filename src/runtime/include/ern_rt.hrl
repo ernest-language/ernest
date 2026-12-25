@@ -83,4 +83,16 @@
 %% load's wait or at a wait that finds an ask counted (ern_rt:restart_now/0),
 %% and as the outermost function's restart empties the mailbox.
 
+-record(spawn, {ref, function, site, monitored, ms}).
+%% The frame that asks a peer for a spawn, as it crosses (§12.6): ref: the
+%% reference its answer names; function: the function as the frame names it
+%% (ern_peer:spawned()); site: the spawn's site (§6.9), UTF-8; monitored:
+%% whether the process waits, once started, for the spawner's monitor of
+%% it; ms: the milliseconds the spawner waits.
+
+-record(compute, {alias, function, site, ms}).
+%% The frame that asks a peer for a compute, as it crosses (§12.6): alias:
+%% the caller's alias, which the answer comes through; function, site and
+%% ms as a spawn's.
+
 -endif.

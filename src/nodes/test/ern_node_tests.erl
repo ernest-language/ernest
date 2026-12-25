@@ -688,6 +688,36 @@ undecodable_key_test() ->
     ok = file:write_file(Key, Pem),
     ?assertMatch({accepted, _}, refusal(fun() -> ern_node:read(Dir) end)).
 
+%% report §12.5: a peer's public key that is no ed25519 key, which no node
+%% holds, is refused, an RSA key's and one of another curve alike, in the
+%% words the node's own key of that kind is. A regression test: the peer
+%% was taken, and never connected
+not_ed25519_key_test() ->
+    Dir = made(),
+    Conf = filename:join(Dir, "ernest.conf"),
+    Key = filename:join(Dir, "private-key.pem"),
+    {ok, Own} = file:read_file(Key),
+    RsaKey = public_key:generate_key({rsa, 2048, 65537}),
+    CurveKeys = [public_key:generate_key({namedCurve, Curve}) || Curve <- [secp256r1, ed448]],
+    Publics = [#'RSAPublicKey'{modulus = RsaKey#'RSAPrivateKey'.modulus,
+                               publicExponent = RsaKey#'RSAPrivateKey'.publicExponent}
+               | [{#'ECPoint'{point = Point}, Curve}
+                  || #'ECPrivateKey'{publicKey = Point, parameters = Curve} <- CurveKeys]],
+    [begin
+         Pem = public_key:pem_encode([public_key:pem_entry_encode('SubjectPublicKeyInfo', Public)]),
+         with(Dir, #{<<"peers">> => [#{<<"name">> => <<"store">>, <<"public-key">> => Pem}]}),
+         ?assertEqual(Conf ++ ": peer \"store\"'s public-key is not an ed25519 key",
+                      refusal(fun() -> ern_node:read(Dir) end))
+     end || Public <- Publics],
+    with(Dir, #{}),
+    [begin
+         Entry = public_key:pem_entry_encode('PrivateKeyInfo', Private),
+         ok = file:write_file(Key, public_key:pem_encode([Entry])),
+         ?assertEqual(Key ++ ": is not an ed25519 key", refusal(fun() -> ern_node:read(Dir) end))
+     end || Private <- [RsaKey | CurveKeys]],
+    ok = file:write_file(Key, Own),
+    ?assertMatch({accepted, _}, refusal(fun() -> ern_node:read(Dir) end)).
+
 %% report §12.5, §11.9: a number of ernest.conf too large for the host to
 %% hold, a whole number of more than a million digits or one with an
 %% exponent past the host's range, `1e400`, is refused with the file and

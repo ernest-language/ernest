@@ -435,6 +435,8 @@ program_lives_in_each_run_test() ->
         "foreign fn missing() : Unit = \"ern_peer_tests_absent:f/0\"\n"
         "export fn calls() : Unit = missing()\n"
         "foreign fn quoted() : Unit = \"'Elixir.ErnPeerTests.Absent':'valid?'/0\"\n"
+        "foreign fn beyond() : Unit = \"lists:ern_peer_tests_absent/0\"\n"
+        "export fn reaches() : Unit = beyond()\n"
         "export fn later(n : Int) : Either(Io.Error, Address(Never)) =\n"
         "    Peer.spawn(\"p\", fn() = { let _ = n + 1; Unit }, 100)\n").
 
@@ -443,19 +445,21 @@ program_lives_in_each_run_test() ->
 %% hash and its position with as many captured values as its entry takes,
 %% and `restarting` over one of these, where every binding its reach names
 %% has its value in the run, and every module a foreign declaration of its
-%% reach calls is here; a function that names no binding starts in a run
-%% that never initialized its module, where a rule by module once refused
-%% it.
+%% reach calls is here with the function in it; a function that names no
+%% binding starts in a run that never initialized its module, where a rule
+%% by module once refused it.
 %%
 %% Otherwise the spawn answers NotLoaded(text), `text` what this node
 %% lacked (§8.7, Appendix E.1), and the frame's reading answers it, which
-%% the gateway says: a binding with no value,
-%% which a function it calls names, and a foreign declaration's module. A
-%% function it does not hold, by its hash, a lambda by its definition's
-%% hash and position, `restarting` over one, and a foreign function it does
-%% not have, by its name as text, whose names make no atom here, the
-%% frame's reading hands to the exchange by the identity this node lacks,
-%% and answers nothing itself. Nothing is initialized because a peer asked
+%% the gateway says: a binding with no value, which a function it calls
+%% names, a foreign declaration's module, and a function its module here
+%% does not export, a regression, since the spawned function had started
+%% and faulted at its call. A function this node does not hold, by its
+%% hash, a lambda by its definition's hash and position, `restarting` over
+%% one, and a foreign function it does not have, by its name as text, whose
+%% names make no atom here, the frame's reading hands to the exchange by
+%% the identity this node lacks, and answers nothing itself. Nothing is
+%% initialized because a peer asked
 %%
 %% Report Appendix E.27: the module is written as the host writes it,
 %% quoted where the host quotes an atom, `'Elixir.ErnPeerTests.Absent'`;
@@ -481,7 +485,9 @@ spawn_by_identity_and_a_quoted_lack_test() ->
                          Spawn({lambda, LambdaHash, Position, [41]}),
                          Spawn({restarting, {'RestartLimit', 1, 1000}, Identity(quiet)}),
                          Spawn({foreign, [<<"Peerreach">>, <<"missing">>]}),
-                         Spawn({foreign, [<<"Peerreach">>, <<"quoted">>]})],
+                         Spawn({foreign, [<<"Peerreach">>, <<"quoted">>]}),
+                         Spawn(Identity(reaches)),
+                         Spawn({foreign, [<<"Peerreach">>, <<"beyond">>]})],
                Wrong = ern_peer:frame(self(), {spawn, make_ref(),
                                                {lambda, LambdaHash, Position, []},
                                                <<"M.f:1">>, false, ?MS}),
@@ -501,17 +507,20 @@ spawn_by_identity_and_a_quoted_lack_test() ->
         Absent = "the module ern_peer_tests_absent, which Peerreach.missing calls, is not here",
         Quoted = "the module 'Elixir.ErnPeerTests.Absent', which Peerreach.quoted calls, is not"
                  " here",
-        ?assertMatch([{{spawned, _}, ok}, _, _, _, {{spawned, _}, ok}, {{spawned, _}, ok}, _, _],
+        Beyond = "the module lists, which Peerreach.beyond calls, has no function"
+                 " ern_peer_tests_absent/0 here",
+        ?assertMatch([{{spawned, _}, ok}, _, _, _, {{spawned, _}, ok}, {{spawned, _}, ok}, _, _,
+                      _, _],
                      Before),
         ?assertEqual([{{failed, {'NotLoaded', list_to_binary(Lacked)}},
                        {not_loaded, spawn, <<"M.f:1">>, Lacked}}
                       || Lacked <- ["the binding Peerreach.greeting has no value here",
                                     "the binding Peerreach.greeting has no value here",
-                                    Absent, Absent, Quoted]],
+                                    Absent, Absent, Quoted, Beyond, Beyond]],
                      [{Answer, {not_loaded, spawn, Site,
                                 lists:flatten(io_lib:format("~ts", [Lacked]))}}
                       || {Answer, {not_loaded, spawn, Site, Lacked}}
-                             <- [lists:nth(Index, Before) || Index <- [2, 3, 4, 7, 8]]]),
+                             <- [lists:nth(Index, Before) || Index <- [2, 3, 4, 7, 8, 9, 10]]]),
         ?assertError(badarg, binary_to_existing_atom(<<"Peernone">>)),
         ?assertEqual(unreadable, Wrong),
         ?assertEqual([{exchange, {function, <<7:256>>}}, {exchange, {lambda, <<8:256>>, 2}},
