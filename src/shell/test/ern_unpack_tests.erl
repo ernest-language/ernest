@@ -1074,10 +1074,10 @@ lib_unmade_test() ->
 %%
 
 %% report §11.9: a run started while another holds `lib/.unpack` ends once
-%% the other lets it go, and unpacks. The wait is shown by order, and no
-%% wait is timed: before the holder lets go, the run's answer is looked for
-%% once without waiting, a weak check, since the run may not yet have asked
-%% for the lock. A `lib/.unpack` that reaches no regular file is not
+%% the other lets it go, and unpacks. The holder lets go once the host
+%% shows the run waiting, which only Linux shows (ern_waits:lock_awaited/2):
+%% elsewhere the test cannot say that the run waited, only that it had not
+%% ended. A `lib/.unpack` that reaches no regular file is not
 %% opened, and is refused
 lock_test() ->
     in_root(fun() ->
@@ -1091,9 +1091,9 @@ lock_test() ->
                        end),
         ?assertEqual(locked, receive {held, Held} -> Held end),
         spawn(fun() -> Self ! {run, unpack()} end),
-        Early = receive {run, Answer} -> {early, Answer} after 0 -> waiting end,
+        ?assertEqual(waiting, ern_waits:lock_awaited("lib/.unpack", run)),
         Holder ! stop,
-        ?assertEqual({waiting, {0, <<>>}}, {Early, receive {run, Said} -> Said end}),
+        ?assertEqual({0, <<>>}, receive {run, Said} -> Said end),
         ?assertEqual(["VERSION", "package.conf"], names("lib/leaf")),
         ok = file:delete("lib/.unpack"),
         ok = file:make_dir("lib/.unpack"),

@@ -25,7 +25,7 @@
 -define(PIECE, (1 bsl 20)).
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md).
--receives({own_process, [serving/1, word_answered/3, opening/4, file_loop/4]}).
+-receives({own_process, [serve/1, word_answered/3, opening/4, file_loop/4]}).
 
 %% Report §8.6: every open file is linked to this process, which the
 %% runtime kills when the program ends, so none outlives it; this process
@@ -34,18 +34,18 @@
 -spec loop() -> no_return().
 loop() ->
     process_flag(trap_exit, true),
-    serving(erlang:self()).
+    serve(erlang:self()).
 
-serving(Fs) ->
+serve(Fs) ->
     receive
         {'EXIT', Pid, _} ->
             ern_rt:forget_opened(Pid),
-            serving(Fs);
+            serve(Fs);
         Message ->
-            try erlang:spawn(fun() -> serve(Message, Fs) end)
+            try erlang:spawn(fun() -> work(Message, Fs) end)
             catch error:system_limit -> answered_limited(Message)
             end,
-            serving(Fs)
+            serve(Fs)
     end.
 
 %% Report §7.4, §12.5: a request whose process the host's full table of
@@ -61,7 +61,7 @@ reply_of(Message) ->
 
 %% Report Appendix E.17: a path that holds U+0000 names no file, and the
 %% request is answered so before any work.
-serve(Message, Fs) ->
+work(Message, Fs) ->
     Fields = tuple_to_list(Message),
     case [Bytes || {'Path', Bytes} <- Fields, binary:match(Bytes, <<0>>) =/= nomatch] of
         [] -> handle(Message, Fs);
@@ -120,7 +120,12 @@ handle({'Remove', Path, Reply}) ->
                            _ -> file:delete(Text, [raw])
                        end));
 handle({'Rename', Source, Destination, Reply}) ->
-    answer(Reply, unit(file:rename(text(Source), text(Destination))));
+    From = text(Source),
+    To = text(Destination),
+    answer(Reply, unit(case file:rename(From, To) of
+                           {error, enotdir} -> not_renamed(From, To);
+                           Renamed -> Renamed
+                       end));
 %% Report Appendix E.17: the link at the path, holding the target as it is
 %% written, which may name nothing.
 handle({'MakeSymlink', Path, Target, Reply}) ->
@@ -152,11 +157,9 @@ handle({'MakeFile', Path, Bytes, Reply}) ->
     answer(Reply, case file:open(Text, [write, exclusive, raw, binary]) of
                       {ok, File} ->
                           Written = file:write(File, Bytes),
-                          Closed = file:close(File),
-                          case {Written, Closed} of
-                              {ok, ok} -> {ok, 'Unit'};
-                              {ok, Error} -> gone(Text, Error);
-                              {Error, _} -> gone(Text, Error)
+                          case closed(Written, file:close(File)) of
+                              {error, _} = Error -> gone(Text, Error);
+                              Made -> Made
                           end;
                       Error ->
                           Error
@@ -425,21 +428,16 @@ synced(Text, Type) ->
     case file:open(Text, Modes) of
         {ok, File} ->
             Synced = file:sync(File),
-            Closed = file:close(File),
-            case {Synced, Closed} of
-                {ok, ok} -> {ok, 'Unit'};
-                {ok, Error} -> Error;
-                {Error, _} -> Error
-            end;
+            closed(Synced, file:close(File));
         Error ->
             Error
     end.
 
-%% A write's answer, and the close's where the write was whole, since the
-%% host may report a write's failure at the close.
-closed({ok, _}, ok) -> {ok, 'Unit'};
-closed({ok, _}, Error) -> Error;
-closed(Error, _) -> Error.
+%% The answer of the work done on a file that has been closed: the work's
+%% error, or the close's, since the host may report a write's failure at the
+%% close.
+closed({error, _} = Error, _) -> Error;
+closed(_, Closed) -> unit(Closed).
 
 %% Report Appendix E.17: read, open, write and copy work on regular files,
 %% since a named pipe waits for a writer that may never come and a device
@@ -483,6 +481,15 @@ of_kind(Text, Kinds, Then) ->
 not_directory(Directory) ->
     case file:read_file_info(Directory, [raw]) of
         {ok, _} -> {error, not_regular};
+        _ -> {error, enotdir}
+    end.
+
+%% Report Appendix E.17: the host says the same of a rename of a directory
+%% onto what is no directory, which stands at the second path, and of one
+%% whose path leads through a file.
+not_renamed(From, To) ->
+    case {file:read_link_info(From, [raw]), file:read_link_info(To, [raw])} of
+        {{ok, #file_info{type = directory}}, {ok, _}} -> {error, onto_no_directory};
         _ -> {error, enotdir}
     end.
 
@@ -615,8 +622,9 @@ floor_div(Dividend, Divisor) when Dividend >= 0 -> Dividend div Divisor;
 floor_div(Dividend, Divisor) -> -((-Dividend + Divisor - 1) div Divisor).
 
 %% Report Appendix E.1: Io.Error for what the file module answers, the
-%% runtime's own words for a file that is not regular and a name that is
-%% not UTF-8 among them.
+%% runtime's own words for a file that is not regular, a rename onto what
+%% is no directory and a name that is not UTF-8 among them.
 io_error(not_regular) -> 'NotAFile';
+io_error(onto_no_directory) -> {'Other', list_to_binary(file:format_error(enotdir))};
 io_error({not_utf8, Bytes}) -> {'NotUtf8', Bytes};
 io_error(Error) -> ern_io:host_error(Error, fun file:format_error/1).

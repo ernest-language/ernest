@@ -2,7 +2,11 @@
 %% address of, which `readAt` and `statOpen` read and `close` ends.
 -module(ern_open_file_tests).
 
+%% run in a host of its own, by its name (open_behind_the_look_test_/0)
+-export([opened_behind_the_look/1]).
+
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("kernel/include/file.hrl").
 
 %% Report Appendix E.17: the largest offset a file of the host's may have,
 %% past which the host refuses a read, and the most bytes one read of an
@@ -554,6 +558,50 @@ open_given_no_time_test() ->
                end, <<"main">>, ern_helpers:quiet()),
         ?assertEqual({[{'Left', 'Timeout'}, {'Left', 'Timeout'}], 0, []}, ern_waits:wait(opened))
     end).
+
+%% report Appendix E.17: a named pipe that comes to stand at the path
+%% between the look at it and the open answers `Left(NotAFile)`, by the
+%% entry of the file that was opened; a writer holds the pipe, so that the
+%% open does not wait. The look is the test's, a library loaded before the
+%% system's in a host of its own, whose `stat` says that a named pipe is a
+%% regular file. The address sanitizer takes the look as its own, so the
+%% test is left out under `make sanitize`. Written after the code
+open_behind_the_look_test_() ->
+    case os:getenv("ASAN_OPTIONS") of
+        false -> {timeout, 60, fun open_behind_the_look/0};
+        _ -> []
+    end.
+
+open_behind_the_look() ->
+    ern_helpers:tmp("ern_behind_", fun(Dir) ->
+        [] = os:cmd("mkfifo " ++ filename:join(Dir, "pipe")),
+        Look = ern_helpers:write(Dir, "look.c",
+                                 "#include <fcntl.h>\n#include <sys/stat.h>\n"
+                                 "int stat(const char *path, struct stat *status)\n{\n"
+                                 "    int answer = fstatat(AT_FDCWD, path, status, 0);\n"
+                                 "    if (answer == 0 && S_ISFIFO(status->st_mode))\n"
+                                 "        status->st_mode ^= S_IFIFO ^ S_IFREG;\n"
+                                 "    return answer;\n}\n"),
+        Library = filename:join(Dir, "look.so"),
+        [] = os:cmd("cc -shared -fPIC -o " ++ Library ++ " " ++ Look),
+        os:putenv("LD_PRELOAD", Library),
+        Opened = try ern_helpers:in_a_small_host(?MODULE, opened_behind_the_look, [Dir])
+                 after os:unsetenv("LD_PRELOAD")
+                 end,
+        ?assertEqual({regular, {'Left', 'NotAFile'}}, Opened)
+    end).
+
+%% What the look says of the pipe in Dir, and what `Fs.open` answers.
+-spec opened_behind_the_look(file:filename()) -> {atom(), term()}.
+opened_behind_the_look(Dir) ->
+    Pipe = filename:join(Dir, "pipe"),
+    {ok, Writer} = file:open(Pipe, [read, write, raw]),
+    {ok, #file_info{type = Looked}} = file:read_file_info(Pipe, [raw]),
+    Self = self(),
+    ok = ern_rt:run_main(fun() -> Self ! {opened, (fs())(open)(in(Dir, "pipe"), 5000)} end,
+                         <<"main">>, ern_helpers:quiet()),
+    ok = file:close(Writer),
+    {Looked, ern_waits:wait(opened)}.
 
 %% report Appendix E.17: an `open` that answered `Left(Timeout)` holds
 %% nothing. Every one of the host's schedulers of file work is held in a

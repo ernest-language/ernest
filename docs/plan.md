@@ -52,14 +52,13 @@ at a commit, by the release the review came before:
   Sentences, Built*).
 
 - **383. The full review's findings** ([`findings.md`](findings.md), the log's *The Full Review's
-  Code Half, Sorted*). Its lines stand by build, in no order between the builds but one: the
-  canonical form and the emitter, and the checker's two holes in equality, come first. Each
-  build is an agent's, from a brief that names its lines, and `make test` runs before its commit.
+  Code Half, Sorted*). Its lines stand by build. Each build is an agent's, from a brief that
+  names its lines, and `make test` runs before its commit.
   The lines under *To decide with the user* are taken one at a time, and each verdict is then
   built as the others are. The security lines stand outside the repository, in the session's
   notes, until their fix is pushed. Built, each with its entry in the log of 2026-12-25: the
-  canonical form and the emitter, the checker, `ern install` with `ern unpack`, and the
-  runtime's processes.
+  canonical form and the emitter, the checker, `ern install` with `ern unpack`, the
+  runtime's processes, and sockets, files, programs and the terminal.
   What is left: the other builds, and the decisions. `make test-full` runs before the commit
   that closes the item.
 

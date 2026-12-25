@@ -249,19 +249,19 @@ wait_for_start(Helper, Writer, Input, Terminal, Directory, Owner, Reply) ->
     ern_rt:opened_now(erlang:self()),
     %% the input given at the start is answered by the helper as a write is,
     %% with no one waiting for it
-    Running = input(none, Input, #program{helper = Helper, writer = Writer, owner = Owner,
+    Program = input(none, Input, #program{helper = Helper, writer = Writer, owner = Owner,
                                           monitor_ref = MonitorRef, terminal = Terminal}),
-    starting(Running, Directory, Reply).
+    starting(Program, Directory, Reply).
 
 %% Report Appendix E.23: a write's bytes, Reply its caller's or `none` for
 %% the input given at the start, given the helper after every input before
 %% them: its first piece at once where the helper has answered every piece
 %% it was given, and otherwise behind the inputs that wait, in order
 %% (piece_answered/2).
-input(Reply, Bytes, #program{giving = none} = Running) ->
-    piece_given(Reply, Bytes, Running);
-input(Reply, Bytes, #program{writes = Writes} = Running) ->
-    Running#program{writes = queue:in({Reply, Bytes}, Writes)}.
+input(Reply, Bytes, #program{giving = none} = Program) ->
+    piece_given(Reply, Bytes, Program);
+input(Reply, Bytes, #program{writes = Writes} = Program) ->
+    Program#program{writes = queue:in({Reply, Bytes}, Writes)}.
 
 %% The next piece of the input of Reply given the helper, through the
 %% program's writer, as an `i` frame of its tag and the piece, a part of the
@@ -269,12 +269,12 @@ input(Reply, Bytes, #program{writes = Writes} = Running) ->
 %% kept until the helper answers the piece. Under pipes the end of the
 %% input, where `closeInput` has made it and it is next (input_ended/1), is
 %% given straight after the input's last piece.
-piece_given(Reply, Bytes, #program{writer = Writer} = Running) ->
+piece_given(Reply, Bytes, #program{writer = Writer} = Program) ->
     {Piece, Rest} = cut(Bytes),
     give(Writer, [$i, Piece]),
     case Rest of
-        <<>> -> end_given(Running#program{giving = {Reply, Rest}});
-        _ -> Running#program{giving = {Reply, Rest}}
+        <<>> -> end_given(Program#program{giving = {Reply, Rest}});
+        _ -> Program#program{giving = {Reply, Rest}}
     end.
 
 %% A write's next piece and what is left after it, at most ?PIECE bytes, so
@@ -293,44 +293,44 @@ cut(Bytes) ->
 %% `Left(Closed)` once one is dropped, the rest of it dropped with it, since
 %% the helper drops every input after one it dropped. The next input that
 %% waits is then given.
-piece_answered(Tag, #program{giving = {Reply, Rest}} = Running) when Tag =:= $a, Rest =/= <<>> ->
-    piece_given(Reply, Rest, Running);
-piece_answered(Tag, #program{giving = {Reply, _}} = Running) ->
-    next_given(answered_write(Reply, written(Tag), Running#program{giving = none})).
+piece_answered(Tag, #program{giving = {Reply, Rest}} = Program) when Tag =:= $a, Rest =/= <<>> ->
+    piece_given(Reply, Rest, Program);
+piece_answered(Tag, #program{giving = {Reply, _}} = Program) ->
+    next_given(answered_write(Reply, written(Tag), Program#program{giving = none})).
 
 %% The input that waits first given the helper, once it has answered every
 %% piece before it: a write's first piece, or the end of the input.
-next_given(#program{writer = Writer, writes = Writes} = Running) ->
+next_given(#program{writer = Writer, writes = Writes} = Program) ->
     case queue:out(Writes) of
         {{value, {Reply, Bytes}}, Others} ->
-            piece_given(Reply, Bytes, Running#program{writes = Others});
+            piece_given(Reply, Bytes, Program#program{writes = Others});
         {{value, ended}, Others} ->
             give(Writer, <<"e">>),
-            Running#program{writes = Others};
+            Program#program{writes = Others};
         {empty, _} ->
-            Running
+            Program
     end.
 
 %% Under pipes the end of the input given the helper behind every byte
 %% written before it: at once where the helper has been given every piece,
 %% and otherwise after the last (piece_given/3), the end kept behind the
 %% writes that wait.
-input_ended(#program{writer = Writer, giving = Giving, writes = Writes} = Running) ->
+input_ended(#program{writer = Writer, giving = Giving, writes = Writes} = Program) ->
     AllGiven = case Giving of
                    none -> true;
                    {_, Rest} -> Rest =:= <<>>
                end,
     case AllGiven andalso queue:is_empty(Writes) of
-        true -> give(Writer, <<"e">>), Running;
-        false -> Running#program{writes = queue:in(ended, Writes)}
+        true -> give(Writer, <<"e">>), Program;
+        false -> Program#program{writes = queue:in(ended, Writes)}
     end.
 
 %% The end of the input given the helper where it is the next input that
 %% waits, and the last.
-end_given(#program{writer = Writer, writes = Writes} = Running) ->
+end_given(#program{writer = Writer, writes = Writes} = Program) ->
     case queue:peek(Writes) of
-        {value, ended} -> give(Writer, <<"e">>), Running#program{writes = queue:drop(Writes)};
-        _ -> Running
+        {value, ended} -> give(Writer, <<"e">>), Program#program{writes = queue:drop(Writes)};
+        _ -> Program
     end.
 
 %% Report Appendix E.23: under a terminal its hangup drops the input the
@@ -340,16 +340,16 @@ end_given(#program{writer = Writer, writes = Writes} = Running) ->
 %% answer to the piece then answering no one. Where the piece is its
 %% write's last, the helper's answer answers the write, `Right(Unit)` where
 %% the terminal took it.
-input_hung_up(#program{giving = Giving, writes = Writes} = Running) ->
-    Running1 = case Giving of
+input_hung_up(#program{giving = Giving, writes = Writes} = Program) ->
+    Program1 = case Giving of
                    {Reply, Rest} when Rest =/= <<>> ->
                        answered_write(Reply, {'Left', 'Closed'},
-                                      Running#program{giving = {none, <<>>}});
+                                      Program#program{giving = {none, <<>>}});
                    _ ->
-                       Running
+                       Program
                end,
-    lists:foldl(fun({Reply, _}, Dropping) -> answered_write(Reply, {'Left', 'Closed'}, Dropping)
-                end, Running1#program{writes = queue:new()}, queue:to_list(Writes)).
+    lists:foldl(fun({Reply, _}, Program2) -> answered_write(Reply, {'Left', 'Closed'}, Program2)
+                end, Program1#program{writes = queue:new()}, queue:to_list(Writes)).
 
 %% Report §7.4, Appendix E.23: the helper's failure is the runtime's own,
 %% which faults the caller that meets it.
@@ -484,42 +484,42 @@ helper_failed_text() ->
 %% Until the helper says whether the program started, the Start is
 %% answered by nothing else, and nothing else knows the process. Report
 %% Appendix E.23: a start waits for the helper alone, and is not bounded.
-starting(#program{helper = Helper} = Running, Directory, Reply) ->
+starting(#program{helper = Helper} = Program, Directory, Reply) ->
     receive
         {Helper, {data, <<"s">>}} ->
             ern_rt:answer(Reply, {'Right', erlang:self()}),
-            running(Running, gb_trees:empty(), 0, queue:new());
+            running(Program, gb_trees:empty(), 0, queue:new());
         {Helper, {data, <<"f", Name/binary>>}} ->
-            stop(Running),
+            stop(Program),
             %% report Appendix E.23: the host's reason, a path through
             %% something that is no directory finding no program
             %% (ern_io:host_error/2)
             ern_rt:end_source(Reply, {'Left', ern_io:helper_error(Name)});
         {Helper, {data, <<"p", Name/binary>>}} ->
-            stop(Running),
+            stop(Program),
             ern_rt:end_source(Reply, {'Left', directory_error(Directory, Name)});
         {Helper, {data, <<"t", Name/binary>>}} ->
-            stop(Running),
+            stop(Program),
             ern_rt:end_source(Reply, {'Left', no_terminal(Name)});
         {Helper, {exit_status, _}} ->
-            stop(Running),
+            stop(Program),
             ern_rt:end_source(Reply, helper_failed());
         {'EXIT', Helper, _} ->
-            stop(Running),
+            stop(Program),
             ern_rt:end_source(Reply, helper_failed());
         {'EXIT', _, normal} ->
-            starting(Running, Directory, Reply);
+            starting(Program, Directory, Reply);
         {'EXIT', _, ExitReason} ->
-            die_with(Running, ExitReason);
+            die_with(Program, ExitReason);
         {'DOWN', _, process, _, _} ->
-            die_with_owner(Running);
+            die_with_owner(Program);
         %% report §6.9: the restart of the process that started it, in the
         %% run that ends, which kills it, since no give can be on its way
         %% to a process nothing else knows (ern_rt:run_kept/2)
         {'$ern_run_ended', Restarting, RestartRef} ->
             case ern_rt:run_kept(Restarting, RestartRef) of
-                true -> starting(Running, Directory, Reply);
-                false -> die_with(Running, {ern, killed})
+                true -> starting(Program, Directory, Reply);
+                false -> die_with(Program, {ern, killed})
             end
     end.
 
@@ -574,115 +574,115 @@ starting(#program{helper = Helper} = Running, Directory, Reply) ->
 %% program's exit, and fault where the helper fails.
 running(#program{helper = Helper, writer = Writer, timers = Timers,
                  asked = Asked, terminal = Terminal, input_closed = InputClosed,
-                 hangups = Hangups, monitor_ref = MonitorRef} = Running, Waiting, Owed, Kept) ->
+                 hangups = Hangups, monitor_ref = MonitorRef} = Program, Waiting, Owed, Kept) ->
     receive
         {'Read', Ms, Reply} when Ms =< 0 ->
             ern_rt:answer(Reply, {'Left', 'Timeout'}),
-            running(Running, Waiting, Owed, Kept);
+            running(Program, Waiting, Owed, Kept);
         {'Read', Ms, Reply} ->
-            read(ern_rt:deadline(Ms), Reply, Running, Waiting, Owed, Kept);
+            read(ern_rt:deadline(Ms), Reply, Program, Waiting, Owed, Kept);
         {'ReadForever', Reply} ->
-            read(none, Reply, Running, Waiting, Owed, Kept);
+            read(none, Reply, Program, Waiting, Owed, Kept);
         {'Write', _, Ms, Reply} when Ms =< 0 ->
             ern_rt:answer(Reply, {'Left', 'Timeout'}),
-            running(Running, Waiting, Owed, Kept);
+            running(Program, Waiting, Owed, Kept);
         {'Write', _, _, Reply} when InputClosed ->
             ern_rt:answer(Reply, {'Left', 'Closed'}),
-            running(Running, Waiting, Owed, Kept);
+            running(Program, Waiting, Owed, Kept);
         {'Write', Bytes, Ms, Reply} ->
             Timer = arm({write, Reply}, ern_rt:deadline(Ms)),
-            running(input(Reply, Bytes, Running#program{timers = Timers#{Reply => Timer}}),
+            running(input(Reply, Bytes, Program#program{timers = Timers#{Reply => Timer}}),
                     Waiting, Owed, Kept);
         {Helper, {data, <<Tag>>}} when Tag =:= $a; Tag =:= $d ->
-            running(piece_answered(Tag, Running), Waiting, Owed, Kept);
+            running(piece_answered(Tag, Program), Waiting, Owed, Kept);
         {'SendSignal', Signal, Reply} ->
             give(Writer, <<"k", (signal_number(Signal))>>),
-            running(Running#program{asked = queue:in(Reply, Asked)}, Waiting, Owed, Kept);
+            running(Program#program{asked = queue:in(Reply, Asked)}, Waiting, Owed, Kept);
         {Helper, {data, <<Tag>>}} when Tag =:= $g; Tag =:= $z ->
             {{value, Reply}, Rest} = queue:out(Asked),
             ern_rt:answer(Reply, made(Tag)),
-            running(Running#program{asked = Rest}, Waiting, Owed, Kept);
+            running(Program#program{asked = Rest}, Waiting, Owed, Kept);
         {'Resize', Size, Reply} ->
-            case sizing(Size, Running) of
+            case sizing(Size, Program) of
                 sized ->
                     {'Size', Rows, Columns} = Size,
                     give(Writer, <<"w", Rows:16, Columns:16>>),
-                    running(Running#program{asked = queue:in(Reply, Asked)}, Waiting, Owed,
+                    running(Program#program{asked = queue:in(Reply, Asked)}, Waiting, Owed,
                             Kept);
                 Refused ->
                     ern_rt:answer(Reply, Refused),
-                    running(Running, Waiting, Owed, Kept)
+                    running(Program, Waiting, Owed, Kept)
             end;
         %% report Appendix E.23: under a terminal the end of the input is
         %% the terminal's hangup, which the helper makes at once
         {'CloseInput', Reply} when InputClosed, Hangups =:= [] ->
             ern_rt:answer(Reply, 'Unit'),
-            running(Running, Waiting, Owed, Kept);
+            running(Program, Waiting, Owed, Kept);
         {'CloseInput', Reply} when InputClosed ->
-            running(Running#program{hangups = [Reply | Hangups]}, Waiting, Owed, Kept);
+            running(Program#program{hangups = [Reply | Hangups]}, Waiting, Owed, Kept);
         {'CloseInput', Reply} when Terminal ->
             give(Writer, <<"e">>),
-            running(input_hung_up(Running#program{input_closed = true, hangups = [Reply]}),
+            running(input_hung_up(Program#program{input_closed = true, hangups = [Reply]}),
                     Waiting, Owed, Kept);
         {'CloseInput', Reply} ->
-            Running1 = input_ended(Running#program{input_closed = true}),
+            Program1 = input_ended(Program#program{input_closed = true}),
             ern_rt:answer(Reply, 'Unit'),
-            running(Running1, Waiting, Owed, Kept);
+            running(Program1, Waiting, Owed, Kept);
         {Helper, {data, <<"h">>}} ->
             hung_up(Hangups, 'Unit'),
-            running(Running#program{hangups = []}, Waiting, Owed, Kept);
+            running(Program#program{hangups = []}, Waiting, Owed, Kept);
         {'Give', Owner} ->
-            running(given_to(Owner, Running), Waiting, Owed, Kept);
+            running(given_to(Owner, Program), Waiting, Owed, Kept);
         %% report §6.9: the restart of the process that started it, in the
         %% run that ends, which kills it where no give took it from the run
         %% (ern_rt:run_kept/2)
         {'$ern_run_ended', Restarting, RestartRef} ->
             case ern_rt:run_kept(Restarting, RestartRef) of
-                true -> running(Running, Waiting, Owed, Kept);
-                false -> die_with(Running, {ern, killed})
+                true -> running(Program, Waiting, Owed, Kept);
+                false -> die_with(Program, {ern, killed})
             end;
         {Helper, {data, <<"x", Status:32>>}} ->
             %% the program has exited: what it was written meanwhile is
             %% dropped, and its exit status is the last answer
-            stop(Running),
-            unanswered(Running, {'Left', 'Closed'}),
+            stop(Program),
+            unanswered(Program, {'Left', 'Closed'}),
             hung_up(Hangups, 'Unit'),
-            given(Running, {'Right', {'Exited', Status}}, Waiting, Owed - 1, Kept);
+            given(Program, {'Right', {'Exited', Status}}, Waiting, Owed - 1, Kept);
         {Helper, {data, <<Tag, Bytes/binary>>}} ->
-            given(Running, {'Right', piece(Tag, Bytes)}, Waiting, Owed - 1, Kept);
+            given(Program, {'Right', piece(Tag, Bytes)}, Waiting, Owed - 1, Kept);
         {Helper, {exit_status, _}} ->
-            failed(Running, Waiting);
+            failed(Program, Waiting);
         %% report Appendix E.23, §7.4: the helper's port ended by the host
         %% before the helper's exit status came, a write to its closed pipe
         %% among the ways: the helper failed
         {'EXIT', Helper, _} ->
-            failed(Running, Waiting);
+            failed(Program, Waiting);
         {'EXIT', _, normal} ->
-            running(Running, Waiting, Owed, Kept);
+            running(Program, Waiting, Owed, Kept);
         {'EXIT', _, ExitReason} ->
-            die_with(Running, ExitReason);
+            die_with(Program, ExitReason);
         {'$ern_fault', Thrown} ->
-            die_with(Running, ern_rt:fault_ended(Thrown));
+            die_with(Program, ern_rt:fault_ended(Thrown));
         {'DOWN', MonitorRef, process, _, _} ->
-            die_with_owner(Running);
+            die_with_owner(Program);
         {{read, Place}, _, process, _, _} ->
-            running(Running, dropped(Place, Waiting), Owed, Kept);
+            running(Program, dropped(Place, Waiting), Owed, Kept);
         {'$ern_left', Reply} ->
-            running(Running, left_read(Reply, Waiting), Owed, Kept);
+            running(Program, left_read(Reply, Waiting), Owed, Kept);
         {timeout, _, {deadline, {write, Reply}, Deadline}} ->
-            running(write_timed_out(Reply, Deadline, Running), Waiting, Owed, Kept);
+            running(write_timed_out(Reply, Deadline, Program), Waiting, Owed, Kept);
         {timeout, _, {deadline, {read, Place}, Deadline}} ->
-            running(Running, read_timed_out(Place, Deadline, Waiting), Owed, Kept)
+            running(Program, read_timed_out(Place, Deadline, Waiting), Owed, Kept)
     end.
 
 %% A read, answered a piece kept for it, or else waiting until its
 %% deadline, or without one; the helper is asked for a piece but where one
 %% is owed to a read that has gone, which is this one's.
-read(Deadline, Reply, #program{writer = Writer} = Running, Waiting, Owed, Kept) ->
+read(Deadline, Reply, #program{writer = Writer} = Program, Waiting, Owed, Kept) ->
     case queue:out(Kept) of
         {{value, Answer}, Rest} ->
             ern_rt:answer(Reply, Answer),
-            running(Running, Waiting, Owed, Rest);
+            running(Program, Waiting, Owed, Rest);
         {empty, _} ->
             Place = erlang:unique_integer([monotonic]),
             MonitorRef = erlang:monitor(process, ern_rt:reply_process(Reply),
@@ -691,22 +691,22 @@ read(Deadline, Reply, #program{writer = Writer} = Running, Waiting, Owed, Kept) 
             Waiting1 = gb_trees:insert(Place, #read{reply = Reply, monitor_ref = MonitorRef,
                                                     timer = Timer}, Waiting),
             case Owed > gb_trees:size(Waiting) of
-                true -> running(Running, Waiting1, Owed, Kept);
-                false -> give(Writer, <<"n">>), running(Running, Waiting1, Owed + 1, Kept)
+                true -> running(Program, Waiting1, Owed, Kept);
+                false -> give(Writer, <<"n">>), running(Program, Waiting1, Owed + 1, Kept)
             end
     end.
 
 %% The helper ended with no status to send: it failed, and each write, each
 %% read and each close waiting is answered so. Report Appendix E.28: the
 %% program is no longer known to run, and the process is spent.
-failed(#program{owner = Owner, hangups = Hangups} = Running, Waiting) ->
-    stop(Running),
-    unanswered(Running, helper_failed()),
+failed(#program{owner = Owner, hangups = Hangups} = Program, Waiting) ->
+    stop(Program),
+    unanswered(Program, helper_failed()),
     hung_up(Hangups, helper_failed()),
     ern_rt:source_end(),
     ern_rt:spent(Owner),
     lists:foreach(fun(Read) -> answered_read(Read, helper_failed()) end, gb_trees:values(Waiting)),
-    over({failed, helper_failed()}, without_input(Running)).
+    over({failed, helper_failed()}, without_input(Program)).
 
 %% An answer of the helper's, to the oldest read that waits, or kept for the
 %% next read where none does. The exit status is the last answer, given to
@@ -721,25 +721,25 @@ failed(#program{owner = Owner, hangups = Hangups} = Running, Waiting) ->
 %% has ended is dropped as its `DOWN` would drop it, and the piece goes to
 %% the next. Report Appendix E.28: once the program has exited, the process
 %% is spent.
-given(#program{owner = Owner} = Running, {'Right', {'Exited', _}} = Answer, Waiting, _Owed,
+given(#program{owner = Owner} = Program, {'Right', {'Exited', _}} = Answer, Waiting, _Owed,
       Kept) ->
     lists:foreach(fun(Read) -> answered_read(Read, Answer) end, gb_trees:values(Waiting)),
     ern_rt:source_end(),
     ern_rt:spent(Owner),
-    over({exited, queue:in(Answer, Kept)}, without_input(Running));
-given(Running, Answer, Waiting, Owed, Kept) ->
+    over({exited, queue:in(Answer, Kept)}, without_input(Program));
+given(Program, Answer, Waiting, Owed, Kept) ->
     case gb_trees:is_empty(Waiting) of
         false ->
             {Place, #read{reply = Reply} = Read, Rest} = gb_trees:take_smallest(Waiting),
             case erlang:is_process_alive(ern_rt:reply_process(Reply)) of
                 true ->
                     answered_read(Read, Answer),
-                    running(Running, Rest, Owed, Kept);
+                    running(Program, Rest, Owed, Kept);
                 false ->
-                    given(Running, Answer, dropped(Place, Waiting), Owed, Kept)
+                    given(Program, Answer, dropped(Place, Waiting), Owed, Kept)
             end;
         true ->
-            running(Running, Waiting, Owed, queue:in(Answer, Kept))
+            running(Program, Waiting, Owed, queue:in(Answer, Kept))
     end.
 
 %% A read answered: its timer let go and its caller no longer watched. A
@@ -792,15 +792,15 @@ kept_read(Reply, Kept) ->
 %% answering no one; a read's, where it still waits, answers it too and
 %% takes it from the reads that wait. A wait longer than the host's longest
 %% timer is armed again until it has passed (report §6.3).
-write_timed_out(Reply, Deadline, #program{timers = Timers} = Running) ->
+write_timed_out(Reply, Deadline, #program{timers = Timers} = Program) ->
     case {Timers, ern_rt:remaining(Deadline)} of
         {#{Reply := _}, 0} ->
             ern_rt:answer(Reply, {'Left', 'Timeout'}),
-            Running#program{timers = maps:remove(Reply, Timers)};
+            Program#program{timers = maps:remove(Reply, Timers)};
         {#{Reply := _}, _} ->
-            Running#program{timers = Timers#{Reply := arm({write, Reply}, Deadline)}};
+            Program#program{timers = Timers#{Reply := arm({write, Reply}, Deadline)}};
         _ ->
-            Running
+            Program
     end.
 
 read_timed_out(Place, Deadline, Waiting) ->
@@ -825,16 +825,16 @@ arm(Kind, Deadline) ->
 %% A write answered: its caller is answered and its timer let go. One whose
 %% time had passed was answered then, and the input given at the start has
 %% no caller, nor a piece whose write a hangup answered (input_hung_up/1).
-answered_write(none, _Answer, Running) ->
-    Running;
-answered_write(Reply, Answer, #program{timers = Timers} = Running) ->
+answered_write(none, _Answer, Program) ->
+    Program;
+answered_write(Reply, Answer, #program{timers = Timers} = Program) ->
     case maps:take(Reply, Timers) of
         {Timer, Rest} ->
             ern_rt:let_go(Timer),
             respond(Reply, Answer),
-            Running#program{timers = Rest};
+            Program#program{timers = Rest};
         error ->
-            Running
+            Program
     end.
 
 %% A frame the writer gives the helper. A helper whose end has closed has
@@ -870,8 +870,8 @@ unanswered(#program{timers = Timers, asked = Asked}, Answer) ->
 
 %% Report Appendix E.23: the inputs that waited when the program ended,
 %% dropped with their bytes, which its process, living on, no longer holds.
-without_input(Running) ->
-    Running#program{giving = none, writes = queue:new()}.
+without_input(Program) ->
+    Program#program{giving = none, writes = queue:new()}.
 
 %% Report Appendix E.23: the closes that waited for the terminal's hangup,
 %% answered Answer in the order they came: `Unit` once it is made or the
@@ -899,8 +899,8 @@ sizing(Size, _Running) ->
 %% A resize once the helper has sent its last answer, the exit's or its
 %% failure's: a size it would have set answers Answer, `Left(Closed)` or the
 %% failure.
-resize(Size, Reply, Running, Answer) ->
-    case sizing(Size, Running) of
+resize(Size, Reply, Program, Answer) ->
+    case sizing(Size, Program) of
         sized -> respond(Reply, Answer);
         Refused -> ern_rt:answer(Reply, Refused)
     end.
@@ -921,54 +921,54 @@ resize(Size, Reply, Running, Answer) ->
 %% terminal whose size the host takes. The helper's port has ended, closed
 %% as the exit came or as the helper failed, and whatever it ends with ends
 %% nothing more.
-over(Last, #program{helper = Helper, monitor_ref = MonitorRef} = Running) ->
+over(Last, #program{helper = Helper, monitor_ref = MonitorRef} = Program) ->
     receive
         {'Read', Ms, Reply} when Ms =< 0 ->
             ern_rt:answer(Reply, {'Left', 'Timeout'}),
-            over(Last, Running);
+            over(Last, Program);
         {'Write', _, Ms, Reply} when Ms =< 0 ->
             ern_rt:answer(Reply, {'Left', 'Timeout'}),
-            over(Last, Running);
+            over(Last, Program);
         {'Read', _, Reply} ->
-            over(last_read(Reply, Last), Running);
+            over(last_read(Reply, Last), Program);
         {'ReadForever', Reply} ->
-            over(last_read(Reply, Last), Running);
+            over(last_read(Reply, Last), Program);
         {'Write', _, _, Reply} ->
             respond(Reply, last_answer(Last, {'Left', 'Closed'})),
-            over(Last, Running);
+            over(Last, Program);
         {'SendSignal', _, Reply} ->
             respond(Reply, last_answer(Last, {'Left', 'Closed'})),
-            over(Last, Running);
+            over(Last, Program);
         {'CloseInput', Reply} ->
             respond(Reply, last_answer(Last, 'Unit')),
-            over(Last, Running);
+            over(Last, Program);
         {'Resize', Size, Reply} ->
-            resize(Size, Reply, Running, last_answer(Last, {'Left', 'Closed'})),
-            over(Last, Running);
+            resize(Size, Reply, Program, last_answer(Last, {'Left', 'Closed'})),
+            over(Last, Program);
         {'Give', Owner} ->
-            over(Last, given_to(Owner, Running));
+            over(Last, given_to(Owner, Program));
         %% report §6.9: the restart of the process that started it, in the
         %% run that ends, which kills it where no give took it from the run
         %% (ern_rt:run_kept/2)
         {'$ern_run_ended', Restarting, RestartRef} ->
             case ern_rt:run_kept(Restarting, RestartRef) of
-                true -> over(Last, Running);
+                true -> over(Last, Program);
                 false -> exit({ern, killed})
             end;
         %% its owner died, which kills it
         {'DOWN', MonitorRef, process, _, _} ->
             exit({ern, killed});
         {'EXIT', Helper, _} ->
-            over(Last, Running);
+            over(Last, Program);
         {'EXIT', _, normal} ->
-            over(Last, Running);
+            over(Last, Program);
         {'EXIT', _, ExitReason} ->
             exit(ExitReason);
         %% report §6.5, Appendix E.23: a fault ends it as a kill does
         {'$ern_fault', Thrown} ->
             exit(ern_rt:fault_ended(Thrown));
         _ ->
-            over(Last, Running)
+            over(Last, Program)
     end.
 
 %% What a request past the program's last answer is answered: Exited, as
@@ -988,13 +988,13 @@ last_read(Reply, {failed, Answer} = Failed) ->
 %% marks given (Appendix E.21, ern_rt:given_owner/1); a process that has
 %% ended is watched as one that ends at once. A give to its own owner
 %% changes nothing.
-given_to(Owner, #program{owner = Owner} = Running) ->
-    Running;
-given_to(Owner, #program{monitor_ref = MonitorRef} = Running) ->
+given_to(Owner, #program{owner = Owner} = Program) ->
+    Program;
+given_to(Owner, #program{monitor_ref = MonitorRef} = Program) ->
     erlang:demonitor(MonitorRef, [flush]),
     MonitorRef1 = erlang:monitor(process, Owner),
     ern_rt:given_owner(Owner),
-    Running#program{owner = Owner, monitor_ref = MonitorRef1}.
+    Program#program{owner = Owner, monitor_ref = MonitorRef1}.
 
 %% The program's writer ended and the helper's port closed, which ends the
 %% helper and kills the program if it runs: the writer first, so that it
@@ -1011,8 +1011,8 @@ respond(Reply, Answer) -> ern_rt:answer(Reply, Answer).
 %% The program's owner died: the program is killed with this process,
 %% which ends as a killed process does.
 -spec die_with_owner(#program{}) -> no_return().
-die_with_owner(Running) ->
-    stop(Running),
+die_with_owner(Program) ->
+    stop(Program),
     ern_rt:source_end(),
     exit({ern, killed}).
 
@@ -1022,8 +1022,8 @@ die_with_owner(Running) ->
 %% reason, as it would have without the trap. Report §6.5, Appendix E.23:
 %% so too where a fault ends it, with the fault's end.
 -spec die_with(#program{}, term()) -> no_return().
-die_with(Running, ExitReason) ->
-    stop(Running),
+die_with(Program, ExitReason) ->
+    stop(Program),
     exit(ExitReason).
 
 %% Report Appendix E.23: why the program's terminal could not be opened, by

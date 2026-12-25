@@ -10,7 +10,7 @@
          input_taken/1, input/2]).
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md).
--receives({own_process, [loop/2, input_taken/1, first_arrival/3]}).
+-receives({own_process, [serve/2, input_taken/1, first_arrival/3]}).
 
 %% Report §12.1: Open is the input (open_input/0, or fed/1 in a test),
 %% opened for a request and closed once it is answered, so that no more is
@@ -29,21 +29,21 @@
 -spec loop(fun(() -> port() | pid())) -> no_return().
 loop(Open) ->
     erlang:process_flag(trap_exit, true),
-    loop(Open, {<<>>, false}).
+    serve(Open, {<<>>, false}).
 
-loop(Open, Unread) ->
+serve(Open, Unread) ->
     receive
         {'ReadLine', Reply} ->
-            loop(Open, requested(Reply, Open, Unread, fun read_line/3));
+            serve(Open, requested(Reply, Open, Unread, fun read_line/3));
         {'Read', Reply} ->
-            loop(Open, requested(Reply, Open, Unread, fun read_bytes/3));
+            serve(Open, requested(Reply, Open, Unread, fun read_bytes/3));
         %% report §12.1, §6.9: a restart's word of a read answered before it
         %% came, or dropped at its caller's end
         {'$ern_left', _} ->
-            loop(Open, Unread);
+            serve(Open, Unread);
         {'EXIT', _, _} ->
             %% an input closed after its answer came
-            loop(Open, Unread)
+            serve(Open, Unread)
     end.
 
 %% Report §12.1: a request read by Read, and what is unread after it. A
@@ -226,7 +226,7 @@ read_input(Open) ->
     end.
 
 %% The input opened for one request, which the keys' reader opens before
-%% the terminal's mode is set (ern_tty:claimed/2), or `limited`.
+%% the terminal's mode is set (ern_tty:reading/2), or `limited`.
 -spec input_opened(fun(() -> port() | pid())) -> port() | pid() | limited.
 input_opened(Open) ->
     try Open() catch error:system_limit -> limited end.

@@ -1,0 +1,54 @@
+//
+// A second subscription between a change of the window and the change's
+// word, for the terminal tests (report §12.1): the host's server of signals
+// is held from the start, so that the word waits, and let go once a second
+// process has subscribed, which the key `x` asks for. Each `Resized` the
+// first process is given is printed; Escape ends the program.
+//
+
+type Msg = Key(Terminal.Event) | Subscribed
+
+foreign fn suspend(name : Foreign.Term) : Foreign.Term =
+    "sys:suspend/1"
+
+foreign fn resume(name : Foreign.Term) : Foreign.Term =
+    "sys:resume/1"
+
+export fn main() : Unit receiving Msg = {
+    let signals = Foreign.atom("erl_signal_server");
+    let _ = Terminal.subscribe(Key);
+    let _ = suspend(signals);
+    Io.println("ready");
+    loop(signals)
+}
+
+fn loop(signals : Foreign.Term) : Unit receiving Msg =
+    receive {
+        Key(Terminal.Key('x')) -> {
+            let first = self();
+            let _ = spawn(fn() = subscribing(first));
+            loop(signals)
+        }
+      | Subscribed -> {
+            let _ = resume(signals);
+            loop(signals)
+        }
+      | Key(Terminal.Resized(Terminal.Size(=rows, =columns))) -> {
+            Io.println("resized \{rows}x\{columns}");
+            loop(signals)
+        }
+      | Key(Terminal.Escape) ->
+            Io.println("escape")
+      | Key(_) ->
+            loop(signals)
+    }
+
+// A process that subscribes, says so, and lives on.
+fn subscribing(first : Address(Msg)) : Unit receiving Msg = {
+    let _ = Terminal.subscribe(Key);
+    send(first, Subscribed);
+    let _ = receive {
+        Subscribed -> Unit
+    };
+    Unit
+}

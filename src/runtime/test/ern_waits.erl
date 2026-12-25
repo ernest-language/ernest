@@ -7,15 +7,16 @@
 %% (called/3, returned/3); having sent another a message (sent/3); the
 %% reaper having looked (looked/1); the deliveries to a process delivered
 %% (delivered/1); processes ended (ended/1); a process of the operating
-%% system's ended, by its number (number_ended/1, number_watched/1). All
-%% but the last three trace the process (traced/3) and stop as they return.
+%% system's ended, by its number (number_ended/1, number_watched/1); a run
+%% waiting for a job's lock (lock_awaited/2). All but the last four trace
+%% the process (traced/3) and stop as they return.
 %%
 %% Beside them: a heap with room (with_room/1), whether a process holds a
 %% large binary (references/2), the timers a process arms and cancels
-%% (timers/3), a wait as an Ernest process waits (forever/0), a wait for a
-%% message with a limit (wait/1), a process's trace messages taken out
-%% (flushed/1), and the reaper read while the host holds it at rest
-%% (reaper_held/2).
+%% (timers/3), a timer armed again as its first ends (armed_again/2), a
+%% wait as an Ernest process waits (forever/0), a wait for a message with a
+%% limit (wait/1), a process's trace messages taken out (flushed/1), and
+%% the reaper read while the host holds it at rest (reaper_held/2).
 %%
 %% A wait that reads a process's state asks again only as a run of the
 %% process ends in which the process may have changed, which the host's
@@ -31,8 +32,10 @@
 
 -export([with_room/1, until/2, freed/2, references/2, waiting/1, running/1, calling/1,
          watching/2, unwatched/2, queued/2, called/3, returned/3, sent/3, looked/1,
-         delivered/1, ended/1, number_ended/1, number_watched/1, timers/3, forever/0, wait/1,
-         flushed/1, reaper_held/2, told/1, standing/1]).
+         delivered/1, ended/1, number_ended/1, number_watched/1, lock_awaited/2, timers/3,
+         armed_again/2, forever/0, wait/1, flushed/1, reaper_held/2, told/1, standing/1]).
+
+-include_lib("kernel/include/file.hrl").
 
 %% What Work answers, every process it starts given a heap with room. The
 %% host collects a process when its heap fills, which a new process's small
@@ -430,6 +433,40 @@ closed(Watcher) ->
     receive {Watcher, {exit_status, _}} -> ok after 0 -> ok end,
     receive {'EXIT', Watcher, _} -> ok after 0 -> ok end.
 
+%% Report §11.9: `waiting` once the host shows a process waiting for the
+%% lock of the file at Path, or `{early, Answer}` where the calling process
+%% is sent `{Tag, Answer}` first, the answer of the run that should wait.
+%% Linux shows a waiting process as a line of /proc/locks with `->`, which
+%% names the file by its number. Nothing tells that a line has come, so
+%% /proc/locks is read again each millisecond, the least the host's timer
+%% waits, the answer waited for between. A host without it shows no wait:
+%% there the answer is looked for once.
+-spec lock_awaited(file:filename(), term()) -> waiting | {early, term()}.
+lock_awaited(Path, Tag) ->
+    {ok, #file_info{inode = Inode}} = file:read_file_info(Path),
+    lock_awaited(Tag, <<":", (integer_to_binary(Inode))/binary, " ">>, 0).
+
+lock_awaited(Tag, Name, Ms) ->
+    receive
+        {Tag, Answer} -> {early, Answer}
+    after Ms ->
+        case is_lock_awaited(Name) of
+            true -> waiting;
+            false -> lock_awaited(Tag, Name, 1)
+        end
+    end.
+
+is_lock_awaited(Name) ->
+    case file:read_file("/proc/locks") of
+        {ok, Text} ->
+            lists:any(fun(Line) ->
+                          binary:match(Line, <<"-> ">>) =/= nomatch
+                              andalso binary:match(Line, Name) =/= nomatch
+                      end, binary:split(Text, <<"\n">>, [global]));
+        {error, _} ->
+            true
+    end.
+
 %% Report Appendix E.18, E.23: what Work answers, with the timers Pid arms
 %% while Work runs and those of them it has canceled once Done answers,
 %% each the host's reference, so that a timer left armed shows without a
@@ -473,6 +510,35 @@ timers_traced(Pid, Armed, Canceled) ->
             timers_traced(Pid, Armed, Canceled);
         {timers, From} ->
             From ! {timers, erlang:self(), lists:reverse(Armed), lists:reverse(Canceled)}
+    end.
+
+%% Report Appendix E.0 rule 8: the times of the first two timers Pid arms
+%% for the request Call makes of it, in milliseconds, the second armed as
+%% the first ends. A time past the host's longest timer is waited in timers
+%% one after another, and the first's end is given Pid here in the timer's
+%% place, since the host's comes after 49 days. The calling process is sent
+%% `{Tag, Answer}`, Call's answer.
+-spec armed_again(pid(), {term(), fun(() -> term())}) -> {non_neg_integer(), non_neg_integer()}.
+armed_again(Pid, {Tag, Call}) ->
+    Self = self(),
+    Arm = {erlang, start_timer, 3},
+    1 = erlang:trace_pattern(Arm, true, []),
+    1 = erlang:trace(Pid, true, [call]),
+    try
+        erlang:spawn(fun() -> Self ! {Tag, Call()} end),
+        {First, Message} = armed(Pid),
+        Pid ! {timeout, make_ref(), Message},
+        {Second, Message} = armed(Pid),
+        {First, Second}
+    after
+        erlang:trace(Pid, false, [call]),
+        erlang:trace_pattern(Arm, false, [])
+    end.
+
+%% The next timer Pid arms, its time and its message.
+armed(Pid) ->
+    receive
+        {trace, Pid, call, {erlang, start_timer, [Ms, Pid, Message]}} -> {Ms, Message}
     end.
 
 %% Report §8.6, §6.9: waits for ever as an Ernest process waits with

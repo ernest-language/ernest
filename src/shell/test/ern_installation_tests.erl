@@ -1720,9 +1720,9 @@ read_only() ->
 
 %% report §11.9: an install started while another job holds the
 %% installation's `lib/.unpack` ends once the other lets it go, and
-%% installs. The wait is shown by order, and no wait is timed: before the
-%% holder lets go, the job's answer is looked for once without waiting, a
-%% weak check, since the job may not yet have asked for the lock
+%% installs. The holder lets go once the host shows the install waiting,
+%% which only Linux shows (ern_waits:lock_awaited/2): elsewhere the test
+%% cannot say that the install waited, only that it had not ended
 lock_test_() ->
     {timeout, 120, fun lock/0}.
 
@@ -1738,9 +1738,9 @@ lock() ->
                    end),
     ?assertEqual(locked, receive {held, Held} -> Held end),
     spawn(fun() -> Self ! {run, ern(Tree, Work, "install leaf")} end),
-    Early = receive {run, Answer} -> {early, Answer} after 0 -> waiting end,
+    ?assertEqual(waiting, ern_waits:lock_awaited(lib(Tree) ++ "/.unpack", run)),
     Holder ! stop,
-    ?assertEqual({waiting, {0, "", ""}}, {Early, receive {run, Said} -> Said end}),
+    ?assertEqual({0, "", ""}, receive {run, Said} -> Said end),
     ?assertEqual([".unpack", "leaf"], names(lib(Tree))).
 
 %% report §11, §11.7: `ern install` takes one path or none and `ern

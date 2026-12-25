@@ -87,12 +87,15 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **Sockets, files, programs and the terminal**
 
-- **C4b 1**: a connection's name is looked up within the call's time.
-- **C4b 2, 5, 6, 7, 10**: standard error starved, a resize lost, waiting writes at the cost of their square, a claim after a refusal, and an empty `ernest.pid`.
-- **C4b 3; E1 1**: a directory renamed onto a file answers `Other("not a directory")`, the host's words, as the other way round does. E.17 says so.
-- **C4b 8, 9**: E.17 says what the four functions that make an entry answer for a path that ends in a separator. E.23 says that a write of no bytes answers `Right(Unit)`, as E.18 does.
-- **C4b 4; C5 5**: the tests of a job's lock wait until the host shows the second run waiting.
-- **C4b 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21**: comments, names and code written twice. `ern_tcp` takes `ern_os`'s shape with C4b 6. The rules without a test that the list names gain one.
+- **C4b 1**: a connection's name is looked up within the call's time. Done 2026-12-25.
+- **C4b 2, 5, 6, 7, 10**: standard error starved, a resize lost, waiting writes at the cost of their square, a claim after a refusal, and an empty `ernest.pid`. Done 2026-12-25.
+- **C4b 3; E1 1**: a directory renamed onto a file answers `Other("not a directory")`, the host's words, as the other way round does. E.17 says so. Done 2026-12-25.
+- **C4b 8, 9**: E.17 says what the four functions that make an entry answer for a path that ends in a separator. E.23 says that a write of no bytes answers `Right(Unit)`, as E.18 does. Done 2026-12-25.
+- **C4b 4; C5 5**: the tests of a job's lock wait until the host shows the second run waiting. Done 2026-12-25.
+- **C4b 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21**: comments, names and code written twice. `ern_tcp` takes `ern_os`'s shape with C4b 6. The rules without a test that the list names gain one. Done 2026-12-25.
+- **S1 2**: `Verified` takes a chain only where it leads to an authority's certificate, or where the file holds the far end's own. Done 2026-12-25.
+- **S1 4**: E.18 names the host's match for HTTPS. Done 2026-12-25.
+- **S1 6**: the helper opens a file without waiting, and looks at what it opened. Done 2026-12-25.
 
 **Code, peers and nodes**
 
@@ -2701,6 +2704,33 @@ Counts are over `src`, `tools`, `examples` and `tour`, doc examples left out.
 - **Not at all**: report §0 and §11.4, `site/templates/README.md`, `docs/architecture.md`.
 - I opened `checklist.md` at the start. It names some other readers' findings, none on `tools/`. I read no other reader's brief, list or scratch.
 - The clone is unchanged. The large scratch trees are removed, about 3 MB is left, and no process of mine runs.
+
+### Reader S1
+
+The three lines that build 4b fixed. The others stand here with their fixes.
+
+**S1 2. `Tcp.Verified(file)` takes a server's own certificate in the file as an authority for every other host.**
+- Place: `src/runtime/ern_tcp.erl:729-745`, `pinned/3`; Appendix E.18, `report/library.md:780`.
+- Quote: `[Anchor | _] -> {trusted_ca, Anchor}`, and the report's "passing where its chain leads to a certificate the file holds".
+- What is wrong: nothing asks whether the certificate the chain leads to may sign others. A file that pins servers A and B lets A's key sign a certificate for B's name.
+- Who meets it: one who pins more than one server in a file, or uses a pinned file for another host. The input comes from a far end whose own certificate is in the file, or a thief of its key, placed between the program and B.
+- Shown: `a.pem` is `a.test`'s certificate, with `CA:FALSE` and key usage `digitalSignature` alone. Its key signed `forged.pem` for `localhost`. `openssl s_server` served `forged.pem`, and `tls/cl.ern` ran `Tcp.connectTls("localhost", ...)`.
+  - File `a.pem`: `ACCEPTED`, over TLS 1.3 and 1.2.
+  - File `pins.pem`, two servers' certificates: `ACCEPTED`.
+  - `openssl verify -partial_chain`: `invalid CA certificate`. Python refused it with the same words, and curl refused it (status 60).
+- Two cases: for a certificate that is not self-signed, the host's `ssl` alone refuses the chain, and `pinned/3` is what admits it. For a self-signed one with `CA:FALSE`, the host alone accepts it too, and so does Ernest.
+- Fix: take a file's certificate as an anchor only where it is the far end's own or its basic constraints say CA, in `pinned/3` and in `verify/4`; E.18 gains the sentence. A user sees such a chain refused.
+
+**S1 4. A wildcard is not matched "as a browser matches one".**
+- Place: `src/runtime/ern_tcp.erl:771-772`, the host's HTTPS match; E.18, `report/library.md:780`.
+- What is wrong: the host's match takes `a*.name` and a bare `*`. The input comes from a far end whose certificate an authority in the file signed with such a name, which a public authority should not do.
+- Shown: the name `a*.localhost` for `ab.localhost` gave `ACCEPTED`, and so did `*` for `localhost`. Curl refused `a*.corp.test` for `ab.corp.test` and took `*.corp.test`. I tried curl and Python and no browser.
+- Fix: take `*` only as the whole first label with a dot after it, or have E.18 name the host's match. The first changes what a user sees, in a rare case.
+
+**S1 6. The helper looks at a file and then opens it in a way that can wait forever.**
+- Place: `src/runtime/c_src/ern_exec.c:1071-1073` and `:1110-1112`, `is_unopened` and then `open` without `O_NONBLOCK`.
+- What is wrong: a named pipe put there between the two holds the job. The input comes from another writer of the directory. **Not shown: by reading alone.** E.17 states the same race for `Fs`; I found no such sentence for these two.
+- Fix: open with `O_NONBLOCK`, then `fstat`. No user sees it.
 
 ### Reader S2
 

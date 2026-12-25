@@ -115,9 +115,10 @@
  * It holds the lock until the process has ended, however it ends, and not
  * until fd 0 ends, which the node's end closes before then. It then
  * removes the file, where the path still names the one it holds, and
- * exits, which lets the lock go. It ignores the signals a terminal or
- * a service manager sends the node's process group, so that the lock goes
- * with the node and not before it. It keeps the node's standard error,
+ * exits, which lets the lock go. It ignores the signals a service manager
+ * sends every process of the service, so that the lock goes with the node
+ * and not before it; a terminal's never reach it, since the host starts
+ * every program in a session of its own. It keeps the node's standard error,
  * which the host gives every program it starts, until it exits, so that
  * the stream ends once the file is gone. An error is an 'f' frame and its
  * name. A path that names what is neither a regular file nor a link, a
@@ -141,8 +142,8 @@
  * With the arguments `hold` and a path, the helper is a job's lock on the
  * file at the path (report §11.9), which the host has no word for. It opens
  * the file for writing, never through a link, made where it is absent with
- * the bits the mask leaves of 0666, and takes a write lock on the whole of
- * it, waiting while another holds one. It then writes an 'l' frame, holds
+ * the bits the mask leaves of 0666, and takes a write lock on its first
+ * byte, waiting while another holds one. It then writes an 'l' frame, holds
  * the lock until fd 0 ends, and exits, which lets the lock go and leaves
  * the file. An error is an 'f' frame and its name, a link at the path
  * among them, which the open refuses. A path that names what is neither a
@@ -351,8 +352,11 @@ static void frame(unsigned char tag, const unsigned char *data, size_t size)
 }
 
 /* The name Erlang gives an error, which the runtime describes as it does
-   the file system's other errors; the host's own words where Erlang has no
-   name for it. Every job sends it, so that one error has one text. */
+   the file system's other errors, for each the calls made here answer;
+   the host's own words for any other. Every job sends it, so that one
+   error has one text. EINVAL is left to the host's words, since Io.Error's
+   Invalid for it would say that the caller gave what the host cannot take,
+   which start has answered before it asks (report Appendix E.23). */
 static const char *posix_name(int error)
 {
     switch (error) {
@@ -371,6 +375,21 @@ static const char *posix_name(int error)
     case ENOEXEC: return "enoexec";
     case E2BIG: return "e2big";
     case ETXTBSY: return "etxtbsy";
+    case EAGAIN: return "eagain";
+    case ENOSPC: return "enospc";
+    case EDQUOT: return "edquot";
+    case EFBIG: return "efbig";
+    case EOVERFLOW: return "eoverflow";
+    case ENOLCK: return "enolck";
+    case EDEADLK: return "edeadlk";
+    case ENOTSUP: return "enotsup";
+    case ENOSYS: return "enosys";
+    case ENODEV: return "enodev";
+    case ENXIO: return "enxio";
+    case ENOTTY: return "enotty";
+    case ESRCH: return "esrch";
+    case EINTR: return "eintr";
+    case ESTALE: return "estale";
     default: return strerror(error);
     }
 }
@@ -851,14 +870,36 @@ static long number_held(int fd)
     return number_of(text);
 }
 
-/* Report §11: whether Path names what is neither a regular file nor a link,
-   which a node's file and a job's lock are not opened as, since an open of
-   a named pipe may never end; a link is refused as the file is opened,
-   through no link. */
+/* Report §11: whether path names what is neither a regular file nor a link,
+   which a node's file and a job's lock are not opened as; a link is refused
+   as the file is opened, through no link. */
 static int is_unopened(const char *path)
 {
     struct stat status;
     return lstat(path, &status) == 0 && !S_ISREG(status.st_mode) && !S_ISLNK(status.st_mode);
+}
+
+/* Report §11: the file at path opened through no link: its descriptor, -1
+   and errno, or -2 where path names what is_unopened() says is not opened.
+   The path may come to name such a one after that look, a named pipe,
+   whose open may never end. So the open waits for nothing, and what it
+   opened is looked at too, where one the host cannot look at is taken for
+   no regular file; ENXIO is a named pipe's no process reads and a
+   socket's. */
+static int regular_opened(const char *path, int flags, mode_t mode)
+{
+    struct stat status;
+    int fd;
+
+    if (is_unopened(path))
+        return -2;
+    fd = open(path, flags | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW, mode);
+    if (fd < 0)
+        return errno == ENXIO ? -2 : -1;
+    if (fstat(fd, &status) == 0 && S_ISREG(status.st_mode))
+        return fd;
+    close(fd);
+    return -2;
 }
 
 /* Report §12.5: a descriptor that watches the process of the number given
@@ -986,7 +1027,7 @@ static int node_locked(int fd)
    takes bits away and adds none; a file it finds, an earlier node's that
    others may write among them, is made so once the lock is held, its other
    bits as they were; and one at the path that is a link is refused, not
-   followed. */
+   followed. A file it made and cannot write is removed. */
 static int hold_lock(int argc, char **argv)
 {
     static const int ignored[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM};
@@ -995,7 +1036,7 @@ static int hold_lock(int argc, char **argv)
     char text[16];
     long number;
     size_t index;
-    int fd, length, watcher, locked;
+    int fd, length, watcher, locked, made, error;
 
     if (argc != 4 || (number = number_of(argv[3])) < 1)
         return 7;
@@ -1005,9 +1046,16 @@ static int hold_lock(int argc, char **argv)
     if (watcher < 0)
         return errno == ENOSYS ? unwatched() : fail('f', errno, 1);
     for (;;) {
-        if (is_unopened(argv[2]))
+        fd = regular_opened(argv[2], O_RDWR | O_CREAT | O_EXCL, 0644);
+        made = fd >= 0;
+        if (fd == -1 && errno == EEXIST) {
+            fd = regular_opened(argv[2], O_RDWR, 0);
+            /* removed meanwhile, by the helper of a node that ended */
+            if (fd == -1 && errno == ENOENT)
+                continue;
+        }
+        if (fd == -2)
             return 9;
-        fd = open(argv[2], O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0644);
         if (fd < 0 || byte_lock(fd, F_SETLKW, F_WRLCK, NUMBER_BYTE, &lock) < 0)
             return fail('f', errno, 1);
         if ((locked = node_locked(fd)) < 0)
@@ -1027,8 +1075,12 @@ static int hold_lock(int argc, char **argv)
         return fail('f', errno, 1);
     length = snprintf(text, sizeof text, "%ld\n", number);
     if (ftruncate(fd, 0) < 0 || pwrite(fd, text, (size_t)length, 0) != length
-        || byte_lock(fd, F_SETLK, F_UNLCK, NUMBER_BYTE, &lock) < 0)
-        return fail('f', errno, 1);
+        || byte_lock(fd, F_SETLK, F_UNLCK, NUMBER_BYTE, &lock) < 0) {
+        error = errno;
+        if (made)
+            unlink(argv[2]);
+        return fail('f', error, 1);
+    }
     frame('l', NULL, 0);
     process_ended(watcher);
     /* the file removed while the lock is held, so that no node that
@@ -1068,9 +1120,9 @@ static int signal_node(int argc, char **argv)
     number = number_of(argv[3]);
     if (number < 0 || number > SIGNALS)
         return 7;
-    if (is_unopened(argv[2]))
+    fd = regular_opened(argv[2], O_RDONLY, 0);
+    if (fd == -2)
         return 9;
-    fd = open(argv[2], O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0)
         return errno == ENOENT ? 1 : fail('f', errno, 6);
     if (byte_lock(fd, F_SETLKW, F_RDLCK, NUMBER_BYTE, &lock) < 0)
@@ -1107,19 +1159,13 @@ static int hold_job_lock(int argc, char **argv)
 
     if (argc != 3)
         return 7;
-    if (is_unopened(argv[2]))
+    fd = regular_opened(argv[2], O_WRONLY | O_CREAT, 0666);
+    if (fd == -2)
         return 9;
-    fd = open(argv[2], O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0666);
     if (fd < 0)
         return fail('f', errno, 1);
-    memset(&lock, 0, sizeof lock);
-    lock.l_type = F_WRLCK;
-    lock.l_whence = SEEK_SET;
-    lock.l_start = 0;
-    lock.l_len = 0;
-    while (fcntl(fd, F_SETLKW, &lock) < 0)
-        if (errno != EINTR)
-            return fail('f', errno, 1);
+    if (byte_lock(fd, F_SETLKW, F_WRLCK, 0, &lock) < 0)
+        return fail('f', errno, 1);
     frame('l', NULL, 0);
     return wait_for_let_go(0);
 }
@@ -1269,6 +1315,7 @@ int main(int argc, char **argv)
         unsigned char kept[4];
         int input_ended = 0, hangup_owed = 0;
         size_t wanted = 0;
+        int out_last = 0, err_first;
         unsigned char buffer[CHUNK];
 
         for (;;) {
@@ -1413,11 +1460,17 @@ int main(int argc, char **argv)
                 program_in = -1;
             }
 
-            if (out_watched && FD_ISSET(program_out, &readable)) {
+            /* Report Appendix E.23: where both outputs have come and one
+               piece is asked for, it is of the one not read last, so that
+               an output that never ceases holds none of the other's back */
+            err_first = out_last && wanted == 1 && err_watched
+                && FD_ISSET(program_err, &readable);
+            if (out_watched && FD_ISSET(program_out, &readable) && !err_first) {
                 ssize_t got = read(program_out, buffer, sizeof buffer);
                 if (got > 0) {
                     frame('o', buffer, (size_t)got);
                     wanted--;
+                    out_last = 1;
                 }
                 /* a terminal's master is its input's too, which writes
                    without waiting, so a read may find nothing yet; a
@@ -1435,6 +1488,7 @@ int main(int argc, char **argv)
                 if (got > 0) {
                     frame('r', buffer, (size_t)got);
                     wanted--;
+                    out_last = 0;
                 }
                 else if (got == 0 || errno != EINTR) {
                     close(program_err);

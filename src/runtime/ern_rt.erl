@@ -923,7 +923,7 @@ adapted(Target, Function) ->
 %% an adapted address, which its ask made it for, and otherwise the process
 %% itself. A delivery a restart or an end of its recipient ended asks for
 %% nothing, though its ask stands in the system process's mailbox behind
-%% the word of the restart (ern_clock:alarm/4, ern_tty:loop/4).
+%% the word of the restart (ern_clock:alarm/4, ern_tty:serve/4).
 -spec is_asker_alive(address()) -> boolean().
 is_asker_alive({adapted, _, _, Maker, _}) -> erlang:is_process_alive(Maker);
 is_asker_alive(Asker) -> erlang:is_process_alive(Asker).
@@ -5215,7 +5215,7 @@ own_terminal(Kind) ->
 
 %% Report §12.1: the claim for keys given back by a first subscription
 %% refused after it claimed, whose input or mode the host could not give
-%% (ern_tty:claimed/2), so that a refused subscription claims nothing. A
+%% (ern_tty:granted/3), so that a refused subscription claims nothing. A
 %% read of a line in the moment between the claim and this faults as at a
 %% granted subscription, the two having asked at once.
 -spec disown_terminal() -> true.

@@ -49,6 +49,23 @@ keys() ->
     %% an arrow is not split: no Escape arrived before the one that was sent
     ?assertEqual(1, ern_pty:count(Screen, <<"escape">>)).
 
+%% report §12.1: every change of the terminal's size is one `Resized` to each
+%% subscriber, a change that another process subscribes after and before its
+%% word has come among them. A regression test: the subscription took the
+%% new size, and the change was then told to nobody
+resized_behind_a_subscription_test_() ->
+    ern_harness:counted_test({waits, 4}, fun resized_behind_a_subscription/0).
+
+resized_behind_a_subscription() ->
+    ok = build("fixtures/terminal/resized.ern", "fixtures/terminal"),
+    {0, Screen} = pty("../bin/ern run build/terminal/resized.erc",
+                      [{expect, "ready"},
+                       {resize, "30x100"},
+                       {send, "78"},        % x
+                       {expect, "resized 30x100"},
+                       {send, "1b"}]),
+    ?assertEqual([<<"ready">>, <<"resized 30x100">>, <<"escape">>], lines(Screen)).
+
 %% report §12.1: a paste whose end the terminal does not send ends when no
 %% more of it arrives, and the keys after it are keys; an end that comes
 %% later is nothing, which a key after it, shown, marks. A regression test:

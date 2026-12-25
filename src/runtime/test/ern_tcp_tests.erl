@@ -4,7 +4,8 @@
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("public_key/include/public_key.hrl").
 
--export([at_the_file_limit/0, tls_connection_of/1, closed_at_a_full_table/2, tls_taken/2, pki/0]).
+-export([connected_at_a_full_table/0, at_the_file_limit/0, tls_connection_of/1,
+         closed_at_a_full_table/2, tls_taken/2, pki/0]).
 
 %% Report Appendix E.18: the window in which a socket that has ended may
 %% send what the far end has not taken with nothing taken; and the time the
@@ -140,10 +141,9 @@ accept_given_no_time_test() ->
 
 %% Appendix E.18, E.0 shape rule 8: a connect given no time, over TCP and
 %% over TLS, has run out as it begins and answers `Left(Timeout)`, to a port
-%% where a listener waits; one with time then connects. Written with the
-%% rule: before it the host was given the connect with no time, and answered
-%% `Timeout` here as well, so the test holds the answer and not that the
-%% host is asked nothing
+%% where a listener waits, and the host is asked nothing: the listener holds
+%% no connection of theirs, as it would of a connect the host was given no
+%% time for. One with time then connects
 connect_given_no_time_test() ->
     {ok, Listen} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
     {ok, Port} = inet:port(Listen),
@@ -153,11 +153,98 @@ connect_given_no_time_test() ->
                NoTime = [connect(Port, 0), connect(Port, -1),
                          connect_tls(<<"127.0.0.1">>, Port, 'Unverified', 0),
                          connect_tls(<<"127.0.0.1">>, Port, 'Unverified', -1)],
-               Self ! {connects, {NoTime, ern_helpers:side(connect(Port, 2000))}}
+               Held = gen_tcp:accept(Listen, 0),
+               Self ! {connects, {NoTime, Held, ern_helpers:side(connect(Port, 2000))}}
            end),
     gen_tcp:close(Listen),
     Timeout = {'Left', 'Timeout'},
-    ?assertEqual({[Timeout, Timeout, Timeout, Timeout], 'Right'}, ern_waits:wait(connects)).
+    ?assertEqual({[Timeout, Timeout, Timeout, Timeout], {error, timeout}, 'Right'},
+                 ern_waits:wait(connects)).
+
+%% Appendix E.18, E.0 shape rule 8: the milliseconds of a connect, over TCP
+%% and over TLS, bound the look-up of its name too, which the host makes
+%% with no limit of its caller's: a name server that takes each question
+%% and answers none is asked, and the connect answers `Left(Timeout)`. An
+%% address is not looked up, and connects. A regression test: the connect
+%% waited for the look-up's end, 16 seconds after, and answered that there
+%% is no such name
+connect_bounds_the_look_up_test() ->
+    {ok, Listen} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
+    {ok, Port} = inet:port(Listen),
+    Self = self(),
+    ok = asking_a_silent_server(
+           fun(IsAsked) ->
+               quietly(
+                 fun() ->
+                     ByAddress = ern_helpers:side(connect(Port, 5000)),
+                     AskedByAddress = IsAsked(),
+                     Plain = connect(<<"names.test">>, Port, 200),
+                     AskedByPlain = IsAsked(),
+                     OverTls = connect_tls(<<"names.test">>, Port, 'Unverified', 200),
+                     Self ! {asked, [{ByAddress, AskedByAddress}, {Plain, AskedByPlain},
+                                     {OverTls, IsAsked()}]}
+                 end)
+           end),
+    gen_tcp:close(Listen),
+    Timeout = {'Left', 'Timeout'},
+    ?assertEqual([{'Right', false}, {Timeout, true}, {Timeout, true}], ern_waits:wait(asked)).
+
+%% report Appendix E.18, §12.5: a connect whose name's look-up the full table
+%% of processes leaves no room for answers `Left(Other("error:system_limit"))`,
+%% as one it leaves no room for at all does. The table has room for one
+%% process at the first connect, and for none at the second
+connect_at_a_full_table_test_() ->
+    {timeout, 60,
+     fun() ->
+         Limited = {'Left', {'Other', <<"error:system_limit">>}},
+         ?assertEqual([Limited, Limited],
+                      ern_helpers:in_a_small_host(?MODULE, connected_at_a_full_table, []))
+     end}.
+
+%% The program of connect_at_a_full_table_test_, run in its host.
+-spec connected_at_a_full_table() -> [term()].
+connected_at_a_full_table() ->
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               [Room | Filled] = ern_helpers:filled_table(),
+               exit(Room, kill),
+               ok = ern_waits:ended([Room]),
+               Looking = connect(<<"localhost">>, 1, 5000),
+               Refilled = ern_helpers:filled_table(),
+               Connecting = connect(<<"localhost">>, 1, 5000),
+               All = Refilled ++ Filled,
+               [exit(Pid, kill) || Pid <- All],
+               ok = ern_waits:ended(All),
+               Self ! {connects, [Looking, Connecting]}
+           end, <<"main">>, ern_helpers:quiet()),
+    ern_waits:wait(connects).
+
+%% What Test answers while the host looks names up at a server of the
+%% test's alone, which answers no question: Test is given what tells
+%% whether the server has been asked since it was told so last.
+asking_a_silent_server(Test) ->
+    {ok, Server} = gen_udp:open(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
+    {ok, ServerPort} = inet:port(Server),
+    Before = [{Option, inet_db:res_option(Option)} || Option <- [resolv_conf, nameservers]],
+    Lookup = inet_db:res_option(lookup),
+    ok = inet_db:res_option(resolv_conf, ""),
+    ok = inet_db:res_option(nameservers, [{{127, 0, 0, 1}, ServerPort}]),
+    ok = inet_db:set_lookup([dns]),
+    try
+        Test(fun() -> questions(Server) > 0 end)
+    after
+        ok = inet_db:set_lookup(Lookup),
+        _ = [ok = inet_db:res_option(Option, Value) || {Option, Value} <- lists:reverse(Before)],
+        gen_udp:close(Server)
+    end.
+
+%% How many questions the server holds, which it then holds no more.
+questions(Server) ->
+    case gen_udp:recv(Server, 0, 0) of
+        {ok, _} -> 1 + questions(Server);
+        {error, timeout} -> 0
+    end.
 
 %% Appendix E.18, report §6.6: a read that timed out has taken nothing: the
 %% host still takes the next piece to arrive, which waits in the socket's
@@ -1841,8 +1928,7 @@ killed_socket_test() ->
 %% it the next read's, and its count as a source ends with it, so that the
 %% program is found deadlocked after. A regression test: before the rule,
 %% the read took the bytes for its ended caller; a read that waits for a
-%% handshake, dropped the same way, and a caller that ends while the bytes
-%% are on their way, before the socket has its `DOWN`, are not covered
+%% handshake, dropped the same way, is not covered
 read_of_an_ended_caller_dropped_test() ->
     dropped_read(fun(Socket) -> read(Socket, 60000) end, fun(Socket) -> read(Socket, 2000) end).
 
@@ -2183,6 +2269,119 @@ reach(Host, Port) ->
         {ok, Socket} -> gen_tcp:close(Socket);
         Error -> Error
     end.
+
+%% Appendix E.0 rule 8, E.18: a socket's request has no upper bound on its
+%% time: a read and a write each given more than the host's longest timer,
+%% 2^32 - 1 ms, wait on as that timer ends, and are answered as any other,
+%% the write once the far end takes what the host held it behind. Written
+%% after the code
+requests_given_a_long_time_test() ->
+    {ok, Listen} = gen_tcp:listen(0, [binary, {active, false}, {ip, loopback}]),
+    {ok, Port} = inet:port(Listen),
+    Size = 1 bsl 24,
+    FarEnd = spawn(fun() ->
+                       {ok, Connection} = gen_tcp:accept(Listen),
+                       receive send -> ok = gen_tcp:send(Connection, <<"x">>) end,
+                       receive take -> {ok, _} = gen_tcp:recv(Connection, Size + 1) end,
+                       receive done -> gen_tcp:close(Connection) end
+                   end),
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               {'Right', Socket} = connect(Port, 2000),
+               Pid = ern_rt:process_of(Socket),
+               Long = 5000000000,
+               Read = ern_waits:armed_again(Pid, {read, fun() -> read(Socket, Long) end}),
+               FarEnd ! send,
+               Self ! {read, {Read, ern_waits:wait(read)}},
+               {'Right', 'Unit'} = write(Socket, binary:copy(<<1>>, Size), 5000),
+               Write = ern_waits:armed_again(Pid, {write, fun() -> write(Socket, <<1>>, Long) end}),
+               FarEnd ! take,
+               Self ! {write, {Write, ern_waits:wait(write)}}
+           end, <<"main">>, ern_helpers:quiet()),
+    FarEnd ! done,
+    gen_tcp:close(Listen),
+    Slices = {1 bsl 32 - 1, 1 bsl 32 - 1},
+    ?assertEqual({Slices, {'Right', <<"x">>}}, ern_waits:wait(read)),
+    ?assertEqual({Slices, {'Right', 'Unit'}}, ern_waits:wait(write)).
+
+%% report §10, Appendix E.18, and CLAUDE.md's *What the user wants of
+%% Ernest*: a write's or a read's time running out, and the end of a read's
+%% caller, cost the socket's process the same however many wait beside it.
+%% The work is the host's count of the process's reductions, for a number
+%% of them and for four times as many. Work that grows with what waits
+%% grows sixteen times, and work that does not four times and a little
+%% more; the bound is eight, between the two. A regression test, but of the
+%% reads' time: the writes and the reads were each a list, searched as one
+%% ended
+requests_end_without_a_scan_test_() ->
+    [{timeout, 60, {atom_to_list(Kind),
+                    fun() ->
+                        One = ended_reductions(Kind, 500),
+                        ?assert(ended_reductions(Kind, 2000) < 8 * One)
+                    end}}
+     || Kind <- [writes_timed_out, reads_timed_out, reads_dropped]].
+
+%% The reductions of a socket's process as Count requests of one Kind end:
+%% of a millisecond each, all in its mailbox before it takes the first,
+%% until each is answered `Left(Timeout)`, the writes behind one the host
+%% holds for a far end that reads nothing; or taken before, until the
+%% process has taken the `DOWN` of each one's caller, which the host shows
+%% by tracing what the process takes into its mailbox, and answered a read
+%% given no time after them.
+ended_reductions(Kind, Count) ->
+    {ok, Listen} = gen_tcp:listen(0, [binary, {active, false}, {ip, {127, 0, 0, 1}}]),
+    {ok, Port} = inet:port(Listen),
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               {'Right', Socket} = connect(Port, 5000),
+               {reductions, Before} = counted_requests(Kind, Socket, Count),
+               {reductions, After} = erlang:process_info(Socket, reductions),
+               Self ! {reductions, After - Before}
+           end, <<"main">>, ern_helpers:quiet()),
+    ok = gen_tcp:close(Listen),
+    ern_waits:wait(reductions).
+
+%% The requests made and ended, and the process's reductions before they
+%% ended.
+counted_requests(reads_dropped, Socket, Count) ->
+    Readers = callers(fun() -> read(Socket, 600000) end, Count),
+    ok = ern_waits:until(Socket, fun() ->
+                                     erlang:process_info(Socket, message_queue_len)
+                                         =:= {message_queue_len, 0}
+                                 end),
+    1 = erlang:trace(Socket, true, ['receive']),
+    Before = erlang:process_info(Socket, reductions),
+    lists:foreach(fun(Reader) -> exit(Reader, kill) end, Readers),
+    lists:foreach(fun(_) ->
+                      receive {trace, Socket, 'receive', {_, _, process, _, _}} -> ok end
+                  end, Readers),
+    1 = erlang:trace(Socket, false, ['receive']),
+    {'Left', 'Timeout'} = read(Socket, 0),
+    Before;
+counted_requests(Kind, Socket, Count) ->
+    Request = case Kind of
+                  writes_timed_out ->
+                      %% the host queues one write whole and holds the next back
+                      {'Right', 'Unit'} = write(Socket, binary:copy(<<1>>, 1 bsl 24), 5000),
+                      fun() -> write(Socket, <<1>>, 1) end;
+                  reads_timed_out ->
+                      fun() -> read(Socket, 1) end
+              end,
+    EntryProcess = self(),
+    erlang:suspend_process(Socket),
+    Callers = callers(fun() -> EntryProcess ! {answered, Request()} end, Count),
+    Before = erlang:process_info(Socket, reductions),
+    erlang:resume_process(Socket),
+    lists:foreach(fun(_) -> receive {answered, {'Left', 'Timeout'}} -> ok end end, Callers),
+    Before.
+
+%% Count processes that each make Call, once each waits in it.
+callers(Call, Count) ->
+    Callers = [erlang:spawn(Call) || _ <- lists:seq(1, Count)],
+    lists:foreach(fun(Caller) -> ok = ern_waits:calling(Caller) end, Callers),
+    Callers.
 
 %% report Appendix E.18: a write answered holds no timer: one the socket
 %% took before its milliseconds pass cancels the timer it armed, which the
@@ -3679,15 +3878,16 @@ tls_verified_checks_the_name_test() ->
     ?assertEqual('Right', ern_waits:wait(unverified)).
 
 %% report Appendix E.18: `Verified` takes a certificate that names the host
-%% through a wildcard, `*.example.test` for `www.example.test`, as a
-%% browser does, and refuses it for a host outside it, `other.test`. Both
-%% names stand for the loopback in the host's own table while the test
-%% runs. Written after the code, a regression test; it does not cover the
-%% forms of wildcard the host's match for HTTPS refuses
+%% through a wildcard as the host's match for HTTPS takes one:
+%% `*.example.test`, its wildcard the whole first label, names
+%% `www.example.test`, and neither `example.test`, `a.www.example.test` nor
+%% `www.other.test`. The names stand for the loopback in the host's own
+%% table while the test runs. Written after the code, a regression test
 tls_verified_takes_a_wildcard_test() ->
     #{ca := Ca, wildcard := Wildcard} = pki(),
     Lookup = inet_db:res_option(lookup),
-    ok = inet_db:add_host({127, 0, 0, 1}, ["www.example.test", "other.test"]),
+    Outside = ["example.test", "a.www.example.test", "www.other.test"],
+    ok = inet_db:add_host({127, 0, 0, 1}, ["www.example.test" | Outside]),
     ok = inet_db:set_lookup([file, native]),
     Self = self(),
     try
@@ -3695,10 +3895,11 @@ tls_verified_takes_a_wildcard_test() ->
                fun() ->
                    {'Right', Listener} = listen_tls(0, Wildcard),
                    {'Right', Port} = port(Listener),
-                   Acceptor = spawn(fun() -> accepting(Listener, 2) end),
+                   Acceptor = spawn(fun() -> accepting(Listener, 1 + length(Outside)) end),
                    Self ! {named, ern_helpers:side(connect_tls(<<"www.example.test">>, Port,
                                                                verified(Ca), 5000))},
-                   Self ! {outside, connect_tls(<<"other.test">>, Port, verified(Ca), 5000)},
+                   Self ! {outside, [connect_tls(list_to_binary(Name), Port, verified(Ca), 5000)
+                                     || Name <- Outside]},
                    Acceptor ! done
                end)
     after
@@ -3706,7 +3907,8 @@ tls_verified_takes_a_wildcard_test() ->
         inet_db:set_lookup(Lookup)
     end,
     ?assertEqual('Right', ern_waits:wait(named)),
-    ?assertMatch({'Left', {'Other', _}}, ern_waits:wait(outside)).
+    ?assertMatch([{'Left', {'Other', _}}, {'Left', {'Other', _}}, {'Left', {'Other', _}}],
+                 ern_waits:wait(outside)).
 
 %% report Appendix E.18, E.1: a client whose authority did not sign the
 %% server's certificate fails its handshake, `connectTls` answering
@@ -4821,9 +5023,9 @@ tls_verified_takes_a_held_certificate_test() ->
 %% the file holds, as sent, where an authority the file lacks signed it:
 %% sent alone, and sent with its chain after it, which the file need not
 %% hold, the chain with its authority and without it; and one whose chain
-%% leads to a certificate of the file that is no authority, the
-%% intermediate the far end sends, with the authority and without it. The
-%% file of the authority takes the chain with the authority too. The name
+%% leads to an intermediate the file holds, an authority another signed
+%% that the file lacks, sent with that other and without it. The file of
+%% the authority takes the chain with the authority too. The name
 %% is checked still, of a certificate sent alone and of one sent with its
 %% chain, with its authority and without it.
 %%
@@ -4857,6 +5059,63 @@ tls_verified_takes_a_pinned_certificate_test() ->
     ?assertEqual(lists:duplicate(6, 'Right'), ern_waits:wait(taken)),
     ?assertMatch([{'Left', {'Other', _}}, {'Left', {'Other', _}}, {'Left', {'Other', _}}],
                  ern_waits:wait(refused)).
+
+%% report Appendix E.18: the authority a far end's chain leads to is a
+%% certificate of the file whose basic constraints say that it is one. A
+%% certificate of the file that is no authority's is taken as the far end's
+%% own, and for no other it signed: self-signed, or signed by an authority
+%% the file lacks; sent after the certificate it signed, or not, or with
+%% the authority above it; and beside another authority in the file. An
+%% authority's of either kind is taken for what it signed. So over TLS 1.2
+%% and over TLS 1.3
+tls_verified_takes_a_chain_under_an_authority_alone_test() ->
+    Dir = ern_helpers:tmp("ern_tcp_authority_"),
+    Named = [{dNSName, "localhost"}],
+    Root = public_key:pkix_test_root_cert("Ernest test authority", key_options()),
+    Leaf = self_signed_root("leaf", false, Named),
+    {RootFile, _} = files(Dir, "root", Root),
+    {LeafFile, _} = LeafServer = files(Dir, "leaf", Leaf),
+    Both = pem(Dir, "both.pem", [maps:get(cert, Root), maps:get(cert, Leaf)]),
+    UnderLeaf = server(Dir, "under_leaf", Leaf, [], Named),
+    [{UnderMiddle, Middle}, {UnderIntermediate, Intermediate}] =
+        [begin
+             Signer = [{extensions, [basic_constraints(Ca)]} | key_options()],
+             {Chain, _} = Server = server(Dir, Name, Root, [Signer], Named),
+             {Server, certificate(Dir, Chain, 2)}
+         end || {Name, Ca} <- [{"under_middle", false}, {"under_intermediate", true}]],
+    Refused = [{UnderLeaf, LeafFile}, {UnderLeaf, Both},
+               {with_authority(Dir, UnderLeaf, LeafFile), LeafFile},
+               {UnderMiddle, Middle}, {alone(Dir, UnderMiddle), Middle},
+               {with_authority(Dir, UnderMiddle, RootFile), Middle}],
+    Taken = [{LeafServer, LeafFile}, {LeafServer, Both},
+             {UnderIntermediate, RootFile}, {UnderIntermediate, Both},
+             {UnderIntermediate, Intermediate}, {alone(Dir, UnderIntermediate), Intermediate},
+             {with_authority(Dir, UnderIntermediate, RootFile), Intermediate}],
+    [?assertEqual({Version, [Side || _ <- Cases]}, {Version, sides_over(Version, Cases)})
+     || Version <- ['tlsv1.2', 'tlsv1.3'], {Side, Cases} <- [{'Left', Refused},
+                                                             {'Right', Taken}]].
+
+%% The side of what connectTls answers in each case, a server's files and
+%% the file its certificate is checked against, to a far end of the host's
+%% that speaks Version alone.
+sides_over(Version, Cases) ->
+    Self = self(),
+    ok = quietly(
+           fun() ->
+               Self ! {sides,
+                       [begin
+                            {FarEnd, Port} = tls_far_end(Server, [{versions, [Version]}],
+                                                         fun(_) -> receive done -> ok end end),
+                            Answer = connect_tls(<<"localhost">>, Port, verified(File), 5000),
+                            FarEnd ! done,
+                            ern_helpers:side(Answer)
+                        end || {Server, File} <- Cases]}
+           end),
+    ern_waits:wait(sides).
+
+%% A server's files whose certificate is sent with no other.
+alone(Dir, {Chain, Key}) ->
+    {certificate(Dir, Chain, 1), Key}.
 
 %% A file of its own holding the Nth certificate of File, in PEM.
 certificate(Dir, File, N) ->
@@ -6172,7 +6431,9 @@ close_at_a_full_table_test_() ->
     {timeout, 60,
      fun() ->
          #{server := Server} = pki(),
-         Closed = lists:append([closed_in_a_host(Server, Room) || Room <- [closer, waiter]]),
+         Closed = lists:append([ern_helpers:in_a_small_host(?MODULE, closed_at_a_full_table,
+                                                            [Server, Room])
+                                || Room <- [closer, waiter]]),
          ?assertMatch([{tcp, closer, _, 1, _}, {tls, closer, _, 1, _},
                        {tcp, waiter, _, _, _}, {tls, waiter, _, _, _}], Closed),
          ?assertEqual([], [{Kind, Room, Took} || {Kind, Room, Took, _, _} <- Closed,
@@ -6183,19 +6444,6 @@ close_at_a_full_table_test_() ->
          ?assertEqual([true, true, true, true],
                       [reset_short(Read, 1 bsl 22) || {_, _, _, _, Read} <- Closed])
      end}.
-
-%% closed_at_a_full_table/2 for Room, run in a host of the test's own.
-closed_in_a_host(Server, Room) ->
-    Own = [Dir || Dir <- code:get_path(), not lists:prefix(code:root_dir(), Dir)],
-    {ok, Host, _} = peer:start(#{connection => standard_io,
-                                 args => ["+P", "1024", "+S", "1:1", "-kernel",
-                                          "logger_level", "notice"
-                                          | lists:append([["-pz", Dir] || Dir <- Own])]}),
-    try
-        peer:call(Host, ?MODULE, closed_at_a_full_table, [Server, Room], 60000)
-    after
-        peer:stop(Host)
-    end.
 
 %% The program of close_at_a_full_table_test_, run in its host: over TCP
 %% and over TLS, where Room, the closer or its waiter, finds none, the
@@ -6220,7 +6468,7 @@ closed_at_a_full_table(Server, Kind, Room) ->
     _ = held_by(Socket, host_socket_of(Kind, Socket, python_connected(FarEnd)), 1 bsl 22),
     Close = ern_named:function('ern@tcp', close),
     Taker = taker(Room, Socket),
-    Filled = filled_table(),
+    Filled = ern_helpers:filled_table(),
     Start = erlang:monotonic_time(millisecond),
     'Unit' = Close(Socket),
     Took = erlang:monotonic_time(millisecond) - Start,
@@ -6244,19 +6492,10 @@ taker(Room, Socket) ->
                              MonitorRef = erlang:monitor(process, Ending),
                              Self ! {taking, self()},
                              receive {'DOWN', MonitorRef, process, Ending, _} -> ok end,
-                             Self ! {taken, self(), filled_table()},
+                             Self ! {taken, self(), ern_helpers:filled_table()},
                              receive after infinity -> ok end
                          end),
     receive {taking, Taker} -> Taker end.
-
-%% Processes that wait for ever, made until the table of processes has no
-%% room for another.
-filled_table() ->
-    try erlang:spawn(fun() -> receive after infinity -> ok end end) of
-        Pid -> [Pid | filled_table()]
-    catch
-        error:system_limit -> []
-    end.
 
 %% Whether the far end said it read fewer bytes than Size and a reset.
 reset_short(Said, Size) ->
@@ -6756,19 +6995,26 @@ tls_taken(Connection, Count) ->
 
 %% A far end over TLS of the host's own, a process that listens on the
 %% loopback with small buffers, so that it takes far less than a megabyte
-%% unread, accepts one connection, and runs Serve over it; and its port.
-tls_far_end({Certificate, Key}, Serve) ->
+%% unread, accepts one connection, and runs Serve over it where its
+%% handshake passes; and its port.
+tls_far_end(Server, Serve) ->
+    tls_far_end(Server, [], Serve).
+
+tls_far_end({Certificate, Key}, Options, Serve) ->
     {ok, _} = application:ensure_all_started(ssl),
     Self = self(),
     FarEnd = spawn(fun() ->
                        {ok, Listen} = ssl:listen(0, [binary, {active, false}, {recbuf, 4096},
                                                      {ip, {127, 0, 0, 1}},
-                                                     {certfile, Certificate}, {keyfile, Key}]),
+                                                     {certfile, Certificate}, {keyfile, Key}
+                                                     | Options]),
                        {ok, {_, Port}} = ssl:sockname(Listen),
                        Self ! {far_port, Port},
                        {ok, Handshaking} = ssl:transport_accept(Listen, 5000),
-                       {ok, Accepted} = ssl:handshake(Handshaking, 5000),
-                       Serve(Accepted),
+                       _ = case ssl:handshake(Handshaking, 5000) of
+                               {ok, Accepted} -> Serve(Accepted);
+                               {error, _} -> refused
+                           end,
                        ssl:close(Listen)
                    end),
     {FarEnd, ern_waits:wait(far_port)}.
@@ -6866,12 +7112,21 @@ pki() ->
 %% A self-signed certificate's file and its key's, the certificate naming
 %% AltNames, a CA where Ca is true and an end entity otherwise.
 self_signed(Dir, Name, Ca, AltNames) ->
+    files(Dir, Name, self_signed_root(Name, Ca, AltNames)).
+
+self_signed_root(Name, Ca, AltNames) ->
     Names = #'Extension'{extnID = ?'id-ce-subjectAltName', critical = false,
                          extnValue = AltNames},
-    Constraints = #'Extension'{extnID = ?'id-ce-basicConstraints', critical = true,
-                               extnValue = #'BasicConstraints'{cA = Ca}},
-    #{cert := Certificate, key := Key} =
-        public_key:pkix_test_root_cert(Name, [{extensions, [Names, Constraints]} | key_options()]),
+    public_key:pkix_test_root_cert(Name, [{extensions, [Names, basic_constraints(Ca)]}
+                                          | key_options()]).
+
+basic_constraints(Ca) ->
+    #'Extension'{extnID = ?'id-ce-basicConstraints', critical = true,
+                 extnValue = #'BasicConstraints'{cA = Ca}}.
+
+%% A root's certificate file and its key's, the root as the host's test
+%% data gives one.
+files(Dir, Name, #{cert := Certificate, key := Key}) ->
     {pem(Dir, Name ++ ".pem", [Certificate]),
      pem_entries(Dir, Name ++ ".key", [public_key:pem_entry_encode(element(1, Key), Key)])}.
 

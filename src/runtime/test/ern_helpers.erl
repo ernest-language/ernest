@@ -1,13 +1,13 @@
 %% The helpers the tests share beside their waits (ern_waits): the run's
-%% directory and a fresh one under it, a file written there and a socket
-%% bound there; a module compiled from text, loaded, and unloaded again, a
-%% unit out of the code table among them; a compiled module's chunk
-%% forged; a mailbox's messages of one tag; a run's fault reports, sent the
-%% test and taken; the side of an Either; the options of a run whose
-%% standard output is let go; a child of a supervisor's group beside a
-%% sibling that faults; what EUnit has captured; a manual page's title
-%% escaped; the words a call allocates; an I/O server that keeps its input;
-%% process numbers masked; a process of another node; a node's certificate
+%% directory and a fresh one under it, a file written and a socket bound
+%% there; a module compiled from text, loaded and unloaded; a compiled
+%% module's chunk forged; a mailbox's messages of one tag; a run's fault
+%% reports, sent and taken; the side of an Either; the options of
+%% a run whose standard output is let go; a child of a supervisor's group
+%% beside a sibling that faults; what EUnit has captured; a manual page's
+%% title escaped; the words a call allocates; an I/O server that keeps its
+%% input; process numbers masked; a process of another node; a host whose
+%% table of processes a test fills, and the filling; a node's certificate
 %% forged; a document's fenced blocks, with the record of those a test
 %% checks; and an installation of Ernest made in a moment, with its
 %% installation's package.
@@ -16,8 +16,9 @@
 -export([run_dir/0, tmp/1, tmp/2, write/3, bound/1, loaded/2, unloaded/1, forge/2, forge/3,
          taken/1, reporter/0, reported/0, side/1, quiet/0, quiet/1, silent/0, supervised/1,
          captured_output/0, roff_escaped/1, allocated/1, applied/1,
-         device/0, device_bytes/1, unnumbered/1, far_process/0, forged_certificate/2,
-         record_checked/3, blocks/1, record_of/1, installation/2]).
+         device/0, device_bytes/1, unnumbered/1, far_process/0, in_a_small_host/3,
+         filled_table/0, forged_certificate/2, record_checked/3, blocks/1, record_of/1,
+         installation/2]).
 
 -include_lib("public_key/include/public_key.hrl").
 
@@ -251,6 +252,32 @@ unnumbered(Text) ->
 -spec far_process() -> pid().
 far_process() ->
     binary_to_term(<<131, 88, 119, 13, "other@node.er", 0:32, 1:32, 1:32>>).
+
+%% Report §12.5: what the function answers, called in a host of its own,
+%% whose table holds 1024 processes and which runs them on one scheduler,
+%% so that the test can fill the table (filled_table/0).
+-spec in_a_small_host(module(), atom(), [term()]) -> term().
+in_a_small_host(Module, Function, Arguments) ->
+    Own = [Dir || Dir <- code:get_path(), not lists:prefix(code:root_dir(), Dir)],
+    {ok, Host, _} = peer:start(#{connection => standard_io,
+                                 args => ["+P", "1024", "+S", "1:1", "-kernel",
+                                          "logger_level", "notice"
+                                          | lists:append([["-pz", Dir] || Dir <- Own])]}),
+    try
+        peer:call(Host, Module, Function, Arguments, 60000)
+    after
+        peer:stop(Host)
+    end.
+
+%% Processes that wait for ever, made until the table of processes has no
+%% room for another.
+-spec filled_table() -> [pid()].
+filled_table() ->
+    try erlang:spawn(fun() -> receive after infinity -> ok end end) of
+        Pid -> [Pid | filled_table()]
+    catch
+        error:system_limit -> []
+    end.
 
 %% Report §12.5: a certificate signed with the key of the configuration
 %% directory Dir that names the host given, its DER, for the rule to refuse

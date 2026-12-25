@@ -216,7 +216,7 @@ A key whose mode lets any but its owner read or write it is refused, `n/private-
 
 **Its start.** A node whose carrier cannot start, its port taken among the reasons, ends once its initializers have their values and before `main` runs (§8.7), as a job that cannot start: `ern run: the node did not start: r`, `r` the host's reason, or `its listen address a:p is in use` where that is the reason, `ern shell:` for a shell's own node, and status 1 (§11.8).
 
-A node writes its process number to `ernest.pid` in its directory at its start and holds the file locked until an instant after its process has ended, however it ends; the file is removed then, before the lock is let go. One that starts and finds the file held refuses to start, saying so, and overwrites a file no node holds, whatever number it names, making it its owner's alone to write as it takes it.
+A node writes its process number to `ernest.pid` in its directory at its start and holds the file locked until an instant after its process has ended, however it ends; the file is removed then, before the lock is let go. One that starts and finds the file held refuses to start, saying so, and overwrites a file no node holds, whatever number it names, making it its owner's alone to write as it takes it. A start that cannot write the file removes the one it made.
 
 On Linux a node started with `--config-dir` needs `pidfd_open`, which Linux 5.3 and later have, and refuses to start where the operating system does not have it, making no file, `ern run: a node started with --config-dir needs pidfd_open, of Linux 5.3 and later, which this host, Linux 4.15.0-213-generic, does not have`.
 

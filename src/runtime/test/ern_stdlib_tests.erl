@@ -1922,6 +1922,70 @@ fs_path_through_file_test() ->
         ?assertEqual({ok, <<"hi">>}, file:read_file(filename:join(Dir, "plain")))
     end).
 
+%% report Appendix E.17: a rename of a directory onto a file, or onto a link,
+%% where both paths name something, is refused in the host's words, and a
+%% rename of one to or from a path that leads through a file answers
+%% `NotFound`, as every function does. A regression test: the first answered
+%% `NotFound` too
+fs_rename_of_a_directory_onto_a_file_test() ->
+    Self = self(),
+    scratch("ern_onto_", fun(Dir) ->
+        ok = file:write_file(filename:join(Dir, "plain"), <<"hi">>),
+        ok = file:make_dir(filename:join(Dir, "full")),
+        ok = file:make_symlink("full", filename:join(Dir, "link")),
+        Named = fun(Name) -> {'Path', unicode:characters_to_binary([Dir, "/", Name])} end,
+        Rename = ern_named:function('ern@fs', rename),
+        Renames = [{"full", "plain"}, {"full", "link"}, {"full", "plain/x"}, {"full", "plain/"},
+                   {"plain/x", "full"}],
+        ?assertEqual(ok, ern_rt:run_main(
+                           fun() ->
+                               _ = [Self ! {fs, Rename(Named(From), Named(To), 1000)}
+                                    || {From, To} <- Renames]
+                           end, <<"fs_rename_of_a_directory_onto_a_file_test">>, #{})),
+        Refused = {'Left', {'Other', <<"not a directory">>}},
+        NotFound = {'Left', 'NotFound'},
+        ?assertEqual([Refused, Refused, NotFound, NotFound, NotFound], ern_helpers:taken(fs)),
+        ?assertEqual({ok, <<"hi">>}, file:read_file(filename:join(Dir, "plain")))
+    end).
+
+%% report Appendix E.17: a path that a separator ends and whose name is a
+%% regular file's leads to nothing, and is `NotFound`, but to the functions
+%% that make an entry: `makeDir`, `makeSymlink` and `makeHardLink` answer
+%% `Exists`, and `makeFile` the host's words of a directory. `write`,
+%% `append`, `makeFile` and `copy` answer those words where nothing has the
+%% name, and nothing is made. Written after the code
+fs_path_a_separator_ends_test() ->
+    Self = self(),
+    scratch("ern_separator_", fun(Dir) ->
+        ok = file:write_file(filename:join(Dir, "plain"), <<"hi">>),
+        Named = fun(Name) -> {'Path', unicode:characters_to_binary([Dir, "/", Name])} end,
+        Fs = ern_named:functions('ern@fs'),
+        [Taken, Free, Plain, Other] = [Named(Name) || Name <- ["plain/", "new/", "plain", "other"]],
+        Reaching = [{stat, [Taken]}, {read, [Taken]}, {open, [Taken]}, {write, [Taken, <<"x">>]},
+                    {append, [Taken, <<"x">>]}, {list, [Taken]}, {remove, [Taken]},
+                    {rename, [Taken, Other]}, {rename, [Plain, Taken]}, {copy, [Taken, Other]},
+                    {copy, [Plain, Taken]}, {readLink, [Taken]}, {setModified, [Taken, 0]},
+                    {setMode, [Taken, 8#644]}, {sync, [Taken]}],
+        Entries = [{makeDir, [Taken]}, {makeSymlink, [Taken, Plain]},
+                   {makeHardLink, [Taken, Plain]}],
+        Words = [{makeFile, [Taken, <<"x">>]}, {makeFile, [Free, <<"x">>]},
+                 {write, [Free, <<"x">>]}, {append, [Free, <<"x">>]}, {copy, [Plain, Free]}],
+        ?assertEqual(ok, ern_rt:run_main(
+                           fun() ->
+                               _ = [Self ! {fs, apply(Fs(Name), Arguments ++ [1000])}
+                                    || {Name, Arguments} <- Reaching ++ Entries ++ Words]
+                           end, <<"fs_path_a_separator_ends_test">>, #{})),
+        Directory = {'Other', <<"illegal operation on a directory">>},
+        ?assertEqual([{Name, {'Left', Error}}
+                      || {Calls, Error} <- [{Reaching, 'NotFound'}, {Entries, 'Exists'},
+                                            {Words, Directory}],
+                         {Name, _} <- Calls],
+                     lists:zip([Name || {Name, _} <- Reaching ++ Entries ++ Words],
+                               ern_helpers:taken(fs))),
+        ?assertEqual({{ok, ["plain"]}, {ok, <<"hi">>}},
+                     {file:list_dir(Dir), file:read_file(filename:join(Dir, "plain"))})
+    end).
+
 %% report Appendix E.17, E.1: a path through a loop of links leads to
 %% nothing and is NotFound, as a link that leads nowhere is; a name longer
 %% than the host holds is Other in the host's words. A regression test:
@@ -1971,7 +2035,8 @@ fs_append_device_test() ->
 %% report Appendix E.17: `setMode` sets a file's and a directory's
 %% permission bits to the mode, a path that names nothing is NotFound, and a
 %% mode beyond the bits, or with 0o1000, which the host does not write, is
-%% Invalid. A regression test of the rule that replaced `makePrivate` with
+%% Invalid, whether or not the path names anything. A regression test of
+%% the rule that replaced `makePrivate` with
 %% it, and of 0o1777, which set 0o777 and answered Right(Unit)
 fs_set_mode_test() ->
     Self = self(),
@@ -1988,10 +2053,12 @@ fs_set_mode_test() ->
                                Self ! {fs, Fs(setMode)(AsPath(Dir), 8#700, 1000)},
                                Self ! {fs, Fs(setMode)(AsPath(Dir ++ "/none"), 8#700, 1000)},
                                Self ! {fs, Fs(setMode)(AsPath(File), 8#10000, 1000)},
-                               Self ! {fs, Fs(setMode)(AsPath(Dir), 8#1777, 1000)}
+                               Self ! {fs, Fs(setMode)(AsPath(Dir), 8#1777, 1000)},
+                               Self ! {fs, Fs(setMode)(AsPath(Dir ++ "/none"), 8#10000, 1000)}
                            end, <<"fs_set_mode_test">>, #{})),
         ?assertEqual([{'Right', 'Unit'}, {'Right', 'Unit'}, {'Left', 'NotFound'},
-                      {'Left', 'Invalid'}, {'Left', 'Invalid'}], ern_helpers:taken(fs)),
+                      {'Left', 'Invalid'}, {'Left', 'Invalid'}, {'Left', 'Invalid'}],
+                     ern_helpers:taken(fs)),
         {ok, FileInfo} = file:read_file_info(File),
         {ok, DirInfo} = file:read_file_info(Dir),
         ?assertEqual({8#600, 8#700}, {FileInfo#file_info.mode band 8#777,

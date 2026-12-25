@@ -58,8 +58,8 @@
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md).
 -receives({own_process, [serve/2, counted_request/2, watched_request/3, opened/6, listener_loop/1,
-                         listener_closed/1, socket_process/6, writing/3, handshake_failed/2,
-                         socket_loop/1, closer/1, waited/4, waiter/3]}).
+                         listener_closed/1, looked_up/2, socket_process/6, writing/3,
+                         handshake_failed/2, socket_loop/1, closer/1, waited/4, waiter/3]}).
 
 %% A listener's process: the TCP process, its transport, the host's socket,
 %% over TLS the files of its certificate and its key, `{CertificateFile,
@@ -73,29 +73,26 @@
 -record(accept, {worker, caller}).
 
 %% A socket's process: its transport, the host's socket, the writer that
-%% writes to it, its owner and the owner's monitor, the reads waiting,
-%% oldest first, the writes the writer holds, oldest first, the bytes no
-%% read has taken, how many of their first bytes are searched and hold no
-%% line feed, whether the connection is open or closed, or, for a socket
-%% over TLS that accept answered, `{handshaking, Files}` until its
-%% handshake ends, Files the listener's, and the failure of a
-%% handshake that failed with no read or write waiting, until a read or
-%% write answers it, `none` where there is none. The host's socket is asked
-%% for bytes only while the oldest read waits, so a program that stops
-%% reading holds the far end back.
--record(connection, {transport, socket, writer, owner, monitor_ref, waiting = [],
-                     writes = [], buffer = <<>>, searched = 0, state = open,
-                     failure = none}).
+%% writes to it, its owner and the owner's monitor, the reads waiting, each
+%% a #read{} by its place, oldest first, the timers of the writes waiting,
+%% each by its write's reply, the bytes no read has taken, how many of
+%% their first bytes are searched and hold no line feed, whether the
+%% connection is open or closed, or, for a socket over TLS that accept
+%% answered, `{handshaking, Files}` until its handshake ends, Files the
+%% listener's, and the failure of a handshake that failed with no read or
+%% write waiting, until a read or write answers it, `none` where there is
+%% none. The host's socket is asked for bytes only while the oldest read
+%% waits, so a program that stops reading holds the far end back.
+-record(connection, {transport, socket, writer, owner, monitor_ref,
+                     waiting = gb_trees:empty(), timers = #{}, buffer = <<>>,
+                     searched = 0, state = open, failure = none}).
 
 %% A read waiting: its kind, `piece` for a read or a readForever and
 %% `{line, Limit}` for a line read, its reply, the reference of its
-%% caller's monitor, which names the read to its timer too, its deadline
-%% and its timer, each `none` for a read without a time.
--record(read, {kind, reply, monitor_ref, deadline, timer}).
-
-%% A write the writer holds, oldest first in the connection: its reply, its
-%% deadline, and its timer, `expired` once it has answered `Left(Timeout)`.
--record(write, {reply, deadline, timer}).
+%% caller's monitor and its timer, the read named to both by its place
+%% among the reads (waiting/4), and `none` for the timer of a read without
+%% a time.
+-record(read, {kind, reply, monitor_ref, timer}).
 
 %% A socket's closer: its transport, the host's socket, what it does once
 %% the host holds none of the socket's bytes (ending/2), its waiter, made
@@ -302,7 +299,7 @@ opened(Tcp, Handover, Made, Loop, Record, Owner) ->
 listen(Tcp, Host, Port, Kind, Owner, Reply) ->
     Answer = case in_range(Port) of
                  false -> {'Left', 'Invalid'};
-                 true -> listened(Tcp, ip_address(Host), Port, Kind, Owner)
+                 true -> listened(Tcp, ip_address(Host, fun looked_up/1), Port, Kind, Owner)
              end,
     ern_rt:answer(Reply, Answer).
 
@@ -499,28 +496,49 @@ regular(File) ->
 in_range(Port) ->
     Port >= 0 andalso Port =< 65535.
 
-%% The IP address the host's name or address stands for, IPv4's first.
+%% The IP address Host names, or stands for as LookUp answers its name.
 %% Report Appendix E.18: a host that holds U+0000 names none. A host here
 %% is an address `Tcp.ipAddress` reads, which the host's reader of
 %% addresses reads as it does, other than a link-local IPv6 one, or a name,
 %% a text that reader takes for no address, that holds no `:` or `%` and
 %% whose last label is not digits alone: tcp.ern answers any other
 %% `Invalid` before it asks.
-ip_address(Host) ->
+ip_address(Host, LookUp) ->
     case binary:match(Host, <<0>>) of
-        nomatch -> named(unicode:characters_to_list(Host));
-        _ -> invalid
+        nomatch ->
+            Name = unicode:characters_to_list(Host),
+            case inet:parse_address(Name) of
+                {ok, IpAddress} -> {ok, IpAddress};
+                {error, _} -> LookUp(Name)
+            end;
+        _ ->
+            invalid
     end.
 
-named(Name) ->
-    case inet:parse_address(Name) of
-        {ok, IpAddress} ->
-            {ok, IpAddress};
-        {error, _} ->
-            case guarded(fun() -> inet:getaddr(Name, inet) end) of
-                {ok, IpAddress} -> {ok, IpAddress};
-                {error, _} -> guarded(fun() -> inet:getaddr(Name, inet6) end)
+%% The IP address the host looks a name up as, IPv4's first.
+looked_up(Name) ->
+    case guarded(fun() -> inet:getaddr(Name, inet) end) of
+        {ok, IpAddress} -> {ok, IpAddress};
+        {error, _} -> guarded(fun() -> inet:getaddr(Name, inet6) end)
+    end.
+
+%% The same until the deadline, and `{error, timeout}` once it has passed.
+%% E.0 shape rule 8: the host's look-up takes no time of its caller's, so a
+%% process of its own waits for it, which ends with the deadline, and what
+%% the host's resolver answers after it goes nowhere. Report §7.4, §12.5:
+%% `limited` where the table of processes leaves no room for that process.
+looked_up(Name, Deadline) ->
+    try erlang:spawn_monitor(fun() -> exit({looked_up, looked_up(Name)}) end) of
+        {LookUp, MonitorRef} ->
+            receive
+                {'DOWN', MonitorRef, process, _, {looked_up, Answer}} -> Answer
+            after ern_rt:remaining(Deadline) ->
+                exit(LookUp, kill),
+                erlang:demonitor(MonitorRef, [flush]),
+                {error, timeout}
             end
+    catch
+        error:system_limit -> limited
     end.
 
 family({_, _, _, _, _, _, _, _}) -> [inet6];
@@ -560,7 +578,7 @@ connect(Tcp, Host, Port, Kind, Deadline, Owner, Reply) ->
         {Transport, Site, KindOptions} ->
             Options = [binary, {active, false}, {packet, raw} | KindOptions],
             Try = fun() ->
-                      case ip_address(Host) of
+                      case ip_address(Host, fun(Name) -> looked_up(Name, Deadline) end) of
                           {ok, IpAddress} ->
                               %% report Appendix E.18: the address the host
                               %% names, of its own family, IPv6's included
@@ -608,7 +626,7 @@ verification({'Verified', {'Path', Certificates}}, Reference) ->
     case authorities(Certificates) of
         {ok, File} ->
             [{verify, verify_peer}, {cacertfile, File},
-             {verify_fun, {fun verify/4, {File, Reference, held}}},
+             {verify_fun, {fun verify/4, {File, Reference, unmet}}},
              {partial_chain, fun(Chain) -> pinned(Chain, File, Reference) end},
              {customize_hostname_check, [{match_fun, wildcards()}]}];
         Error ->
@@ -653,96 +671,149 @@ holds_a_certificate(Pem) ->
     end.
 
 is_certificate({'Certificate', Der, not_encrypted}) ->
-    try is_tuple(public_key:pkix_decode_cert(Der, otp))
-    catch
-        error:_ -> false
-    end;
+    decoded(Der) =/= error;
 is_certificate(_) ->
     false.
 
 %% Report Appendix E.18: the check of each certificate of the far end's
-%% chain, the host's own under verify_peer but where the host finds no
-%% authority of the file's for the chain and refuses it before it looks
+%% chain, the host's own under verify_peer but in two. The certificate of
+%% the file that a chain leads to is an authority's, which is checked here,
+%% and any other vouches for itself alone. And where the host finds no
+%% authority of the file's for the chain, it refuses it before it looks
 %% in the file for the far end's own certificate or the chain's: a far end
 %% that sends one certificate, self-signed or one whose issuer the file
-%% lacks, and a chain whose first, self-signed, the file lacks. The file
-%% is read here on that path alone, and in pinned/3 on the path that
-%% fails otherwise, so that the ordinary path costs nothing more.
+%% lacks, and a chain whose first, self-signed, the file lacks.
 %%
 %% A far end's own certificate, sent alone, is taken where the file holds
 %% it as sent and it names the host connected to, as the host's own check
 %% reads a name, which the host leaves unchecked once it is taken. A
 %% chain's first that is self-signed is no far end's own: one the file
-%% holds is the chain's authority, and one it lacks is taken in its place
-%% until the chain meets a certificate the file holds, the host checking
-%% the chain beneath it and the far end's name; a chain that meets none is
-%% refused at the far end's own. State is the file, the host, and whether
-%% the chain has met a certificate the file holds: `held`, or `{unheld,
-%% Held}`, the file's certificates, once an authority it lacks is taken.
-verify(OtpCert, Der, {bad_cert, Reason}, {File, Reference, held} = State)
+%% holds is the chain's authority where it is one (is_authority/1), and
+%% any other is taken in its place until the chain meets a certificate the
+%% file holds, the host checking the chain beneath it and the far end's
+%% name; a chain that meets none is refused at the far end's own.
+%%
+%% State is the file, the host, and what the chain has met: `unmet` before
+%% its first certificate, which stands under the authority the host found
+%% unless the host refuses it; `held`, an authority of the file's; `own`,
+%% the far end's own, sent alone, under which no certificate stands; or
+%% `{unheld, Reason, Held}`, neither yet, with why a chain that meets none
+%% is refused, and the file's certificates.
+%%
+%% The host hands over no authority it found, so the file is read, once in
+%% each check of a chain, at the chain's first certificate.
+verify(OtpCert, Der, {bad_cert, Reason}, {File, Reference, unmet} = State)
   when Reason =:= selfsigned_peer; Reason =:= unknown_ca; Reason =:= invalid_issuer ->
     Held = certificates_of(File),
     IsOwn = Reason =:= selfsigned_peer orelse not public_key:pkix_is_self_signed(OtpCert),
     case {lists:member(Der, Held), IsOwn} of
         {true, true} ->
             case names(OtpCert, Reference) of
-                true -> {valid, State};
+                true -> {valid, met(own, State)};
                 false -> {fail, {bad_cert, hostname_check_failed}}
             end;
         {true, false} ->
-            {valid, State};
+            case is_authority(OtpCert) of
+                true -> {valid, met(held, State)};
+                false -> {valid, met({unheld, missing_basic_constraint, Held}, State)}
+            end;
         {false, true} ->
             {fail, {bad_cert, Reason}};
         {false, false} ->
-            {valid, {File, Reference, {unheld, Held}}}
+            {valid, met({unheld, unknown_ca, Held}, State)}
     end;
 verify(_, _, {bad_cert, _} = Reason, _) ->
     {fail, Reason};
 verify(_, _, {extension, _}, State) ->
     {unknown, State};
-verify(_, Der, valid, {File, Reference, {unheld, Held}} = State) ->
-    case lists:member(Der, Held) of
-        true -> {valid, {File, Reference, held}};
-        false -> {valid, State}
-    end;
-verify(_, Der, valid_peer, {_, _, {unheld, Held}} = State) ->
-    case lists:member(Der, Held) of
-        true -> {valid, State};
-        false -> {fail, {bad_cert, unknown_ca}}
-    end;
-verify(_, _, valid, State) ->
+verify(OtpCert, Der, Validated, {File, _, unmet} = State) ->
+    Held = certificates_of(File),
+    Met = case is_under_an_authority(OtpCert, Der, Held) of
+              true -> held;
+              false -> {unheld, missing_basic_constraint, Held}
+          end,
+    verify(OtpCert, Der, Validated, met(Met, State));
+verify(_, _, _, {_, _, own}) ->
+    {fail, {bad_cert, missing_basic_constraint}};
+verify(_, _, _, {_, _, held} = State) ->
     {valid, State};
-verify(_, _, valid_peer, State) ->
-    {valid, State}.
+verify(_, Der, Validated, {_, _, {unheld, Reason, Held}} = State) ->
+    case {lists:member(Der, Held), Validated} of
+        {true, _} -> {valid, met(held, State)};
+        {false, valid} -> {valid, State};
+        {false, valid_peer} -> {fail, {bad_cert, Reason}}
+    end.
+
+met(Met, {File, Reference, _}) ->
+    {File, Reference, Met}.
+
+%% Report Appendix E.18: whether a certificate is an authority's, one whose
+%% basic constraints say so.
+is_authority(#'OTPCertificate'{tbsCertificate = #'OTPTBSCertificate'{extensions = Extensions}})
+  when is_list(Extensions) ->
+    case lists:keyfind(?'id-ce-basicConstraints', #'Extension'.extnID, Extensions) of
+        #'Extension'{extnValue = #'BasicConstraints'{cA = IsAuthority}} -> IsAuthority;
+        false -> false
+    end;
+is_authority(_) ->
+    false.
+
+%% Whether an authority's certificate among Held signed the certificate, by
+%% the host's own check of a chain of the two.
+is_under_an_authority(OtpCert, Der, Held) ->
+    lists:any(fun(HeldDer) ->
+                  case decoded(HeldDer) of
+                      {ok, Authority} ->
+                          is_authority(Authority)
+                              andalso public_key:pkix_is_issuer(OtpCert, Authority)
+                              andalso is_signed_by(Authority, Der);
+                      error ->
+                          false
+                  end
+              end, Held).
+
+is_signed_by(Authority, Der) ->
+    case public_key:pkix_path_validation(Authority, [Der], []) of
+        {ok, _} -> true;
+        {error, _} -> false
+    end.
+
+%% A certificate in DER as the host decodes one, or `error` where it does
+%% not decode.
+decoded(Der) ->
+    try {ok, public_key:pkix_decode_cert(Der, otp)}
+    catch error:_ -> error
+    end.
 
 %% Report Appendix E.18: a chain of more than one certificate, Chain from
 %% the one nearest an authority to the far end's own, which the host offers
 %% before it checks it, so that the chain leads to a certificate the file
 %% holds where it holds one of the chain's, as sent, and not only its
-%% authority. Where the chain's first is self-signed, the host has found
-%% it in the file or verify/4 reads the file as the host refuses it, so
-%% the ordinary path reads no file. Else the host refuses the chain but
-%% here: the file's certificate nearest the authority is the chain's
-%% anchor, the host checking the rest and the far end's name; where that
-%% is the far end's own, the host checks nothing more, so its name is
-%% checked here, as verify/4 checks it.
+%% authority. Where the chain's first is self-signed, verify/4 checks it.
+%% Else the host refuses the chain but here. The first authority of the
+%% chain that the file holds is its anchor, and the host checks the rest
+%% and the far end's name. Where there is none, the far end's own is the
+%% anchor if the file holds it, and the host checks nothing more, so its
+%% name is checked here, as verify/4 checks it.
 pinned([First | _] = Chain, File, Reference) ->
     case public_key:pkix_is_self_signed(First) of
-        true ->
-            unknown_ca;
-        false ->
-            Held = certificates_of(File),
-            case lists:dropwhile(fun(Der) -> not lists:member(Der, Held) end, Chain) of
-                [] ->
-                    unknown_ca;
-                [Own] ->
-                    case names(public_key:pkix_decode_cert(Own, otp), Reference) of
-                        true -> {trusted_ca, Own};
-                        false -> unknown_ca
-                    end;
-                [Anchor | _] ->
-                    {trusted_ca, Anchor}
-            end
+        true -> unknown_ca;
+        false -> anchor(Chain, certificates_of(File), Reference)
+    end.
+
+anchor([Own], Held, Reference) ->
+    IsTaken = lists:member(Own, Held)
+        andalso names(public_key:pkix_decode_cert(Own, otp), Reference),
+    case IsTaken of
+        true -> {trusted_ca, Own};
+        false -> unknown_ca
+    end;
+anchor([Der | Chain], Held, Reference) ->
+    IsAnchor = lists:member(Der, Held)
+        andalso is_authority(public_key:pkix_decode_cert(Der, otp)),
+    case IsAnchor of
+        true -> {trusted_ca, Der};
+        false -> anchor(Chain, Held, Reference)
     end.
 
 %% Whether a certificate names the host connected to, as the host's own
@@ -754,7 +825,7 @@ names(OtpCert, Reference) ->
 %% checked for naming it and the far end is told it, the name as given,
 %% its trailing dots left out, as the host's ssl takes it from a name it
 %% connects to, or the address, which a certificate names as one. It is
-%% read as ip_address/1 reads it, by the host's reader of addresses.
+%% read as ip_address/2 reads it, by the host's reader of addresses.
 reference(Host) ->
     Name = unicode:characters_to_list(Host),
     case inet:parse_address(Name) of
@@ -798,7 +869,9 @@ attempt(Transport, Try, Open, Deadline) ->
                  {error, Error} ->
                      failed(Transport, Error);
                  invalid ->
-                     {'Left', 'Invalid'}
+                     {'Left', 'Invalid'};
+                 limited ->
+                     {'Left', ern_io:limited()}
              end,
     case Answer of
         again -> attempt(Transport, Try, Open, Deadline);
@@ -1200,7 +1273,7 @@ sending(Transport, Socket, SocketProcess, Bytes, Reply) ->
                              ok -> {'Right', 'Unit'};
                              {error, Error} -> {'Left', io_error(Transport, Error)}
                          end),
-    SocketProcess ! {written, Sent},
+    SocketProcess ! {written, Reply, Sent},
     receive
         {write, Next, NextReply} ->
             sending(Transport, Socket, SocketProcess, Next, NextReply)
@@ -1215,7 +1288,7 @@ handshake_failed(Failure, SocketProcess) ->
     receive
         {write, _, Reply} ->
             ern_rt:answer(Reply, {'Left', Failure}),
-            SocketProcess ! {written, {error, Failure}},
+            SocketProcess ! {written, Reply, {error, Failure}},
             handshake_failed(Failure, SocketProcess)
     end.
 
@@ -1253,11 +1326,11 @@ socket_loop(#connection{transport = Transport, socket = Socket, writer = Writer,
             socket_loop(answered_closed(Reply, Connection));
         {'Write', Bytes, Ms, Reply} ->
             socket_loop(send(Writer, Bytes, Ms, Reply, Connection));
-        {deadline, {write, Reply}} ->
-            socket_loop(write_timed_out(Reply, Connection));
-        {written, Sent} ->
+        {timeout, _, {deadline, {write, Reply}, Deadline}} ->
+            socket_loop(write_timed_out(Reply, Deadline, Connection));
+        {written, Reply, Sent} ->
             ern_rt:source_end(),
-            Written = written(Connection),
+            Written = written(Reply, Connection),
             case Sent of
                 {error, _} -> socket_loop(closed('Closed', Written));
                 ok -> socket_loop(Written)
@@ -1286,8 +1359,8 @@ socket_loop(#connection{transport = Transport, socket = Socket, writer = Writer,
         %% restarted before it was answered, by the caller's `DOWN` or by
         %% the message its restart sends (ern_rt:until_answered/4); the read
         %% after it may be answered then
-        {'DOWN', ReadRef, process, _, _} ->
-            socket_loop(served(dropped(ReadRef, Connection)));
+        {{read, Place}, _, process, _, _} ->
+            socket_loop(served(dropped(Place, Connection)));
         {'$ern_left', Reply} ->
             socket_loop(served(left_read(Reply, Connection)));
         %% report Appendix E.18: `close` answers once the socket's bytes
@@ -1298,13 +1371,11 @@ socket_loop(#connection{transport = Transport, socket = Socket, writer = Writer,
         %% handshake has not ended, nothing was sent and no record can be,
         %% and it answers as the socket ends.
         {'Close', Closing} ->
-            #connection{writes = Writes} = ended_reads('Closed', Connection),
+            #connection{timers = Timers} = ended_reads('Closed', Connection),
             ern_rt:stop(Writer),
-            %% report Appendix E.18: each write it holds answers `Left(Closed)`,
+            %% report Appendix E.18: each write waiting answers `Left(Closed)`,
             %% and one the writer answered first keeps its answer
-            lists:foreach(fun(#write{reply = Reply}) ->
-                              ern_rt:answer(Reply, {'Left', 'Closed'})
-                          end, Writes),
+            maps:foreach(fun(Reply, _) -> ern_rt:answer(Reply, {'Left', 'Closed'}) end, Timers),
             case close_socket(Transport, Socket, ending(Transport, State)) of
                 none -> ok;
                 Closer -> ern_rt:finished_by(Closing, Closer)
@@ -1331,8 +1402,8 @@ socket_loop(#connection{transport = Transport, socket = Socket, writer = Writer,
             Inet = inet_module(Transport),
             ern_rt:answer(Reply, endpoint(State, fun() -> Inet:sockname(Socket) end)),
             socket_loop(Connection);
-        {deadline, {read, Ref}} ->
-            socket_loop(read_timed_out(Ref, Connection));
+        {timeout, _, {deadline, {read, Place}, Deadline}} ->
+            socket_loop(read_timed_out(Place, Deadline, Connection));
         {tcp, Socket, Bytes} ->
             socket_loop(arrived(Bytes, Connection));
         {ssl, Socket, Bytes} ->
@@ -1627,12 +1698,9 @@ waiter_asked(#closing{transport = Transport, socket = Socket} = Closing, Held, G
 %% what it holds and the high one at it, so that a send of nothing finds
 %% the host busy and is answered as the host comes to hold fewer.
 marks(largest, _) ->
-    marks(largest);
+    [{low_watermark, ?UNHELD}, {high_watermark, ?UNHELD}];
 marks(_, Held) ->
     [{low_watermark, Held - 1}, {high_watermark, Held}].
-
-marks(largest) ->
-    [{low_watermark, ?UNHELD}, {high_watermark, ?UNHELD}].
 
 %% The closer with its waiter, which it makes at its first ask, linked so
 %% that a closer that fails takes it along; or `limited`, where the host's
@@ -1675,7 +1743,7 @@ waited(#closing{transport = Transport, socket = Socket, waiter = Waiter, ended =
 %% record; over TLS ssl's close leaves the host's socket to close as ssl's
 %% process of the connection ends.
 drained(#closing{ending = record, socket = Socket} = Closing, Given, Moved) ->
-    _ = ssl:setopts(Socket, marks(largest)),
+    _ = ssl:setopts(Socket, marks(largest, none)),
     _ = ssl:shutdown(Socket, read_write),
     lingering(Closing#closing{ending = close}, Given, Moved, under);
 drained(#closing{transport = Transport, socket = Socket} = Closing, _, _) ->
@@ -1703,37 +1771,37 @@ waiter(Transport, Socket, Closer) ->
 %% not undo the write: the writer's later answer is dropped as a second
 %% answer is (E.0 shape rule 8). A write given while the handshake runs
 %% waits for it so.
-send(Writer, Bytes, Ms, Reply, #connection{writes = Writes} = Connection) ->
+send(Writer, Bytes, Ms, Reply, #connection{timers = Timers} = Connection) ->
     ern_rt:source_begin(),
     Writer ! {write, Bytes, Reply},
-    Deadline = ern_rt:deadline(Ms),
-    Write = #write{reply = Reply, deadline = Deadline, timer = arm({write, Reply}, Deadline)},
-    Connection#connection{writes = Writes ++ [Write]}.
+    Timer = arm({write, Reply}, ern_rt:deadline(Ms)),
+    Connection#connection{timers = Timers#{Reply => Timer}}.
 
-%% A write's time has passed: answered `Left(Timeout)`, its place kept for
-%% the writer's word, or armed again where the deadline is past the host's
-%% longest timer; one the writer answered as its timer fired is gone.
-write_timed_out(Reply, #connection{writes = Writes} = Connection) ->
-    case lists:keyfind(Reply, #write.reply, Writes) of
-        #write{deadline = Deadline} = Write ->
-            Timer = case ern_rt:remaining(Deadline) of
-                        0 ->
-                            ern_rt:answer(Reply, {'Left', 'Timeout'}),
-                            expired;
-                        _ ->
-                            arm({write, Reply}, Deadline)
-                    end,
-            Later = lists:keystore(Reply, #write.reply, Writes, Write#write{timer = Timer}),
-            Connection#connection{writes = Later};
-        false ->
+%% A write's time has passed: it answers `Left(Timeout)` where it still
+%% waits, and waits no longer, its count as a source kept until the
+%% writer's word of it; or its timer is armed again where the deadline is
+%% past the host's longest timer.
+write_timed_out(Reply, Deadline, #connection{timers = Timers} = Connection) ->
+    case {Timers, ern_rt:remaining(Deadline)} of
+        {#{Reply := _}, 0} ->
+            ern_rt:answer(Reply, {'Left', 'Timeout'}),
+            Connection#connection{timers = maps:remove(Reply, Timers)};
+        {#{Reply := _}, _} ->
+            Connection#connection{timers = Timers#{Reply := arm({write, Reply}, Deadline)}};
+        _ ->
             Connection
     end.
 
-%% Report Appendix E.18: the writer has answered its oldest write, which
-%% lets go of its timer.
-written(#connection{writes = [#write{timer = Timer} | Rest]} = Connection) ->
-    Timer =:= expired orelse ern_rt:let_go(Timer),
-    Connection#connection{writes = Rest}.
+%% Report Appendix E.18: the writer has answered a write, whose timer is let
+%% go where it still waited.
+written(Reply, #connection{timers = Timers} = Connection) ->
+    case maps:take(Reply, Timers) of
+        {Timer, Rest} ->
+            ern_rt:let_go(Timer),
+            Connection#connection{timers = Rest};
+        error ->
+            Connection
+    end.
 
 %% Report Appendix E.18: a read of Kind is answered from the bytes no read
 %% has taken where they answer it (taken_count/4), or once the connection
@@ -1744,9 +1812,11 @@ written(#connection{writes = [#write{timer = Timer} | Rest]} = Connection) ->
 %% waits too, so that the reads are answered in the order they came. One
 %% that waits for a handshake waits within its own milliseconds, or
 %% without a limit, and a `Left(Timeout)` leaves the handshake under way.
-read(Kind, Deadline, Reply, #connection{waiting = [], buffer = Buffer, searched = Searched,
+read(Kind, Deadline, Reply, #connection{waiting = Waiting, buffer = Buffer, searched = Searched,
                                         state = State} = Connection) ->
-    case taken_count(Kind, Buffer, Searched, State) of
+    case gb_trees:is_empty(Waiting) andalso taken_count(Kind, Buffer, Searched, State) of
+        false ->
+            waiting(Kind, Deadline, Reply, Connection);
         {none, _} when State =:= closed ->
             answered_closed(Reply, Connection);
         {none, Searched1} ->
@@ -1755,18 +1825,18 @@ read(Kind, Deadline, Reply, #connection{waiting = [], buffer = Buffer, searched 
             {Taken, Connection1} = taken(Count, Searched1, Connection),
             ern_rt:answer(Reply, {'Right', Taken}),
             Connection1
-    end;
-read(Kind, Deadline, Reply, Connection) ->
-    waiting(Kind, Deadline, Reply, Connection).
+    end.
 
 %% The connection with a read of Kind waiting last, counted as a source,
-%% its caller watched.
+%% its caller watched. Its place, which its timer and its caller's `DOWN`
+%% carry, is the host's next number.
 waiting(Kind, Deadline, Reply, #connection{waiting = Waiting} = Connection) ->
     ern_rt:source_begin(),
-    MonitorRef = erlang:monitor(process, ern_rt:reply_process(Reply)),
-    Read = #read{kind = Kind, reply = Reply, monitor_ref = MonitorRef, deadline = Deadline,
-                 timer = arm({read, MonitorRef}, Deadline)},
-    Connection#connection{waiting = Waiting ++ [Read]}.
+    Place = erlang:unique_integer([monotonic]),
+    MonitorRef = erlang:monitor(process, ern_rt:reply_process(Reply), [{tag, {read, Place}}]),
+    Read = #read{kind = Kind, reply = Reply, monitor_ref = MonitorRef,
+                 timer = arm({read, Place}, Deadline)},
+    Connection#connection{waiting = gb_trees:insert(Place, Read, Waiting)}.
 
 %% Report Appendix E.18: how many of the first bytes of Buffer a read of
 %% Kind takes, or `none` where it waits for more, and how many of Buffer's
@@ -1821,30 +1891,29 @@ handshaken(Connection) ->
 
 %% The host's socket asked for bytes once, where a read waits on an open
 %% connection.
-asked(#connection{transport = Transport, socket = Socket, waiting = [_ | _],
+asked(#connection{transport = Transport, socket = Socket, waiting = Waiting,
                   state = open} = Connection) ->
-    _ = (inet_module(Transport)):setopts(Socket, [{active, once}]),
+    _ = case gb_trees:is_empty(Waiting) of
+            true -> ok;
+            false -> (inet_module(Transport)):setopts(Socket, [{active, once}])
+        end,
     Connection;
 asked(Connection) ->
     Connection.
 
-%% A read's time has passed: answered `Left(Timeout)`, having taken
-%% nothing, the read after it served (served/1), or armed again where the
-%% deadline is past the host's longest timer; one answered as it came is
-%% gone.
-read_timed_out(MonitorRef, #connection{waiting = Waiting} = Connection) ->
-    case lists:keytake(MonitorRef, #read.monitor_ref, Waiting) of
-        {value, #read{deadline = Deadline} = Read, Rest} ->
-            case ern_rt:remaining(Deadline) of
-                0 ->
-                    answered_read(Read, {'Left', 'Timeout'}),
-                    served(Connection#connection{waiting = Rest});
-                _ ->
-                    Again = Read#read{timer = arm({read, MonitorRef}, Deadline)},
-                    Later = lists:keystore(MonitorRef, #read.monitor_ref, Waiting, Again),
-                    Connection#connection{waiting = Later}
-            end;
-        false ->
+%% A read's time has passed: it answers `Left(Timeout)` where it still
+%% waits, having taken nothing, the read after it served (served/1); or its
+%% timer is armed again where the deadline is past the host's longest
+%% timer.
+read_timed_out(Place, Deadline, #connection{waiting = Waiting} = Connection) ->
+    case {gb_trees:lookup(Place, Waiting), ern_rt:remaining(Deadline)} of
+        {{value, Read}, 0} ->
+            answered_read(Read, {'Left', 'Timeout'}),
+            served(Connection#connection{waiting = gb_trees:delete(Place, Waiting)});
+        {{value, Read}, _} ->
+            Again = Read#read{timer = arm({read, Place}, Deadline)},
+            Connection#connection{waiting = gb_trees:update(Place, Again, Waiting)};
+        {none, _} ->
             Connection
     end.
 
@@ -1869,61 +1938,74 @@ arrived(Bytes, #connection{buffer = Buffer} = Connection) ->
 %% whose caller has ended is dropped as its `DOWN` would drop it, and the
 %% bytes go to the next. Bytes that come before a restart's message are
 %% answered to the read its caller left, and are dropped with the answer.
-served(#connection{waiting = [#read{kind = Kind, reply = Reply, monitor_ref = MonitorRef} = Read
-                              | Rest],
-                   buffer = Buffer, searched = Searched, state = State} = Connection) ->
-    case taken_count(Kind, Buffer, Searched, State) of
-        {none, Searched1} ->
-            Connection#connection{searched = Searched1};
-        {Count, Searched1} ->
-            case erlang:is_process_alive(ern_rt:reply_process(Reply)) of
-                true ->
-                    {Taken, Connection1} =
-                        taken(Count, Searched1, Connection#connection{waiting = Rest}),
-                    answered_read(Read, {'Right', Taken}),
-                    served(Connection1);
-                false ->
-                    served(dropped(MonitorRef, Connection#connection{searched = Searched1}))
+served(#connection{waiting = Waiting, buffer = Buffer, searched = Searched,
+                   state = State} = Connection) ->
+    case gb_trees:is_empty(Waiting) of
+        true ->
+            Connection;
+        false ->
+            {Place, #read{kind = Kind, reply = Reply} = Read, Rest} =
+                gb_trees:take_smallest(Waiting),
+            case taken_count(Kind, Buffer, Searched, State) of
+                {none, Searched1} ->
+                    Connection#connection{searched = Searched1};
+                {Count, Searched1} ->
+                    case erlang:is_process_alive(ern_rt:reply_process(Reply)) of
+                        true ->
+                            {Taken, Connection1} =
+                                taken(Count, Searched1, Connection#connection{waiting = Rest}),
+                            answered_read(Read, {'Right', Taken}),
+                            served(Connection1);
+                        false ->
+                            served(dropped(Place, Connection#connection{searched = Searched1}))
+                    end
             end
-    end;
-served(Connection) ->
-    Connection.
+    end.
 
 %% A read answered: its timer let go, its caller no longer watched, and its
-%% count as a source ended once it has its answer.
+%% count as a source ended once it has its answer. A `DOWN` already on its
+%% way is not looked for among what waits in the mailbox, which would cost
+%% as much as waits there: it comes, as a time that has passed does, for a
+%% read that no longer waits, and does nothing (dropped/2,
+%% read_timed_out/3).
 answered_read(#read{reply = Reply, monitor_ref = MonitorRef, timer = Timer}, Answer) ->
     ern_rt:let_go(Timer),
-    erlang:demonitor(MonitorRef, [flush]),
+    erlang:demonitor(MonitorRef),
     ern_rt:end_source(Reply, Answer).
 
 %% Report Appendix E.18, §6.9: a read whose caller has ended or restarted
 %% before it was answered is dropped as one that times out is: it has taken
 %% nothing, and the bytes the socket holds and those that arrive later wait
-%% for the next read. Its caller is no longer watched, a `DOWN` on its way
-%% among it.
-dropped(MonitorRef, #connection{waiting = Waiting} = Connection) ->
-    {value, #read{timer = Timer}, Rest} = lists:keytake(MonitorRef, #read.monitor_ref, Waiting),
-    ern_rt:let_go(Timer),
-    erlang:demonitor(MonitorRef, [flush]),
-    ern_rt:source_end(),
-    Connection#connection{waiting = Rest}.
-
-%% Report Appendix E.18, §6.9: the read of Reply, whose caller has
-%% restarted, dropped where it still waits; one answered or timed out
-%% first is gone, and nothing is dropped.
-left_read(Reply, #connection{waiting = Waiting} = Connection) ->
-    case lists:keyfind(Reply, #read.reply, Waiting) of
-        #read{monitor_ref = MonitorRef} -> dropped(MonitorRef, Connection);
-        false -> Connection
+%% for the next read. A caller's `DOWN` for a read no longer waiting does
+%% nothing.
+dropped(Place, #connection{waiting = Waiting} = Connection) ->
+    case gb_trees:take_any(Place, Waiting) of
+        {#read{monitor_ref = MonitorRef, timer = Timer}, Rest} ->
+            ern_rt:let_go(Timer),
+            erlang:demonitor(MonitorRef),
+            ern_rt:source_end(),
+            Connection#connection{waiting = Rest};
+        error ->
+            Connection
     end.
 
-%% A request's timer, a read's by its caller's monitor and a write's by its
-%% reply, armed again until its deadline has passed (report §6.3); a read
-%% without a time has none.
+%% Report Appendix E.18, §6.9: the read of Reply, whose caller has
+%% restarted, dropped where it still waits, found among the reads that wait
+%% on the socket, which a restart's message alone reads so; one answered or
+%% timed out first is gone, and nothing is dropped.
+left_read(Reply, #connection{waiting = Waiting} = Connection) ->
+    case [Place || {Place, #read{reply = Read}} <- gb_trees:to_list(Waiting), Read =:= Reply] of
+        [Place] -> dropped(Place, Connection);
+        [] -> Connection
+    end.
+
+%% A request's timer, which names the request, a read by its place and a
+%% write by its reply, and its deadline, armed again until the deadline has
+%% passed (report §6.3); a read without a time has none.
 arm(_, none) ->
     none;
 arm(Kind, Deadline) ->
-    erlang:send_after(ern_rt:remaining(Deadline), erlang:self(), {deadline, Kind}).
+    erlang:start_timer(ern_rt:remaining(Deadline), erlang:self(), {deadline, Kind, Deadline}).
 
 %% Report Appendix E.18: once the connection has closed, from either end or
 %% by a failure, the reads waiting are served from the bytes the socket
@@ -1945,13 +2027,11 @@ closed(Error, #connection{owner = Owner, state = State} = Connection) ->
 %% failure is kept for the first read or write given after, so that it is
 %% answered whichever reaches the socket's process first, the request or
 %% the writer's word of the failure.
-failed_handshake(Failure, #connection{waiting = Waiting, writes = Writes} = Connection) ->
+failed_handshake(Failure, #connection{waiting = Waiting, timers = Timers} = Connection) ->
     Closed = closed(Failure, Connection),
-    IsWaited = Waiting =/= [] orelse
-        lists:any(fun(#write{timer = Timer}) -> Timer =/= expired end, Writes),
-    case IsWaited of
-        true -> Closed;
-        false -> Closed#connection{failure = Failure}
+    case gb_trees:is_empty(Waiting) andalso map_size(Timers) =:= 0 of
+        true -> Closed#connection{failure = Failure};
+        false -> Closed
     end.
 
 %% Report Appendix E.18: a read given once the connection has closed and
@@ -1967,8 +2047,8 @@ answered_closed(Reply, #connection{failure = Failure} = Connection) ->
 
 %% Each read waiting answered `Left(Error)`, and the connection closed.
 ended_reads(Error, #connection{waiting = Waiting} = Connection) ->
-    lists:foreach(fun(Read) -> answered_read(Read, {'Left', Error}) end, Waiting),
-    Connection#connection{waiting = [], state = closed}.
+    lists:foreach(fun(Read) -> answered_read(Read, {'Left', Error}) end, gb_trees:values(Waiting)),
+    Connection#connection{waiting = gb_trees:empty(), state = closed}.
 
 endpoint(closed, _) ->
     {'Left', 'Closed'};

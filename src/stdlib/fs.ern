@@ -37,6 +37,12 @@
 //! nothing and is `Left(Io.NotFound)`, as is a path that names nothing.
 //! A path through a loop of links is `Left(Io.NotFound)` too.
 //!
+//! So is a regular file's path that a separator ends, `index.html/`, but to
+//! a function that makes an entry. `makeDir`, `makeSymlink` and
+//! `makeHardLink` answer `Left(Io.Exists)` for it, and `makeFile` answers
+//! `Left(Io.Other("illegal operation on a directory"))`. `write`, `append`,
+//! `makeFile` and `copy` answer the last where nothing has the name.
+//!
 //! A function follows symbolic links, but not in a path's last name when the
 //! function is about the link itself: `list` describes a link as a `Link`, and
 //! `remove`, `rename` and `readLink` act on it.
@@ -427,6 +433,8 @@ export fn remove(path : Path, ms : Int) : Either(Io.Error, Unit) =
 /// promises. A program that is to keep a whole file or none writes the new file
 /// beside the path and then renames the new file to the path. A link is renamed
 /// itself, not what it leads to.
+///
+/// A directory renamed onto a file answers `Left(Other("not a directory"))`.
 ///
 /// ### Examples
 ///

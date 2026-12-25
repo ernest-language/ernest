@@ -38,7 +38,7 @@
          decode/1, flush/1]).
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md).
--receives({own_process, [refusing/0, loop/4, couriered/2, courier/1, unsubscribe/3,
+-receives({own_process, [refusing/0, serve/4, couriered/2, courier/1, unsubscribe/3,
                          reader_opened/1, held/2, given_back/0, restore/1, bidden/2,
                          written/1]}).
 
@@ -63,13 +63,14 @@
 -define(PASTE_END, "\e[201~").
 
 %% Report §12.1: the holder of the terminal's settings (hold/0), a shell
-%% that ignores the signals a terminal or a service manager sends the
-%% program's process group, so that it outlives the host where the host is
-%% ended: told to hold, it keeps the settings `stty -g` reads, sets the mode
-%% and says so, and given anything more or its input's end, it gives the
-%% settings back and ends; closed before it was told to hold, it ends. A
-%% give-back fails only where the terminal is gone, and stty's word of it
-%% is not written on the program's standard error (§12.1).
+%% that ignores the signals a service manager sends every process of the
+%% service, so that it outlives the host where the host is ended; a
+%% terminal's never reach it, since the host starts every program in a
+%% session of its own. Told to hold, it keeps the settings `stty -g` reads,
+%% sets the mode and says so, and given anything more or its input's end, it
+%% gives the settings back and ends; closed before it was told to hold, it
+%% ends. A give-back fails only where the terminal is gone, and stty's word
+%% of it is not written on the program's standard error (§12.1).
 %%
 %% Told `now`, as an end at once tells it (given_back/0), it gives the
 %% settings back without waiting for what was written to the terminal to go
@@ -96,7 +97,7 @@
 %% whether keys can come, standard input being a terminal.
 -spec loop(fun(() -> port() | pid()), boolean()) -> no_return().
 loop(Open, true) ->
-    loop([], {unstarted, Open}, [], none);
+    serve([], {unstarted, Open}, [], none);
 loop(_, false) ->
     refusing().
 
@@ -121,7 +122,7 @@ refusing() ->
     end,
     refusing().
 
-loop(Subscribers, Reader, Pending, Size) ->
+serve(Subscribers, Reader, Pending, Size) ->
     Pause = pause(Pending),
     receive
         %% report §3.5: the fields are in declared order, `address` before `reply`
@@ -132,10 +133,10 @@ loop(Subscribers, Reader, Pending, Size) ->
                     %% report §6.9: a delivery ended with its process's old run
                     false -> {Subscribers, Reader, Size}
                 end,
-            loop(Subscribers1, Reader1, Pending, Size1);
+            serve(Subscribers1, Reader1, Pending, Size1);
         {'DOWN', _, process, Pid, _} ->
             %% report §12.1: a subscription ends when its process dies
-            loop(unsubscribe(Pid, Subscribers, Reader), Reader, Pending, Size);
+            serve(unsubscribe(Pid, Subscribers, Reader), Reader, Pending, Size);
         {new_run, Pid, Ref} ->
             %% report §6.9: and when it restarts, with the keys on their
             %% way; the deliveries to it end first, and one's ask for keys
@@ -143,78 +144,104 @@ loop(Subscribers, Reader, Pending, Size) ->
             ern_rt:abandoned(Pid),
             Left = unsubscribe(Pid, Subscribers, Reader),
             Pid ! {Ref, fresh},
-            loop(Left, Reader, Pending, Size);
+            serve(Left, Reader, Pending, Size);
         {chars, Chars} ->
             {Decoded, Left} = more(Pending, Chars),
             deliver(Decoded, Subscribers),
-            loop(Subscribers, Reader, Left, Size);
+            serve(Subscribers, Reader, Left, Size);
         closed ->
             %% report §8.6: at the end of input no key can come, so the
             %% subscription is no longer a source that can deliver
             Subscribers =/= [] andalso ern_rt:source_end(),
-            loop(Subscribers, closed, Pending, Size);
+            serve(Subscribers, closed, Pending, Size);
         resized ->
-            loop(Subscribers, Reader, Pending, resized(Subscribers, Size));
+            serve(Subscribers, Reader, Pending, resized(Subscribers, Size));
         {restore, From, Ref} ->
             given_back(),
             From ! {Ref, restored},
-            loop(Subscribers, Reader, Pending, Size);
+            serve(Subscribers, Reader, Pending, Size);
         at_once ->
             %% report §8.6: the word of an end at once that came while no
             %% write waited, after which a write finds the end ended (write/1)
-            loop(Subscribers, Reader, Pending, Size);
+            serve(Subscribers, Reader, Pending, Size);
         {Holder, {exit_status, _}} when is_port(Holder) ->
             %% the holder ended of itself, a kill from outside among the
             %% ways, which gave the settings back where it could
             _ = erlang:erase(?HOLDER),
-            loop(Subscribers, Reader, Pending, Size)
+            serve(Subscribers, Reader, Pending, Size)
     after Pause ->
         %% report §12.1: a paste may take longer to arrive than an escape
         %% sequence, and one whose end has not come ends when no more of it
         %% arrives, what came of it being the paste
         deliver(flush(Pending), Subscribers),
-        loop(Subscribers, Reader, [], Size)
+        serve(Subscribers, Reader, [], Size)
     end.
 
-%% A subscription asked for: refused where the shell holds the terminal
-%% (report §11.2) or reads it as lines (§12.1), and otherwise granted once
-%% the mode is set, before the caller goes on, so that nothing it types
-%% then is echoed (§12.1). The subscribers, the reader and the size then.
-%% Report §7.4, §12.5: where the host's table of processes is full, so that
-%% a new subscriber's courier or the first subscription's reader cannot be
-%% made, the subscription answers `Left(Other("error:system_limit"))`, and
-%% where the host's table of ports is full, so that the holder's port or
-%% the reader's first input cannot be opened, the host's refusal,
-%% `Left(Other(text))`; and where the mode cannot be set, `Left(Other(text))`
-%% naming why (§12.1). Each claims nothing, this process living on.
+%% A subscription asked for, granted once the mode is set, before the caller
+%% goes on, so that nothing it types then is echoed (§12.1): the
+%% subscribers, the reader and the size then. A size that has changed since
+%% it was last told is told the subscribers there were (resized/2), since
+%% the change's own word, still on its way, finds none then.
 subscription(Address, Reply, Subscribers, Reader, Size) ->
-    case held_by_another(Address) of
-        true ->
+    case granted(Address, Subscribers, Reader) of
+        {ok, Courier, Reader1} ->
+            ern_rt:answer(Reply, {'Right', 'Unit'}),
+            {subscribe(Address, Courier, Subscribers, Reader, Reader1), Reader1,
+             resized(Subscribers, Size)};
+        {refused, Answer} ->
+            ern_rt:answer(Reply, Answer),
+            {Subscribers, Reader, Size};
+        {taken, Cause} ->
             %% report §11.2: the caller faults at its call, as at a fault
             %% of its own, which `restarting` restarts (§6.9)
-            ern_rt:refuse(Reply, ern_rt:shell_holds()),
-            {Subscribers, Reader, Size};
+            ern_rt:refuse(Reply, Cause),
+            {Subscribers, Reader, Size}
+    end.
+
+%% The courier and the reader of a subscription; `{taken, Cause}` where the
+%% shell holds the terminal (report §11.2) or it is read as lines (§12.1);
+%% or `{refused, Answer}`. Report §12.1: the claim comes first, so that its
+%% fault stands before any refusal, and a refusal gives back the claim this
+%% subscription made, and not the one of a subscription before it.
+granted(Address, Subscribers, Reader) ->
+    case held_by_another(Address) of
+        true ->
+            {taken, ern_rt:shell_holds()};
         false ->
-            case couriered(Address, Subscribers) of
-                {ok, Courier} ->
-                    case start_reader(Reader) of
-                        {ok, Reader1} ->
-                            ern_rt:answer(Reply, {'Right', 'Unit'}),
-                            {subscribe(Address, Courier, Subscribers, Reader, Reader1), Reader1,
-                             size_now()};
-                        {taken, Cause} ->
-                            unmade(Courier),
-                            ern_rt:refuse(Reply, Cause),
-                            {Subscribers, Reader, Size};
-                        {refused, Answer} ->
-                            unmade(Courier),
-                            ern_rt:answer(Reply, Answer),
-                            {Subscribers, Reader, Size}
+            case claimed(Reader) of
+                ok ->
+                    case made(Address, Subscribers, Reader) of
+                        {refused, Answer} -> disowned(Reader), {refused, Answer};
+                        Made -> Made
                     end;
-                {refused, Answer} ->
-                    ern_rt:answer(Reply, Answer),
-                    {Subscribers, Reader, Size}
+                Taken ->
+                    Taken
             end
+    end.
+
+claimed({unstarted, _}) -> ern_rt:own_terminal(keys);
+claimed(_) -> ok.
+
+disowned({unstarted, _}) -> ern_rt:disown_terminal();
+disowned(_) -> ok.
+
+%% What a subscription needs, made. Report §7.4, §12.5: where the host's
+%% table of processes is full, so that a new subscriber's courier or the
+%% first subscription's reader cannot be made, it is refused with
+%% `Left(Other("error:system_limit"))`, and where the host's table of ports
+%% is full, so that the holder's port or the reader's first input cannot be
+%% opened, with the host's refusal, `Left(Other(text))`; and where the mode
+%% cannot be set, with `Left(Other(text))` naming why (§12.1). What was made
+%% before the refusal is ended.
+made(Address, Subscribers, Reader) ->
+    case couriered(Address, Subscribers) of
+        {ok, Courier} ->
+            case start_reader(Reader) of
+                {ok, Reader1} -> {ok, Courier, Reader1};
+                {refused, Answer} -> refused(Answer, [Courier])
+            end;
+        {refused, Answer} ->
+            {refused, Answer}
     end.
 
 %% The courier of a subscriber, its own where it holds a subscription, and
@@ -246,9 +273,6 @@ resized(Subscribers, Size) ->
             NewSize
     end.
 
-pasting({paste, _, _}) -> true;
-pasting(_) -> false.
-
 %% An escape alone may still grow into an arrow, and `\e[2` into the start
 %% of a paste; `flush/1` is what ends the waiting when nothing follows.
 growing(Chars) ->
@@ -258,11 +282,8 @@ growing(Chars) ->
 %% An escape waits only as long as a sequence may still follow it, and a
 %% paste as long as the rest of it may take to arrive.
 pause([]) -> infinity;
-pause(Pending) ->
-    case pasting(Pending) of
-        true -> ?PASTE_PAUSE;
-        false -> ?ESCAPE_PAUSE
-    end.
+pause({paste, _, _}) -> ?PASTE_PAUSE;
+pause(_) -> ?ESCAPE_PAUSE.
 
 deliver([], _) ->
     ok;
@@ -288,7 +309,7 @@ courier(Address) ->
 %% process behind its address and watched so that it ends with it, its
 %% courier told where it delivers. Report §8.6: the keys are a source
 %% while someone would receive them, counted once while any subscription
-%% holds: for the first by start_reader/1, and here for a subscription that
+%% holds: for the first by reading/2, and here for a subscription that
 %% comes back after all had ended.
 subscribe(Address, Courier, Subscribers, Before, After) ->
     Pid = ern_rt:process_of(Address),
@@ -355,14 +376,18 @@ size() ->
 %%
 %% The reader is made first, linked, so that it ends with the terminal's
 %% process at the program's end and takes no key meant for what follows,
-%% and it reads once the mode is set; then the holder's port, then the
-%% claim, and only then the reader's first input (claimed/2). Report §7.4,
-%% §12.5: where the host's table of processes, or of ports, is full, one of
-%% them cannot be made, and nothing is claimed.
+%% then the holder's port, and only then the reader's first input, and it
+%% reads once the mode is set (reading/2). Report §7.4, §12.5: where the
+%% host's table of processes, or of ports, is full, one of them cannot be
+%% made, and the subscription is refused.
 start_reader({unstarted, Open}) ->
     Tty = self(),
     try erlang:spawn_link(fun() -> reader(Tty, Open) end) of
-        Reader -> started_reader(Reader)
+        Reader ->
+            case hold() of
+                {ok, Holder} -> reading(Reader, Holder);
+                {refused, Answer} -> refused(Answer, [Reader])
+            end
     catch
         error:system_limit -> {refused, {'Left', ern_io:limited()}}
     end;
@@ -370,32 +395,12 @@ start_reader(Reader) ->
     %% running, or `closed` at the end of input, which no reader reopens
     {ok, Reader}.
 
-%% The terminal claimed for keys and the reader let read (claimed/2); or
-%% the holder refused, or the claim taken, the reader and the holder ended
-%% (unmade/1).
-started_reader(Reader) ->
-    case hold() of
-        {ok, Holder} ->
-            case ern_rt:own_terminal(keys) of
-                ok ->
-                    claimed(Reader, Holder);
-                {taken, Cause} ->
-                    unmade(Holder),
-                    unmade(Reader),
-                    {taken, Cause}
-            end;
-        {refused, Answer} ->
-            unmade(Reader),
-            {refused, Answer}
-    end.
-
-%% Report §12.1, §12.5: the terminal claimed for keys, the reader's first
-%% input is opened before the mode is set, so that a full table of ports
-%% refuses the subscription rather than fault the entry process at the
-%% first read; the claim comes first, so that no input of a terminal read
-%% as lines is opened for keys. Where the input cannot be opened or the
-%% mode set, the claim is given back and what was made ended.
-claimed(Reader, Holder) ->
+%% Report §12.1, §12.5: the reader let read. Its first input is opened
+%% before the mode is set, so that a full table of ports refuses the
+%% subscription rather than fault the entry process at the first read, and
+%% once the terminal is claimed (granted/3), so that no input of a terminal
+%% read as lines is opened for keys.
+reading(Reader, Holder) ->
     case reader_opened(Reader) of
         ok ->
             %% report §8.6: a subscription is a source that can still
@@ -414,16 +419,14 @@ claimed(Reader, Holder) ->
                     {ok, Reader};
                 {refused, Answer} ->
                     ern_rt:source_end(),
-                    disowned(Answer, [Reader])
+                    refused(Answer, [Reader])
             end;
         {refused, Answer} ->
-            disowned(Answer, [Holder, Reader])
+            refused(Answer, [Holder, Reader])
     end.
 
-%% A subscription refused after it claimed the terminal: the claim given
-%% back and what was made for it ended.
-disowned(Answer, Made) ->
-    ern_rt:disown_terminal(),
+%% A subscription's refusal, what was made for it ended.
+refused(Answer, Made) ->
     lists:foreach(fun unmade/1, Made),
     {refused, Answer}.
 

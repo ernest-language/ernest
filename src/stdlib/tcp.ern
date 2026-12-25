@@ -159,9 +159,10 @@ export type Endpoint = Endpoint(host : String, port : Int)
 /// Whether `connectTls` checks the far end's certificate. `Verified(file)`
 /// checks the far end's certificate against the certificates of the file, in
 /// PEM, and checks that the certificate names the host connected to. The chain
-/// of the far end's certificate passes where it leads to a certificate the file
-/// holds, or where the file holds the far end's own certificate, self-signed or
-/// not. `Unverified` checks nothing.
+/// of the far end's certificate passes where it leads to an authority's
+/// certificate the file holds, one whose basic constraints say that it is an
+/// authority's. It also passes where the file holds the far end's own
+/// certificate, self-signed or not. `Unverified` checks nothing.
 ///
 /// ### Examples
 ///
@@ -565,8 +566,8 @@ export fn listenTls(host : String,
 /// the socket once its handshake is done, as `connect` does. `Verified(file)`
 /// checks the far end's certificate against the certificates of the file, and
 /// checks that the certificate names `host`. The check against the file passes
-/// for a chain leading to a certificate the file holds, or for the far end's
-/// own certificate held in the file. `Unverified` checks nothing.
+/// for a chain leading to an authority's certificate the file holds, or for the
+/// far end's own certificate held in the file. `Unverified` checks nothing.
 ///
 /// It answers `Left(Other(text))`, in the host's words, where the handshake or
 /// the check of the certificate fails. A handshake the far end closes before it

@@ -48,6 +48,18 @@ What changed:
 - `ern install` and `ern uninstall` leaving the installation's manifest as it was where the disk is full. The job put an empty copy in its place, and every job that read it was then refused, `package.conf: is not JSON`: §11.9.
 - `ern install ''` refused, `ern install: : no such file or directory`, as `ern build ''` is, where it installed the package in the working directory: §11.9.
 - A value whose type is a type variable, which a foreign type's own variable leaves open at the prompt, printed as the host writes its term, `[1,2] : a`, as `Foreign.term` of it is. It was read by its shape, `[1, 2] : a`: §11.2, Appendix E.1.
+- A node's start that the host refuses to write `ernest.pid` for, on a full disk, leaving no file, where it left an empty one: §12.5.
+
+### The library
+
+- `Tcp.connect` and `connectTls` answering `Left(Timeout)` at their time while the host still looks the name up, where a connect given a second waited 16 seconds for a name server that did not answer: Appendix E.0, E.18.
+- `Tcp.connectTls` given `Verified(caFile)` taking a chain that leads to an authority's certificate in the file, one whose basic constraints say that it is, and refusing a chain that leads to any other. A far end whose own certificate the file holds is taken as before: Appendix E.18.
+- A socket on which many reads or writes wait taking each at the same cost, 40,000 writes in 0.2 s, where they took 6.9 s: §10, Appendix E.18.
+- `Fs.rename` of a directory onto a file answering `Left(Other("not a directory"))`, where it answered `Left(NotFound)`: Appendix E.17.
+- `Os.read` answering what a program writes to standard error while its standard output is always ready, as `yes` makes it, where the error was not read for as long as output came: Appendix E.23.
+- `Os.start` at a limit of processes answering `Left(Other("resource temporarily unavailable"))`, as every other function writes that error, where it wrote the host's `Resource temporarily unavailable`. So too for each other error that Erlang names: Appendix E.1, E.23.
+- A change of the terminal's size told every subscriber where a process subscribes just after it, where those subscribed before were not told: §12.1, Appendix E.16.
+- `Terminal.subscribe` in a program that reads its standard input as lines faulting with `the terminal is already read as lines`, where the terminal's mode could not be set too and it answered that: §12.1.
 
 ## 0.16.1, 2026-12-25
 

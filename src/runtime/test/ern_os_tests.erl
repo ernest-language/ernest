@@ -157,6 +157,31 @@ helper_gives_input_after_the_outputs_end_test() ->
     ok = file:del_dir_r(Dir),
     ?assertEqual({ok, <<"hi\n">>}, Written).
 
+%% Appendix E.23: pieces come in the order the host delivered them, so a
+%% standard output that is ready at every ask holds back no word of the
+%% standard error: the ask after both have come is answered with the one not
+%% read last, and the ask after it with the other. A regression test: the
+%% standard output was read first at every ask
+helper_reads_the_outputs_in_turn_test() ->
+    Fifo = filename:join(ern_helpers:tmp("ern_os_turn_"), "fifo"),
+    [] = os:cmd("mkfifo " ++ Fifo),
+    Helper = helper(["sh", "-c", "yes & read go; echo wrong >&2; echo written > \"$0\"; wait",
+                     Fifo]),
+    Frame = fun() -> receive {Helper, {data, Data}} -> Data after 5000 -> none end end,
+    ?assertEqual(<<"s">>, Frame()),
+    true = port_command(Helper, <<"n">>),
+    ?assertMatch(<<"oy\n", _/binary>>, Frame()),
+    true = port_command(Helper, <<"i", "go\n">>),
+    ?assertEqual(<<"a">>, Frame()),
+    Reader = open_port({spawn_executable, os:find_executable("cat")},
+                       [{args, [Fifo]}, binary, exit_status]),
+    receive {Reader, {data, <<"written\n">>}} -> ok after 5000 -> erlang:error(not_written) end,
+    true = port_command(Helper, <<"n">>),
+    ?assertEqual(<<"r", "wrong\n">>, Frame()),
+    true = port_command(Helper, <<"n">>),
+    ?assertMatch(<<"o", _/binary>>, Frame()),
+    port_close(Helper).
+
 %% Appendix E.23: bytes given once the program has closed its input are
 %% dropped, and the helper says so with `d`, where it says `a` of bytes the
 %% program took. The program closes its input and says so, so that the
@@ -220,6 +245,28 @@ lost_program_holds_no_timer_test() ->
            end, <<"main">>, ern_helpers:quiet()),
     ?assertEqual({message_queue_len, 0}, ern_waits:wait(queued)),
     ?assertEqual({fault, <<"the runtime's helper ern_exec failed">>}, ern_waits:wait(read)).
+
+%% report Appendix E.23: a write of no bytes sends the program nothing, and
+%% may answer `Right(Unit)` where no process holds its standard input open,
+%% as it does until a write with bytes has met the closed input: both then
+%% answer `Left(Closed)`. Written after the code
+write_of_no_bytes_test() ->
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               {'Right', Cat} = start(<<"cat">>, []),
+               Given = [write(Cat, Bytes, 5000) || Bytes <- [<<>>, <<"x">>, <<>>]],
+               'Unit' = close_input(Cat),
+               Self ! {read, {Given, read_to_end(Cat, <<>>)}},
+               {'Right', Closed} = start(<<"sh">>, [<<"-c">>, <<"exec 0<&-; echo closed;"
+                                                                " exec tail -f /dev/null">>]),
+               _ = read_until(Closed, <<"closed\n">>, <<>>),
+               Self ! {closed, [write(Closed, Bytes, 5000) || Bytes <- [<<>>, <<"x">>, <<>>]]},
+               ern_rt:kill(Closed)
+           end, <<"main">>, ern_helpers:quiet()),
+    Taken = {'Right', 'Unit'},
+    ?assertEqual({[Taken, Taken, Taken], {<<"x">>, 0}}, ern_waits:wait(read)),
+    ?assertEqual([Taken, {'Left', 'Closed'}, {'Left', 'Closed'}], ern_waits:wait(closed)).
 
 %% report §8.6, Appendix E.23: a program `Os.start` started counts as a
 %% computation whose completion would deliver until a read has answered its
@@ -948,6 +995,53 @@ answered_requests_hold_no_timer_test() ->
     ?assertEqual({{'Right', 'Unit'}, {'Right', {'Stdout', <<"x">>}}}, Answers),
     ?assertEqual({2, Armed}, {length(Armed), Canceled}).
 
+%% Appendix E.0 rule 8, E.23: a program's request has no upper bound on its
+%% time: a write and a read each given more than the host's longest timer,
+%% 2^32 - 1 ms, wait on as that timer ends, and are answered as any other,
+%% the write once the program, told through a named pipe, takes its input,
+%% which is more than the host's pipe holds. Written after the code
+requests_given_a_long_time_test() ->
+    Fifo = filename:join(node_dir("ern_os_long_"), "go"),
+    "" = os:cmd("mkfifo " ++ Fifo),
+    Takes = <<"read go < \"$0\"; cat > /dev/null; echo done">>,
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               {'Right', Program} = start(<<"sh">>, [<<"-c">>, Takes, list_to_binary(Fifo)]),
+               Long = 5000000000,
+               Bytes = binary:copy(<<1>>, 1 bsl 20),
+               Write = ern_waits:armed_again(Program,
+                                             {write, fun() -> write(Program, Bytes, Long) end}),
+               "" = os:cmd("echo go > " ++ Fifo),
+               Self ! {write, {Write, ern_waits:wait(write)}},
+               Read = ern_waits:armed_again(Program, {read, fun() -> read(Program, Long) end}),
+               'Unit' = close_input(Program),
+               Self ! {read, {Read, ern_waits:wait(read)}},
+               ern_rt:kill(Program)
+           end, <<"main">>, ern_helpers:quiet()),
+    Slices = {1 bsl 32 - 1, 1 bsl 32 - 1},
+    ?assertEqual({Slices, {'Right', 'Unit'}}, ern_waits:wait(write)),
+    ?assertEqual({Slices, {'Right', {'Stdout', <<"done\n">>}}}, ern_waits:wait(read)).
+
+%% report Appendix E.23: a program starts with no signal ignored and none
+%% blocked, under pipes and under a terminal, though the runtime and its
+%% helper ignore some: the program writes what the host shows of itself.
+%% Written after the code
+no_signal_ignored_test() ->
+    Self = self(),
+    Shown = [<<"-E">>, <<"^Sig(Blk|Ign)">>, <<"/proc/self/status">>],
+    ok = ern_rt:run_main(
+           fun() ->
+               {'Right', Piped} = start(<<"grep">>, Shown),
+               {'Right', Terminal} = start_terminal(<<"grep">>, Shown, ?SIZE),
+               Self ! {shown, [read_to_end(Piped, <<>>), read_to_end(Terminal, <<>>)]}
+           end, <<"main">>, ern_helpers:quiet()),
+    [{Piped, 0}, {Terminal, 0}] = ern_waits:wait(shown),
+    None = <<"0000000000000000">>,
+    ?assertEqual(lists:duplicate(2, [<<"SigBlk:">>, None, <<"SigIgn:">>, None]),
+                 [binary:split(Text, [<<"\t">>, <<"\r">>, <<"\n">>], [global, trim_all])
+                  || Text <- [Piped, Terminal]]).
+
 %% report §6.9, Appendix E.23: `give` makes another process a program's
 %% owner, so that it outlives the process that started it and is killed
 %% when its new owner dies. A regression test of the rule, before which a
@@ -1095,8 +1189,7 @@ terminal_size_out_of_range_test() ->
 %% then a terminal hung up or a program exited answers `Left(Closed)`, as a
 %% write does. The program hung up ignores the hangup, which its `sleep`
 %% inherits, so that it runs on after it. A regression test: before the
-%% rule, a resize after the hangup or the exit answered `Right(Unit)`; a
-%% resize once the helper has failed is not covered
+%% rule, a resize after the hangup or the exit answered `Right(Unit)`
 resize_answers_in_order_test() ->
     Self = self(),
     Wrong = {'Size', 65536, 80},
@@ -1672,9 +1765,7 @@ empty_working_directory_test() ->
 %% report Appendix E.23: a signal sent once the program has exited answers
 %% `Left(Closed)`, and one the program handles is the program's to act on,
 %% here a shell's trap that says so and exits with its own status. A
-%% regression test, written after the code; a signal sent after the exit
-%% and before the program's process has read it, which the helper answers,
-%% is not covered
+%% regression test, written after the code
 signal_after_the_exit_and_handled_test() ->
     Self = self(),
     Trap = <<"trap 'echo got; exit 7' TERM; echo ready; sleep 1000 > /dev/null 2>&1 & wait">>,
@@ -1734,9 +1825,7 @@ exited_program_lives_on_test() ->
 %% is dropped, and what it would have taken is the next read's: the piece
 %% `cat` writes after a reader was killed in its read, and the exit status
 %% after a second was. A regression test: before the rule, the read took the
-%% piece for its ended caller, and an `Exited` so taken ended the process; a
-%% caller that ends while the piece is on its way, before the process has
-%% its `DOWN`, is not covered
+%% piece for its ended caller, and an `Exited` so taken ended the process
 read_of_an_ended_caller_dropped_test() ->
     Self = self(),
     ok = ern_rt:run_main(
@@ -2112,16 +2201,8 @@ run_leaves_no_process_test() ->
 run_at_a_full_table_test_() ->
     {timeout, 60,
      fun() ->
-         Own = [Dir || Dir <- code:get_path(), not lists:prefix(code:root_dir(), Dir)],
-         {ok, Host, _} = peer:start(#{connection => standard_io,
-                                      args => ["+P", "1024", "-kernel", "logger_level", "notice"
-                                               | lists:append([["-pz", Dir] || Dir <- Own])]}),
-         try
-             ?assertEqual({'Left', {'Other', <<"error:system_limit">>}},
-                          peer:call(Host, ?MODULE, run_at_a_full_table, [], 60000))
-         after
-             peer:stop(Host)
-         end
+         ?assertEqual({'Left', {'Other', <<"error:system_limit">>}},
+                      ern_helpers:in_a_small_host(?MODULE, run_at_a_full_table, []))
      end}.
 
 %% The program of run_at_a_full_table_test_, run in its host: what
@@ -2132,22 +2213,13 @@ run_at_a_full_table() ->
     Self = self(),
     ok = ern_rt:run_main(
            fun() ->
-               Filled = filled_table(),
+               Filled = ern_helpers:filled_table(),
                Ran = os_run(inheriting(<<"true">>, []), 5000),
                [exit(Pid, kill) || Pid <- Filled],
                ok = ern_waits:ended(Filled),
                Self ! {ran, Ran}
            end, <<"main">>, ern_helpers:quiet()),
     ern_waits:wait(ran).
-
-%% Processes that wait for ever, made until the table of processes has no
-%% room for another.
-filled_table() ->
-    try erlang:spawn(fun() -> receive after infinity -> ok end end) of
-        Pid -> [Pid | filled_table()]
-    catch
-        error:system_limit -> []
-    end.
 
 %% Report Appendix E.23, §6.9: a program `Os.run` runs is killed when its
 %% caller is killed while the run waits in its read: the program's process
@@ -3068,6 +3140,39 @@ unopened_node_file_test() ->
     ok = file:del_dir(Dir),
     ?assertEqual(lists:duplicate(3, {unopened, unopened, unopened}), [Pipe, Bound, Directory]).
 
+%% report §11, §11.9, §12.5: a named pipe that comes to stand at the path of
+%% a node's file or of a job's lock once the helper has looked at the path is
+%% not waited for, and the helper says that it opens none. The host's look
+%% is the test's, a library loaded before the system's, whose `lstat` finds
+%% nothing at any path. The address sanitizer takes the look as its own, so
+%% the test is left out under `make sanitize`
+pipe_after_the_look_test_() ->
+    case os:getenv("ASAN_OPTIONS") of
+        false -> fun pipe_after_the_look/0;
+        _ -> []
+    end.
+
+pipe_after_the_look() ->
+    Dir = node_dir("ern_os_after_the_look_"),
+    Path = filename:join(Dir, "ernest.pid"),
+    Source = filename:join(Dir, "look.c"),
+    Library = filename:join(Dir, "look.so"),
+    ok = file:write_file(Source, ["#include <errno.h>\n#include <sys/stat.h>\n"
+                                  "int lstat(const char *path, struct stat *status)\n{\n"
+                                  "    (void)path;\n    (void)status;\n"
+                                  "    errno = ENOENT;\n    return -1;\n}\n"]),
+    "" = os:cmd("cc -shared -fPIC -o '" ++ Library ++ "' '" ++ Source ++ "'"),
+    "" = os:cmd("mkfifo '" ++ Path ++ "'"),
+    Number = list_to_integer(os:getpid()),
+    os:putenv("LD_PRELOAD", Library),
+    Answers = try
+                  [ern_os:locked(Path, Number), ern_os:node_signaled(Path, 0, false),
+                   ern_os:job_locked(Path)]
+              after
+                  os:unsetenv("LD_PRELOAD")
+              end,
+    ?assertEqual([unopened, unopened, unopened], Answers).
+
 %% report §12.5: a node's ernest.pid that an earlier node left, which others
 %% may write, as one an older release's node made under the mask 002 is, is
 %% made its owner's alone to write once the node holds its lock, its other
@@ -3086,14 +3191,38 @@ found_node_file_test() ->
     released(Holder),
     ?assertEqual({8#644, sent, false}, {Mode band 8#777, Signaled, filelib:is_file(PidFile)}).
 
+%% report §12.5: a node's start that the host refuses to write the number of
+%% leaves no ernest.pid it made, and leaves one it found. The host is made
+%% to refuse every write to a file, by a limit of no bytes, as a full disk
+%% does. Appendix E.1: the helper gives the error Erlang's name, so that
+%% its text is the one every other primitive gives it. A regression test:
+%% the file it made was left, empty, and the helper gave the error in the
+%% host's own words
+unwritten_node_file_test() ->
+    PidFile = filename:join(node_dir("ern_os_unwritten_"), "ernest.pid"),
+    Lock = fun() ->
+               Helper = open_port({spawn_executable, "/bin/sh"},
+                                  [{args, ["-c", "trap '' XFSZ; ulimit -f 0;"
+                                           " exec \"$0\" lock \"$1\" \"$2\"",
+                                           helper_path(), PidFile, os:getpid()]},
+                                   {packet, 4}, binary, exit_status]),
+               Said = receive {Helper, {data, Data}} -> Data end,
+               receive {Helper, {exit_status, Status}} -> {Said, Status} end
+           end,
+    Made = {Lock(), filelib:is_file(PidFile)},
+    ok = file:write_file(PidFile, <<"999999\n">>),
+    Found = {Lock(), filelib:is_file(PidFile)},
+    ?assertEqual({{<<"fefbig">>, 1}, false}, Made),
+    ?assertEqual({{<<"fefbig">>, 1}, true}, Found).
+
 %% report §11.9: a second run waits for a job's lock: the second's answer
 %% comes only once the first has let it go, its port closed with the
 %% process that owns it, and the path then names the file the first held.
-%% The wait is shown by order, and no wait is timed: before the first lets
-%% go, the second's answer is looked for once without waiting, a weak
-%% check, since the second's helper may not yet have asked for the lock.
-%% The first's helper lets the lock go only as it exits, so a removal of
-%% the file at its end would show.
+%% The first lets go once the host shows the second waiting, which only
+%% Linux shows (ern_waits:lock_awaited/2): elsewhere the test cannot say
+%% that the second waited, only that it had not answered. The first's
+%% helper lets the lock go only as it exits, so a removal of the file at
+%% its end would show.
 job_lock_waits_test() ->
     Path = filename:join(node_dir("ern_os_job_lock_"), ".unpack"),
     First = job_held(Path),
@@ -3103,7 +3232,7 @@ job_lock_waits_test() ->
                        Self ! {second, ern_os:job_locked(Path)},
                        receive stop -> ok end
                    end),
-    Early = receive {second, Answer} -> {early, Answer} after 0 -> waiting end,
+    Early = ern_waits:lock_awaited(Path, second),
     released(First),
     ?assertEqual({waiting, locked}, {Early, ern_waits:wait(second)}),
     ?assertMatch({ok, #file_info{inode = Held}}, file:read_file_info(Path)),

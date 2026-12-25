@@ -668,7 +668,9 @@ export fn readForever(program : Address(ProgramMsg)) : Either(Io.Error, Output) 
 /// output is written to by one process and read by another. After `closeInput`,
 /// once the program has exited, or once no process holds its input open, the
 /// bytes given are dropped and the answer is `Left(Closed)`. The answer is
-/// `Left(Closed)` too once the program's process has ended.
+/// `Left(Closed)` too once the program's process has ended. A write of no
+/// bytes gives the program nothing, and may answer `Right(Unit)` where no
+/// process holds its input open.
 ///
 /// ### Errors
 ///

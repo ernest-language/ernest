@@ -2,6 +2,8 @@
 %% reading itself needs a terminal; the decoding does not.
 -module(ern_tty_tests).
 
+-export([subscribed_after_a_line/0]).
+
 -include_lib("eunit/include/eunit.hrl").
 
 %% report Appendix E.16, §12.1: a character, Enter's carriage return or line
@@ -195,6 +197,30 @@ first_input_refused_test() ->
     Refused = {'Left', {'Other', <<"a system limit was hit, probably not enough ports">>}},
     ?assertEqual({'Some', Refused}, wait(answer)),
     ?assertEqual({'Some', <<"line">>}, wait(line)).
+
+%% report §12.1, §12.5: the fault of a claim stands before any refusal: a
+%% subscription after a line was read faults its caller, the table of
+%% processes full, so that nothing the subscription needs can be made. A
+%% regression test: it answered the full table's refusal
+fault_before_refusal_test_() ->
+    {timeout, 60,
+     fun() ->
+         ?assertEqual({fault, <<"the terminal is already read as lines">>, <<>>},
+                      ern_helpers:in_a_small_host(?MODULE, subscribed_after_a_line, []))
+     end}.
+
+%% The program of fault_before_refusal_test_, run in its host, and how it
+%% ended.
+-spec subscribed_after_a_line() -> term().
+subscribed_after_a_line() ->
+    ern_rt:run_main(
+      fun() ->
+          ReadLine = fun(Reply) -> {'ReadLine', Reply} end,
+          {'Some', <<"line">>} = ern_rt:call_forever(ern_rt:system_process(stdin), ReadLine),
+          _ = ern_helpers:filled_table(),
+          subscribe(ern_rt:system_process(terminal))
+      end, <<"main">>, #{stdout => fun(_) -> ok end, stdin => fun() -> "line\n" end,
+                         keys => fun silent/0}).
 
 %% report §12.1, §12.5: a key a full table of ports leaves no room to read
 %% after the subscription faults the entry process: the subscription is

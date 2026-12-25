@@ -3536,8 +3536,8 @@ export fn main() : Unit receiving Msg = {
 %% status 0 once the node's process has ended, its ernest.pid removed
 %% before the lock was let go. A regression test, written after the code:
 %% the file stayed after a kill. It does not cover a kill that takes the
-%% lock's helper with the node, a whole group's or a service manager's,
-%% which leaves the file for the next start
+%% lock's helper with the node, a service manager's, which leaves the file
+%% for the next start
 killed_while_stopped_test_() ->
     ern_harness:nodes_test({waits, 5}, fun killed_while_stopped/1).
 
