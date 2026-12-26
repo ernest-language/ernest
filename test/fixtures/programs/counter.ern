@@ -5,13 +5,8 @@
 // Inc and Get. Upgrade is declared but not exercised here; upgrade.ern
 // exercises it. The report is normative; this file is a copy.
 //
-// Needs MVP 1. This is one of the first test programs.
-//
 
-type CounterMsg =
-    Inc(Int)
-  | Get(Reply(Int))
-  | Upgrade(migrate : (Int) -> Int, next : (Int) -> Unit receiving CounterMsg)
+type CounterMsg = Inc(Int) | Get(Reply(Int)) | Upgrade(next : (Int) -> Unit receiving CounterMsg)
 
 export fn main() : Unit = {
     let counter = spawn(fn() = count(0));
@@ -31,6 +26,6 @@ fn count(total : Int) : Unit receiving CounterMsg =
             answer(reply, total);
             count(total)
         }
-      | Upgrade(=migrate, =next) ->
-            next(migrate(total))
+      | Upgrade(=next) ->
+            next(total)
     }

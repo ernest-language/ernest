@@ -2428,7 +2428,7 @@ log_stamp_inside_a_capture_test() ->
                    Self ! {stamps, {Before, Caller, Spawned, ern_streams:log_stamp()}}
                end, <<"M.main">>, ern_helpers:quiet()),
         {Before, Caller, Spawned, After} = ern_waits:wait(stamps),
-        Time = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z $",
+        Time = ern_helpers:line_stamp() ++ "$",
         ?assertMatch({match, _}, re:run(Before, Time)),
         ?assertEqual({<<>>, <<>>}, {Caller, Spawned}),
         ?assertMatch({match, _}, re:run(After, Time))

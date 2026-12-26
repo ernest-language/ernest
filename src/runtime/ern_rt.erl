@@ -264,7 +264,9 @@
 -define(CHECKERS, ern_checkers).
 %% report §12.1, §8.6: the launch, #launch{}, the way the terminal is read,
 %% {reading, Kind}, the entry process, {entry_process, Pid}, the process a
-%% deadlock faults, {deadlock_victim, Pid}, while the end looks for its
+%% deadlock faults, {deadlock_victim, Pid}, the lines of the processes a
+%% deadlock left waiting, kept for its report, {{left_waiting, Pid}, Lines}
+%% (left_waiting/1), while the end looks for its
 %% subscribers and waits for them, the runner that tells them, {ending,
 %% Runner, Launch}, once the wait is over, {wait_over}, each termination's
 %% word the runner took before then, {{taken, Word}}, the utilization the

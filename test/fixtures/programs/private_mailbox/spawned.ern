@@ -2,11 +2,17 @@
 // Report §3.11, §8.7: `Peer.spawn` of a function whose mailbox type another
 // module keeps private, a type known whole where the spawn is written. Run
 // without `--config-dir` the program has no peers, and the spawn answers
-// that no peer of the name is listed.
+// that no peer of the name is listed; run on a node that lists a peer named
+// worker, which runs the same build, the spawn reaches it.
 //
 
 export fn main() : Unit =
-    match Peer.spawn("worker", fn() = Plain.count(0), 5000) {
+    match Peer.spawn("worker", fn() = Plain.count(0), waitMs()) {
         Right(_) -> Io.println("spawned")
       | Left(error) -> Io.println(Io.show(error))
     }
+
+// The milliseconds the spawn waits: the time test/ern_harness.erl gives one
+// step of a test's, its wait_ms/0, which a test holds equal to it.
+fn waitMs() : Int =
+    30000

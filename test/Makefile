@@ -277,13 +277,15 @@ format: $(EBIN)/ern_style_tests.beam
 # session, each in a node of its own, as docs/memory_checks.md says; not part of
 # `make test-full`, and run before every release (docs/reviews/release.md).
 # Each prints its samples and whether it stayed flat, into build/load/ as
-# well.
+# well; what a program writes on its standard error goes to its .err there,
+# and is printed where the program fails.
 LOADS = processes supervisors sockets programs files alarms
 load: $(EBIN)/ern_load.beam measured named
 	@mkdir -p build/load/home
 	@$(HOST) -eval 'ern_load:main(["inputs", "build/load/shell.in"])'
 	@status=0; \
-	for p in $(LOADS); do $(HOST) -eval "ern_load:main([\"$$p\"])" 2>/dev/null || status=1; done; \
+	for p in $(LOADS); do $(HOST) -eval "ern_load:main([\"$$p\"])" 2> build/load/$$p.err \
+	  || { status=1; cat build/load/$$p.err; }; done; \
 	HOME=$(call quoted,$(abspath build/load/home)) $(HOST) \
 	  -eval 'ern_load:main(["shell"])' < build/load/shell.in > build/load/shell.out 2>&1 \
 	  || status=1; \
@@ -483,4 +485,4 @@ $(EBIN):
 	site-expected site-unrunnable grammar \
 	typed shell prepare \
 	pty named measured benched load service bench $(addprefix bench-,$(BENCH_PARTS)) \
-	bench-release bench-machines bench-pick machines clean
+	bench-release bench-machines bench-pick machines clean beams diagnostics contents format

@@ -7,8 +7,6 @@
 // this module's own definitions, main among them, may use it. The main is not
 // from the guide.
 //
-// Needs MVP 1, and is one of its test programs.
-//
 
 export abstract type Stack(a) = Stack(List(a))
 

@@ -229,7 +229,7 @@ Each chunk is read through `ern_chunk`. A name a shell session declares is writt
 | `ern_held` | `ern_rt` | `{{source, Holder}, Count}`, `{{opened, Pid}, Owner, Moment}`, `{{open_file, Pid}}`, `{{listener, Pid}}` and `{{spent, Pid}}` | the sources, the processes a system module opened, each with the moment it opened or that it was given, which a restart reads (§6.9), the open files and the listeners among them, and those whose owner is spent (§8.6) |
 | `ern_deliveries` | `ern_rt` | `{{Recipient, Of, Starter, Pid}}`, ordered | the deliveries in flight (§6.9) |
 | `ern_checkers` | `ern_rt` | `{{checker, Key}, Checker}` and `{{behind, Checker}, Pid, Address, Key}` | the checkers (§8.4) |
-| `ern_launch` | `ern_rt` | `#launch{}`, keyed `launch`; `{reading, Kind}`, `{entry_process, Pid}`, `{deadlock_victim, Pid}`, `{ending, Runner, Launch}`, `{wait_over}`, `{utilization, Utilization}`, `{program_ended}` | the launch in progress, and a row for each of a few facts of its run (§8.6, §8.7, §12.1, E.27) |
+| `ern_launch` | `ern_rt` | `#launch{}`, keyed `launch`; `{reading, Kind}`, `{entry_process, Pid}`, `{deadlock_victim, Pid}`, `{{left_waiting, Pid}, Lines}`, `{ending, Runner, Launch}`, `{wait_over}`, `{{taken, Word}}`, `{utilization, Utilization}`, `{{chain_killed, Root}}`, `{program_ended}` | the launch in progress, and a row for each of a few facts of its run (§8.6, §8.7, §11.2, §12.1, E.27) |
 | `ern_offers` | `ern_rt` | `{{Name, Hash}, Address, Process}`, ordered | the node's offers (E.27) |
 | `ern_offered` | `ern_rt` | `{Process, Service}`, a bag | each process's own services (E.27) |
 | `ern_initialized` | `ern_rt` | `{ErlangModule}` | the modules whose initializers have run (§8.7) |
@@ -605,7 +605,9 @@ Its header comment gives its steps in their order, and [`design/site.md`](design
   - the side of an Either;
   - a run's options that let its standard output go;
   - a process of another node;
-  - a document's fenced blocks with the record of those a test checks (*The documents*).
+  - a document's fenced blocks with the record of those a test checks (*The documents*);
+  - an example's doc block and the runs it shows;
+  - a build and a command run to its end, each a step of the harness's (*Steps*).
 - **Steps**: a test that states its steps, of nodes, the shell, the terminal or the integration, runs through `ern_harness:nodes_test/2` or `counted_test/2`, which keep its count of steps in its process's dictionary. A test fails past its count or short of it.
 
   Each wait of the harness's takes a step as it runs (`ern_harness:step/1`), in `ern_harness`, `ern_deployment_tests`, `ern_integration_tests`, `ern_pty` and `ern_machine`. The waits are for a node's line, its end, what it said, a command's or a bare `erl`'s run, a build, a terminal session's expect and its end, and a socket or a machine.

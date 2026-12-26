@@ -2,11 +2,11 @@
 // An echo server and a client that measures it: the server accepts one
 // connection and writes back what it reads, the client sends a message and
 // waits for it to come back, and the program prints how long its round
-// trips take once the server has ended. It is the measurement the plan asks of Tcp (report
-// Appendix E.18), where each socket is a process.
+// trips take once the server has ended. It measures Tcp (report Appendix
+// E.18), where each socket is a process.
 //
-// Compiles and runs since 2026-09-20; it is not an integration test, since
-// its output is a measurement rather than a fixed line.
+// The integration tests compile it and do not run it, since its output is
+// a measurement rather than a fixed line.
 //
 
 type Msg = Served(Down)

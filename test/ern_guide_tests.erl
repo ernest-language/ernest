@@ -20,8 +20,9 @@
 %% `--main` gives.
 %%
 %% A block marked `ernest-rejected` fails to compile, and for a reason of
-%% its own: not a parse error and not an unknown name; one after a source
-%% tree under its heading is built beside the tree's files. When a console
+%% its own: not a code the lexer or the parser gives and not an unknown
+%% name, each told by its error code; one after a source tree under its
+%% heading is built beside the tree's files. When a console
 %% follows it, its `$ ern build` line names the file and the error is
 %% compared whole; where a line of the block holds a comment `// rejected`,
 %% the error is on that line.
@@ -78,9 +79,6 @@
 -define(FAQ, "../guide/faq.md").
 -define(DEPLOYMENT, "../guide/deployment.md").
 -define(PACKAGES_PAGE, "../site/packages.md").
-%% Report §11.2: the time before a line a node writes where its stream is
-%% no terminal, which the guide leaves out.
--define(STAMP, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z ").
 %% The language guide's section that packages/0 replays.
 -define(PACKAGES, <<"### 9.6 ">>).
 %% A digest the guide cuts short, its first digits and `…`.
@@ -875,7 +873,7 @@ ran(Base, Words, Shown) ->
 %% Report §11.2: what a job wrote on standard error to a file, each line
 %% without the time before it.
 untimed(Text) ->
-    re:replace(Text, ?STAMP, "", [global, multiline, unicode, {return, binary}]).
+    re:replace(Text, ern_helpers:line_stamp(), "", [global, multiline, unicode, {return, binary}]).
 
 %% Report §11.2: the lines a node wrote on standard error with the time
 %% before them, as its runtime writes its own there, each without it. The
@@ -883,7 +881,7 @@ untimed(Text) ->
 %% ended the node, as a reader's shell may in the node's terminal.
 stamped(Text) ->
     [untimed(Line) || Line <- lines(trim(unicode:characters_to_binary(Text))),
-                      re:run(Line, ?STAMP) =/= nomatch].
+                      re:run(Line, ern_helpers:line_stamp()) =/= nomatch].
 
 %% report §11.5: each error the catalog shows is
 %% the compiler's, printed as the catalog prints it; the catalog's
@@ -915,6 +913,27 @@ steps({modules, #{files := Files, launch := Launch}}) ->
 steps({rejected, _}) -> 1;
 steps({session, _}) -> 1;
 steps({continuation, _}) -> 1.
+
+%% Report §11.5: the error code of each diagnostic a build printed, which
+%% stands before its message.
+error_codes(Output) ->
+    case re:run(Output, "^[^:\\s]+:[0-9]+:[0-9]+: \\[([a-z0-9-]+)\\]",
+                [multiline, global, {capture, all_but_first, list}]) of
+        {match, Codes} -> [list_to_atom(Code) || [Code] <- Codes];
+        nomatch -> []
+    end.
+
+%% Report §11.5, Appendix I: the error codes of a slip in an example, which
+%% a rejected example is not refused for: an unknown name, and every code
+%% the lexer and the parser give, as their sources name it.
+slips() ->
+    Sources = [ern_repository:read(File) || File <- ["src/toolchain/lexer/ern_lexer.erl",
+                                                     "src/toolchain/parser/ern_parser.erl"]],
+    Given = fun(Code) ->
+                Quoted = iolist_to_binary(["'", atom_to_list(Code), "'"]),
+                lists:any(fun(Source) -> binary:match(Source, Quoted) =/= nomatch end, Sources)
+            end,
+    ['unknown-name' | lists:filter(Given, ern_error_code:all())].
 
 %% The catalog's errors may be the parser's or an unknown name's, and its
 %% programs are written with each picture unpictured (unpictured/1).
@@ -996,8 +1015,7 @@ check({rejected, #{files := [{Name, Code} | Beside], shown := Shown} = Unit}) ->
     %% rejected for its own reason, not for a slip in the example; the
     %% error code stands before the message (report §11.5)
     maps:get(any_reason, Unit, false) orelse
-        ?assertEqual(nomatch, re:run(Output, "^[^:\\s]+:[0-9]+:[0-9]+: \\[[a-z0-9-]+\\]"
-                                             " (expected |unknown name)", [multiline])),
+        ?assertEqual([], [Slip || Slip <- error_codes(Output), lists:member(Slip, slips())]),
     %% on the line the block marks, where it marks one
     Marked = [Number
               || {Number, Line} <- lists:zip(lists:seq(1, length(lines(Code))), lines(Code)),
@@ -1283,9 +1301,10 @@ file_of(Code) ->
 
 %% The next fenced block, when it is a console: the job, its options, the
 %% module its `$ ern run`, `test` or `shell` line runs and the words after
-%% it, and the lines it shows that are not commands. A console whose first
-%% command starts a node launches nothing, since a test of its own runs it
-%% (node_consoles/1).
+%% it, and the lines it shows that are not commands; an option's name may
+%% hold a hyphen, `--load-path`. A console whose first command starts a
+%% node launches nothing, since a test of its own runs it
+%% (node_consoles/1), and neither does a command that names `--config-dir`.
 launch([#block{info = <<"console">>, code = [<<"$ ern run --config-dir ", _/binary>> | _]} | _]) ->
     none;
 launch([#block{info = <<"console">>, code = Lines} | _]) ->
@@ -1294,10 +1313,11 @@ launch([#block{info = <<"console">>, code = Lines} | _]) ->
     Launches = [{Piped, #launch{invocation = Job ++ " " ++ Flags, compiled_file = CompiledFile,
                                 words = string:lexemes(Words, " ")}}
                 || Command <- Commands,
+                   binary:match(Command, <<"--config-dir">>) =:= nomatch,
                    {match, [Piped, Job, Flags, CompiledFile, Words]}
                        <- [re:run(Command,
                                   "^\\$ (?:printf '([^']*)' \\| )?ern (run|test|shell) "
-                                  "((?:--[a-z]+ \\S+ )*)(?:\\S*/)?([a-z0-9_]+\\.erc)"
+                                  "((?:--[a-z]+(?:-[a-z]+)* \\S+ )*)(?:\\S*/)?([a-z0-9_]+\\.erc)"
                                   "((?: +[^#\\s]\\S*)*) *(?:#.*)?$",
                                   [{capture, all_but_first, list}])]],
     case Launches of

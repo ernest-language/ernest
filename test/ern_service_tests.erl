@@ -152,7 +152,7 @@ launchd_stops() ->
                        _ = lines(Out, fun(Lines) -> lists:member(<<"started">>, Lines) end),
                        Errors = lines(Err, fun(Lines) -> faults(Lines) =/= [] end),
                        [Fault] = faults(Errors),
-                       Stamped = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z the process"
+                       Stamped = ern_helpers:line_stamp() ++ "the process"
                                  " <process\\.[0-9]+> of Service\\.serve:[0-9]+ faulted: on"
                                  " purpose$",
                        ?assertMatch({match, _}, re:run(Fault, Stamped)),

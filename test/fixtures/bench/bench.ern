@@ -30,11 +30,15 @@ export fn main() : Unit receiving Msg = {
     let point = Point(x = 1, y = 2);
     let map = Map.fromList([#(1, 2), #(3, 4)]);
     let list = List.range(1, 100);
-    let first = "ab";
-    let second = "cd";
+    let tail = List.range(1, 10);
+    // made at run time by a count of 1 the host's compiler cannot know, as
+    // ern_bench makes its own, so that it folds no operation on them into a
+    // literal
+    let once = List.size(tail) / 10;
+    let first = String.repeat("ab", once);
+    let second = String.repeat("cd", once);
     let bytes = String.toUtf8("abcd");
     let server = spawn(serve);
-    let tail = List.range(1, 10);
     let path = Path("srv/site");
     let ended = endedProcess();
     let endedProcessOf = Process.fromAddress(ended);

@@ -5,8 +5,6 @@
 // doubles each increment, and a main that upgrades the running process after
 // the first Get. Expected output: "before upgrade: 8" then "after upgrade: 10".
 //
-// Needs MVP 1. This is one of the first test programs.
-//
 
 type CounterMsg =
     Inc(Int)

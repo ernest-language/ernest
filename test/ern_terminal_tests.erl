@@ -9,10 +9,6 @@
 
 -define(CLEAR, <<"\e[2J\e[H">>).
 
-%% The time a line of the runtime's begins with where its stream is no
-%% terminal (report §11.2).
--define(STAMP, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z ").
-
 %% report §12.1, Appendix E.16: every key pressed reaches the subscriber, a character
 %% as itself, an arrow whole rather than as Escape and two characters, and
 %% an Escape that stands alone as the key; nothing is echoed. The terminal
@@ -361,7 +357,7 @@ shell_terminal_gone() ->
                    ++ " 2> " ++ Err,
                    [{expect, "> "}, hangup]),
     {ok, Said} = file:read_file(Err),
-    Lines = [re:replace(Line, ?STAMP, "", [{return, binary}])
+    Lines = [re:replace(Line, ern_helpers:line_stamp(), "", [{return, binary}])
              || Line <- binary:split(Said, <<"\n">>, [global, trim])],
     ?assertEqual([<<"the shell ends: its terminal is gone">>],
                  Lines -- [<<"ernest.conf was read again">>]).
@@ -387,7 +383,7 @@ write_terminal_gone() ->
                    ++ Pipe ++ " " ++ ern_harness:wait_ms_text() ++ " 2> " ++ Err,
                    [{expect, "ready"}, hangup, {put, Pipe}]),
     {ok, Said} = file:read_file(Err),
-    Lines = [re:replace(Line, ?STAMP, "", [{return, binary}])
+    Lines = [re:replace(Line, ern_helpers:line_stamp(), "", [{return, binary}])
              || Line <- binary:split(Said, <<"\n">>, [global, trim])],
     ?assert(lists:member(Lines, [[], [<<"ernest.conf was read again">>]])).
 
@@ -532,7 +528,7 @@ snake_frame() ->
                               [{expect, "tick 20 "}, {send, "1b"}], [{size, 12, 60}]),
     [Frame] = [Frame || Frame <- binary:split(Screen, ?CLEAR, [global]),
                         binary:match(Frame, <<"tick 20 ">>) =/= nomatch],
-    ?assertEqual(ern_integration_tests:shown("snake.ern", "ern run snake.erc 42"),
+    ?assertEqual(ern_helpers:shown("snake.ern", "ern run snake.erc 42"),
                  binary:split(Frame, <<"\r\n">>, [global, trim])).
 
 %% report §12.1, examples/snake.ern: at a terminal of 12 rows and 40

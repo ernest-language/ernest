@@ -16,9 +16,9 @@
          free_port/0, made/3, address/1, edit/2, configuration/1, public/1, lists/2, peer/3, name/1,
          program/1, built/1, waits_beside/1, wait_ms_declaration/0, wait_ms_text/0, client/0,
          client/7, client/8, key_files/1, start/3, started/3, shell_started/2, shell_started/3,
-         bare_started/2, bound_port/1, launched/2, ended/2, says/2, says/3, prints/2, prints/3,
-         prints/4, seen/5, prompted/3, prompts/1, stop/2, terminated/1, fault_line/3, written/2,
-         said/1, wait_ms/0, detector_ms/0, has/2, connected/2, accepted/1, received/2,
+         home/1, bare_started/2, bound_port/1, launched/2, ended/2, says/2, says/3, prints/2,
+         prints/3, prints/4, seen/5, prompted/3, prompts/1, stop/2, terminated/1, fault_line/3,
+         written/2, said/1, wait_ms/0, detector_ms/0, has/2, connected/2, accepted/1, received/2,
          unread_writer/1, read_to_its_end/1, run_signaled/2, collected/2, closed/1]).
 
 %% What waits for a node's end: its status, or `timeout` where it has not
@@ -37,11 +37,11 @@
 %% that waits a time the report states beside them, a dial's or the
 %% detector's, is given that time too. It is the unit every bound of these
 %% tests counts in: a test's limit is its steps' sum (nodes_test/2), and
-%% each find, spawn, compute, call and utilization of a program a test runs
-%% is given it (wait_ms_declaration/0, test/fixtures/peers/harness.ern),
-%% since an answer later than it has failed its step, whichever says so
-%% first, the answer's time or the test. A build runs in the test's own
-%% process, bounded by the test's limit alone.
+%% each wait of a program a test runs is given it (wait_ms_declaration/0,
+%% test/fixtures/peers/harness.ern), since an answer later than it has
+%% failed its step, whichever says so first, the answer's time or the test.
+%% A build runs in the test's own process, bounded by the test's limit
+%% alone.
 -define(WAIT_MS, 30000).
 %% The key of the test process's dictionary that holds the steps of the
 %% test it runs, {Count, Taken} (counted/2).
@@ -154,9 +154,20 @@ counting() ->
 %% Report §8.6, a node detecting no deadlock: each node whose ernest.pid is
 %% still in a directory under Base killed, a stopped one among them. A test
 %% that passed has stopped its nodes, and the file of one a test killed is
-%% gone with it (report §12.5).
+%% gone with it (report §12.5). Each named pipe under Base is opened first
+%% (pipes_let_go/1).
 killed(Base) ->
+    pipes_let_go(Base),
     lists:foreach(fun node_killed/1, filelib:wildcard(filename:join([Base, "*", "ernest.pid"]))).
+
+%% Each named pipe under Base opened for reading and writing at once, which
+%% waits on no other end, and closed. A process that waits in its open of
+%% one, a reader a test's program starts and lets go only on its passing
+%% path, then ends. A node does not kill it, and it would hold what it was
+%% given, a node's standard error among it, and so the run's own output.
+pipes_let_go(Base) ->
+    _ = os:cmd("find " ++ Base ++ " -type p -exec sh -c ': <> \"$0\"' {} ';'"),
+    ok.
 
 %% The process a node's ernest.pid names killed, where it is such a node,
 %% its command line naming a configuration directory; a file gone meanwhile
@@ -253,7 +264,8 @@ name(Dir) ->
 %% with its host modules: it dials a peer, sends it a frame its gateway
 %% cannot read, sends it a spawn of the function whose hash it is given
 %% with a site that is not UTF-8, sends it a find whose alias is of another
-%% node, asks how busy a peer is, or waits, as its arguments say.
+%% node, asks how busy a peer is, dials a peer or reads the host's
+%% measures at each line it reads, or waits, as its arguments say.
 -spec program(file:filename()) -> file:filename().
 program(Root) ->
     ok = filelib:ensure_path(Root),
@@ -291,6 +303,14 @@ export fn main() : Unit receiving Unit =
             Io.println(\"connect: \" <> Io.show(connect(Foreign.atom(peer))));
             held()
         }
+      | [\"dial\", peer] -> {
+            Io.println(\"waiting\");
+            dials(peer)
+        }
+      | [\"readings\"] -> {
+            Io.println(\"waiting\");
+            reads()
+        }
       | _ -> {
             Io.println(\"waiting\");
             held()
@@ -299,7 +319,32 @@ export fn main() : Unit receiving Unit =
 
 // Until the node is stopped: a node waiting for ever is no deadlock.
 fn held() : Unit receiving Unit = receive { _ -> held() }
-">>, wait_ms_declaration()]),
+
+// The peer dialed at each line the test sends, until its input ends.
+fn dials(peer : String) : Unit receiving Unit =
+    match Io.readLine() {
+        Some(_) -> {
+            Io.println(\"connect: \" <> Io.show(connect(Foreign.atom(peer))));
+            dials(peer)
+        }
+      | None -> held()
+    }
+
+// Report §12.5, Appendix G.4: at each line the test sends, whether each of
+// the host's services, cpu, memory and disk, answers a reading, which the
+// node's measures run, until its input ends.
+fn reads() : Unit receiving Unit =
+    match Io.readLine() {
+        Some(_) -> {
+            Io.println(\"readings: \"
+                           <> Io.show(#(Option.isSome(Utilization.cpu()),
+                                        Option.isSome(Utilization.memory()),
+                                        Option.isSome(Utilization.disk()))));
+            reads()
+        }
+      | None -> held()
+    }
+"/utf8>>, wait_ms_declaration()]),
     ok = file:write_file(filename:join(Root, "ern_harness_frame.erl"), <<"
 -module(ern_harness_frame).
 -export([send/1, site/2, elsewhere/1]).
@@ -343,15 +388,16 @@ waits_beside(Dir) ->
     {ern_waits, Beam, _} = code:get_object_code(ern_waits),
     file:write_file(filename:join(Dir, "ern_waits.beam"), Beam).
 
-%% The function a program the test writes gives each of its finds, spawns,
-%% computes, calls and utilizations, the harness's time for one wait, as
-%% the program's last declaration, so that no line above it moves.
+%% The function a program the test writes gives each of its waits, its
+%% finds, spawns, computes, calls and utilizations among them, the
+%% harness's time for one wait, as the program's last declaration, so that
+%% no line above it moves.
 -spec wait_ms_declaration() -> iolist().
 wait_ms_declaration() ->
     ["\n"
-     "// The milliseconds each find, spawn, compute, call and utilization here\n"
-     "// waits: the test's time for one step, which an answer later than it\n"
-     "// has failed, whichever says so first.\n"
+     "// The milliseconds each wait here waits at most: the test's time for\n"
+     "// one step, which an answer later than it has failed, whichever says so\n"
+     "// first.\n"
      "fn waitMs() : Int = ", wait_ms_text(), "\n"].
 
 %% The harness's time for one wait as an input typed at a shell writes it,
@@ -475,10 +521,18 @@ shell_started(Dir, SourceRoot) ->
 -spec shell_started(file:filename(), file:filename(), [file:filename()]) ->
           {port(), wait()}.
 shell_started(Dir, SourceRoot, LoadPath) ->
-    Home = Dir ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = home(Dir),
     launched(Dir, ["HOME=", Home, " ", ?ERN, " shell --config-dir ", Dir, " --source-root ",
                    SourceRoot, [[" --load-path ", Root] || Root <- LoadPath]]).
+
+%% The home directory of a shell started beside the node directory Dir,
+%% made where it is not there, so that the shell's history is written
+%% there and nowhere else (report §11.2 *Startup and history*).
+-spec home(file:filename()) -> file:filename().
+home(Dir) ->
+    Home = Dir ++ ".home",
+    ok = filelib:ensure_path(Home),
+    Home.
 
 %% A bare node, `ern run --config-dir` with no `.erc` (report §8.7, §11.2),
 %% its load path LoadPath's directories; answers what waits for its end.

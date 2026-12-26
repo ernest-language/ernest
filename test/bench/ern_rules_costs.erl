@@ -31,7 +31,9 @@
 %% taken where its initializers begin and end, traced, and where main
 %% begins and returns, and a persistent term's update alone. A program's
 %% rows run its code compiled from source, as `ern build` compiles it, in a
-%% launch; the host's run outside one.
+%% launch; the host's run outside one, but for its receives that find their
+%% message waiting and the model's pieces, which run in a launch's entry
+%% process as Ernest's do.
 %%
 %% An input at the shell's prompt in line mode is measured last, beside the
 %% host's compile, load, delete and purge of a module of one function,
@@ -249,7 +251,7 @@ host_waiting_forever(N) ->
     end.
 
 %% The model, each row the row before with one piece more, the last the
-%% code the emitter writes (ern_emitter's receive_clauses/2, waiting/4).
+%% code the emitter writes (ern_emitter's receive_clauses/3, waiting/5).
 sent(N) ->
     ern_rt:send(self(), {'Ping', N}),
     receive
@@ -528,12 +530,18 @@ run_shell(Directory, [None, It, Let, Declared, Grown]) ->
     {Cycle, (session(Directory, It) - Bare) / ?INPUTS, (session(Directory, Let) - Bare) / ?INPUTS,
      (session(Directory, Grown) - Held) / ?INPUTS}.
 
-%% A session fed File, in microseconds.
+%% A session fed File, in microseconds, its output let go; one that ends
+%% with a status other than 0 stops the part with what it wrote on its
+%% standard error.
 session(Directory, File) ->
     Started = erlang:monotonic_time(nanosecond),
-    _ = os:cmd("HOME=" ++ filename:join(Directory, "home") ++ " ../bin/ern shell < " ++ File
-               ++ " > /dev/null"),
-    (erlang:monotonic_time(nanosecond) - Started) / 1000.
+    Said = os:cmd("HOME=" ++ filename:join(Directory, "home") ++ " ../bin/ern shell < " ++ File
+                  ++ " > /dev/null; echo \"ended $?\""),
+    Ended = erlang:monotonic_time(nanosecond),
+    case lists:suffix("ended 0\n", Said) of
+        true -> (Ended - Started) / 1000;
+        false -> erlang:error({session_failed, File, Said})
+    end.
 
 %% The host's work for an input's unit: a module of one function compiled
 %% as the emitter's are, with debug information, loaded, deleted and

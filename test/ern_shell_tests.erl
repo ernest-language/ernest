@@ -8076,7 +8076,7 @@ fault_subscriber() ->
      || Line <- [<<"the process <process.N> of $Session1.input 4:1 faulted, restarted: division"
                    " by zero">>,
                  <<"the process <process.N> of $Session1.input 4:1 faulted: division by zero">>]],
-    Stamp = "^(?:> )?[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z ",
+    Stamp = "^(?:> )?" ++ ern_helpers:stamp() ++ " ",
     [?assertMatch({match, _}, re:run(Unnumbered, Stamp ++ Line ++ "$", [multiline]))
      || Line <- ["the process <process\\.N> of \\$Session1\\.input 4:1 faulted, restarted:"
                  " division by zero",
@@ -9259,6 +9259,16 @@ front_end_test_() ->
 %% named for their roles; nothing outside a call. On a name, its page and
 %% beside it the version it appeared in, its own or its module's
 signature() ->
+    %% report §11.2, §11.4: a parameter written as a pattern with no `as` is
+    %% named `_` beside its type, as the page names it, and marked whole
+    Dir = ern_helpers:tmp("ern_signature_"),
+    ok = file:write_file(filename:join(Dir, "bank.ern"),
+                         "export type Money = Money(Int)\n"
+                         "export fn scaled(Money(cents) : Money, factor : Int) : Money ="
+                         " Money(cents * factor)\n"),
+    with_loaded(Dir, [<<"Bank">>], fun(_) -> signatures() end).
+
+signatures() ->
     ?assertEqual({'Some', {<<"List.map(list : List(a), ">>, <<"f : (a) -> b receiving e">>,
                            <<") : List(b) receiving e">>}},
                  ern_shell:signature(<<"List.map([1], ">>)),
@@ -9278,22 +9288,12 @@ signature() ->
     has(MapPage, <<"## List.map">>),
     ?assertEqual({'Some', <<"0.1.0">>}, MapVersion),
     ?assertMatch({'Some', {_, {'Some', <<"0.1.0">>}}}, ern_shell:documentation(<<"send">>)),
-    %% report §11.2, §11.4: a parameter written as a pattern with no `as` is
-    %% named `_` beside its type, as the page names it, and marked whole
-    Dir = ern_helpers:tmp("ern_signature_"),
-    ok = file:write_file(filename:join(Dir, "bank.ern"),
-                         "export type Money = Money(Int)\n"
-                         "export fn scaled(Money(cents) : Money, factor : Int) : Money ="
-                         " Money(cents * factor)\n"),
-    with_loaded(Dir, [<<"Bank">>],
-                fun(_) ->
-                    ?assertEqual({'Some', {<<"Bank.scaled(">>, <<"_ : Bank.Money">>,
-                                           <<", factor : Int) : Bank.Money">>}},
-                                 ern_shell:signature(<<"Bank.scaled(">>)),
-                    ?assertEqual({'Some', {<<"Bank.scaled(_ : Bank.Money, ">>,
-                                           <<"factor : Int">>, <<") : Bank.Money">>}},
-                                 ern_shell:signature(<<"Bank.scaled(m, ">>))
-                end).
+    ?assertEqual({'Some', {<<"Bank.scaled(">>, <<"_ : Bank.Money">>,
+                           <<", factor : Int) : Bank.Money">>}},
+                 ern_shell:signature(<<"Bank.scaled(">>)),
+    ?assertEqual({'Some', {<<"Bank.scaled(_ : Bank.Money, ">>, <<"factor : Int">>,
+                           <<") : Bank.Money">>}},
+                 ern_shell:signature(<<"Bank.scaled(m, ">>)).
 
 %% report §11.2: an input entered while another runs waits, and runs after
 %% it, in the order entered. A regression test: the session took such an

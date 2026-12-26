@@ -3,16 +3,12 @@
 %% fixtures/outputs/<name>.out, since prints from different processes interleave
 %% by scheduling; the launcher, the signals and the streams; `Os`; and the
 %% libraries' builds. Run from this directory by its Makefile. The helpers
-%% that run a command and build are exported for ern_manual_tests and
-%% ern_install_tests, the manual pages' tests and the installation's, which
-%% run as parts of their own.
+%% that run a command, build and read an example's doc block are
+%% ern_helpers', which the other tests share.
 -module(ern_integration_tests).
 
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kernel/include/file.hrl").
-
--export([del/1, unstamped_lines/1, block/2, shown/2, quotes/2, build/1, sh/1, sh/2, succeed/1,
-         succeed/2]).
 
 %% Report §11.1: an example compiled into test/build, the libraries' builds
 %% on its load path as on every job's (Appendix G), libs/ansi among them,
@@ -21,10 +17,6 @@
 
 %% A program kept for the tests, compiled into test/build.
 -define(BUILD_PROGRAM, "--source-root fixtures/programs --build-root build ").
-
-%% Report §11.2: the time a line of standard error begins with where it is
-%% a file or a pipe.
--define(STAMP, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z ").
 
 %% The programs kept for the tests. Each example is built and run, or
 %% connected to, by a test of its own below, snake but played by
@@ -43,8 +35,8 @@ programs_test_() ->
       || Name <- ?PROGRAMS]}.
 
 program(Build, Name) ->
-    0 = build(Build ++ Name ++ ".ern"),
-    {0, Output} = sh("../bin/ern run build/" ++ Name ++ ".erc"),
+    0 = ern_helpers:build(Build ++ Name ++ ".ern"),
+    {0, Output} = ern_helpers:sh("../bin/ern run build/" ++ Name ++ ".erc"),
     ?assertEqual(expected(Name), unstamped(sorted_lines(Output))).
 
 %% report §11.1: the echo measurement, kept for the tests, compiles as `ern
@@ -53,7 +45,7 @@ compiles_test_() ->
     ern_harness:counted_test({waits, 1}, fun compiles/0).
 
 compiles() ->
-    0 = build(?BUILD_PROGRAM ++ "fixtures/programs/echo.ern"),
+    0 = ern_helpers:build(?BUILD_PROGRAM ++ "fixtures/programs/echo.ern"),
     ?assert(filelib:is_regular("build/echo.erc")).
 
 %% report §2.2: an example's doc block is read as the toolchain's lexer
@@ -63,7 +55,7 @@ compiles() ->
 %% helpers.
 doc_read_as_lexed_test() ->
     Dir = "build/doc_read",
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     ok = filelib:ensure_path(Dir),
     Path = Dir ++ "/x.ern",
     ok = file:write_file(Path, <<"// lead\n"
@@ -79,9 +71,9 @@ doc_read_as_lexed_test() ->
                                  "//!   connected`\n"
                                  "\n"
                                  "export fn main() : Unit = Io.println(\"x\")\n">>),
-    Lines = doc_lines(Path),
-    ?assertEqual([[<<"$ ern run x.erc">>, <<"x">>]], blocks(Lines, [])),
-    ?assert(is_quoted(Lines, "the peer c connected")).
+    Lines = ern_helpers:doc_lines(Path),
+    ?assertEqual([[<<"$ ern run x.erc">>, <<"x">>]], ern_helpers:code_blocks(Lines, [])),
+    ?assert(ern_helpers:is_quoted(Lines, "the peer c connected")).
 
 %% report §8.1, §11.1, §11.2: hello as its doc block runs it. A regression
 %% test, written with the example.
@@ -104,17 +96,17 @@ wc_test_() ->
 
 wc() ->
     ?assertEqual([0, 0, 0], as_shown("wc.ern")),
-    0 = build(?BUILD ++ "../examples/wc.ern"),
+    0 = ern_helpers:build(?BUILD ++ "../examples/wc.ern"),
     ?assertEqual({1, <<"wc: fixtures/input/absent.txt: no such file or directory\n"
                        "2 5 24 fixtures/input/two_lines.txt\n2 5 24 total\n">>},
-                 sh("../bin/ern run build/wc.erc fixtures/input/absent.txt"
+                 ern_helpers:sh("../bin/ern run build/wc.erc fixtures/input/absent.txt"
                     " fixtures/input/two_lines.txt")),
-    ?assertEqual({2, <<"usage: wc file...\n">>}, sh("../bin/ern run build/wc.erc")),
+    ?assertEqual({2, <<"usage: wc file...\n">>}, ern_helpers:sh("../bin/ern run build/wc.erc")),
     ?assertEqual({0, <<"1 3 13 fixtures/input/unended.txt\n1 3 13 total\n">>},
-                 sh("../bin/ern run build/wc.erc fixtures/input/unended.txt")),
+                 ern_helpers:sh("../bin/ern run build/wc.erc fixtures/input/unended.txt")),
     ok = file:write_file("build/crlf_lines.txt", <<"a\r\nb\r\n">>),
     ?assertEqual({0, <<"2 2 6 build/crlf_lines.txt\n2 2 6 total\n">>},
-                 sh("../bin/ern run build/wc.erc build/crlf_lines.txt")).
+                 ern_helpers:sh("../bin/ern run build/wc.erc build/crlf_lines.txt")).
 
 %% report §12.1, E.16: without a terminal snake has no keys, so it says so
 %% and ends with status 1 before it draws. A regression test: it drew a
@@ -124,13 +116,13 @@ wc() ->
 snake_without_terminal_test_() ->
     ern_harness:counted_test({waits, 4},
      fun() ->
-         0 = build(?BUILD ++ "../examples/snake.ern"),
+         0 = ern_helpers:build(?BUILD ++ "../examples/snake.ern"),
          ?assertEqual({1, <<"snake needs a terminal, since its keys are the game's input\n">>},
-                      sh("../bin/ern run build/snake.erc < /dev/null")),
+                      ern_helpers:sh("../bin/ern run build/snake.erc < /dev/null")),
          ?assertEqual({2, <<"usage: snake [seed]\n">>},
-                      sh("../bin/ern run build/snake.erc x < /dev/null")),
+                      ern_helpers:sh("../bin/ern run build/snake.erc x < /dev/null")),
          ?assertEqual({2, <<"usage: snake [seed]\n">>},
-                      sh("../bin/ern run build/snake.erc 1 2 < /dev/null"))
+                      ern_helpers:sh("../bin/ern run build/snake.erc 1 2 < /dev/null"))
      end).
 
 %% report Appendix E.24, examples/snake.ern: snake's own tests, which `ern
@@ -140,9 +132,9 @@ snake_without_terminal_test_() ->
 snake_own_tests_test_() ->
     ern_harness:counted_test({waits, 2},
      fun() ->
-         0 = build("--source-root ../examples --build-root build/snake_own"
+         0 = ern_helpers:build("--source-root ../examples --build-root build/snake_own"
                    " ../examples/snake.ern"),
-         {0, Output} = sh("../bin/ern test build/snake_own/snake.erc"),
+         {0, Output} = ern_helpers:sh("../bin/ern test build/snake_own/snake.erc"),
          Lines = [Line || Line <- binary:split(Output, <<"\n">>, [global]), Line =/= <<>>],
          ?assertEqual(2, length([Line || Line <- Lines,
                                          binary:match(Line, <<": passed">>) =/= nomatch]))
@@ -176,13 +168,13 @@ services_test_() ->
 
 services() ->
     ?assertEqual([0, 0, 0], as_shown("services.ern", fun lists:sort/1)),
-    0 = build(?BUILD ++ "../examples/services.ern"),
+    0 = ern_helpers:build(?BUILD ++ "../examples/services.ern"),
     ?assertEqual({0, <<"pears: 5\napples: 1\naudit: #1 add pears 5, #2 add apples 1\n"
                        "commands: add KEY COUNT, take KEY COUNT, count KEY, audit\n">>},
-                 sh("printf 'add pears 5\\nadd apples 1\\naudit\\nsell pears 1\\n'"
+                 ern_helpers:sh("printf 'add pears 5\\nadd apples 1\\naudit\\nsell pears 1\\n'"
                     " | ../bin/ern run build/services.erc")),
     Ended = <<"the store has ended, past its group's limit: Killed">>,
-    ?assert(quotes("services.ern", Ended)),
+    ?assert(ern_helpers:quotes("services.ern", Ended)),
     Open = open_port({spawn, "../bin/ern run build/services.erc 2>/dev/null"},
                      [exit_status, binary]),
     true = port_command(Open, lists:duplicate(4, "take apples 1\n")),
@@ -239,11 +231,12 @@ word_frequency_test_() ->
 
 word_frequency() ->
     ?assertEqual([0, 0, 0], as_shown("word_frequency.ern", fun hashed_as_set/1)),
-    0 = build(?BUILD ++ "../examples/word_frequency.ern"),
+    0 = ern_helpers:build(?BUILD ++ "../examples/word_frequency.ern"),
     ?assertEqual({2, <<"usage: word_frequency file\n">>},
-                 sh("../bin/ern run build/word_frequency.erc")),
+                 ern_helpers:sh("../bin/ern run build/word_frequency.erc")),
     ?assertEqual({1, <<"word_frequency: fixtures/input/absent.txt: no such file or directory\n">>},
-                 sh("../bin/ern run build/word_frequency.erc fixtures/input/absent.txt")).
+                 ern_helpers:sh("../bin/ern run build/word_frequency.erc"
+                                " fixtures/input/absent.txt")).
 
 %% report §6.10, §8.7, §11.1, Appendix E.28: the upgrade example's second
 %% build, built as a directory and run without `--config-dir`, as its doc
@@ -276,12 +269,13 @@ interpreter_test_() ->
 
 interpreter() ->
     ?assertEqual([0, 0, 0], as_shown("interpreter.ern")),
-    0 = build(?BUILD ++ "../examples/interpreter.ern"),
-    {0, Output} = sh("../bin/ern run build/interpreter.erc < fixtures/input/interpreter.in"),
+    0 = ern_helpers:build(?BUILD ++ "../examples/interpreter.ern"),
+    {0, Output} =
+        ern_helpers:sh("../bin/ern run build/interpreter.erc < fixtures/input/interpreter.in"),
     ?assertEqual(expected("interpreter"), sorted_lines(Output)),
     Long = "build/interpreter_long.in",
     ok = file:write_file(Long, ["1 + 2\n1 + ", lists:duplicate(1300000, $9), "\n3 * 4\n"]),
-    {0, LongOutput} = sh("../bin/ern run build/interpreter.erc < " ++ Long),
+    {0, LongOutput} = ern_helpers:sh("../bin/ern run build/interpreter.erc < " ++ Long),
     ?assertEqual([<<"3">>, <<"error: number too large at 4">>, <<"12">>],
                  binary:split(LongOutput, <<"\n">>, [global, trim])).
 
@@ -303,16 +297,16 @@ file_sync() ->
     Example = shown_copy("file_sync.ern"),
     {Made, [{<<"cd sync">>, []}, {Run, Printed}]} =
         lists:splitwith(fun({Command, _}) -> Command =/= <<"cd sync">> end,
-                        runs("file_sync.ern")),
+                        ern_helpers:runs("file_sync.ern")),
     [?assertEqual({Command, [], {0, <<>>}},
-                  {Command, Shown, sh(launched(Command), [{cd, Example}])})
+                  {Command, Shown, ern_helpers:sh(launched(Command), [{cd, Example}])})
      || {Command, Shown} <- Made],
     %% its own tests: a peer's path is stored only where it names a file in
     %% the directory, a regression test: a peer's `../x` was written outside
     %% it
     ?assertEqual({0, <<"a peer's path is stored only where it names a file here: passed\n"
                        "1 case, 0 failed\n">>},
-                 sh(launched(<<"ern test file_sync.erc">>), [{cd, Example}])),
+                 ern_helpers:sh(launched(<<"ern test file_sync.erc">>), [{cd, Example}])),
     Dir = filename:join(Example, "sync"),
     Mtime = fun(Relative) ->
                 {ok, #file_info{mtime = Seconds}} = file:read_file_info(Dir ++ Relative,
@@ -361,7 +355,8 @@ file_sync_first_listing_test_() ->
 
 file_sync_first_listing() ->
     %% a build root of its own, since file_sync_test_ builds beside it
-    0 = build("--source-root ../examples --build-root build/first ../examples/file_sync.ern"),
+    0 = ern_helpers:build("--source-root ../examples --build-root build/first"
+                          " ../examples/file_sync.ern"),
     Dir = "build/file_sync_first",
     ok = reset(Dir),
     ok = file:write_file(Dir ++ "/a/notes.txt", <<"old note\n">>),
@@ -383,7 +378,7 @@ file_sync_first_listing() ->
     ?assertEqual({ok, <<"new note\n">>}, file:read_file(Dir ++ "/a/notes.txt")).
 
 reset(Dir) ->
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     ok = filelib:ensure_path(Dir ++ "/a"),
     ok = filelib:ensure_path(Dir ++ "/b").
 
@@ -394,41 +389,17 @@ make_older(File) ->
               calendar:datetime_to_gregorian_seconds(calendar:local_time()) - 7200),
     file:change_time(File, Older).
 
-%% A directory removed whole, each directory under it made writable first,
-%% since a test that ended early, its time run out, may leave one
-%% read-only, and nothing in one can be removed: the install test's
-%% `closed`, so left, stopped the next run's cleanup with `eexist`.
--spec del(file:filename()) -> ok.
-del(Dir) ->
-    opened(Dir),
-    case file:del_dir_r(Dir) of
-        ok -> ok;
-        {error, enoent} -> ok
-    end.
-
-%% Each directory under Path, Path among them, made writable and readable by
-%% its owner, a link left as it is.
-opened(Path) ->
-    case file:read_link_info(Path) of
-        {ok, #file_info{type = directory, mode = Mode}} ->
-            ok = file:change_mode(Path, Mode bor 8#700),
-            {ok, Names} = file:list_dir_all(Path),
-            lists:foreach(fun(Name) -> opened(filename:join(Path, Name)) end, Names);
-        _ ->
-            ok
-    end.
-
 %% del/1 removes a tree that holds a read-only directory with a file in it,
 %% as a test that ran out of time leaves one. A regression test, written
 %% after the install test's `closed` stopped the next run's cleanup with
 %% `eexist`; a directory another user owns is not covered.
 del_read_only_test() ->
     Dir = filename:absname("build/del_read_only"),
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     ok = filelib:ensure_path(Dir ++ "/closed/x"),
     ok = file:write_file(Dir ++ "/closed/x/file", <<"held\n">>),
     ok = file:change_mode(Dir ++ "/closed", 8#555),
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     ?assertNot(filelib:is_dir(Dir)).
 
 %% A program that runs until it is stopped: started in Dir, its standard
@@ -532,7 +503,7 @@ hangup() ->
                           "    Clock.sleep(", ern_harness:wait_ms_text(), ");\n"
                           "    Io.println(\"late\")\n"
                           "}\n"]),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/waits.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/waits.ern"),
     ?assertEqual({129, [<<"running">>]},
                  run_for(Dir, "../../../bin/ern run waits.erc",
                          fun() -> has_printed(Dir, <<"running">>) end, "HUP")).
@@ -564,8 +535,8 @@ out_of_memory() ->
                          "    let _ = spawnMonitored(fn() = grow([]), Ended);\n"
                          "    receive { Ended(_) -> Io.println(\"main was told\") }\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/grows.ern"),
-    {Status, Output} = sh("sh -c 'cd " ++ Dir ++ " && ulimit -v 3000000"
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/grows.ern"),
+    {Status, Output} = ern_helpers:sh("sh -c 'cd " ++ Dir ++ " && ulimit -v 3000000"
                           " && ../../../bin/ern run grows.erc'"),
     ?assertEqual(1, Status),
     ?assertMatch({_, _}, binary:match(Output, <<"Cannot allocate">>)),
@@ -601,7 +572,7 @@ file_limit() ->
     #{server := {Certificate, Key}} = ern_tcp_tests:pki(),
     {ok, _} = file:copy(Certificate, Dir ++ "/cert.pem"),
     {ok, _} = file:copy(Key, Dir ++ "/key.pem"),
-    ok = file:write_file(Dir ++ "/limit.ern", <<"
+    ok = file:write_file(Dir ++ "/limit.ern", [<<"
 // Listeners opened until the host refuses one, which is said, each kept, so
 // that the run's files stay at the operating system's limit.
 fn filled(listeners : List(Address(Tcp.ListenerMsg))) : List(Address(Tcp.ListenerMsg)) =
@@ -629,19 +600,20 @@ fn tls() : Either(Io.Error, Unit) =
 
 // A connection to the door, made before the limit, then each request at it.
 fn knocked(door : Address(Tcp.ListenerMsg), port : Int) : Unit receiving Down = {
-    Io.println(\"client: \" <> Io.show(opened(Tcp.connect(\"127.0.0.1\", port, 5000))));
+    Io.println(\"client: \" <> Io.show(opened(Tcp.connect(\"127.0.0.1\", port, waitMs()))));
     let listeners = filled([]);
-    Io.println(\"connect: \" <> Io.show(opened(Tcp.connect(\"127.0.0.1\", port, 5000))));
-    Io.println(\"accept: \" <> Io.show(opened(Tcp.accept(door, 5000))));
-    Io.println(\"read: \" <> Io.show(Either.map(Fs.read(Path.join([\"limit.ern\"]), 5000),
+    Io.println(\"connect: \" <> Io.show(opened(Tcp.connect(\"127.0.0.1\", port, waitMs()))));
+    Io.println(\"accept: \" <> Io.show(opened(Tcp.accept(door, waitMs()))));
+    Io.println(\"read: \" <> Io.show(Either.map(Fs.read(Path.join([\"limit.ern\"]), waitMs()),
                                                fn(_) = Unit)));
-    Io.println(\"list: \" <> Io.show(Either.map(Fs.list(Path.join([\".\"]), 5000), fn(_) = Unit)));
-    Io.println(\"open: \" <> Io.show(opened(Fs.open(Path.join([\"limit.ern\"]), 5000))));
+    Io.println(\"list: \" <> Io.show(Either.map(Fs.list(Path.join([\".\"]), waitMs()),
+                                               fn(_) = Unit)));
+    Io.println(\"open: \" <> Io.show(opened(Fs.open(Path.join([\"limit.ern\"]), waitMs()))));
     let cat = Os.command(\"cat\", []);
     Io.println(\"start: \" <> Io.show(opened(Os.start(cat))));
     let size = Terminal.Size(rows = 24, columns = 80);
     Io.println(\"startTerminal: \" <> Io.show(opened(Os.startTerminal(cat, size))));
-    Io.println(\"run: \" <> Io.show(Either.map(Os.run(cat, 5000), fn(_) = Unit)));
+    Io.println(\"run: \" <> Io.show(Either.map(Os.run(cat, waitMs()), fn(_) = Unit)));
     Io.println(\"encode: \" <> Base64.encode(<<1, 2, 3>>));
     Io.println(\"parse: \" <> Io.show(Either.map(Json.parse(\"[1]\"), Json.encode)));
     Io.println(\"listenTls: \" <> Io.show(tls()));
@@ -652,7 +624,7 @@ fn knocked(door : Address(Tcp.ListenerMsg), port : Int) : Unit receiving Down = 
             closed(first);
             closed(second);
             closed(third);
-            Io.println(\"after a close: \" <> Io.show(opened(Tcp.accept(door, 5000))));
+            Io.println(\"after a close: \" <> Io.show(opened(Tcp.accept(door, waitMs()))));
             Io.println(\"after a close: \" <> Io.show(tls()))
         }
       | _ -> Unit
@@ -667,9 +639,9 @@ export fn main() : Unit receiving Down =
         }
       | Left(error) -> Io.println(Io.show(error))
     }
-">>),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/limit.ern"),
-    {Status, Output} = sh("sh -c 'cd " ++ Dir ++ " && ulimit -n 64"
+">>, ern_harness:wait_ms_declaration()]),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/limit.ern"),
+    {Status, Output} = ern_helpers:sh("sh -c 'cd " ++ Dir ++ " && ulimit -n 64"
                           " && ../../../bin/ern run limit.erc 2> stderr.txt'"),
     ?assertEqual(0, Status),
     Refused = "Io.AtLimit(\"too many open files\")",
@@ -686,7 +658,7 @@ export fn main() : Unit receiving Down =
                  string:split(unicode:characters_to_list(Output), "\n", all)),
     {ok, Said} = file:read_file(Dir ++ "/stderr.txt"),
     ?assertMatch({match, _},
-                 re:run(Said, "\\A[0-9T:.-]+Z the process <process\\.[0-9]+> of"
+                 re:run(Said, "\\A" ++ ern_helpers:stamp() ++ " the process <process\\.[0-9]+> of"
                               " Limit\\.knocked:[0-9]+ faulted: division by zero\n"
                               "    erlang:'div'/2\n    Limit\\.knocked:[0-9]+\n\\z")).
 
@@ -709,7 +681,7 @@ tls_window() ->
     #{server := {Certificate, Key}} = ern_tcp_tests:pki(),
     {ok, _} = file:copy(Certificate, Dir ++ "/cert.pem"),
     {ok, _} = file:copy(Key, Dir ++ "/key.pem"),
-    ok = file:write_file(Dir ++ "/window.ern", <<"
+    ok = file:write_file(Dir ++ "/window.ern", [<<"
 // Listeners opened until the host refuses one, which is said, each kept, so
 // that the run's files stay at the operating system's limit.
 fn filled(listeners : List(Address(Tcp.ListenerMsg))) : List(Address(Tcp.ListenerMsg)) =
@@ -734,7 +706,7 @@ fn tried(port : Int) : Unit receiving Down =
     match filled([]) {
         first :: _ -> {
             closed(first);
-            match Tcp.connectTls(\"127.0.0.1\", port, Tcp.Unverified, 5000) {
+            match Tcp.connectTls(\"127.0.0.1\", port, Tcp.Unverified, waitMs()) {
                 Right(_) -> Io.println(\"connectTls: connected\")
               | Left(error) -> Io.println(\"connectTls: \" <> Io.show(error))
             }
@@ -750,9 +722,9 @@ export fn main() : Unit receiving Down =
         }
       | Left(error) -> Io.println(Io.show(error))
     }
-">>),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/window.ern"),
-    {Status, Output} = sh("sh -c 'cd " ++ Dir ++ " && ulimit -n 64"
+">>, ern_harness:wait_ms_declaration()]),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/window.ern"),
+    {Status, Output} = ern_helpers:sh("sh -c 'cd " ++ Dir ++ " && ulimit -n 64"
                           " && ../../../bin/ern run window.erc 2> stderr.txt'"),
     ?assertEqual({0, ["listen: Io.AtLimit(\"too many open files\")",
                       "connectTls: Io.Other(\"undef\")", ""]},
@@ -786,7 +758,7 @@ interrupt() ->
                          "    let _ = Io.readLine();\n"
                          "    Io.println(\"late\")\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/waits.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/waits.ern"),
     Program = open_port({spawn_executable, filename:absname("../bin/ern")},
                         [{args, ["run", "waits.erc"]}, {cd, Dir}, exit_status, stderr_to_stdout,
                          binary]),
@@ -811,15 +783,14 @@ shout_test_() ->
     ern_harness:counted_test({waits, 8}, fun shout/0).
 
 shout() ->
-    0 = build(?BUILD ++ "../examples/shout.ern"),
+    0 = ern_helpers:build(?BUILD ++ "../examples/shout.ern"),
     Server = open_port({spawn, "../bin/ern run build/shout.erc"},
                        [exit_status, stderr_to_stdout, binary]),
-    {os_pid, OsPid} = erlang:port_info(Server, os_pid),
     try
-        [Listening] = shown("shout.ern", "ern run shout.erc"),
+        [Listening] = ern_helpers:shown("shout.ern", "ern run shout.erc"),
         Port = listening_port(Server, binary:replace(Listening, <<"PORT">>, <<"([0-9]+)">>)),
         Socket = ern_harness:connected(Port, [{packet, line}]),
-        Typed = shown("shout.ern", "nc 127.0.0.1 PORT"),
+        Typed = ern_helpers:shown("shout.ern", "nc 127.0.0.1 PORT"),
         ?assertEqual(4, length(Typed)),
         [begin
              ok = gen_tcp:send(Socket, <<Line/binary, "\n">>),
@@ -833,8 +804,7 @@ shout() ->
         ?assertEqual({ok, <<"PARTS\n">>}, ern_harness:received(Socket, 0)),
         gen_tcp:close(Socket)
     after
-        os:cmd("kill " ++ integer_to_list(OsPid)),
-        try port_close(Server) catch _:_ -> true end
+        ern_harness:closed(Server)
     end.
 
 %% report Appendix E.18, E.1, §12: shout at the limit of open files logs
@@ -851,7 +821,7 @@ shout_at_the_limit_test_() ->
     ern_harness:counted_test({waits, 5}, fun shout_at_the_limit/0).
 
 shout_at_the_limit() ->
-    0 = build(?BUILD ++ "../examples/shout.ern"),
+    0 = ern_helpers:build(?BUILD ++ "../examples/shout.ern"),
     Server = open_port({spawn, "sh -c 'ulimit -n 64 && exec ../bin/ern run build/shout.erc'"},
                        [exit_status, stderr_to_stdout, binary]),
     try
@@ -983,8 +953,9 @@ ets() ->
                          "    Ets.close(t);\n"
                          "    Ets.put(t, \"a\", 3)\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " --build-root " ++ Dir ++ " " ++ Dir ++ "/tables.ern"),
-    {1, Output} = sh("../bin/ern run " ++ Dir ++ "/tables.erc"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " --build-root " ++ Dir ++ " " ++ Dir
+                          ++ "/tables.ern"),
+    {1, Output} = ern_helpers:sh("../bin/ern run " ++ Dir ++ "/tables.erc"),
     %% what the program prints and the fault's line come on two streams
     Lines = unstamped(binary:split(Output, <<"\n">>, [global, trim])),
     ?assert(lists:member(<<"#(Some(2), 1, false)">>, Lines)),
@@ -997,8 +968,9 @@ ets() ->
                          "    Ets.close(t);\n"
                          "    Io.println(Int.toString(Ets.size(t)))\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " --build-root " ++ Dir ++ " " ++ Dir ++ "/sized.ern"),
-    {1, Sized} = sh("../bin/ern run " ++ Dir ++ "/sized.erc"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " --build-root " ++ Dir ++ " " ++ Dir
+                          ++ "/sized.ern"),
+    {1, Sized} = ern_helpers:sh("../bin/ern run " ++ Dir ++ "/sized.erc"),
     ?assert(lists:member(<<"Sized.main faulted: the table has ended">>,
                          unstamped(binary:split(Sized, <<"\n">>, [global, trim])))).
 
@@ -1013,10 +985,10 @@ stdin_test_() ->
     ern_harness:counted_test({waits, 9}, fun stdin/0).
 
 stdin() ->
-    [0 = build("--source-root fixtures/stdin --build-root build/stdin fixtures/stdin/"
+    [0 = ern_helpers:build("--source-root fixtures/stdin --build-root build/stdin fixtures/stdin/"
                ++ Program ++ ".ern") || Program <- ["lines", "stream", "chunks", "restarted"]],
     Launch = fun(Input, Program) ->
-                 sh("printf '" ++ Input ++ "' | LANG=C ../bin/ern run build/stdin/"
+                 ern_helpers:sh("printf '" ++ Input ++ "' | LANG=C ../bin/ern run build/stdin/"
                     ++ Program ++ ".erc")
              end,
     ?assertEqual({0, <<"[h", 16#e9/utf8, "] 2\n[zw", 16#4e2d/utf8, "] 3\n[] 0\n[last] 4\nend\n">>},
@@ -1025,8 +997,8 @@ stdin() ->
     %% orders against each other, so each is compared alone
     ErrorFile = "build/stdin/stderr",
     ?assertEqual({1, <<"[ok] 2\n">>},
-                 sh("printf 'ok\\n\\377\\nnext\\n' | LANG=C ../bin/ern run build/stdin/lines.erc 2>"
-                    ++ ErrorFile)),
+                 ern_helpers:sh("printf 'ok\\n\\377\\nnext\\n' | LANG=C ../bin/ern run"
+                                " build/stdin/lines.erc 2>" ++ ErrorFile)),
     {ok, Said} = file:read_file(ErrorFile),
     ?assertEqual([<<"Lines.main faulted: the standard input is not UTF-8: \\xFF">>],
                  untraced(unstamped(sorted_lines(Said)))),
@@ -1043,7 +1015,8 @@ stdin() ->
     %% running
     {In, Out} = {fifo("build/stdin/in"), fifo("build/stdin/out")},
     ?assertEqual({0, <<"1\n1\nend\n">>},
-                 sh("sh -c 'timeout -s KILL " ++ integer_to_list(ern_harness:wait_ms() div 1000)
+                 ern_helpers:sh("sh -c 'timeout -s KILL "
+                    ++ integer_to_list(ern_harness:wait_ms() div 1000)
                     ++ " ../bin/ern run build/stdin/chunks.erc < " ++ In ++ " > " ++ Out
                     ++ " & p=$!; exec 3> " ++ In ++ " 4< " ++ Out ++ "; printf a >&3; "
                     "read first <&4; printf b >&3; exec 3>&-; echo \"$first\"; cat <&4; "
@@ -1057,7 +1030,8 @@ stdin() ->
     %% old run's read took the first line for no one
     {ReaderIn, ReaderOut} = {fifo("build/stdin/restarted_in"), fifo("build/stdin/restarted_out")},
     ?assertEqual({0, <<"restarted\nread: a\nread: b\nread: c\n">>},
-                 sh("sh -c 'timeout -s KILL " ++ integer_to_list(ern_harness:wait_ms() div 1000)
+                 ern_helpers:sh("sh -c 'timeout -s KILL "
+                    ++ integer_to_list(ern_harness:wait_ms() div 1000)
                     ++ " ../bin/ern run build/stdin/restarted.erc < " ++ ReaderIn ++ " > "
                     ++ ReaderOut ++ " 2> build/stdin/restarted_err & p=$!; exec 3> " ++ ReaderIn
                     ++ " 4< " ++ ReaderOut ++ "; read first <&4; printf \"a\\nb\\nc\\n\" >&3; "
@@ -1092,25 +1066,28 @@ os() ->
                          "    Io.println(Io.show(Os.getEnv(\"ERN_BAD\")))\n"
                          "}\n"),
     ok = file:write_file(SourceRoot ++ "/temp.ern",
-                         "export fn main() : Unit = Io.println(Io.show(Fs.makeTempDir(5000)))\n"),
-    0 = build("--source-root build/os/src --build-root build/os build/os/src"),
+                         ["export fn main() : Unit =\n"
+                          "    Io.println(Io.show(Fs.makeTempDir(waitMs())))\n",
+                          ern_harness:wait_ms_declaration()]),
+    0 = ern_helpers:build("--source-root build/os/src --build-root build/os build/os/src"),
     lists:foreach(
       fun(Locale) ->
           Launch = "env LC_ALL=" ++ Locale ++ " ../bin/ern run build/os/",
-          ?assertEqual({2, <<"[\"a b\", \"--x\"]\n">>}, sh(Launch ++ "args.erc 'a b' --x")),
+          ?assertEqual({2, <<"[\"a b\", \"--x\"]\n">>},
+                       ern_helpers:sh(Launch ++ "args.erc 'a b' --x")),
           ?assertEqual({1, <<"ern run: argument 2 is not UTF-8\n">>},
-                       sh(Launch ++ "args.erc ok \"$(printf '\\377')\"")),
+                       ern_helpers:sh(Launch ++ "args.erc ok \"$(printf '\\377')\"")),
           ?assertEqual({1, <<"ern build: a word that is not UTF-8: n\\xFFme.ern\n">>},
-                       sh("env LC_ALL=" ++ Locale
+                       ern_helpers:sh("env LC_ALL=" ++ Locale
                           ++ " ../bin/ern build \"$(printf 'n\\377me.ern')\"")),
-          {Status, Output} = sh("env ERN_OK=\"$(printf 'caf\\303\\251')\" "
+          {Status, Output} = ern_helpers:sh("env ERN_OK=\"$(printf 'caf\\303\\251')\" "
                                 "ERN_BAD=\"$(printf 'caf\\351')\" " ++ Launch ++ "env.erc"),
           ?assertNotEqual(0, Status),
           ?assertMatch({0, _}, binary:match(Output, <<"#(Some(\"caf", 16#e9/utf8,
                                                       "\"), None)\n">>)),
           ?assertMatch({_, _}, binary:match(Output, <<"faulted: the environment variable"
                                                       " ERN_BAD is not UTF-8">>)),
-          {TempStatus, Temp} = sh("env TMPDIR=\"$(printf '/tmp/caf\\351')\" " ++ Launch
+          {TempStatus, Temp} = ern_helpers:sh("env TMPDIR=\"$(printf '/tmp/caf\\351')\" " ++ Launch
                                   ++ "temp.erc"),
           ?assertEqual(1, TempStatus),
           ?assertMatch({_, _}, binary:match(Temp, <<"faulted: the environment variable"
@@ -1153,9 +1130,9 @@ given_environment() ->
             "      | Left(_) -> Io.println(\"not run\")\n"
             "    }\n"
             "}\n"]),
-    0 = build("--source-root build/given/src --build-root build/given build/given/src"),
+    0 = ern_helpers:build("--source-root build/given/src --build-root build/given build/given/src"),
     %% under a shell of its own, since the host runs a command by `exec`
-    {0, Output} = sh("sh -c 'echo \"$PATH\"; unset EMU;"
+    {0, Output} = ern_helpers:sh("sh -c 'echo \"$PATH\"; unset EMU;"
                      " BINDIR=mine ERL_LIBS=/given ERL_CRASH_DUMP_SECONDS=7"
                      " ERL_OTP29_FLAGS=+given ERL_ROOTDIR=/nonexistent ERL_MAX_PORTS=2048"
                      " ../bin/ern run build/given/given.erc'"),
@@ -1184,9 +1161,10 @@ only_environment() ->
             "      | Left(error) -> Io.println(Io.show(error))\n"
             "    }\n"
             "}\n"]),
-    0 = build("--source-root build/only/src --build-root build/only build/only/src"),
+    0 = ern_helpers:build("--source-root build/only/src --build-root build/only build/only/src"),
     %% under a shell of its own, as given_environment/0 runs one
-    {0, Output} = sh("sh -c 'BINDIR=mine ERL_LIBS=/given ../bin/ern run build/only/only.erc'"),
+    {0, Output} =
+        ern_helpers:sh("sh -c 'BINDIR=mine ERL_LIBS=/given ../bin/ern run build/only/only.erc'"),
     ?assertEqual(<<"Some(\"\")\n">>, Output).
 
 %% report §11, §12.5: `ern` starts the host without the limit of ports the
@@ -1204,15 +1182,16 @@ host_port_limit() ->
                          "foreign fn host(item : Foreign.Term) : Int = \"erlang:system_info/1\"\n"
                          "export fn main() : Unit ="
                          " Io.println(Int.toString(host(Foreign.atom(\"port_limit\"))))\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/ports.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/ports.ern"),
     Bare = "erl -noshell -eval"
            " 'io:format(\"~B~n\", [erlang:system_info(port_limit)]), halt().'",
-    {0, Own} = sh("env -u ERL_AFLAGS -u ERL_FLAGS -u ERL_ZFLAGS -u ERL_OTP29_FLAGS"
+    {0, Own} = ern_helpers:sh("env -u ERL_AFLAGS -u ERL_FLAGS -u ERL_ZFLAGS -u ERL_OTP29_FLAGS"
                   " -u ERL_MAX_PORTS " ++ Bare),
     %% the test's premise, that the variable moves a bare host's limit
-    ?assertEqual({0, <<"2048\n">>}, sh("env ERL_MAX_PORTS=2048 " ++ Bare)),
+    ?assertEqual({0, <<"2048\n">>}, ern_helpers:sh("env ERL_MAX_PORTS=2048 " ++ Bare)),
     ?assertNotEqual(<<"2048\n">>, Own),
-    ?assertEqual({0, Own}, sh("env ERL_MAX_PORTS=2048 ../bin/ern run " ++ Dir ++ "/ports.erc")).
+    ?assertEqual({0, Own},
+                 ern_helpers:sh("env ERL_MAX_PORTS=2048 ../bin/ern run " ++ Dir ++ "/ports.erc")).
 
 %% report Appendix E.23, §6.9: a program run end to end under a terminal
 %% from Ernest: its process's site `Os.startTerminal`, its size set by
@@ -1267,11 +1246,11 @@ terminal_program() ->
             "      | Right(Os.Exited(status)) -> Right(#(String.fromUtf8(acc), status))\n"
             "      | Left(error) -> Left(error)\n"
             "    }\n"]),
-    0 = build("--source-root build/sized/src --build-root build/sized build/sized/src"),
+    0 = ern_helpers:build("--source-root build/sized/src --build-root build/sized build/sized/src"),
     ?assertEqual({0, <<"Os.startTerminal\nRight(Unit)\nRight(Unit)\n"
                        "Right(#(Some(\"hi\\r\\n30 100 hi\\r\\n\"), 3))\n"
                        "Left(Io.NotATerminal)\nIo.Invalid\n">>},
-                 sh("../bin/ern run build/sized/sized.erc")).
+                 ern_helpers:sh("../bin/ern run build/sized/sized.erc")).
 
 %% report Appendix E.23: a program is killed by the host's kill signal, sent
 %% to it and to its process group at once with no signal before it, at each
@@ -1292,7 +1271,7 @@ killed_by_the_kill_signal_test_() ->
 
 killed_by_the_kill_signal() ->
     Dir = filename:absname("build/killed"),
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     ok = filelib:ensure_path(Dir),
     ok = file:write_file(
            filename:join(Dir, "killed.ern"),
@@ -1373,7 +1352,7 @@ killed_by_the_kill_signal() ->
            " child \"$log\" &\n"
            "echo parent\n"
            "wait\n"),
-    0 = build("--source-root " ++ Dir ++ " --build-root " ++ Dir ++ " " ++ Dir),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " --build-root " ++ Dir ++ " " ++ Dir),
     Ways = [{"kill", none, 0}, {"owner", none, 0}, {"return", none, 0},
             {"termination", "TERM", 143}, {"wait", "KILL", 137}],
     [?assertEqual({Kind, Way, ended, <<>>}, {Kind, Way, Ended, Logged})
@@ -1449,11 +1428,11 @@ pwd_is_the_shells() ->
                          "export fn main() : Unit =\n"
                          "    Io.println(Option.withDefault(Os.getEnv(\"PWD\"),"
                          " \"unset\"))\n"),
-    0 = build("--source-root " ++ Dir ++ "/src " ++ Dir ++ "/src"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ "/src " ++ Dir ++ "/src"),
     Here = list_to_binary(filename:absname(Dir)),
     Run = fun(Setting) ->
-              sh("sh -c 'cd " ++ Dir ++ " && " ++ Setting ++ " " ++ filename:absname("../bin/ern")
-                 ++ " run src/pwd.erc'")
+              ern_helpers:sh("sh -c 'cd " ++ Dir ++ " && " ++ Setting ++ " "
+                 ++ filename:absname("../bin/ern") ++ " run src/pwd.erc'")
           end,
     Expected = {0, <<Here/binary, "\n">>},
     ?assertEqual(Expected, Run("env -u PWD")),
@@ -1482,11 +1461,12 @@ host_takes_nothing_from_where_it_runs() ->
                          "-module(ern_cwd_stub).\n-export([value/0]).\nvalue() -> 42.\n"),
     {ok, ern_cwd_stub} = compile:file(Dir ++ "/ern_cwd_stub.erl", [{outdir, Dir}]),
     Ern = filename:absname("../bin/ern"),
-    {Built, BuildOutput} = sh("sh -c 'cd " ++ Dir ++ " && ERL_COMPILER_OPTIONS="
+    {Built, BuildOutput} = ern_helpers:sh("sh -c 'cd " ++ Dir ++ " && ERL_COMPILER_OPTIONS="
                               "\"[{parse_transform,ern_no_such_transform}]\" "
                               ++ Ern ++ " build --source-root src src/plain.ern'"),
     ?assertEqual({0, <<>>}, {Built, BuildOutput}),
-    {Ran, RunOutput} = sh("sh -c 'cd " ++ Dir ++ " && " ++ Ern ++ " run src/plain.erc'"),
+    {Ran, RunOutput} =
+        ern_helpers:sh("sh -c 'cd " ++ Dir ++ " && " ++ Ern ++ " run src/plain.erc'"),
     ?assertEqual(1, Ran),
     ?assertNot(lists:member(<<"42">>, binary:split(RunOutput, <<"\n">>, [global]))),
     file:del_dir_r(Dir).
@@ -1514,12 +1494,12 @@ working_directory() ->
                           "      | Left(_) -> Io.println(\"no notes\")\n"
                           "    }\n"
                           "}\n"]),
-    0 = build("--source-root build/cwd/src --build-root build/cwd build/cwd/src"),
+    0 = ern_helpers:build("--source-root build/cwd/src --build-root build/cwd build/cwd/src"),
     Cafe = <<"build/cwd/caf", 16#c3, 16#a9>>,
     [ok = make_dir(Path) || Path <- [Cafe, <<"build/cwd/bad", 16#e9>>]],
     ok = file:write_file(<<Cafe/binary, "/notes.txt">>, <<"buy milk">>),
     Launch = fun(Glob, Locale) ->
-                 sh("sh -c 'cd build/cwd/" ++ Glob ++ " && env LC_ALL=" ++ Locale ++ " "
+                 ern_helpers:sh("sh -c 'cd build/cwd/" ++ Glob ++ " && env LC_ALL=" ++ Locale ++ " "
                     ++ filename:absname("../bin/ern") ++ " run "
                     ++ filename:absname("build/cwd/here.erc") ++ "'")
              end,
@@ -1548,12 +1528,12 @@ linked_working_directory(Dir) ->
     ok = file:write_file(filename:join(Dir, "here.ern"),
                          "export fn main() : Unit =\n"
                          "    Io.println(Path.toString(Os.workingDirectory))\n"),
-    0 = build("--source-root " ++ Dir ++ " --build-root " ++ Dir ++ " "
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " --build-root " ++ Dir ++ " "
               ++ filename:join(Dir, "here.ern")),
     ok = filelib:ensure_path(filename:join([Dir, "real", "dir"])),
     Linked = filename:join(Dir, "linked"),
     ok = file:make_symlink("real/dir", Linked),
-    {0, Output} = sh("sh -c 'cd " ++ Linked ++ " && pwd -P && pwd && "
+    {0, Output} = ern_helpers:sh("sh -c 'cd " ++ Linked ++ " && pwd -P && pwd && "
                      ++ filename:absname("../bin/ern") ++ " run "
                      ++ filename:join(Dir, "here.erc") ++ "'"),
     [Resolved, Logical, Answer, <<>>] = binary:split(Output, <<"\n">>, [global]),
@@ -1576,8 +1556,8 @@ launcher_options() ->
     ok = filelib:ensure_path("build/cwd_options"),
     ok = make_dir(Bad),
     Ern = fun(Words) ->
-              sh("sh -c 'cd build/cwd_options/bad* && " ++ filename:absname("../bin/ern") ++ " "
-                 ++ Words ++ "'")
+              ern_helpers:sh("sh -c 'cd build/cwd_options/bad* && "
+                 ++ filename:absname("../bin/ern") ++ " " ++ Words ++ "'")
           end,
     try
         ?assertEqual({0, iolist_to_binary(["ern ", ern_release:version_text(), "\n"])},
@@ -1605,8 +1585,8 @@ removed_working_directory() ->
 removed_working_directory(Dir) ->
     Gone = filename:join(Dir, "gone"),
     Ern = fun(Words) ->
-              sh("sh -c 'mkdir " ++ Gone ++ " && cd " ++ Gone ++ " && rmdir " ++ Gone ++ " && "
-                 ++ filename:absname("../bin/ern") ++ " " ++ Words ++ "'")
+              ern_helpers:sh("sh -c 'mkdir " ++ Gone ++ " && cd " ++ Gone ++ " && rmdir " ++ Gone
+                 ++ " && " ++ filename:absname("../bin/ern") ++ " " ++ Words ++ "'")
           end,
     {1, Refused} = Ern("run x.erc"),
     [Last | Notes] = lists:reverse(binary:split(Refused, <<"\n">>, [global, trim])),
@@ -1634,11 +1614,11 @@ cdpath(Dir) ->
     ok = file:write_file(filename:join(Dir, "env.ern"),
                          "export fn main() : Unit =\n"
                          "    Io.println(Io.show(Os.getEnv(\"CDPATH\")))\n"),
-    0 = build("--source-root " ++ Dir ++ " --build-root " ++ Dir ++ " "
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " --build-root " ++ Dir ++ " "
               ++ filename:join(Dir, "env.ern")),
     Decoy = filename:join(Dir, "decoy"),
     ?assertEqual({0, iolist_to_binary(["Some(\"", Decoy, "\")\n"])},
-                 sh("sh -c 'cd .. && CDPATH=" ++ Decoy ++ " bin/ern run "
+                 ern_helpers:sh("sh -c 'cd .. && CDPATH=" ++ Decoy ++ " bin/ern run "
                     ++ filename:join(Dir, "env.erc") ++ "'")).
 
 make_dir(Dir) ->
@@ -1651,14 +1631,19 @@ make_dir(Dir) ->
 %% working directory's name for a job, and names it where the path has
 %% none; `--version` reads no working directory, and needs none. A
 %% regression test: every working directory was refused as not UTF-8
-launcher_names_a_missing_iconv_test() ->
+launcher_names_a_missing_iconv_test_() ->
+    ern_harness:counted_test({waits, 2}, fun launcher_names_a_missing_iconv/0).
+
+launcher_names_a_missing_iconv() ->
     Bin = filename:absname("build/no_iconv"),
     _ = file:del_dir_r(Bin),
     ok = filelib:ensure_path(Bin),
     [ok = file:make_symlink(os:find_executable(Tool), filename:join(Bin, Tool))
      || Tool <- ["erl", "dirname", "readlink"]],
-    Ern = fun(Words) -> sh("env PATH=" ++ Bin ++ " " ++ filename:absname("../bin/ern") ++ " "
-                           ++ Words) end,
+    Ern = fun(Words) ->
+              ern_helpers:sh("env PATH=" ++ Bin ++ " " ++ filename:absname("../bin/ern") ++ " "
+                 ++ Words)
+          end,
     ?assertEqual({1, <<"ern: iconv, which tells whether the working directory's name is UTF-8,"
                        " is not on the path\n">>},
                  Ern("build x")),
@@ -1685,7 +1670,7 @@ schedulers_follow_the_processors() ->
                          "    let _ = Io.readLine();\n"
                          "    Unit\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/held.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/held.ern"),
     Run = open_port({spawn_executable, os:find_executable("taskset")},
                     [{args, ["-c", "0", filename:absname("../bin/ern"), "run", Dir ++ "/held.erc"]},
                      exit_status, binary, use_stdio, {line, 80}]),
@@ -1722,8 +1707,8 @@ stream_gone() ->
                          "    if n == 0 then Io.printlnError(\"finished\")\n"
                          "    else { Io.println(\"line\"); loop(n - 1) }\n"
                          "export fn main() : Unit = loop(100000000)\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/chatty.ern"),
-    {0, Output} = sh("sh -c '{ ../bin/ern run " ++ Dir ++ "/chatty.erc 2> " ++ Dir
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/chatty.ern"),
+    {0, Output} = ern_helpers:sh("sh -c '{ ../bin/ern run " ++ Dir ++ "/chatty.erc 2> " ++ Dir
                      ++ "/err; echo $? > " ++ Dir ++ "/status; } | head -1'"),
     ?assertEqual(<<"line\n">>, Output),
     ?assertEqual({ok, <<"141\n">>}, file:read_file(Dir ++ "/status")),
@@ -1755,13 +1740,14 @@ stream_lost_at_end() ->
     [begin
          ok = file:write_file(Dir ++ "/" ++ Name ++ ".ern",
                               "export fn main() : Unit = " ++ Body ++ "\n"),
-         0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/" ++ Name ++ ".ern")
+         0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/" ++ Name ++ ".ern")
      end || {Name, Body, _} <- Programs],
     %% the reader has gone before the program writes: it closes the pipe's
     %% one read end, then writes to the FIFO the program's side reads first
     Gone = fifo(Dir ++ "/gone"),
     Statuses = [begin
-                    {0, <<>>} = sh("sh -c '{ read gone < " ++ Gone ++ "; timeout -s KILL "
+                    {0, <<>>} = ern_helpers:sh("sh -c '{ read gone < " ++ Gone
+                                   ++ "; timeout -s KILL "
                                    ++ integer_to_list(ern_harness:wait_ms() div 1000)
                                    ++ " ../bin/ern run " ++ Dir ++ "/" ++ Name ++ ".erc "
                                    ++ Redirect ++ "; echo $? > " ++ Dir
@@ -1792,7 +1778,7 @@ drained_output_test_() ->
 
 drained_output() ->
     Dir = "build/drained",
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     ok = filelib:ensure_path(Dir),
     Count = 200000,
     Programs = [{"out", "Io.println", ""}, {"err", "Io.printlnError", "2>&1 >/dev/null "}],
@@ -1800,15 +1786,15 @@ drained_output() ->
          ok = file:write_file(Dir ++ "/" ++ Name ++ ".ern",
                               ["export fn main() : Unit = ", Print, "(String.repeat(\"a\", ",
                                integer_to_list(Count), "))\n"]),
-         0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/" ++ Name ++ ".ern"),
+         0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/" ++ Name ++ ".ern"),
          Run = "{ ../bin/ern run " ++ Dir ++ "/" ++ Name ++ ".erc " ++ Redirect ++ "; echo $? > "
                ++ Dir ++ "/status; } | dd bs=1 ",
          ?assertEqual({0, iolist_to_binary([binary:copy(<<"a">>, Count), "\n"])},
-                      sh("sh -c '" ++ Run ++ "status=none'")),
+                      ern_helpers:sh("sh -c '" ++ Run ++ "status=none'")),
          ?assertEqual({Name, {ok, <<"0\n">>}}, {Name, file:read_file(Dir ++ "/status")}),
          %% the reader goes after 70,000 bytes, leaving more than the pipe
          %% holds unwritten
-         {0, <<>>} = sh("sh -c '" ++ Run ++ "count=70000 of=/dev/null status=none'"),
+         {0, <<>>} = ern_helpers:sh("sh -c '" ++ Run ++ "count=70000 of=/dev/null status=none'"),
          ?assertEqual({Name, {ok, <<"141\n">>}}, {Name, file:read_file(Dir ++ "/status")})
      end || {Name, Print, Redirect} <- Programs].
 
@@ -1824,19 +1810,19 @@ job_output_drained_test_() ->
 
 job_output_drained() ->
     Dir = "build/job_drained",
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     ok = filelib:ensure_path(Dir),
     Source = [["fn f", integer_to_list(N), "(x : Int) : Int = x + ", integer_to_list(N), "\n\n"]
               || N <- lists:seq(1, 7000)],
     ok = file:write_file(Dir ++ "/many.ern", Source),
     Run = "{ ../bin/ern format - < " ++ Dir ++ "/many.ern; echo $? > " ++ Dir
           ++ "/status; } | dd bs=1 ",
-    {0, Formatted} = sh("sh -c '" ++ Run ++ "status=none'"),
+    {0, Formatted} = ern_helpers:sh("sh -c '" ++ Run ++ "status=none'"),
     ?assertEqual({ok, <<"0\n">>}, file:read_file(Dir ++ "/status")),
     ?assert(byte_size(Formatted) > 70000 + 65536),
     %% the reader goes after 70,000 bytes, leaving more than the pipe holds
     %% unwritten
-    {0, <<>>} = sh("sh -c '" ++ Run ++ "count=70000 of=/dev/null status=none'"),
+    {0, <<>>} = ern_helpers:sh("sh -c '" ++ Run ++ "count=70000 of=/dev/null status=none'"),
     ?assertEqual({ok, <<"141\n">>}, file:read_file(Dir ++ "/status")).
 
 %% report §11, §8.6: what the host logged before a job's end is written
@@ -1856,7 +1842,7 @@ slow_standard_error_test_() ->
 
 slow_standard_error() ->
     Dir = "build/slow_stderr",
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     ok = filelib:ensure_path(Dir),
     ok = file:write_file(Dir ++ "/warns.ern",
                          ["foreign fn warn(text : String) : Unit =\n"
@@ -1864,11 +1850,12 @@ slow_standard_error() ->
                           "export fn main() : Unit =\n"
                           "    List.forEach(List.range(1, 20),\n"
                           "                 fn(n) = warn(\"warning \" <> Int.toString(n)))\n"]),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/warns.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/warns.ern"),
     Shim = filename:absname(Dir ++ "/slow_device.so"),
     ok = file:write_file(Shim ++ ".c", slow_device()),
     "" = os:cmd(lists:flatten(["cc -shared -fPIC -o ", Shim, " ", Shim, ".c -ldl"])),
-    {0, Said} = sh("env LD_PRELOAD=" ++ Shim ++ " ../bin/ern run " ++ Dir ++ "/warns.erc"),
+    {0, Said} =
+        ern_helpers:sh("env LD_PRELOAD=" ++ Shim ++ " ../bin/ern run " ++ Dir ++ "/warns.erc"),
     Warnings = [Line || <<"warning ", _/binary>> = Line <- binary:split(Said, <<"\n">>, [global])],
     ?assertEqual([iolist_to_binary(["warning ", integer_to_list(N)]) || N <- lists:seq(1, 20)],
                  Warnings).
@@ -1932,7 +1919,7 @@ run_ends_over_an_unread_socket_test_() ->
 
 run_ends_over_an_unread_socket() ->
     Root = filename:absname("build/unread_socket"),
-    ok = del(Root),
+    ok = ern_helpers:del(Root),
     Program = ern_harness:unread_writer(Root),
     Megabytes = 32,
     Server = open_port({spawn, "../bin/ern run " ++ Program ++ " " ++ integer_to_list(Megabytes)},
@@ -1951,12 +1938,7 @@ run_ends_over_an_unread_socket() ->
         ?assert(lists:member(End, [closed, econnreset])),
         ok = gen_tcp:close(Client)
     after
-        %% a run a failed step left, its port still open, is killed by its
-        %% process number
-        case erlang:port_info(Server, os_pid) of
-            {os_pid, OsPid} -> os:cmd("kill -KILL " ++ integer_to_list(OsPid));
-            undefined -> ok
-        end
+        killed(Server)
     end.
 
 %% report Appendix E.18: a program that writes more than the host takes,
@@ -2057,7 +2039,7 @@ close_sends_its_record_before_the_run_ends() ->
 %% The program of the two tests above, built in Dir, a directory of each
 %% test's own, since the two may run side by side.
 close_sends_built(Dir) ->
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     ok = filelib:ensure_path(Dir),
     ok = file:write_file(Dir ++ "/close_sends.ern", [<<"
 // Report Appendix E.18: a program that connects to the port it is given,
@@ -2088,7 +2070,7 @@ fn sent(connected : Either(Io.Error, Address(Tcp.SocketMsg)), megabytes : Int) :
             Io.println(Io.show(error))
     }
 ">>, ern_harness:wait_ms_declaration()]),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/close_sends.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/close_sends.ern"),
     Dir.
 
 %% The program of close_sends_built/1 run with Arguments.
@@ -2117,20 +2099,21 @@ killed(Program) ->
 %%
 %% The reader takes a twentieth of the program's lines a byte at a time,
 %% then stops and says so, holding the pipe open; the node's memory is read
-%% at that word, and the reader then goes, which ends the program with
-%% status 141. A byte at a time, the reader takes about a twenty-fourth of
-%% what a program not held to its pace writes, so such a program has
-%% written all its lines by the reader's word: made so, its print a send to
-%% a stream that queued, the node held 683 MB there, and held to its pace
-%% 84. The test does not cover a reader that takes nothing, nor standard
-%% error. Its steps: the build, and the command that runs the program to
-%% the reader's word and to its end.
+%% at that word, by the process number the shell that started it wrote, and
+%% the reader then goes, which ends the program with status 141. A byte at
+%% a time, the reader takes about a twenty-fourth of what a program not
+%% held to its pace writes, so such a program has written all its lines by
+%% the reader's word: made so, its print a send to a stream that queued,
+%% the node held 683 MB there, and held to its pace 84. The test does not
+%% cover a reader that takes nothing, nor standard error. Its steps: the
+%% build, and the command that runs the program to the reader's word and to
+%% its end.
 paced_output_test_() ->
     ern_harness:counted_test({waits, 2}, fun paced_output/0).
 
 paced_output() ->
     Dir = "build/paced",
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     ok = filelib:ensure_path(Dir),
     Lines = 2000000,
     ok = file:write_file(Dir ++ "/flood.ern",
@@ -2139,15 +2122,15 @@ paced_output() ->
                           "    else { Io.println(\"a line of output a slow reader takes late\");\n"
                           "        loop(n - 1) }\n"
                           "export fn main() : Unit = loop(", integer_to_list(Lines), ")\n"]),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/flood.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/flood.ern"),
     Line = byte_size(<<"a line of output a slow reader takes late\n">>),
-    {Taken, Go} = {fifo(Dir ++ "/taken"), fifo(Dir ++ "/go")},
+    {Run, Taken, Go} = {fifo(Dir ++ "/run"), fifo(Dir ++ "/taken"), fifo(Dir ++ "/go")},
     Reader = "{ dd bs=1 count=" ++ integer_to_list(Lines div 20 * Line) ++ " of=/dev/null "
              "status=none; echo > " ++ Taken ++ "; read go < " ++ Go ++ "; }",
-    {0, Output} = sh("sh -c '{ ../bin/ern run " ++ Dir ++ "/flood.erc; echo $? > " ++ Dir
-                     ++ "/status; } | " ++ Reader ++ " & read taken < " ++ Taken ++ "; "
-                     "ps -eo rss,comm,args | grep \"beam.smp.*[f]lood.erc\" | head -1; "
-                     "echo > " ++ Go ++ "; wait'"),
+    {0, Output} = ern_helpers:sh("sh -c '{ ../bin/ern run " ++ Dir ++ "/flood.erc & echo $! > "
+                     ++ Run ++ "; wait $!; echo $? > " ++ Dir ++ "/status; } | " ++ Reader
+                     ++ " & read run < " ++ Run ++ "; read taken < " ++ Taken ++ "; "
+                     "ps -o rss= -p $run; echo > " ++ Go ++ "; wait'"),
     [Rss | _] = string:lexemes(binary_to_list(Output), " \n"),
     ?assert(list_to_integer(Rss) < 250000),
     ?assertEqual({ok, <<"141\n">>}, file:read_file(Dir ++ "/status")).
@@ -2163,22 +2146,24 @@ foreign_module_test_() ->
 
 foreign_module() ->
     Dir = filename:absname("build/foreign"),
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     Ern = filename:absname("../bin/ern"),
     Probe = fun(Where, Number) ->
                 ok = filelib:ensure_path(Where),
                 ok = file:write_file(Where ++ "/ern_probe.erl",
                                      "-module(ern_probe).\n-export([n/0]).\nn() -> "
                                      ++ integer_to_list(Number) ++ ".\n"),
-                {0, _} = sh("erlc -o " ++ Where ++ " " ++ Where ++ "/ern_probe.erl")
+                {0, _} = ern_helpers:sh("erlc -o " ++ Where ++ " " ++ Where ++ "/ern_probe.erl")
             end,
     Probe(Dir ++ "/prog", 1),
     Probe(Dir ++ "/work", 2),
     ok = file:write_file(Dir ++ "/prog/which.ern",
                          "foreign fn n() : Int = \"ern_probe:n/0\"\n"
                          "export fn main() : Unit = Io.println(Int.toString(n()))\n"),
-    {0, _} = sh(Ern ++ " build --source-root " ++ Dir ++ "/prog " ++ Dir ++ "/prog/which.ern"),
-    ?assertEqual({0, <<"1\n">>}, sh(Ern ++ " run ../prog/which.erc", [{cd, Dir ++ "/work"}])).
+    {0, _} = ern_helpers:sh(Ern ++ " build --source-root " ++ Dir ++ "/prog " ++ Dir
+                            ++ "/prog/which.ern"),
+    ?assertEqual({0, <<"1\n">>},
+                 ern_helpers:sh(Ern ++ " run ../prog/which.erc", [{cd, Dir ++ "/work"}])).
 
 %% report §11: a job whose standard output or standard error has no reader
 %% any more ends at once with status 141, and leaves no crash dump. A
@@ -2195,15 +2180,15 @@ closed_pipe_test_() ->
 
 closed_pipe() ->
     Dir = filename:absname("build/closed_pipe"),
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     Home = Dir ++ "/home",
     ok = filelib:ensure_path(Home),
     Ern = filename:absname("../bin/ern"),
     Gone = fifo(Dir ++ "/gone"),
     Closed = "{ exec <&-; echo > " ++ Gone ++ "; }",
     StatusOf = fun(Job) ->
-                   {0, _} = sh("sh -c 'cd " ++ Dir ++ " && ( read gone < " ++ Gone ++ "; HOME="
-                               ++ Home ++ " " ++ Ern ++ " " ++ Job
+                   {0, _} = ern_helpers:sh("sh -c 'cd " ++ Dir ++ " && ( read gone < " ++ Gone
+                               ++ "; HOME=" ++ Home ++ " " ++ Ern ++ " " ++ Job
                                ++ " 2>&1; echo $? > status ) | " ++ Closed ++ "'"),
                    {ok, Text} = file:read_file(Dir ++ "/status"),
                    string:trim(Text)
@@ -2212,8 +2197,9 @@ closed_pipe() ->
      || Job <- ["--version", "--help", "build missing.ern", "run missing.erc", "test --help",
                 "doc " ++ filename:absname("../src/stdlib/list.ern"), "shell < /dev/null"]],
     ?assertNot(filelib:is_file(Dir ++ "/erl_crash.dump")),
-    {0, _} = sh("sh -c 'cd " ++ Dir ++ " && ( read gone < " ++ Gone ++ "; echo 1 | HOME=" ++ Home
-                ++ " " ++ Ern ++ " shell 2> err; echo $? > status ) | " ++ Closed ++ "'"),
+    {0, _} = ern_helpers:sh("sh -c 'cd " ++ Dir ++ " && ( read gone < " ++ Gone
+                ++ "; echo 1 | HOME=" ++ Home ++ " " ++ Ern
+                ++ " shell 2> err; echo $? > status ) | " ++ Closed ++ "'"),
     ?assertEqual({ok, <<"141\n">>}, file:read_file(Dir ++ "/status")),
     ?assertEqual({ok, <<>>}, file:read_file(Dir ++ "/err")).
 
@@ -2226,9 +2212,9 @@ closed_stream_test_() ->
 
 closed_stream() ->
     Ern = filename:absname("../bin/ern"),
-    ?assertEqual({141, <<>>}, sh(Ern ++ " --version >&- 2>/dev/null")),
-    ?assertEqual({141, <<>>}, sh(Ern ++ " shell < /dev/null >/dev/null 2>&-")),
-    ?assertEqual({0, <<>>}, sh(Ern ++ " --version >/dev/null")).
+    ?assertEqual({141, <<>>}, ern_helpers:sh(Ern ++ " --version >&- 2>/dev/null")),
+    ?assertEqual({141, <<>>}, ern_helpers:sh(Ern ++ " shell < /dev/null >/dev/null 2>&-")),
+    ?assertEqual({0, <<>>}, ern_helpers:sh(Ern ++ " --version >/dev/null")).
 
 %% report §11, §11.2: what the host logs as a warning is written on the
 %% job's standard error as the host formats it, as UTF-8, the time first
@@ -2253,8 +2239,9 @@ host_warning() ->
                          "    Io.println(\"written\");\n"
                          "    warn(\"a warning, caf\\u{e9} \\u{2603}\")\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/warned.ern"),
-    {0, Output} = sh("sh -c '../bin/ern run " ++ Dir ++ "/warned.erc 2> " ++ Dir ++ "/err'"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/warned.ern"),
+    {0, Output} =
+        ern_helpers:sh("sh -c '../bin/ern run " ++ Dir ++ "/warned.erc 2> " ++ Dir ++ "/err'"),
     ?assertEqual(<<"written\n">>, Output),
     {ok, Said} = file:read_file(Dir ++ "/err"),
     ?assertMatch({match, _}, re:run(Said, "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z "
@@ -2309,9 +2296,10 @@ host_formatting() ->
                          "fn named(name : String, value : Foreign.Term) : "
                          "#(Foreign.Term, Foreign.Term) =\n"
                          "    #(Foreign.atom(name), value)\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/formatted.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/formatted.ern"),
     ?assertEqual({0, <<>>},
-                 sh("sh -c '../bin/ern run " ++ Dir ++ "/formatted.erc 2> " ++ Dir ++ "/err'")),
+                 ern_helpers:sh("sh -c '../bin/ern run " ++ Dir ++ "/formatted.erc 2> " ++ Dir
+                                ++ "/err'")),
     {ok, Said} = file:read_file(Dir ++ "/err"),
     ?assertEqual(<<"Z FORMATTER ERROR: bad return value\n"
                    "Z =WARNING REPORT====\na warning after it\n"
@@ -2336,9 +2324,9 @@ fault_line_escaped() ->
     ok = file:write_file(Dir ++ "/forged.ern",
                          "export fn main() : Unit =\n"
                          "    fault(\"a\\u{1b}[31m\\nX.main faulted: forged\")\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/forged.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/forged.ern"),
     ErrorFile = Dir ++ "/err",
-    {1, _} = sh("../bin/ern run " ++ Dir ++ "/forged.erc 2> " ++ ErrorFile),
+    {1, _} = ern_helpers:sh("../bin/ern run " ++ Dir ++ "/forged.erc 2> " ++ ErrorFile),
     {ok, Text} = file:read_file(ErrorFile),
     ?assertMatch({_, _}, binary:match(Text, <<"Forged.main faulted: a\\u{1B}[31m\\nX.main"
                                               " faulted: forged\n">>)),
@@ -2363,18 +2351,18 @@ stamped() ->
                          "    let _ = 1 / z;\n"
                          "    Unit\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/faulty.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/faulty.ern"),
     ErrorFile = Dir ++ "/err",
-    {1, _} = sh("../bin/ern run " ++ Dir ++ "/faulty.erc 2> " ++ ErrorFile),
+    {1, _} = ern_helpers:sh("../bin/ern run " ++ Dir ++ "/faulty.erc 2> " ++ ErrorFile),
     {ok, Stamped} = file:read_file(ErrorFile),
-    ?assertMatch({match, _}, re:run(Stamped, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:"
-                                             "[0-9]{2}\\.[0-9]{3}Z Faulty\\.main faulted: "
+    ?assertMatch({match, _}, re:run(Stamped, ern_helpers:line_stamp() ++ "Faulty\\.main faulted: "
                                              "division by zero\n    erlang:'div'/2\n"
                                              "    Faulty\\.main:3\n(    [^\n]*\n)*$")),
     ok = file:write_file(ErrorFile, <<>>),
     {ok, #file_info{major_device = Device, inode = Inode}} = file:read_file_info(ErrorFile),
-    {1, _} = sh("env JOURNAL_STREAM=" ++ integer_to_list(Device) ++ ":" ++ integer_to_list(Inode)
-                ++ " ../bin/ern run " ++ Dir ++ "/faulty.erc 2> " ++ ErrorFile),
+    {1, _} = ern_helpers:sh("env JOURNAL_STREAM=" ++ integer_to_list(Device) ++ ":"
+                ++ integer_to_list(Inode) ++ " ../bin/ern run " ++ Dir ++ "/faulty.erc 2> "
+                ++ ErrorFile),
     ?assertMatch({ok, <<"Faulty.main faulted: division by zero\n    erlang:'div'/2\n"
                         "    Faulty.main:3\n", _/binary>>}, file:read_file(ErrorFile)).
 
@@ -2400,11 +2388,11 @@ standing_stamped() ->
                          "    Clock.sleep(1);\n"
                          "    Io.log(\"returns\")\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/standing.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/standing.ern"),
     ErrorFile = Dir ++ "/err",
-    {1, _} = sh("../bin/ern run " ++ Dir ++ "/standing.erc 2> " ++ ErrorFile),
+    {1, _} = ern_helpers:sh("../bin/ern run " ++ Dir ++ "/standing.erc 2> " ++ ErrorFile),
     {ok, Stamped} = file:read_file(ErrorFile),
-    Time = "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z) ",
+    Time = "(" ++ ern_helpers:stamp() ++ ") ",
     {match, [Logged, Faulted]} =
         re:run(Stamped, "^" ++ Time ++ "returns\n" ++ Time ++ "Standing\\.main faulted: standing\n"
                         "    Standing\\.main:3\n$", [{capture, all_but_first, binary}]),
@@ -2430,18 +2418,19 @@ logged() ->
                          "    let _ = 1 / z;\n"
                          "    Unit\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/logged.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/logged.ern"),
     ErrorFile = Dir ++ "/err",
-    {1, _} = sh("../bin/ern run " ++ Dir ++ "/logged.erc 2> " ++ ErrorFile),
+    {1, _} = ern_helpers:sh("../bin/ern run " ++ Dir ++ "/logged.erc 2> " ++ ErrorFile),
     {ok, Stamped} = file:read_file(ErrorFile),
-    Time = "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z ",
+    Time = ern_helpers:stamp() ++ " ",
     ?assertMatch({match, _}, re:run(Stamped, "^" ++ Time ++ "one\nplain\n" ++ Time
                                     ++ "two\nlines\n" ++ Time
                                     ++ "Logged\\.main faulted: division by zero\n")),
     ok = file:write_file(ErrorFile, <<>>),
     {ok, #file_info{major_device = Device, inode = Inode}} = file:read_file_info(ErrorFile),
-    {1, _} = sh("env JOURNAL_STREAM=" ++ integer_to_list(Device) ++ ":" ++ integer_to_list(Inode)
-                ++ " ../bin/ern run " ++ Dir ++ "/logged.erc 2> " ++ ErrorFile),
+    {1, _} = ern_helpers:sh("env JOURNAL_STREAM=" ++ integer_to_list(Device) ++ ":"
+                ++ integer_to_list(Inode) ++ " ../bin/ern run " ++ Dir ++ "/logged.erc 2> "
+                ++ ErrorFile),
     ?assertMatch({ok, <<"one\nplain\ntwo\nlines\nLogged.main faulted: division by zero\n",
                         _/binary>>}, file:read_file(ErrorFile)).
 
@@ -2456,20 +2445,20 @@ captured_log_test_() ->
 
 captured_log() ->
     Dir = "build/captured_log",
-    0 = build("--source-root fixtures/terminal --build-root " ++ Dir
+    0 = ern_helpers:build("--source-root fixtures/terminal --build-root " ++ Dir
               ++ " fixtures/terminal/captured_log.ern"),
     Test = "../bin/ern test " ++ Dir ++ "/captured_log.erc",
     Passed = <<"captures a log line: passed\n1 case, 0 failed\n">>,
     ErrorFile = Dir ++ "/err",
-    ?assertEqual({0, Passed}, sh(Test ++ " 2> " ++ ErrorFile)),
+    ?assertEqual({0, Passed}, ern_helpers:sh(Test ++ " 2> " ++ ErrorFile)),
     ?assertEqual({ok, <<>>}, file:read_file(ErrorFile)),
     %% the run's status is written into the pipe, since the shell's own
     %% would be cat's
     ?assertEqual({0, <<Passed/binary, "status 0\n">>},
-                 sh("sh -c '{ " ++ Test ++ " 2>&1; echo status $?; } | cat'")),
+                 ern_helpers:sh("sh -c '{ " ++ Test ++ " 2>&1; echo status $?; } | cat'")),
     {ok, #file_info{major_device = Device, inode = Inode}} = file:read_file_info(ErrorFile),
     ?assertEqual({0, Passed},
-                 sh("env JOURNAL_STREAM=" ++ integer_to_list(Device) ++ ":"
+                 ern_helpers:sh("env JOURNAL_STREAM=" ++ integer_to_list(Device) ++ ":"
                     ++ integer_to_list(Inode) ++ " " ++ Test ++ " 2> " ++ ErrorFile)),
     ?assertEqual({ok, <<>>}, file:read_file(ErrorFile)).
 
@@ -2497,7 +2486,7 @@ signal_end() ->
                           "    Clock.sleep(", ern_harness:wait_ms_text(), ");\n"
                           "    Io.println(\"late\")\n"
                           "}\n"]),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/waits.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/waits.ern"),
     Python = "import subprocess, signal\n"
              "for s in (signal.SIGTERM, signal.SIGHUP):\n"
              "    p = subprocess.Popen(['../bin/ern', 'run', '" ++ Dir ++ "/waits.erc'],\n"
@@ -2583,7 +2572,7 @@ end_status() ->
                          "        }\n"
                          "      | Ready -> held(reply)\n"
                          "    }\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/told.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/told.ern"),
     Python = "import subprocess, signal, re\n"
              "def run(name, how, began, until, signals, close=False):\n"
              "    p = subprocess.Popen(['../bin/ern', 'run', '" ++ Dir ++ "/told.erc', how,"
@@ -2646,15 +2635,15 @@ fault_before_its_end() ->
                          "    let _ = spawn(fn() : Unit receiving Msg = keeper(me));\n"
                          "    receive { Ready -> Unit }\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/faulty.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/faulty.ern"),
     lists:foreach(
       fun(_) ->
-          {0, Output} = sh("../bin/ern run " ++ Dir ++ "/faulty.erc"),
+          {0, Output} = ern_helpers:sh("../bin/ern run " ++ Dir ++ "/faulty.erc"),
           ?assertEqual([<<"the end waits for 1 subscriber: Faulty.main:14">>,
                         <<"the process <process.N> of Faulty.main:14 faulted: division by"
                           " zero">>,
                         <<"the subscriber Faulty.main:14 ended without answering">>],
-                       untraced(unstamped_lines(ern_helpers:unnumbered(Output))))
+                       untraced(ern_helpers:unstamped_lines(ern_helpers:unnumbered(Output))))
       end, lists:seq(1, 5)).
 
 %% report §8.6, §6.9, §11.2, Appendix E.23: a subscriber that faults when
@@ -2712,13 +2701,13 @@ restarted_subscriber() ->
                          "    receive { Ready -> Unit };\n"
                          "    receive { Ready -> Unit }\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/restarted.ern"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/restarted.ern"),
     ErrorFile = Dir ++ "/err",
     ?assertEqual({0, <<"told again\n">>},
-                 sh("../bin/ern run " ++ Dir ++ "/restarted.erc 2> " ++ ErrorFile)),
+                 ern_helpers:sh("../bin/ern run " ++ Dir ++ "/restarted.erc 2> " ++ ErrorFile)),
     {ok, Said} = file:read_file(ErrorFile),
     [Waits, Faulted, Restarted, Too | Answers] =
-        untraced(unstamped_lines(ern_helpers:unnumbered(Said))),
+        untraced(ern_helpers:unstamped_lines(ern_helpers:unnumbered(Said))),
     ?assertEqual({<<"the end waits for 2 subscribers: Restarted.main:27, Restarted.main:29">>,
                   <<"the process <process.N> of Restarted.main:29 faulted, restarted: division"
                     " by zero">>,
@@ -2745,12 +2734,12 @@ fault_while_the_end_waits() ->
     waiting_program(Dir),
     ErrorFile = Dir ++ "/err",
     ?assertEqual({0, <<"Fault(\"division by zero\")\n">>},
-                 sh("../bin/ern run " ++ Dir ++ "/waited.erc return 2> " ++ ErrorFile)),
+                 ern_helpers:sh("../bin/ern run " ++ Dir ++ "/waited.erc return 2> " ++ ErrorFile)),
     {ok, Said} = file:read_file(ErrorFile),
     ?assertEqual([<<"the end waits for 1 subscriber: Waited.started:16">>,
                   <<"the process <process.N> of Waited.started:15 faulted: division by zero">>,
                   <<"the subscriber Waited.started:16 answered">>],
-                 untraced(unstamped_lines(ern_helpers:unnumbered(Said)))).
+                 untraced(ern_helpers:unstamped_lines(ern_helpers:unnumbered(Said)))).
 
 %% report §8.6, §11.2: as above where a termination began the end, main a
 %% subscriber too, which answers and returns; the keeper has the worker
@@ -2785,7 +2774,7 @@ fault_while_a_termination_waits() ->
     {ok, Said} = file:read_file(ErrorFile),
     Faulted = <<"the process <process.N> of Waited.started:15 faulted: division by zero">>,
     KeeperAnswered = <<"the subscriber Waited.started:16 answered">>,
-    [Waits | Lines] = untraced(unstamped_lines(ern_helpers:unnumbered(Said))),
+    [Waits | Lines] = untraced(ern_helpers:unstamped_lines(ern_helpers:unnumbered(Said))),
     ?assertEqual(<<"the end waits for 2 subscribers: Waited.main, Waited.started:16">>, Waits),
     ?assertEqual(lists:sort([<<"the subscriber Waited.main answered">>, Faulted, KeeperAnswered]),
                  lists:sort(Lines)),
@@ -2847,17 +2836,7 @@ waiting_program(Dir) ->
                          "        }\n"
                          "    }\n"
                          "}\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/waited.ern").
-
-%% Report §11.2: the lines a run wrote on standard error, in their order,
-%% without the time each begins with where it is a file, as ern_nodes_tests
-%% reads a node's streams too.
--spec unstamped_lines(binary()) -> [binary()].
-unstamped_lines(Text) ->
-    [unstamped_line(Line) || Line <- binary:split(Text, <<"\n">>, [global, trim])].
-
-unstamped_line(Line) ->
-    re:replace(Line, ?STAMP, "", [{return, binary}]).
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/waited.ern").
 
 %% report §11.2: a runtime whose loads have brought one of the host's
 %% limits to four fifths says so on standard error at a run's start, once
@@ -2885,12 +2864,12 @@ limits_line() ->
                          "    fill((4 * host(Foreign.atom(\"atom_limit\")) + 4) / 5\n"
                          "         - host(Foreign.atom(\"atom_count\")))\n"
                          "export fn main() : Unit = Io.println(\"ran\")\n"),
-    0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/atoms.ern"),
-    {0, Output} = sh("../bin/ern run " ++ Dir ++ "/atoms.erc 2> " ++ Dir ++ "/err.txt"),
+    0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/atoms.ern"),
+    {0, Output} = ern_helpers:sh("../bin/ern run " ++ Dir ++ "/atoms.erc 2> " ++ Dir ++ "/err.txt"),
     ?assertEqual(<<"ran\n">>, Output),
     {ok, Said} = file:read_file(Dir ++ "/err.txt"),
     ?assertMatch({match, _},
-                 re:run(Said, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z the host has used [0-9]+ of"
+                 re:run(Said, ern_helpers:line_stamp() ++ "the host has used [0-9]+ of"
                               " its [0-9]+ atoms, which it never gives back\n$")).
 
 %% report §11: the host's termination ends a job that runs no program at
@@ -2912,7 +2891,7 @@ job_signal_end_test_() ->
 
 job_signal_end() ->
     Dir = "build/job_signal_end",
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     ok = filelib:ensure_path(Dir ++ "/tree"),
     [ok = file:write_file(Dir ++ "/tree/m" ++ integer_to_list(Number) ++ ".ern",
                           "export fn f(n : Int) : Int = n + " ++ integer_to_list(Number) ++ "\n")
@@ -2945,8 +2924,9 @@ modules_test_() ->
     ern_harness:counted_test({waits, 2}, fun modules/0).
 
 modules() ->
-    {0, _} = sh("../bin/ern build --build-root build/modules fixtures/programs/modules"),
-    {0, Output} = sh("../bin/ern run build/modules/main.erc"),
+    {0, _} =
+        ern_helpers:sh("../bin/ern build --build-root build/modules fixtures/programs/modules"),
+    {0, Output} = ern_helpers:sh("../bin/ern run build/modules/main.erc"),
     ?assertEqual(expected("modules"), sorted_lines(Output)).
 
 %% report §4.2, §11.1, Appendix E.1: a program shows an address of a
@@ -2981,9 +2961,8 @@ private_mailbox_exposed() ->
 %% report §3.11, §4.2, §8.7: `Peer.spawn` of a function whose mailbox type
 %% another module keeps private compiles, the type known whole; the program
 %% run alone lists no peer. A regression test: the bound check ended the
-%% build with an internal error, finding no declaration of the type; it
-%% does not cover a spawn that reaches a peer, which was run by hand on a
-%% bare node and has no test
+%% build with an internal error, finding no declaration of the type. A
+%% spawn that reaches a peer is ern_nodes_tests' private_mailbox_reached_test_'s
 private_mailbox_spawned_test_() ->
     ern_harness:counted_test({waits, 2}, fun private_mailbox_spawned/0).
 
@@ -2996,8 +2975,8 @@ private_mailbox_spawned() ->
 %% each test that calls it.
 private_mailbox_printed(Name) ->
     Build = "build/private_mailbox/" ++ Name,
-    0 = build("--build-root " ++ Build ++ " fixtures/programs/private_mailbox"),
-    sh("../bin/ern run " ++ Build ++ "/" ++ Name ++ ".erc").
+    0 = ern_helpers:build("--build-root " ++ Build ++ " fixtures/programs/private_mailbox"),
+    ern_helpers:sh("../bin/ern run " ++ Build ++ "/" ++ Name ++ ".erc").
 
 %% report §11.6: `ern format -` lays out standard input onto standard
 %% output; with --check it writes nothing there, and says on standard
@@ -3012,15 +2991,15 @@ format_input_test_() ->
 
 format_input() ->
     Loose = "sh -c 'printf \"fn f(x) = x+1\\n\" | ../bin/ern format ",
-    ?assertEqual({0, <<"fn f(x) =\n    x + 1\n">>}, sh(Loose ++ "-'")),
-    ?assertEqual({1, <<>>}, sh(Loose ++ "--check - 2>/dev/null'")),
+    ?assertEqual({0, <<"fn f(x) =\n    x + 1\n">>}, ern_helpers:sh(Loose ++ "-'")),
+    ?assertEqual({1, <<>>}, ern_helpers:sh(Loose ++ "--check - 2>/dev/null'")),
     ?assertEqual({1, <<"ern format: -: not in the layout; ern format - lays it out\n">>},
-                 sh(Loose ++ "--check - >/dev/null'")),
+                 ern_helpers:sh(Loose ++ "--check - >/dev/null'")),
     Broken = "sh -c 'printf \"fn h( = 1\\n\" | ../bin/ern format -",
     ?assertMatch({1, <<"-:1:7: [unexpected-token] expected a pattern instead of `=`\n", _/binary>>},
-                 sh(Broken ++ " >/dev/null'")),
-    ?assertEqual({1, <<"fn h( = 1\n">>}, sh(Broken ++ " 2>/dev/null'")),
-    {_, Alone} = sh("../bin/ern format - ../examples/hello.ern"),
+                 ern_helpers:sh(Broken ++ " >/dev/null'")),
+    ?assertEqual({1, <<"fn h( = 1\n">>}, ern_helpers:sh(Broken ++ " 2>/dev/null'")),
+    {_, Alone} = ern_helpers:sh("../bin/ern format - ../examples/hello.ern"),
     ?assertMatch({_, _}, binary:match(Alone, <<"- stands alone, for standard input">>)).
 
 %% report §11.6, §11.5: what the toolchain writes is UTF-8 whatever the
@@ -3034,15 +3013,17 @@ locale() ->
     Source = <<"let s = \"caf", 16#C3, 16#A9, " ", 16#E2, 16#80, 16#A2, "\"\n">>,
     File = "build/locale.ern",
     ok = file:write_file(File, Source),
-    ?assertEqual({0, Source}, sh("sh -c 'LC_ALL=C LANG=C ../bin/ern format - < " ++ File ++ "'")),
+    ?assertEqual({0, Source},
+                 ern_helpers:sh("sh -c 'LC_ALL=C LANG=C ../bin/ern format - < " ++ File ++ "'")),
     ok = file:write_file(File, <<"let s : Int = \"caf", 16#C3, 16#A9, "\"\n">>),
-    {1, Output} = sh("sh -c 'LC_ALL=C LANG=C ../bin/ern build --source-root build " ++ File ++ "'"),
+    {1, Output} = ern_helpers:sh("sh -c 'LC_ALL=C LANG=C ../bin/ern build --source-root build "
+                                 ++ File ++ "'"),
     ?assertMatch({_, _}, binary:match(Output, <<"1 | let s : Int = \"caf", 16#C3, 16#A9, "\"">>)).
 
 %% report §11.5: `ern build`, run as a command, prints a diagnostic as the
 %% catalog of docs/diagnostics.md shows it, standard output and standard
 %% error together, byte for byte as the catalog lays its console out
-%% (ern_guide_tests:printed/1): the catalog's first example, whose message
+%% (ern_guide_tests' printed/3): the catalog's first example, whose message
 %% quotes a character outside ASCII, `§`, whose source line holds it, and
 %% whose caret stands under it. The catalog's own test builds its examples
 %% in its host, so this one holds the command's printing, its device and
@@ -3059,7 +3040,7 @@ diagnostic_as_cataloged(Dir) ->
                                         " language (">>),
     File = filename:join(Dir, "example.ern"),
     ok = file:write_file(File, Code),
-    {1, Output} = sh("../bin/ern build --source-root " ++ Dir ++ " " ++ File),
+    {1, Output} = ern_helpers:sh("../bin/ern build --source-root " ++ Dir ++ " " ++ File),
     Printed = binary:replace(Output, list_to_binary(Dir ++ "/"), <<>>, [global]),
     ?assertEqual(Console, iolist_to_binary(["$ ern build example.ern\n",
                                             string:trim(Printed, trailing)])).
@@ -3099,73 +3080,7 @@ is_frame(_) -> false.
 %% the time a line begins with where standard error is a file or a pipe,
 %% as it is here; stamped_test_ checks the time itself.
 unstamped(Lines) ->
-    lists:sort([unstamped_line(Line) || Line <- Lines]).
-
-%% Report §2.2: the lines of an example's module doc block, as the
-%% toolchain's lexer reads them, each without its `//!` and the one space
-%% after it, whatever blank lines and comments stand before and among them.
-%% Example is a path under examples/, read from this directory.
-doc(Example) ->
-    doc_lines("../examples/" ++ Example).
-
-doc_lines(Path) ->
-    {ok, Text} = file:read_file(Path),
-    {ok, [{module_doc, _, DocLines} | _]} = ern_lexer:tokenize(Text, [no_new_names]),
-    [Line || {_, _, Line} <- DocLines].
-
-%% The code blocks of an example's doc block, each its lines without the
-%% four spaces that indent them.
-blocks(Example) ->
-    blocks(doc(Example), []).
-
-blocks(Lines, Blocks) ->
-    case lists:dropwhile(fun(Line) -> not is_code(Line) end, Lines) of
-        [] ->
-            lists:reverse(Blocks);
-        Code ->
-            {Block, Rest} = lists:splitwith(fun is_code/1, Code),
-            blocks(Rest, [[Line || <<"    ", Line/binary>> <- Block] | Blocks])
-    end.
-
-is_code(<<"    ", _/binary>>) -> true;
-is_code(_) -> false.
-
-%% The code block of an example's doc block that begins with First, whole.
--spec block(string(), binary()) -> [binary()].
-block(Example, First) ->
-    [Block] = [Block || [Line | _] = Block <- blocks(Example), Line =:= First],
-    Block.
-
-%% The commands of the doc block's code blocks that begin with one, each
-%% after its `$ `, in order, each with the lines below it up to the next.
-runs(Example) ->
-    lists:append([commands(Block) || [<<"$ ", _/binary>> | _] = Block <- blocks(Example)]).
-
-commands([<<"$ ", Command/binary>> | Rest]) ->
-    {Printed, Next} = lists:splitwith(fun(<<"$ ", _/binary>>) -> false; (_) -> true end, Rest),
-    [{Command, Printed} | commands(Next)];
-commands([]) ->
-    [].
-
-%% The lines an example's doc block shows Command printing, as a terminal
-%% shows them, in their order.
--spec shown(string(), binary() | string()) -> [binary()].
-shown(Example, Command) ->
-    [Printed] = [Printed || {Shown, Printed} <- runs(Example),
-                            Shown =:= iolist_to_binary(Command)],
-    Printed.
-
-%% Whether an example's doc block quotes Text as code, `Text`, its lines
-%% joined as a reader reads them, each without the spaces it begins with,
-%% so that a span a line break parts is found, in a list item too.
--spec quotes(string(), iodata()) -> boolean().
-quotes(Example, Text) ->
-    is_quoted(doc(Example), Text).
-
-is_quoted(Lines, Text) ->
-    Joined = iolist_to_binary(lists:join(<<" ">>, [string:trim(Line, leading, " ")
-                                                   || Line <- Lines])),
-    binary:match(Joined, iolist_to_binary(["`", Text, "`"])) =/= nomatch.
+    lists:sort([ern_helpers:unstamped_line(Line) || Line <- Lines]).
 
 %% Report §11.1, §11.2: each run an example's doc block shows, run as a
 %% reader runs it from examples/: the commands of each block that begins
@@ -3182,17 +3097,18 @@ as_shown(Example) ->
 as_shown(Example, Normal) ->
     Dir = shown_copy(Example),
     [begin
-         {Status, Output} = sh(launched(Command), [{cd, Dir}]),
+         {Status, Output} = ern_helpers:sh(launched(Command), [{cd, Dir}]),
          ?assertEqual({Command, Normal([ern_helpers:unnumbered(Line) || Line <- Printed])},
-                      {Command, Normal(unstamped_lines(ern_helpers:unnumbered(Output)))}),
+                      {Command,
+                       Normal(ern_helpers:unstamped_lines(ern_helpers:unnumbered(Output)))}),
          Status
-     end || {Command, Printed} <- runs(Example)].
+     end || {Command, Printed} <- ern_helpers:runs(Example)].
 
 %% A directory of the test's own, made anew, that holds a copy of Example
 %% at its path under examples/.
 shown_copy(Example) ->
     Dir = filename:absname("build/shown/" ++ filename:rootname(Example)),
-    ok = del(Dir),
+    ok = ern_helpers:del(Dir),
     Copy = filename:join(Dir, Example),
     ok = filelib:ensure_dir(Copy),
     {ok, _} = file:copy("../examples/" ++ Example, Copy),
@@ -3213,28 +3129,6 @@ hashed_as_set(Lines) ->
          _ -> Line
      end || Line <- Lines].
 
-
-%% A build in this node, as `ern build` does it: a launch of `ern` costs
-%% the start of a host, which the builds here, which only ready what a test
-%% runs through the launcher, need not pay. The launcher's own build is
-%% tested where it is the point, a word it refuses and a directory's build.
-%% One step of the harness's (ern_harness:built/1).
--spec build(string()) -> integer().
-build(Args) ->
-    ern_harness:built(string:lexemes(Args, " ")).
-
-%% A command run by the host's shell to its end: its status, and what it
-%% wrote, its standard error beside its standard output, Options given to
-%% its port beside. One step of the harness's (ern_harness:collected/2).
--spec sh(string()) -> {integer(), binary()}.
-sh(Command) ->
-    sh(Command, []).
-
--spec sh(string(), [term()]) -> {integer(), binary()}.
-sh(Command, Options) ->
-    Shell = open_port({spawn, Command}, [exit_status, stderr_to_stdout, binary | Options]),
-    ern_harness:collected(Shell, 1).
-
 %% A script run by the host's shell to its end, as sh/1 runs a command,
 %% which gives each of Steps waits of its own, its runs of `ern` and their
 %% ends, the harness's time for one wait: Steps steps of the harness's,
@@ -3251,21 +3145,3 @@ fifo(Path) ->
     _ = file:delete(Path),
     [] = os:cmd("mkfifo " ++ Path),
     Path.
-
-%% The output of a command that must succeed. Where it does not, its whole
-%% output is printed before the test fails, since EUnit shows a value that
-%% does not match cut short, and a failure that comes under load alone may
-%% not come again.
--spec succeed(string()) -> binary().
-succeed(Command) ->
-    succeed(Command, []).
-
--spec succeed(string(), [term()]) -> binary().
-succeed(Command, Options) ->
-    case sh(Command, Options) of
-        {0, Output} ->
-            Output;
-        {Status, Output} ->
-            io:format(user, "~n~ts ended with status ~B:~n~ts~n", [Command, Status, Output]),
-            ?assertEqual(0, Status)
-    end.

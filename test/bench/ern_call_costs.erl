@@ -134,7 +134,7 @@ rows(Unit, Callers, Callees) ->
              {"+ the reply the alias and the caller, answered by answer/2, among the forms a wait"
               " takes", Ernest,
               fun answered/2},
-             {"+ the wait against a deadline, sliced, in tries, as call/4's", Ernest,
+             {"+ the wait against a deadline, sliced, in a try, as call/4's", Ernest,
               fun waited/2},
              {"+ the read of a restart asked for once the call is noted, as call/4's",
               Ernest, fun noted/2},
@@ -334,8 +334,8 @@ answered(Address, Request) ->
 
 %% + the wait as waited_answer/3 makes it: against a deadline taken as
 %% the call begins, in slices of at most the host's longest wait, the mark
-%% taken away in a try's after and the call settled in another's, the
-%% restart asked for taken: call/4 but its read of the asks.
+%% taken away and the call settled in one try's after, the restart asked
+%% for taken: call/4 but its read of the asks.
 waited(Address, Request) ->
     Since = ern_rt:monotonic(),
     Deadline = ern_rt:deadline(Since, ?MS),
@@ -346,8 +346,9 @@ waited(Address, Request) ->
                  pending(Callee, Reply, Since),
                  ern_rt:send(Address, Message),
                  ern_rt:timed(),
-                 try waited_answer(Reply, Deadline) after ern_rt:untimed() end
+                 waited_answer(Reply, Deadline)
              after
+                 ern_rt:untimed(),
                  uncalled(),
                  flushed(Reply)
              end,

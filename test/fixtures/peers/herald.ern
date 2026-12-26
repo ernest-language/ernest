@@ -1,10 +1,9 @@
-// Report §6.9, §8.7: a restarting process on the store that tells the
-// watcher a slot there holds that each of its runs has begun, faults when
-// it is told to, and answers a ping, so that a watcher on the desk that
-// service-monitors it sees its Restarted come before what the new run
-// sends, the desk sees a restart that a wrap of its own holds up go on
-// once the connection is lost, and the desk kills it while another such
-// restart waits.
+// Report §6.9, §8.7: a restarting process on the store that tells the watcher
+// a slot there holds that each of its runs has begun, faults when it is told
+// to, and answers a ping, so that a watcher on the desk that monitors it for
+// restarts sees its Restarted come before what the new run sends, the desk
+// sees a restart that a wrap of its own holds up go on once the connection is
+// lost, and the desk kills it while another such restart waits.
 
 export type Msg = Crash | Ping(Reply(Unit))
 

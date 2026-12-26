@@ -7,7 +7,7 @@
 %% Upgrade.main
 '$2'() ->
     Counter_1 = ern_rt:spawn(fun () -> '$3'(0) end,
-                             <<"Upgrade.main:17">>),
+                             <<"Upgrade.main:15">>),
     ern_rt:send(Counter_1, {'Inc', 5}),
     ern_rt:send(Counter_1, {'Inc', 3}),
     case ern_rt:call(Counter_1,

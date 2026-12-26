@@ -5,7 +5,7 @@
 %% (`ern_boundary:raised/6`, §12.3), and checks the return against the
 %% declared result type: a word's in place, the prelude's `Unit` taking the
 %% host's `ok`, any other through `ern_boundary` with its descriptor (§8.4;
-%% ern_emitter's foreign_body/6, foreign_call/6 and check_form/5). The call
+%% ern_emitter's foreign_body/6, foreign_call/5 and check_form/6). The call
 %% writes nothing for the deadlock look, which reads the process's top
 %% frame; a function given to foreign code keeps the look's key while
 %% foreign code calls it, in the wrapper that checks its arguments

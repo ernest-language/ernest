@@ -406,7 +406,7 @@ unread() ->
     Missing = "build/site/unread",
     ok = file:delete(filename:join(Missing, File)),
     _ = file:del_dir_r(Missing ++ "-out"),
-    {Status, Output} = ern_integration_tests:sh(generate(Missing, Missing ++ "-out")),
+    {Status, Output} = ern_helpers:sh(generate(Missing, Missing ++ "-out")),
     ?assertEqual(1, Status),
     ?assertMatch({_, _}, binary:match(Output, <<"cannot read build/site/unread/site/lib/epx/"
                                                 "package.conf: ">>)).
@@ -650,7 +650,7 @@ encoded() ->
 %% The generator writes the site into a directory of its own, so that no
 %% page whose source is gone stays, and refuses one that is there already.
 refused() ->
-    {Status, Output} = ern_integration_tests:sh(generate(?OUT)),
+    {Status, Output} = ern_helpers:sh(generate(?OUT)),
     ?assertEqual(1, Status),
     ?assertMatch({_, _}, binary:match(Output, <<"build/site/out is there already">>)).
 
@@ -792,7 +792,7 @@ dangling() ->
               "a fragment no browser decodes</a> and <a href=\"https://ernest-lang.org/guide/",
               "99.html\">a page by the site's origin</a>\n</p>\n"]),
     {Status, Output} =
-        ern_integration_tests:sh(generate(Source, "build/site/dangling-out")),
+        ern_helpers:sh(generate(Source, "build/site/dangling-out")),
     ?assertEqual(1, Status),
     [?assertMatch({_, _}, binary:match(Output, Line))
      || Line <- [<<"build/site/dangling-out holds links that lead nowhere:\n">>,
@@ -825,13 +825,13 @@ head() ->
     _ = file:del_dir_r("build/site/head-out"),
     _ = file:del_dir_r(Source),
     ok = filelib:ensure_dir(Source ++ "/"),
-    ern_integration_tests:succeed("sh -c 'git -C .. archive HEAD | tar -x -C " ++ Source ++ "'"),
+    ern_helpers:succeed("sh -c 'git -C .. archive HEAD | tar -x -C " ++ Source ++ "'"),
     ok = file:del_dir_r(Source ++ "/site"),
-    Tracked = string:lexemes(ern_integration_tests:succeed("git -C .. ls-files site"), "\n"),
+    Tracked = string:lexemes(ern_helpers:succeed("git -C .. ls-files site"), "\n"),
     [copied(filename:join("..", File), filename:join(Source, File))
      || File <- Tracked ++ built_pages()],
     unreleased(Source),
-    ern_integration_tests:succeed(generate(Source, "build/site/head-out", head_commit())),
+    ern_helpers:succeed(generate(Source, "build/site/head-out", head_commit())),
     ?assert(length([File || File <- files("build/site/head-out"),
                             filename:extension(File) =:= ".html"]) > 80).
 
@@ -854,7 +854,7 @@ built_pages() ->
 %% The commit HEAD names, which a site of the repository's own documents
 %% reads its pages' dates at.
 head_commit() ->
-    binary_to_list(string:trim(ern_integration_tests:succeed("git rev-parse HEAD"))).
+    binary_to_list(string:trim(ern_helpers:succeed("git rev-parse HEAD"))).
 
 %% docs/development.md *Building*: `make site` refuses to run without the tag
 %% it builds from, saying how it is called, and refuses a tag that holds no
@@ -863,10 +863,10 @@ head_commit() ->
 %% the build they guard are not.
 site_refusals_test() ->
     Make = "env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL make -s -C .. site",
-    {Usage, Said} = ern_integration_tests:sh(Make),
+    {Usage, Said} = ern_helpers:sh(Make),
     ?assertEqual(2, Usage),
     ?assertMatch({_, _}, binary:match(Said, <<"make site TAG=v0.x.y: TAG names the release">>)),
-    {Before, Refused} = ern_integration_tests:sh(Make ++ " TAG=v0.9.0"),
+    {Before, Refused} = ern_helpers:sh(Make ++ " TAG=v0.9.0"),
     ?assertEqual(2, Before),
     ?assertMatch({_, _}, binary:match(Refused, <<"v0.9.0 holds no site/">>)).
 
@@ -1107,7 +1107,7 @@ varied(Source, Changes, Added) ->
      || {File, Change} <- Changes],
     [ok = filelib:ensure_dir(filename:join(Source, File)) || {File, _} <- Added],
     [ok = file:write_file(filename:join(Source, File), Bytes) || {File, Bytes} <- Added],
-    ern_integration_tests:sh(generate(Source, Source ++ "-out")).
+    ern_helpers:sh(generate(Source, Source ++ "-out")).
 
 %% A file's bytes with New in the place of each Old they hold, one at
 %% least.
@@ -1163,12 +1163,12 @@ fixture_site(Base) ->
     Source = filename:join(Base, "source"),
     Out = filename:join(Base, "out"),
     [copied(filename:join(?TREE, File), filename:join(Source, File)) || File <- files(?TREE)],
-    Tracked = string:lexemes(ern_integration_tests:succeed("git -C .. ls-files site"), "\n"),
+    Tracked = string:lexemes(ern_helpers:succeed("git -C .. ls-files site"), "\n"),
     Own = [<<"site/unrunnable.md">>, <<"site/packages.md">>, <<"site/package.conf">>],
     [copied(filename:join("..", File), filename:join(Source, File))
      || File <- Tracked, not lists:member(File, Own)],
     [copied("../assets/" ++ Logo, Source ++ "/assets/" ++ Logo) || Logo <- ?LOGOS],
-    ern_integration_tests:succeed(generate(Source, Out)),
+    ern_helpers:succeed(generate(Source, Out)),
     Out.
 
 %% The repository's own site written under Base, from its tracked files as
@@ -1181,11 +1181,11 @@ fixture_site(Base) ->
 repository_site(Base) ->
     Source = filename:join(Base, "source"),
     Out = filename:join(Base, "out"),
-    Tracked = string:lexemes(ern_integration_tests:succeed("git -C .. ls-files"), "\n"),
+    Tracked = string:lexemes(ern_helpers:succeed("git -C .. ls-files"), "\n"),
     [copied(filename:join("..", File), filename:join(Source, File))
      || File <- Tracked ++ built_pages(), filelib:is_regular(filename:join("..", File))],
     unreleased(Source),
-    ern_integration_tests:succeed(generate(Source, Out, head_commit())),
+    ern_helpers:succeed(generate(Source, Out, head_commit())),
     Out.
 
 copied(From, To) ->

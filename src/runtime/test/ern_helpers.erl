@@ -1,25 +1,25 @@
 %% The helpers the tests share beside their waits (ern_waits): the run's
-%% directory and a fresh one under it, a file written and a socket bound
-%% there; a module compiled from text, loaded and unloaded; a compiled
-%% module's chunk forged; a mailbox's messages of one tag; a run's fault
-%% reports, sent and taken; the side of an Either; the options of
-%% a run whose standard output is let go; a child of a supervisor's group
-%% beside a sibling that faults; what EUnit has captured; a manual page's
-%% title escaped; the words a call allocates; an I/O server that keeps its
-%% input; process numbers masked; a process of another node; a host whose
-%% table of processes a test fills, and the filling; a node's certificate
-%% forged; a document's fenced blocks, with the record of those a test
-%% checks; and an installation of Ernest made in a moment, with its
-%% installation's package.
+%% directories, files and sockets; a module compiled from text, loaded,
+%% unloaded or forged; a mailbox's messages of one tag; a run's fault
+%% reports; the side of an Either; a run whose standard output is let go;
+%% a supervised child; what EUnit has captured; a manual page's title; the
+%% words a call allocates; an I/O server that keeps its input; process
+%% numbers masked; a process of another node; a host whose table of
+%% processes a test fills; a node's certificate; a document's fenced
+%% blocks and their record; a line's time stamp; a directory removed; an
+%% example's doc block and its runs; a build and a command run to its end,
+%% by test/ern_harness.erl's steps; and an installation of Ernest.
 -module(ern_helpers).
 
--export([run_dir/0, tmp/1, tmp/2, write/3, bound/1, loaded/2, unloaded/1, forge/2, forge/3,
-         taken/1, reporter/0, reported/0, side/1, quiet/0, quiet/1, silent/0, supervised/1,
-         captured_output/0, roff_escaped/1, allocated/1, applied/1,
-         device/0, device_bytes/1, unnumbered/1, far_process/0, in_a_small_host/3,
-         filled_table/0, forged_certificate/2, record_checked/3, blocks/1, record_of/1,
-         installation/2]).
+-export([run_dir/0, tmp/1, tmp/2, write/3, bound/1, loaded/2, unloaded/1, forge/2, forge/3, taken/1,
+         reporter/0, reported/0, side/1, quiet/0, quiet/1, silent/0, supervised/1,
+         captured_output/0, roff_escaped/1, allocated/1, applied/1, device/0, device_bytes/1,
+         stamp/0, line_stamp/0, unnumbered/1, far_process/0, in_a_small_host/3, filled_table/0,
+         forged_certificate/2, record_checked/3, blocks/1, record_of/1, installation/2, del/1,
+         unstamped_lines/1, unstamped_line/1, doc_lines/1, code_blocks/2, block/2, runs/1, shown/2,
+         quotes/2, is_quoted/2, build/1, sh/1, sh/2, succeed/1, succeed/2]).
 
+-include_lib("kernel/include/file.hrl").
 -include_lib("public_key/include/public_key.hrl").
 
 %% The directory a run of the tests makes what it needs under: the one
@@ -238,6 +238,17 @@ kept(Owner, Acc) ->
 bytes(Chars, latin1) -> iolist_to_binary(Chars);
 bytes(Chars, unicode) -> unicode:characters_to_binary(Chars).
 
+%% Report §11.2: the time a stamped line begins with, in UTC as RFC 3339
+%% writes it to the millisecond, as a pattern.
+-spec stamp() -> string().
+stamp() ->
+    "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z".
+
+%% The same at a line's start, with the space after it.
+-spec line_stamp() -> string().
+line_stamp() ->
+    "^" ++ stamp() ++ " ".
+
 %% Report §11.2, Appendix E.1: Text with the number the host gives each
 %% process it writes masked, `<process.N>` for `<process.84>` and
 %% `<process.store.N>` for `<process.store.84>`, since the number is the
@@ -439,3 +450,148 @@ installation(Dir, Manifest) ->
             ok = filelib:ensure_path(filename:join(Tree, "build/package/lib"))
     end,
     string:trim(os:cmd("cd '" ++ Tree ++ "' && pwd -P"), trailing, "\n").
+
+%% A directory removed whole, each directory under it made writable first,
+%% since a test that ended early, its time run out, may leave one
+%% read-only, and nothing in one can be removed: the install test's
+%% `closed`, so left, stopped the next run's cleanup with `eexist`.
+-spec del(file:filename()) -> ok.
+del(Dir) ->
+    opened(Dir),
+    case file:del_dir_r(Dir) of
+        ok -> ok;
+        {error, enoent} -> ok
+    end.
+
+%% Each directory under Path, Path among them, made writable and readable by
+%% its owner, a link left as it is.
+opened(Path) ->
+    case file:read_link_info(Path) of
+        {ok, #file_info{type = directory, mode = Mode}} ->
+            ok = file:change_mode(Path, Mode bor 8#700),
+            {ok, Names} = file:list_dir_all(Path),
+            lists:foreach(fun(Name) -> opened(filename:join(Path, Name)) end, Names);
+        _ ->
+            ok
+    end.
+
+%% Report §11.2: the lines a run wrote on standard error, in their order,
+%% without the time each begins with where it is a file, and one such line
+%% without it.
+-spec unstamped_lines(binary()) -> [binary()].
+unstamped_lines(Text) ->
+    [unstamped_line(Line) || Line <- binary:split(Text, <<"\n">>, [global, trim])].
+
+-spec unstamped_line(binary()) -> binary().
+unstamped_line(Line) ->
+    re:replace(Line, line_stamp(), "", [{return, binary}]).
+
+%% Report §2.2: the lines of an example's module doc block, as the
+%% toolchain's lexer reads them, each without its `//!` and the one space
+%% after it, whatever blank lines and comments stand before and among them.
+%% Example is a path under examples/, read from test/, where the tests
+%% run.
+doc(Example) ->
+    doc_lines("../examples/" ++ Example).
+
+-spec doc_lines(file:filename()) -> [binary()].
+doc_lines(Path) ->
+    {ok, Text} = file:read_file(Path),
+    {ok, [{module_doc, _, DocLines} | _]} = ern_lexer:tokenize(Text, [no_new_names]),
+    [Line || {_, _, Line} <- DocLines].
+
+%% The code blocks of an example's doc block, each its lines without the
+%% four spaces that indent them.
+code_blocks(Example) ->
+    code_blocks(doc(Example), []).
+
+-spec code_blocks([binary()], [[binary()]]) -> [[binary()]].
+code_blocks(Lines, Blocks) ->
+    case lists:dropwhile(fun(Line) -> not is_code(Line) end, Lines) of
+        [] ->
+            lists:reverse(Blocks);
+        Code ->
+            {Block, Rest} = lists:splitwith(fun is_code/1, Code),
+            code_blocks(Rest, [[Line || <<"    ", Line/binary>> <- Block] | Blocks])
+    end.
+
+is_code(<<"    ", _/binary>>) -> true;
+is_code(_) -> false.
+
+%% The code block of an example's doc block that begins with First, whole.
+-spec block(string(), binary()) -> [binary()].
+block(Example, First) ->
+    [Block] = [Block || [Line | _] = Block <- code_blocks(Example), Line =:= First],
+    Block.
+
+%% The commands of the doc block's code blocks that begin with one, each
+%% after its `$ `, in order, each with the lines below it up to the next.
+-spec runs(string()) -> [{binary(), [binary()]}].
+runs(Example) ->
+    lists:append([commands(Block) || [<<"$ ", _/binary>> | _] = Block <- code_blocks(Example)]).
+
+commands([<<"$ ", Command/binary>> | Rest]) ->
+    {Printed, Next} = lists:splitwith(fun(<<"$ ", _/binary>>) -> false; (_) -> true end, Rest),
+    [{Command, Printed} | commands(Next)];
+commands([]) ->
+    [].
+
+%% The lines an example's doc block shows Command printing, as a terminal
+%% shows them, in their order.
+-spec shown(string(), binary() | string()) -> [binary()].
+shown(Example, Command) ->
+    [Printed] = [Printed || {Shown, Printed} <- runs(Example),
+                            Shown =:= iolist_to_binary(Command)],
+    Printed.
+
+%% Whether an example's doc block quotes Text as code, `Text`, its lines
+%% joined as a reader reads them, each without the spaces it begins with,
+%% so that a span a line break parts is found, in a list item too.
+-spec quotes(string(), iodata()) -> boolean().
+quotes(Example, Text) ->
+    is_quoted(doc(Example), Text).
+
+-spec is_quoted([binary()], iodata()) -> boolean().
+is_quoted(Lines, Text) ->
+    Joined = iolist_to_binary(lists:join(<<" ">>, [string:trim(Line, leading, " ")
+                                                   || Line <- Lines])),
+    binary:match(Joined, iolist_to_binary(["`", Text, "`"])) =/= nomatch.
+
+%% A build in this node, as `ern build` does it: a launch of `ern` costs
+%% the start of a host, which the builds here, which only ready what a test
+%% runs through the launcher, need not pay. The launcher's own build is
+%% tested where it is the point, a word it refuses and a directory's build.
+%% One step of the harness's (ern_harness:built/1).
+-spec build(string()) -> integer().
+build(Args) ->
+    ern_harness:built(string:lexemes(Args, " ")).
+
+%% A command run by the host's shell to its end: its status, and what it
+%% wrote, its standard error beside its standard output, Options given to
+%% its port beside. One step of the harness's (ern_harness:collected/2).
+-spec sh(string()) -> {integer(), binary()}.
+sh(Command) ->
+    sh(Command, []).
+
+-spec sh(string(), [term()]) -> {integer(), binary()}.
+sh(Command, Options) ->
+    Shell = open_port({spawn, Command}, [exit_status, stderr_to_stdout, binary | Options]),
+    ern_harness:collected(Shell, 1).
+
+%% The output of a command that must succeed. Where it does not, its whole
+%% output is printed before the test fails, since EUnit shows a value that
+%% does not match cut short, and a failure that comes under load alone may
+%% not come again.
+-spec succeed(string()) -> binary().
+succeed(Command) ->
+    succeed(Command, []).
+
+-spec succeed(string(), [term()]) -> binary().
+succeed(Command, Options) ->
+    case sh(Command, Options) of
+        {0, Output} ->
+            Output;
+        {Status, Output} ->
+            io:format(user, "~n~ts ended with status ~B:~n~ts~n", [Command, Status, Output]),
+            erlang:error({ended_with, Status})
+    end.

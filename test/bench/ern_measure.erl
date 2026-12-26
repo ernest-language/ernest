@@ -28,11 +28,17 @@
 %% the reason it is not, and that each call made here runs.
 -module(ern_measure).
 
--export([main/1, entries/0, measured/2, hosts/0]).
+-export([main/1, entries/0, measured/2, hosts/0, answers/1]).
 
 -include_lib("kernel/include/file.hrl").
 -include_lib("checker/include/ern_types.hrl").
 -include_lib("checker/include/ern_canonical.hrl").
+
+%% A function measured at one size, or a scenario at its one: the Ernest
+%% side's time and the host's, `none` where there is no host, and the
+%% bytes each allocates (counter/0). In the mode `once` a time is what the
+%% call answered (time/2).
+-record(sized, {size, ernest, host, ernest_bytes, host_bytes}).
 
 %% The machine's line, E.0 rule 1's for an operation on a value the
 %% language owns that a host function almost does: past it, the Ernest form
@@ -48,10 +54,13 @@
 -define(GROWTH_FLOOR, 10.0).
 -define(GROWTH_LINE, 1000.0).
 -define(GROWTH_NEAR, 300.0).
-%% The prelude's line (CLAUDE.md), which a system module's function is held
-%% to by what Ernest adds to the host's work.
+%% The line a system module's function is held to, the bench's own reading
+%% of CLAUDE.md's "costs a fraction of" the host's operation: Ernest's time
+%% at most twice the host's.
 -define(SYSTEM_LINE, 2.0).
 -define(SIZES, [10, 100, 10000]).
+%% The size of what a scenario's call is given, its bytes or its elements.
+-define(SIZE, 100).
 %% A timing runs its call until this many nanoseconds have passed, the
 %% fastest of three such runs kept.
 -define(RUN_NS, 1000000).
@@ -184,13 +193,18 @@ row(#{display := Display} = Entry, Sizes, Mode, Types, Scenarios, Counter) ->
     end.
 
 %% A pure function at each size: its time, the host's where hosts/0 names
-%% one, and whether either faulted on the arguments drawn.
-pure_row(#{module := Module, name := Name, scheme := Scheme, display := Display}, Sizes,
+%% one, and whether either faulted on the arguments drawn, or on those
+%% reaching/0 gives in their place.
+pure_row(#{module := Module, name := Name, scheme := Scheme, display := Printed}, Sizes,
          Mode, Types, Counter) ->
-    Host = maps:get(iolist_to_binary(Display), hosts(), none),
+    Display = iolist_to_binary(Printed),
+    Host = maps:get(Display, hosts(), none),
+    Reached = maps:get(Display, reaching(), fun(_, Drawn) -> Drawn end),
+    Function = ern_named:function(Module, Name),
     try
-        {timed, [sized(Module, Name, Scheme, Size, Mode, Types, Host, Counter)
-                 || Size <- sizes(iolist_to_binary(Display), Sizes, Mode)]}
+        {timed, [sized(Function, Reached(Size, arguments(Module, Name, Scheme, Size, Types)),
+                       Size, Mode, Host, Counter)
+                 || Size <- sizes(Display, Sizes, Mode)]}
     catch
         throw:{no_value, Type} ->
             {not_measured, iolist_to_binary(io_lib:format("no argument drawn for ~p", [Type]))};
@@ -214,9 +228,7 @@ extra_sizes() ->
 %% measurement's process is given the function and its arguments alone,
 %% since a large live term on the measured heap changes what a collection
 %% costs.
-sized(Module, Name, Scheme, Size, Mode, Types, Host, Counter) ->
-    Arguments = arguments(Module, Name, Scheme, Size, Types),
-    Function = ern_named:function(Module, Name),
+sized(Function, Arguments, Size, Mode, Host, Counter) ->
     %% the largest size once where one call takes SLOW_NS, which a function
     %% that grows fast makes long
     Timing = case {Mode, Size} of
@@ -229,10 +241,11 @@ sized(Module, Name, Scheme, Size, Mode, Types, Host, Counter) ->
     %% its own does not part two measurements in the host's allocator, and
     %% the first timing after such a process reads about a tenth more at
     %% 10,000 elements.
-    Allocated = applied(Function, Arguments, Counter),
+    ErnestBytes = applied(Function, Arguments, Counter),
     Ernest = applied(Function, Arguments, Timed),
-    Of = applied(Host, Arguments, Counter),
-    {Size, Ernest, applied(Host, Arguments, Timed), Allocated, Of}.
+    HostBytes = applied(Host, Arguments, Counter),
+    #sized{size = Size, ernest = Ernest, host = applied(Host, Arguments, Timed),
+           ernest_bytes = ErnestBytes, host_bytes = HostBytes}.
 
 %% What Measure gives of Function applied to Arguments, in a process of its
 %% own.
@@ -274,8 +287,9 @@ answered(Measure) ->
 raised({value, Value}) -> Value;
 raised({raised, Class, Reason, Stack}) -> erlang:raise(Class, Reason, Stack).
 
+%% A call's time, or in the mode `once` what it answered.
 time(none, _) -> none;
-time(Call, once) -> _ = Call(), 0;
+time(Call, once) -> Call();
 time(Call, timed) -> lists:min([run(Call) || _ <- [1, 2, 3]]);
 time(Call, large) ->
     case run(Call) of
@@ -378,11 +392,12 @@ scenario({not_measured, Reason}, _, _) ->
 scenario({Ernest, Host}, Mode, Counter) ->
     Timed = fun(Call) -> time(Call, Mode) end,
     try
-        %% each side's count before its time, as sized/8 has it
-        Allocated = side(Ernest, Counter),
+        %% each side's count before its time, as sized/6 has it
+        ErnestBytes = side(Ernest, Counter),
         Time = side(Ernest, Timed),
-        Of = side(Host, Counter),
-        {system, Time, side(Host, Timed), Allocated, Of}
+        HostBytes = side(Host, Counter),
+        {system, #sized{size = ?SIZE, ernest = Time, host = side(Host, Timed),
+                        ernest_bytes = ErnestBytes, host_bytes = HostBytes}}
     catch
         Class:Reason ->
             {failed, iolist_to_binary(io_lib:format("~p:~p", [Class, Reason]))}
@@ -502,14 +517,18 @@ constructed(#type_info{constructors = [#constructor_info{} = Constructor | _]}, 
 constructed(_, Type, _, _) ->
     throw({no_value, Type}).
 
-%% Size elements, distinct where the type lets them be, so that a set or a
-%% map's keys are Size of them, and in an order of their hashes, the same
-%% each run, so that a sort meets no run the host's would read as sorted.
+%% Size elements, distinct where the type lets them be, a tuple's first
+%% element among them, so that a set or a map's keys are Size of them, and
+%% in an order of their hashes, the same each run, so that a sort meets no
+%% run the host's would read as sorted.
 elements({tvar, _}, Size, _) -> shuffled(lists:seq(1, Size));
 elements({tcon, ['Int'], []}, Size, _) -> shuffled(lists:seq(1, Size));
 elements({tcon, ['String'], []}, Size, _) ->
     [integer_to_binary(I) || I <- shuffled(lists:seq(1, Size))];
 elements({tcon, ['Char'], []}, Size, _) -> [$a + I rem 26 || I <- shuffled(lists:seq(1, Size))];
+elements({ttuple, [First | Rest]}, Size, Types) ->
+    [list_to_tuple([Element | [value(Type, 1, Types) || Type <- Rest]])
+     || Element <- elements(First, Size, Types)];
 elements(Type, Size, Types) -> lists:duplicate(Size, value(Type, 1, Types)).
 
 shuffled(List) ->
@@ -545,6 +564,96 @@ text(Size) ->
 path(Size) ->
     Segments = binary:copy(<<"seg/">>, max(Size div 4, 1)),
     <<Segments/binary, "name.txt">>.
+
+%% Appendix E.0 rule 1: the arguments that reach the work a function is
+%% named for, where those drawn from its type would not, each given the
+%% size and the arguments drawn and answering those measured: a text
+%% written as its parse takes it, of Size graphemes where it can grow, since
+%% one drawn is refused at its first; a value of Size elements; a test that
+%% holds only of the element a search meets last, or of every element but
+%% that one, so that the search walks them all; a part found only at the
+%% subject's end; a key that is each element, which a constant key would
+%% make a sort's work none; and a slice or a range of all but one.
+reaching() ->
+    Json = ern_named:functions('ern@json'),
+    JsonText = fun(Size) -> iolist_to_binary(json:encode(lists:seq(1, Size))) end,
+    JsonValue = fun(Size, _) ->
+                        {'Right', Value} = (Json(parse))(JsonText(Size)),
+                        [Value]
+                end,
+    Constant = fun(Arguments) -> fun(_, _) -> Arguments end end,
+    AtTheEnd = fun(Size, [Subject, _]) ->
+                       [<<(binary:part(Subject, 0, Size - 1))/binary, "|">>, <<"|">>]
+               end,
+    Sliced = fun(Size, [Subject, _, _]) -> [Subject, 1, Size - 1] end,
+    Keyed = fun(_, [List, _ | Members]) -> [List, fun(Element) -> Element end | Members] end,
+    Searched = fun(Holds) ->
+                       fun(_, [Subject, Test]) ->
+                               {arity, Arity} = erlang:fun_info(Test, arity),
+                               [Subject, searched(Holds, last(Subject), Arity)]
+                       end
+               end,
+    maps:merge(
+      #{<<"Json.parse">> => fun(Size, _) -> [JsonText(Size)] end,
+        <<"Json.encode">> => JsonValue,
+        <<"Json.format">> => JsonValue,
+        <<"Base64.decode">> => fun(Size, _) -> [base64:encode(binary:copy(<<"x">>, Size))] end,
+        <<"Bytes.fromHex">> =>
+            fun(Size, _) -> [binary:encode_hex(binary:copy(<<"x">>, Size div 2))] end,
+        <<"String.toInt">> => fun(Size, _) -> [binary:copy(<<"7">>, Size)] end,
+        <<"String.toIntBase">> => fun(Size, _) -> [binary:copy(<<"7">>, Size), 8] end,
+        <<"String.toFloat">> =>
+            fun(Size, _) -> [<<"1.", (binary:copy(<<"5">>, Size - 2))/binary>>] end,
+        <<"String.toBool">> => Constant([<<"true">>]),
+        <<"Uri.parse">> => fun(Size, _) -> [<<"https://example.com/", (path(Size))/binary>>] end,
+        <<"Uri.parseAuthority">> =>
+            fun(Size, _) -> [<<(binary:copy(<<"seg.">>, max(Size div 4, 1)))/binary, "com">>] end,
+        <<"Tcp.ipAddress">> => Constant([<<"127.0.0.1">>]),
+        <<"Float.acos">> => Constant([0.5]),
+        <<"Float.asin">> => Constant([0.5]),
+        <<"Char.digitValue">> => Constant([$f, 16]),
+        <<"Path.from">> =>
+            fun(Size, [_, {'Path', Directory} = Within]) ->
+                    [{'Path', <<Directory/binary, "/", (path(Size))/binary>>}, Within]
+            end,
+        <<"Os.getEnv">> => Constant([<<"PATH">>]),
+        <<"Foreign.toInt">> => fun(Size, _) -> [digits(Size)] end,
+        <<"Foreign.toFloat">> => Constant([1.5]),
+        <<"Foreign.toBool">> => Constant([true]),
+        <<"Foreign.toString">> => fun(Size, _) -> [text(Size)] end,
+        <<"Foreign.toBytes">> => fun(Size, _) -> [binary:copy(<<"x">>, Size)] end,
+        <<"String.contains">> => AtTheEnd,
+        <<"String.indexOf">> => AtTheEnd,
+        <<"String.splitOnce">> => AtTheEnd,
+        <<"Bytes.contains">> => AtTheEnd,
+        <<"Bytes.indexOf">> => AtTheEnd,
+        <<"Bytes.splitOnce">> => AtTheEnd,
+        <<"String.slice">> => Sliced,
+        <<"Bytes.slice">> => Sliced,
+        <<"List.range">> => fun(Size, _) -> [0, Size - 1] end,
+        <<"List.sortBy">> => Keyed,
+        <<"List.minimumBy">> => Keyed,
+        <<"List.maximumBy">> => Keyed},
+      maps:from_list(
+        [{iolist_to_binary([Module, ".", Search]), Searched(Holds)}
+         || Module <- [<<"List">>, <<"Map">>, <<"Set">>, <<"OrderedMap">>, <<"OrderedSet">>],
+            {Search, Holds} <- [{<<"any">>, last}, {<<"find">>, last}, {<<"all">>, but_last}]]
+        ++ [{<<"List.findIndex">>, Searched(last)}, {<<"List.splitWhile">>, Searched(but_last)}])).
+
+%% The element or the key a search meets last: the last of a list, and of
+%% the list an ordered set or map keeps, and a set's or a map's last key
+%% in the host's order, which its iterator follows (report Appendix E.9).
+last(List) when is_list(List) -> lists:last(List);
+last({'Map', Pairs}) when is_list(Pairs) -> element(1, lists:last(Pairs));
+last({_, List}) when is_list(List) -> lists:last(List);
+last(Set) -> lists:last(maps:keys(set_map(Set))).
+
+%% A test that holds only of Last, or of all but Last, taking a map's key
+%% and value or an element.
+searched(last, Last, 1) -> fun(Element) -> Element =:= Last end;
+searched(last, Last, 2) -> fun(Key, _) -> Key =:= Last end;
+searched(but_last, Last, 1) -> fun(Element) -> Element =/= Last end;
+searched(but_last, Last, 2) -> fun(Key, _) -> Key =/= Last end.
 
 %%
 %% Hosts: the host's function that does the same work as a pure function,
@@ -602,7 +711,6 @@ hosts() ->
       <<"String.isEmpty">> => fun(Text) -> Text =:= <<>> end,
       <<"String.toUpper">> => fun(Text) -> string:uppercase(Text) end,
       <<"String.toLower">> => fun(Text) -> string:lowercase(Text) end,
-      <<"String.reverse">> => fun(Text) -> string:reverse(Text) end,
       <<"String.trim">> => fun(Text) -> string:trim(Text) end,
       <<"String.trimStart">> => fun(Text) -> string:trim(Text, leading) end,
       <<"String.trimEnd">> => fun(Text) -> string:trim(Text, trailing) end,
@@ -676,7 +784,13 @@ hosts() ->
       <<"Path.name">> => fun({'Path', Text}) -> filename:basename(Text) end,
       <<"Path.parent">> => fun({'Path', Text}) -> filename:dirname(Text) end,
       <<"Path.extension">> => fun({'Path', Text}) -> filename:extension(Text) end,
-      <<"Path.segments">> => fun({'Path', Text}) -> filename:split(Text) end}.
+      <<"Path.split">> => fun({'Path', Text}) -> filename:split(Text) end}.
+
+%% What each call of a row measured in the mode `once` answered.
+-spec answers(term()) -> [term()].
+answers({timed, Sizes}) -> [Ernest || #sized{ernest = Ernest} <- Sizes];
+answers({system, #sized{ernest = Ernest}}) -> [Ernest];
+answers(_) -> [].
 
 some({'Some', Value}) -> {true, Value};
 some('None') -> false.
@@ -698,14 +812,14 @@ set_map({_, Map}) when is_map(Map) -> Map.
 %% what its one call needs.
 %%
 
--define(SIZE, 100).
 -define(LOOPBACK, <<"127.0.0.1">>).
 
 scenarios(Dir) ->
     Bytes = binary:copy(<<"x">>, ?SIZE),
     lists:append([clock_scenarios(), fs_scenarios(Dir, Bytes), io_scenarios(Bytes),
                   os_scenarios(Bytes), process_scenarios(), supervisor_scenarios(),
-                  test_scenarios(), tcp_scenarios(Bytes), terminal_scenarios(), ets_scenarios(),
+                  test_scenarios(), tcp_scenarios(Bytes), tls_scenarios(Dir),
+                  terminal_scenarios(), ets_scenarios(),
                   peer_scenarios(), code_scenarios(), utilization_scenarios(), proxy_scenarios(),
                   uri_scenarios(), regex_scenarios()]).
 
@@ -924,14 +1038,23 @@ fs_scenarios(Dir, Bytes) ->
       {made(Holding([file]), fun({_, P}) -> fun() -> FsSetMode(P("file"), 8#644, 5000) end end),
        made(Holding([file]),
             fun({In, _}) -> fun() -> file:change_mode(In("file"), 8#644) end end)}},
-     %% a file just written synced, beside the host's open, sync and close of
-     %% it: both wait for the disk, so the row is the disk's time and what Ernest
+     %% a file written by the host and synced, each call writing it again
+     %% so that each sync has bytes to bring to the disk, beside the host's
+     %% same write and its open, sync and close of the file: both wait for the
+     %% disk, so the row is the write's and the disk's time and what Ernest
      %% adds to it, the stat that keeps a named pipe from being opened among it
      {<<"Fs.sync">>,
-      {made(Holding([file]), fun({_, P}) -> fun() -> FsSync(P("file"), 5000) end end),
+      {made(Holding([file]),
+            fun({In, P}) ->
+                    fun() ->
+                            ok = file:write_file(In("file"), Bytes, [raw]),
+                            FsSync(P("file"), 5000)
+                    end
+            end),
        made(Holding([file]),
             fun({In, _}) ->
                     fun() ->
+                            ok = file:write_file(In("file"), Bytes, [raw]),
                             {ok, Fd} = file:open(In("file"), [read, raw]),
                             ok = file:sync(Fd),
                             file:close(Fd)
@@ -1439,6 +1562,111 @@ tcp_paired() ->
     {'Right', Server} = (ern_named:function('ern@tcp', accept))(Listener, 1000),
     {Client, Server}.
 
+%% Appendix E.18: a TLS listener opened and closed, and a TLS connection
+%% made, its handshake and its close, beside the host's ssl doing the
+%% same. A listener's certificate is self-signed, and the dial verifies
+%% none. The far end of a connection is a process that accepts each and
+%% reads until it closes, so that the handshake the dial waits for runs.
+tls_scenarios(Dir) ->
+    Tcp = ern_named:functions('ern@tcp'),
+    TcpListenTls = Tcp(listenTls),
+    TcpConnectTls = Tcp(connectTls),
+    TcpCloseListener = Tcp(closeListener),
+    TcpClose = Tcp(close),
+    Files = fun() -> tls_files(Dir) end,
+    [{<<"Tcp.listenTls">>,
+      {made(Files,
+            fun({Certificate, Key}) ->
+                    fun() ->
+                            {'Right', Listener} =
+                                TcpListenTls(?LOOPBACK, 0, {'Path', Certificate}, {'Path', Key}),
+                            TcpCloseListener(Listener)
+                    end
+            end),
+       made(Files,
+            fun({Certificate, Key}) ->
+                    fun() ->
+                            {ok, Listener} = ssl:listen(0, [{certfile, Certificate},
+                                                            {keyfile, Key} | host_listening()]),
+                            ssl:close(Listener)
+                    end
+            end)}},
+     {<<"Tcp.connectTls">>,
+      {made(fun() -> tls_listened(Dir) end,
+            fun(Port) ->
+                    fun() ->
+                            {'Right', Near} = TcpConnectTls(?LOOPBACK, Port, 'Unverified', 1000),
+                            TcpClose(Near)
+                    end
+            end),
+       made(fun() -> host_tls_listened(Dir) end,
+            fun(Port) ->
+                    fun() ->
+                            {ok, Near} = ssl:connect({127, 0, 0, 1}, Port,
+                                                     [{verify, verify_none}, binary,
+                                                      {active, false}]),
+                            ssl:close(Near)
+                    end
+            end)}}].
+
+%% A self-signed certificate the host's test data makes, in a file of its
+%% own in Dir beside its key's, the host's TLS started first as Ernest's
+%% first TLS request starts it.
+tls_files(Dir) ->
+    {ok, _} = application:ensure_all_started(ssl),
+    #{cert := Certificate, key := Key} =
+        public_key:pkix_test_root_cert("Ernest bench", [{digest, sha256},
+                                                        {key, {namedCurve, secp256r1}}]),
+    Name = filename:join(Dir, "tls_" ++ integer_to_list(erlang:unique_integer([positive]))),
+    ok = file:write_file(Name ++ ".pem",
+                         public_key:pem_encode([{'Certificate', Certificate, not_encrypted}])),
+    Entry = public_key:pem_entry_encode(element(1, Key), Key),
+    ok = file:write_file(Name ++ ".key", public_key:pem_encode([Entry])),
+    {list_to_binary(Name ++ ".pem"), list_to_binary(Name ++ ".key")}.
+
+%% A TLS listener's port, and the process that accepts at it, which ends
+%% once the listener ends with the measurement's process that owns it.
+tls_listened(Dir) ->
+    Tcp = ern_named:functions('ern@tcp'),
+    {Certificate, Key} = tls_files(Dir),
+    {'Right', Listener} = (Tcp(listenTls))(?LOOPBACK, 0, {'Path', Certificate}, {'Path', Key}),
+    {'Right', Port} = (Tcp(port))(Listener),
+    _ = ern_rt:spawn(fun() -> tls_accepting(Listener, Tcp(accept), Tcp(read), Tcp(close)) end,
+                     <<"ern_measure:tls_accepting">>),
+    Port.
+
+tls_accepting(Listener, TcpAccept, TcpRead, TcpClose) ->
+    case TcpAccept(Listener, 5000) of
+        {'Right', Far} ->
+            _ = TcpRead(Far, 5000),
+            TcpClose(Far),
+            tls_accepting(Listener, TcpAccept, TcpRead, TcpClose);
+        {'Left', _} ->
+            ok
+    end.
+
+host_tls_listened(Dir) ->
+    {Certificate, Key} = tls_files(Dir),
+    {ok, Listener} = ssl:listen(0, [{certfile, Certificate}, {keyfile, Key} | host_listening()]),
+    {ok, {_, Port}} = ssl:sockname(Listener),
+    _ = erlang:spawn(fun() -> host_tls_accepting(Listener) end),
+    Port.
+
+host_tls_accepting(Listener) ->
+    case ssl:transport_accept(Listener) of
+        {ok, Accepted} ->
+            case ssl:handshake(Accepted, 5000) of
+                {ok, Far} ->
+                    _ = ssl:recv(Far, 0, 5000),
+                    ssl:close(Far);
+                {error, _} ->
+                    ok
+            end,
+            host_tls_accepting(Listener);
+        {error, _} ->
+            ok
+    end.
+
 host_listening() ->
     [binary, {active, false}, {ip, {127, 0, 0, 1}}].
 
@@ -1524,7 +1752,8 @@ peer_scenarios() ->
             fun(Launch) -> fun() -> ets:insert(Launch, {utilization, 0.5}) end end)}}].
 
 %% Appendix E.28: a compiled module's hashes beside the host's read of its
-%% forms' chunk; a load of a module the node holds already, its file read,
+%% forms' chunk, and its doc blocks beside the host's read of its
+%% documentation's; a load of a module the node holds already, its file read,
 %% its forms verified and nothing loaded or evaluated, beside the host's
 %% read of the file and its code's digest; and the processes that run a
 %% function, its hash read from the module's file, beside the host's read
@@ -1534,6 +1763,7 @@ code_scenarios() ->
     CodeHashes = Code(hashes),
     CodeLoad = Code(load),
     CodeRunning = Code(running),
+    CodeDocBlocks = Code(docBlocks),
     File = filename:join(ern_prelude:stdlib_directory(), "bool.erc"),
     Path = {'Path', list_to_binary(File)},
     Hashed = fun() ->
@@ -1547,6 +1777,12 @@ code_scenarios() ->
                               {ok, Read} = file:read_file(File),
                               beam_lib:chunks(Read, ["ErnC"])
                           end}},
+     {<<"Code.docBlocks">>,
+      {fun() -> CodeDocBlocks(Path) end,
+       fun() ->
+           {ok, Read} = file:read_file(File),
+           beam_lib:chunks(Read, [binary_to_list(ern_docs:chunk_name())])
+       end}},
      {<<"Code.load">>, {fun() -> CodeLoad(Path) end,
                         fun() ->
                             {ok, Read} = file:read_file(File),
@@ -1708,22 +1944,25 @@ row_text(#{display := Display, outcome := Outcome}) ->
     [Display, "\t", outcome_text(Outcome), "\n"].
 
 outcome_text({timed, Sizes}) ->
-    lists:join("  ", [io_lib:format("~B: ~s ~s~s", [Size, ns(Ernest), bytes(Allocated),
-                                                    host_text(Ernest, Host, Allocated, Of)])
-                      || {Size, Ernest, Host, Allocated, Of} <- Sizes])
+    lists:join("  ", [io_lib:format("~B: ~s", [Size, sized_text(Sized)])
+                      || #sized{size = Size} = Sized <- Sizes])
         ++ growth_text(Sizes);
-outcome_text({system, Ernest, Host, Allocated, Of}) ->
-    io_lib:format("~s ~s~s", [ns(Ernest), bytes(Allocated),
-                              host_text(Ernest, Host, Allocated, Of)]);
+outcome_text({system, Sized}) ->
+    sized_text(Sized);
 outcome_text({within, Other}) -> ["measured with ", Other];
 outcome_text({not_measured, Reason}) -> ["not measured: ", Reason];
 outcome_text({failed, Reason}) -> ["FAILED: ", Reason];
 outcome_text(not_listed) -> "NOT LISTED: needs a process, and has no scenario".
 
-host_text(_, none, _, _) -> "";
-host_text(Ernest, Host, Allocated, Of) ->
-    io_lib:format(" (host ~s ~s, ~.1fx~s)", [ns(Host), bytes(Of), ratio(Ernest, Host),
-                                              allocation_ratio(Allocated, Of)]).
+%% A side's time and bytes, and the host's beside them where there is one.
+sized_text(#sized{ernest = Ernest, ernest_bytes = ErnestBytes} = Sized) ->
+    [ns(Ernest), " ", bytes(ErnestBytes), host_text(Sized)].
+
+host_text(#sized{host = none}) -> "";
+host_text(#sized{ernest = Ernest, host = Host, ernest_bytes = ErnestBytes,
+                 host_bytes = HostBytes}) ->
+    io_lib:format(" (host ~s ~s, ~.1fx~s)", [ns(Host), bytes(HostBytes), ratio(Ernest, Host),
+                                              allocation_ratio(ErnestBytes, HostBytes)]).
 
 %% Bytes allocated, as a person reads them.
 bytes({more_than, Bytes}) -> ["more than ", bytes(Bytes)];
@@ -1732,8 +1971,9 @@ bytes(Bytes) when Bytes >= 1048576 -> io_lib:format("~.1f MB", [Bytes / 1048576]
 bytes(Bytes) when Bytes >= 1024 -> io_lib:format("~.1f KB", [Bytes / 1024]);
 bytes(Bytes) -> io_lib:format("~B B", [Bytes]).
 
-allocation_ratio(Allocated, Of) when is_integer(Allocated), is_integer(Of), Of > 0 ->
-    io_lib:format(", ~.1fx the bytes", [Allocated / Of]);
+allocation_ratio(ErnestBytes, HostBytes)
+  when is_integer(ErnestBytes), is_integer(HostBytes), HostBytes > 0 ->
+    io_lib:format(", ~.1fx the bytes", [ErnestBytes / HostBytes]);
 allocation_ratio(_, _) -> "".
 
 growth_text(Sizes) ->
@@ -1752,15 +1992,15 @@ ratio(_, Host) when Host == 0 -> 0.0;
 ratio(Ernest, Host) -> Ernest / Host.
 
 growth(Sizes) ->
-    case {lists:keyfind(100, 1, Sizes), lists:keyfind(10000, 1, Sizes)} of
-        {{100, Small, _, _, _}, {10000, Large, _, _, _}} when Small > 0 -> Large / Small;
+    case {lists:keyfind(100, #sized.size, Sizes), lists:keyfind(10000, #sized.size, Sizes)} of
+        {#sized{ernest = Small}, #sized{ernest = Large}} when Small > 0 -> Large / Small;
         _ -> none
     end.
 
 host_growth(Sizes) ->
-    case {lists:keyfind(100, 1, Sizes), lists:keyfind(10000, 1, Sizes)} of
-        {{100, _, Small, _, _}, {10000, _, Large, _, _}} when is_number(Small), Small > 0,
-                                                             is_number(Large) ->
+    case {lists:keyfind(100, #sized.size, Sizes), lists:keyfind(10000, #sized.size, Sizes)} of
+        {#sized{host = Small}, #sized{host = Large}} when is_number(Small), Small > 0,
+                                                          is_number(Large) ->
             Large / Small;
         _ ->
             none
@@ -1780,22 +2020,22 @@ growth_judged(Sizes) ->
 
 %% What is past the line, then the counts.
 summary(Rows) ->
-    Host = [{Row, Worst} || #{outcome := {timed, Sizes}} = Row <- Rows,
-                            Worst <- [worst(Sizes)], Worst > ?HOST_LINE],
+    PastHost = [{Row, Worst} || #{outcome := {timed, Sizes}} = Row <- Rows,
+                                Worst <- [worst(Sizes)], Worst > ?HOST_LINE],
     Grows = [{Row, growth_text(Sizes)} || #{outcome := {timed, Sizes}} = Row <- Rows,
                                           growth_judged(Sizes) =:= past],
     Near = [{Row, growth_text(Sizes)} || #{outcome := {timed, Sizes}} = Row <- Rows,
                                          growth_judged(Sizes) =:= near],
-    System = [{Row, io_lib:format("~.1fx, ~s added", [ratio(Ernest, Of), ns(Ernest - Of)])}
-              || #{outcome := {system, Ernest, Of, _, _}} = Row <- Rows,
-                 Of =/= none, ratio(Ernest, Of) > ?SYSTEM_LINE],
+    System = [{Row, io_lib:format("~.1fx, ~s added", [ratio(Ernest, Host), ns(Ernest - Host)])}
+              || #{outcome := {system, #sized{ernest = Ernest, host = Host}}} = Row <- Rows,
+                 Host =/= none, ratio(Ernest, Host) > ?SYSTEM_LINE],
     Allocates = [{Row, Worst} || #{outcome := {timed, Sizes}} = Row <- Rows,
                                  Worst <- [allocation_worst(Sizes)], Worst > ?HOST_LINE],
     Unmeasured = [Row || #{outcome := Outcome} = Row <- Rows, unmeasured(Outcome)],
     Count = fun(Test) -> length([Row || #{outcome := Outcome} = Row <- Rows, Test(Outcome)]) end,
     [io_lib:format("~nEvery function of the library, measured~n", []),
      section(io_lib:format("Past the line: more than ~B times the host's", [round(?HOST_LINE)]),
-             [{Row, io_lib:format("~.1fx", [Worst])} || {Row, Worst} <- Host]),
+             [{Row, io_lib:format("~.1fx", [Worst])} || {Row, Worst} <- PastHost]),
      section(io_lib:format("Past the line: growing from 100 to 10,000 at least ~B times, and "
                            "more than ~B times the host's growth, or ~B times where no host "
                            "does the work",
@@ -1816,9 +2056,9 @@ summary(Rows) ->
                    "and measured with another's: ~B. Not measured: ~B, values left out: ~B.~n",
                    [Count(fun({timed, _}) -> true; (_) -> false end),
                     length([Row || #{outcome := {timed, Sizes}} = Row <- Rows,
-                                   [Host1 || {_, _, Host1, _, _} <- Sizes, Host1 =/= none]
+                                   [Host || #sized{host = Host} <- Sizes, Host =/= none]
                                        =/= []]),
-                    Count(fun({system, _, _, _, _}) -> true; (_) -> false end),
+                    Count(fun({system, _}) -> true; (_) -> false end),
                     Count(fun({within, _}) -> true; (_) -> false end),
                     Count(fun({not_measured, Reason}) ->
                                   Reason =/= <<"a top-level binding, no function">>;
@@ -1827,14 +2067,16 @@ summary(Rows) ->
                              (_) -> false end)])].
 
 worst(Sizes) ->
-    lists:max([0.0 | [ratio(Ernest, Host) || {Size, Ernest, Host, _, _} <- Sizes,
-                                              Size =< 100, Host =/= none]]).
+    lists:max([0.0 | [ratio(Ernest, Host) || #sized{size = Size, ernest = Ernest, host = Host}
+                                                 <- Sizes,
+                                             Size =< 100, Host =/= none]]).
 
 %% The most a call allocates beside the host's call at any size, where
 %% both are counted.
 allocation_worst(Sizes) ->
-    lists:max([0.0 | [Allocated / Of || {_, _, _, Allocated, Of} <- Sizes,
-                                        is_integer(Allocated), is_integer(Of), Of > 0]]).
+    lists:max([0.0 | [ErnestBytes / HostBytes
+                      || #sized{ernest_bytes = ErnestBytes, host_bytes = HostBytes} <- Sizes,
+                         is_integer(ErnestBytes), is_integer(HostBytes), HostBytes > 0]]).
 
 unmeasured({not_measured, <<"a top-level binding, no function">>}) -> false;
 unmeasured({not_measured, _}) -> true;

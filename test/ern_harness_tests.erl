@@ -28,3 +28,18 @@ fewer_steps_than_counted_test() ->
 
 one_step() ->
     ern_harness:step(first).
+
+%% Report §8.6: a nodes test's cleanup, which kills the nodes a failed test
+%% leaves, first opens each named pipe under the test's directory. A reader
+%% that waits in its open of one, which a test lets go only on its passing
+%% path, then ends, and holds nothing of the run's past it. A regression
+%% test, written after the cleanup; it does not cover a node of its own.
+pipe_let_go_test() ->
+    {setup, Setup, Cleanup, _} = ern_harness:nodes_test("pipe", {waits, 1}, fun(_) -> ok end),
+    Base = Setup(),
+    Pipe = filename:join([Base, "node", "held.pipe"]),
+    ok = filelib:ensure_dir(Pipe),
+    "" = os:cmd("mkfifo " ++ Pipe),
+    Reader = open_port({spawn_executable, "/bin/cat"}, [{args, [Pipe]}, exit_status]),
+    ok = Cleanup(Base),
+    receive {Reader, {exit_status, Status}} -> ?assertEqual(0, Status) end.

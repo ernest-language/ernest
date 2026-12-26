@@ -127,7 +127,7 @@ no_part_cited_by_number() ->
 cited(Dir, Files) ->
     Run = filename:absname("../bin/ern") ++ " run "
         ++ filename:absname("../build/tools/citations.erc"),
-    Output = ern_integration_tests:succeed(Run ++ " " ++ lists:join(" ", Files), [{cd, Dir}]),
+    Output = ern_helpers:succeed(Run ++ " " ++ lists:join(" ", Files), [{cd, Dir}]),
     [{File, list_to_atom(Document), appendix_section(Section)}
      || Line <- string:lexemes(binary_to_list(Output), "\n"),
         [File, Document, Section] <- [string:split(Line, "\t", all)]].
@@ -568,8 +568,9 @@ number_words() ->
 %% names each table `ern_rt:tables/0` makes, `ern_rt` its owner, and no
 %% other as `ern_rt`'s, with their count in words; and its row of
 %% `ern_launch` names every row the runtime writes there, `#launch{}` and
-%% each tuple by its key. A regression test, written after the map had left
-%% out the launch's own row; it does not read another table's rows.
+%% each tuple by its key, a key that is itself a tuple among them. A
+%% regression test, written after the map had left out the launch's own row,
+%% and three rows keyed by a tuple; it does not read another table's rows.
 architecture_tables_test() ->
     [_, Section] = binary:split(ern_repository:read("docs/architecture.md"),
                                 <<"\n### The tables\n">>),
@@ -582,11 +583,11 @@ architecture_tables_test() ->
                                                 " (`tables/0`)"])),
     Source = ern_repository:read("src/runtime/ern_rt.erl"),
     ?assertNotEqual(nomatch, binary:match(Source, <<"ets:insert(?LAUNCH, #launch{">>)),
-    Written = "ets:insert(?:_new)?\\(\\?LAUNCH, \\{([a-z_]+)",
-    Keys = lists:usort([Key || [Key] <- matches(Source, Written)]),
+    Written = "ets:insert(?:_new)?\\(\\?LAUNCH, \\[?(\\{\\{?)([a-z_]+)",
+    Keys = lists:usort([Braces ++ Key || [Braces, Key] <- matches(Source, Written)]),
     ?assert(length(Keys) > 3),
     Launch = proplists:get_value(ern_launch, Rows),
-    ?assertEqual([], [Shown || Shown <- ["`#launch{}`" | ["`{" ++ Key || Key <- Keys]],
+    ?assertEqual([], [Shown || Shown <- ["`#launch{}`" | ["`" ++ Key || Key <- Keys]],
                                string:find(Launch, Shown) =:= nomatch]).
 
 %% docs/architecture.md "The pipeline": the sentence that states the
@@ -1103,15 +1104,21 @@ runtime_persistent_terms_test() ->
                                 "persistent_term:put\\(\\{\\?MODULE, ([a-z_]+)\\}")],
     ?assertEqual(lists:usort(Put), lists:usort(Named)).
 
-%% docs/design/runtime.md, report §12.6: the frames the runtime's code reads
-%% of a peer are seventeen, and the note's list and §12.6's *What passes*, each
-%% of which says so, name every one in the words ?FRAMES gives it. A
+%% docs/design/runtime.md, report §12.6: the note's list and §12.6's *What
+%% passes* each state the count of the frames the runtime's code reads of a
+%% peer, in words, and name every one in the words ?FRAMES gives it. A
 %% regression test, written after the note; a frame a list adds in words of
-%% its own is found only by the count the list states.
+%% its own is found by the count the list states.
 runtime_frames_test() ->
     Read = lists:usort([Tag || File <- ?FRAME_READERS, Tag <- frames_read(File)]),
     ?assertEqual(lists:sort([Tag || {Tag, _} <- ?FRAMES]), Read),
-    ?assertEqual(17, length(Read)),
+    [Initial | Rest] = number_word(length(Read)),
+    Count = list_to_binary([string:to_upper(Initial) | Rest]),
+    ?assertEqual([], [File || File <- ["docs/design/runtime.md", "report/runtime.md"],
+                              [Before, _] <- [binary:split(ern_repository:read(File),
+                                                           <<" frames are the runtime's own">>)],
+                              lists:last(binary:split(Before, [<<" ">>, <<"\n">>], [global]))
+                                  =/= Count]),
     ?assertEqual([], [{File, Tag} || File <- ["docs/design/runtime.md", "report/runtime.md"],
                                      Sentence <- [frames_sentence(File)],
                                      {Tag, Words} <- ?FRAMES,
@@ -1299,12 +1306,17 @@ tools() ->
     ern_repository:files(["tools/**/*.ern", "tools/**/*.erl"]).
 
 %% The toolchain's own code, whose comments cite the report as its rules
-%% ask: the Erlang sources, includes and tests, the helper in C, the tests
-%% under test/ and the bench's, the tools' scripts and the Makefiles.
+%% ask: the Erlang sources, includes and tests, the helper in C, the
+%% launcher, the Emacs mode, the site's script, the tests under test/, the
+%% bench's and the fixtures', the scripts and the Makefiles.
 toolchain() ->
-    ern_repository:files(["src/**/*.erl", "src/**/*.hrl", "src/runtime/c_src/*.c", "test/*.erl",
-                          "test/bench/*.erl", "tools/*.sh", "tools/*.escript", "Makefile",
-                          "test/Makefile", "test/run.mk", "release/Makefile"]).
+    ern_repository:files(["src/**/*.erl", "src/**/*.hrl", "src/runtime/c_src/*.c", "bin/ern",
+                          "editors/emacs/**/*.el", "site/root/assets/js/site.js", "test/*.erl",
+                          "test/*.py", "test/bench/*.erl", "test/fixtures/**/*.erl",
+                          "test/fixtures/**/*.ern", "test/machines/*.sh", "site/deploy/*.sh",
+                          "tools/*.sh", "tools/*.escript", "Makefile", "test/Makefile",
+                          "test/run.mk", "release/Makefile"])
+        -- examples().
 
 stdlib() ->
     ern_repository:files(["src/stdlib/*.ern", "src/libs/*/*.ern"]).

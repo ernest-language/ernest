@@ -7,7 +7,7 @@
 %% Counter.main
 '$2'() ->
     Counter_1 = ern_rt:spawn(fun () -> '$3'(0) end,
-                             <<"Counter.main:17">>),
+                             <<"Counter.main:12">>),
     ern_rt:send(Counter_1, {'Inc', 5}),
     ern_rt:send(Counter_1, {'Inc', 3}),
     case ern_rt:call(Counter_1,
@@ -27,13 +27,12 @@
         ern_rt:at_receive(),
         receive
             '$ern_restart' -> ern_rt:restart_now();
-            {'$ern_fault', Fault_9} -> erlang:throw(Fault_9);
+            {'$ern_fault', Fault_8} -> erlang:throw(Fault_8);
             {'Inc', Amount_5} -> '$3'(Total_4 + Amount_5);
             {'Get', Reply_6} ->
                 ern_rt:answer(Reply_6, Total_4),
                 '$3'(Total_4);
-            {'Upgrade', Migrate_7, Next_8} ->
-                Next_8(Migrate_7(Total_4))
+            {'Upgrade', Next_7} -> Next_7(Total_4)
         end
     end.
 

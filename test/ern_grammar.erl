@@ -4,28 +4,29 @@
 %% rules are read from; the paragraph after
 %% the grammar, which names the tokens past the first; §2.4's reserved
 %% words; what the suites ask of the rules, the nonterminals an expression
-%% names and a fixed point; and a section's blocks, which ern_lexical_tests
-%% reads §2's lexical rules from.
+%% names and a fixed point; and a section's blocks and the EBNF reader,
+%% by which ern_lexical_tests reads §2's lexical rules.
 -module(ern_grammar).
 
--export([rules/0, read_blocks/0, prose/0, reserved/0, nonterminals/1, fix/2, blocks/2]).
+-export([rules/0, read_blocks/0, prose/0, reserved/0, nonterminals/1, fix/2, blocks/2, ebnf/2]).
 
 -export_type([expression/0]).
 
 -define(LANGUAGE, "../report/language.md").
 
 %% A rule's expression: a sequence, a choice, an optional part, a
-%% repetition, a nonterminal, or a terminal, the text a quoted one has or
-%% the lexer's category of a token.
+%% repetition, a nonterminal, a terminal, the text a quoted one has or
+%% the lexer's category of a token, or the characters from one to another.
 -type expression() :: {sequence, [expression()]} | {alternatives, [expression()]}
                     | {optional, expression()} | {repetition, expression()}
-                    | {nonterminal, atom()} | {terminal, string() | atom()}.
+                    | {nonterminal, atom()} | {terminal, string() | atom()}
+                    | {range, char(), char()}.
 
 %% Appendix A's rules, each its name and its expression.
 -spec rules() -> [{atom(), expression()}].
 rules() ->
     {_, Grammar} = grammar(),
-    parse(tokens(Grammar)).
+    ebnf(Grammar, fun named/1).
 
 %% The blocks rules/0 reads, Appendix A's grammar and §2.6's categories,
 %% each by the line its fence opens on in the report's language file.
@@ -55,6 +56,7 @@ reserved() ->
 -spec nonterminals(expression()) -> [atom()].
 nonterminals({nonterminal, Name}) -> [Name];
 nonterminals({terminal, _}) -> [];
+nonterminals({range, _, _}) -> [];
 nonterminals({optional, Expression}) -> nonterminals(Expression);
 nonterminals({repetition, Expression}) -> nonterminals(Expression);
 nonterminals({_, Items}) -> lists:append([nonterminals(Item) || Item <- Items]).
@@ -98,11 +100,20 @@ language() ->
     {ok, Report} = file:read_file(?LANGUAGE),
     unicode:characters_to_list(Report).
 
+%% Wirth's EBNF as the report's blocks write it, Text read as rules, each
+%% its name and its expression: a terminal between double or single
+%% quotes, `...` between two terminals for the characters from one to the
+%% other, a name, which Named makes a factor of, and the punctuation.
+-spec ebnf(string(), fun((string()) -> expression())) -> [{atom(), expression()}].
+ebnf(Text, Named) ->
+    parse(tokens(Text), Named).
+
 tokens([]) -> [];
 tokens([Char | Rest]) when Char =:= $\s; Char =:= $\n -> tokens(Rest);
-tokens([$" | Rest]) ->
-    {Quoted, [$" | After]} = lists:splitwith(fun(Char) -> Char =/= $" end, Rest),
+tokens([Quote | Rest]) when Quote =:= $"; Quote =:= $' ->
+    {Quoted, [Quote | After]} = lists:splitwith(fun(Char) -> Char =/= Quote end, Rest),
     [{terminal, Quoted} | tokens(After)];
+tokens("..." ++ Rest) -> [ellipsis | tokens(Rest)];
 tokens([Letter | Rest]) when Letter >= $A, Letter =< $Z; Letter >= $a, Letter =< $z ->
     {Word, After} = lists:splitwith(fun is_word_char/1, [Letter | Rest]),
     [{name, Word} | tokens(After)];
@@ -112,44 +123,51 @@ is_word_char(Char) ->
     Char >= $A andalso Char =< $Z orelse Char >= $a andalso Char =< $z
         orelse Char >= $0 andalso Char =< $9.
 
-parse([]) -> [];
-parse([{name, Name}, {punct, $=} | Rest]) ->
-    {Expression, [{punct, $.} | After]} = expr(Rest),
-    [{list_to_atom(Name), Expression} | parse(After)].
+parse([], _) -> [];
+parse([{name, Name}, {punct, $=} | Rest], Named) ->
+    {Expression, [{punct, $.} | After]} = expr(Rest, Named),
+    [{list_to_atom(Name), Expression} | parse(After, Named)].
 
-expr(Tokens) ->
-    {Term, Rest} = term(Tokens),
-    alternatives(Rest, [Term]).
+expr(Tokens, Named) ->
+    {Term, Rest} = term(Tokens, [], Named),
+    alternatives(Rest, [Term], Named).
 
-alternatives([{punct, $|} | Tokens], Terms) ->
-    {Term, Rest} = term(Tokens),
-    alternatives(Rest, [Term | Terms]);
-alternatives(Tokens, [One]) -> {One, Tokens};
-alternatives(Tokens, Terms) -> {{alternatives, lists:reverse(Terms)}, Tokens}.
+alternatives([{punct, $|}, ellipsis, {punct, $|} | Tokens], [{terminal, [From]} | Terms],
+             Named) ->
+    {{terminal, [To]}, Rest} = term(Tokens, [], Named),
+    alternatives(Rest, [{range, From, To} | Terms], Named);
+alternatives([{punct, $|} | Tokens], Terms, Named) ->
+    {Term, Rest} = term(Tokens, [], Named),
+    alternatives(Rest, [Term | Terms], Named);
+alternatives(Tokens, [One], _) -> {One, Tokens};
+alternatives(Tokens, Terms, _) -> {{alternatives, lists:reverse(Terms)}, Tokens}.
 
-term(Tokens) -> term(Tokens, []).
-
-term([{punct, Char} | _] = Tokens, Factors)
+term([{punct, Char} | _] = Tokens, Factors, _)
   when Char =:= $|; Char =:= $.; Char =:= $); Char =:= $]; Char =:= $} ->
     {sequence(lists:reverse(Factors)), Tokens};
-term(Tokens, Factors) ->
-    {Factor, Rest} = factor(Tokens),
-    term(Rest, [Factor | Factors]).
+term(Tokens, Factors, Named) ->
+    {Factor, Rest} = factor(Tokens, Named),
+    term(Rest, [Factor | Factors], Named).
 
 sequence([One]) -> One;
 sequence(Items) -> {sequence, Items}.
 
-factor([{terminal, Token} | Rest]) -> {{terminal, Token}, Rest};
-factor([{name, [Initial | _] = Name} | Rest]) when Initial >= $A, Initial =< $Z ->
-    {{nonterminal, list_to_atom(Name)}, Rest};
-factor([{name, Name} | Rest]) -> {lexical(Name), Rest};
-factor([{punct, $(} | Rest]) -> close(expr(Rest), $), fun(Expression) -> Expression end);
-factor([{punct, $[} | Rest]) ->
-    close(expr(Rest), $], fun(Expression) -> {optional, Expression} end);
-factor([{punct, ${} | Rest]) ->
-    close(expr(Rest), $}, fun(Expression) -> {repetition, Expression} end).
+factor([{terminal, Text} | Rest], _) -> {{terminal, Text}, Rest};
+factor([{name, Name} | Rest], Named) -> {Named(Name), Rest};
+factor([{punct, $(} | Rest], Named) ->
+    close(expr(Rest, Named), $), fun(Expression) -> Expression end);
+factor([{punct, $[} | Rest], Named) ->
+    close(expr(Rest, Named), $], fun(Expression) -> {optional, Expression} end);
+factor([{punct, ${} | Rest], Named) ->
+    close(expr(Rest, Named), $}, fun(Expression) -> {repetition, Expression} end).
 
 close({Expression, [{punct, Closer} | Rest]}, Closer, Wrap) -> {Wrap(Expression), Rest}.
+
+%% A name of Appendix A: a nonterminal where it begins with a capital, and
+%% otherwise one of §2's categories.
+named([Initial | _] = Name) when Initial >= $A, Initial =< $Z ->
+    {nonterminal, list_to_atom(Name)};
+named(Name) -> lexical(Name).
 
 %% §2's categories as the tokens the lexer gives.
 lexical("conname") -> {terminal, typename};
@@ -167,4 +185,4 @@ lexical(Name) -> {terminal, list_to_atom(Name)}.
 %% from the section's second block as Appendix A's rules are read.
 operators() ->
     {_, Rules} = operators_block(),
-    [Rule || {Name, _} = Rule <- parse(tokens(Rules)), Name =/= literal].
+    [Rule || {Name, _} = Rule <- ebnf(Rules, fun named/1), Name =/= literal].

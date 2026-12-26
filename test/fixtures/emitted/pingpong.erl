@@ -11,9 +11,9 @@
                                         fun (Argument_1) ->
                                                 {'PongDone', Argument_1}
                                         end,
-                                        <<"Pingpong.main:16">>),
+                                        <<"Pingpong.main:14">>),
     _ = ern_rt:spawn(fun () -> '$4'(Opponent_2, 3) end,
-                     <<"Pingpong.main:17">>),
+                     <<"Pingpong.main:15">>),
     begin
         ern_rt:at_receive(),
         receive

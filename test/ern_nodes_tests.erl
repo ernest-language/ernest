@@ -30,9 +30,6 @@
 %% Report §8.7: the host gives up a dial that nothing answers after 7
 %% seconds.
 -define(DIAL_MS, 7000).
-%% Report §11.2: the time before a line a node writes where its stream is
-%% no terminal.
--define(STAMP, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z ").
 
 %% report §12.5, §12.6: two nodes that list each other connect over TLS with a
 %% certificate on each side, by the first operation that needs it, and each
@@ -182,7 +179,8 @@ unreached(Base) ->
                   "the peer nowhere was not reached: non-existing domain",
                   "the peer silent was not reached: it did not answer",
                   "the peer stranger was not reached: it closed the connection"],
-                 lists:sort([re:replace(Line, ?STAMP, "", [{return, list}]) || Line <- Lines])),
+                 lists:sort([re:replace(Line, ern_helpers:line_stamp(), "", [{return, list}])
+                             || Line <- Lines])),
     %% the lines as the deployment guide quotes them
     ern_deployment_tests:cataloged(ErrA, "7", "connection refused", [{"b", "down"}]),
     ern_deployment_tests:cataloged(ErrA, "7", "non-existing domain", []),
@@ -500,16 +498,17 @@ other_floor(Base) ->
     %% the line as the deployment guide quotes it
     ern_deployment_tests:cataloged(ErrA, "7", "another floor", [{"b", "b"}]).
 
-%% report §8.7: two nodes started from copies of
-%% one directory are one node to their peers; the second's dial ends the
-%% first's connection, which the peer says each time. Its limit is the sum
-%% of its eight steps, its program's build, a line of b's, of a's and of
-%% b's again, three nodes' ends and what b said, each bounded by the
-%% harness's time for one wait: written after its limit of 60 s, a number
-%% of its own, ran out under the full run's load; its builds are counted,
-%% and its host modules' compiles, which are no step, are not
+%% report §8.7: two nodes started from copies of one directory are one
+%% node to their peers; the second's dial ends the first's connection, and
+%% the first's dial again ends the second's, which the peer says each time.
+%% Its limit is the sum of its ten steps, its program's build, a line of
+%% b's, of a's, of b's, of a's and of b's again, three nodes' ends and what
+%% b said, each bounded by the harness's time for one wait: written after
+%% its limit of 60 s, a number of its own, ran out under the full run's
+%% load; its builds are counted, and its host modules' compiles, which are
+%% no step, are not
 replaced_test_() ->
-    ern_harness:nodes_test({waits, 8}, fun replaced/1).
+    ern_harness:nodes_test({waits, 10}, fun replaced/1).
 
 replaced(Base) ->
     {PortA, PortB} = {ern_harness:free_port(), ern_harness:free_port()},
@@ -531,15 +530,75 @@ replaced(Base) ->
     Program = ern_harness:program(filename:join(Base, "build")),
     WaitB = ern_harness:start(B, Program, []),
     ern_harness:prints(B, "waiting"),
-    WaitA = ern_harness:start(A, Program, ["hold", ern_harness:name(B)]),
+    {InputA, WaitA} = ern_harness:started(A, Program, ["dial", ern_harness:name(B)]),
+    true = port_command(InputA, "\n"),
     ern_harness:says(A, "the peer b connected"),
     WaitCopy = ern_harness:start(Copy, Program, ["hold", ern_harness:name(B)]),
-    ern_harness:says(B, "the peer a's connection was replaced by another from the same node"),
+    Replaced = "the peer a's connection was replaced by another from the same node",
+    ern_harness:says(B, Replaced),
+    ern_harness:says(A, "the peer b was lost"),
+    true = port_command(InputA, "\n"),
+    ern_harness:seen(B, err, Replaced, 2, ern_harness:wait_ms()),
     [ern_harness:stop(Dir, Wait) || {Dir, Wait} <- [{A, WaitA}, {Copy, WaitCopy}, {B, WaitB}]],
     {_, ErrB} = ern_harness:said(B),
-    ern_harness:has(ErrB, "the peer a's connection was replaced by another from the same node"),
+    ?assertEqual(2, length(string:split(ErrB, Replaced, all)) - 1),
     %% the line as the deployment guide quotes it
     ern_deployment_tests:cataloged(ErrB, "7", "was replaced by another", [{"b", "a"}]).
+
+%% report §3.11, §4.2, §8.7: a spawn that reaches a peer, of a function
+%% whose mailbox type another module keeps private. The desk runs
+%% fixtures/programs/private_mailbox/spawned.ern, which spawns on its peer
+%% worker, a bare node of the same build, and says the spawn answered; the
+%% program's wait is the harness's
+private_mailbox_reached_test_() ->
+    ern_harness:nodes_test({waits, 5}, fun private_mailbox_reached/1).
+
+private_mailbox_reached(Base) ->
+    Source = "fixtures/programs/private_mailbox",
+    {ok, Text} = file:read_file(filename:join(Source, "spawned.ern")),
+    ?assertMatch({match, _}, re:run(Text, "fn waitMs\\(\\) : Int =\\s+"
+                                          ++ integer_to_list(?WAIT_MS) ++ "\\n")),
+    Build = filename:join(Base, "build"),
+    0 = ern_harness:built(["--build-root", Build, Source]),
+    Port = ern_harness:free_port(),
+    Desk = ern_harness:made(Base, "desk", none),
+    Worker = ern_harness:made(Base, "worker", Port),
+    ern_harness:lists(Desk, [{"worker", Worker, Port}]),
+    ern_harness:lists(Worker, [{"desk", Desk, none}]),
+    WaitWorker = ern_harness:bare_started(Worker, [Build]),
+    ern_harness:says(Worker, "listening on "),
+    WaitDesk = ern_harness:start(Desk, filename:join(Build, "spawned.erc"), []),
+    ?assertEqual(0, WaitDesk()),
+    ern_harness:stop(Worker, WaitWorker),
+    {Out, _} = ern_harness:said(Desk),
+    ?assertEqual("spawned\n", Out).
+
+%% report §12.5: where both dial at once, one connection is kept. Nodes a
+%% and b, each listing the other with its address, are told to dial at
+%% once; each dial answers that the peer connected, and each node says the
+%% other connected once, and nothing of a connection replaced
+dialed_at_once_test_() ->
+    ern_harness:nodes_test({waits, 9}, fun dialed_at_once/1).
+
+dialed_at_once(Base) ->
+    {PortA, PortB} = {ern_harness:free_port(), ern_harness:free_port()},
+    A = ern_harness:made(Base, "a", PortA),
+    B = ern_harness:made(Base, "b", PortB),
+    ern_harness:lists(A, [{"b", B, PortB}]),
+    ern_harness:lists(B, [{"a", A, PortA}]),
+    Program = ern_harness:program(filename:join(Base, "build")),
+    Started = [{Dir, ern_harness:started(Dir, Program, ["dial", ern_harness:name(Other)])}
+               || {Dir, Other} <- [{A, B}, {B, A}]],
+    [ern_harness:prints(Dir, "waiting") || {Dir, _} <- Started],
+    [true = port_command(Input, "\n") || {_, {Input, _}} <- Started],
+    [ern_harness:prints(Dir, "connect: ") || {Dir, _} <- Started],
+    [ern_harness:stop(Dir, Wait) || {Dir, {_, Wait}} <- Started],
+    [{OutA, ErrA}, {OutB, ErrB}] = [ern_harness:said(Dir) || Dir <- [A, B]],
+    [?assertEqual(["waiting", "connect: true", ""], string:split(Out, "\n", all))
+     || Out <- [OutA, OutB]],
+    [?assertEqual(1, length(string:split(Err, Line, all)) - 1)
+     || {Err, Line} <- [{ErrA, "the peer b connected"}, {ErrB, "the peer a connected"}]],
+    [?assertEqual(nomatch, string:find(Err, "replaced")) || Err <- [ErrA, ErrB]].
 
 %% report §12.5: a node says the address and the port it listens on, once
 %% at every start: one whose `listen` names port 0 the port the host picks,
@@ -1209,8 +1268,6 @@ full_process_table(Base) ->
     Source = filename:join(Base, "src"),
     ok = filelib:ensure_path(Source),
     ok = file:write_file(filename:join(Source, "full.ern"), [<<"
-foreign fn systemInfo(item : Foreign.Term) : Int = \"erlang:system_info/1\"
-
 // What the probe asks the entry process: the step its run is to take.
 type StepMsg = Next(Reply(Int))
 
@@ -1227,21 +1284,9 @@ export fn main() : Unit receiving StepMsg = {
     let entry = self();
     let held = spawn(fn() = holding());
     let _ = spawn(restarting(Unlimited, fn() = probed(entry, held)));
-    filled(systemInfo(Foreign.atom(\"process_limit\"))
-           - systemInfo(Foreign.atom(\"process_count\")));
+    filled(room());
     stepped(0)
 }
-
-// Count processes spawned, each waiting for ever.
-fn filled(count : Int) : Unit =
-    if count > 0 then {
-        let _ = spawn(fn() = waited());
-        filled(count - 1)
-    } else
-        Unit
-
-// A process that waits for nothing that comes.
-fn waited() : Unit receiving Int = receive { _ -> Unit }
 
 // A process that answers no call, until it is killed.
 fn holding() : Unit receiving HeldMsg = receive { Hold(_) -> holding() }
@@ -1289,7 +1334,7 @@ fn requested(step : Int, held : Address(HeldMsg)) : Unit receiving Int =
             Io.println(\"spawned\")
         }
     }
-">>, ern_harness:wait_ms_declaration()]),
+">>, table_filler(), ern_harness:wait_ms_declaration()]),
     ok = file:write_file(filename:join(Source, "ending.ern"), <<"
 // The subscriber of the program's end, which answers once told.
 fn subscribed() : Unit receiving Reply(Unit) = {
@@ -1312,29 +1357,16 @@ export fn main() : Unit = {
     filled()
 }
 ">>),
-    ok = file:write_file(filename:join(Source, "checker.ern"), <<"
-foreign fn systemInfo(item : Foreign.Term) : Int = \"erlang:system_info/1\"
+    ok = file:write_file(filename:join(Source, "checker.ern"), [<<"
 foreign fn isPid(address : Address(Int)) : Bool = \"erlang:is_pid/1\"
-
-// Count processes spawned, each waiting for ever.
-fn filled(count : Int) : Unit =
-    if count > 0 then {
-        let _ = spawn(fn() = waited());
-        filled(count - 1)
-    } else
-        Unit
-
-// A process that waits for nothing that comes.
-fn waited() : Unit receiving Int = receive { _ -> Unit }
 
 // An address given to foreign code once the table is full.
 export fn main() : Unit = {
     let target = spawn(fn() = waited());
-    filled(systemInfo(Foreign.atom(\"process_limit\"))
-           - systemInfo(Foreign.atom(\"process_count\")));
+    filled(room());
     Io.println(Io.show(isPid(target)))
 }
-">>),
+">>, table_filler()]),
     0 = ern_harness:built(["--build-root", filename:join(Base, "build"), Source]),
     ?assertEqual(0, (ern_harness:start(Node, filename:join([Base, "build", "full.erc"]), []))()),
     {Out, Err} = ern_harness:said(Node),
@@ -1346,7 +1378,7 @@ export fn main() : Unit = {
                  string:split(Out, "\n", all)),
     Faults = [Line || Line <- string:split(Err, "\n", all),
                       string:find(Line, "faulted") =/= nomatch],
-    ?assertEqual(lists:duplicate(4, "Full.main:19 faulted, restarted: error:system_limit"),
+    ?assertEqual(lists:duplicate(4, "Full.main:17 faulted, restarted: error:system_limit"),
                  [string:find(Line, "Full.") || Line <- Faults]),
     ?assertEqual(nomatch, string:find(Err, "Too many processes")),
     {Ended, Ending} = finished([?ERN, " run --config-dir ", Node, " ",
@@ -1382,24 +1414,11 @@ full_table_close_lingers(Base) ->
     Source = filename:join(Base, "src"),
     ok = filelib:ensure_path(Source),
     ok = file:write_file(filename:join(Source, "closer.ern"), [<<"
-foreign fn systemInfo(item : Foreign.Term) : Int = \"erlang:system_info/1\"
-
 // What the reader is told: to read what came.
 type ReaderMsg = Go
 
 // The bytes the server writes before it closes.
 let size : Int = 4000000
-
-// Count processes spawned, each waiting for ever.
-fn filled(count : Int) : Unit =
-    if count > 0 then {
-        let _ = spawn(fn() = waited());
-        filled(count - 1)
-    } else
-        Unit
-
-// A process that waits for nothing that comes.
-fn waited() : Unit receiving Int = receive { _ -> Unit }
 
 // The bytes read until the connection ends, and how it ended.
 fn counted(socket : Address(Tcp.SocketMsg), taken : Int) : #(Int, Io.Error) =
@@ -1432,8 +1451,7 @@ export fn main() : Unit receiving Down =
                 match Tcp.accept(door, waitMs()) {
                     Right(socket) -> {
                         let _ = Tcp.write(socket, Bytes.repeat(<<65>>, size), waitMs());
-                        filled(systemInfo(Foreign.atom(\"process_limit\"))
-                               - systemInfo(Foreign.atom(\"process_count\")));
+                        filled(room());
                         send(far, Go);
                         Tcp.close(socket);
                         receive { _ -> Unit }
@@ -1445,7 +1463,7 @@ export fn main() : Unit receiving Down =
         }
       | Left(error) -> Io.println(Io.show(error))
     }
-">>, ern_harness:wait_ms_declaration()]),
+">>, table_filler(), ern_harness:wait_ms_declaration()]),
     0 = ern_harness:built(["--build-root", filename:join(Base, "build"), Source]),
     ?assertEqual({0, ["taken 4000000, then Io.Closed"]},
                  lines_said(finished([?ERN, " run --config-dir ", Node, " ",
@@ -1475,23 +1493,6 @@ tls_at_a_full_table(Base) ->
     Source = filename:join(Base, "src"),
     ok = filelib:ensure_path(Source),
     ok = file:write_file(filename:join(Source, "full_tls.ern"), [<<"
-foreign fn systemInfo(item : Foreign.Term) : Int = \"erlang:system_info/1\"
-
-// The processes the table has room for.
-fn room() : Int =
-    systemInfo(Foreign.atom(\"process_limit\")) - systemInfo(Foreign.atom(\"process_count\"))
-
-// Count processes spawned, each waiting for ever.
-fn filled(count : Int) : Unit =
-    if count > 0 then {
-        let _ = spawn(fn() = waited());
-        filled(count - 1)
-    } else
-        Unit
-
-// A process that waits for nothing that comes.
-fn waited() : Unit receiving Int = receive { _ -> Unit }
-
 // The run's argument at the index as a number, 0 where it is none.
 fn number(index : Int) : Int =
     Option.withDefault(Option.andThen(List.get(Os.arguments, index), String.toInt), 0)
@@ -1524,7 +1525,7 @@ fn requested(door : Address(Tcp.ListenerMsg), port : Int) : Unit = {
       | _ -> Io.println(Io.show(Tcp.listenTls(\"127.0.0.1\", 0, path(3), path(4))))
     }
 }
-">>, ern_harness:wait_ms_declaration()]),
+">>, table_filler(), ern_harness:wait_ms_declaration()]),
     0 = ern_harness:built(["--build-root", filename:join(Base, "build"), Source]),
     Program = filename:join([Base, "build", "full_tls.erc"]),
     Cases = [{Request, Free} || Request <- ["connect", "accept"], Free <- [1, 2, 3]]
@@ -1576,7 +1577,7 @@ open_at_a_full_table(Base) ->
     Limited = {0, ["Io.AtLimit(\"error:system_limit\")"]},
     ?assertEqual([{0, Limited}, {1, Limited}, {2, {0, ["opened"]}}],
                  full_table_said(Base, "full_open", <<"an open">>, <<"
-    match Fs.open(Path(\"/proc/cpuinfo\"), 5000) {
+    match Fs.open(Path(\"/proc/cpuinfo\"), waitMs()) {
         Right(_) -> Io.println(\"opened\")
       | Left(error) -> Io.println(Io.show(error))
     }">>, [0, 1, 2])).
@@ -1589,29 +1590,12 @@ full_table_said(Base, Name, What, Last, Frees) ->
     Source = filename:join(Base, "src"),
     ok = filelib:ensure_path(Source),
     ok = file:write_file(filename:join(Source, Name ++ ".ern"), [<<"
-foreign fn systemInfo(item : Foreign.Term) : Int = \"erlang:system_info/1\"
-
-// The processes the table has room for.
-fn room() : Int =
-    systemInfo(Foreign.atom(\"process_limit\")) - systemInfo(Foreign.atom(\"process_count\"))
-
-// Count processes spawned, each waiting for ever.
-fn filled(count : Int) : Unit =
-    if count > 0 then {
-        let _ = spawn(fn() = waited());
-        filled(count - 1)
-    } else
-        Unit
-
-// A process that waits for nothing that comes.
-fn waited() : Unit receiving Int = receive { _ -> Unit }
-
 // The table filled but for the run's argument's count, then ">>, What, <<".
 export fn main() : Unit = {
     filled(room() - Option.withDefault(Option.andThen(List.get(Os.arguments, 0),
                                                           String.toInt), 0));">>, Last, <<"
 }
-">>]),
+">>, table_filler(), ern_harness:wait_ms_declaration()]),
     0 = ern_harness:built(["--build-root", filename:join(Base, "build"), Source]),
     Program = filename:join([Base, "build", Name ++ ".erc"]),
     Runs = [begin
@@ -1642,24 +1626,7 @@ fault_reports_at_a_full_table(Base) ->
     ern_harness:edit(Node, fun(Conf) -> Conf#{<<"limits">> => #{<<"processes">> => 1024}} end),
     Source = filename:join(Base, "src"),
     ok = filelib:ensure_path(Source),
-    ok = file:write_file(filename:join(Source, "reports.ern"), <<"
-foreign fn systemInfo(item : Foreign.Term) : Int = \"erlang:system_info/1\"
-
-// The processes the table has room for.
-fn room() : Int =
-    systemInfo(Foreign.atom(\"process_limit\")) - systemInfo(Foreign.atom(\"process_count\"))
-
-// Count processes spawned, each waiting for ever.
-fn filled(count : Int) : Unit =
-    if count > 0 then {
-        let _ = spawn(fn() = waited());
-        filled(count - 1)
-    } else
-        Unit
-
-// A process that waits for nothing that comes.
-fn waited() : Unit receiving Int = receive { _ -> Unit }
-
+    ok = file:write_file(filename:join(Source, "reports.ern"), [<<"
 // The table filled, then one spawn past it, which faults.
 fn overfilled() : Unit = {
     filled(room());
@@ -1681,7 +1648,7 @@ export fn main() : Unit receiving Process.FaultReport = {
     let _ = spawn(restarting(RestartLimit(restarts = 2, within = 60000), fn() = overfilled()));
     said()
 }
-">>),
+">>, table_filler()]),
     0 = ern_harness:built(["--build-root", filename:join(Base, "build"), Source]),
     {0, Lines} = lines_said(finished([?ERN, " run --config-dir ", Node, " ",
                                       filename:join([Base, "build", "reports.erc"]),
@@ -1720,23 +1687,6 @@ dial_from_a_full_table(Base) ->
     Source = filename:join(Base, "src"),
     ok = filelib:ensure_path(Source),
     ok = file:write_file(filename:join(Source, "dial.ern"), [<<"
-foreign fn systemInfo(item : Foreign.Term) : Int = \"erlang:system_info/1\"
-
-// The processes the table has room for.
-fn room() : Int =
-    systemInfo(Foreign.atom(\"process_limit\")) - systemInfo(Foreign.atom(\"process_count\"))
-
-// Count processes spawned, each waiting for ever.
-fn filled(count : Int) : Unit =
-    if count > 0 then {
-        let _ = spawn(fn() = waited());
-        filled(count - 1)
-    } else
-        Unit
-
-// A process that waits for nothing that comes.
-fn waited() : Unit receiving Int = receive { _ -> Unit }
-
 // Whether the peer answered how busy it is.
 fn asked(peer : String) : String =
     match Peer.utilization(peer, waitMs()) {
@@ -1750,7 +1700,7 @@ export fn main() : Unit = {
     Io.println(\"full\");
     Io.println(asked(\"b\"))
 }
-">>, ern_harness:wait_ms_declaration()]),
+">>, table_filler(), ern_harness:wait_ms_declaration()]),
     0 = ern_harness:built(["--build-root", filename:join(Base, "build"), Source]),
     {Status, Said} = finished([?ERN, " run --config-dir ", C, " ",
                                filename:join([Base, "build", "dial.erc"]),
@@ -2310,8 +2260,7 @@ refused_dial(Port, Given) ->
 %% The processor time the node of Dir has spent, in ticks, as Linux counts
 %% a process's user and system time.
 processor_ticks(Dir) ->
-    {ok, Pid} = file:read_file(filename:join(Dir, "ernest.pid")),
-    {ok, Stat} = file:read_file(filename:join(["/proc", string:trim(Pid), "stat"])),
+    {ok, Stat} = file:read_file(filename:join(["/proc", pid(Dir), "stat"])),
     %% the fields after the command's name, which closes with the last `)`
     [_, After] = string:split(binary_to_list(Stat), ")", trailing),
     Fields = string:lexemes(After, " "),
@@ -2738,8 +2687,7 @@ no_deadlock(Base) ->
     %% an absence: no end within three times what the plain run took to
     %% find its deadlock
     ?assertEqual(timeout, ern_harness:ended(Port, 3 * Micros div 1000)),
-    {ok, Pid} = file:read_file(filename:join(A, "ernest.pid")),
-    _ = os:cmd("kill -TERM " ++ string:trim(binary_to_list(Pid))),
+    _ = os:cmd("kill -TERM " ++ pid(A)),
     ?assertEqual(143, Wait()),
     {_, Err} = ern_harness:said(A),
     ?assertEqual(nomatch, string:find(Err, "deadlock")),
@@ -2778,8 +2726,9 @@ fixtures_times_test() ->
                   end || Name <- ["waitMs", "dialMs", "detectorMs"]]).
 
 %% A store that listens, a desk that dials it, and a peer the desk lists,
-%% gone, whose port nothing holds; the desk's services, each a name's
-%% peers in the order a find asks them.
+%% gone, whose port nothing holds; and a third node, which the store lists
+%% and which lists the store, finding its two services there. The desk's
+%% services, each a name's peers in the order a find asks them.
 store_and_desk(Base) ->
     {PortStore, PortGone} = {ern_harness:free_port(), ern_harness:free_port()},
     Store = ern_harness:made(Base, "store", PortStore),
@@ -2840,9 +2789,7 @@ find(Base) ->
     ern_harness:prints(Store, "offered"),
     WaitDesk = ern_harness:start(Desk, DeskProgram, ["find"]),
     ern_harness:prints(Desk, "now end the store"),
-    {ok, Pid} = file:read_file(filename:join(Store, "ernest.pid")),
-    _ = os:cmd("kill -KILL " ++ string:trim(binary_to_list(Pid))),
-    ?assertEqual(137, WaitStore()),
+    lost(Store, WaitStore),
     ?assertEqual(0, WaitDesk()),
     {Out, Err} = ern_harness:said(Desk),
     {StoreOut, _} = ern_harness:said(Store),
@@ -3419,9 +3366,10 @@ utilization_of_peer(Base) ->
 %% address its earlier start made. The silent port is a regression test too:
 %% the closed port refused the dial at once, so a send that waited behind
 %% the dial passed unseen, and the send's bound was a chosen 1000 ms, which
-%% failed under load. Not covered: a value crossing in pieces with other
-%% senders' messages between them, a send that waits at a full buffer, and a
-%% silence, which the detector finds in a minute
+%% failed under load. A value crossing in pieces with other senders'
+%% messages between them is pieces_test_'s, and a send that waits at a full
+%% buffer above_the_buffer_test_'s. Not covered: a silence, which the
+%% detector finds in a minute
 across_test_() ->
     ern_harness:nodes_test({waits, 12, ?DIAL_MS}, fun across/1).
 
@@ -3435,11 +3383,9 @@ across(Base) ->
     WaitThird = ern_harness:start(Third, ThirdProgram, []),
     {DeskPort, WaitDesk} = ern_harness:started(Desk, DeskProgram, ["across"]),
     ern_harness:prints(Desk, "now kill the store"),
-    {ok, Pid} = file:read_file(filename:join(Store, "ernest.pid")),
-    _ = os:cmd("kill -KILL " ++ string:trim(binary_to_list(Pid))),
-    ?assertEqual(137, WaitStore()),
+    lost(Store, WaitStore),
     ern_harness:prints(Desk, "now silence the store's port"),
-    {_, Silent} = nothing_answered(listened(Store)),
+    {_, Silent} = nothing_answered(listen_port(Store)),
     true = port_command(DeskPort, "go\n"),
     %% the desk's monitor of the counter gives its Down once the host has
     %% given up the dial the silent port takes (report §8.7)
@@ -3459,7 +3405,7 @@ across(Base) ->
     [ern_harness:has(Out, Line)
      || Line <- ["new atoms: 0", "through the third node: 10", "not listed: Unreachable \"\"",
                  "adapted: Fault(\"negative\") \"\"", "severed: Unreachable \"\"",
-                 "severed service: Unreachable \"\"",
+                 "severed restarts: Unreachable \"\"",
                  "after the loss: 15", "killed: Unreachable \"\"", "send at once: true",
                  "out of reach: Unreachable \"\"", "old call: None true",
                  "old monitor: Unknown \"\"", "same process: false", "fresh total: 0",
@@ -3498,7 +3444,7 @@ calls(Base) ->
 
 %% report §6.9, §8.7: a restart of a process of another node is told to a
 %% restart monitor here: the store's herald, which a watcher on the desk
-%% service-monitors and faults once, tells the watcher Restarted, its site
+%% monitors for restarts and faults once, tells the watcher Restarted, its site
 %% empty, before anything its new run sends; and a restart that a restart
 %% monitor's wrap on the desk holds up, waiting on a gate that never
 %% answers, is held until the desk ends the connection by a frame the
@@ -4836,10 +4782,11 @@ long syscall(long number, ...)
 %% refused after, a peer listed again under another name is accepted, a
 %% peer renamed keeps its connection, and a file that changes `listen` is
 %% refused, the configuration kept; the node says what each did, each line
-%% with its time. A peer's key that does not decode is refused by `ern
+%% timed. A peer's key that does not decode is refused by `ern
 %% reload` before it signals, and by the node at a hangup `kill -HUP`
-%% sends. A regression test, written after the code; it does not
-%% cover `measures` changed, nor a peer whose address changed. Regressions:
+%% sends. A regression test, written after the code; a change to
+%% `measures`, an address or a key is reload_measures_test_'s,
+%% reload_address_test_'s or reload_key_test_'s. Regressions:
 %% a peer's public key that does not decode failed the signal handler,
 %% after which the node took no signal and ran on past `ern stop`; and the
 %% host warned on standard output at each reload of a message the handler
@@ -4895,8 +4842,7 @@ reload(Base) ->
      || Line <- ["removed: Unreachable \"\"", "unlisted: Left(Io.Unreachable)",
                  "listed again: true",
                  "renamed: Some(0)", "refused: Some(0)"]],
-    [?assertMatch({match, _}, re:run(Err, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z " ++ Line ++ "$",
-                                     [multiline]))
+    [?assertMatch({match, _}, re:run(Err, ern_helpers:line_stamp() ++ Line ++ "$", [multiline]))
      || Line <- ["ernest.conf was read again", "the peer desk was removed",
                  "the peer front was added", "the peer front is now named window"]],
     ern_harness:has(Err, "the reload was refused, and the configuration stays as it was: "),
@@ -4915,6 +4861,187 @@ reload(Base) ->
 undecodable(Pem) ->
     [Head, Body] = binary:split(Pem, <<"\n">>),
     <<Head/binary, "\nAAAAAAAAAAAA", (binary:part(Body, 12, byte_size(Body) - 12))/binary>>.
+
+%% report §12.5: at a reload, the next dial of a peer whose address changed
+%% uses the new address. Node b, which a lists, ends and starts again on
+%% another port, and a's dial after the reload that names the new port
+%% reaches it there
+reload_address_test_() ->
+    ern_harness:nodes_test({waits, 13}, fun reload_address/1).
+
+reload_address(Base) ->
+    {Old, New} = {ern_harness:free_port(), ern_harness:free_port()},
+    A = ern_harness:made(Base, "a", none),
+    B = ern_harness:made(Base, "b", Old),
+    ern_harness:lists(A, [{"b", B, Old}]),
+    ern_harness:lists(B, [{"a", A, none}]),
+    Program = ern_harness:program(filename:join(Base, "build")),
+    WaitB = ern_harness:start(B, Program, []),
+    ern_harness:prints(B, "waiting"),
+    {InputA, WaitA} = ern_harness:started(A, Program, ["dial", ern_harness:name(B)]),
+    ern_harness:prints(A, "waiting"),
+    true = port_command(InputA, "\n"),
+    ern_harness:prints(A, "connect: true"),
+    ern_harness:stop(B, WaitB),
+    ern_harness:says(A, "the peer b ended"),
+    ern_harness:edit(B, fun(Conf) -> Conf#{<<"listen">> => ern_harness:address(New)} end),
+    WaitMoved = ern_harness:start(B, Program, []),
+    ern_harness:prints(B, "waiting"),
+    ern_harness:lists(A, [{"b", B, New}]),
+    ?assertMatch({0, _}, signaled("reload", A)),
+    ern_harness:says(A, "ernest.conf was read again"),
+    true = port_command(InputA, "\n"),
+    ern_harness:prints(A, "connect: true", 2, ?WAIT_MS),
+    [ern_harness:stop(Dir, Wait) || {Dir, Wait} <- [{A, WaitA}, {B, WaitMoved}]],
+    {OutA, _} = ern_harness:said(A),
+    ?assertEqual(["waiting", "connect: true", "connect: true", ""],
+                 string:split(OutA, "\n", all)).
+
+%% report §8.7, §12.5: at a reload, a peer whose key changed is lost, both
+%% nodes running the loss, and the node says the peer removed and then the
+%% peer added under its name. Node a lists b under the key of a node c
+%% that never runs, so that its dial after the reload is refused for the key
+reload_key_test_() ->
+    ern_harness:nodes_test({waits, 8}, fun reload_key/1).
+
+reload_key(Base) ->
+    PortB = ern_harness:free_port(),
+    A = ern_harness:made(Base, "a", none),
+    B = ern_harness:made(Base, "b", PortB),
+    C = ern_harness:made(Base, "c", none),
+    ern_harness:lists(A, [{"b", B, PortB}]),
+    ern_harness:lists(B, [{"a", A, none}]),
+    Program = ern_harness:program(filename:join(Base, "build")),
+    WaitB = ern_harness:start(B, Program, []),
+    ern_harness:prints(B, "waiting"),
+    WaitA = ern_harness:start(A, Program, ["hold", ern_harness:name(B)]),
+    ern_harness:says(B, "the peer a connected"),
+    ern_harness:edit(A, fun(#{<<"peers">> := [Peer]} = Conf) ->
+                            Conf#{<<"peers">> := [Peer#{<<"public-key">> =>
+                                                            ern_harness:public(C)}]}
+                        end),
+    ?assertMatch({0, _}, signaled("reload", A)),
+    ern_harness:says(B, "the peer a was lost: it closed"),
+    [ern_harness:stop(Dir, Wait) || {Dir, Wait} <- [{A, WaitA}, {B, WaitB}]],
+    {_, ErrA} = ern_harness:said(A),
+    ?assertMatch({match, _}, re:run(ErrA, "ernest.conf was read again\n.*the peer b was removed\n"
+                                          ".*the peer b was added\n")),
+    ?assertMatch({match, _}, re:run(ErrA, "the node [0-9a-f]+ was lost: it closed\n")).
+
+%% report §12.5, Appendix G.4: a change to `measures` at a reload starts
+%% the host's services it names, and a change that names none stops them:
+%% the node's readings answer none before, each after the first reload, and
+%% none after the second
+reload_measures_test_() ->
+    ern_harness:nodes_test({waits, 11}, fun reload_measures/1).
+
+reload_measures(Base) ->
+    A = ern_harness:made(Base, "a", none),
+    Program = ern_harness:program(filename:join(Base, "build")),
+    {Input, Wait} = ern_harness:started(A, Program, ["readings"]),
+    ern_harness:prints(A, "waiting"),
+    %% the Reload'th reload, which makes Measures the node's, and the
+    %% readings after it
+    Readings = fun(Reload, Measures) ->
+                   ern_harness:edit(A, fun(Conf) -> Conf#{<<"measures">> => Measures} end),
+                   ?assertMatch({0, _}, signaled("reload", A)),
+                   ern_harness:seen(A, err, "ernest.conf was read again", Reload, ?WAIT_MS),
+                   true = port_command(Input, "\n"),
+                   ern_harness:prints(A, "readings: ", Reload + 1, ?WAIT_MS)
+               end,
+    true = port_command(Input, "\n"),
+    ern_harness:prints(A, "readings: "),
+    Readings(1, #{<<"cpu">> => #{}, <<"memory">> => #{}, <<"disk">> => #{}}),
+    Readings(2, #{}),
+    ern_harness:stop(A, Wait),
+    {Out, _} = ern_harness:said(A),
+    ?assertEqual(["waiting", "readings: #(false, false, false)",
+                  "readings: #(true, true, true)", "readings: #(false, false, false)", ""],
+                 string:split(Out, "\n", all)).
+
+%% report §12.5, Appendix E.27: a change to `utilization-interval` at a
+%% reload holds from the next telling. Node a tells b every 200 ms, and
+%% after a reload that makes it 300, a telling of a's carries 300. Node b
+%% waits on the host's trace of its gateway as it holds each telling, and
+%% on no time
+reload_interval_test_() ->
+    ern_harness:nodes_test({waits, 8}, fun reload_interval/1).
+
+reload_interval(Base) ->
+    PortB = ern_harness:free_port(),
+    A = ern_harness:made(Base, "a", none),
+    B = ern_harness:made(Base, "b", PortB),
+    ern_harness:lists(A, [{"b", B, PortB}]),
+    ern_harness:lists(B, [{"a", A, none}]),
+    ern_harness:edit(A, fun(Conf) -> Conf#{<<"utilization-interval">> => 200} end),
+    Program = interval_build(Base),
+    {InputB, WaitB} = ern_harness:started(B, Program, []),
+    ern_harness:prints(B, "waiting"),
+    WaitA = ern_harness:start(A, Program, ["a"]),
+    ern_harness:prints(B, "told every 200"),
+    ern_harness:edit(A, fun(Conf) -> Conf#{<<"utilization-interval">> => 300} end),
+    ?assertMatch({0, _}, signaled("reload", A)),
+    ern_harness:says(A, "ernest.conf was read again"),
+    true = port_command(InputB, "\n"),
+    ern_harness:prints(B, "told every 300"),
+    [ern_harness:stop(Dir, Wait) || {Dir, Wait} <- [{A, WaitA}, {B, WaitB}]].
+
+%% The interval's test's program, built in Base beside its host module, which
+%% traces the node's gateway; answers its `.erc`.
+interval_build(Base) ->
+    Root = filename:join(Base, "build"),
+    ok = filelib:ensure_path(Root),
+    ok = file:write_file(filename:join(Root, "interval.ern"), [<<"
+// Report §12.5, Appendix E.27: node a asks b how busy it is, which dials
+// b, and waits; b waits for a telling of a's that carries 200 ms, and, at
+// the test's line, for one that carries 300.
+
+// Until the node's gateway holds a peer's telling that carries the interval.
+foreign fn told(interval : Int) : Unit = \"ern_nodes_told:every/1\"
+
+export fn main() : Unit receiving Unit =
+    match Os.arguments {
+        [\"a\"] -> {
+            let _ = Peer.utilization(\"b\", waitMs());
+            held()
+        }
+      | _ -> {
+            Io.println(\"waiting\");
+            told(200);
+            Io.println(\"told every 200\");
+            let _ = Io.readLine();
+            told(300);
+            Io.println(\"told every 300\");
+            held()
+        }
+    }
+
+// Until the node is stopped: a node waiting for ever is no deadlock.
+fn held() : Unit receiving Unit = receive { _ -> held() }
+"/utf8>>, ern_harness:wait_ms_declaration()]),
+    ok = file:write_file(filename:join(Root, "ern_nodes_told.erl"), <<"
+-module(ern_nodes_told).
+-export([every/1]).
+every(Interval) ->
+    Gateway = whereis(ern_gateway),
+    Caller = self(),
+    Tracer = spawn(fun() ->
+                       _ = erlang:trace_pattern({ern_peer, hold_utilization, 3}, true, [local]),
+                       _ = erlang:trace(Gateway, true, [call]),
+                       told(Gateway, Interval, Caller)
+                   end),
+    receive {ern_nodes_told, Tracer} -> 'Unit' end.
+told(Gateway, Interval, Caller) ->
+    receive
+        {trace, Gateway, call, {ern_peer, hold_utilization, [_, _, Interval]}} ->
+            Caller ! {ern_nodes_told, self()};
+        {trace, Gateway, call, _} ->
+            told(Gateway, Interval, Caller)
+    end.
+">>),
+    {ok, _} = compile:file(filename:join(Root, "ern_nodes_told.erl"), [{outdir, Root}]),
+    0 = ern_harness:built([Root]),
+    filename:join(Root, "interval.erc").
 
 %% report §12.5, §11.2: a node reads its configuration directory at a
 %% reload as its start reads it. Where the directory holds no
@@ -5982,8 +6109,7 @@ attach_unreadable_home(Base) ->
                                          ["HOME=\"$(printf '\\377')\" ", ?ERN, " run --config-dir ",
                                           Node]),
     ern_harness:lists(Ops, [{"node", Node, ern_harness:bound_port(Node)}]),
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     {Input, WaitShell} = ern_harness:launched(Ops,
                                               ["HOME=", Home, " ", ?ERN, " shell --config-dir ",
                                                Ops,
@@ -6018,8 +6144,7 @@ attach_not_loaded(Base) ->
     ern_harness:lists(Node, [{"ops", Ops, none}]),
     {_, WaitNode} = ern_harness:launched(Node, [Lacking, " run --config-dir ", Node]),
     ern_harness:lists(Ops, [{"node", Node, ern_harness:bound_port(Node)}]),
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     {_, WaitShell} = ern_harness:launched(Ops,
                                           ["HOME=", Home, " ", Whole, " shell --config-dir ", Ops,
                                            " --attach node"]),
@@ -6361,8 +6486,7 @@ attached_terminal_ends(Base) ->
     ok = file:write_file(filename:join(Root, "ender.ern"), ender()),
     0 = ern_harness:built([Root]),
     Ops = ern_harness:made(Base, "ops", none),
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     Shell = lists:flatten(["HOME=", Home, " ", ?ERN, " shell --config-dir ", Ops,
                            " --attach node --source-root ", Base]),
     lists:foreach(
@@ -6424,15 +6548,15 @@ hex(Text) ->
 %% A node ended outright, which tells its peers nothing, so that each loses
 %% its connection to it.
 lost(Dir, Wait) ->
-    {ok, Pid} = file:read_file(filename:join(Dir, "ernest.pid")),
-    _ = os:cmd("kill -KILL " ++ string:trim(binary_to_list(Pid))),
+    _ = os:cmd("kill -KILL " ++ pid(Dir)),
     ?assertEqual(137, Wait()).
 
 %% report §11.2 *The attached shell*, §11.8: an attach that fails is the
 %% job's refusal, naming the spawn's `Io.Error`, with status 1: one that no
 %% node answers says that the peer is unreachable, at once where nothing
-%% takes the connection and at the dial's end where a port takes it and
-%% nothing answers over it, since the attach waits twice a dial's time; and
+%% takes the connection, within a dial's time, and at the dial's end where
+%% a port takes it and nothing answers over it, since the attach waits
+%% twice a dial's time; and
 %% one to a peer the shell's own node does not list that it is not listed,
 %% each line as the deployment guide's section 5 quotes it. Written after
 %% the code, a regression test of the refusal, and of the dial that waits
@@ -6456,10 +6580,12 @@ attach_refused(Base) ->
                   ?assertEqual("", Out),
                   Err
               end,
-    ern_deployment_tests:cataloged(Refused("absent"), "5", "is unreachable", [{"b", "absent"}]),
     Began = erlang:monotonic_time(millisecond),
+    ern_deployment_tests:cataloged(Refused("absent"), "5", "is unreachable", [{"b", "absent"}]),
+    Dialed = erlang:monotonic_time(millisecond),
+    ?assert(Dialed - Began < ern_carrier:dial_ms()),
     ern_deployment_tests:cataloged(Refused("hole"), "5", "is unreachable", [{"b", "hole"}]),
-    ?assert(erlang:monotonic_time(millisecond) - Began < 2 * ern_carrier:dial_ms()),
+    ?assert(erlang:monotonic_time(millisecond) - Dialed < 2 * ern_carrier:dial_ms()),
     ok = gen_tcp:close(Hole),
     ern_deployment_tests:cataloged(Refused("nowhere"), "5", "is not listed", [{"b", "nowhere"}]).
 
@@ -6482,8 +6608,7 @@ attach_other_floor(Base) ->
     ern_harness:lists(Node, [{"ops", Ops, none}]),
     {_, WaitNode} = ern_harness:launched(Node, [?ERN, " run --config-dir ", Node]),
     ern_harness:lists(Ops, [{"node", Node, ern_harness:bound_port(Node)}]),
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     {_, WaitShell} = ern_harness:launched(Ops,
                                           ["HOME=", Home, " ", Ern, " shell --config-dir ", Ops,
                                            " --attach node"]),
@@ -6671,8 +6796,7 @@ attach_other_build(Base) ->
     ern_harness:lists(Node, [{"ops", Ops, none}]),
     {_, WaitNode} = ern_harness:launched(Node, [Own, " run --config-dir ", Node]),
     ern_harness:lists(Ops, [{"node", Node, ern_harness:bound_port(Node)}]),
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     Attached = fun(Ern, Line) ->
                    {Input, Wait} = ern_harness:launched(Ops,
                                                         ["HOME=", Home, " ", Ern,
@@ -6862,8 +6986,7 @@ greet(Whom, More) ->
 %% mode, run in Base, its source root `src` there, relative, and its HOME a
 %% directory of its own: its input's port, and what waits for its end.
 sessioned(Base, Ops) ->
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     ern_harness:launched(Ops,
                          ["cd ", Base, " && HOME=", Home, " ", ?ERN, " shell --config-dir ", Ops,
                           " --attach node --source-root src"]).
@@ -7150,8 +7273,7 @@ attached_startup_diagnostic(Base) ->
     ok = file:write_file(Startup, "let a = 1\nlet b : Int = \"not an Int\"\n"),
     %% its owner's alone to write, whatever the umask, so that it runs
     ok = file:change_mode(Startup, 8#644),
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     {Shell, _} = Attached = ern_harness:launched(Ops, ["cd ", Base, " && HOME=", Home, " ", ?ERN,
                                                        " shell --config-dir ops --attach node"]),
     ern_harness:prints(Ops, ":help for help.\n"),
@@ -7529,7 +7651,7 @@ keep() ->
 %% front of it that checks what is sent (report §8.4), and whether it was
 %% taken.
 units_module() ->
-    <<"
+    [<<"
 -module(ern_nodes_units).
 -export([loaded/0, end_screen/0, asked/2]).
 end_screen() ->
@@ -7543,7 +7665,7 @@ asked(Kind, Path) ->
                   <<\"read\">> -> fun(Reply) -> {'Read', {'Path', Path}, Reply} end;
                   <<\"append\">> -> fun(Reply) -> {'Append', {'Path', Path}, <<\"x\">>, Reply} end
               end,
-    case ern_rt:call(Local, Request, 5000) of
+    case ern_rt:call(Local, Request, ">>, ern_harness:wait_ms_text(), <<") of
         {'Some', {'Right', _}} -> <<\"taken\">>;
         {'Some', {'Left', _}} -> <<\"refused\">>;
         'None' -> <<\"no answer\">>
@@ -7554,11 +7676,11 @@ loaded() ->
 is_session(\"ern@$input\" ++ _) -> true;
 is_session(\"ern@$bindings\" ++ _) -> true;
 is_session(_) -> false.
-">>.
+">>].
 
 %% report §11.2 *The attached shell*, *Inputs*, *Commands*, *Loading and
 %% reloading*, Appendix E.23: the session golden test over an attached
-%% session, as ern_shell_tests' session_test is over a plain one. The
+%% session, as ern_shell_tests' session_test_ is over a plain one. The
 %% inputs of fixtures/session/attached.in, typed in line mode at a shell
 %% attached to a bare node, its source root fixtures/session, against
 %% fixtures/session/attached.out: the start line naming `:quit`, an
@@ -7586,8 +7708,7 @@ attached_session(Base) ->
     ern_harness:lists(Node, [{"ops", Ops, none}]),
     {_, WaitNode} = ern_harness:launched(Node, [?ERN, " run --config-dir ", Node]),
     ern_harness:lists(Ops, [{"node", Node, ern_harness:bound_port(Node)}]),
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     {_, Wait} = ern_harness:launched(Ops, ["HOME=", Home, " ", ?ERN, " shell --config-dir ", Ops,
                                            " --attach node --source-root fixtures/session"
                                            " < fixtures/session/attached.in"]),
@@ -7606,7 +7727,7 @@ attached_session(Base) ->
 %% Report §11.2: Text without the time its lines begin with where the
 %% stream is no terminal, which only a line of the runtime's has.
 unstamped(Text) ->
-    re:replace(Text, ?STAMP, "", [global, multiline, {return, list}]).
+    re:replace(Text, ern_helpers:line_stamp(), "", [global, multiline, {return, list}]).
 
 %% report §11.2 *The attached shell*, *Faults*, *Editing*, §11.8: an
 %% attached session at a terminal, through the pseudo-terminal's harness.
@@ -7634,8 +7755,7 @@ attached_terminal(Base) ->
     ern_harness:lists(Ops, [{"node", Node, Port}]),
     {_, WaitNode} = ern_harness:started(Node, filename:join(Root, "faulter.erc"), [Pipe]),
     ern_harness:prints(Node, "ready"),
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     Shell = lists:flatten(["HOME=", Home, " ", ?ERN, " shell --config-dir ", Ops,
                            " --attach node --source-root ", Base]),
     {0, Screen} = ern_pty:run(Shell, [{expect, ":help for help."}, {expect, "> "},
@@ -7676,8 +7796,7 @@ attached_terminal_size(Base) ->
     Ops = ern_harness:made(Base, "ops", none),
     ern_harness:lists(Node, [{"ops", Ops, none}]),
     ern_harness:lists(Ops, [{"node", Node, Port}]),
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     Shell = lists:flatten(["HOME=", Home, " ", ?ERN, " shell --config-dir ", Ops,
                            " --attach node --source-root ", Base]),
     {_, WaitNode} = ern_harness:launched(Node, [?ERN, " run --config-dir ", Node]),
@@ -7726,8 +7845,7 @@ attached_load_interrupted(Base) ->
     Ops = ern_harness:made(Base, "ops", none),
     ern_harness:lists(Node, [{"ops", Ops, none}]),
     ern_harness:lists(Ops, [{"node", Node, Port}]),
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     Shell = lists:flatten(["HOME=", Home, " ", ?ERN, " shell --config-dir ", Ops,
                            " --attach node --source-root ", Base]),
     {_, WaitNode} = ern_harness:launched(Node, [?ERN, " run --config-dir ", Node]),
@@ -7769,8 +7887,7 @@ faulter() ->
 %% mode, its source root SourceRoot and its HOME a directory of its own, so
 %% that no person's startup file runs.
 attached(Ops, Name, SourceRoot) ->
-    Home = Ops ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Ops),
     ern_harness:launched(Ops,
                          ["HOME=", Home, " ", ?ERN, " shell --config-dir ", Ops, " --attach ", Name,
                           " --source-root ", SourceRoot]).
@@ -8060,7 +8177,8 @@ installation_package_node_start(Base) ->
 %% undeclared, and then the held definition's line naming the foreign
 %% function and not its module. The test does not cover a module that is
 %% here without the function, which ern_exchange_tests'
-%% not_loaded_from_reach_test covers before code crosses
+%% not_loaded_from_reach_quoted_as_the_host_writes_test covers before code
+%% crosses
 beyond_reach_test_() ->
     ern_harness:nodes_test({waits, 10}, fun beyond_reach/1).
 
@@ -8864,6 +8982,20 @@ shell_peer_fault(Base) ->
 %% spawned a lambda on it, which the store did not hold and was sent. Each
 %% node's directory, input and wait.
 store_and_desk_shell(Base, Root, Source) ->
+    {StoreSide, {Desk, DeskInput, _} = DeskSide} =
+        store_and_desk_started(Base, Root, Source, [Root]),
+    %% the desk dials the store, which does not hold the lambda, and is sent
+    %% its form, which it compiles and starts
+    true = port_command(DeskInput,
+                        ["Peer.spawn(\"store\", fn() = Unit, ", ern_harness:wait_ms_text(), ")\n"]),
+    ern_harness:prints(Desk, ?SPAWNED),
+    {StoreSide, DeskSide}.
+
+%% The store running Root's store.erc and listing the desk, and the desk, a
+%% shell over Source with LoadPath's directories on its load path, listing
+%% the store by its port, started once the store has printed `ready`. Each
+%% node's directory, input and wait.
+store_and_desk_started(Base, Root, Source, LoadPath) ->
     PortStore = ern_harness:free_port(),
     Store = ern_harness:made(Base, "store", PortStore),
     Desk = ern_harness:made(Base, "desk", none),
@@ -8871,12 +9003,7 @@ store_and_desk_shell(Base, Root, Source) ->
     ern_harness:lists(Desk, [{"store", Store, PortStore}]),
     {StoreInput, WaitStore} = ern_harness:started(Store, filename:join(Root, "store.erc"), []),
     ern_harness:prints(Store, "ready"),
-    {DeskInput, WaitDesk} = ern_harness:shell_started(Desk, Source, [Root]),
-    %% the desk dials the store, which does not hold the lambda, and is sent
-    %% its form, which it compiles and starts
-    true = port_command(DeskInput,
-                        ["Peer.spawn(\"store\", fn() = Unit, ", ern_harness:wait_ms_text(), ")\n"]),
-    ern_harness:prints(Desk, ?SPAWNED),
+    {DeskInput, WaitDesk} = ern_harness:shell_started(Desk, Source, LoadPath),
     {{Store, StoreInput, WaitStore}, {Desk, DeskInput, WaitDesk}}.
 
 %% report §11.2, §8.7: a shell started with `--config-dir` loads a module,
@@ -8914,14 +9041,8 @@ shell_node(Base) ->
                          "fn held() : Unit receiving m = receive { _ -> held() }\n"
                          ++ ern_harness:wait_ms_declaration()),
     0 = ern_harness:built([Root]),
-    PortStore = ern_harness:free_port(),
-    Store = ern_harness:made(Base, "store", PortStore),
-    Desk = ern_harness:made(Base, "desk", none),
-    ern_harness:lists(Store, [{"desk", Desk, none}]),
-    ern_harness:lists(Desk, [{"store", Store, PortStore}]),
-    {StoreInput, WaitStore} = ern_harness:started(Store, filename:join(Root, "store.erc"), []),
-    ern_harness:prints(Store, "ready"),
-    {DeskInput, WaitDesk} = ern_harness:shell_started(Desk, Root),
+    {{Store, StoreInput, WaitStore}, {Desk, DeskInput, WaitDesk}} =
+        store_and_desk_started(Base, Root, Root, []),
     true = port_command(DeskInput, [":load Greet\n"
                                     "Peer.spawn(\"store\", fn() = Unit, ",
                                     ern_harness:wait_ms_text(), ")\n"]),
@@ -9102,14 +9223,8 @@ shell_node_reach(Base) ->
     Other = "\nexport fn other() : Unit = Io.println(\"other\")\n",
     ok = file:write_file(filename:join(Source, "greet.ern"), [Greet, Other]),
     ok = file:write_file(filename:join(Source, "caller.ern"), Caller),
-    PortStore = ern_harness:free_port(),
-    Store = ern_harness:made(Base, "store", PortStore),
-    Desk = ern_harness:made(Base, "desk", none),
-    ern_harness:lists(Store, [{"desk", Desk, none}]),
-    ern_harness:lists(Desk, [{"store", Store, PortStore}]),
-    {StoreInput, WaitStore} = ern_harness:started(Store, filename:join(Root, "store.erc"), []),
-    ern_harness:prints(Store, "ready"),
-    {DeskInput, WaitDesk} = ern_harness:shell_started(Desk, Source, [Root]),
+    {{Store, StoreInput, WaitStore}, {Desk, DeskInput, WaitDesk}} =
+        store_and_desk_started(Base, Root, Source, [Root]),
     true = port_command(DeskInput, ":load Greet\n"),
     ern_harness:prints(Desk,
                        "Greet, compiled from " ++ ern_job:shown(filename:join(Source,
@@ -9923,7 +10038,7 @@ remote_counter(Base) ->
     ConfigDirB = ern_harness:made(Base, "b", PortB),
     ern_harness:lists(ConfigDirA, [{"b", ConfigDirB, PortB}]),
     ern_harness:lists(ConfigDirB, [{"a", ConfigDirA, none}]),
-    ?assert(ern_integration_tests:quotes("remote_counter.ern",
+    ?assert(ern_helpers:quotes("remote_counter.ern",
                                          "\"services\": {\"counter\": [\"b\"]}")),
     ern_harness:edit(ConfigDirA,
                      fun(Configuration) ->
@@ -9936,7 +10051,7 @@ remote_counter(Base) ->
     ern_harness:stop(ConfigDirB, WaitB),
     {OutA, _} = ern_harness:said(ConfigDirA),
     ?assertEqual([<<"total on b: Some(5)">>], quoted_lines("remote_counter.ern", OutA)),
-    ?assert(ern_integration_tests:quotes("remote_counter.ern", "offered")).
+    ?assert(ern_helpers:quotes("remote_counter.ern", "offered")).
 
 %% report §6.10, §8.7, Appendix E.28: examples/upgrade as two nodes, as the
 %% second build's doc block runs them: b runs the first build's counter,
@@ -9966,8 +10081,8 @@ upgrade_example(Base) ->
     ?assertEqual(0, (ern_harness:start(A, Second, []))()),
     ern_harness:stop(B, WaitB),
     {OutA, _} = ern_harness:said(A),
-    ?assert(ern_integration_tests:quotes("upgrade/v2/counter.ern", "b: 1 moved")),
-    ?assertEqual(ern_integration_tests:shown("upgrade/v2/counter.ern",
+    ?assert(ern_helpers:quotes("upgrade/v2/counter.ern", "b: 1 moved")),
+    ?assertEqual(ern_helpers:shown("upgrade/v2/counter.ern",
                                              "ern run upgrade/v2/counter.erc")
                  ++ [<<"b: 1 moved">>],
                  lines(OutA)).
@@ -9997,9 +10112,9 @@ mandelbrot(Base) ->
     ern_harness:stop(B, WaitB),
     {OutA, ErrA} = ern_harness:said(A),
     {_, ErrB} = ern_harness:said(B),
-    Alone = ern_integration_tests:shown("mandelbrot.ern", "ern run build/mandelbrot.erc"),
+    Alone = ern_helpers:shown("mandelbrot.ern", "ern run build/mandelbrot.erc"),
     Computed = <<"peers computed 24 of 24 rows">>,
-    ?assert(ern_integration_tests:quotes("mandelbrot.ern", Computed)),
+    ?assert(ern_helpers:quotes("mandelbrot.ern", Computed)),
     ?assertEqual(lists:droplast(Alone) ++ [Computed], lines(OutA)),
     ?assertEqual([<<"the peer b connected">>], quoted_lines("mandelbrot.ern", ErrA)),
     %% b's port is the harness's, where the block's is 8655
@@ -10041,7 +10156,7 @@ mandelbrot_not_loaded(Base) ->
     ?assertEqual(0, (ern_harness:start(A, Program, []))()),
     ern_harness:stop(B, WaitB),
     {OutA, ErrA} = ern_harness:said(A),
-    ?assertEqual(ern_integration_tests:shown("mandelbrot.ern", "ern run build/mandelbrot.erc"),
+    ?assertEqual(ern_helpers:shown("mandelbrot.ern", "ern run build/mandelbrot.erc"),
                  lines(OutA)),
     Said = <<" was not computed on a peer: the binding Mandelbrot.limit has no value on the peer"
              " b">>,
@@ -10083,13 +10198,12 @@ sharded_store(Base) ->
     [WaitB, WaitC] = [ern_harness:bare_started(Dir, []) || Dir <- [B, C]],
     [ern_harness:says(Dir, "listening on ") || Dir <- [B, C]],
     {Input, WaitA} = ern_harness:started(A, Program, []),
-    Session = ern_integration_tests:block("sharded_store.ern", <<"put apple red">>),
+    Session = ern_helpers:block("sharded_store.ern", <<"put apple red">>),
     Lost = <<"the shard on c is lost: Unreachable">>,
-    After = ern_integration_tests:block("sharded_store.ern", Lost),
+    After = ern_helpers:block("sharded_store.ern", Lost),
     true = port_command(Input, [[Line, "\n"] || Line <- Session, is_typed(Line)]),
     ern_harness:prints(A, binary_to_list(lists:last(Session))),
-    {ok, Pid} = file:read_file(filename:join(C, "ernest.pid")),
-    _ = os:cmd("kill -INT " ++ string:trim(binary_to_list(Pid))),
+    _ = os:cmd("kill -INT " ++ pid(C)),
     ?assertEqual(130, WaitC()),
     ern_harness:prints(A, binary_to_list(Lost)),
     ern_harness:says(A, "the peer c was lost: it closed"),
@@ -10120,12 +10234,12 @@ example_built(Base, Example) ->
 %% A stream's lines that hold text, each without the time a line of
 %% standard error begins with where it is a file.
 lines(Text) ->
-    [Line || Line <- ern_integration_tests:unstamped_lines(unicode:characters_to_binary(Text)),
+    [Line || Line <- ern_helpers:unstamped_lines(unicode:characters_to_binary(Text)),
              Line =/= <<>>].
 
 %% The lines of a stream that an example's doc block quotes, in their order.
 quoted_lines(Example, Text) ->
-    [Line || Line <- lines(Text), ern_integration_tests:quotes(Example, Line)].
+    [Line || Line <- lines(Text), ern_helpers:quotes(Example, Line)].
 
 %% report §8.7, Appendix E.27, C, G.4: a compute on a peer the desk picks,
 %% the store and the desk telling every `utilization-interval` of their
@@ -10458,6 +10572,30 @@ output(Port) ->
     ern_harness:step({output, Port}),
     receive {Port, {data, Data}} -> Data after ?WAIT_MS -> none end.
 
+%% The declarations a program that fills the node's table of processes
+%% writes last, so that no line above them moves: the host's count of the
+%% table's room, and the processes it is filled with, each waiting for
+%% ever (report §12.5).
+table_filler() ->
+    <<"
+foreign fn systemInfo(item : Foreign.Term) : Int = \"erlang:system_info/1\"
+
+// The processes the table has room for.
+fn room() : Int =
+    systemInfo(Foreign.atom(\"process_limit\")) - systemInfo(Foreign.atom(\"process_count\"))
+
+// Count processes spawned, each waiting for ever.
+fn filled(count : Int) : Unit =
+    if count > 0 then {
+        let _ = spawn(fn() = waited());
+        filled(count - 1)
+    } else
+        Unit
+
+// A process that waits for nothing that comes.
+fn waited() : Unit receiving Int = receive { _ -> Unit }
+">>.
+
 %% The process number in a node's ernest.pid.
 pid(Dir) ->
     {ok, Text} = file:read_file(filename:join(Dir, "ernest.pid")),
@@ -10501,8 +10639,8 @@ silence(Base) ->
 
 %% A proxy on the loopback in front of a node's listener at Target, which
 %% relays what passes both ways and drops what passes the ways it is told:
-%% `{drop, ToTarget, FromTarget}`, each a Boolean, and `heal`. It answers
-%% its own port.
+%% `{drop, ToTarget, FromTarget}`, each a Boolean, and `heal`, until it is
+%% stopped (stop_proxy/1). It answers its own port.
 proxy(Target) ->
     {ok, Listener} = gen_tcp:listen(0, [binary, {ip, {127, 0, 0, 1}}, {active, false},
                                        {reuseaddr, true}]),
@@ -10539,8 +10677,17 @@ proxied(Listener, Target, Drops, Relays) ->
             proxied(Listener, Target, {ToTarget, FromTarget}, Relays);
         heal ->
             [Relay ! {drop, false} || {Relay, _} <- Relays],
-            proxied(Listener, Target, {false, false}, Relays)
+            proxied(Listener, Target, {false, false}, Relays);
+        stop ->
+            [stop_holding(Relay) || {Relay, _} <- Relays],
+            ok
     end.
+
+%% A proxy's relays and its listener closed, once it has ended.
+stop_proxy(Proxy) ->
+    MonitorRef = erlang:monitor(process, Proxy),
+    Proxy ! stop,
+    receive {'DOWN', MonitorRef, process, _, _} -> ok end.
 
 %% A relay of one way, which passes or drops what it reads, its close among
 %% it, since a parted network carries nothing; it ends with its socket.
@@ -10584,14 +10731,10 @@ readdressed(Dir, Name, Port) ->
                                                     end || Peer <- Peers]}
                           end).
 
-%% A listener on the loopback that takes connections and answers nothing.
-answers_nothing() ->
-    {Port, _} = nothing_answered(0),
-    Port.
-
-%% The same on Port, or on a port the host picks where it is 0, which a
-%% node's ended start may have left in its kernel's wait: the port, and the
-%% process that holds the listener and what it took, whose end closes them.
+%% A listener on the loopback that takes connections and answers nothing,
+%% on Port, or on a port the host picks where it is 0, which a node's ended
+%% start may have left in its kernel's wait: the port, and the process that
+%% holds the listener and what it took, whose end closes them.
 nothing_answered(Port) ->
     {ok, Listener} = gen_tcp:listen(Port, [binary, {ip, {127, 0, 0, 1}}, {active, false},
                                            {reuseaddr, true}]),
@@ -10610,12 +10753,6 @@ stop_holding(Holder) ->
     MonitorRef = erlang:monitor(process, Holder),
     exit(Holder, kill),
     receive {'DOWN', MonitorRef, process, _, _} -> ok end.
-
-%% The port a node's `listen` names.
-listened(Dir) ->
-    {ok, Text} = file:read_file(filename:join(Dir, "ernest.conf")),
-    [_, Port] = string:split(maps:get(<<"listen">>, json:decode(Text)), <<":">>, trailing),
-    binary_to_integer(Port).
 
 %% report §8.7, §12.6: a network parted through
 %% a proxy that drops what passes from the desk to the store: the store,
@@ -10651,6 +10788,7 @@ parted(Base, ToStore, FromStore, DeskSays) ->
     true = port_command(DeskPort, "go\n"),
     ?assertEqual(0, WaitDesk()),
     ern_harness:stop(Store, WaitStore),
+    stop_proxy(Proxy),
     {Out, Err} = ern_harness:said(Desk),
     {_, StoreErr} = ern_harness:said(Store),
     [ern_harness:has(Out, Line)
@@ -10672,10 +10810,12 @@ dial_test_() ->
 dial(Base) ->
     {_, DeskProgram} = peers(Base),
     {_, Desk} = store_and_desk(Base),
-    readdressed(Desk, <<"store">>, answers_nothing()),
+    {Silent, Holder} = nothing_answered(0),
+    readdressed(Desk, <<"store">>, Silent),
     %% the desk ends once the host has given its dial up
     {Port, _} = ern_harness:started(Desk, DeskProgram, ["dial"]),
     ?assertEqual(0, ern_harness:ended(Port, ?WAIT_MS + ?DIAL_MS)),
+    stop_holding(Holder),
     {Out, _} = ern_harness:said(Desk),
     {match, [Seconds]} = re:run(Out, "dialed: Left\\(Io\\.Unreachable\\) after ([0-9]+)",
                                 [{capture, all_but_first, list}]),
@@ -10717,6 +10857,36 @@ above_the_buffer(Base) ->
     ?assertEqual(["sent 16777216 bytes", "sent the next", "the host says the send waited", ""],
                  string:split(DeskOut, "\n", all)),
     ?assertEqual(["offered", "took 16777216 bytes, whole: true", "took the next", ""],
+                 string:split(StoreOut, "\n", all)).
+
+%% report §12.6: a large value crosses in pieces, and other senders'
+%% messages pass between them. The desk's connection to the store held
+%% back, a sender of the desk's sends the store's sink a message above the
+%% host's buffer, sixteen megabytes, and waits with part of it placed; the
+%% host holds it back from running. A second sends the sink a small one,
+%% and waits with none of it placed. The connection let go, the small one
+%% is placed and its sender ends, and then the large sender is let go: the
+%% connection carries the small one between the large one's pieces, and
+%% the sink takes it first
+pieces_test_() ->
+    ern_harness:nodes_test({waits, 7}, fun pieces/1).
+
+pieces(Base) ->
+    Program = buffer_build(Base),
+    {Store, Desk} = buffer_nodes(Base),
+    WaitStore = ern_harness:start(Store, Program, ["sink"]),
+    ern_harness:prints(Store, "offered"),
+    WaitDesk = ern_harness:start(Desk, Program, ["pieces"]),
+    ern_harness:prints(Store, "took 16777216 bytes"),
+    ern_harness:stop(Desk, WaitDesk),
+    ern_harness:stop(Store, WaitStore),
+    {DeskOut, _} = ern_harness:said(Desk),
+    {StoreOut, _} = ern_harness:said(Store),
+    ?assertEqual(["the host says the large sender waits in a send",
+                  "the host says the small sender waits in a send",
+                  "the small sender ended: Returned", ""],
+                 string:split(DeskOut, "\n", all)),
+    ?assertEqual(["offered", "took the next", "took 16777216 bytes, whole: true", ""],
                  string:split(StoreOut, "\n", all)).
 
 %% report §8.7, §12.6: what waits for a peer that stands still. The store
@@ -11577,8 +11747,8 @@ asked_in_the_flush(Base, Ending) ->
 
 %% report §12.5, §12.6, §8.7: a reload waits on no connection. The maker's
 %% connection to the third held back, as killer_waits_on_no_peer/1 holds
-%% one, a reload removes the third, and "a peer removed ... has its
-%% connection ended: both nodes run the loss". The maker says the reload
+%% one, a reload removes the third, and "a peer removed, or one whose key
+%% changed, is lost, both nodes running the loss". The maker says the reload
 %% while the connection is held, and goes on: the asker sends it a frame
 %% it cannot read, and "the node ends the connection", the asker running
 %% the loss; the asker's find of the maker's probe after it answers. Once
@@ -11624,8 +11794,9 @@ reload_waits_on_no_connection(Base) ->
 %% report §8.6, §8.7, §12.5: a reload holds no termination. The maker's
 %% connection to the third held back and a reload removing the third, as
 %% reload_waits_on_no_connection/1 has them, the maker is sent termination
-%% once the host has been asked to end the connection: "for a node,
-%% termination ends it the same way", so its subscriber of the end is told
+%% once the host has been asked to end the connection: "The host's
+%% termination, a signal from outside, ends the program the same way, with
+%% `--config-dir` or without it", so its subscriber of the end is told
 %% while the connection is still held, and the maker ends with the signal's
 %% status, its processes' end letting the connection go.
 %%
@@ -12316,6 +12487,11 @@ foreign fn whereis(name : Foreign.Term) : Foreign.Term = \"erlang:whereis/1\"
 foreign fn suspended(process : Foreign.Term) : Bool = \"erlang:suspend_process/1\"
 foreign fn resumed(process : Foreign.Term) : Bool = \"erlang:resume_process/1\"
 
+// A process of the program's held back from running by the host, and let
+// go again.
+foreign fn processHeld(process : Process) : Bool = \"erlang:suspend_process/1\"
+foreign fn processLetGo(process : Process) : Bool = \"erlang:resume_process/1\"
+
 // The host's exit signal sent to the process, by which the desk ends the
 // process of the host's that writes a connection, and so the connection.
 foreign fn exited(process : Foreign.Term, reason : Foreign.Term) : Bool = \"erlang:exit/2\"
@@ -12383,6 +12559,8 @@ export fn main() : Unit receiving DeskMsg =
         }
       | [\"above\"] ->
             above(found(sink))
+      | [\"pieces\"] ->
+            pieces(found(sink))
       | [\"wait\"] ->
             waits(found(sink))
       | [\"spawn\"] ->
@@ -12491,6 +12669,26 @@ fn above(address : Address(SinkMsg)) : Unit receiving DeskMsg = {
     receive {
         Suspended(_) -> Io.println(\"the host says the send waited\")
     };
+    held()
+}
+
+// Report §12.6: a message above the buffer crosses in pieces, and another
+// sender's message passes between them. The desk's connection to the store
+// held back, a sender of a message above the buffer waits in its send with
+// part of it placed, and is held back too; a sender of a small one waits
+// with none of it placed. The desk lets the connection go, and once the
+// small sender has ended, its message placed, lets the large sender go.
+fn pieces(address : Address(SinkMsg)) : Unit receiving DeskMsg = {
+    let largeSender = sender(address, Whole(whole()), fn(_) = Held(\"the large sender\"));
+    let smallSender = sender(address, Next, fn(_) = Held(\"the small sender\"));
+    monitor(Process.fromAddress(smallSender), fn(down) = Ended(name = \"the small sender\", =down));
+    let connection = heldBack(address);
+    wentAndHeld(largeSender, \"the large sender\");
+    let _ = processHeld(Process.fromAddress(largeSender));
+    wentAndHeld(smallSender, \"the small sender\");
+    let _ = resumed(connection);
+    endedSaid();
+    let _ = processLetGo(Process.fromAddress(largeSender));
     held()
 }
 

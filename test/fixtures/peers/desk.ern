@@ -179,7 +179,7 @@ fn across() : Unit receiving Msg = {
     monitorRestarts(Process.fromAddress(counter), Told);
     sever(Process.fromAddress(counter));
     ended("severed");
-    told("severed service");
+    told("severed restarts");
     send(counter, Counter.Add(5));
     Io.println("after the loss: " <> Int.toString(total(counter)));
     restarted(counter)
@@ -330,13 +330,12 @@ fn calls() : Unit receiving Msg = {
     Io.println("after the loss: " <> Int.toString(notes(census, silent, 0)))
 }
 
-// Report §6.9, §8.7: the herald's restart on the store, which a watcher
-// here service-monitors and faults once, told before anything its new run
-// sends; its restart at a second fault, which a restart monitor's wrap
-// here holds up until the connection is lost, the loss ending the store's
-// wait, so that the new run answers the call that follows the loss; and
-// its restart at a third fault, held so, and the herald killed while it
-// waits.
+// Report §6.9, §8.7: the herald's restart on the store, which a watcher here
+// monitors for restarts and faults once, told before anything its new run
+// sends; its restart at a second fault, which a restart monitor's wrap here
+// holds up until the connection is lost, the loss ending the store's wait, so
+// that the new run answers the call that follows the loss; and its restart at
+// a third fault, held so, and the herald killed while it waits.
 fn restartTold() : Unit receiving Msg = {
     let herald = Shared.found(Herald.service);
     let _ = spawnMonitored(fn() = watchesRestarts(herald), Died);
@@ -933,14 +932,14 @@ fn placed() : Unit receiving Msg = {
     Io.println("readings here: " <> Placing.readings())
 }
 
-// Report §8.7, the proposal's section 4: what a silence ends and what it
-// leaves. Before it, ten thousand messages arrive, none lost and none twice.
-// The test stops the store when the desk says so and tells the desk on its
-// standard input; the desk then waits, with a monitor on the store's
-// counter, a call and a callForever waiting on the store's silent service,
-// and a process of its own, until the detector gives the store up, and says
-// how long that took. Once the test has let the store run again, the
-// counter's address reaches it again.
+// Report §8.7: what a silence ends and what it leaves. Before it, ten
+// thousand messages arrive, none lost and none twice. The test stops the
+// store when the desk says so and tells the desk on its standard input; the
+// desk then waits, with a monitor on the store's counter, a call and a
+// callForever waiting on the store's silent service, and a process of its
+// own, until the detector gives the store up, and says how long that took.
+// Once the test has let the store run again, the counter's address reaches it
+// again.
 fn silenced() : Unit receiving Msg = {
     let counter = Shared.found(Counter.service);
     let silent = Shared.found(Calls.silent);
@@ -1004,10 +1003,9 @@ fn counted(total : Int) : Unit receiving Counter.Msg =
         }
     }
 
-// Report §8.7, the proposal's section 7: a find whose dial nothing answers,
-// the store's address a proxy that takes the connection and passes nothing,
-// is given up by the host after 7 seconds, and the find answers Unreachable
-// and not Timeout.
+// Report §8.7: a find whose dial nothing answers, the store's address a proxy
+// that takes the connection and passes nothing, is given up by the host after
+// 7 seconds, and the find answers Unreachable and not Timeout.
 fn dialed() : Unit = {
     // Report §8.7: the find's time is longer than the host's dial by the
     // test's time for one step, so that the dial is given up before the
@@ -1020,13 +1018,12 @@ fn dialed() : Unit = {
                    <> Int.toString((Clock.monotonic() - started) / 1000))
 }
 
-// The proposal's section 9, `make bench`: the microseconds of the host's
-// round trip to the store, of a call to a process there and to one here,
-// of a message to the store's counter, sent straight and through the
-// adapted address made on the store, of a find of the counter, of a spawn
-// there of a process that ends at once, of a compute there of a function
-// that answers at once, and of a utilization of the store, each over many,
-// a line each.
+// `make bench`: the microseconds of the host's round trip to the store, of a
+// call to a process there and to one here, of a message to the store's
+// counter, sent straight and through the adapted address made on the store,
+// of a find of the counter, of a spawn there of a process that ends at once,
+// of a compute there of a function that answers at once, and of a utilization
+// of the store, each over many, a line each.
 fn costs() : Unit receiving Msg = {
     let counter = Shared.found(Counter.service);
     let brittle = Shared.found(Calls.brittle);

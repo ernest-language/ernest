@@ -208,11 +208,11 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The tests and the bench**
 
-- **C7a 1, 3, 4, 5, 6, 7**: a failed node test's leftovers, a process found by a pattern, and rules without a test.
-- **C7a 8 to 20; C7b 18**: helpers written twice, quotations, and fixtures that name a plan.
-- **C7b 2, 3, 9, 10, 11**: rows of the bench that time a refusal, a literal, or a file already on the disk.
-- **C7b 4, 5, 6, 7, 8, 12**: tests that pass with their rule broken.
-- **C7b 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27**: comments, names and code written twice.
+- **C7a 1, 3, 4, 5, 6, 7**: a failed node test's leftovers, a process found by a pattern, and rules without a test. Done 2026-12-26.
+- **C7a 8 to 20; C7b 18**: helpers written twice, quotations, and fixtures that name a plan. Done 2026-12-26.
+- **C7b 2, 3, 9, 10, 11**: rows of the bench that time a refusal, a literal, or a file already on the disk. Done 2026-12-26.
+- **C7b 4, 5, 6, 7, 8, 12**: tests that pass with their rule broken. Done 2026-12-26.
+- **C7b 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27**: comments, names and code written twice. Done 2026-12-26.
 
 **By the session**
 

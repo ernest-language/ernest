@@ -52,14 +52,16 @@
 %% wrote, quoted under the command in a block of an Ernest comment, is the
 %% tool's and no line of code, so it may be as long as the command wrote it
 %% (quoted/2); the command's own line is held. A regression test for the
-%% Makefiles, scripts and headers, the fixtures' Erlang and the machines'
-%% script it once left unread; written with the rule for a quoted line
+%% Makefiles, scripts and headers, the fixtures' Erlang, the machines'
+%% script and the site's scripts it once left unread; written with the rule
+%% for a quoted line
 line_length_test() ->
     Patterns = ["src/**/*.erl", "src/runtime/c_src/*.c", "test/*.erl", "test/bench/*.erl",
                 "test/fixtures/**/*.erl", "src/stdlib/**/*.ern", "examples/**/*.ern",
                 "src/shell/**/*.ern", "test/**/*.ern", "test/*.py", "editors/emacs/*.el",
                 "editors/emacs/test/*.el", "src/libs/**/*.ern", "tools/**/*.ern",
                 "tools/**/*.erl", "tour/*/*.ern", "tools/*.sh", "test/machines/*.sh",
+                "site/deploy/*.sh", "site/root/assets/js/site.js", "test/fixtures/site/*.js",
                 "tools/*.escript", "bin/ern", "src/**/*.hrl", "Makefile", "test/Makefile",
                 "test/run.mk", "release/Makefile"],
     Files = ern_repository:files(Patterns) -- borrowed(),
@@ -81,8 +83,7 @@ long_lines(File) ->
 %% The numbers of a module doc block's lines that quote what a command
 %% wrote: each line of a code block, `//!     `, under a command of the
 %% block, `//!     $ ern run philosophers.erc`, up to the next command or
-%% the block's end, as ern_integration_tests:shown/2 reads an example's
-%% block.
+%% the block's end, as ern_helpers:shown/2 reads an example's block.
 quoted([], _) ->
     [];
 quoted([{Number, Line} | Rest], Under) ->
@@ -315,7 +316,8 @@ holds(Line, Pattern) ->
 %% docs/code_style.md's *Every language*: a comment cites no step or item
 %% of the plan and no finding of a review or probe of a reading, no
 %% release and no date, in every tracked file of code but a borrowed one
-%% and a fixture, which is data. A comment is what follows the marker its
+%% and a fixture, which is data, unless the fixture is Ernest, whose
+%% comments are a program's. A comment is what follows the marker its
 %% language writes. A log entry's title is a citation the rule asks for, and
 %% a date with a time after it is a value, as in a doc block's example.
 %% Written with the sweep that made it hold (the log's *The Release Cleanup
@@ -327,7 +329,8 @@ timeline_comment_test() ->
     Borrowed = borrowed(),
     Files = [{File, Marker}
              || File <- string:lexemes(os:cmd("git -C " ++ ?ROOT ++ " ls-files"), "\n"),
-                not lists:prefix("test/fixtures/", File),
+                not lists:prefix("test/fixtures/", File)
+                    orelse filename:extension(File) =:= ".ern",
                 not lists:member(File, Borrowed),
                 filelib:is_regular(filename:join(?ROOT, File)),
                 {Extensions, Marker} <- Kinds,
@@ -1397,11 +1400,16 @@ moved(Token, Offset) ->
     setelement(2, Token, {Line + Offset, Column, End, Previous}).
 
 %% docs/code_style.md: every Erlang module is ern_<thing>, unique across the
-%% repository, and a module compiled from an Ernest source is ern@<namespace>;
-%% the one exception is a vendored file, which THIRD_PARTY_LICENSES names
+%% repository, the tests' fixtures among it, and a module compiled from an
+%% Ernest source is ern@<namespace>; the one exception is a vendored file,
+%% which THIRD_PARTY_LICENSES names. test/fixtures/emitted/ holds what the
+%% compiler writes, each module ern@<namespace> in a file of its own name.
 module_name_test() ->
-    ErlangFiles = ern_repository:files(["src/**/*.erl", "test/*.erl", "test/bench/*.erl",
-                                         "tools/**/*.erl"]),
+    ErlangFiles = [File || File <- ern_repository:files(["src/**/*.erl", "test/*.erl",
+                                                         "test/bench/*.erl",
+                                                         "test/fixtures/**/*.erl",
+                                                         "tools/**/*.erl"]),
+                           not lists:prefix("test/fixtures/emitted/", File)],
     ?assert(length(ErlangFiles) > 20),
     Names = [filename:basename(File, ".erl") || File <- ErlangFiles],
     ?assertEqual([], [Name || Name <- Names, string:prefix(Name, "ern_") =:= nomatch,

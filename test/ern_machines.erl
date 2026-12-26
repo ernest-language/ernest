@@ -23,23 +23,23 @@
 -define(PORT, 8654).
 
 %% A step of test/machines/nodes.sh, its machines read from the file and
-%% reached, and checked first but for `pull`, which pulls and builds the
-%% clones a check would refuse, and checks them after.
+%% reached. `check` and `start` check them first. `pull` pulls and builds
+%% the clones a check would refuse, and checks them after. `stop` and
+%% `status` check nothing, since a build here or a change in a clone after
+%% `start` changes a floor, and the nodes would run on.
 -spec main([string()]) -> no_return().
 main([Step]) ->
     reported(fun() ->
                  Machines = reached(?MACHINES),
-                 try
-                     Step =:= "pull" orelse checked(Machines),
-                     step(Step, Machines)
+                 try step(Step, Machines)
                  after closed(Machines)
                  end
              end),
     halt(0).
 
-step("check", _) -> ok;
+step("check", Machines) -> checked(Machines);
 step("pull", Machines) -> pulled(Machines);
-step("start", Machines) -> started(Machines);
+step("start", Machines) -> checked(Machines), started(Machines);
 step("stop", Machines) -> stopped(Machines);
 step("status", Machines) -> status(Machines).
 

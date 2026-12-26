@@ -22,9 +22,6 @@
 
 -define(ERN, filename:absname("../bin/ern")).
 -define(GUIDE, "../guide/deployment.md").
-%% Report §11.2: the time before a line a node writes where its stream is
-%% no terminal, which the guide leaves out.
--define(STAMP, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z ").
 %% The program the guide's sections 1.3, 6.3 and 8 build and run, its two
 %% builds, `v1` and `v2`, one module.
 -define(EXAMPLE, "../examples/upgrade").
@@ -276,8 +273,7 @@ statuses(Base) ->
     %% faulted: division by zero`, here the entry process's, by its site
     %% alone (report §11.2), its time first as `2026-10-13T14:22:11.836Z the
     %% peer a connected`
-    Stamped = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z \\QStatuses.main"
-              " faulted: division by zero\\E$",
+    Stamped = ern_helpers:line_stamp() ++ "\\QStatuses.main faulted: division by zero\\E$",
     ?assertMatch({match, _}, re:run(Faulted, Stamped, [multiline])).
 
 %%
@@ -347,8 +343,8 @@ upgrade(Base) ->
 %% each attached prompt (attached_sessions), what a session started left
 %% running on the node (attached_service), and the lines it quotes of an
 %% attached shell's end and of an attach refused, each by cataloged/4. Its
-%% limit is the sum of its thirteen waits, each bounded by the harness's
-%% time for one wait: the build, a port that answers, the session's six
+%% limit is the sum of its twelve waits, each bounded by the harness's
+%% time for one wait: the build, a port that answers, the session's five
 %% prompts, the shell's end and what it said, b's two lines and b's end. A
 %% regression test, written after the guide and the shell.
 looking_in_test_() ->
@@ -642,7 +638,7 @@ pattern(Line, Whole, Names) ->
     Words = ["\\.\\.\\.", "<process\\.[0-9]+>"
              | ["\\b\\Q" ++ Word ++ "\\E\\b" || {Word, _} <- Names]],
     Parts = re:split(Line, ["(", lists:join("|", Words), ")"], [{return, list}]),
-    ["^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z )?",
+    ["^(?:", ern_helpers:stamp(), " )?",
      [".*" || not Whole], [part(Part, Names) || Part <- Parts], "$"].
 
 part("...", _) -> ".*";
@@ -847,7 +843,8 @@ attached(Base, Ops, ["$ ern " ++ Words | Lines]) ->
                 ern_harness:prints(Ops, "> ", length(Inputs) + 1, ern_harness:wait_ms()),
                 {"> ", ern_harness:written(Ops, out), {attached, Wait}}
         end,
-    Untimed = re:replace(Printed, ?STAMP, "", [global, multiline, {return, list}]),
+    Untimed = re:replace(Printed, ern_helpers:line_stamp(), "",
+                         [global, multiline, {return, list}]),
     {Said, Shown} = lists:partition(fun(Line) -> lists:prefix("the peer ", Line) end, Lines),
     Unsaid = lists:foldl(fun(Line, Text) ->
                              ?assertEqual(1, length(string:split(Text, Line ++ "\n", all)) - 1),

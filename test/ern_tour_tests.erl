@@ -36,9 +36,6 @@
 -define(PAGE, "../tour/README.md").
 -define(README, "../README.md").
 -define(EXAMPLE, "../site/example.md").
-%% Report §11.2: the time before a line a node writes where its stream is
-%% no terminal, which the tour leaves out.
--define(STAMP, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z ").
 
 %% A shell the test types at, named by the directory its streams are
 %% written beside (ern_harness:launched/2): the port its inputs are
@@ -688,8 +685,7 @@ started(Base, Dir, Options) ->
     started(Base, Dir, Options, []).
 
 started(Base, Dir, Options, Said) ->
-    Home = Dir ++ ".home",
-    ok = filelib:ensure_path(Home),
+    Home = ern_harness:home(Dir),
     {Port, Wait} = ern_harness:launched(Dir, ["cd ", Base, " && HOME=", Home, " ", ?ERN,
                                               " shell", Options]),
     ern_harness:prints(Dir, "> "),
@@ -823,7 +819,7 @@ count(Text, Part) ->
 %% a reader's shell may in the node's terminal.
 stamped(Text) ->
     [untimed(Line) || Line <- binary:split(iolist_to_binary(Text), <<"\n">>, [global]),
-                      re:run(Line, ?STAMP) =/= nomatch].
+                      re:run(Line, ern_helpers:line_stamp()) =/= nomatch].
 
 %% A node's stream, a line each without its time.
 untimed_lines(Text) ->
@@ -831,4 +827,4 @@ untimed_lines(Text) ->
                       Line =/= <<>>].
 
 untimed(Line) ->
-    re:replace(Line, ?STAMP, "", [{return, binary}]).
+    re:replace(Line, ern_helpers:line_stamp(), "", [{return, binary}]).

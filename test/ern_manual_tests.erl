@@ -2,8 +2,7 @@
 %% Run from this directory by its Makefile, never beside ern_install_tests:
 %% both write under ../build/stdlib, these tests by `ern doc --man`, by
 %% `make manual` and `make doc`, and by a file of their own, and those by
-%% make. The helpers that run a command and build are
-%% ern_integration_tests'.
+%% make. The helpers that run a command and build are ern_helpers'.
 -module(ern_manual_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -25,7 +24,7 @@ manual_pages_test_() ->
     {timeout, 120, fun manual_pages/0}.
 
 manual_pages() ->
-    _ = ern_integration_tests:succeed("../bin/ern doc --man --build-root ../build/stdlib "
+    _ = ern_helpers:succeed("../bin/ern doc --man --build-root ../build/stdlib "
                                       "../src/stdlib"),
     Modules = [filename:basename(File, ".ern")
                || File <- ern_repository:files(["src/stdlib/*.ern"])],
@@ -33,8 +32,8 @@ manual_pages() ->
              ++ ".3ern" || Module <- Modules]
         ++ ["../build/stdlib/man3/Ernest.Prelude.3ern"],
     ?assertEqual([], [Page || Page <- Pages, not filelib:is_regular(Page)]),
-    0 = ern_integration_tests:build("--build-root build/tools ../tools"),
-    Output = ern_integration_tests:succeed("../bin/ern run build/tools/manual.erc "
+    0 = ern_helpers:build("--build-root build/tools ../tools"),
+    Output = ern_helpers:succeed("../bin/ern run build/tools/manual.erc "
                                            "../report/toolchain.md ../report/shell.md 9.9.9 "
                                            "../build/stdlib/man3"),
     ok = file:write_file("build/ern.1", Output),
@@ -100,14 +99,14 @@ heading_key([Heading]) ->
 
 %% The jobs `ern --help` lists, in its order.
 jobs() ->
-    Help = ern_integration_tests:succeed("../bin/ern --help"),
+    Help = ern_helpers:succeed("../bin/ern --help"),
     [_, Listed | _] = binary:split(Help, <<"\n\n">>, [global]),
     [hd(binary:split(Line, <<" ">>, [global, trim_all]))
      || Line <- binary:split(Listed, <<"\n">>, [global])].
 
 %% A job's usage as its `--help` prints it, on one line.
 usage(Job) ->
-    Help = ern_integration_tests:succeed("../bin/ern " ++ binary_to_list(Job) ++ " --help"),
+    Help = ern_helpers:succeed("../bin/ern " ++ binary_to_list(Job) ++ " --help"),
     [<<"Usage: ", Usage/binary>> | _] = binary:split(Help, <<"\n\n">>),
     iolist_to_binary(lists:join(<<" ">>, binary:split(Usage, [<<" ">>, <<"\n">>],
                                                       [global, trim_all]))).
@@ -118,7 +117,7 @@ usage(Job) ->
 %% regression test, written after the fix: the footer named VERSION's text
 %% alone, which is no build's of the repository
 manual_footer_test() ->
-    Version = ern_integration_tests:succeed("../bin/ern --version"),
+    Version = ern_helpers:succeed("../bin/ern --version"),
     "ern " ++ Text = string:trim(binary_to_list(Version)),
     Footer = iolist_to_binary(["\"Ernest ", string:replace(Text, "-", "\\-", all), "\""]),
     {ok, Manual} = file:read_file("../build/man/ern.1"),
@@ -135,7 +134,7 @@ manual_without_pages_test() ->
     _ = file:del_dir_r(Empty),
     ok = filelib:ensure_path(Empty),
     {Status, Output} =
-        ern_integration_tests:sh("../bin/ern run ../build/tools/manual.erc "
+        ern_helpers:sh("../bin/ern run ../build/tools/manual.erc "
                                  "../report/toolchain.md ../report/shell.md 9.9.9 " ++ Empty),
     ?assertEqual({1, <<"manual: no .3ern page in build/manual-without-pages\n">>},
                  {Status, Output}).
@@ -156,9 +155,9 @@ manual_written_once() ->
     {ok, #file_info{mtime = Written, inode = Inode}} =
         file:read_file_info("../build/man/ern.1", [{time, posix}]),
     _ = file:delete("../build/stdlib/bool.md"),
-    _ = ern_integration_tests:succeed("make -s -C .. doc"),
+    _ = ern_helpers:succeed("make -s -C .. doc"),
     ?assert(filelib:is_regular("../build/stdlib/bool.md")),
-    _ = ern_integration_tests:succeed("make -s -C .. manual"),
+    _ = ern_helpers:succeed("make -s -C .. manual"),
     ?assertMatch({ok, #file_info{mtime = Written, inode = Inode}},
                  file:read_file_info("../build/man/ern.1", [{time, posix}])).
 
@@ -180,17 +179,17 @@ manual_names_pages() ->
     try
         Before = written(),
         ok = file:write_file(Page, <<"no page of a module\n">>),
-        _ = ern_integration_tests:succeed("make -s -C .. manual"),
+        _ = ern_helpers:succeed("make -s -C .. manual"),
         Added = written(),
         ?assertNotEqual(Before, Added),
         ?assertMatch({_, _}, binary:match(manual(), Named)),
         ok = file:delete(Page),
-        _ = ern_integration_tests:succeed("make -s -C .. manual"),
+        _ = ern_helpers:succeed("make -s -C .. manual"),
         ?assertNotEqual(Added, written()),
         ?assertEqual(nomatch, binary:match(manual(), Named))
     after
         _ = file:delete(Page),
-        _ = ern_integration_tests:succeed("make -s -C .. manual")
+        _ = ern_helpers:succeed("make -s -C .. manual")
     end.
 
 %% report §11.4: ern(1) is written where it is older than what it is made
@@ -208,14 +207,14 @@ manual_follows_markdown_test_() ->
 
 manual_follows_markdown() ->
     Before = written(),
-    _ = ern_integration_tests:succeed("touch -d @" ++ past("../build/man/ern.1")
+    _ = ern_helpers:succeed("touch -d @" ++ past("../build/man/ern.1")
                                       ++ " ../build/libs/markdown/markdown.erc"),
-    _ = ern_integration_tests:succeed("make -s -C .. manual"),
+    _ = ern_helpers:succeed("make -s -C .. manual"),
     ?assertNotEqual(Before, written()).
 
 %% The time a nanosecond past File's, as `touch -d @` reads one.
 past(File) ->
-    Stat = ern_integration_tests:succeed("stat -c %.9Y " ++ File, [{env, [{"LC_ALL", "C"}]}]),
+    Stat = ern_helpers:succeed("stat -c %.9Y " ++ File, [{env, [{"LC_ALL", "C"}]}]),
     [Seconds, Fraction] = binary:split(string:trim(Stat), <<".">>),
     Past = binary_to_integer(Seconds) * 1000000000 + binary_to_integer(Fraction) + 1,
     lists:flatten(io_lib:format("~B.~9..0B", [Past div 1000000000, Past rem 1000000000])).
@@ -238,13 +237,13 @@ rendered(Pages) ->
         {false, _} ->
             ?assertEqual([], [{Page, Result}
                               || Page <- Pages,
-                                 {Status, _} = Result <- [ern_integration_tests:sh(
+                                 {Status, _} = Result <- [ern_helpers:sh(
                                                               "mandoc -Tlint -W error " ++ Page)],
                                  Status =/= 0]);
         _ ->
             ?assertEqual([], [{Page, Result}
                               || Page <- Pages,
-                                 Result <- [ern_integration_tests:sh(
+                                 Result <- [ern_helpers:sh(
                                                 "groff -k -man -Tutf8 -ww -z " ++ Page)],
                                  Result =/= {0, <<>>}])
     end.

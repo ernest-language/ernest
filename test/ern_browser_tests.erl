@@ -100,7 +100,8 @@ checks() ->
      {"the homepage on a phone", fun home_on_phone/1},
      {"a module's page on a phone", fun module_page/1},
      {"the contents list on a phone and beside its page", fun contents_list/1},
-     {"every page on a phone", fun phone/1}].
+     {"every page on a phone", fun phone/1},
+     {"no exception left by a check", fun none_thrown/1}].
 
 %% docs/design/site.md *The live shell*: no panel opens until
 %% the visitor asks; the header's beside button opens it, pressed, and puts
@@ -822,8 +823,7 @@ pages(#{page := Page, url := Url, cdp := Cdp}) ->
     PhoneSession = connected(Phone, 0),
     ?assertMatch(<<"\e[200~fn double", _/binary>>, keys(Phone, PhoneSession, <<"\e[201~">>)),
     ?assertEqual(0, lists:nth(2, eval(Phone, overflow("document.scrollingElement")))),
-    stop(Phone, PhoneSession),
-    ?assertEqual([], exceptions(Cdp)).
+    stop(Phone, PhoneSession).
 
 %% docs/design/site.md *The look*: no page the site writes scrolls sideways
 %% on a phone, at 390 by 844, each read on the repository's own site as
@@ -848,6 +848,12 @@ phone_read(Phone, Cdp, Url) ->
     open(Phone, Url, {390, 844}),
     Width = lists:nth(2, eval(Phone, overflow("document.scrollingElement"))),
     {Width, [thrown(Exception) || Exception <- lists:nthtail(Before, exceptions(Cdp))]}.
+
+%% docs/design/site.md *The live shell*: no check above left an exception
+%% the pages' script threw, each named with what it threw. The run keeps
+%% every exception of its pages, and this check runs last.
+none_thrown(#{cdp := Cdp}) ->
+    ?assertEqual([], [thrown(Exception) || Exception <- exceptions(Cdp)]).
 
 %% An exception as the page's console would say it, or a request that
 %% failed as it is kept.

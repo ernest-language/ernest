@@ -741,20 +741,10 @@ checked(_, _, Micros, ["Right"]) ->
 checked(Scenario, Label, _, Outcome) ->
     erlang:error({failed, Scenario, Label, lists:join(" ", Outcome)}).
 
-%% The median of Values, the lowest and the highest.
-median(Values) ->
-    Sorted = lists:sort(Values),
-    Count = length(Sorted),
-    Median = case Count rem 2 of
-                 1 -> lists:nth(Count div 2 + 1, Sorted);
-                 0 -> (lists:nth(Count div 2, Sorted) + lists:nth(Count div 2 + 1, Sorted)) / 2
-             end,
-    {Median, hd(Sorted), lists:last(Sorted)}.
-
 row(Name, []) ->
     io:format("~-52ts ~12s~n", [Name, "none"]);
 row(Name, Values) ->
-    {Median, Low, High} = median(Values),
+    {Median, Low, High} = ern_costs:median_range(Values),
     io:format("~-52ts ~12s  ~s to ~s~n", [Name, number(Median), number(Low), number(High)]).
 
 number(Value) when is_integer(Value) -> integer_to_list(Value);

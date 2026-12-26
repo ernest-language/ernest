@@ -110,62 +110,8 @@ rules() ->
     [{Identifiers, First} | _] = ern_grammar:blocks("### 2.3 Identifiers", "### 2.4"),
     [{Literals, Second} | _] = ern_grammar:blocks("### 2.5 Literals", "### 2.6"),
     ok = ern_helpers:record_checked(?MODULE, ?LANGUAGE, [Identifiers, Literals]),
-    maps:from_list(parse(tokens(First ++ Second))).
-
-%% Wirth's EBNF as the lexical blocks write it: a terminal between double
-%% or single quotes, a name, `...` between two terminals for the characters
-%% from one to the other, and the punctuation.
-tokens([]) -> [];
-tokens([Char | Rest]) when Char =:= $\s; Char =:= $\n -> tokens(Rest);
-tokens([Quote | Rest]) when Quote =:= $"; Quote =:= $' ->
-    {Quoted, [Quote | After]} = lists:splitwith(fun(Char) -> Char =/= Quote end, Rest),
-    [{terminal, Quoted} | tokens(After)];
-tokens("..." ++ Rest) -> [ellipsis | tokens(Rest)];
-tokens([Letter | Rest]) when Letter >= $a, Letter =< $z ->
-    {Word, After} = lists:splitwith(fun(Char) -> Char >= $a andalso Char =< $z end,
-                                    [Letter | Rest]),
-    [{name, list_to_atom(Word)} | tokens(After)];
-tokens([Char | Rest]) -> [{punct, Char} | tokens(Rest)].
-
-parse([]) -> [];
-parse([{name, Name}, {punct, $=} | Rest]) ->
-    {Expression, [{punct, $.} | After]} = expr(Rest),
-    [{Name, Expression} | parse(After)].
-
-expr(Tokens) ->
-    {Term, Rest} = term(Tokens),
-    alternatives(Rest, [Term]).
-
-alternatives([{punct, $|}, ellipsis, {punct, $|} | Tokens], [{terminal, [From]} | Terms]) ->
-    {{terminal, [To]}, Rest} = term(Tokens),
-    alternatives(Rest, [{range, From, To} | Terms]);
-alternatives([{punct, $|} | Tokens], Terms) ->
-    {Term, Rest} = term(Tokens),
-    alternatives(Rest, [Term | Terms]);
-alternatives(Tokens, [One]) -> {One, Tokens};
-alternatives(Tokens, Terms) -> {{alternatives, lists:reverse(Terms)}, Tokens}.
-
-term(Tokens) -> term(Tokens, []).
-
-term([{punct, Char} | _] = Tokens, Factors)
-  when Char =:= $|; Char =:= $.; Char =:= $); Char =:= $]; Char =:= $} ->
-    {sequence(lists:reverse(Factors)), Tokens};
-term(Tokens, Factors) ->
-    {Factor, Rest} = factor(Tokens),
-    term(Rest, [Factor | Factors]).
-
-sequence([One]) -> One;
-sequence(Items) -> {sequence, Items}.
-
-factor([{terminal, Text} | Rest]) -> {{terminal, Text}, Rest};
-factor([{name, Name} | Rest]) -> {{nonterminal, Name}, Rest};
-factor([{punct, $(} | Rest]) -> close(expr(Rest), $), fun(Expression) -> Expression end);
-factor([{punct, $[} | Rest]) ->
-    close(expr(Rest), $], fun(Expression) -> {optional, Expression} end);
-factor([{punct, ${} | Rest]) ->
-    close(expr(Rest), $}, fun(Expression) -> {repetition, Expression} end).
-
-close({Expression, [{punct, Closer} | Rest]}, Closer, Wrap) -> {Wrap(Expression), Rest}.
+    maps:from_list(ern_grammar:ebnf(First ++ Second,
+                                    fun(Name) -> {nonterminal, list_to_atom(Name)} end)).
 
 %%
 %% The derivation
