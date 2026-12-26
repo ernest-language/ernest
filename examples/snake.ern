@@ -16,16 +16,19 @@
 //!   loop takes them between ticks (`Terminal`, report Appendix E.16).
 //! - Randomness is a seed passed from step to step, so every step is pure and
 //!   no hidden source decides where an apple lands (`Random`, report Appendix
-//!   E.13).
+//!   E.13). The first seed is the clock's time, or the number the command
+//!   line gives (`Os.arguments`, report Appendix E.23), with which every
+//!   game places the same apples.
 //! - The program's own tests, `ern test`, check two of its rules.
 //!
 //! It draws with the library `libs/ansi`, which is on the load path already,
 //! as every library of the toolchain is. Run it at a terminal, from
 //! `examples/`. The board is the terminal's window, here 12 rows and 60
-//! columns, and this is its frame after 20 ticks with no key pressed:
+//! columns, and this is its frame after 20 ticks with no key pressed, the
+//! seed 42:
 //!
 //!     $ ern build snake.ern
-//!     $ ern run snake.erc
+//!     $ ern run snake.erc 42
 //!     ................................o@..........................
 //!     ............................................................
 //!     ............................................................
@@ -79,8 +82,7 @@ export fn main() : Unit receiving GameMsg = {
     // that size: a `Resized` is ignored, the snake and the apples being
     // placed for the board they are on.
     let #(width, height) = board();
-    let world =
-        World(=width, =height, players = Map.empty, apples = [], seed = Random.seed(42), tick = 0);
+    let world = World(=width, =height, players = Map.empty, apples = [], seed = seed(), tick = 0);
     let me = self();
     // report §12.1: the keys are the game's input, so the game begins once
     // the player has the terminal's keys, and without them the program
@@ -102,6 +104,26 @@ export fn main() : Unit receiving GameMsg = {
 
 // The time between ticks, ten a second.
 let tickMs = 100
+
+// The seed of the apples: the number the command line gives, or the
+// clock's time.
+fn seed() : Random.Seed =
+    match Os.arguments {
+        [] ->
+            Random.seed(Clock.now())
+      | [given] ->
+            match String.toInt(given) {
+                Some(number) -> Random.seed(number)
+              | None -> usage()
+            }
+      | _ ->
+            usage()
+    }
+
+fn usage() : Random.Seed = {
+    Io.printlnError("usage: snake [seed]");
+    Os.exit(2)
+}
 
 //
 // Processes

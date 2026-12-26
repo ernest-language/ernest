@@ -150,10 +150,23 @@ What changed:
 - A search of a `String` finding a line feed that follows a carriage return, at the pair's index, `String.indexOf("a\r\nb", "\n")` is `Some(1)`, where it found none. So `String.split(text, "\n")` of a text from Windows cuts it into lines that each keep their `\r`, and `String.stripSuffix(line, "\n")` takes the line feed. A carriage return is still not found in the pair, nor `"\n\n"` across two: Appendix E.5.
 - `Char.isFormat(char)`, `true` for a format character, Unicode's category Cf, a bidirectional control, the zero-width joiner U+200D or the byte-order mark U+FEFF among them: Appendix E.3.
 - `Test.faultsWith(run, check)`, which passes where `run` faults with a cause that `check` passes, `fn(cause) = String.startsWith(cause, "no route to ")`, and fails naming what came otherwise. Its process's fault is reported nowhere, as `Test.faults`'s is, and a cause `check` refuses shows its trace under the case's line: Appendix E.24.
+- `Uri.parse` and `Uri.parseAuthority` answering `None` for a text with more than a port after an IPv6 address's `]`, `http://[::1]8080/`, where the host was `::1]8080` and `Uri.toString` of the answer faulted: Appendix G.12.
+- `Markdown.parse` continuing a block quote or a list item on a line that does not mark it only where its last open block is a paragraph, as CommonMark has it. A fenced block, an HTML block, a table and a quote whose underlined heading had ended took the line in: Appendix G.2.
+- `Markdown.parse` reading `- - -` after a list of `-` items as a thematic break that ends the list, and an item that begins with a blank line as ending at a blank line, as CommonMark does. The first was read as items nested in an item, and the second took in the text after the blank line: Appendix G.2.
+- `Markdown.parse` reading a link's destination and title by CommonMark's rule: a title in parentheses, `\"` in a title, `\)` and every other escaped punctuation in a destination, and spaces, tabs and a line's end around both. Each such link was text or kept its backslashes: Appendix G.2.
+- `Markdown.parse` reading as an autolink only a URI with a scheme or an email address, the address's link `mailto:` and the address, where any `<...>` with a `:` or an `@` and no space was a link, `Map<K:V>` among them: Appendix G.2.
+- `Markdown.parse` reading a tag alone on its line as an HTML block where an attribute holds a `:` or an `@`, `<div style="color: red">`, where it was a paragraph: Appendix G.2.
+- `Markdown.parse` passing over a byte-order mark at the start of the text, as `Json.parse` does, and reading a carriage return before a CR LF as a line's end of its own: Appendix G.2.
+- `Markdown.parse` reading in time that grows with the text, quotes and lists nested to any depth and blank lines in an item among them, `>` repeated 16,000 times in 5 ms where it took 34 s. A table's rows gain at most 524,288 empty cells together, and a line whose row would need more begins none: Appendix G.2.
+- `Markdown.render` and `Markdown.roff` writing a link to an email address once, `<joe@x.org>` and `[joe@x.org](mailto:joe@x.org)` as `joe@x.org`, where each had the address and `(mailto:joe@x.org)` after it: Appendix G.2.
+- `Markdown.render` with styles keeping the bold on after strong emphasis inside strong emphasis, where the inner bold turned it off for the rest of the outer: Appendix G.2.
+- `Markdown.render` and `Markdown.roff` laying out in time that grows with the document, emphasis, images, lists and quotes nested to any depth, 64,000 bytes of `>` rendered in 12 ms where it took 5 s: Appendix G.2.
 
 ### The guides
 
 - `examples/shout.ern` logging the limit of open files, `Io.AtLimit`, waiting a second and accepting again, where it ended with status 1. It ends so for any other error of its accept: Appendix E.18, `examples/shout.ern`.
+- `examples/snake.ern` placing its apples from the clock's time, or from the seed the command line gives, `ern run snake.erc 42`, where every game placed the same apples: Appendix E.13, `examples/snake.ern`.
+- `examples/interpreter.ern` writing `error: ` before each mistake of a line, `error: unexpected end of input`, as it wrote one before an evaluation's: §7.1, `examples/interpreter.ern`.
 
 ## 0.16.1, 2026-12-25
 

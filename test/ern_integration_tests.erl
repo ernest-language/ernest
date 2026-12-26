@@ -118,13 +118,19 @@ wc() ->
 
 %% report §12.1, E.16: without a terminal snake has no keys, so it says so
 %% and ends with status 1 before it draws. A regression test: it drew a
-%% frame and ended with status 0
+%% frame and ended with status 0. Report Appendix E.23: a seed that is no
+%% whole number, or a second argument, is answered with its usage and
+%% status 2.
 snake_without_terminal_test_() ->
-    ern_harness:counted_test({waits, 2},
+    ern_harness:counted_test({waits, 4},
      fun() ->
          0 = build(?BUILD ++ "../examples/snake.ern"),
          ?assertEqual({1, <<"snake needs a terminal, since its keys are the game's input\n">>},
-                      sh("../bin/ern run build/snake.erc < /dev/null"))
+                      sh("../bin/ern run build/snake.erc < /dev/null")),
+         ?assertEqual({2, <<"usage: snake [seed]\n">>},
+                      sh("../bin/ern run build/snake.erc x < /dev/null")),
+         ?assertEqual({2, <<"usage: snake [seed]\n">>},
+                      sh("../bin/ern run build/snake.erc 1 2 < /dev/null"))
      end).
 
 %% report Appendix E.24, examples/snake.ern: snake's own tests, which `ern
@@ -259,6 +265,9 @@ upgrade_example_test_() ->
 %% said `unexpected (`. A number the host cannot hold, which `String.toInt`
 %% answers `None` for, is the line's error too: a regression test, where the
 %% lexer faulted; the test writes that line, past a million digits.
+%%
+%% Each mistake of a line, the lexer's, the parser's and the evaluator's,
+%% is told with `error: ` before it.
 %% report §6.9 (monitor), §8.2 (Io's stdin), Appendix E.1 (Io.readLine),
 %% Appendix E.5 (String.toInt). Its steps: the doc block's three commands,
 %% the build here and two runs.
@@ -273,7 +282,7 @@ interpreter() ->
     Long = "build/interpreter_long.in",
     ok = file:write_file(Long, ["1 + 2\n1 + ", lists:duplicate(1300000, $9), "\n3 * 4\n"]),
     {0, LongOutput} = sh("../bin/ern run build/interpreter.erc < " ++ Long),
-    ?assertEqual([<<"3">>, <<"number too large at 4">>, <<"12">>],
+    ?assertEqual([<<"3">>, <<"error: number too large at 4">>, <<"12">>],
                  binary:split(LongOutput, <<"\n">>, [global, trim])).
 
 %% examples/file_sync.ern: the syncer runs until it is stopped, so the

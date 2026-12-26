@@ -515,23 +515,24 @@ snake() ->
                                                  end, Heads),
     ?assert(lists:any(fun({Column, _}) -> Column < Turned end, After)).
 
-%% report §12.1, Appendix E.13, E.15, E.16, examples/snake.ern: the frame
-%% snake's doc block shows is the one the game draws at a terminal of 12
-%% rows and 60 columns after 20 ticks with no key pressed, known by its
-%% status line; the seed and the ticks fix the apple and the snake. Its
-%% lines are the bytes the game writes, which the screen shows as they are,
-%% since none is wider than the terminal. A regression test, written with
-%% the doc block. Its steps: the build, the frame and the end.
+%% report §12.1, Appendix E.13, E.15, E.16, E.23, examples/snake.ern: the
+%% frame snake's doc block shows is the one the game draws at a terminal of
+%% 12 rows and 60 columns after 20 ticks with no key pressed, known by its
+%% status line; the seed the command gives and the ticks fix the apple and
+%% the snake. Its lines are the bytes the game writes, which the screen
+%% shows as they are, since none is wider than the terminal. A regression
+%% test, written with the doc block. Its steps: the build, the frame and
+%% the end.
 snake_frame_test_() ->
     ern_harness:counted_test({waits, 3}, fun snake_frame/0).
 
 snake_frame() ->
     ok = build("../examples/snake.ern", "../examples"),
-    {0, Screen} = ern_pty:run("../bin/ern run build/examples/snake.erc",
+    {0, Screen} = ern_pty:run("../bin/ern run build/examples/snake.erc 42",
                               [{expect, "tick 20 "}, {send, "1b"}], [{size, 12, 60}]),
     [Frame] = [Frame || Frame <- binary:split(Screen, ?CLEAR, [global]),
                         binary:match(Frame, <<"tick 20 ">>) =/= nomatch],
-    ?assertEqual(ern_integration_tests:shown("snake.ern", "ern run snake.erc"),
+    ?assertEqual(ern_integration_tests:shown("snake.ern", "ern run snake.erc 42"),
                  binary:split(Frame, <<"\r\n">>, [global, trim])).
 
 %% report §12.1, examples/snake.ern: at a terminal of 12 rows and 40
@@ -541,13 +542,14 @@ snake_frame() ->
 %% past the last column where a terminal wraps it, so the test holds the
 %% bytes: the frame's eleven lines of 40 characters, which twelve rows
 %% hold with the cursor's. A regression test: the status line was 53
-%% characters, and the board's top row scrolled away.
+%% characters, and the board's top row scrolled away. The seed 42 places
+%% the apples, which the score on the status line counts (Appendix E.13).
 snake_narrow_test_() ->
     ern_harness:counted_test({waits, 3}, fun snake_narrow/0).
 
 snake_narrow() ->
     ok = build("../examples/snake.ern", "../examples"),
-    {0, Screen} = ern_pty:run("../bin/ern run build/examples/snake.erc",
+    {0, Screen} = ern_pty:run("../bin/ern run build/examples/snake.erc 42",
                               [{expect, "tick 20 "}, {send, "1b"}], [{size, 12, 40}]),
     [Frame] = [Frame || Frame <- binary:split(Screen, ?CLEAR, [global]),
                         binary:match(Frame, <<"tick 20 ">>) =/= nomatch],

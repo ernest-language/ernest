@@ -1365,9 +1365,9 @@ Ets.toList : (Table(k=, v)) -> List(#(k=, v))
 
 ### Appendix G.2. `libs/markdown` (namespace `Markdown`)
 
-CommonMark 0.31 and GitHub's tables, read into blocks and inlines and laid out as text for a terminal or as a manual page. `parse` reads headings, paragraphs, code blocks, block quotes, lists, thematic breaks, and tables, and inside them code spans, emphasis, strong emphasis, links, images, and hard line breaks. An image is read as a `Link`, its description the link's text and its source the URL.
+CommonMark 0.31 and GitHub's tables, read into blocks and inlines and laid out as text for a terminal or as a manual page. `parse` reads headings, paragraphs, code blocks, block quotes, lists, thematic breaks, and tables, and inside them code spans, emphasis, strong emphasis, links, autolinks among them, images, and hard line breaks. An image is read as a `Link`, its description the link's text and its source the URL.
 
-A line ends in a line feed, a carriage return, or both. A line's end inside a paragraph or a heading, other than a hard line break, is read as a space, in a code span too. The white space this section trims, or allows at a line's end, is spaces and tabs alone, as the specification's is. A tab in a line's indentation, quote marks and list markers reaches to the next multiple of four columns, and one elsewhere, in a code block's content as in text, is kept.
+A byte-order mark at the start of the text is passed over. A line ends in a line feed, a carriage return, or both. A line's end inside a paragraph or a heading, other than a hard line break, is read as a space, in a code span too. The white space this section trims, or allows at a line's end, is spaces and tabs alone, as the specification's is. A tab in a line's indentation, quote marks and list markers reaches to the next multiple of four columns, and one elsewhere, in a code block's content as in text, is kept.
 
 What `parse` does not read is kept as written: an HTML block is a `Raw` block, and inline HTML, an entity, and a link by reference stay in the text. HTML blocks follow a simpler rule than the specification's: one begins with a comment, a declaration, a processing instruction or a CDATA section, whatever follows on the line, or with a tag alone on its line, which does not end a paragraph. A comment runs to the line that holds `-->`, a processing instruction to one that holds `?>`, a CDATA section to one that holds `]]>`, and a declaration to one that holds `>`, its first line among them, and to the end of the input where no line does; a tag runs to a blank line. `parse` answers no empty `Paragraph`, `Items` or `Raw`, and a table has one column at least.
 
@@ -1375,11 +1375,11 @@ Emphasis follows a simpler rule than the specification's. A run of one or two `*
 
 Tables follow a simpler rule than GitHub's specification: a table begins at a line that begins no other block, followed by a delimiter row of as many cells, and both lines hold a `|`. A paragraph's line that such a delimiter row follows begins a table too, as in GitHub's, and the paragraph ends before it. A delimiter cell is one or more `-`s, with a `:` at either end or both. A cell is the text between two `|`s that no backslash escapes, a `|` at the line's start or end bounding none, trimmed and read as inlines, each `\|` in it read as `|`, in a code span too.
 
-A table's rows are its lines to a blank line or one that begins another block; a row with fewer cells than the table has columns gains empty ones, and one with more loses those beyond. A delimiter cell with no `:` or one at its start aligns its column to the left, one with a `:` at each end to the center, and one with a `:` at its end alone to the right.
+A table's rows are its lines to a blank line or one that begins another block; a row with fewer cells than the table has columns gains empty ones, and one with more loses those beyond. The rows of a table gain at most 524288 empty cells together: a line whose row would need more begins none, and the table ends before it. A delimiter cell with no `:` or one at its start aligns its column to the left, one with a `:` at each end to the center, and one with a `:` at its end alone to the right.
 
 `render` lays the blocks out as rows at most `width` columns wide where a word allows, an empty row between two blocks:
 
-- with the terminal's styles (Appendix E.16) when the output is `Styled`, a heading and strong emphasis bold, emphasis in italics and a code span cyan, emphasis within emphasis and strong emphasis within a heading as the text around them;
+- with the terminal's styles (Appendix E.16) when the output is `Styled`, a heading and strong emphasis bold, emphasis in italics and a code span cyan, emphasis within emphasis and strong emphasis within strong emphasis or a heading as the text around them;
 - when it is `Plain` a heading with no mark of its own, a code span between single backticks, emphasis between `*`s and strong emphasis between `**`s, whether the source wrote `*` or `_`, strong emphasis within a heading as the text around it.
 
 It lays a table out in columns, each as wide as its widest cell, a row's cells separated by `│`, the headings bold with styles and a row of `─`s under them, each cell to the side its column aligns it to, a hard break in a cell a space, and no row wrapped.
@@ -1395,7 +1395,7 @@ It lays a table out in columns, each as wide as its widest cell, a row's cells s
 
 It lays out and styles the rest as §11.4 says of a manual page, with a thematic break as a row of asterisks, a table laid out as `render` lays it out, its headings bold and its lines not filled, and a `Raw` block as written. It writes every character roff would change as roff's escape for it, and the rest in UTF-8, which man-db and mandoc read.
 
-`render` and `roff` write the text's characters as they stand, a control character among them, but those `roff` writes an escape for.
+`render` and `roff` write the text's characters as they stand, a control character among them, but those `roff` writes an escape for. Each writes a link as its text and its URL in parentheses after it, and as its text alone where the URL is the text, or is `mailto:` and the text.
 
 `roff` writes the header and the NAME line whatever the blocks, so it answers one line at least.
 

@@ -2823,3 +2823,39 @@ Its reason, and each report after it, holds `{badmatch,["MIGHAgEAMBMGByqGSM49AgE
 **Affected versions**
 
 OTP 29.1.3, ssl 11.7.9, public_key 1.21.9, on Linux x86_64.
+
+### 49. `uri_string:parse/1` reads the digits, `.`s and `:`s after an IP literal's `]` into the host
+
+Not filed, and no action is planned from us: `Uri.parse` refuses a host that holds a `]`, so no Ernest program meets it. Found on 2026-12-26 by the full review's reading of `libs/uri`, and reproduced with OTP alone the same day.
+
+**Title:** uri_string:parse/1 takes the characters after an IPv6 literal's "]" into the host
+
+**Describe the bug**
+
+RFC 3986 allows only `:` and a port, or the authority's end, after the `]` that closes an IP literal. `uri_string:parse/1` reads hexadecimal digits, `.` and `:` after it into the host, so `http://[::1]8080/` parses, with the host `::1]8080`, where it is no URI reference. `uri_string:recompose/1` of the answer writes `http://%3A%3A1%5D8080/`, another URI.
+
+**To Reproduce**
+
+```sh
+erl -noshell -eval '
+    [io:format("~s -> ~p~n", [T, uri_string:parse(T)])
+     || T <- ["http://[::1]8080/", "//[::1]1.2", "//[::1]x", "//[::1]:8080/"]],
+    halt().'
+```
+
+It prints:
+
+```
+http://[::1]8080/ -> #{scheme => "http",path => "/",host => "::1]8080"}
+//[::1]1.2 -> #{path => [],host => "::1]1.2"}
+//[::1]x -> {error,invalid_uri,"x"}
+//[::1]:8080/ -> #{port => 8080,path => "/",host => "::1"}
+```
+
+**Expected behavior**
+
+`{error, invalid_uri, ...}` for the first two, as for `//[::1]x`.
+
+**Affected versions**
+
+OTP 29.1.3, erts 17.1.2, stdlib 8.1.2, on Linux x86_64.

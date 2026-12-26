@@ -95,11 +95,11 @@ fn interpret(env : Environment) : Unit =
 fn evaluateLine(env : Environment, text : String) : Environment =
     match tokenize(text) {
         Left(BadChar(=char, =index)) -> {
-            Io.println("illegal character \{char} at \{index}");
+            Io.println("error: illegal character \{char} at \{index}");
             env
         }
       | Left(TooLarge(=index)) -> {
-            Io.println("number too large at \{index}");
+            Io.println("error: number too large at \{index}");
             env
         }
       // a line with nothing on it answers nothing
@@ -108,7 +108,7 @@ fn evaluateLine(env : Environment, text : String) : Environment =
       | Right(tokens) ->
             match parse(tokens) {
                 Left(error) -> {
-                    Io.println(parseErrorText(error));
+                    Io.println("error: " <> parseErrorText(error));
                     env
                 }
               | Right(expression) -> {

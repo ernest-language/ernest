@@ -741,6 +741,16 @@ let unreadLiterals =
               run = fn() =
                   Test.equal(read(["//[v1.x]", "//[fe80::1%25en0]", "//[::1", "//[1::2::3]"]), []))
 
+// report Appendix G.12: an IP literal's `]` is followed by the
+// authority's end or by `:` and the port.
+let afterLiterals =
+    Test.Case(name = "an IPv6 address followed by text other than a port is refused",
+              run = fn() =
+                  Test.equal(#(read(["http://[::1]8080/", "//[::1]1.2", "//[::1]::80", "//[::1]]"]),
+                               List.filter(["[::1]8080", "[::1]:80]"],
+                                           fn(text) = Option.isSome(parseAuthority(text)))),
+                             #([], [])))
+
 // report Appendix G.12
 let authorities =
     Test.Case(name = "parseAuthority reads an authority alone",

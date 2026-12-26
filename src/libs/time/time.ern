@@ -110,6 +110,11 @@ export fn toCivil(time : Int) : Civil = {
     Civil(=year, =month, =day, =hour, =minute, =second)
 }
 
+// The date and time of day of the time in the unit, of the second the time
+// rounds down to, by the host's floor (report Appendix G.10).
+foreign fn universalTime(time : Int, unit : Foreign.Term) : #(#(Int, Int, Int), #(Int, Int, Int)) =
+    "calendar:system_time_to_universal_time/2"
+
 /// The time, in milliseconds since the epoch, at which the second that `civil`
 /// names begins, or `None` for a date or a time of day that the calendar does
 /// not have. It is never `None` for a civil second that `toCivil` answers.
@@ -134,6 +139,12 @@ export fn fromCivil(civil : Civil) : Option(Int) = {
     else
         None
 }
+
+foreign fn validDate(year : Int, month : Int, day : Int) : Bool =
+    "calendar:valid_date/3"
+
+foreign fn gregorianSeconds(datetime : #(#(Int, Int, Int), #(Int, Int, Int))) : Int =
+    "calendar:datetime_to_gregorian_seconds/1"
 
 // Report Appendix G.10: whether the hour, the minute or the second is from 0
 // to its last, which the host's valid_date, a date's check alone, leaves to
@@ -171,6 +182,9 @@ export fn weekday(civil : Civil) : Option(Weekday) = {
     } else
         None
 }
+
+foreign fn dayOfTheWeek(year : Int, month : Int, day : Int) : Int =
+    "calendar:day_of_the_week/3"
 
 //
 // The tests (report §9.3), run by `ern test` as every library's are,
@@ -304,21 +318,3 @@ let weekdayOfNoDate =
                                        date(2024, 1, 0)],
                                       weekday),
                              [None, None, None, None]))
-
-//
-// The host's functions
-//
-
-// The date and time of day of the time in the unit, of the second the time
-// rounds down to, by the host's floor (report Appendix G.10).
-foreign fn universalTime(time : Int, unit : Foreign.Term) : #(#(Int, Int, Int), #(Int, Int, Int)) =
-    "calendar:system_time_to_universal_time/2"
-
-foreign fn validDate(year : Int, month : Int, day : Int) : Bool =
-    "calendar:valid_date/3"
-
-foreign fn gregorianSeconds(datetime : #(#(Int, Int, Int), #(Int, Int, Int))) : Int =
-    "calendar:datetime_to_gregorian_seconds/1"
-
-foreign fn dayOfTheWeek(year : Int, month : Int, day : Int) : Int =
-    "calendar:day_of_the_week/3"

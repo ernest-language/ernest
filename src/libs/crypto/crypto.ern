@@ -80,6 +80,11 @@ export fn sha1(bytes : Bytes) : Bytes =
 export fn sha256(bytes : Bytes) : Bytes =
     hash(Foreign.atom("sha256"), bytes)
 
+// Report Appendix G.9: the host's digest of the bytes by the algorithm it
+// names.
+foreign fn hash(algorithm : Foreign.Term, bytes : Bytes) : Bytes =
+    "crypto:hash/2"
+
 /// `count` bytes from the host's strong random source, each of the 256 values
 /// as likely as any other. A count below 0 is 0, which answers no bytes.
 ///
@@ -97,6 +102,9 @@ export fn sha256(bytes : Bytes) : Bytes =
 /// ```
 export fn randomBytes(count : Int) : Bytes =
     strongBytes(Int.max(count, 0))
+
+foreign fn strongBytes(count : Int) : Bytes =
+    "crypto:strong_rand_bytes/1"
 
 /// The exclusive or of `left` and `right`, two byte strings of one size,
 /// octet by octet. Each octet of the answer is the exclusive or of the
@@ -125,6 +133,9 @@ export fn bitXor(left : Bytes, right : Bytes) : Bytes = {
     else
         fault("the byte strings are of different sizes, \{leftSize} and \{rightSize} bytes")
 }
+
+foreign fn exclusiveOr(left : Bytes, right : Bytes) : Bytes =
+    "crypto:exor/2"
 
 //
 // The tests (report §9.3), run by `ern test` as every library's are, each
@@ -191,16 +202,3 @@ let differentSizes =
                     Test.faults(fn() = bitXor(<<1, 2, 3>>, <<>>), "\{cause}3 and 0 bytes")],
                    [Test.Passed, Test.Passed])
     })
-
-//
-// The host's functions
-//
-
-foreign fn hash(algorithm : Foreign.Term, bytes : Bytes) : Bytes =
-    "crypto:hash/2"
-
-foreign fn strongBytes(count : Int) : Bytes =
-    "crypto:strong_rand_bytes/1"
-
-foreign fn exclusiveOr(left : Bytes, right : Bytes) : Bytes =
-    "crypto:exor/2"

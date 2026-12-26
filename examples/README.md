@@ -11,7 +11,7 @@ Complete Ernest programs, each read in one sitting. *Bread and butter* is work y
 | [`shout.ern`](shout.ern) | a TCP server that answers each line in capitals; it serves until stopped | a socket as a process, a process for each connection, a line read at a time with a limit | 63 |
 | [`word_frequency.ern`](word_frequency.ern) | the words of the file named, counted by one function over two kinds of map | an operations record filled from a module, a requirement the fill supplies, a sort by a key | 69 |
 | [`file_sync.ern`](file_sync.ern) | each new or changed file of two directories copied to the other; it runs until stopped | two processes that learn each other's address from a message, the file system, a program's own tests | 184 |
-| [`snake.ern`](snake.ern) | a snake game at a terminal | a world that is one value, ticks kept to a deadline, keys as messages, randomness passed as a seed | 327 |
+| [`snake.ern`](snake.ern) | a snake game at a terminal | a world that is one value, ticks kept to a deadline, keys as messages, randomness passed as a seed | 346 |
 | [`interpreter.ern`](interpreter.ern) | an interpreter of a small language, an expression a line | a lexer, a parser and an evaluator as pure functions; a process that bounds an evaluation, killed when it runs too long | 348 |
 
 ## What Ernest adds

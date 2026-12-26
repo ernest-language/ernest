@@ -49,6 +49,9 @@
 export fn runQueue() : Int =
     runQueueLengths(Foreign.atom("total_run_queue_lengths"))
 
+foreign fn runQueueLengths(item : Foreign.Term) : Int =
+    "erlang:statistics/1"
+
 /// The fraction of the schedulers' time spent running processes, from 0.0 to
 /// 1.0, over a window of the next `window` milliseconds. The call waits for
 /// the window, and a window below 1 is 1. The host keeps the schedulers' time
@@ -80,6 +83,12 @@ export fn schedulers(window : Int) : Float = {
     else
         0.0
 }
+
+foreign fn setFlag(flag : Foreign.Term, value : Foreign.Term) : Bool =
+    "erlang:system_flag/2"
+
+foreign fn wallTimes(item : Foreign.Term) : List(#(Int, Int, Int)) =
+    "erlang:statistics/1"
 
 // A part of each scheduler's times, the active or the total, summed over
 // the schedulers.
@@ -121,6 +130,9 @@ fn percent(answer : Foreign.Term) : Option(Float) =
       | None -> Option.map(Foreign.toInt(answer), Int.toFloat)
     }
 
+foreign fn cpuUtil() : Foreign.Term =
+    "cpu_sup:util/0"
+
 /// The fraction of the machine's memory in use, from 0.0 to 1.0, as the
 /// host's `memsup` measures it: the part of the total that is not available.
 /// It is `None` where the `measures` in the node's `ernest.conf` do not run
@@ -153,6 +165,9 @@ fn valued(data : List(#(Foreign.Term, Int)), name : String) : Int = {
     }
 }
 
+foreign fn memoryData() : List(#(Foreign.Term, Int)) =
+    "memsup:get_system_memory_data/0"
+
 /// The used fraction of the fullest disk of the machine, from 0.0 to 1.0,
 /// as the host's `disksup` measures it. `disksup` reads the disks every
 /// half hour unless `measures` says otherwise. It is `None` where the
@@ -173,9 +188,15 @@ export fn disk() : Option(Float) =
     else
         None
 
+foreign fn diskData() : List(#(Foreign.Term, Int, Int)) =
+    "disksup:get_disk_data/0"
+
 // Whether the host's service runs on the node, by its registered name.
 fn runs(service : String) : Bool =
     registered(Foreign.atom(service)) != Foreign.atom("undefined")
+
+foreign fn registered(name : Foreign.Term) : Foreign.Term =
+    "erlang:whereis/1"
 
 //
 // The tests (report §9.3), run by `ern test` as every library's are. They
@@ -196,6 +217,9 @@ let schedulersTakeBack =
                   Test.equal(statistic(flag) != Foreign.atom("undefined"), false)
               })
 
+foreign fn statistic(item : Foreign.Term) : Foreign.Term =
+    "erlang:statistics/1"
+
 // report Appendix G.4: `cpu` answers `None` where `cpu_sup` does not answer
 // in time, which its `{error, timeout}` says, and the fraction of the
 // number it answers otherwise, an integer among them. Written with the
@@ -209,31 +233,3 @@ let cpuTimeout =
                               percent(timedOut)],
                              [Some(12.5), Some(0.0), None])
               })
-
-//
-// The host's functions
-//
-
-foreign fn runQueueLengths(item : Foreign.Term) : Int =
-    "erlang:statistics/1"
-
-foreign fn wallTimes(item : Foreign.Term) : List(#(Int, Int, Int)) =
-    "erlang:statistics/1"
-
-foreign fn statistic(item : Foreign.Term) : Foreign.Term =
-    "erlang:statistics/1"
-
-foreign fn setFlag(flag : Foreign.Term, value : Foreign.Term) : Bool =
-    "erlang:system_flag/2"
-
-foreign fn registered(name : Foreign.Term) : Foreign.Term =
-    "erlang:whereis/1"
-
-foreign fn cpuUtil() : Foreign.Term =
-    "cpu_sup:util/0"
-
-foreign fn memoryData() : List(#(Foreign.Term, Int)) =
-    "memsup:get_system_memory_data/0"
-
-foreign fn diskData() : List(#(Foreign.Term, Int, Int)) =
-    "disksup:get_disk_data/0"

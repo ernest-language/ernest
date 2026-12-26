@@ -67,8 +67,7 @@
 //!
 //! since 0.4.0
 
-/// A JSON value: `null`, `true` or `false`, a number, a string, an array or
-/// an object.
+/// A JSON value.
 ///
 /// ### Examples
 ///
@@ -82,18 +81,23 @@
 /// // => Right(Json.Array([Json.Real(2.5), Json.Text("x"), Json.Array([])]))
 /// ```
 export type Value =
+    /// `null`.
     Null
+  /// `true` or `false`.
   | Boolean(Bool)
+  /// A number written without a fraction or an exponent.
   | Integer(Int)
+  /// A number written with a fraction or an exponent.
   | Real(Float)
+  /// A string.
   | Text(String)
+  /// An array, its values in order.
   | Array(List(Value))
+  /// An object, its members by name.
   | Object(Map(String, Value))
 
 /// Where an error begins, or, for a member named twice, where its second
-/// appearance begins: its line and its column, counted from 1 as a
-/// diagnostic counts them. A line ends at a line feed, and a column is a
-/// code point.
+/// appearance begins, counted from 1 as a diagnostic counts them.
 ///
 /// ### Examples
 ///
@@ -103,29 +107,13 @@ export type Value =
 /// ```
 ///
 /// since 0.9.0
-export type Position = Position(line : Int, column : Int)
+export type Position = Position(
+    /// The line, which ends at a line feed.
+    line : Int,
+    /// The column, a code point each.
+    column : Int)
 
 /// Why a text holds no JSON value, as the host's `json` finds it, and where.
-/// `UnexpectedEnd` is a text that ends inside its value or holds none.
-/// `UnexpectedCharacter` is a character that cannot stand where it is, and
-/// its position. It may begin a second value, or be one that no value begins
-/// with. It may be a closing bracket after a comma, or the character after a
-/// `\` that begins no escape, `x` in `"\x"`. It may be the first character
-/// that differs from the `true`, `false` or `null` it breaks off.
-///
-/// `UnexpectedSequence` is an escape that writes no character, or a number
-/// the host cannot hold, and its position. The escape may be of a surrogate
-/// without its pair, or broken off before its four digits; the number may be
-/// an integer too long, or a real larger than a `Float` can hold. The
-/// sequence is as the text writes it. Where a character breaks the escape,
-/// the escape runs up to that character: `\u12` of `"\u12"`.
-///
-/// `RepeatedMember` is an object that names a member twice, the name, and
-/// the position of the `"` that opens its second appearance. A member's name
-/// is the text its escapes write. The error comes from the first object to
-/// end that names a member twice, and the name is the first that object
-/// names a second time. An error the text holds before that object's end is
-/// answered in its place.
 ///
 /// ### Examples
 ///
@@ -148,9 +136,27 @@ export type Position = Position(line : Int, column : Int)
 /// // => Left(Json.RepeatedMember(name = "port", at = Json.Position(line = 1, column = 30)))
 /// ```
 export type Error =
+    /// A text that ends inside its value or holds none.
     UnexpectedEnd
+  /// A character that cannot stand where it is, and its position. It may
+  /// begin a second value, or be one that no value begins with. It may be a
+  /// closing bracket after a comma, or the character after a `\` that begins
+  /// no escape, `x` in `"\x"`. It may be the first character that differs
+  /// from the `true`, `false` or `null` it breaks off.
   | UnexpectedCharacter(char : Char, at : Position)
+  /// An escape that writes no character, or a number the host cannot hold,
+  /// and its position. The escape may be of a surrogate without its pair,
+  /// or broken off before its four digits; the number may be an integer too
+  /// long, or a real larger than a `Float` can hold. The sequence is as the
+  /// text writes it. Where a character breaks the escape, the escape runs
+  /// up to that character: `\u12` of `"\u12"`.
   | UnexpectedSequence(text : String, at : Position)
+  /// An object that names a member twice, the name, and the position of the
+  /// `"` that opens its second appearance. A member's name is the text its
+  /// escapes write. The error comes from the first object to end that names
+  /// a member twice, and the name is the first that object names a second
+  /// time. An error the text holds before that object's end is answered in
+  /// its place.
   | RepeatedMember(name : String, at : Position)
 
 /// The value `text` writes, or why it writes none. White space may stand before
@@ -198,7 +204,7 @@ export fn parse(text : String) : Either(Error, Value) = {
       | EndMet ->
             Left(match loneEscape(bytes, bytes) {
                 Some(#(escape, end)) ->
-                    lone(bytes, escape, end)
+                    surrogateAloneError(bytes, escape, end)
               | None ->
                     match firstBroken(bytes, bytes) {
                         Some(broken) -> broken.error
@@ -208,7 +214,7 @@ export fn parse(text : String) : Either(Error, Value) = {
       | InvalidByte(=index) ->
             Left(match loneEscape(bytes, bytes) {
                 Some(#(escape, end)) when end == index ->
-                    lone(bytes, escape, end)
+                    surrogateAloneError(bytes, escape, end)
               | _ ->
                     match firstBroken(bytes, bytes) {
                         Some(broken) when broken.kind == Literal && broken.index + 1 == index ->
@@ -316,12 +322,12 @@ fn codePoints(bytes : Bytes, count : Int) : Int =
 // first, and a real that holds them is no integer. A number, which a digit
 // or a minus begins outside a string, is compared where it begins and
 // passed whole where it is not the one, so the text is read once.
-fn numberIndex(text : Bytes, here : Bytes, digits : Bytes) : Int =
-    match here {
+fn numberIndex(text : Bytes, unread : Bytes, digits : Bytes) : Int =
+    match unread {
         <<'"':utf8, rest:bytes>> ->
             numberIndex(text, afterString(rest), digits)
       | <<byte, _:bytes>> when isDigit(byte) || byte == 0x2D -> {
-            let index = indexOfRest(text, here);
+            let index = indexOfRest(text, unread);
             let end = numberEnd(text, index);
             if Bytes.slice(text, index, end) == digits then
                 index
@@ -380,7 +386,7 @@ fn afterString(bytes : Bytes) : Bytes =
 // text breaks off before its four digits end, as the text writes it up to
 // the character that breaks it. Twelve bytes are a high surrogate's escape
 // and an escape after it that is no low one's, and where that one is whole
-// the high one stands alone, as `lone` answers it.
+// the high one stands alone, as `surrogateAloneError` answers it.
 fn escapeError(text : Bytes, sequence : Bytes, index : Int) : Error =
     match firstBroken(text, text) {
         Some(broken) when broken.kind == Escape
@@ -393,7 +399,7 @@ fn escapeError(text : Bytes, sequence : Bytes, index : Int) : Error =
                   '\\':utf8,
                   'u':utf8,
                   hex:size(4)-bytes>> when hexDigits(hex, 0) == 4 ->
-                    lone(text, high, index + 6)
+                    surrogateAloneError(text, high, index + 6)
               | _ ->
                     UnexpectedSequence(text = String.fromUtf8Lossy(sequence),
                                        at = position(text, index))
@@ -407,12 +413,15 @@ fn escapeError(text : Bytes, sequence : Bytes, index : Int) : Error =
 fn objectStart(text : Bytes, number : Int) : Int =
     objectStartFrom(text, text, number)
 
-fn objectStartFrom(text : Bytes, here : Bytes, number : Int) : Int =
-    match here {
+fn objectStartFrom(text : Bytes, unread : Bytes, number : Int) : Int =
+    match unread {
         <<'"':utf8, rest:bytes>> ->
             objectStartFrom(text, afterString(rest), number)
       | <<'{':utf8, rest:bytes>> ->
-            if number == 1 then indexOfRest(text, here) else objectStartFrom(text, rest, number - 1)
+            if number == 1 then
+                indexOfRest(text, unread)
+            else
+                objectStartFrom(text, rest, number - 1)
       | <<_, rest:bytes>> ->
             objectStartFrom(text, rest, number)
       | _ ->
@@ -428,13 +437,13 @@ fn objectStartFrom(text : Bytes, here : Bytes, number : Int) : Int =
 fn secondName(text : Bytes, start : Int, name : String) : Int =
     secondNameFrom(text, Bytes.drop(text, start + 1), String.toUtf8(name), 0, false)
 
-fn secondNameFrom(text : Bytes, here : Bytes, name : Bytes, depth : Int, seen : Bool) : Int =
-    match here {
+fn secondNameFrom(text : Bytes, unread : Bytes, name : Bytes, depth : Int, seen : Bool) : Int =
+    match unread {
         <<'"':utf8, rest:bytes>> -> {
             let next = afterString(rest);
             match afterWhiteSpace(next) {
                 <<':':utf8, _:bytes>> when depth == 0 -> {
-                    let index = indexOfRest(text, here);
+                    let index = indexOfRest(text, unread);
                     let string = Bytes.slice(text, index, indexOfRest(text, next));
                     let named = writesName(string, name);
                     if named && seen then
@@ -479,7 +488,7 @@ fn memberName(string : Bytes) : String =
 // as `UnexpectedSequence` of its six bytes, as the host answers a lone low
 // surrogate. The host answers it as the text's end where fewer than an
 // escape's bytes follow it, and as the byte after it where more do.
-fn lone(text : Bytes, escape : Bytes, end : Int) : Error =
+fn surrogateAloneError(text : Bytes, escape : Bytes, end : Int) : Error =
     UnexpectedSequence(text = String.fromUtf8Lossy(escape),
                        at = position(text, end - Bytes.size(escape)))
 
@@ -487,15 +496,15 @@ fn lone(text : Bytes, escape : Bytes, end : Int) : Error =
 // follows, and its end, the index of the byte after it, or `None`: the
 // strings are read in turn and an escape by its bytes. Where the text ends
 // inside an escape a low one's could be, there is none.
-fn loneEscape(text : Bytes, here : Bytes) : Option(#(Bytes, Int)) =
-    match here {
+fn loneEscape(text : Bytes, unread : Bytes) : Option(#(Bytes, Int)) =
+    match unread {
         <<'"':utf8, rest:bytes>> -> loneInString(text, rest)
       | <<_, rest:bytes>> -> loneEscape(text, rest)
       | _ -> None
     }
 
-fn loneInString(text : Bytes, here : Bytes) : Option(#(Bytes, Int)) =
-    match here {
+fn loneInString(text : Bytes, unread : Bytes) : Option(#(Bytes, Int)) =
+    match unread {
         <<'"':utf8, rest:bytes>> ->
             loneEscape(text, rest)
       | <<'\\':utf8, 'u':utf8, hex:size(4)-bytes, rest:bytes>> ->
@@ -564,42 +573,45 @@ type Broken = Broken(kind : Kind, index : Int, error : Error)
 // its backslash, past the string's end among them, where more do. So the
 // host's answer stands where none is broken, or where the one broken is
 // not the one the host stopped at.
-fn firstBroken(text : Bytes, here : Bytes) : Option(Broken) =
-    match here {
+fn firstBroken(text : Bytes, unread : Bytes) : Option(Broken) =
+    match unread {
         <<'"':utf8, rest:bytes>> -> brokenInString(text, rest)
-      | <<'t':utf8, _:bytes>> -> fromLiteral(text, here, String.toUtf8("true"))
-      | <<'f':utf8, _:bytes>> -> fromLiteral(text, here, String.toUtf8("false"))
-      | <<'n':utf8, _:bytes>> -> fromLiteral(text, here, String.toUtf8("null"))
+      | <<'t':utf8, _:bytes>> -> fromLiteral(text, unread, String.toUtf8("true"))
+      | <<'f':utf8, _:bytes>> -> fromLiteral(text, unread, String.toUtf8("false"))
+      | <<'n':utf8, _:bytes>> -> fromLiteral(text, unread, String.toUtf8("null"))
       | <<_, rest:bytes>> -> firstBroken(text, rest)
       | _ -> None
     }
 
-// How bytes begin against a literal: with it whole, ended inside it, or
-// with a byte that differs from it, at its index.
-type Against = Whole | EndedInside | Differs(index : Int)
+// How bytes begin, compared with a literal: with it whole, ended inside
+// it, or with a byte that differs from it, at its index.
+type LiteralCompared = Whole | EndedInside | Differs(index : Int)
 
 // The first literal or escape a byte breaks, from the bytes on, which begin
 // with a literal's first byte.
-fn fromLiteral(text : Bytes, here : Bytes, literal : Bytes) : Option(Broken) =
-    match against(here, literal, 0) {
+fn fromLiteral(text : Bytes, unread : Bytes, literal : Bytes) : Option(Broken) =
+    match comparedWithLiteral(unread, literal, 0) {
         Whole ->
-            firstBroken(text, Bytes.drop(here, Bytes.size(literal)))
+            firstBroken(text, Bytes.drop(unread, Bytes.size(literal)))
       | EndedInside ->
             None
       | Differs(=index) -> {
-            let literalIndex = indexOfRest(text, here);
+            let literalIndex = indexOfRest(text, unread);
             Some(Broken(kind = Literal,
                         index = literalIndex,
                         error = unexpected(text, literalIndex + index)))
         }
     }
 
-fn against(here : Bytes, literal : Bytes, index : Int) : Against =
+fn comparedWithLiteral(unread : Bytes, literal : Bytes, index : Int) : LiteralCompared =
     match literal {
         <<expected, more:bytes>> ->
-            match here {
+            match unread {
                 <<byte, rest:bytes>> ->
-                    if byte == expected then against(rest, more, index + 1) else Differs(=index)
+                    if byte == expected then
+                        comparedWithLiteral(rest, more, index + 1)
+                    else
+                        Differs(=index)
               | _ ->
                     EndedInside
             }
@@ -607,8 +619,8 @@ fn against(here : Bytes, literal : Bytes, index : Int) : Against =
             Whole
     }
 
-fn brokenInString(text : Bytes, here : Bytes) : Option(Broken) =
-    match here {
+fn brokenInString(text : Bytes, unread : Bytes) : Option(Broken) =
+    match unread {
         <<'"':utf8, rest:bytes>> ->
             firstBroken(text, rest)
       | <<'\\':utf8, 'u':utf8, rest:bytes>> -> {
@@ -618,8 +630,8 @@ fn brokenInString(text : Bytes, here : Bytes) : Option(Broken) =
             else if count == Bytes.size(rest) then
                 None
             else {
-                let index = indexOfRest(text, here);
-                let escape = String.fromUtf8Lossy(Bytes.slice(here, 0, 2 + count));
+                let index = indexOfRest(text, unread);
+                let escape = String.fromUtf8Lossy(Bytes.slice(unread, 0, 2 + count));
                 Some(Broken(kind = Escape,
                             =index,
                             error = UnexpectedSequence(text = escape, at = position(text, index))))
@@ -702,12 +714,12 @@ export fn errorText(error : Error) : String =
             "unexpected \{shown} at \{where}"
         }
       | UnexpectedSequence(=text, =at) -> {
-            let kept = cut(text);
+            let kept = shortened(text);
             let where = positionWritten(at);
             "unexpected `\{kept}` at \{where}"
         }
       | RepeatedMember(=name, =at) -> {
-            let shown = Io.show(cut(name));
+            let shown = Io.show(shortened(name));
             let where = positionWritten(at);
             "the member \{shown} named again at \{where}"
         }
@@ -718,8 +730,9 @@ fn positionWritten(at : Position) : String =
 
 // Report Appendix G.6: a sequence or a name as the words write it, its
 // first 40 characters and `…` where it holds more, a character a code
-// point.
-fn cut(text : String) : String = {
+// point. Its bytes are read to the 41st character alone, so that a long
+// text costs what a short one does.
+fn shortened(text : String) : String = {
     let bytes = String.toUtf8(text);
     match charactersEnd(bytes, 0, 40) {
         Some(end) -> {

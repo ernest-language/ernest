@@ -1,7 +1,7 @@
 <fun>
 42
 81
-unexpected end of input
-unexpected end of input
-illegal character @ at 0
-unexpected let
+error: unexpected end of input
+error: unexpected end of input
+error: illegal character @ at 0
+error: unexpected let

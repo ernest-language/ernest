@@ -176,10 +176,11 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The libraries and the examples**
 
-- **E3a 1**: `Uri.parse` answers `None` for a host that holds a `]`. The host's fault has a line in `otp_bugs.md`.
-- **E3a 2, 3, 4, 5, 6, 7, 8, 11, 12**: `Markdown.parse` against CommonMark. A link's destination and title are read by its rule, since G.2 names no departure. A byte-order mark is passed over, as `Json.parse` does, and G.2 says so.
-- **E3a 14, 15**: the snake's apples are drawn from the clock, and the interpreter's errors have one form.
-- **E3a 16, 17, 18, 19, 20, 21, 22, 23**: names, comments and code written twice.
+- **E3a 1**: `Uri.parse` answers `None` for a host that holds a `]`. The host's fault has a line in `otp_bugs.md`. Done 2026-12-26.
+- **E3a 2, 3, 4, 5, 6, 7, 8, 11, 12**: `Markdown.parse` against CommonMark. A link's destination and title are read by its rule, since G.2 names no departure. A byte-order mark is passed over, as `Json.parse` does, and G.2 says so. Done 2026-12-26.
+- **E3a 14, 15**: the snake's apples are drawn from the clock, and the interpreter's errors have one form. Done 2026-12-26.
+- **E3a 16, 17, 18, 19, 20, 21, 22, 23**: names, comments and code written twice. Done 2026-12-26.
+- **S2 2, 4**: a table's rows gain a bounded count of empty cells, and `Markdown.parse`, `render` and `roff` take time that grows as the text does. Done 2026-12-26.
 
 **The front end and the Emacs mode**
 
@@ -2786,6 +2787,33 @@ The four lines that build 3 fixed. The others stand here with their fixes.
 5. Fix: catch the raise in `read/2` and answer it as a refusal. The user sees the refusal.
 
 **S2 15. `EBIN/` and `Build/` in an archive pass the tests on `ebin` and `build`.** Shown: `leaf-0.1.0/EBIN/lists.beam` and `leaf-0.1.0/Build/leaf.erc` were installed. It is harmless on Linux. On a file system that folds case they would land in `ebin` and `build`, past the tests. Supplier: the archive's author. Fix: none on Linux; compare names folded if macOS is promised.
+
+**S2 2. `Markdown.parse` makes n² cells of a table.**
+1. Place: `src/libs/markdown/markdown.ern:1059` (`fitted`), called by `tableRows` (1047). Appendix G.2.
+2. Quote: `List.take(row, count) <> List.repeat([], count - List.size(row))`
+3. A header of n cells followed by n rows of one cell gains n² empty cells. Who meets it: a program that parses Markdown it is sent. Who supplies it: a far end, or the text's author.
+4. Shown with `S/time/one.ern`:
+
+   | Text | Peak memory |
+   |---|---|
+   | a job at rest | 102 MB |
+   | 7,004 bytes | 152 MB |
+   | 14,004 bytes | 275 MB |
+   | 28,004 bytes | 1,095 MB |
+
+   By that growth, about 110 KB would take about 16 GB; I did not run that. `render` also pads each row to its widest cell: 64 KB of text gave 256 MB of rows.
+5. Fix: bound the cells the rows may gain, as cmark-gfm does, with a sentence in G.2. The user sees it only for such texts.
+
+**S2 4. `Markdown.parse` takes quadratic time in nesting and in blank lines.**
+1. Place: `markdown.ern:659` (`quoted`), 761 (`listed`) and 828 (`itemLines`).
+2. Quote: `let #(inner, leaves) = blocks(List.reverse(acc), number);`
+3. Each level reads the rest of the line again, and each blank line in a list searches the rest of the text. Who meets it and who supplies it: as S2-2.
+4. Shown:
+   - `>` 4,000 times, 4 KB: 2.2 s. 8,000 times: 8.2 s. 16,000 times: 34 s.
+   - `1. ` 2,000 times, 6 KB: 3.7 s.
+   - A list item, 16,000 blank lines and an indented line, 16 KB: 2 s.
+   - Through the toolchain: `ern doc --man` on an 8,372-byte `.erc` whose doc comment nests 6,000 `>` took 10.4 s.
+5. Fix: bound the nesting, or read a line's markers in one pass, and carry whether a line that is not blank follows. A bound changes what a user sees for such texts alone.
 
 ### Reader T
 

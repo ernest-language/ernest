@@ -33,36 +33,40 @@ compile(Text) ->
 %% Whether the text has a match, nothing captured and so nothing cut.
 -spec has_match(binary(), re:mp()) -> {'Answer', boolean()} | 'PassedLimit'.
 has_match(Text, Pattern) ->
-    case re:run(Text, Pattern, [report_errors, {capture, none}]) of
-        match -> {'Answer', true};
-        nomatch -> {'Answer', false};
-        {error, match_limit} -> 'PassedLimit';
-        {error, match_limit_recursion} -> 'PassedLimit'
-    end.
+    run(Text, Pattern, [{capture, none}],
+        fun(match) -> {'Answer', true};
+           (nomatch) -> {'Answer', false}
+        end).
 
 %% The first match, or `None`.
 -spec first(binary(), re:mp()) -> answer({'Some', match()} | 'None').
 first(Text, {re_pattern, Count, _, _, _} = Pattern) ->
-    case re:run(Text, Pattern, [report_errors, {capture, all, index}]) of
-        {match, Captures} ->
-            case is_whole(Text, Captures) of
-                true -> {'Answer', {'Some', match(Text, Count, Captures)}};
-                false -> 'CutCharacter'
-            end;
-        nomatch -> {'Answer', 'None'};
-        {error, match_limit} -> 'PassedLimit';
-        {error, match_limit_recursion} -> 'PassedLimit'
-    end.
+    run(Text, Pattern, [{capture, all, index}],
+        fun({match, Captures}) ->
+                case is_whole(Text, Captures) of
+                    true -> {'Answer', {'Some', match(Text, Count, Captures)}};
+                    false -> 'CutCharacter'
+                end;
+           (nomatch) ->
+                {'Answer', 'None'}
+        end).
 
 %% Every match in the text's order, each with the text between it and the
 %% match before it, and the text after the last.
 -spec every(binary(), re:mp()) -> answer({[{binary(), match()}], binary()}).
 every(Text, {re_pattern, Count, _, _, _} = Pattern) ->
-    case re:run(Text, Pattern, [report_errors, global, {capture, all, index}]) of
-        {match, Matches} -> cut(Text, Count, 0, Matches, []);
-        nomatch -> {'Answer', {[], Text}};
+    run(Text, Pattern, [global, {capture, all, index}],
+        fun({match, Matches}) -> cut(Text, Count, 0, Matches, []);
+           (nomatch) -> {'Answer', {[], Text}}
+        end).
+
+%% The host's `re:run` with `report_errors`, its match or its `nomatch`
+%% answered by Found, and either of its limits passed as `PassedLimit`.
+run(Text, Pattern, Options, Found) ->
+    case re:run(Text, Pattern, [report_errors | Options]) of
         {error, match_limit} -> 'PassedLimit';
-        {error, match_limit_recursion} -> 'PassedLimit'
+        {error, match_limit_recursion} -> 'PassedLimit';
+        Result -> Found(Result)
     end.
 
 cut(Text, _, Offset, [], Acc) ->

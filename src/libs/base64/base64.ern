@@ -114,7 +114,8 @@ fn isEnd(a : Int, b : Int, c : Int, d : Int) : Bool =
         isCharacter(a) && isClear(b, 16)
 
 // Whether the byte is a character of the standard alphabet (RFC 4648,
-// section 4).
+// section 4), as `place` answers one. It is asked of every byte a decode
+// reads, and its ranges alone take a third of the time `place` takes.
 fn isCharacter(byte : Int) : Bool =
     byte >= 0x41 && byte <= 0x5A
         || byte >= 0x61 && byte <= 0x7A

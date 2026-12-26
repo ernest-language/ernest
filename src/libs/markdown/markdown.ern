@@ -15,9 +15,12 @@
 //!
 //! **What it reads.** `parse` reads headings, paragraphs, code blocks, block
 //! quotes, lists, thematic breaks and tables, and inside them code spans,
-//! emphasis, strong emphasis, links, images and hard line breaks. An image is
-//! read as a `Link`. A line may end in a line feed, a carriage return and a
-//! line feed, or a carriage return.
+//! emphasis, strong emphasis, links, autolinks, images and hard line breaks.
+//! An image is read as a `Link`. An autolink, `<https://example.org>`, is a
+//! `Link` whose text is its URL, and one of an email address links to
+//! `mailto:` and the address. A byte-order mark at the start of the text is
+//! passed over. A line may end in a line feed, a carriage return and a line
+//! feed, or a carriage return.
 //!
 //! **What it keeps as written.** An HTML block is a `Raw` block, and inline
 //! HTML, an entity and a link by reference stay in the text. `parse` answers
@@ -47,10 +50,13 @@
 //! cells as the line has, and both lines hold a `|`. A delimiter cell is one or
 //! more `-`s, with a `:` at either end or both. A cell is the trimmed text between
 //! two `|`s that no backslash escapes, and a `|` at the line's start or end
-//! bounds none. Each
-//! `\|` in a cell is `|`, in a code span too. The rows run to a blank line or a
-//! line that begins another block. A row with too few cells gains empty cells,
-//! and a row with too many loses the cells past the last column.
+//! bounds none. Each `\|` in a cell is `|`, in a code span too.
+//!
+//! The rows run to a blank line or a line that begins another block. A row
+//! with too few cells gains empty cells, and a row with too many loses the
+//! cells past the last column. The rows of a table gain at most 524288 empty
+//! cells together: a line whose row would need more begins none, and the
+//! table ends before it.
 //!
 //! **Tabs.** A tab in a line's indentation, quote marks and list markers
 //! reaches to the next multiple of four columns. A tab elsewhere is kept, in
@@ -190,13 +196,6 @@ export type Output =
 
 /// What a manual page's header, footer and NAME line say.
 ///
-/// - `name`: the page's name, `ern`.
-/// - `section`: the section of the manual it is in, `1`.
-/// - `summary`: what follows the name on the NAME line.
-/// - `source`: the package and its version, printed at the foot of the page,
-///   `Ernest 0.1.0`.
-/// - `title`: the manual's name, printed at its head, `Ernest Manual`.
-///
 /// ### Examples
 ///
 /// ```ernest
@@ -207,24 +206,87 @@ export type Output =
 ///                 title = "Ernest Manual").section
 /// // => "1"
 /// ```
-export type Manual =
-    Manual(name : String, section : String, summary : List(Inline), source : String, title : String)
+export type Manual = Manual(
+    /// The page's name, `ern`.
+    name : String,
+    /// The section of the manual it is in, `1`.
+    section : String,
+    /// What follows the name on the NAME line.
+    summary : List(Inline),
+    /// The package and its version, printed at the foot of the page,
+    /// `Ernest 0.1.0`.
+    source : String,
+    /// The manual's name, printed at its head, `Ernest Manual`.
+    title : String)
 
-// The blocks read from the lines, one block or a paragraph and the table
-// that ends it; those they hold that hold no block, each with the number of
-// its first line, a block among them where it holds none (report Appendix
-// G.2); the number of the line after them; and the lines from that one on.
-type Opened =
-    Opened(blocks : List(Block), leaves : List(#(Int, Block)), next : Int, later : List(String))
+// A line as the block reader reads it (report Appendix G.2): its bytes,
+// its number, counted from 1, the index after its last byte that is no
+// space or tab, and the index from which it holds the marks of a thematic
+// break among spaces and tabs alone, past its bytes where it holds none at
+// its end, so that the line is searched for a rule once.
+type Line = Line(bytes : Bytes, number : Int, end : Int, ruleFrom : Int)
 
-// The blocks read so far, and those they hold that hold no block, each with
-// the number of its first line, both last first.
-type alias Gathered = #(List(Block), List(#(Int, Block)))
+// A place in a line: the index of its byte and the byte's column; the
+// columns of a tab before it that a container took part of, which stand
+// as spaces; and the index and the column of the first byte at or after it
+// that is no space or tab, the line's size where none is.
+type Place = Place(index : Int, column : Int, pad : Int, first : Int, firstColumn : Int)
 
-// A list item's marker: the number an ordered item carries, the character
-// that makes it, a bullet or the delimiter after the number, and the
-// columns up to the item's text.
-type Marker = Marker(start : Option(Int), mark : Char, width : Int)
+// A list item's marker: the number an ordered item carries, and the byte
+// that makes it, a bullet or the delimiter after the number.
+type Marker = Marker(start : Option(Int), mark : Int)
+
+// A container open as the lines are read, each with the blocks closed in
+// it, the last first: the document, a block quote, a list with its items
+// closed, and a list item, with the columns a line is indented by to
+// continue it and whether it holds anything yet.
+type Container =
+    Document(List(Block))
+  | QuoteOpen(List(Block))
+  | ListOpen(marker : Marker, items : List(List(Block)))
+  | ItemOpen(columns : Int, filled : Bool, blocks : List(Block))
+
+// A block that holds no block, open in the innermost container, with the
+// number of its first line and its lines, the last first: a paragraph; a
+// fenced code block, by its fence's byte, length and indentation, and its
+// info string; an indented code block; an HTML block, with the mark that
+// closes it, or none where a blank line does; and a table, with the empty
+// cells its rows have gained.
+type Leaf =
+    ParagraphOpen(number : Int, lines : List(String))
+  | FenceOpen(number : Int,
+              mark : Int,
+              size : Int,
+              indent : Int,
+              info : String,
+              lines : List(String))
+  | IndentedOpen(number : Int, lines : List(String))
+  | RawOpen(number : Int, closing : Option(String), lines : List(String))
+  | TableOpen(number : Int, columns : List(Column), rows : List(TableRow), gained : Int)
+
+// What a reading keeps: the blocks, for `parse`, or the blocks that hold
+// no block, each with its first line's number, for `located`.
+type Keeping = KeepBlocks | KeepLeaves
+
+// What the block reader holds between two lines: the containers open, the
+// outermost first; the block open in the innermost; the blocks that hold
+// no block, with their numbers, the last first, where it keeps them; and
+// what it keeps.
+type Reading =
+    Reading(open : List(Container),
+            tip : Option(Leaf),
+            leaves : List(#(Int, Block)),
+            keeping : Keeping)
+
+// What the block reader holds as it reads a line: the containers the line
+// continues and those it opens, the innermost first, the leaves and what
+// it keeps.
+type Stack = Stack(containers : List(Container), leaves : List(#(Int, Block)), keeping : Keeping)
+
+// What the open block does with a line: takes it, closing as the blocks
+// given or staying open as the block given; or closes as the blocks given
+// and leaves the line to begin blocks of its own.
+type Taking = Taken(closed : List(#(Int, Block)), tip : Option(Leaf)) | Passed(List(#(Int, Block)))
 
 // What the inline reader has read of a text before it reads emphasis, in
 // the text's order (report Appendix G.2): text, its bytes from an index to
@@ -253,7 +315,7 @@ type Frame = Frame(index : Int, size : Int, mark : Int, depth : Int, outer : Lis
 // index after the last link, before which a `[` opens no link; the start
 // of the last backtick run of each size, from where a search passed to the
 // text's end; the parentheses read ahead; and the last title read, by the
-// space before it, with the index after its `)`.
+// space, tab or line's end before it, with the index after its `)`.
 type Reader =
     Reader(bytes : Bytes,
            end : Int,
@@ -265,9 +327,10 @@ type Reader =
 
 // The parentheses the inline reader reads ahead to end the destinations
 // that begin after a `](`: the index read to, how many parentheses are
-// open there, each destination not yet ended with the depth it began at,
-// the deepest first, and the index each ended at: a space, a line's end, or
-// the `)` that balances.
+// open there, each destination not yet ended with the depth it began at
+// and the index it begins at, the deepest first, and the index each ended
+// at, by the index it begins at: a space, a tab, a line's end, a control
+// character, or the `)` that balances.
 type Ahead = Ahead(index : Int, depth : Int, waiting : List(#(Int, Int)), found : Map(Int, Int))
 
 // The font text is set in: roff has one for each of the four.
@@ -286,6 +349,11 @@ type Span = Span(place : List(Int), style : Ansi.Style)
 // the pieces that write it.
 type Run = Run(spaces : Bool, pieces : List(Piece))
 
+// A row of a layout as the texts that write it, in order, so that a
+// container's margin is put before a row without copying the row; an empty
+// row holds none.
+type alias Row = List(String)
+
 //
 // Reading the blocks
 //
@@ -298,10 +366,11 @@ type Run = Run(spaces : Bool, pieces : List(Piece))
 /// Markdown.parse("Run `ern`\n\n---")
 /// // => [Markdown.Paragraph([Markdown.Text("Run "), Markdown.CodeSpan("ern")]), Markdown.Rule]
 /// ```
-export fn parse(text : String) : List(Block) = {
-    let #(found, _) = gathered(String.lines(lineFeeds(text)), 1, #([], []), blockAdded);
-    List.reverse(found)
-}
+export fn parse(text : String) : List(Block) =
+    match read(text, KeepBlocks).containers {
+        [Document(blocks)] -> List.reverse(blocks)
+      | _ -> fault("a reading ends with the document alone open")
+    }
 
 /// Each heading, paragraph, code block, thematic break, HTML block and table
 /// of `text`, in order, with the number of its first line, counted from 1.
@@ -319,208 +388,522 @@ export fn parse(text : String) : List(Block) = {
 /// ```
 ///
 /// since 0.13.0
-export fn located(text : String) : List(#(Int, Block)) = {
-    let #(_, leaves) = gathered(String.lines(lineFeeds(text)), 1, #([], []), leavesAdded);
-    List.reverse(leaves)
+export fn located(text : String) : List(#(Int, Block)) =
+    List.reverse(read(text, KeepLeaves).leaves)
+
+// The ASCII bytes the readers name, each by its character. Every mark is
+// one, so the text's bytes cut at a mark are UTF-8.
+let tab = 0x09
+
+let lineFeed = 0x0A
+
+let carriageReturn = 0x0D
+
+let space = 0x20
+
+let exclamation = 0x21
+
+let doubleQuote = 0x22
+
+let hash = 0x23
+
+let singleQuote = 0x27
+
+let leftParen = 0x28
+
+let rightParen = 0x29
+
+let asterisk = 0x2A
+
+let plus = 0x2B
+
+let hyphen = 0x2D
+
+let period = 0x2E
+
+let colon = 0x3A
+
+let leftAngle = 0x3C
+
+let equals = 0x3D
+
+let rightAngle = 0x3E
+
+let at = 0x40
+
+let leftBracket = 0x5B
+
+let backslash = 0x5C
+
+let rightBracket = 0x5D
+
+let underscore = 0x5F
+
+let backtick = 0x60
+
+let pipe = 0x7C
+
+let tilde = 0x7E
+
+// Report Appendix G.2: the text read line by line, a byte-order mark at its
+// start passed over, as CommonMark 0.31 reads a document: a line continues
+// the containers open that it can, then the block open in the innermost,
+// or begins blocks of its own. Each line is read once and let go, and a
+// container's part of a line once, so that time grows with the text and a
+// reading holds its answer and the blocks open.
+fn read(text : String, keeping : Keeping) : Stack = {
+    let bytes = String.toUtf8(text);
+    let start = if Bytes.startsWith(bytes, <<0xEF, 0xBB, 0xBF>>) then 3 else 0;
+    let reading =
+        linesRead(bytes,
+                  start,
+                  1,
+                  Reading(open = [Document([])], tip = None, leaves = [], =keeping));
+    allClosed(tipClosed(Stack(containers = List.reverse(reading.open),
+                              leaves = reading.leaves,
+                              =keeping),
+                        reading.tip))
 }
 
-// Report §2.2 reads CommonMark 0.31, whose lines may end in a carriage return
-// too, alone or before the line feed.
-fn lineFeeds(text : String) : String =
-    String.replace(String.replace(text, "\r\n", "\n"), "\r", "\n")
+// Report Appendix G.2: each line from the index read in turn, `number` its
+// number. A line ends in a line feed, a carriage return, or both, so the
+// text's line ends are read once, in one pass.
+fn linesRead(bytes : Bytes, index : Int, number : Int, reading : Reading) : Reading =
+    if index >= Bytes.size(bytes) then
+        reading
+    else {
+        let end = lineEnd(bytes, index);
+        let next =
+            if Bytes.get(bytes, end) == Some(carriageReturn)
+                && Bytes.get(bytes, end + 1) == Some(lineFeed) then
+                end + 2
+            else
+                end + 1;
+        linesRead(bytes,
+                  next,
+                  number + 1,
+                  lineRead(reading, lineOf(Bytes.slice(bytes, index, end), number)))
+    }
 
-// The blocks of the lines, and those they hold that hold no block, each with
-// its line's number, `number` the first line's. A quote's and a list item's
-// lines are each a line of the text, so the blocks inside them are numbered
-// from their container's first line (report Appendix G.2).
-fn blocks(lines : List(String), number : Int) : #(List(Block), List(#(Int, Block))) = {
-    let #(found, leaves) =
-        gathered(lines,
-                 number,
-                 #([], []),
-                 fn(acc, opened) = leavesAdded(blockAdded(acc, opened), opened));
-    #(List.reverse(found), List.reverse(leaves))
+// The index of the first line feed or carriage return at or after the
+// index, or the end.
+fn lineEnd(bytes : Bytes, index : Int) : Int =
+    match Bytes.get(bytes, index) {
+        Some(byte) when byte == lineFeed || byte == carriageReturn -> index
+      | Some(_) -> lineEnd(bytes, index + 1)
+      | None -> index
+    }
+
+fn lineOf(bytes : Bytes, number : Int) : Line = {
+    let end = textEnds(bytes, 0, Bytes.size(bytes));
+    Line(=bytes, =number, =end, ruleFrom = ruleFromOf(bytes, end))
 }
 
-// Each block of the lines as it is read, `number` the first line's, added
-// to `acc` by `step`. A tail call takes constant stack (report §10), so the
-// lines read and what `step` drops are let go as the text is read: `parse`
-// keeps the blocks alone, and `located` the leaves alone.
-fn gathered(lines : List(String),
-            number : Int,
-            acc : Gathered,
-            step : (Gathered, Opened) -> Gathered) : Gathered =
-    match lines {
-        [] ->
-            acc
-      | line :: rest ->
-            if isBlank(line) then
-                gathered(rest, number + 1, acc, step)
-            else {
-                let found = block(line, rest, number);
-                gathered(found.later, found.next, step(acc, found), step)
-            }
-    }
-
-// The blocks read, before the blocks gathered.
-fn blockAdded(#(found, leaves) : Gathered, opened : Opened) : Gathered =
-    #(List.foldLeft(opened.blocks, found, fn(acc, block) = block :: acc), leaves)
-
-// The blocks the block read holds that hold no block, before the leaves
-// gathered.
-fn leavesAdded(#(found, leaves) : Gathered, opened : Opened) : Gathered =
-    #(found, List.foldLeft(opened.leaves, leaves, fn(acc, leaf) = leaf :: acc))
-
-// The block that begins at a line that is not blank, its number `number`:
-// the first kind of block that begins there, and a paragraph where none does.
-fn block(line : String, rest : List(String), number : Int) : Opened =
-    if indent(line) >= 4 then
-        indented(line :: rest, number, [])
-    else
-        opened(openers(), line, rest, number)
-
-fn opened(openers : List((String, List(String), Int) -> Option(Opened)),
-          line : String,
-          rest : List(String),
-          number : Int) : Opened =
-    match openers {
-        [] ->
-            paragraph(rest, number, number + 1, [unindented(line)])
-      | opener :: more ->
-            match opener(line, rest, number) {
-                Some(found) -> found
-              | None -> opened(more, line, rest, number)
-            }
-    }
-
-// Each kind of block that may begin at a line, in the order they are tried;
-// a function rather than a `let`, which would be a cycle, since they reach
-// back to it (report §8.5).
-fn openers() : List((String, List(String), Int) -> Option(Opened)) =
-    [headingStart, ruleStart, fenceStart, quoteStart, listStart, htmlStart, tableStart]
-
-// A block that holds no block, at its first line's number.
-fn leaf(block : Block, number : Int, next : Int, later : List(String)) : Opened =
-    Opened(blocks = [block], leaves = [#(number, block)], =next, =later)
-
-fn headingStart(line : String, rest : List(String), number : Int) : Option(Opened) =
-    Option.map(atx(unindented(line)), fn(found) = leaf(found, number, number + 1, rest))
-
-fn ruleStart(line : String, rest : List(String), number : Int) : Option(Opened) =
-    if isRule(unindented(line)) then Some(leaf(Rule, number, number + 1, rest)) else None
-
-fn fenceStart(line : String, rest : List(String), number : Int) : Option(Opened) =
-    Option.map(fenceOf(unindented(line)),
-               fn(#(mark, size, info)) = fenced(mark, size, info, indent(line), rest, number, []))
-
-fn quoteStart(line : String, rest : List(String), number : Int) : Option(Opened) =
-    if begins(unindented(line), ">") then Some(quoted(line :: rest, number, [])) else None
-
-fn listStart(line : String, rest : List(String), number : Int) : Option(Opened) =
-    Option.map(markerOf(unindented(line)),
-               fn(marker) = listed(line :: rest, number, marker, [], []))
-
-fn htmlStart(line : String, rest : List(String), number : Int) : Option(Opened) =
-    if !isHtml(unindented(line)) then
-        None
-    else match closingMark(unindented(line)) {
-        Some(mark) -> Some(closedRaw(mark, line :: rest, number, []))
-      | None -> Some(raw(line :: rest, number, []))
-    }
-
-// A tab stands for the spaces to the next multiple of four columns where
-// it decides a line's structure: in the line's prefix of indentation, quote
-// marks and list markers. Elsewhere it is kept, in a code block's content
-// as in text.
-fn spacedPrefix(line : String) : String =
-    String.fromList(prefixExpanded(String.toList(line), 0))
-
-fn prefixExpanded(chars : List(Char), column : Int) : List(Char) =
-    match chars {
-        '\t' :: rest ->
-            List.repeat(' ', 4 - column % 4) <> prefixExpanded(rest, column + 4 - column % 4)
-      | char :: rest when char == ' ' || char == '>' ->
-            char :: prefixExpanded(rest, column + 1)
+// The index from which the bytes before `end` are the last one's mark among
+// spaces and tabs, where it is a mark of a thematic break, and past the
+// bytes where it is not.
+fn ruleFromOf(bytes : Bytes, end : Int) : Int =
+    match Bytes.get(bytes, end - 1) {
+        Some(mark) when mark == hyphen || mark == asterisk || mark == underscore ->
+            markRunStart(bytes, end - 1, mark)
       | _ ->
-            match markerSize(chars) {
-                Some(size) ->
-                    List.take(chars, size) <> prefixExpanded(List.drop(chars, size), column + size)
-              | None ->
-                    chars
-            }
+            Bytes.size(bytes) + 1
     }
 
-// The size of a list marker at the start, a bullet or up to nine digits
-// and their delimiter, where a space, a tab or the end follows it, as
-// `markerOf` reads one; none where the characters are text.
-fn markerSize(chars : List(Char)) : Option(Int) = {
-    let #(digits, rest) = List.splitWhile(chars, Char.isAsciiDigit);
-    let size = match #(digits, rest) {
-        #([], mark :: _) when mark == '-' || mark == '*' || mark == '+' -> 1
-      | #(_ :: _, delimiter :: _) when (delimiter == '.' || delimiter == ')')
-            && List.size(digits) <= 9 -> List.size(digits) + 1
-      | _ -> 0
-    };
-    match List.drop(chars, size) {
-        _ when size == 0 -> None
-      | [] -> Some(size)
-      | next :: _ when next == ' ' || next == '\t' -> Some(size)
-      | _ -> None
-    }
-}
-
-// Report Appendix G.2: whether the line holds only spaces and tabs, as
-// CommonMark 0.31 has a blank line, or nothing.
-fn isBlank(line : String) : Bool =
-    List.all(String.toList(line), isSpaceOrTab)
-
-fn isSpaceOrTab(char : Char) : Bool =
-    char == ' ' || char == '\t'
-
-fn indent(line : String) : Int = {
-    let #(spaces, _) = List.splitWhile(String.toList(spacedPrefix(line)), fn(char) = char == ' ');
-    List.size(spaces)
-}
-
-fn unindented(line : String) : String =
-    afterChars(spacedPrefix(line), indent(line))
-
-// A line's structure is read by code point, as CommonMark 0.31 reads it,
-// and not by grapheme, of which a space and a combining mark after it are
-// one (report Appendix E.5): the text after its first `count` `Char`s,
-// whether it begins with the code points of `prefix`, and whether it holds
-// those of `part`. A UTF-8 text's code points stand where its octets do.
-fn afterChars(text : String, count : Int) : String =
-    String.fromList(List.drop(String.toList(text), count))
-
-fn begins(text : String, prefix : String) : Bool =
-    Bytes.startsWith(String.toUtf8(text), String.toUtf8(prefix))
-
-fn holds(text : String, part : String) : Bool =
-    Bytes.contains(String.toUtf8(text), String.toUtf8(part))
-
-// A line without the first `count` columns of its indentation, or all of
-// them where it has fewer; a tab that reaches past them leaves the
-// spaces it stands for there, and the rest of the line is as written.
-fn dedented(line : String, count : Int) : String =
-    String.fromList(cut(String.toList(line), 0, count))
-
-fn cut(chars : List(Char), column : Int, count : Int) : List(Char) =
-    if column >= count then
-        chars
-    else match chars {
-        ' ' :: rest ->
-            cut(rest, column + 1, count)
-      | '\t' :: rest -> {
-            let next = column + 4 - column % 4;
-            if next <= count then cut(rest, next, count) else List.repeat(' ', next - count) <> rest
-        }
+fn markRunStart(bytes : Bytes, index : Int, mark : Int) : Int =
+    match Bytes.get(bytes, index - 1) {
+        Some(byte) when byte == mark || byte == space || byte == tab ->
+            markRunStart(bytes, index - 1, mark)
       | _ ->
-            chars
+            index
     }
 
 //
-// Headings, thematic breaks, and code
+// Places in a line
+//
+
+fn lineStart(line : Line) : Place =
+    placedAt(line, 0, 0)
+
+// The place at the index, its byte at the column, with no tab's columns
+// before it.
+fn placedAt(line : Line, index : Int, column : Int) : Place = {
+    let #(first, firstColumn) = firstAfter(line.bytes, index, column);
+    Place(=index, =column, pad = 0, =first, =firstColumn)
+}
+
+// Report Appendix G.2: the index and the column of the first byte at or
+// after the index that is no space or tab, a tab reaching to the next
+// multiple of four columns.
+fn firstAfter(bytes : Bytes, index : Int, column : Int) : #(Int, Int) =
+    match Bytes.get(bytes, index) {
+        Some(byte) when byte == space -> firstAfter(bytes, index + 1, column + 1)
+      | Some(byte) when byte == tab -> firstAfter(bytes, index + 1, column + 4 - column % 4)
+      | _ -> #(index, column)
+    }
+
+// The columns of spaces and tabs from the place to its first byte that is
+// no space or tab.
+fn indentAt(place : Place) : Int =
+    place.firstColumn - place.column + place.pad
+
+fn firstPlace(place : Place) : Place =
+    Place(..place, index = place.first, column = place.firstColumn, pad = 0)
+
+fn firstByte(line : Line, place : Place) : Option(Int) =
+    Bytes.get(line.bytes, place.first)
+
+fn isBlankAt(line : Line, place : Place) : Bool =
+    place.first >= line.end
+
+// Report Appendix G.2: the place `count` columns of spaces and tabs on, as
+// many as there are; a tab that reaches past them leaves the columns
+// beyond as spaces before the place.
+fn advanced(line : Line, place : Place, count : Int) : Place =
+    if count <= 0 || (place.pad == 0 && place.index >= place.first) then
+        place
+    else if place.pad > 0 then {
+        let taken = Int.min(place.pad, count);
+        advanced(line, Place(..place, pad = place.pad - taken), count - taken)
+    } else {
+        let width = if Bytes.get(line.bytes, place.index) == Some(tab) then
+            4 - place.column % 4
+        else
+            1;
+        let next = Place(..place, index = place.index + 1, column = place.column + width);
+        if width <= count then
+            advanced(line, next, count - width)
+        else
+            Place(..next, pad = width - count)
+    }
+
+// The line's text from the place, a tab's columns before it as spaces.
+fn textFrom(line : Line, place : Place) : String = {
+    let rest = utf8(Bytes.drop(line.bytes, place.index));
+    if place.pad == 0 then rest else String.repeat(" ", place.pad) <> rest
+}
+
+// The line's text from the place's first byte that is no space or tab.
+fn textAt(line : Line, place : Place) : String =
+    utf8(Bytes.drop(line.bytes, place.first))
+
+//
+// Containers
+//
+
+// Report Appendix G.2: a line read. It continues the containers open that
+// it can, and the block open in the innermost takes it where it continues
+// every one. A line that leaves a container behind continues a paragraph
+// open there lazily where it begins no block, as CommonMark 0.31 has a
+// line continue only a container whose last open block is a paragraph;
+// otherwise the containers it leaves close, and it begins blocks of its own.
+fn lineRead(reading : Reading, line : Line) : Reading = {
+    let #(continued, place, left) =
+        continuedFrom(reading.open, reading.tip, line, lineStart(line), []);
+    let stack = Stack(containers = continued, leaves = reading.leaves, keeping = reading.keeping);
+    match #(left, reading.tip) {
+        #([], Some(leaf)) ->
+            match taking(leaf, line, place) {
+                Taken(=closed, =tip) ->
+                    if List.isEmpty(closed) then
+                        Reading(..reading, =tip)
+                    else
+                        readingOf(leavesClosed(stack, closed), tip)
+              | Passed(closed) ->
+                    began(leavesClosed(stack, closed), line, place)
+            }
+      | #([], None) ->
+            began(stack, line, place)
+      | #(_, Some(ParagraphOpen(=number, =lines))) when isLazy(line, place) ->
+            Reading(..reading,
+                    tip = Some(ParagraphOpen(=number, lines = textAt(line, place) :: lines)))
+      | #(_, tip) ->
+            began(leftClosed(stack, tip, left), line, place)
+    }
+}
+
+fn readingOf(stack : Stack, tip : Option(Leaf)) : Reading =
+    Reading(open = List.reverse(stack.containers),
+            =tip,
+            leaves = stack.leaves,
+            keeping = stack.keeping)
+
+// The reading after the blocks the line begins at the place.
+fn began(stack : Stack, line : Line, place : Place) : Reading = {
+    let #(begun, tip) = blocksBegun(stack, line, place);
+    readingOf(begun, tip)
+}
+
+// The containers open, the outermost first, as far as the line continues
+// them, the innermost first; the place after their parts of the line; and
+// those it leaves, the outermost first.
+fn continuedFrom(open : List(Container),
+                 tip : Option(Leaf),
+                 line : Line,
+                 place : Place,
+                 continued : List(Container)) : #(List(Container), Place, List(Container)) =
+    match open {
+        [] ->
+            #(continued, place, [])
+      | container :: inner ->
+            match continuation(container, !List.isEmpty(inner) || Option.isSome(tip), line, place) {
+                Some(next) -> continuedFrom(inner, tip, line, next, container :: continued)
+              | None -> #(continued, place, open)
+            }
+    }
+
+// Report Appendix G.2: the place after the container's part of the line,
+// where the line continues it: a quote's `>` and one column of a space or
+// a tab after it, as CommonMark 0.31 has them, or an item's columns. A
+// blank line continues an item that holds something, `holding` where it
+// holds an open block. The document and a list continue at every line,
+// and a list's items decide.
+fn continuation(container : Container, holding : Bool, line : Line, place : Place) : Option(Place) =
+    match container {
+        QuoteOpen(_) ->
+            if indentAt(place) < 4 && firstByte(line, place) == Some(rightAngle) then
+                Some(quoteContent(line, place))
+            else
+                None
+      | ItemOpen(=columns, =filled) ->
+            if isBlankAt(line, place) then
+                if filled || holding then Some(firstPlace(place)) else None
+            else if indentAt(place) >= columns then
+                Some(advanced(line, place, columns))
+            else
+                None
+      | _ ->
+            Some(place)
+    }
+
+// The place after a quote's `>`, the place's first byte, and one column of
+// a space or a tab after it.
+fn quoteContent(line : Line, place : Place) : Place =
+    advanced(line, placedAt(line, place.first + 1, place.firstColumn + 1), 1)
+
+// Report Appendix G.2: whether a line that leaves a container continues the
+// paragraph open there lazily: it is not blank and begins no block, an
+// indented line and a tag alone on its line being a paragraph's, as
+// CommonMark 0.31 has it. Any list marker begins a list there, outside the
+// paragraph.
+fn isLazy(line : Line, place : Place) : Bool =
+    !isBlankAt(line, place)
+        && !(indentAt(place) < 4
+                 && (beginsOther(line, place) || Option.isSome(markerAt(line, place))))
+
+// The stack with the open block closed, then each container the line
+// leaves, the innermost first.
+fn leftClosed(stack : Stack, tip : Option(Leaf), left : List(Container)) : Stack =
+    List.foldLeft(left,
+                  tipClosed(Stack(..stack, containers = List.reverse(left) <> stack.containers),
+                            tip),
+                  fn(acc, _) = containerClosed(acc))
+
+fn tipClosed(stack : Stack, tip : Option(Leaf)) : Stack =
+    match tip {
+        Some(leaf) -> leavesClosed(stack, leafBlocks(leaf))
+      | None -> stack
+    }
+
+// The stack with every container but the document closed.
+fn allClosed(stack : Stack) : Stack =
+    match stack.containers {
+        [_] -> stack
+      | _ -> allClosed(containerClosed(stack))
+    }
+
+// The blocks closed in the innermost container, each with its first line's
+// number.
+fn leavesClosed(stack : Stack, closed : List(#(Int, Block))) : Stack =
+    List.foldLeft(closed, stack, fn(acc, #(number, block)) = leafClosed(acc, number, block))
+
+fn leafClosed(stack : Stack, number : Int, block : Block) : Stack = {
+    let held = blockHeld(stack, block);
+    match stack.keeping {
+        KeepLeaves -> Stack(..held, leaves = #(number, block) :: held.leaves)
+      | KeepBlocks -> held
+    }
+}
+
+// The innermost container closed, as a block of the one around it, or an
+// item of its list.
+fn containerClosed(stack : Stack) : Stack =
+    match stack.containers {
+        QuoteOpen(blocks) :: outer ->
+            blockHeld(Stack(..stack, containers = outer), Quote(List.reverse(blocks)))
+      | ItemOpen(=blocks) :: ListOpen(=marker, =items) :: outer ->
+            Stack(..stack,
+                  containers = ListOpen(=marker, items = List.reverse(blocks) :: items) :: outer)
+      | ListOpen(=marker, =items) :: outer ->
+            blockHeld(Stack(..stack, containers = outer),
+                      Items(start = marker.start, items = List.reverse(items)))
+      | _ ->
+            fault("the document closes with the text alone")
+    }
+
+// The stack with the block among the innermost container's, where the
+// reading keeps blocks; an item holds something either way.
+fn blockHeld(stack : Stack, block : Block) : Stack =
+    match stack.containers {
+        container :: outer ->
+            Stack(..stack, containers = holding(container, block, stack.keeping) :: outer)
+      | [] ->
+            fault("the document is open while the lines are read")
+    }
+
+fn holding(container : Container, block : Block, keeping : Keeping) : Container =
+    match #(container, keeping) {
+        #(ItemOpen(=columns, =blocks), KeepBlocks) ->
+            ItemOpen(=columns, filled = true, blocks = block :: blocks)
+      | #(ItemOpen(=columns, =blocks), KeepLeaves) ->
+            ItemOpen(=columns, filled = true, =blocks)
+      | #(_, KeepLeaves) ->
+            container
+      | #(Document(blocks), KeepBlocks) ->
+            Document(block :: blocks)
+      | #(QuoteOpen(blocks), KeepBlocks) ->
+            QuoteOpen(block :: blocks)
+      | #(ListOpen(), KeepBlocks) ->
+            fault("a list holds items alone")
+    }
+
+// The container opened inside the innermost, which then holds something.
+fn opened(stack : Stack, container : Container) : Stack =
+    match stack.containers {
+        ItemOpen(=columns, =blocks) :: outer ->
+            Stack(..stack,
+                  containers = container :: ItemOpen(=columns, filled = true, =blocks) :: outer)
+      | containers ->
+            Stack(..stack, containers = container :: containers)
+    }
+
+// The stack with a list that is the innermost container closed, since a
+// block other than an item begins outside it.
+fn listEnded(stack : Stack) : Stack =
+    match stack.containers {
+        ListOpen() :: _ -> containerClosed(stack)
+      | _ -> stack
+    }
+
+//
+// Beginning blocks
+//
+
+// Report Appendix G.2: the blocks the line begins at the place, in the
+// innermost container: quotes and list items, inside each of which the
+// line goes on, then a block that holds none, of which a blank line begins
+// none. An indented line begins a code block, and any other the first that
+// begins there of a quote, a heading, a fence, an HTML block, a thematic
+// break, a list item and a paragraph.
+fn blocksBegun(stack : Stack, line : Line, place : Place) : #(Stack, Option(Leaf)) =
+    if isBlankAt(line, place) then
+        #(stack, None)
+    else if indentAt(place) >= 4 then
+        #(listEnded(stack),
+          Some(IndentedOpen(number = line.number,
+                            lines = [textFrom(line, advanced(line, place, 4))])))
+    else match firstByte(line, place) {
+        Some(byte) when byte == rightAngle ->
+            blocksBegun(opened(listEnded(stack), QuoteOpen([])), line, quoteContent(line, place))
+      | Some(byte) when byte == hash ->
+            match atx(textAt(line, place)) {
+                Some(heading) -> #(leafClosed(listEnded(stack), line.number, heading), None)
+              | None -> paragraphBegun(stack, line, place)
+            }
+      | Some(byte) when byte == backtick || byte == tilde ->
+            match fenceOf(textAt(line, place)) {
+                Some(#(_, size, info)) ->
+                    #(listEnded(stack),
+                      Some(FenceOpen(number = line.number,
+                                     mark = byte,
+                                     =size,
+                                     indent = indentAt(place),
+                                     =info,
+                                     lines = [])))
+              | None ->
+                    paragraphBegun(stack, line, place)
+            }
+      | Some(byte) when byte == leftAngle ->
+            htmlBegun(stack, line, place)
+      | _ ->
+            if isRule(line, place) then
+                #(leafClosed(listEnded(stack), line.number, Rule), None)
+            else match markerAt(line, place) {
+                Some(#(marker, columns, content)) ->
+                    blocksBegun(itemOpened(stack, marker, columns), line, content)
+              | None ->
+                    paragraphBegun(stack, line, place)
+            }
+    }
+
+fn paragraphBegun(stack : Stack, line : Line, place : Place) : #(Stack, Option(Leaf)) =
+    #(listEnded(stack), Some(ParagraphOpen(number = line.number, lines = [textAt(line, place)])))
+
+// Report Appendix G.2: an HTML block that begins at the line, its lines as
+// written. One that a mark closes is closed where its first line holds the
+// mark, and a tag alone on its line runs to a blank line.
+fn htmlBegun(stack : Stack, line : Line, place : Place) : #(Stack, Option(Leaf)) = {
+    let text = textAt(line, place);
+    let written = textFrom(line, place);
+    match closingMark(text) {
+        Some(mark) ->
+            if holds(written, mark) then
+                #(leafClosed(listEnded(stack), line.number, Raw([written])), None)
+            else
+                #(listEnded(stack),
+                  Some(RawOpen(number = line.number, closing = Some(mark), lines = [written])))
+      | None ->
+            if isTagAlone(text) then
+                #(listEnded(stack),
+                  Some(RawOpen(number = line.number, closing = None, lines = [written])))
+            else
+                paragraphBegun(stack, line, place)
+    }
+}
+
+// An item of the list that is the innermost container where its marker is
+// of the list's kind, and otherwise of a new list, a list innermost closed
+// first.
+fn itemOpened(stack : Stack, marker : Marker, columns : Int) : Stack = {
+    let item = ItemOpen(=columns, filled = false, blocks = []);
+    match stack.containers {
+        ListOpen(marker = open) :: _ when sameKind(marker, open) -> opened(stack, item)
+      | _ -> opened(opened(listEnded(stack), ListOpen(=marker, items = [])), item)
+    }
+}
+
+// Two markers of one kind: both bullets or both numbers, of one byte.
+fn sameKind(marker : Marker, other : Marker) : Bool =
+    Option.isSome(marker.start) == Option.isSome(other.start) && marker.mark == other.mark
+
+// Report Appendix G.2: whether the line begins at the place a block that
+// ends a paragraph: a quote, a heading, a fence, an HTML block other than
+// a tag alone on its line, a thematic break, or a list item that is not
+// empty and, where it is ordered, begins at 1.
+fn interrupts(line : Line, place : Place) : Bool =
+    indentAt(place) < 4
+        && (beginsOther(line, place)
+                || match markerAt(line, place) {
+                    Some(#(Marker(=start), _, content)) ->
+                        !isBlankAt(line, content) && (start == None || start == Some(1))
+                  | None ->
+                        false
+                })
+
+// Whether the line, indented less than four columns, begins at the place
+// a quote, a heading, a fence, an HTML block other than a tag alone on its
+// line, or a thematic break.
+fn beginsOther(line : Line, place : Place) : Bool =
+    match firstByte(line, place) {
+        Some(byte) when byte == rightAngle -> true
+      | Some(byte) when byte == hash -> atx(textAt(line, place)) != None
+      | Some(byte) when byte == backtick || byte == tilde -> fenceOf(textAt(line, place)) != None
+      | Some(byte) when byte == leftAngle -> htmlOpens(textAt(line, place))
+      | _ -> isRule(line, place)
+    }
+
+//
+// Headings, thematic breaks, and list markers
 //
 
 // A heading of one to six `#`s and the space or the tab after them, the
@@ -538,10 +921,10 @@ fn atx(line : String) : Option(Block) = {
     else if !begins(text, " ") && !begins(text, "\t") then
         None
     else
-        Some(Heading(=level, text = inlines(closed(strippedText(text)))))
+        Some(Heading(=level, text = inlines(withoutClosingMarks(strippedText(text)))))
 }
 
-fn closed(text : String) : String = {
+fn withoutClosingMarks(text : String) : String = {
     let chars = List.reverse(String.toList(text));
     let #(marks, rest) = List.splitWhile(chars, fn(char) = char == '#');
     match #(marks, rest) {
@@ -556,17 +939,237 @@ fn closed(text : String) : String = {
     }
 }
 
-// Report Appendix G.2: three or more of one of `-`, `*`, `_`, spaces and
-// tabs among and after them allowed, as CommonMark 0.31 has a thematic break.
-fn isRule(line : String) : Bool =
-    match List.filter(String.toList(line), fn(char) = !isSpaceOrTab(char)) {
-        first :: rest ->
-            (first == '-' || first == '*' || first == '_')
-                && List.size(rest) >= 2
-                && List.all(rest, fn(char) = char == first)
-      | [] ->
-            fault("a line asked whether it is a rule is not blank")
+// Report Appendix G.2: whether the line is a thematic break from the
+// place's first byte, three or more of one of `-`, `*` and `_`, spaces and
+// tabs among and after them, as CommonMark 0.31 has it.
+fn isRule(line : Line, place : Place) : Bool =
+    place.first >= line.ruleFrom && marksFrom(line, place.first, 0) >= 3
+
+// The bytes from the index that are no space or tab, counted to three.
+fn marksFrom(line : Line, index : Int, count : Int) : Int =
+    if count >= 3 || index >= line.end then
+        count
+    else
+        marksFrom(line,
+                  index + 1,
+                  if isSpaceOrTabByte(Bytes.get(line.bytes, index)) then count else count + 1)
+
+// Report Appendix G.2: the list marker at the place's first byte, with the
+// columns an item's lines are indented by, its marker's and the spaces'
+// after it, and the place where the item's text begins. A marker is a
+// bullet, or one to nine ASCII digits and a `.` or a `)`, followed by a
+// space, a tab or the line's end, on a line that is no thematic break,
+// which CommonMark 0.31 reads first.
+fn markerAt(line : Line, place : Place) : Option(#(Marker, Int, Place)) =
+    match firstByte(line, place) {
+        Some(byte) when byte == hyphen || byte == asterisk || byte == plus ->
+            if isRule(line, place) then
+                None
+            else
+                markerSpaced(line, place, Marker(start = None, mark = byte), 1)
+      | Some(byte) when isAsciiDigit(byte) -> {
+            let digitsEnd = digitsFrom(line.bytes, place.first, 0);
+            let count = digitsEnd - place.first;
+            match Bytes.get(line.bytes, digitsEnd) {
+                Some(delimiter) when count <= 9
+                    && (delimiter == period || delimiter == rightParen) ->
+                    markerSpaced(line,
+                                 place,
+                                 Marker(start = String.toInt(utf8(Bytes.slice(line.bytes,
+                                                                              place.first,
+                                                                              digitsEnd))),
+                                        mark = delimiter),
+                                 count + 1)
+              | _ ->
+                    None
+            }
+        }
+      | _ ->
+            None
     }
+
+// The index after the ASCII digits from the index, ten at most.
+fn digitsFrom(bytes : Bytes, index : Int, count : Int) : Int =
+    match Bytes.get(bytes, index) {
+        Some(byte) when count < 10 && isAsciiDigit(byte) -> digitsFrom(bytes, index + 1, count + 1)
+      | _ -> index
+    }
+
+fn isAsciiDigit(byte : Int) : Bool =
+    byte >= 0x30 && byte <= 0x39
+
+// A marker of `size` bytes at the place's first byte takes one to four
+// columns of spaces and tabs after it, and one of more, or of none before
+// the line's end; none where text follows it directly.
+fn markerSpaced(line : Line,
+                place : Place,
+                marker : Marker,
+                size : Int) : Option(#(Marker, Int, Place)) = {
+    let beyond = placedAt(line, place.first + size, place.firstColumn + size);
+    let spaces = beyond.firstColumn - beyond.column;
+    let marked = indentAt(place) + size;
+    if isBlankAt(line, beyond) then
+        Some(#(marker, marked + 1, beyond))
+    else if spaces == 0 then
+        None
+    else if spaces > 4 then
+        Some(#(marker, marked + 1, advanced(line, beyond, 1)))
+    else
+        Some(#(marker, marked + spaces, firstPlace(beyond)))
+}
+
+//
+// The open block
+//
+
+// Report Appendix G.2: what the open block does with a line that continues
+// every container, at the place after them. A paragraph runs to a blank
+// line or a line that begins another block, and a line of `=` or `-` under
+// it makes it a heading. A fenced block runs to a closing fence of its
+// character at least as long, its lines without the indentation its
+// opening fence had. An indented block runs to a line indented less than
+// four columns, blank lines among its lines. An HTML block runs to the
+// line that holds its closing mark, or to a blank line.
+fn taking(leaf : Leaf, line : Line, place : Place) : Taking =
+    match leaf {
+        ParagraphOpen(=number, =lines) ->
+            paragraphTaking(number, lines, line, place)
+      | FenceOpen(=number, =mark, =size, =indent, =info, =lines) ->
+            if closesFence(line, place, mark, size) then
+                Taken(closed = leafBlocks(leaf), tip = None)
+            else {
+                let text = textFrom(line, advanced(line, place, indent));
+                Taken(closed = [],
+                      tip = Some(FenceOpen(=number,
+                                           =mark,
+                                           =size,
+                                           =indent,
+                                           =info,
+                                           lines = text :: lines)))
+            }
+      | IndentedOpen(=number, =lines) ->
+            if isBlankAt(line, place) || indentAt(place) >= 4 then
+                Taken(closed = [],
+                      tip = Some(IndentedOpen(=number,
+                                              lines = textFrom(line, advanced(line, place, 4))
+                                                  :: lines)))
+            else
+                Passed(leafBlocks(leaf))
+      | RawOpen(=number, closing = None, =lines) ->
+            if isBlankAt(line, place) then
+                Taken(closed = leafBlocks(leaf), tip = None)
+            else
+                Taken(closed = [],
+                      tip = Some(RawOpen(=number,
+                                         closing = None,
+                                         lines = textFrom(line, place) :: lines)))
+      | RawOpen(=number, closing = Some(mark), =lines) -> {
+            let written = textFrom(line, place);
+            let open = RawOpen(=number, closing = Some(mark), lines = written :: lines);
+            if holds(written, mark) then
+                Taken(closed = leafBlocks(open), tip = None)
+            else
+                Taken(closed = [], tip = Some(open))
+        }
+      | TableOpen(=number, =columns, =rows, =gained) ->
+            tableTaking(TableOpen(=number, =columns, =rows, =gained), line, place)
+    }
+
+// A paragraph's lines, without the spaces and tabs before each, end at a
+// blank line, at an underline, which makes them a heading at their first
+// line, and at a line that begins another block. A delimiter row under the
+// paragraph's last line makes that line a table's first, and the
+// paragraph ends before it, as in GitHub's (report Appendix G.2).
+fn paragraphTaking(number : Int, lines : List(String), line : Line, place : Place) : Taking =
+    if isBlankAt(line, place) then
+        Taken(closed = [#(number, Paragraph(textOf(lines)))], tip = None)
+    else {
+        let level = if indentAt(place) < 4 then underlineAt(line, place) else 0;
+        if level > 0 then
+            Taken(closed = [#(number, Heading(=level, text = textOf(lines)))], tip = None)
+        else match tableUnder(number, lines, line, place) {
+            Some(#(closed, table)) ->
+                Taken(=closed, tip = Some(table))
+          | None ->
+                if interrupts(line, place) then
+                    Passed([#(number, Paragraph(textOf(lines)))])
+                else
+                    Taken(closed = [],
+                          tip = Some(ParagraphOpen(=number, lines = textAt(line, place) :: lines)))
+        }
+    }
+
+fn textOf(lines : List(String)) : List(Inline) =
+    inlines(String.join(List.reverse(lines), "\n"))
+
+// The level of the setext underline at the place's first byte, as
+// `underlineLevel` reads it, or 0.
+fn underlineAt(line : Line, place : Place) : Int =
+    match firstByte(line, place) {
+        Some(byte) when byte == equals || byte == hyphen -> underlineLevel(textAt(line, place))
+      | _ -> 0
+    }
+
+// 1 for a line of `=`, 2 for a line of `-`, either followed by spaces or
+// tabs alone, as CommonMark 0.31 has a setext underline (report Appendix
+// G.2); 0 for any other. The line is read from its end.
+fn underlineLevel(line : String) : Int = {
+    let #(_, marks) = List.splitWhile(List.reverse(String.toList(line)), isSpaceOrTab);
+    match marks {
+        char :: rest when (char == '=' || char == '-')
+            && List.all(rest, fn(other) = other == char) -> if char == '=' then 1 else 2
+      | _ -> 0
+    }
+}
+
+// Whether the line closes a fence of the byte and the length: indented less
+// than four columns, as many of the byte or more, then spaces and tabs
+// alone.
+fn closesFence(line : Line, place : Place, mark : Int, size : Int) : Bool =
+    indentAt(place) < 4
+        && {
+            let run = runEnd(line.bytes, line.end, place.first, mark);
+            run - place.first >= size && run >= line.end
+        }
+
+// The blocks an open block closes as, each with its first line's number: a
+// fenced block's is its code's first line, or its fence's where it has no
+// code, and an indented block leaves the blank lines after its last.
+fn leafBlocks(leaf : Leaf) : List(#(Int, Block)) =
+    match leaf {
+        ParagraphOpen(=number, =lines) ->
+            [#(number, Paragraph(textOf(lines)))]
+      | FenceOpen(=number, =info, =lines) ->
+            [#(if List.isEmpty(lines) then number else number + 1,
+               Code(=info, lines = List.reverse(lines)))]
+      | IndentedOpen(=number, =lines) -> {
+            let #(_, kept) = List.splitWhile(lines, isBlank);
+            [#(number, Code(info = "", lines = List.reverse(kept)))]
+        }
+      | RawOpen(=number, =lines) ->
+            [#(number, Raw(List.reverse(lines)))]
+      | TableOpen(=number, =columns, =rows) ->
+            [#(number, Table(=columns, rows = List.reverse(rows)))]
+    }
+
+// Report Appendix G.2: whether the line holds only spaces and tabs, as
+// CommonMark 0.31 has a blank line, or nothing.
+fn isBlank(line : String) : Bool =
+    List.all(String.toList(line), isSpaceOrTab)
+
+fn isSpaceOrTab(char : Char) : Bool =
+    char == ' ' || char == '\t'
+
+// A line's structure is read by code point, as CommonMark 0.31 reads it,
+// and not by grapheme, of which a space and a combining mark after it are
+// one (report Appendix E.5): whether a text begins with the code points of
+// `prefix`, and whether it holds those of `part`. A UTF-8 text's code
+// points stand where its octets do.
+fn begins(text : String, prefix : String) : Bool =
+    Bytes.startsWith(String.toUtf8(text), String.toUtf8(prefix))
+
+fn holds(text : String, part : String) : Bool =
+    Bytes.contains(String.toUtf8(text), String.toUtf8(part))
 
 // An opening fence: its character, its length, and its info string, the
 // text after the fence without the spaces and tabs at its ends, as
@@ -585,272 +1188,9 @@ fn fenceOf(line : String) : Option(#(Char, Int, String)) =
             None
     }
 
-// A fenced block runs to a closing fence of its character at least as
-// long as the opening one, or to the end of the document; its lines lose
-// the indentation the opening fence had. Its number is its code's first
-// line, the one after the fence at `number`, and the fence's where it has
-// no code (report Appendix G.2).
-fn fenced(mark : Char,
-          size : Int,
-          info : String,
-          fenceIndent : Int,
-          lines : List(String),
-          number : Int,
-          acc : List(String)) : Opened =
-    match lines {
-        [] ->
-            fencedCode(info, number, acc, 0, [])
-      | line :: rest ->
-            if closes(line, mark, size) then
-                fencedCode(info, number, acc, 1, rest)
-            else
-                fenced(mark,
-                       size,
-                       info,
-                       fenceIndent,
-                       rest,
-                       number,
-                       dedented(line, fenceIndent) :: acc)
-    }
-
-// A fenced block's code, read last first, its fence at `number` and a
-// closing fence's line after it where `closing` is 1.
-fn fencedCode(info : String,
-              number : Int,
-              acc : List(String),
-              closing : Int,
-              later : List(String)) : Opened = {
-    let first = if acc == [] then number else number + 1;
-    leaf(Code(=info, lines = List.reverse(acc)),
-         first,
-         number + 1 + List.size(acc) + closing,
-         later)
-}
-
-fn closes(line : String, mark : Char, size : Int) : Bool =
-    indent(line) < 4
-        && {
-            let #(marks, rest) =
-                List.splitWhile(String.toList(unindented(line)), fn(char) = char == mark);
-            List.size(marks) >= size && isBlank(String.fromList(rest))
-        }
-
-// An indented block is its lines indented four columns or more, the blank
-// lines between them included and those after them left.
-fn indented(lines : List(String), number : Int, acc : List(String)) : Opened =
-    match lines {
-        line :: rest when isBlank(line) || indent(line) >= 4 ->
-            indented(rest, number, dedented(line, 4) :: acc)
-      | _ -> {
-            let #(blanks, kept) = List.splitWhile(acc, isBlank);
-            leaf(Code(info = "", lines = List.reverse(kept)),
-                 number,
-                 number + List.size(kept),
-                 List.map(blanks, fn(_) = "") <> lines)
-        }
-    }
-
 //
-// Block quotes, lists, HTML, and paragraphs
+// HTML
 //
-
-// A block quote is its lines that begin with `>`, without it and a space
-// after it, and the lines of a paragraph that continue it lazily.
-fn quoted(lines : List(String), number : Int, acc : List(String)) : Opened =
-    match lines {
-        line :: rest when indent(line) < 4 && begins(unindented(line), ">") -> {
-            let inside = afterChars(unindented(line), 1);
-            quoted(rest,
-                   number,
-                   (if begins(inside, " ") then dedented(inside, 1) else inside) :: acc)
-        }
-      | line :: rest when continues(line, acc) ->
-            quoted(rest, number, lazily(line) :: acc)
-      | _ -> {
-            let #(inner, leaves) = blocks(List.reverse(acc), number);
-            Opened(blocks = [Quote(inner)], =leaves, next = number + List.size(acc), later = lines)
-        }
-    }
-
-// A lazy line as the paragraph it continues holds it. A line of `=` or `-`
-// is its text, since a lazy line is no underline in CommonMark, and is
-// escaped so that the blocks read again keep it text.
-fn lazily(line : String) : String =
-    if underlineLevel(unindented(line)) > 0 then "\\" <> unindented(line) else line
-
-// A line continues a paragraph lazily when the line before it was
-// paragraph text, and not a heading, a rule or a fence, and it begins no
-// block of its own.
-fn continues(line : String, before : List(String)) : Bool =
-    match before {
-        previous :: _ ->
-            !isBlank(line)
-                && !isBlank(previous)
-                && !interrupts(line)
-                && indent(previous) < 4
-                && isParagraphText(unindented(previous))
-      | [] ->
-            fault("a quote and an item hold their first line before a line continues them")
-    }
-
-// Whether a line begins a block other than a paragraph, and so ends one.
-fn interrupts(line : String) : Bool =
-    indent(line) < 4
-        && {
-            let text = unindented(line);
-            atx(text) != None
-                || isRule(text)
-                || fenceOf(text) != None
-                || begins(text, ">")
-                || htmlOpens(text)
-                || markerInterrupts(text)
-        }
-
-// A list interrupts a paragraph only with an item that is not empty, and
-// an ordered one only when it starts at 1.
-fn markerInterrupts(line : String) : Bool =
-    match markerOf(line) {
-        Some(Marker(=start, =width)) ->
-            !isBlank(afterChars(line, width)) && (start == None || start == Some(1))
-      | None ->
-            false
-    }
-
-fn isParagraphText(line : String) : Bool =
-    atx(line) == None && !isRule(line) && fenceOf(line) == None
-
-fn markerOf(line : String) : Option(Marker) =
-    match String.toList(line) {
-        char :: rest when char == '-' || char == '*' || char == '+' ->
-            spaced(None, char, 1, rest)
-      | chars -> {
-            // a list number is ASCII digits, where `Char.isDigit` is any script's
-            let #(digits, rest) = List.splitWhile(chars, Char.isAsciiDigit);
-            match rest {
-                delimiter :: later when (delimiter == '.' || delimiter == ')')
-                    && digits != []
-                    && List.size(digits) <= 9 ->
-                    spaced(String.toInt(String.fromList(digits)),
-                           delimiter,
-                           List.size(digits) + 1,
-                           later)
-              | _ ->
-                    None
-            }
-        }
-    }
-
-// The marker is followed by one to four spaces, or by the end of the
-// line; more than four leave the rest to the item as indentation.
-fn spaced(start : Option(Int), mark : Char, size : Int, rest : List(Char)) : Option(Marker) = {
-    let #(spaces, text) = List.splitWhile(rest, fn(char) = char == ' ');
-    let count = List.size(spaces);
-    if text == [] || count > 4 then
-        Some(Marker(=start, =mark, width = size + 1))
-    else if count == 0 then
-        None
-    else
-        Some(Marker(=start, =mark, width = size + count))
-}
-
-// A list is its items while each begins with a marker of the same kind,
-// `number` the number of the line the next item would begin at, and
-// `items` the items read and `leaves` the blocks that hold no block in
-// them, each last first, so that a list's work grows with its items and not
-// with their square.
-fn listed(lines : List(String),
-          number : Int,
-          first : Marker,
-          items : List(List(Block)),
-          leaves : List(#(Int, Block))) : Opened =
-    match lines {
-        line :: rest ->
-            match markerOf(unindented(line)) {
-                Some(Marker(=width) as marker) when indent(line) < 4 && sameKind(marker, first) -> {
-                    let column = indent(line) + width;
-                    let expanded = spacedPrefix(line);
-                    let text = afterChars(expanded, column);
-                    let #(body, later) = itemLines(rest, column, [text]);
-                    let #(item, itemLeaves) = blocks(body, number);
-                    let more = item :: items;
-                    let moreLeaves = List.reverse(itemLeaves) <> leaves;
-                    let following = number + List.size(body);
-                    match later {
-                        next :: _ when isBlank(next) -> {
-                            let #(blanks, beyond) = List.splitWhile(later, isBlank);
-                            match beyond {
-                                nextItem :: _ when startsItem(nextItem, first) ->
-                                    listed(beyond,
-                                           following + List.size(blanks),
-                                           first,
-                                           more,
-                                           moreLeaves)
-                              | _ ->
-                                    listOf(first, more, moreLeaves, following, later)
-                            }
-                        }
-                      | _ ->
-                            listed(later, following, first, more, moreLeaves)
-                    }
-                }
-              | _ ->
-                    listOf(first, items, leaves, number, lines)
-            }
-      | [] ->
-            listOf(first, items, leaves, number, [])
-    }
-
-// A list of the items and their leaves, each read last first.
-fn listOf(marker : Marker,
-          items : List(List(Block)),
-          leaves : List(#(Int, Block)),
-          next : Int,
-          later : List(String)) : Opened =
-    Opened(blocks = [Items(start = marker.start, items = List.reverse(items))],
-           leaves = List.reverse(leaves),
-           =next,
-           =later)
-
-// Two markers of one kind: both bullets or both numbers, of one character.
-fn sameKind(marker : Marker, first : Marker) : Bool =
-    Option.isSome(marker.start) == Option.isSome(first.start) && marker.mark == first.mark
-
-fn startsItem(line : String, first : Marker) : Bool =
-    indent(line) < 4
-        && match markerOf(unindented(line)) {
-            Some(marker) -> sameKind(marker, first)
-          | None -> false
-        }
-
-// An item's lines after its first: those indented to its text, the blank
-// lines followed by one, and the lines of a paragraph that continue it
-// lazily.
-fn itemLines(lines : List(String),
-             column : Int,
-             acc : List(String)) : #(List(String), List(String)) =
-    match lines {
-        [] ->
-            #(List.reverse(acc), [])
-      | line :: rest ->
-            if isBlank(line) then match List.find(rest, fn(following) = !isBlank(following)) {
-                Some(next) when indent(next) >= column -> itemLines(rest, column, "" :: acc)
-              | _ -> #(List.reverse(acc), lines)
-            } else if indent(line) >= column then
-                itemLines(rest, column, dedented(line, column) :: acc)
-            else if continues(line, acc) && markerOf(unindented(line)) == None then
-                itemLines(rest, column, lazily(unindented(line)) :: acc)
-            else
-                #(List.reverse(acc), lines)
-    }
-
-// An HTML block begins with a comment, a declaration, a processing
-// instruction, or a tag alone on its line. One of the first three runs to
-// the line that holds its closing mark, blank lines and all, as
-// CommonMark's start conditions 2 to 5 have it, and a tag to a blank line.
-// A tag with text after it on its line is inline HTML, which stays in the
-// text, and `<` before a URL is an autolink and not HTML.
-fn isHtml(line : String) : Bool =
-    htmlOpens(line) || isTagAlone(line)
 
 // What begins an HTML block wherever it stands, and so ends a paragraph: a
 // comment, a declaration, a processing instruction, a CDATA section, each
@@ -860,26 +1200,22 @@ fn htmlOpens(line : String) : Bool =
 
 // A tag alone on its line, `<div>` or `</div>`, spaces or tabs alone after
 // it (report Appendix G.2), which begins an HTML block but does not end a
-// paragraph.
+// paragraph. A `:` or an `@` in its name makes it an autolink's, and one in
+// an attribute's value is the tag's.
 fn isTagAlone(line : String) : Bool = {
     let #(_, kept) = List.splitWhile(List.reverse(String.toList(line)), isSpaceOrTab);
     match List.reverse(kept) {
         '<' :: first :: rest -> {
             let #(tag, beyond) = List.splitWhile(rest, fn(char) = char != '>');
+            let #(name, _) = List.splitWhile(tag, fn(char) = !isSpaceOrTab(char));
             (Char.isAsciiLetter(first) || first == '/')
                 && beyond == ['>']
-                && !List.any(tag, fn(char) = char == ':' || char == '@')
+                && !List.any(name, fn(char) = char == ':' || char == '@')
         }
       | _ ->
             false
     }
 }
-
-fn raw(lines : List(String), number : Int, acc : List(String)) : Opened =
-    match lines {
-        line :: rest when !isBlank(line) -> raw(rest, number, line :: acc)
-      | _ -> leaf(Raw(List.reverse(acc)), number, number + List.size(acc), lines)
-    }
 
 // The mark that closes a comment, a processing instruction, a CDATA
 // section or a declaration, by what opens it; none for a tag.
@@ -895,87 +1231,39 @@ fn closingMark(line : String) : Option(String) =
       | _ -> None
     }
 
-// The lines to the one that holds the closing mark, the first among them,
-// so that `<!-- note -->` is a block of one line; to the end where none
-// does.
-fn closedRaw(mark : String, lines : List(String), number : Int, acc : List(String)) : Opened =
-    match lines {
-        [] ->
-            leaf(Raw(List.reverse(acc)), number, number + List.size(acc), [])
-      | line :: rest ->
-            if holds(line, mark) then
-                leaf(Raw(List.reverse(line :: acc)), number, number + List.size(acc) + 1, rest)
-            else
-                closedRaw(mark, rest, number, line :: acc)
-    }
-
-// A paragraph runs to a blank line or a line that begins another block; a
-// line of `=` or `-` under it makes it a heading, at its text's first line.
-// A line of it that a delimiter row follows begins a table, and the
-// paragraph ends before it, as in GitHub's (report Appendix G.2). `next` is
-// the number of the first of `lines`.
-fn paragraph(lines : List(String), number : Int, next : Int, acc : List(String)) : Opened =
-    match lines {
-        line :: rest when indent(line) < 4 && underlineLevel(unindented(line)) > 0 ->
-            leaf(Heading(level = underlineLevel(unindented(line)), text = textOf(acc)),
-                 number,
-                 next + 1,
-                 rest)
-      | line :: rest when !isBlank(line) && !interrupts(line) ->
-            match tableStart(line, rest, next) {
-                Some(table) -> {
-                    let text = Paragraph(textOf(acc));
-                    Opened(blocks = text :: table.blocks,
-                           leaves = #(number, text) :: table.leaves,
-                           next = table.next,
-                           later = table.later)
-                }
-              | None ->
-                    paragraph(rest, number, next + 1, unindented(line) :: acc)
-            }
-      | _ ->
-            leaf(Paragraph(textOf(acc)), number, next, lines)
-    }
-
-fn textOf(lines : List(String)) : List(Inline) =
-    inlines(String.join(List.reverse(lines), "\n"))
-
-// 1 for a line of `=`, 2 for a line of `-`, either followed by spaces or
-// tabs alone, as CommonMark 0.31 has a setext underline (report Appendix
-// G.2); 0 for any other. The line is read from its end.
-fn underlineLevel(line : String) : Int = {
-    let #(_, marks) = List.splitWhile(List.reverse(String.toList(line)), isSpaceOrTab);
-    match marks {
-        char :: rest when (char == '=' || char == '-')
-            && List.all(rest, fn(other) = other == char) -> if char == '=' then 1 else 2
-      | _ -> 0
-    }
-}
-
 //
 // Tables
 //
 
-// A table begins at a line that begins no other block, since the openers
-// before this one are tried first, or at a paragraph's line, which
-// `paragraph` gives it, followed by a delimiter row of as many cells, both
-// lines holding a `|` (report Appendix G.2). A paragraph asks it at each
-// line, so a line of text under one is refused at its first character that
-// no delimiter row holds, before either line is split into cells.
-fn tableStart(line : String, rest : List(String), number : Int) : Option(Opened) =
-    match rest {
-        next :: later when holds(next, "|")
-            && List.all(String.toList(next), isDelimiterChar)
-            && indent(next) < 4
-            && holds(line, "|") -> {
-            let headings = cellTexts(line);
-            match alignmentsOf(next) {
+// The most empty cells the rows of a table gain together (report Appendix
+// G.2).
+let mostEmptyCells = 524288
+
+// Report Appendix G.2: the table a delimiter row at the place begins under
+// the paragraph's last line, of as many cells, both holding a `|`, and the
+// paragraph of the lines before it, where there are any. The row is
+// refused at its first byte that no delimiter row holds, before either
+// line is split into cells.
+fn tableUnder(number : Int,
+              lines : List(String),
+              line : Line,
+              place : Place) : Option(#(List(#(Int, Block)), Leaf)) =
+    match lines {
+        heading :: before when indentAt(place) < 4
+            && isDelimiterRow(line.bytes, place.index, false)
+            && holds(heading, "|") -> {
+            let headings = cellTexts(heading);
+            match alignmentsOf(textFrom(line, place)) {
                 Some(alignments) when List.size(alignments) == List.size(headings) -> {
                     let columns =
                         List.map(List.zip(headings, alignments),
                                  fn(#(text, alignment)) = Column(text = inlines(text), =alignment));
-                    let #(rows, beyond) = tableRows(later, List.size(columns), []);
-                    Some(leaf(Table(=columns, =rows), number, number + 2 + List.size(rows), beyond))
+                    let closed = if List.isEmpty(before) then
+                        []
+                    else
+                        [#(number, Paragraph(textOf(before)))];
+                    Some(#(closed,
+                           TableOpen(number = line.number - 1, =columns, rows = [], gained = 0)))
                 }
               | _ ->
                     None
@@ -985,9 +1273,54 @@ fn tableStart(line : String, rest : List(String), number : Int) : Option(Opened)
             None
     }
 
-// What a delimiter row holds: `|`, `-`, `:`, spaces and tabs.
-fn isDelimiterChar(char : Char) : Bool =
-    char == '|' || char == '-' || char == ':' || isSpaceOrTab(char)
+// Whether the bytes from the index are a delimiter row's, `|`, `-`, `:`,
+// spaces and tabs, a `|` among them; `piped` where one was read.
+fn isDelimiterRow(bytes : Bytes, index : Int, piped : Bool) : Bool =
+    match Bytes.get(bytes, index) {
+        Some(byte) when byte == pipe ->
+            isDelimiterRow(bytes, index + 1, true)
+      | Some(byte) when byte == hyphen || byte == colon || byte == space || byte == tab ->
+            isDelimiterRow(bytes, index + 1, piped)
+      | Some(_) ->
+            false
+      | None ->
+            piped
+    }
+
+// A table's rows run to a blank line or a line that begins another block,
+// each with a cell for every column: an empty one for each it lacks, and
+// none for those beyond. They gain `mostEmptyCells` empty cells at most
+// together, and a line whose row would need more begins none, the table
+// ending before it (report Appendix G.2).
+fn tableTaking(table : Leaf, line : Line, place : Place) : Taking =
+    match table {
+        TableOpen(=number, =columns, =rows, =gained) ->
+            if isBlankAt(line, place) then
+                Taken(closed = leafBlocks(table), tip = None)
+            else if interrupts(line, place) then
+                Passed(leafBlocks(table))
+            else {
+                let count = List.size(columns);
+                let cells = List.take(cellTexts(textFrom(line, place)), count);
+                let lacking = count - List.size(cells);
+                if gained + lacking > mostEmptyCells then
+                    Passed(leafBlocks(table))
+                else
+                    Taken(closed = [],
+                          tip = Some(TableOpen(=number,
+                                               =columns,
+                                               rows = fitted(List.map(cells, inlines), count)
+                                                   :: rows,
+                                               gained = gained + lacking)))
+            }
+      | _ ->
+            fault("a table's rows are read while a table is open")
+    }
+
+// A row with a cell for every column: an empty one for each it lacks, and
+// none for those beyond.
+fn fitted(row : TableRow, count : Int) : TableRow =
+    List.take(row, count) <> List.repeat([], count - List.size(row))
 
 // The cells of a table's line: its text without a `|` at its start or one
 // no backslash escapes at its end, split at each `|` no backslash escapes.
@@ -1042,60 +1375,9 @@ fn alignmentOf(cell : String) : Option(Alignment) = {
         Some(LeftAligned)
 }
 
-// A table's rows: its lines to a blank line or one that begins another
-// block, each with a cell for every column.
-fn tableRows(lines : List(String),
-             count : Int,
-             acc : List(TableRow)) : #(List(TableRow), List(String)) =
-    match lines {
-        line :: rest when !isBlank(line) && !interrupts(line) ->
-            tableRows(rest, count, fitted(List.map(cellTexts(line), inlines), count) :: acc)
-      | _ ->
-            #(List.reverse(acc), lines)
-    }
-
-// A row with a cell for every column: an empty one for each it lacks, and
-// none for those beyond.
-fn fitted(row : TableRow, count : Int) : TableRow =
-    List.take(row, count) <> List.repeat([], count - List.size(row))
-
 //
 // Reading the inlines
 //
-
-// The ASCII bytes the inline reader names, each by its character. Every
-// mark is one, so the text's bytes cut at a mark are UTF-8.
-let tab = 0x09
-
-let lineFeed = 0x0A
-
-let space = 0x20
-
-let exclamation = 0x21
-
-let doubleQuote = 0x22
-
-let singleQuote = 0x27
-
-let leftParen = 0x28
-
-let rightParen = 0x29
-
-let asterisk = 0x2A
-
-let leftAngle = 0x3C
-
-let rightAngle = 0x3E
-
-let leftBracket = 0x5B
-
-let backslash = 0x5C
-
-let rightBracket = 0x5D
-
-let underscore = 0x5F
-
-let backtick = 0x60
 
 // Report Appendix G.2: the inlines of the text without the spaces and tabs
 // at its ends, read in one pass over its bytes as CommonMark 0.31 reads
@@ -1514,29 +1796,42 @@ fn trimmedEnd(bytes : Bytes, tokens : List(Token)) : List(Token) =
             tokens
     }
 
-// The URL of a link whose `]` stands before the index, and the index after
-// its `)`: a `(`, the URL, an optional title, and `)`.
+// Report Appendix G.2: the URL of a link whose `]` stands before the index,
+// and the index after its `)`, as CommonMark 0.31 reads an inline link: a
+// `(`, a destination, a title, and a `)`, with spaces, tabs and a line's
+// end between them. A destination between `<` and `>` may hold spaces, and
+// another runs to a space, a tab, a line's end, a control character or the
+// `)` that balances, and may be empty.
 fn linkTail(reader : Reader, index : Int) : #(Option(#(String, Int)), Reader) =
     if byteAt(reader, index) != Some(leftParen) then
         #(None, reader)
-    else if byteAt(reader, index + 1) == Some(leftAngle) then
-        enclosedUrl(reader, index + 2)
-    else
-        destinationUrl(reader, index + 1)
+    else {
+        let start = gapEnd(reader.bytes, reader.end, index + 1);
+        match byteAt(reader, start) {
+            Some(byte) when byte == leftAngle -> enclosedUrl(reader, start + 1)
+          | Some(byte) when byte == rightParen -> #(Some(#("", start + 1)), reader)
+          | _ -> destinationUrl(reader, start)
+        }
+    }
+
+// The index of the first byte at or after the index that is no space, tab
+// or line feed, or the end.
+fn gapEnd(bytes : Bytes, end : Int, index : Int) : Int =
+    if index < end && isGap(Bytes.get(bytes, index)) then gapEnd(bytes, end, index + 1) else index
+
+fn isGap(byte : Option(Int)) : Bool =
+    byte == Some(space) || byte == Some(tab) || byte == Some(lineFeed)
 
 // A URL between `<` and `>`, which may hold spaces, then `)` or a title
-// after a space or a line's end.
+// after a space, a tab or a line's end.
 fn enclosedUrl(reader : Reader, index : Int) : #(Option(#(String, Int)), Reader) =
     match enclosed(reader, index, index, []) {
         Some(#(close, pieces)) -> {
             let url = utf8(Bytes.join(pieces, <<>>));
             match byteAt(reader, close + 1) {
-                Some(byte) when byte == rightParen ->
-                    #(Some(#(url, close + 2)), reader)
-              | Some(byte) when byte == space || byte == lineFeed ->
-                    titledUrl(reader, url, close + 1)
-              | _ ->
-                    #(None, reader)
+                Some(byte) when byte == rightParen -> #(Some(#(url, close + 2)), reader)
+              | byte when isGap(byte) -> titledUrl(reader, url, close + 1)
+              | _ -> #(None, reader)
             }
         }
       | None ->
@@ -1544,9 +1839,9 @@ fn enclosedUrl(reader : Reader, index : Int) : #(Option(#(String, Int)), Reader)
     }
 
 // The index of the `>` that closes a URL in angle brackets, and the URL's
-// bytes: a line's end or a `<` within it makes none, and a backslash
-// escapes the character after it. The search ends at the next `<`, where
-// a later one begins, so each byte is passed once.
+// bytes: a line's end or a `<` within it makes none, and a backslash before
+// ASCII punctuation escapes it. The search ends at the next `<`, where a
+// later one begins, so each byte is passed once.
 fn enclosed(reader : Reader,
             index : Int,
             pending : Int,
@@ -1556,7 +1851,7 @@ fn enclosed(reader : Reader,
             Some(#(index, List.reverse(Bytes.slice(reader.bytes, pending, index) :: pieces)))
       | Some(byte) when byte == backslash ->
             match byteAt(reader, index + 1) {
-                Some(next) when next != lineFeed ->
+                Some(next) when isAsciiPunctuation(next) ->
                     enclosed(reader,
                              index + 2,
                              index + 1,
@@ -1570,34 +1865,70 @@ fn enclosed(reader : Reader,
             None
     }
 
-// A URL that runs to a space, a line's end or the `)` that balances, and
-// a title after a space.
+// A URL that runs to a space, a tab, a line's end, a control character or
+// the `)` that balances, a backslash before ASCII punctuation escaping it,
+// and a title after a space, a tab or a line's end.
 fn destinationUrl(reader : Reader, index : Int) : #(Option(#(String, Int)), Reader) = {
     let #(close, ahead) = destinationEnd(reader, index);
     let reader = Reader(..reader, =ahead);
     match close {
         Some(end) -> {
-            let url = utf8(Bytes.slice(reader.bytes, index, end));
-            if byteAt(reader, end) == Some(rightParen) then
-                #(Some(#(url, end + 1)), reader)
-            else
-                titledUrl(reader, url, end)
+            let url = unescaped(reader.bytes, index, end);
+            match byteAt(reader, end) {
+                Some(byte) when byte == rightParen -> #(Some(#(url, end + 1)), reader)
+              | byte when isGap(byte) -> titledUrl(reader, url, end)
+              | _ -> #(None, reader)
+            }
         }
       | None ->
             #(None, reader)
     }
 }
 
+// The text of the bytes from the index to the end, each backslash before
+// ASCII punctuation dropped.
+fn unescaped(bytes : Bytes, index : Int, end : Int) : String = {
+    let pieces = escapesDropped(bytes, index, index, end, []);
+    utf8(Bytes.join(pieces, <<>>))
+}
+
+// The pieces between the escaping backslashes from `index`, `pending`
+// where the piece being read begins, the last first until the end.
+fn escapesDropped(bytes : Bytes,
+                  index : Int,
+                  pending : Int,
+                  end : Int,
+                  pieces : List(Bytes)) : List(Bytes) =
+    match Bytes.indexOf(Bytes.slice(bytes, index, end), <<backslash>>) {
+        Some(offset) -> {
+            let at = index + offset;
+            match Bytes.get(bytes, at + 1) {
+                Some(next) when at + 1 < end && isAsciiPunctuation(next) ->
+                    escapesDropped(bytes,
+                                   at + 2,
+                                   at + 1,
+                                   end,
+                                   Bytes.slice(bytes, pending, at) :: pieces)
+              | _ ->
+                    escapesDropped(bytes, at + 1, pending, end, pieces)
+            }
+        }
+      | None ->
+            List.reverse(Bytes.slice(bytes, pending, end) :: pieces)
+    }
+
 fn titledUrl(reader : Reader, url : String, gap : Int) : #(Option(#(String, Int)), Reader) = {
     let #(next, reader) = titled(reader, gap);
     #(Option.map(next, fn(index) = #(url, index)), reader)
 }
 
-// Where a destination that begins at `start`, after a `](`, ends. The
-// parentheses are read ahead once: each destination that begins after a
-// `](` they pass waits at its depth, and ends at the first space or line's
-// end, or at the `)` that closes its depth. A `]` is read in order, so a
-// destination at or past where they stopped begins them afresh.
+// Where a destination that begins at `start` ends. The parentheses are
+// read ahead once: each destination that begins after a `](` and the
+// spaces, tabs and line's end after it waits at its depth, and ends at the
+// first space, tab, line's end or control character once it has begun, or
+// at the `)` that closes its depth. A backslash before ASCII punctuation
+// escapes it. A `]` is read in order, so a destination at or past where
+// they stopped begins them afresh.
 fn destinationEnd(reader : Reader, start : Int) : #(Option(Int), Ahead) =
     if start >= reader.ahead.index then
         aheadTo(reader.bytes,
@@ -1615,17 +1946,21 @@ fn aheadTo(bytes : Bytes, end : Int, ahead : Ahead, start : Int) : #(Option(Int)
             if ahead.index >= end then
                 #(None, ahead)
             else
-                aheadTo(bytes, end, stepped(bytes, ahead), start)
+                aheadTo(bytes, end, stepped(bytes, end, ahead), start)
     }
 
-// The parentheses read one byte further.
-fn stepped(bytes : Bytes, ahead : Ahead) : Ahead = {
+// The parentheses read one byte further, or two where a backslash escapes
+// the second.
+fn stepped(bytes : Bytes, end : Int, ahead : Ahead) : Ahead = {
     let index = ahead.index;
     match Bytes.get(bytes, index) {
-        Some(byte) when byte == leftParen -> {
+        Some(byte) when byte == backslash
+            && Option.map(Bytes.get(bytes, index + 1), isAsciiPunctuation) == Some(true) ->
+            Ahead(..ahead, index = index + 2)
+      | Some(byte) when byte == leftParen -> {
             let depth = ahead.depth + 1;
             let waiting = if Bytes.get(bytes, index - 1) == Some(rightBracket) then
-                #(depth, index + 1) :: ahead.waiting
+                #(depth, gapEnd(bytes, end, index + 1)) :: ahead.waiting
             else
                 ahead.waiting;
             Ahead(..ahead, index = index + 1, =depth, =waiting)
@@ -1638,11 +1973,13 @@ fn stepped(bytes : Bytes, ahead : Ahead) : Ahead = {
                   =waiting,
                   found = endsFound(ahead.found, ended, index))
         }
-      | Some(byte) when byte == space || byte == lineFeed ->
+      | Some(byte) when byte <= space || byte == 0x7F -> {
+            let #(waiting, begun) = List.splitWhile(ahead.waiting, fn(#(_, start)) = start > index);
             Ahead(..ahead,
                   index = index + 1,
-                  waiting = [],
-                  found = endsFound(ahead.found, ahead.waiting, index))
+                  =waiting,
+                  found = endsFound(ahead.found, begun, index))
+        }
       | _ ->
             Ahead(..ahead, index = index + 1)
     }
@@ -1651,78 +1988,151 @@ fn stepped(bytes : Bytes, ahead : Ahead) : Ahead = {
 fn endsFound(found : Map(Int, Int), ended : List(#(Int, Int)), index : Int) : Map(Int, Int) =
     List.foldLeft(ended, found, fn(acc, #(_, start)) = Map.put(acc, start, index))
 
-// The index after the `)` of a link whose title follows the space or the
-// line's end at `gap`. Destinations that end at one gap share its title,
-// which is read once.
+// The index after the `)` of a link whose destination ends at the space,
+// the tab or the line's end at `gap`. Destinations that end at one gap
+// share its title, which is read once.
 fn titled(reader : Reader, gap : Int) : #(Option(Int), Reader) =
     match reader.title {
         Some(#(read, next)) when read == gap ->
             #(next, reader)
       | _ -> {
-            let next = titleEnd(reader, gap + 1);
+            let next = titleEnd(reader, gap);
             #(next, Reader(..reader, title = Some(#(gap, next))))
         }
     }
 
-// A title is read past and not kept: spaces and line ends, then `)`, or a
-// title between `"`s or `'`s, spaces and `)`.
-fn titleEnd(reader : Reader, index : Int) : Option(Int) = {
-    let first = skipped(reader, index, fn(byte) = byte == space || byte == lineFeed);
+// A title is read past and not kept, as CommonMark 0.31 reads one: spaces,
+// tabs and a line's end, then `)`, or a title between `"`s, `'`s, or `(`
+// and `)`, in which a backslash escapes the byte after it and a `(` within
+// parentheses ends none, then spaces, tabs and a line's end, and `)`.
+fn titleEnd(reader : Reader, gap : Int) : Option(Int) = {
+    let first = gapEnd(reader.bytes, reader.end, gap);
     match byteAt(reader, first) {
         Some(byte) when byte == rightParen ->
             Some(first + 1)
-      | Some(quote) when quote == doubleQuote || quote == singleQuote ->
-            match Bytes.indexOf(Bytes.slice(reader.bytes, first + 1, reader.end), <<quote>>) {
-                Some(offset) -> {
-                    let last = skipped(reader, first + offset + 2, fn(byte) = byte == space);
+      | Some(byte) when byte == doubleQuote || byte == singleQuote || byte == leftParen -> {
+            let closer = if byte == leftParen then rightParen else byte;
+            match titleClose(reader, first + 1, closer, byte == leftParen) {
+                Some(close) -> {
+                    let last = gapEnd(reader.bytes, reader.end, close + 1);
                     if byteAt(reader, last) == Some(rightParen) then Some(last + 1) else None
                 }
               | None ->
                     None
             }
+        }
       | _ ->
             None
     }
 }
 
-// The index of the first byte at or after `index` that fails the test, or
-// the end.
-fn skipped(reader : Reader, index : Int, test : (Int) -> Bool) : Int =
+// The index of the byte that closes a title from the index, or none where
+// the text ends first, or where a `(` stands within a title in parentheses.
+fn titleClose(reader : Reader, index : Int, closer : Int, parenthesized : Bool) : Option(Int) =
     match byteAt(reader, index) {
-        Some(byte) -> if test(byte) then skipped(reader, index + 1, test) else index
-      | None -> index
+        Some(byte) when byte == backslash -> titleClose(reader, index + 2, closer, parenthesized)
+      | Some(byte) when byte == closer -> Some(index)
+      | Some(byte) when parenthesized && byte == leftParen -> None
+      | Some(_) -> titleClose(reader, index + 1, closer, parenthesized)
+      | None -> None
     }
 
-// An autolink: `<`, a scheme and `:` or an email address with `@`, and
-// `>`, with no space inside.
+// Report Appendix G.2: an autolink, `<`, an absolute URI or an email
+// address, and `>`, as CommonMark 0.31 has them. A URI is a scheme, a
+// letter and 1 to 31 letters, digits, `+`, `.` or `-`, and a `:`, and an
+// address's link is `mailto:` and the address. Anything else between `<`
+// and `>` is text.
 fn autolinked(reader : Reader, index : Int, pending : Int, tokens : List(Token)) : List(Inline) =
     match autolinkEnd(reader, index + 1) {
         Some(close) -> {
-            let url = utf8(Bytes.slice(reader.bytes, index + 1, close));
-            if String.contains(url, ":") || String.contains(url, "@") then
-                inlinesFrom(reader,
-                            close + 1,
-                            close + 1,
-                            Whole(Link(text = [Text(url)], =url))
-                                :: spanned(pending, index, tokens))
+            let inside = Bytes.slice(reader.bytes, index + 1, close);
+            let url = if isAbsoluteUri(inside) then
+                Some(utf8(inside))
+            else if isEmailAddress(inside) then
+                Some("mailto:" <> utf8(inside))
             else
-                inlinesFrom(reader, index + 1, pending, tokens)
+                None;
+            match url {
+                Some(linked) ->
+                    inlinesFrom(reader,
+                                close + 1,
+                                close + 1,
+                                Whole(Link(text = [Text(utf8(inside))], url = linked))
+                                    :: spanned(pending, index, tokens))
+              | None ->
+                    inlinesFrom(reader, index + 1, pending, tokens)
+            }
         }
       | None ->
             inlinesFrom(reader, index + 1, pending, tokens)
     }
 
-// The index of the `>` that closes an autolink. The search ends at the
-// next `<`, where a later one begins, so each byte is passed once.
+// The index of the `>` that closes an autolink, with no space, `<` or
+// control character before it. The search ends at the next `<`, where a
+// later one begins, so each byte is passed once.
 fn autolinkEnd(reader : Reader, index : Int) : Option(Int) =
     match byteAt(reader, index) {
         Some(byte) when byte == rightAngle ->
             Some(index)
-      | Some(byte) when byte != space && byte != leftAngle && byte != lineFeed ->
+      | Some(byte) when byte > space && byte != 0x7F && byte != leftAngle ->
             autolinkEnd(reader, index + 1)
       | _ ->
             None
     }
+
+// CommonMark 0.31's absolute URI: a scheme of 2 to 32 bytes, a letter and
+// then letters, digits, `+`, `.` or `-`, and a `:`.
+fn isAbsoluteUri(bytes : Bytes) : Bool =
+    match Bytes.indexOf(bytes, <<colon>>) {
+        Some(size) when size >= 2 && size <= 32 ->
+            Option.map(Bytes.get(bytes, 0), isAsciiLetter) == Some(true)
+                && allBytes(Bytes.slice(bytes, 1, size), isSchemeByte)
+      | _ ->
+            false
+    }
+
+fn isSchemeByte(byte : Int) : Bool =
+    isAsciiLetter(byte) || isAsciiDigit(byte) || byte == plus || byte == period || byte == hyphen
+
+// CommonMark 0.31's email address: a local part of letters, digits and
+// ``.!#$%&'*+/=?^_`{|}~-``, an `@`, and labels joined by `.`, each 1 to 63
+// letters, digits and `-` that begin and end with a letter or a digit.
+fn isEmailAddress(bytes : Bytes) : Bool =
+    match Bytes.splitOnce(bytes, <<at>>) {
+        Some(#(local, domain)) ->
+            !Bytes.isEmpty(local)
+                && allBytes(local, isLocalByte)
+                && List.all(Bytes.split(domain, <<period>>), isLabel)
+      | None ->
+            false
+    }
+
+fn isLocalByte(byte : Int) : Bool =
+    isAsciiLetter(byte) || isAsciiDigit(byte) || Bytes.contains(localPunctuation, <<byte>>)
+
+let localPunctuation = String.toUtf8(".!#$%&'*+/=?^_`{|}~-")
+
+fn isLabel(label : Bytes) : Bool = {
+    let size = Bytes.size(label);
+    size >= 1
+        && size <= 63
+        && allBytes(label, fn(byte) = isAsciiLetter(byte) || isAsciiDigit(byte) || byte == hyphen)
+        && Bytes.get(label, 0) != Some(hyphen)
+        && Bytes.get(label, size - 1) != Some(hyphen)
+}
+
+// Whether the test holds of every byte.
+fn allBytes(bytes : Bytes, test : (Int) -> Bool) : Bool =
+    allFrom(bytes, 0, test)
+
+fn allFrom(bytes : Bytes, index : Int, test : (Int) -> Bool) : Bool =
+    match Bytes.get(bytes, index) {
+        Some(byte) -> test(byte) && allFrom(bytes, index + 1, test)
+      | None -> true
+    }
+
+fn isAsciiLetter(byte : Int) : Bool =
+    (byte >= 0x41 && byte <= 0x5A) || (byte >= 0x61 && byte <= 0x7A)
 
 // Report Appendix G.2: emphasis read over the tokens, in order, as
 // CommonMark 0.31 processes emphasis, by a simpler rule: a run that may
@@ -1883,15 +2293,17 @@ fn utf8(bytes : Bytes) : String =
 /// columns and never wrapped. A list item follows a bullet, or its number and a
 /// period, whatever delimiter it was written with. A block quote follows a bar,
 /// a thematic break is a line across the width, and a link is its text with its
-/// URL after it. A table is laid out in columns, each as wide as its widest
+/// URL after it, or its text alone where the URL is the text, or `mailto:` and
+/// the text. A table is laid out in columns, each as wide as its widest
 /// cell, a row's cells separated by `│`. Its headings are bold with styles,
 /// with a row of `─`s under them. Each cell stands where the alignment of its
 /// column puts it. A hard break in a cell is a space, and no row is wrapped.
 ///
 /// With styles, emphasis is in italics, strong emphasis bold, and a code span
-/// cyan. Emphasis within emphasis, and strong emphasis within a heading, are
-/// styled as the text around them. Without styles a code span is between single
-/// backticks, emphasis between `*`s and strong emphasis between `**`s.
+/// cyan. Emphasis within emphasis, and strong emphasis within strong emphasis
+/// or a heading, are styled as the text around them. Without styles a code
+/// span is between single backticks, emphasis between `*`s and strong emphasis
+/// between `**`s.
 ///
 /// ### Examples
 ///
@@ -1902,35 +2314,47 @@ fn utf8(bytes : Bytes) : String =
 /// // => ["A link (https://example.org).", "", "    code"]
 /// ```
 export fn render(blocks : List(Block), width : Int, output : Output) : List(String) =
+    List.map(rowsOf(blocks, width, output), fn(row) = String.join(row, ""))
+
+// Report Appendix G.2, §10: the blocks' rows, an empty row between two
+// blocks. A quote's and an item's rows are their blocks' with a margin put
+// before each, so that a row is written once, at any depth.
+fn rowsOf(blocks : List(Block), width : Int, output : Output) : List(Row) =
     match blocks {
         [] ->
             []
       | first :: rest ->
             rendered(first, width, output)
-                <> List.flatMap(rest, fn(block) = "" :: rendered(block, width, output))
+                <> List.flatMap(rest, fn(block) = [] :: rendered(block, width, output))
     }
 
-fn rendered(block : Block, width : Int, output : Output) : List(String) =
+fn rendered(block : Block, width : Int, output : Output) : List(Row) =
     match block {
         Heading(=text) ->
-            List.map(wrapped(headingPieces(text, output), width), written)
+            List.map(wrapped(headingPieces(text, output), width),
+                     fn(pieces) = textRow(written(pieces)))
       | Paragraph(text) ->
-            List.map(wrapped(piecesOf(text, output, [], []), width), written)
+            List.map(wrapped(piecesOf(text, output, [], []), width),
+                     fn(pieces) = textRow(written(pieces)))
       | Code(=lines) ->
-            List.map(lines, fn(line) = if isBlank(line) then "" else "    \{line}")
+            List.map(lines, fn(line) = if isBlank(line) then [] else ["    ", line])
       // an empty row of the quote is the bar alone, with no space after it
       | Quote(inner) ->
-            List.map(render(inner, width - 2, output),
-                     fn(row) = if String.isEmpty(row) then "│" else "│ \{row}")
+            List.map(rowsOf(inner, width - 2, output),
+                     fn(row) = if List.isEmpty(row) then ["│"] else "│ " :: row)
       | Items(=start, =items) ->
             itemRows(start, items, width, output)
       | Rule ->
-            [String.repeat("─", width)]
+            [textRow(String.repeat("─", width))]
       | Raw(lines) ->
-            lines
+            List.map(lines, textRow)
       | Table(=columns, =rows) ->
-            tableLines(columns, rows, output)
+            List.map(tableLines(columns, rows, output), textRow)
     }
+
+// A row of the text, none where the text is empty.
+fn textRow(text : String) : Row =
+    if String.isEmpty(text) then [] else [text]
 
 // A table's lines, each cell as the output shows inlines and the headings
 // bold with styles, as a heading's text is.
@@ -1991,11 +2415,11 @@ fn aligned(text : String, gap : Int, alignment : Alignment) : String =
 fn itemRows(start : Option(Int),
             items : List(List(Block)),
             width : Int,
-            output : Output) : List(String) = {
+            output : Output) : List(Row) = {
     let labels = labelsOf(start, items, "•");
     let labelWidth = widest(labels) + 1;
     List.flatMap(List.zip(labels, items), fn(#(label, item)) = {
-        let rows = render(item, width - labelWidth, output);
+        let rows = rowsOf(item, width - labelWidth, output);
         labeled(rows, label, labelWidth)
     })
 }
@@ -2014,112 +2438,238 @@ fn widest(labels : List(String)) : Int =
     List.foldLeft(labels, 0, fn(most, label) = Int.max(most, String.size(label)))
 
 // An item's rows after its label, those after the first under its text.
-fn labeled(rows : List(String), label : String, labelWidth : Int) : List(String) =
+fn labeled(rows : List(Row), label : String, labelWidth : Int) : List(Row) =
     match rows {
         [] ->
-            [label]
+            [[label]]
       | first :: rest -> {
             let margin = String.repeat(" ", labelWidth);
-            let under =
-                List.map(rest, fn(row) = if String.isEmpty(row) then row else margin <> row);
-            (String.padEnd(label, labelWidth, " ") <> first) :: under
+            let under = List.map(rest, fn(row) = if List.isEmpty(row) then row else margin :: row);
+            (String.padEnd(label, labelWidth, " ") :: first) :: under
         }
     }
 
-// A heading is bold already, so strong emphasis inside it is its text; its
-// own bold would end the heading's where it ends.
+// Strong emphasis inside strong emphasis or a heading, which are bold
+// already, is its text, at any depth; its own bold would end the outer
+// bold where it ends. Each inline is added once to the answer, the last
+// first, at any depth.
 fn unstrong(inlines : List(Inline)) : List(Inline) =
-    List.flatMap(inlines, fn(inline) = match inline {
-        Strong(inner) -> unstrong(inner)
-      | Emphasis(inner) -> [Emphasis(unstrong(inner))]
-      | Link(text = inner, =url) -> [Link(=url, text = unstrong(inner))]
-      | other -> [other]
+    List.reverse(unstrongInto(inlines, []))
+
+fn unstrongInto(inlines : List(Inline), acc : List(Inline)) : List(Inline) =
+    List.foldLeft(inlines, acc, fn(added, inline) = match inline {
+        Strong(inner) -> unstrongInto(inner, added)
+      | Emphasis(inner) -> Emphasis(unstrong(inner)) :: added
+      | Link(text = inner, =url) -> Link(=url, text = unstrong(inner)) :: added
+      | other -> other :: added
     })
 
 // Emphasis inside emphasis is its text, at any depth, as strong emphasis is
-// inside a heading.
+// inside strong emphasis.
 fn unemphasized(inlines : List(Inline)) : List(Inline) =
-    List.flatMap(inlines, fn(inline) = match inline {
-        Emphasis(inner) -> unemphasized(inner)
-      | Strong(inner) -> [Strong(unemphasized(inner))]
-      | Link(text = inner, =url) -> [Link(=url, text = unemphasized(inner))]
-      | other -> [other]
+    List.reverse(unemphasizedInto(inlines, []))
+
+fn unemphasizedInto(inlines : List(Inline), acc : List(Inline)) : List(Inline) =
+    List.foldLeft(inlines, acc, fn(added, inline) = match inline {
+        Emphasis(inner) -> unemphasizedInto(inner, added)
+      | Strong(inner) -> Strong(unemphasized(inner)) :: added
+      | Link(text = inner, =url) -> Link(=url, text = unemphasized(inner)) :: added
+      | other -> other :: added
     })
 
 // A heading's text as pieces, bold with styles, as is a table's heading; a
 // heading is bold already, so strong emphasis inside it is its text.
 fn headingPieces(text : List(Inline), output : Output) : List(Piece) =
     if output == Styled then
-        edged([Span(place = [], style = Ansi.Bold)],
-              fn(spans) = piecesOf(unstrong(text), output, spans, []))
+        List.reverse(edgedInto([Span(place = [], style = Ansi.Bold)],
+                               [],
+                               fn(spans, pieces) =
+                                   piecesInto(withLinksShown(unstrong(text)),
+                                              output,
+                                              spans,
+                                              [],
+                                              pieces)))
     else
         piecesOf(unstrong(text), output, [], [])
 
-// The inlines as pieces of text, each in the spans `around` them and its
-// own, an inline's place the index of each it is within, from `at`.
+// Report Appendix G.2, §10: the inlines as pieces of text, each in the
+// spans `around` them and its own, an inline's place the index of each it
+// is within, from `at`. Each piece is added once to the answer, the last
+// first, at any depth.
 fn piecesOf(inlines : List(Inline),
             output : Output,
             around : List(Span),
             at : List(Int)) : List(Piece) =
-    List.flatMap(List.indexed(inlines),
-                 fn(#(index, inline)) = pieceOf(inline, output, around, index :: at))
+    List.reverse(piecesInto(withLinksShown(inlines), output, around, at, []))
 
-fn pieceOf(inline : Inline, output : Output, around : List(Span), place : List(Int)) : List(Piece) =
+fn piecesInto(inlines : List(Inline),
+              output : Output,
+              around : List(Span),
+              at : List(Int),
+              pieces : List(Piece)) : List(Piece) = {
+    let #(_, added) =
+        List.foldLeft(inlines,
+                      #(0, pieces),
+                      fn(#(index, acc), inline) =
+                          #(index + 1, pieceInto(inline, output, around, index :: at, acc)));
+    added
+}
+
+fn pieceInto(inline : Inline,
+             output : Output,
+             around : List(Span),
+             place : List(Int),
+             pieces : List(Piece)) : List(Piece) =
     match inline {
         Text(text) ->
-            [Piece(=text, spans = around)]
+            Piece(=text, spans = around) :: pieces
       | CodeSpan(code) ->
-            marked(output,
-                   Span(=place, style = Ansi.Foreground(Ansi.Cyan)),
-                   "`",
-                   around,
-                   fn(spans) = [Piece(text = code, =spans)])
-      // italics inside italics would turn the outer ones off where they end
+            markedInto(output,
+                       Span(=place, style = Ansi.Foreground(Ansi.Cyan)),
+                       "`",
+                       around,
+                       pieces,
+                       fn(spans, acc) = Piece(text = code, =spans) :: acc)
+      // italics inside italics would turn the outer ones off where they end,
+      // as bold inside bold would
       | Emphasis(inner) ->
-            marked(output,
-                   Span(=place, style = Ansi.Italic),
-                   "*",
-                   around,
-                   fn(spans) =
-                       piecesOf(if output == Styled then unemphasized(inner) else inner,
-                                output,
-                                spans,
-                                place))
+            markedInto(output,
+                       Span(=place, style = Ansi.Italic),
+                       "*",
+                       around,
+                       pieces,
+                       fn(spans, acc) =
+                           piecesInto(if output == Styled then unemphasized(inner) else inner,
+                                      output,
+                                      spans,
+                                      place,
+                                      acc))
       | Strong(inner) ->
-            marked(output,
-                   Span(=place, style = Ansi.Bold),
-                   "**",
-                   around,
-                   fn(spans) = piecesOf(inner, output, spans, place))
+            markedInto(output,
+                       Span(=place, style = Ansi.Bold),
+                       "**",
+                       around,
+                       pieces,
+                       fn(spans, acc) =
+                           piecesInto(if output == Styled then unstrong(inner) else inner,
+                                      output,
+                                      spans,
+                                      place,
+                                      acc))
       | Link(text = inner, =url) ->
-            if text(inner) == url then
-                [Piece(text = url, spans = around)]
-            else
-                piecesOf(inner, output, around, place)
-                    <> [Piece(text = " (\{url})", spans = around)]
+            Piece(text = " (\{url})", spans = around)
+                :: piecesInto(inner, output, around, place, pieces)
       | Break ->
-            [Piece(text = "\n", spans = around)]
+            Piece(text = "\n", spans = around) :: pieces
     }
 
-// Inline markup: in the span's style where the terminal has styles, and
-// as it is written between its marks where there are none, the only way
-// plain text can show it.
-fn marked(output : Output,
-          span : Span,
-          mark : String,
-          around : List(Span),
-          inside : (List(Span)) -> List(Piece)) : List(Piece) =
-    if output == Styled then
-        edged(around <> [span], inside)
+// Report Appendix G.2, §10: the inlines with each link that is written as
+// its text alone, where its URL is its text or is `mailto:` and its text,
+// made that text. The texts read are kept, the last first, so that a link's
+// text is the last of them its own inlines added, and is matched against
+// its URL in no more steps than the URL has bytes, at any depth.
+fn withLinksShown(inlines : List(Inline)) : List(Inline) = {
+    let #(shown, _, _) = shownInto(inlines, #([], [], 0));
+    List.reverse(shown)
+}
+
+// The inlines added to `out`, the last first, their texts that are not
+// empty added to `texts`, and `count` the number of those.
+fn shownInto(inlines : List(Inline),
+             reading : #(List(Inline), List(Bytes), Int)) : #(List(Inline), List(Bytes), Int) =
+    List.foldLeft(inlines, reading, fn(#(out, texts, count), inline) = match inline {
+        Text(text) ->
+            withText(inline, text, out, texts, count)
+      | CodeSpan(code) ->
+            withText(inline, code, out, texts, count)
+      | Break ->
+            withText(inline, " ", out, texts, count)
+      | Emphasis(inner) -> {
+            let #(inside, read, total) = shownInto(inner, #([], texts, count));
+            #(Emphasis(List.reverse(inside)) :: out, read, total)
+        }
+      | Strong(inner) -> {
+            let #(inside, read, total) = shownInto(inner, #([], texts, count));
+            #(Strong(List.reverse(inside)) :: out, read, total)
+        }
+      | Link(text = inner, =url) -> {
+            let #(inside, read, total) = shownInto(inner, #([], texts, count));
+            let link = match aloneText(read, total - count, url) {
+                Some(shown) -> Text(shown)
+              | None -> Link(text = List.reverse(inside), =url)
+            };
+            #(link :: out, read, total)
+        }
+    })
+
+fn withText(inline : Inline,
+            text : String,
+            out : List(Inline),
+            texts : List(Bytes),
+            count : Int) : #(List(Inline), List(Bytes), Int) =
+    if String.isEmpty(text) then
+        #(inline :: out, texts, count)
     else
-        Piece(text = mark, spans = around) :: inside(around) <> [Piece(text = mark, spans = around)]
+        #(inline :: out, String.toUtf8(text) :: texts, count + 1)
+
+// The text a link is written as, where its texts, the last `count` read,
+// are its URL, or are its URL after `mailto:`.
+fn aloneText(texts : List(Bytes), count : Int, url : String) : Option(String) = {
+    let target = String.toUtf8(url);
+    let size = Bytes.size(target);
+    if isSpelled(texts, count, target, 0, size) then
+        Some(url)
+    else match String.stripPrefix(url, "mailto:") {
+        Some(address) ->
+            if isSpelled(texts, count, target, size - Bytes.size(String.toUtf8(address)), size) then
+                Some(address)
+            else
+                None
+      | None ->
+            None
+    }
+}
+
+// Whether the texts, the last `count` of them, the last first, are the
+// bytes of `target` from `start` to `end`. Each text holds a byte at least,
+// so no more texts are read than the bytes hold.
+fn isSpelled(texts : List(Bytes), count : Int, target : Bytes, start : Int, end : Int) : Bool =
+    if count == 0 then
+        end == start
+    else match texts {
+        [] ->
+            false
+      | text :: earlier -> {
+            let from = end - Bytes.size(text);
+            from >= start
+                && Bytes.slice(target, from, end) == text
+                && isSpelled(earlier, count - 1, target, start, from)
+        }
+    }
+
+// Inline markup added to the pieces: in the span's style where the
+// terminal has styles, and as it is written between its marks where there
+// are none, the only way plain text can show it.
+fn markedInto(output : Output,
+              span : Span,
+              mark : String,
+              around : List(Span),
+              pieces : List(Piece),
+              inside : (List(Span), List(Piece)) -> List(Piece)) : List(Piece) =
+    if output == Styled then
+        edgedInto(around <> [span], pieces, inside)
+    else
+        Piece(text = mark, spans = around)
+            :: inside(around, Piece(text = mark, spans = around) :: pieces)
 
 // The pieces within the spans, and an empty one at each end, which stands
 // where the innermost span's codes stand: a row is filled around a span as
 // around a word, and a span around nothing still writes its codes.
-fn edged(spans : List(Span), inside : (List(Span)) -> List(Piece)) : List(Piece) = {
+fn edgedInto(spans : List(Span),
+             pieces : List(Piece),
+             inside : (List(Span), List(Piece)) -> List(Piece)) : List(Piece) = {
     let edge = Piece(text = "", =spans);
-    edge :: inside(spans) <> [edge]
+    edge :: inside(spans, edge :: pieces)
 }
 
 // A row's pieces as text, each run of pieces within one span written in
@@ -2129,16 +2679,21 @@ fn edged(spans : List(Span), inside : (List(Span)) -> List(Piece)) : List(Piece)
 // no style on. The terminal turns a style off by its own code, so one
 // inside another leaves the outer one on (report Appendix E.16, G.3).
 fn written(pieces : List(Piece)) : String =
+    String.join(List.reverse(writtenInto(pieces, [])), "")
+
+// The pieces' texts added to `texts`, the last first, each run within a
+// span as one; no span is within another of its style (report §10).
+fn writtenInto(pieces : List(Piece), texts : List(String)) : List(String) =
     match pieces {
         [] ->
-            ""
+            texts
       | Piece(=text, spans = []) :: rest ->
-            text <> written(rest)
+            writtenInto(rest, text :: texts)
       | Piece(spans = span :: _) :: _ -> {
             let #(inside, outside) = List.splitWhile(pieces, fn(piece) = isIn(piece, span));
             let inner =
                 List.map(inside, fn(piece) = Piece(..piece, spans = List.drop(piece.spans, 1)));
-            Ansi.styled(written(inner), span.style) <> written(outside)
+            writtenInto(outside, Ansi.styled(written(inner), span.style) :: texts)
         }
     }
 
@@ -2219,7 +2774,8 @@ fn grouped(parts : List(#(Bool, Piece))) : List(Run) =
         }
     }
 
-// The rows the runs fill, the row under way `row`, of `columns` columns.
+// The rows the runs fill, the row under way `row`, its last piece first,
+// of `columns` columns, so that each piece is added to its row once.
 fn filled(runs : List(Run),
           width : Int,
           row : List(Piece),
@@ -2227,21 +2783,21 @@ fn filled(runs : List(Run),
           rows : List(List(Piece))) : List(List(Piece)) =
     match runs {
         [] ->
-            List.reverse(if List.isEmpty(row) then rows else row :: rows)
+            List.reverse(if List.isEmpty(row) then rows else List.reverse(row) :: rows)
       | Run(spaces = true, pieces = spaces) :: Run(pieces = word) :: rest -> {
             let wordColumns = columnsOf(word);
             let spaced = columns + columnsOf(spaces) + wordColumns;
             if List.isEmpty(row) then
-                filled(rest, width, word, wordColumns, rows)
+                filled(rest, width, List.reverse(word), wordColumns, rows)
             else if spaced <= width then
-                filled(rest, width, row <> spaces <> word, spaced, rows)
+                filled(rest, width, List.reverse(word) <> List.reverse(spaces) <> row, spaced, rows)
             else
-                filled(rest, width, word, wordColumns, row :: rows)
+                filled(rest, width, List.reverse(word), wordColumns, List.reverse(row) :: rows)
         }
       | [Run(spaces = true)] ->
             filled([], width, row, columns, rows)
       | Run(pieces = word) :: rest ->
-            filled(rest, width, row <> word, columns + columnsOf(word), rows)
+            filled(rest, width, List.reverse(word) <> row, columns + columnsOf(word), rows)
     }
 
 // The columns the pieces' text takes.
@@ -2265,7 +2821,8 @@ fn columnsOf(pieces : List(Piece)) : Int =
 /// A code span and strong emphasis are bold, and emphasis is in italics. A code
 /// block is indented and not filled, a list item follows its bullet or its
 /// number, and a block quote is indented. A thematic break is a row of
-/// asterisks, and a link is its text with its URL after it. A table is laid out
+/// asterisks, and a link is its text with its URL after it, or its text alone
+/// where the URL is the text, or `mailto:` and the text. A table is laid out
 /// as `render` lays it out, its headings bold and its lines not filled, and a
 /// `Raw` block is as written.
 ///
@@ -2293,7 +2850,7 @@ export fn roff(blocks : List(Block), manual : Manual) : List(String) = {
       | Heading(level = 1) :: _ -> []
       | _ -> [".SH DESCRIPTION"]
     };
-    header(manual) <> description <> List.flatMap(blocks, roffed)
+    header(manual) <> description <> List.reverse(roffedInto(blocks, []))
 }
 
 // The header and the NAME line. No word is hyphenated and lines are filled
@@ -2309,29 +2866,41 @@ fn header(manual : Manual) : List(String) = {
      textLine(escaped(manual.name) <> " \\- " <> escaped(text(manual.summary)))]
 }
 
-fn roffed(block : Block) : List(String) =
+// Report Appendix G.2, §10: the blocks' lines added to `page`, the last
+// first, so that a quote's and an item's lines are added once, at any
+// depth.
+fn roffedInto(blocks : List(Block), page : List(String)) : List(String) =
+    List.foldLeft(blocks, page, fn(acc, block) = roffedBlock(block, acc))
+
+fn roffedBlock(block : Block, page : List(String)) : List(String) =
     match block {
         Heading(level = 1, =text) ->
-            [".SH", textLine(heading(text))]
+            added([".SH", textLine(heading(text))], page)
       | Heading(level = 2, =text) ->
-            [".SS", textLine(heading(text))]
+            added([".SS", textLine(heading(text))], page)
       | Heading(=text) ->
-            [".PP", textLine("\\fB" <> heading(text) <> "\\fR")]
+            added([".PP", textLine("\\fB" <> heading(text) <> "\\fR")], page)
       | Paragraph(text) ->
-            ".PP" :: textLines(roffSpans(text, Roman))
+            added(textLines(roffSpans(text, Roman)), ".PP" :: page)
       | Code(=lines) ->
-            [".PP", ".RS 4", ".nf"] <> List.map(lines, codeLine) <> [".fi", ".RE"]
+            added([".fi", ".RE"],
+                  added(List.map(lines, codeLine), added([".PP", ".RS 4", ".nf"], page)))
       | Quote(inner) ->
-            [".RS 4"] <> List.flatMap(inner, roffed) <> [".RE"]
+            ".RE" :: roffedInto(inner, ".RS 4" :: page)
       | Items(=start, =items) ->
-            roffItems(start, items)
+            roffItemsInto(start, items, page)
       | Rule ->
-            [".PP", "   *   *   *   *   *"]
+            added([".PP", "   *   *   *   *   *"], page)
       | Raw(lines) ->
-            [".PP", ".nf"] <> List.map(lines, codeLine) <> [".fi"]
+            ".fi" :: added(List.map(lines, codeLine), added([".PP", ".nf"], page))
       | Table(=columns, =rows) ->
-            [".PP", ".nf"] <> List.map(roffTable(columns, rows), textLine) <> [".fi"]
+            ".fi"
+                :: added(List.map(roffTable(columns, rows), textLine), added([".PP", ".nf"], page))
     }
+
+// The lines added to `page` in order, the last first.
+fn added(lines : List(String), page : List(String)) : List(String) =
+    List.foldLeft(lines, page, fn(acc, line) = line :: acc)
 
 // A table laid out as `render` lays it out, its headings bold: a cell takes
 // the columns its text takes on the page, where roff's escapes and fonts
@@ -2364,7 +2933,9 @@ fn heading(text : List(Inline)) : String =
 // Each item after its bullet or number, the item's text at the width of the
 // widest label and a space; a paragraph that begins the item follows its
 // label, and every other block of the item stands under the item's text.
-fn roffItems(start : Option(Int), items : List(List(Block))) : List(String) = {
+fn roffItemsInto(start : Option(Int),
+                 items : List(List(Block)),
+                 page : List(String)) : List(String) = {
     let labels = labelsOf(start, items, "\\(bu");
     // the bullet is one column, though roff writes it in four characters
     let columns = match start {
@@ -2372,44 +2943,55 @@ fn roffItems(start : Option(Int), items : List(List(Block))) : List(String) = {
       | Some(_) -> widest(labels)
     };
     let width = Int.toString(columns + 1);
-    List.flatMap(List.zip(labels, items), fn(#(label, item)) = {
+    List.foldLeft(List.zip(labels, items), page, fn(acc, #(label, item)) = {
         let #(opening, others) = match item {
             Paragraph(text) :: more -> #(textLines(roffSpans(text, Roman)), more)
           | _ -> #([], item)
         };
-        (".IP \{label} \{width}")
-            :: opening
-                <> List.flatMap(others, fn(block) = (".RS \{width}") :: roffed(block) <> [".RE"])
+        List.foldLeft(others,
+                      added(opening, (".IP \{label} \{width}") :: acc),
+                      fn(lines, block) = ".RE" :: roffedBlock(block, (".RS \{width}") :: lines))
     })
 }
 
 // The spans in roff, begun in the font given and ended in it; a hard break
 // is a line feed, which `textLines` turns into roff's break.
 fn roffSpans(inlines : List(Inline), font : Font) : String =
-    String.join(List.map(inlines, fn(inline) = roffSpan(inline, font)), "")
+    String.join(List.reverse(roffSpansInto(withLinksShown(inlines), font, [])), "")
 
-fn roffSpan(inline : Inline, font : Font) : String =
+// Report Appendix G.2, §10: the spans' roff added to `texts`, the last
+// first, so that what a span holds is written once, at any depth.
+fn roffSpansInto(inlines : List(Inline), font : Font, texts : List(String)) : List(String) =
+    List.foldLeft(inlines, texts, fn(acc, inline) = roffSpanInto(inline, font, acc))
+
+fn roffSpanInto(inline : Inline, font : Font, texts : List(String)) : List(String) =
     match inline {
         Text(text) ->
-            escaped(text)
+            escaped(text) :: texts
       | CodeSpan(code) ->
-            inFont(withBold(font), font, escaped(code))
+            inFontInto(withBold(font), font, texts, fn(acc) = escaped(code) :: acc)
       | Emphasis(inner) ->
-            inFont(withItalic(font), font, roffSpans(inner, withItalic(font)))
+            inFontInto(withItalic(font),
+                       font,
+                       texts,
+                       fn(acc) = roffSpansInto(inner, withItalic(font), acc))
       | Strong(inner) ->
-            inFont(withBold(font), font, roffSpans(inner, withBold(font)))
+            inFontInto(withBold(font),
+                       font,
+                       texts,
+                       fn(acc) = roffSpansInto(inner, withBold(font), acc))
       | Link(text = inner, =url) ->
-            if text(inner) == url then
-                escaped(url)
-            else
-                roffSpans(inner, font) <> " (" <> escaped(url) <> ")"
+            added([" (", escaped(url), ")"], roffSpansInto(inner, font, texts))
       | Break ->
-            "\n"
+            "\n" :: texts
     }
 
-// Text in a font, and the font it stood in after it.
-fn inFont(inner : Font, outer : Font, text : String) : String =
-    if inner == outer then text else fontCode(inner) <> text <> fontCode(outer)
+// Text in a font, and the font it stood in after it, added to `texts`.
+fn inFontInto(inner : Font,
+              outer : Font,
+              texts : List(String),
+              write : (List(String)) -> List(String)) : List(String) =
+    if inner == outer then write(texts) else fontCode(outer) :: write(fontCode(inner) :: texts)
 
 fn fontCode(font : Font) : String =
     match font {
@@ -2534,14 +3116,19 @@ fn upToStop(inlines : List(Inline)) : List(Inline) =
 ///
 /// since 0.13.0
 export fn text(inlines : List(Inline)) : String =
-    String.join(List.map(inlines, fn(inline) = match inline {
-        Text(text) -> text
-      | CodeSpan(code) -> code
-      | Emphasis(inner) -> text(inner)
-      | Strong(inner) -> text(inner)
-      | Link(text = inner) -> text(inner)
-      | Break -> " "
-    }), "")
+    String.join(List.reverse(textInto(inlines, [])), "")
+
+// The inlines' texts added to `texts`, the last first, each once at any
+// depth (report §10).
+fn textInto(inlines : List(Inline), texts : List(String)) : List(String) =
+    List.foldLeft(inlines, texts, fn(acc, inline) = match inline {
+        Text(text) -> text :: acc
+      | CodeSpan(code) -> code :: acc
+      | Emphasis(inner) -> textInto(inner, acc)
+      | Strong(inner) -> textInto(inner, acc)
+      | Link(text = inner) -> textInto(inner, acc)
+      | Break -> " " :: acc
+    })
 
 //
 // The tests (report §9.3), run by `ern test` as every library's are.
@@ -2577,6 +3164,26 @@ let nestedEmphasis =
         let rows = render(parse("*a **b *c* d** e*"), 80, Styled);
         let offs = List.map(rows, fn(row) = List.size(String.split(row, "\u{1b}[23m")) - 1);
         Test.equal(offs, [1])
+    })
+
+// report Appendix G.2: a regression test: the inner strong emphasis turned
+// the bold off for the rest of the outer
+let nestedStrong =
+    Test.Case(name = "strong emphasis inside strong emphasis keeps the bold on",
+              run = fn() =
+                  Test.equal(render(parse("**a **b** c** d"), 80, Styled),
+                             ["\u{1b}[1ma b c\u{1b}[22m d"]))
+
+// report Appendix G.2: a link to an email address is written once, as an
+// autolink and as a link whose text is the address
+let emailLinks =
+    Test.Case(name = "a link to its own email address is its text alone", run = fn() = {
+        let text =
+            "<joe@x.org> [joe@x.org](mailto:joe@x.org) [mail](mailto:joe@x.org)\n"
+                <> "[*joe*@x.org](mailto:joe@x.org) [oe@x.org](mailto:joe@x.org)";
+        Test.equal(render(parse(text), 80, Plain),
+                   ["joe@x.org joe@x.org mail (mailto:joe@x.org) joe@x.org oe@x.org",
+                    "(mailto:joe@x.org)"])
     })
 
 // report Appendix G.2: a regression test: a tab after a leading run of
@@ -2688,6 +3295,55 @@ let interrupted =
                               Items(start = None, items = [[Paragraph([Text("b")])]]),
                               Paragraph([Text("c 2. d")])]))
 
+// report Appendix G.2: a line that leaves a quote or an item continues it
+// only where the quote's or the item's last open block is a paragraph, as
+// CommonMark 0.31 has it. A regression test: such a line was taken into a
+// fenced block, an HTML block, a table and a quote whose underlined
+// heading had ended
+let lazyAfterOthers =
+    Test.Case(name = "a line outside a container continues only its paragraph",
+              run = fn() =
+                  Test.equal(List.map(["> ```\n> a\nb",
+                                       "> <div>\nb",
+                                       "> | x |\n> |---|\n> | 1 |\nb",
+                                       "> a\n> ===\nb",
+                                       "- ```\n  a\nb"],
+                                      parse),
+                             [[Quote([Code(info = "", lines = ["a"])]), Paragraph([Text("b")])],
+                              [Quote([Raw(["<div>"])]), Paragraph([Text("b")])],
+                              [Quote([Table(columns = [Column(text = [Text("x")],
+                                                              alignment = LeftAligned)],
+                                            rows = [[[Text("1")]]])]),
+                               Paragraph([Text("b")])],
+                              [Quote([Heading(level = 1, text = [Text("a")])]),
+                               Paragraph([Text("b")])],
+                              [Items(start = None, items = [[Code(info = "", lines = ["a"])]]),
+                               Paragraph([Text("b")])]]))
+
+// report Appendix G.2: a thematic break of a list's own mark, spaces among
+// its marks, ends the list, as CommonMark 0.31 reads a thematic break
+// before a list item. A regression test: the line was read as items
+// nested in an item
+let ruleAmongItems =
+    Test.Case(name = "a thematic break of a list's mark ends the list",
+              run = fn() =
+                  Test.equal(parse("* a\n* * *\n* b\n\n- c\n- - -"),
+                             [Items(start = None, items = [[Paragraph([Text("a")])]]),
+                              Rule,
+                              Items(start = None, items = [[Paragraph([Text("b")])]]),
+                              Items(start = None, items = [[Paragraph([Text("c")])]]),
+                              Rule]))
+
+// report Appendix G.2: an item that begins with a blank line ends at a
+// blank line, as CommonMark 0.31 has it. A regression test: the item took
+// in the text after the blank line
+let emptyItem =
+    Test.Case(name = "an item that begins empty ends at a blank line",
+              run = fn() =
+                  Test.equal(#(parse("-\n\n  foo"), parse("-\n  foo")),
+                             #([Items(start = None, items = [[]]), Paragraph([Text("foo")])],
+                               [Items(start = None, items = [[Paragraph([Text("foo")])]])])))
+
 // report Appendix G.2: a regression test: the line after a quoted heading
 // was read into the quote, though only paragraph text continues lazily
 let lazyAfterHeading =
@@ -2745,6 +3401,69 @@ let html =
                              [Raw(["<div>", "*x*", "</div>"]),
                               Paragraph([Link(url = "https://a.org",
                                               text = [Text("https://a.org")])])]))
+
+// report Appendix G.2: a tag alone on its line begins an HTML block
+// whatever its attributes hold. A regression test: a `:` or an `@` in an
+// attribute's value made the line a paragraph
+let tagAttributes =
+    Test.Case(name = "a tag alone on its line may hold a : or an @ in its attributes",
+              run = fn() =
+                  Test.equal(parse("<div style=\"color: red\">\n*x*\n\n<a href=\"mailto:a@b\">"),
+                             [Raw(["<div style=\"color: red\">", "*x*"]),
+                              Raw(["<a href=\"mailto:a@b\">"])]))
+
+// report Appendix G.2: an autolink is an absolute URI or an email address
+// between `<` and `>`, as CommonMark 0.31 has them, and an address links to
+// `mailto:` and the address. A regression test: any text with a `:` or an
+// `@` and no space between them was a link
+let autolinks =
+    Test.Case(name = "an autolink is a URI with a scheme or an email address",
+              run = fn() =
+                  inlinesAre("<3:00> <@here> <K:V> <a b:c> <ftp://x.org/a> <joe@x.org> <a@b-.c>",
+                             [Text("<3:00> <@here> <K:V> <a b:c> "),
+                              Link(text = [Text("ftp://x.org/a")], url = "ftp://x.org/a"),
+                              Text(" "),
+                              Link(text = [Text("joe@x.org")], url = "mailto:joe@x.org"),
+                              Text(" <a@b-.c>")]))
+
+// report Appendix G.2: a link's destination and title are read as
+// CommonMark 0.31 reads them: a backslash escapes ASCII punctuation in the
+// destination; spaces, tabs and a line's end may stand around both; and a
+// title is between `"`s, `'`s or parentheses, in which a backslash
+// escapes. A regression test: each of these was text, or kept its
+// backslashes
+let linkParts =
+    Test.Case(name = "a link's destination and title are read as CommonMark reads them",
+              run = fn() =
+                  Test.equal(List.map(["[a](b (t))",
+                                       "[a](b \"x \\\" y\")",
+                                       "[a](Foo_\\(bar\\))",
+                                       "[a](b\\)c)",
+                                       "[a](\\*b)",
+                                       "[a]( b )",
+                                       "[a](\nb\n)",
+                                       "[a](\t<b>)",
+                                       "[a](b\t\"t\")",
+                                       "[a](b \"t\"\n)"],
+                                      parse),
+                             List.map(["b", "b", "Foo_(bar)", "b)c", "*b", "b", "b", "b", "b", "b"],
+                                      fn(url) = [Paragraph([Link(text = [Text("a")], =url)])])))
+
+// report Appendix G.2: what is not a destination or a title leaves the
+// brackets text: a space in a destination, a title not closed, and a
+// second title
+let notLinkParts =
+    Test.Case(name = "a destination with a space, or a title not closed, is no link",
+              run = fn() =
+                  Test.equal(List.map(["[a](b c)",
+                                       "[a](b \"t)",
+                                       "[a](b \"t\" \"u\")",
+                                       "[a](b (t(u)))"],
+                                      parse),
+                             [[Paragraph([Text("[a](b c)")])],
+                              [Paragraph([Text("[a](b \"t)")])],
+                              [Paragraph([Text("[a](b \"t\" \"u\")")])],
+                              [Paragraph([Text("[a](b (t(u)))")])]]))
 
 // report Appendix G.2
 let escapes =
@@ -3216,6 +3935,18 @@ let manualLinks =
                                        8),
                              ["home (https://a.org) https://b.org"]))
 
+// report Appendix G.2: a link to an email address is written once, as an
+// autolink and as a link whose text is the address
+let manualEmailLinks =
+    Test.Case(name = "a link to its own email address is its text alone in a page", run = fn() = {
+        let text =
+            "<joe@x.org> [joe@x.org](mailto:joe@x.org) [mail](mailto:joe@x.org)\n"
+                <> "[*joe*@x.org](mailto:joe@x.org) [oe@x.org](mailto:joe@x.org)";
+        Test.equal(List.drop(roff(parse(text), hello()), 8),
+                   ["joe@x.org joe@x.org mail (mailto:joe@x.org) joe@x.org oe@x.org "
+                        <> "(mailto:joe@x.org)"])
+    })
+
 // report Appendix G.2
 let tables =
     Test.Case(name = "a table reads its headings, its alignments and its rows",
@@ -3310,6 +4041,27 @@ let tableEnds =
                               Table(columns = [Column(text = [Text("b")], alignment = LeftAligned)],
                                     rows = []),
                               Paragraph([Text("c")])]))
+
+// report Appendix G.2: the rows of a table gain at most 524288 empty cells
+// together, and a line whose row would need more begins none: a table of
+// 1025 columns takes 512 rows of one cell, 1024 empty cells each, and the
+// line after them is a paragraph
+let tableCellsBound =
+    Test.Case(name = "a table's rows gain at most 524288 empty cells together", run = fn() = {
+        let blocks =
+            parse(String.repeat("|a", 1025)
+                      <> "|\n"
+                      <> String.repeat("|-", 1025)
+                      <> "|\n"
+                      <> String.repeat("|b\n", 513));
+        let read = match blocks {
+            [Table(=rows), next] ->
+                Some(#(List.size(rows), List.size(List.flatMap(rows, fn(row) = row)), next))
+          | _ ->
+                None
+        };
+        Test.equal(read, Some(#(512, 512 * 1025, Paragraph([Text("|b")]))))
+    })
 
 // report Appendix G.2
 let tableLayout =
@@ -3476,6 +4228,28 @@ let locatedLazily =
                              [#(1, Paragraph([Text("a lazy")])),
                               #(4, Paragraph([Text("b lazier")])),
                               #(7, Paragraph([Text("c")]))]))
+
+// report Appendix G.2: a carriage return before a carriage return and a
+// line feed ends a line of its own. A regression test: the two returns and
+// the feed were read as one line's end
+let returnBeforeReturn =
+    Test.Case(name = "a carriage return before a CR LF ends a line of its own",
+              run = fn() =
+                  Test.equal(#(parse("a\r\r\nb"), located("# a\r\r\nb")),
+                             #([Paragraph([Text("a")]), Paragraph([Text("b")])],
+                               [#(1, Heading(level = 1, text = [Text("a")])),
+                                #(3, Paragraph([Text("b")]))])))
+
+// report Appendix G.2: a byte-order mark at the start of the text is
+// passed over, and the line it stands on is the first. A regression test:
+// the mark was the first line's text
+let byteOrderMark =
+    Test.Case(name = "a byte-order mark at the start is passed over",
+              run = fn() =
+                  Test.equal(#(located("\u{FEFF}# Title\nText"), parse("a\n\u{FEFF}b")),
+                             #([#(1, Heading(level = 1, text = [Text("Title")])),
+                                #(2, Paragraph([Text("Text")]))],
+                               [Paragraph([Text("a \u{FEFF}b")])])))
 
 // report Appendix G.2: a line ends in a line feed, a carriage return, or
 // both

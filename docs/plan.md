@@ -54,14 +54,13 @@ at a commit, by the release the review came before:
 - **383. The full review's findings** ([`findings.md`](findings.md), the log's *The Full Review's
   Code Half, Sorted*). Its lines stand by build. Each build is an agent's, from a brief that
   names its lines.
-  The lines under *To decide with the user* are taken one at a time, and each verdict is then
-  built as the others are. The security lines stand outside the repository, in the session's
+  Its decisions are taken, and each is built as the others are. The security lines stand outside the repository, in the session's
   notes, until their fix is pushed. Built, each with its entry in the log from 2026-12-25: the
   canonical form and the emitter, the checker, `ern install` with `ern unpack`, the
   runtime's processes, sockets, files, programs and the terminal, and code, peers and nodes.
   Built on 2026-12-26: the builder, the command line, the shell, what the runtime
-  says, an or-pattern's guard, and the standard library.
-  What is left: the other builds, and the decisions. `make test-full` runs before the commit
+  says, an or-pattern's guard, the standard library and the libraries.
+  What is left: the decisions' builds and the other builds. `make test-full` runs before the commit
   that closes the item.
 
 - **354. A shown constructor's whole name**, built (issue 121, the log's *A Shown Constructor's

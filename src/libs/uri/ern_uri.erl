@@ -20,15 +20,27 @@
 %% authority has a `host`, empty where the authority is, and `userinfo` and
 %% `port` beside it where it writes them, the port `undefined` where it is
 %% empty.
+%%
+%% The host reads the digits, `.`s and `:`s after an IP literal's `]` into
+%% the host, `::1]8080` of `//[::1]8080`, where RFC 3986 reads no
+%% reference. No host holds a `]`, so a text whose host does is refused.
 -spec parse(binary()) -> option(uri_reference()).
 parse(Text) ->
     case uri_string:parse(Text) of
         {error, _, _} ->
             'None';
-        #{path := Path} = Components ->
-            {'Some', {'Reference', option(scheme, Components), authority(Components), Path,
-                      option(query, Components), option(fragment, Components)}}
+        #{host := Host} = Components ->
+            case binary:match(Host, <<"]">>) of
+                nomatch -> reference(Components);
+                _ -> 'None'
+            end;
+        Components ->
+            reference(Components)
     end.
+
+reference(#{path := Path} = Components) ->
+    {'Some', {'Reference', option(scheme, Components), authority(Components), Path,
+              option(query, Components), option(fragment, Components)}}.
 
 authority(#{host := Host} = Components) ->
     Port = case Components of
