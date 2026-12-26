@@ -2108,9 +2108,12 @@ fn isEmailAddress(bytes : Bytes) : Bool =
     }
 
 fn isLocalByte(byte : Int) : Bool =
-    isAsciiLetter(byte) || isAsciiDigit(byte) || Bytes.contains(localPunctuation, <<byte>>)
+    isAsciiLetter(byte) || isAsciiDigit(byte) || Bytes.contains(localPunctuation(), <<byte>>)
 
-let localPunctuation = String.toUtf8(".!#$%&'*+/=?^_`{|}~-")
+// A function and no binding: the module holds none, so a node an attached
+// shell loads it on has nothing to evaluate (report §11.2).
+fn localPunctuation() : Bytes =
+    String.toUtf8(".!#$%&'*+/=?^_`{|}~-")
 
 fn isLabel(label : Bytes) : Bool = {
     let size = Bytes.size(label);
