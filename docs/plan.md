@@ -64,15 +64,8 @@ at a commit, by the release the review came before:
   What is left: the other builds, and the decisions. `make test-full` runs before the commit
   that closes the item.
 
-- **354. A shown constructor's whole name** (issue 121, the log's *The Issues of ernest-httpd's
-  0.7.0 Review, Planned* and *A Shown Constructor's Whole Name, Decided*). `Io.show` writes a
-  constructor whole, which §4.2 refuses under a `use` of its module or in a module nested under
-  its namespace. §4.2 accepts a qualified name in its shortest resolving form or whole from the
-  root, and refuses a form between. E.1 names where a `use` or a namespace gives the whole
-  name's first segment to another module. To discuss with the user again before §4.2's
-  sentence is written: the rule accepts a module's own names whole, `Geo.Vec` in `geo.ern`,
-  and the prelude's, `Prelude.Some`, refused now. The guide's style then settles which form a
-  file writes. The sentence is read cold once.
+- **354. A shown constructor's whole name**, built (issue 121, the log's *A Shown Constructor's
+  Whole Name, Decided* and *How Far a Whole Name Is Accepted, Decided*).
 
 - **356. The errors of `Io.Error`** (issue 123, the log's *A Broken Certificate Is `BadFile`,
   Decided*, *`Io.Error` Gains `NotEmpty`, Decided*, *A Host's Limit Is `AtLimit`, Decided* and

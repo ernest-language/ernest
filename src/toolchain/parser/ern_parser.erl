@@ -102,7 +102,7 @@ parse_string(Text, Options) ->
 %% of its first token. The example is read as a module's `use`s and
 %% declarations followed by its body, and its declarations are parsed as a
 %% module's, their refusal answered here; the body is the caller's to
-%% compile, a function's (ern_examples:laid_out/3).
+%% compile, a function's (ern_examples:laid_out/2).
 -spec parse_example(unicode:chardata()) ->
           {ok, {pos_integer(), pos_integer()}} | {error, ern_diagnostic:diagnostic()}.
 parse_example(Text) ->

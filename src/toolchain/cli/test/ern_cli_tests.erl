@@ -3929,9 +3929,10 @@ use_refused_help_test() ->
                  " the load path\n">>]}]].
 
 %% report §4.2, §11.5: a `use`'s target is written in its shortest
-%% resolving form, and one written longer is a `use` §4.2 refuses, reported
-%% alone at its target, as any name so written is, the first refused `use`
-%% in source order the one reported, whichever refusal it is
+%% resolving form alone, and one written longer, whole or not, is a `use`
+%% §4.2 refuses, reported alone at its target, as any name so written is,
+%% as the source writes it, the first refused `use` in source order the one
+%% reported, whichever refusal it is
 use_target_written_longer_test() ->
     [begin
          Dir = tmp(),
@@ -3953,7 +3954,15 @@ use_target_written_longer_test() ->
               [<<"app.ern:1:5: [overqualified-name] Top.Lib.D is written longer than its"
                  " shortest resolving form\n">>]},
              {"use Io\nuse Top.Lib.D\n",
-              [<<"app.ern:1:5: [use-shortens-nothing] a `use` of Io shortens nothing\n">>]}]].
+              [<<"app.ern:1:5: [use-shortens-nothing] a `use` of Io shortens nothing\n">>]}]],
+    Dir = tmp(),
+    write(Dir, "src/top/shell/lib/d.ern", "export fn f() : Int = 1\n"),
+    write(Dir, "src/top/shell/app.ern", "use Shell.Lib.D\n\nexport fn g() : Int = D.f()\n"),
+    {1, Said} = said(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"]),
+    [?assertMatch({_, _}, binary:match(Said, Line))
+     || Line <- [<<"app.ern:1:5: [overqualified-name] Shell.Lib.D is written longer than its"
+                   " shortest resolving form\n">>,
+                 <<"help: write `Lib.D`\n">>]].
 
 %% report §11.5, §4.2: the help for two `use`s of one last segment names
 %% each target by the fewest of its last segments, two or more, that tell
@@ -3992,8 +4001,8 @@ use_two_of_one_segment_help_test() ->
 %% drops the `use`; where it stands nearer, it writes the name with another
 %% first segment that reaches it, after `..` for a fill's namespace, which
 %% the build takes. The target's name written whole under the `use` is
-%% longer than its shortest resolving form, the `use`'s, and a help that
-%% writes code writes it so
+%% accepted beside its shortest resolving form, the `use`'s, and a help
+%% that writes code writes the shortest
 use_hides_test() ->
     [begin
          Dir = tmp(),
@@ -4022,10 +4031,7 @@ use_hides_test() ->
                    <<"help: Box here is Lib.Box, which this module's `use` names; write"
                      " `..Top.Box.Nope` to reach Top.Box\n">>]}},
              {"top/app.ern", "export fn main() : Int = Box.seal() + Top.Box.open()\n", {0, []}},
-             {"top/app.ern", "export fn main() : Int = Lib.Box.seal()\n",
-              {1, [<<"app.ern:3:26: [overqualified-name] Lib.Box.seal is written longer than its"
-                     " shortest resolving form\n">>,
-                   <<"help: write `Box.seal`\n">>]}},
+             {"top/app.ern", "export fn main() : Int = Lib.Box.seal() + Box.seal()\n", {0, []}},
              {"top/app.ern", "export fn key(x : Int) : Box.Key = Box.Key(=x)\n",
               {1, [<<"[one-positional-field] Lib.Box.Key has one positional field\n">>,
                    <<"help: write `Box.Key(x)`\n">>]}}]].
@@ -4424,65 +4430,305 @@ climb_finds_modules_test() ->
     ?assertEqual(0, ern(["run", Dir ++ "/build/top/user.erc"])),
     ?assertEqual(<<"module root http\n">>, captured()).
 
-%% report §4.2, §11.5: a name written longer than its shortest resolving
-%% form is an error at the name, which names it whole, with a help line
-%% that writes the short one: a type's, a constructor's in a pattern, a
-%% fill's namespace and a function's alike, `Shell.Region` as
-%% `Top.Shell.Region`. A regression test, written after the code
+%% report §4.2, §11.5: a qualified name is written in its shortest
+%% resolving form or whole, and a form between is an error at the name,
+%% which names it as the source writes it, with a help line that writes
+%% the short one: a type's, a constructor's in a pattern, a fill's
+%% namespace and a function's alike, `Shell.Region.Region` in
+%% `Top.Shell.User`, whose whole name `Top.Shell.Region.Region` and short
+%% `Region.Region` both build
 too_long_name_test() ->
     Dir = tmp(),
     write(Dir, "src/top/shell/command.ern", "export fn parse() : String = \"parse\"\n"),
     write(Dir, "src/top/shell/region.ern", "export type Region = Region(Int)\n"),
-    write(Dir, "src/top/shell/user.ern",
-          "type Parsing = Parsing(parse : () -> String)\n"
-          "\n"
-          "fn width(region : Shell.Region.Region) : Int =\n"
-          "    match region { Top.Shell.Region.Region(n) -> n }\n"
-          "\n"
-          "export fn run() : String = {\n"
-          "    let filled = Parsing(..Top.Shell.Command);\n"
-          "    Top.Shell.Command.parse() <> Int.toString(width(Region.Region(3)))\n"
-          "}\n"),
+    User = fun(Region, Command) ->
+                   "type Parsing = Parsing(parse : () -> String)\n"
+                   "\n"
+                   "fn width(region : " ++ Region ++ ".Region) : Int =\n"
+                   "    match region { " ++ Region ++ ".Region(n) -> n }\n"
+                   "\n"
+                   "export fn run() : String = {\n"
+                   "    let filled = Parsing(.." ++ Command ++ ");\n"
+                   "    " ++ Command ++ ".parse() <> Int.toString(width(Region.Region(3)))\n"
+                   "}\n"
+           end,
+    write(Dir, "src/top/shell/user.ern", User("Shell.Region", "Shell.Command")),
     ?assertEqual(1, build_err(["--build-root", Dir ++ "/build", Dir ++ "/src"])),
     Output = captured(),
     Long = <<" is written longer than its shortest resolving form\n">>,
     [?assertMatch({_, _}, binary:match(Output, <<"user.ern:", Where/binary,
                                                  ": [overqualified-name] ", Name/binary,
                                                  Long/binary>>))
-     || {Where, Name} <- [{<<"3:19">>, <<"Top.Shell.Region.Region">>},
-                          {<<"4:20">>, <<"Top.Shell.Region.Region">>},
-                          {<<"7:28">>, <<"Top.Shell.Command">>},
-                          {<<"8:5">>, <<"Top.Shell.Command.parse">>}]],
+     || {Where, Name} <- [{<<"3:19">>, <<"Shell.Region.Region">>},
+                          {<<"4:20">>, <<"Shell.Region.Region">>},
+                          {<<"7:28">>, <<"Shell.Command">>},
+                          {<<"8:5">>, <<"Shell.Command.parse">>}]],
     [?assertMatch({_, _}, binary:match(Output, <<"help: write `", Short/binary, "`\n">>))
      || Short <- [<<"Region.Region">>, <<"Command">>, <<"Command.parse">>]],
-    ?assertNot(filelib:is_regular(Dir ++ "/build/top/shell/user.erc")).
+    ?assertNot(filelib:is_regular(Dir ++ "/build/top/shell/user.erc")),
+    [begin
+         write(Dir, "src/top/shell/user.ern", User(Region, Command)),
+         ?assertEqual({Region, {0, <<>>}},
+                      {Region, said(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])})
+     end
+     || {Region, Command} <- [{"Top.Shell.Region", "Top.Shell.Command"}, {"Region", "Command"}]].
 
-%% report §4.2: a module's own value is written qualified only where a
-%% binding hides its plain name, and then in its shortest form: in
-%% `Top.Shell.User`, `User.name` beside a parameter `name`, and
-%% `Top.Shell.User.name` is an error whose help writes `User.name`. A
-%% regression test, written after the code
+%% report §4.2: a module's own value is written by its plain name, or
+%% qualified by its whole name, and in its shortest form only where a
+%% binding hides its plain name: in `Top.Shell.User`, `Top.Shell.User.name`
+%% with a binding `name` or without one, and `User.name` beside a parameter
+%% `name`; `Shell.User.name`, a form between, is an error whose help writes
+%% `User.name`
 own_value_shortest_test() ->
     Dir = tmp(),
     Shown = "fn name() : String = \"user\"\n"
             "\n"
-            "fn shown(name : String) : String = name <> User.name()\n"
+            "fn shown(name : String) : String = name <> User.name() <> Top.Shell.User.name()\n"
+            "\n"
+            "fn whole() : String = Top.Shell.User.name()\n"
             "\n",
     write(Dir, "src/top/shell/user.ern",
-          Shown ++ "fn longer(name : String) : String = name <> Top.Shell.User.name()\n"
+          Shown ++ "fn longer(name : String) : String = name <> Shell.User.name()\n"
                    "\n"
                    "export fn main() : Unit = Io.println(shown(\"a\") <> longer(\"b\"))\n"),
     ?assertEqual(1, build_err(["--build-root", Dir ++ "/build", Dir ++ "/src"])),
     Output = captured(),
-    ?assertMatch({_, _}, binary:match(Output, <<"user.ern:5:45: [overqualified-name]"
-                                                " Top.Shell.User.name is written longer than its"
+    ?assertMatch({_, _}, binary:match(Output, <<"user.ern:7:45: [overqualified-name]"
+                                                " Shell.User.name is written longer than its"
                                                 " shortest resolving form\n">>)),
     ?assertMatch({_, _}, binary:match(Output, <<"help: write `User.name`\n">>)),
     write(Dir, "src/top/shell/user.ern",
-          Shown ++ "export fn main() : Unit = Io.println(shown(\"a\"))\n"),
+          Shown ++ "export fn main() : Unit = Io.println(shown(\"a\") <> whole())\n"),
     ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
     ?assertEqual(0, ern(["run", Dir ++ "/build/top/shell/user.erc"])),
-    ?assertMatch({_, _}, said_text(<<"\nauser\n">>)).
+    ?assertMatch({_, _}, said_text(<<"\nauseruseruser\n">>)).
+
+%% report §4.2, §11.5: within its own module a declaration's qualified
+%% name that is not whole, where no binding hides its plain name, is an
+%% error that names it as the source writes it, with a help that writes
+%% the plain name: `Http.parse` in `net/http.ern`, and `Order.Closed` in
+%% `shop/order.ern`, in an expression and in a pattern
+own_name_not_whole_test() ->
+    [begin
+         Dir = tmp(),
+         write(Dir, "src/" ++ File, Text),
+         {1, Said} = said(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"]),
+         ?assertEqual({Text, Lines},
+                      {Text, [Line || Line <- Lines, binary:match(Said, Line) =/= nomatch]}),
+         ?assertEqual({Text, length(Lines) div 2},
+                      {Text, length(binary:matches(Said, <<": [">>))})
+     end
+     || {File, Text, Lines} <-
+            [{"net/http.ern",
+              "export fn parse(text : String) : String = text\n"
+              "\n"
+              "export fn short() : String = Http.parse(\"short\")\n",
+              [<<"http.ern:3:30: [overqualified-name] Http.parse is written only where a binding"
+                 " hides parse\n">>,
+               <<"help: write `parse`\n">>]},
+             {"shop/order.ern",
+              "export type Status = Open | Closed(reason : String)\n"
+              "\n"
+              "export fn closed() : Status = Order.Closed(reason = \"own, short\")\n"
+              "\n"
+              "export fn isOpen(status : Status) : Bool =\n"
+              "    match status { Order.Open -> true | Closed(reason = _) -> false }\n",
+              [<<"order.ern:3:31: [overqualified-name] Order.Closed is the module's own Closed,"
+                 " which no binding hides\n">>,
+               <<"help: write `Closed`\n">>,
+               <<"order.ern:6:20: [overqualified-name] Order.Open is the module's own Open,"
+                 " which no binding hides\n">>,
+               <<"help: write `Open`\n">>]}]].
+
+%% report §4.2: a qualified name is written whole, a declaration's
+%% qualified name from the root, as well as in its shortest resolving form:
+%% in a sibling, `Shop.Order.Status` and `Shop.Order.Closed` in
+%% `shop/till.ern`; under a `use`, `Shop.Order.Closed` beside
+%% `Order.Closed`; and in the declaration's own module, a type, an alias, a
+%% constructor, a function and a value, in an expression, a pattern and a
+%% type, `Shop.Order.Closed` in `shop/order.ern` and `Net.Http.parse` in
+%% `net/http.ern`, where `Http.parse` is written only beside a binding
+%% `parse`
+whole_name_test() ->
+    Dir = tmp(),
+    write(Dir, "src/shop/order.ern",
+          "export type Status = Open | Closed(reason : String)\n"
+          "\n"
+          "export type alias Reason = String\n"
+          "\n"
+          "export let noReason : Shop.Order.Reason = \"none\"\n"
+          "\n"
+          "export fn closed() : Shop.Order.Status =\n"
+          "    Shop.Order.Closed(reason = Shop.Order.noReason)\n"
+          "\n"
+          "export fn isClosed(status : Status) : Bool =\n"
+          "    match status { Shop.Order.Closed(reason = _) -> true | Open -> false }\n"
+          "\n"
+          "export fn closedTwice() : List(Bool) =\n"
+          "    List.map([closed(), Open], Shop.Order.isClosed)\n"),
+    write(Dir, "src/shop/till.ern",
+          "export fn whole() : Shop.Order.Status = Shop.Order.Closed(reason = \"sibling, whole\")\n"
+          "\n"
+          "export fn short() : Order.Status = Order.Closed(reason = \"sibling, short\")\n"),
+    write(Dir, "src/net/http.ern",
+          "export fn parse(text : String) : String = \"parsed \\{text}\"\n"
+          "\n"
+          "export fn whole() : String = Net.Http.parse(\"whole\")\n"
+          "\n"
+          "export fn hidden(parse : String) : String = Http.parse(parse)\n"),
+    write(Dir, "src/main.ern",
+          "use Shop.Order\n"
+          "\n"
+          "fn reasonOf(status : Shop.Order.Status) : String =\n"
+          "    match status { Shop.Order.Closed(=reason) -> reason | Order.Open -> \"open\" }\n"
+          "\n"
+          "export fn main() : Unit = {\n"
+          "    Io.println(Io.show([Order.Closed(reason = \"short\"),"
+          " Shop.Order.Closed(reason = \"whole\")]));\n"
+          "    Io.println(reasonOf(Order.closed()) <> \" \""
+          " <> Io.show(Shop.Order.closedTwice()));\n"
+          "    Io.println(Io.show([Shop.Till.whole(), Shop.Till.short()]));\n"
+          "    Io.println(Net.Http.whole() <> \", \" <> Net.Http.hidden(\"hidden\"))\n"
+          "}\n"),
+    ?assertEqual({0, <<>>}, said(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    ?assertEqual(0, ern(["run", Dir ++ "/build/main.erc"])),
+    ?assertMatch({_, _},
+                 said_text(<<"[Shop.Order.Closed(reason = \"short\"),"
+                             " Shop.Order.Closed(reason = \"whole\")]\n"
+                             "none [true, false]\n"
+                             "[Shop.Order.Closed(reason = \"sibling, whole\"),"
+                             " Shop.Order.Closed(reason = \"sibling, short\")]\n"
+                             "parsed whole, parsed hidden\n">>)).
+
+%% report §5.6, §4.2: a fill's namespace is written in its shortest
+%% resolving form or whole, and the module's own namespace is one, which
+%% fills from the module's declarations, exported or not: `..Order` and
+%% `..Shop.Order` in `shop/order.ern`, a private `fn` and an exported `let`
+%% among the fields, and `..Main` in `main.ern`. The module's own namespace
+%% in a form between is refused as any name so written is, and a field the
+%% module does not declare is one the fill lacks
+own_namespace_fill_test() ->
+    Dir = tmp(),
+    write(Dir, "src/shop/order.ern",
+          "type Ops = Ops(twice : (Int) -> Int, name : String)\n"
+          "\n"
+          "fn twice(n : Int) : Int = 2 * n\n"
+          "\n"
+          "export let name = \"order\"\n"
+          "\n"
+          "fn shown(ops : Ops) : String = {\n"
+          "    let Ops(twice = f, name = n) = ops;\n"
+          "    n <> \" \" <> Int.toString(f(5))\n"
+          "}\n"
+          "\n"
+          "export fn short() : String = shown(Ops(..Order))\n"
+          "\n"
+          "export fn whole() : String = shown(Ops(..Shop.Order))\n"),
+    write(Dir, "src/main.ern",
+          "type Ops = Ops(twice : (Int) -> Int)\n"
+          "\n"
+          "fn twice(n : Int) : Int = 3 * n\n"
+          "\n"
+          "export fn main() : Unit = {\n"
+          "    let Ops(twice = f) = Ops(..Main);\n"
+          "    Io.println(Shop.Order.short() <> \", \" <> Shop.Order.whole() <> \", \""
+          " <> Int.toString(f(5)))\n"
+          "}\n"),
+    ?assertEqual({0, <<>>}, said(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    ?assertEqual(0, ern(["run", Dir ++ "/build/main.erc"])),
+    ?assertMatch({_, _}, said_text(<<"order 10, order 10, 15\n">>)),
+    [begin
+         Refused = tmp(),
+         write(Refused, "src/" ++ File, Text),
+         {1, Said} = said(["build", "--build-root", Refused ++ "/build", Refused ++ "/src"]),
+         ?assertEqual({Text, Lines},
+                      {Text, [Line || Line <- Lines, binary:match(Said, Line) =/= nomatch]}),
+         ?assertEqual({Text, 1}, {Text, length(binary:matches(Said, <<": [">>))})
+     end
+     || {File, Text, Lines} <-
+            [{"shop/store/cart.ern",
+              "type Ops = Ops(count : Int)\n"
+              "\n"
+              "let count = 1\n"
+              "\n"
+              "export fn counted() : Int = {\n"
+              "    let Ops(count = n) = Ops(..Store.Cart);\n"
+              "    n\n"
+              "}\n",
+              [<<"cart.ern:6:32: [overqualified-name] Store.Cart is written longer than its"
+                 " shortest resolving form\n">>,
+               <<"help: write `Cart`\n">>]},
+             {"shop/order.ern",
+              "type Ops = Ops(twice : (Int) -> Int, size : Int)\n"
+              "\n"
+              "fn twice(n : Int) : Int = 2 * n\n"
+              "\n"
+              "export fn sized() : Int = {\n"
+              "    let Ops(twice = _, size = n) = Ops(..Order);\n"
+              "    n\n"
+              "}\n",
+              [<<"order.ern:6:42: [fill-lacks-field] `Ops(..Order)` lacks size: Shop.Order has"
+                 " no size\n">>]}]].
+
+%% report §4.2, Appendix E.1: what `Io.show` writes of a constructor is
+%% code that names that constructor in its own module, under a `use` of
+%% its module and in a sibling: the text printed, pasted into each, builds
+%% the value printed
+shown_constructor_read_back_test() ->
+    Dir = tmp(),
+    Order = "export type Status = Open | Closed(reason : String)\n"
+            "\n"
+            "export fn closed() : Status = Closed(reason = \"x\")\n",
+    write(Dir, "src/shop/order.ern", Order),
+    write(Dir, "src/main.ern",
+          "export fn main() : Unit = Io.println(Io.show(Shop.Order.closed()))\n"),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    Before = captured(),
+    ?assertEqual(0, ern(["run", Dir ++ "/build/main.erc"])),
+    After = captured(),
+    Printed = binary_to_list(string:trim(binary:part(After, byte_size(Before),
+                                                     byte_size(After) - byte_size(Before)))),
+    ?assertEqual("Shop.Order.Closed(reason = \"x\")", Printed),
+    write(Dir, "src/shop/order.ern",
+          Order ++ "\nexport fn pasted() : Bool = " ++ Printed ++ " == closed()\n"),
+    write(Dir, "src/shop/till.ern",
+          "export fn pasted() : Bool = " ++ Printed ++ " == Order.closed()\n"),
+    write(Dir, "src/main.ern",
+          "use Shop.Order\n"
+          "\n"
+          "export fn main() : Unit =\n"
+          "    Io.println(Io.show([Order.pasted(), Shop.Till.pasted(), " ++ Printed
+          ++ " == Order.closed()]))\n"),
+    ?assertEqual({0, <<>>}, said(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    ?assertEqual(0, ern(["run", Dir ++ "/build/main.erc"])),
+    ?assertMatch({_, _}, said_text(<<"[true, true, true]\n">>)).
+
+%% report §4.2, Appendix E.1: what `Io.show` writes of a constructor is not
+%% code for it where a nearer namespace or a `use` gives the whole name's
+%% first segment to another module, which the text then names; nor is the
+%% prelude's `Some` in a module that declares its own
+shown_constructor_named_elsewhere_test() ->
+    Dir = tmp(),
+    Status = "export type Status = Open | Closed(reason : String)\n",
+    [write(Dir, File, Status)
+     || File <- ["src/shop/order.ern", "src/top/shop/order.ern", "src/far/shop/order.ern"]],
+    write(Dir, "src/top/app.ern",
+          "export fn pasted() : String = Io.show(Shop.Order.Closed(reason = \"x\"))\n"),
+    write(Dir, "src/main.ern",
+          "use Far.Shop\n"
+          "\n"
+          "export type Maybe = Some(Int) | Nothing\n"
+          "\n"
+          "export fn main() : Unit = {\n"
+          "    Io.println(Top.App.pasted());\n"
+          "    Io.println(Io.show(Shop.Order.Closed(reason = \"x\")));\n"
+          "    Io.println(Io.show(Prelude.Some(1)) <> \" \" <> Io.show(Some(1)))\n"
+          "}\n"),
+    ?assertEqual({0, <<>>}, said(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    ?assertEqual(0, ern(["run", Dir ++ "/build/main.erc"])),
+    ?assertMatch({_, _}, said_text(<<"Top.Shop.Order.Closed(reason = \"x\")\n"
+                                     "Far.Shop.Order.Closed(reason = \"x\")\n"
+                                     "Some(1) Main.Some(1)\n">>)).
 
 %% report §4.2, §11.5: a help that writes the source's code back writes
 %% each name as the source does, in its shortest form: `compare(Util.one,
@@ -4553,29 +4799,35 @@ recompiled_on_use_resolution_test() ->
     ?assertMatch({_, _}, said_text(<<"top\n">>)).
 
 %% report §11.1, §4.2: a module is recompiled, and refused as a fresh build
-%% refuses it, when a module's removal leaves a name of its source longer
-%% than its shortest form, or one of its `use`s shortening nothing: with
-%% `a/b/c.ern` gone, `A.C` in A.B is `C`, and `use A.C` is of no use; and
-%% with it back both build again
+%% refuses it, when a module's removal leaves a name of its source in a
+%% form between its shortest resolving form and its whole name, or one of
+%% its `use`s shortening nothing: with `a/h/e/c.ern` gone, `H.C` in A.H.E
+%% is `C`, and with `a/d/c.ern` gone `use A.C` in A.D is of no use. A name
+%% written whole, `A.C` in A.B once `a/b/c.ern` is gone, still builds; and
+%% with the modules back all build again
 recompiled_on_shorter_form_test() ->
     in_directory(tmp(), fun() ->
         write(".", "src/a/c.ern", "export fn one() : Int = 1\n"),
         write(".", "src/a/b/c.ern", "export fn one() : Int = 2\n"),
         write(".", "src/a/b.ern", "export fn two() : Int = A.C.one()\n"),
+        write(".", "src/a/h/c.ern", "export fn one() : Int = 5\n"),
+        write(".", "src/a/h/e/c.ern", "export fn one() : Int = 4\n"),
+        write(".", "src/a/h/e.ern", "export fn two() : Int = H.C.one()\n"),
         write(".", "src/a/d/c.ern", "export fn one() : Int = 3\n"),
         write(".", "src/a/d.ern", "use A.C\n\nexport fn two() : Int = C.one()\n"),
         Build = fun(BuildRoot) -> said(["build", "--build-root", BuildRoot, "src"]) end,
         ?assertEqual({0, <<>>}, Build("build")),
-        [ok = file:delete(File) || File <- ["src/a/b/c.ern", "src/a/d/c.ern"]],
+        Removed = ["src/a/b/c.ern", "src/a/h/e/c.ern", "src/a/d/c.ern"],
+        [ok = file:delete(File) || File <- Removed],
         {1, Refused} = Build("build"),
         ?assertEqual({1, Refused}, Build("fresh")),
-        [?assertMatch({_, _}, binary:match(Refused, Line))
-         || Line <- [<<"src/a/b.ern:1:25: [overqualified-name] A.C.one is written longer than its"
-                       " shortest resolving form\n">>,
-                     <<"src/a/d.ern:1:5: [use-shortens-nothing] a `use` of A.C shortens"
-                       " nothing\n">>]],
-        [write(".", File, "export fn one() : Int = 2\n")
-         || File <- ["src/a/b/c.ern", "src/a/d/c.ern"]],
+        ?assertEqual([<<"src/a/d.ern:1:5: [use-shortens-nothing] a `use` of A.C shortens nothing">>,
+                      <<"src/a/h/e.ern:1:25: [overqualified-name] H.C.one is written longer than"
+                        " its shortest resolving form">>],
+                     lists:sort([Line || Line <- binary:split(Refused, <<"\n">>, [global]),
+                                         binary:match(Line, <<": [">>) =/= nomatch])),
+        ?assertMatch({_, _}, binary:match(Refused, <<"help: write `C.one`\n">>)),
+        [write(".", File, "export fn one() : Int = 2\n") || File <- Removed],
         ?assertEqual({0, <<>>}, Build("build"))
     end).
 
@@ -6197,20 +6449,22 @@ example_names_the_module_qualified_test() ->
                  captured()).
 
 %% report §11.2, §4.2: a private declaration's doc example in Io itself is
-%% compiled inside Io with `Io.show` written plain, as Io writes its own
-%% declaration where no binding hides it, and checks there. A regression
-%% test, written after the code, for what ern_doc_tests wrote and `ern
-%% test` did not: the example's module named `Io.show` qualified, which Io
-%% refuses. It does not cover the example's run, since a module of a
-%% standard library namespace is built in the library's source root alone,
-%% which holds no private declaration with an example
+%% compiled inside Io with `Io.show` written whole, as Io writes its own
+%% declaration, and checks there, as an example outside Io does. A
+%% regression test, written after the code, for what ern_doc_tests wrote
+%% and `ern test` did not: the example's module named `Io.show` qualified,
+%% which Io refused before it accepted its own whole names. It does not
+%% cover the example's run, since a module of a standard library namespace
+%% is built in the library's source root alone, which holds no private
+%% declaration with an example
 private_io_example_test() ->
     {ok, Source} = file:read_file("src/stdlib/io.ern"),
-    {{Text, _}, {value, <<"\"1\"">>}} = ern_examples:laid_out(['Io'], <<Source/binary, "\n">>,
+    {{Text, _}, {value, <<"\"1\"">>}} = ern_examples:laid_out(<<Source/binary, "\n">>,
                                                               <<"show(1)\n// => \"1\"">>),
+    ?assertMatch({_, _}, binary:match(iolist_to_binary(Text), <<"= Io.show({ show(1)\n})">>)),
     {ok, Declarations} = ern_parser:parse_string(iolist_to_binary(Text)),
     ?assertMatch({ok, _, _, _}, ern_typecheck:check(['Io'], Declarations, [])),
-    {{Outside, _}, _} = ern_examples:laid_out(['$Example1'], <<>>, <<"1\n// => 1">>),
+    {{Outside, _}, _} = ern_examples:laid_out(<<>>, <<"1\n// => 1">>),
     ?assertMatch({_, _}, binary:match(iolist_to_binary(Outside), <<"= Io.show({ 1\n})">>)).
 
 %% report §11.2, §4.4, §11.4: an abstract type's constructors' and fields'
@@ -6978,6 +7232,43 @@ doc_example_writes_use_test() ->
                    " the source root or on the load path; write `use Lib.Deep.Box`, and"
                    " `Box` then names it\n"
                    "3 cases, 1 failed\n">>,
+                 captured()).
+
+%% report §4.2, §11.2: a doc example reads a name written whole as a module
+%% does: an exported declaration's example, a module of its own under the
+%% root, under the `use` it writes, and a private declaration's, compiled
+%% inside its module, the module's own name whole, each the text `Io.show`
+%% writes of the value pasted back
+doc_example_whole_name_test() ->
+    Dir = tmp(),
+    write(Dir, "src/shop/order.ern",
+          "export type Status = Open | Closed(reason : String)\n"
+          "\n"
+          "/// An order closed for `reason`.\n"
+          "///\n"
+          "/// ```ernest\n"
+          "/// use Shop.Order\n"
+          "///\n"
+          "/// Order.closed(\"x\") == Shop.Order.Closed(reason = \"x\")\n"
+          "/// // => true\n"
+          "/// ```\n"
+          "export fn closed(reason : String) : Status = Closed(=reason)\n"
+          "\n"
+          "/// Whether `status` is closed.\n"
+          "///\n"
+          "/// ```ernest\n"
+          "/// isClosed(Shop.Order.Closed(reason = \"x\"))\n"
+          "/// // => true\n"
+          "/// ```\n"
+          "fn isClosed(status : Status) : Bool =\n"
+          "    match status { Closed(reason = _) -> true | Open -> false }\n"
+          "\n"
+          "export fn isOpen(status : Status) : Bool = !isClosed(status)\n"),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    ?assertEqual(0, ern(["test", Dir ++ "/build/shop/order.erc"])),
+    ?assertEqual(<<"Shop.Order.closed example 1: passed\n"
+                   "Shop.Order.isClosed example 1: passed\n"
+                   "2 cases, 0 failed\n">>,
                  captured()).
 
 %% report §11.2, §4.2, §11.5: an example compiled inside its module has

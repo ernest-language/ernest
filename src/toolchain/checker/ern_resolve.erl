@@ -4,8 +4,10 @@
 %% writer's own namespace, then under each enclosing namespace in turn, and
 %% last at the root; the segments after it descend from the namespace
 %% found. A `use`'s target resolves so without the `use`s. A name is
-%% written in its shortest resolving form, and one written longer is an
-%% error whose help writes the short one (§11.5).
+%% written in its shortest resolving form or whole, its namespace the one
+%% it resolves to, and any other form is an error whose help writes the
+%% short one (§11.5). A `use`'s target is written in its shortest form
+%% alone.
 %%
 %% The build resolves a module's names here, once it is parsed and before
 %% its dependencies are found and it is checked, so that every later stage
@@ -20,14 +22,14 @@
 %% (out_of_reach/6).
 %%
 %% A type or a constructor the module declares, written qualified by the
-%% module's own namespace, is refused here, since no binding hides one
-%% (§4.2); one it does not declare is the checker's to refuse as unknown.
-%% `Prelude.` and a value of the module's own namespace are left to the
-%% checker, whose rules for them read which binding hides a name.
+%% module's own namespace and not whole, is refused here, since no binding
+%% hides one (§4.2); one it does not declare is the checker's to refuse as
+%% unknown. `Prelude.` and a value of the module's own namespace are left
+%% to the checker, whose rules for them read which binding hides a name.
 -module(ern_resolve).
 
 -export([resolved/3, resolved/4, uses/1, is_resolved_as/3, is_use_long/3, shortest/4,
-         use_form/3, too_long/4, out_of_reach/6, refused_use/4, toolchain_named/3, name_span/2]).
+         use_form/3, too_long/3, out_of_reach/6, refused_use/4, toolchain_named/3, name_span/2]).
 
 -export_type([is_namespace/0, uses/0, resolution/0, named/0, writer/0]).
 
@@ -65,8 +67,9 @@
 %% resolves to from OwnNamespace, its `written` the namespace as the source
 %% writes it; what the `.erc` records, each `use`'s target and each
 %% qualifier the source writes with the namespace it resolves to; and the
-%% error of each name written longer than its shortest resolving form. A target so
-%% written is a `use` §4.2 refuses, and refused_use/4's.
+%% error of each name written neither in its shortest resolving form nor
+%% whole. A target written longer than its shortest form is a `use` §4.2
+%% refuses, and refused_use/4's.
 -spec resolved([tuple()], [atom()], is_namespace()) ->
           {[tuple()], [resolution()], [ern_diagnostic:diagnostic()]}.
 resolved(Parsed, OwnNamespace, IsNamespace) ->
@@ -131,9 +134,9 @@ declared_names(_) ->
 %% Report §11.1, §11.2: whether what a `.erc` records of the names its
 %% source writes, Recorded (resolved/3), holds from OwnNamespace in the tree
 %% as it now is: each qualifier and each `use`'s target resolves as it did,
-%% and none is longer than its shortest form there, by which the shell's
-%% reload finds a module `ern build` recompiles though its source is as it
-%% was.
+%% and each qualifier is whole or no longer than its shortest form there,
+%% by which the shell's reload finds a module `ern build` recompiles
+%% though its source is as it was.
 -spec is_resolved_as([resolution()], [atom()], is_namespace()) -> boolean().
 is_resolved_as(Recorded, OwnNamespace, IsNamespace) ->
     Targets = [Resolution || {{use, _}, _} = Resolution <- Recorded],
@@ -145,8 +148,7 @@ is_resolved_as(Recorded, OwnNamespace, IsNamespace) ->
     {WithShortest, _} = with_shortest(Qualifiers, {OwnNamespace, Uses, IsNamespace}, Probed),
     Recorded =:= [{Key, Namespace} || {{Key, _}, Namespace} <- lists:zip(Targets, Found)]
                      ++ [{Qualifier, Namespace} || {Qualifier, {Namespace, _}} <- WithShortest]
-        andalso not lists:any(fun({Qualifier, {_, Shortest}}) ->
-                                  Shortest =/= none andalso length(Shortest) < length(Qualifier)
+        andalso not lists:any(fun({Qualifier, Resolution}) -> is_too_long(Qualifier, Resolution)
                               end, WithShortest)
         andalso not is_use_long(Recorded, OwnNamespace, IsNamespace).
 
@@ -339,7 +341,7 @@ probed(Namespace, IsNamespace, Probed) ->
 
 %% Each qualified node with its namespace the one its qualifier resolves to,
 %% and an error, gathered in Acc, for each written longer than its shortest
-%% form.
+%% form and not whole.
 rewritten(#e_var{written = [_ | _] = Written, name = Name, span = Span} = Var, Resolved, Acc) ->
     {Namespace, Acc1} = named(value, Span, Written, [Name], Resolved, Acc),
     {Var#e_var{namespace = Namespace}, Acc1};
@@ -380,15 +382,15 @@ rewritten_base(Base, Resolved, Acc) ->
     rewritten(Base, Resolved, Acc).
 
 %% The namespace Written resolves to, beside an error where Written is
-%% longer than its shortest form, Name the segment after it that the
-%% source writes, none for a fill's namespace. Kind is what the name names:
-%% a value, a type or a constructor, or a fill's namespace. A type or a
-%% constructor of the module's own namespace that the module does not
-%% declare is left to the checker, which refuses it as unknown (§11.5).
-%% Report §4.2, §5.6: a fill's namespace that is a type of the module's
-%% own, written qualified, is refused as the type so written is, where no
-%% module of the type's name stands; one that stands is held to the
-%% namespace's shortest form.
+%% longer than its shortest form and not whole, Name the segment after it
+%% that the source writes, none for a fill's namespace. Kind is what the
+%% name names: a value, a type or a constructor, or a fill's namespace. A
+%% type or a constructor of the module's own namespace that the module
+%% does not declare is left to the checker, which refuses it as unknown
+%% (§11.5). Report §4.2, §5.6: a fill's namespace that is a type of the
+%% module's own, written qualified and not whole, is refused as the type
+%% so written is, where no module of the type's name stands; one that
+%% stands is held to the namespace's shortest form.
 named(_Kind, _Span, [], _Name, _Resolved, Acc) ->
     {[], Acc};
 named(_Kind, _Span, ['Prelude' | _] = Written, _Name, _Resolved, Acc) ->
@@ -397,10 +399,9 @@ named(fill, Span, [_, _ | _] = Written, [], {OwnNamespace, Qualifiers, Declared}
     Plain = lists:last(Written),
     {Namespace, Shortest} = Found = maps:get(Written, Qualifiers),
     case Shortest =:= none andalso lists:droplast(Namespace) =:= OwnNamespace
-         andalso sets:is_element({type, Plain}, Declared) of
+         andalso sets:is_element({type, Plain}, Declared) andalso Written =/= Namespace of
         true ->
-            {Namespace,
-             [written_plain(Span, lists:droplast(Written), OwnNamespace, [Plain]) | Acc]};
+            {Namespace, [written_plain(Span, lists:droplast(Written), [Plain]) | Acc]};
         false ->
             held_to_shortest(Span, Written, [], Found, Acc)
     end;
@@ -408,8 +409,8 @@ named(Kind, Span, Written, [Plain] = Name, {OwnNamespace, Qualifiers, Declared},
   when Kind =:= type; Kind =:= constructor ->
     case maps:get(Written, Qualifiers) of
         {OwnNamespace, _} ->
-            case sets:is_element({Kind, Plain}, Declared) of
-                true -> {OwnNamespace, [written_plain(Span, Written, OwnNamespace, Name) | Acc]};
+            case sets:is_element({Kind, Plain}, Declared) andalso Written =/= OwnNamespace of
+                true -> {OwnNamespace, [written_plain(Span, Written, Name) | Acc]};
                 false -> {OwnNamespace, Acc}
             end;
         Found -> held_to_shortest(Span, Written, Name, Found, Acc)
@@ -418,31 +419,41 @@ named(_Kind, Span, Written, Name, {_OwnNamespace, Qualifiers, _Declared}, Acc) -
     held_to_shortest(Span, Written, Name, maps:get(Written, Qualifiers), Acc).
 
 %% The namespace Written resolves to, held to its shortest form where it
-%% has one (held/3): an error beside it where Written is longer.
-held_to_shortest(Span, Written, Name, {Namespace, [_ | _] = Shortest}, Acc)
-  when length(Shortest) < length(Written) ->
-    {Namespace, [too_long(Span, Written ++ Name, Namespace ++ Name, Shortest ++ Name) | Acc]};
-held_to_shortest(_Span, _Written, _Name, {Namespace, _}, Acc) ->
-    {Namespace, Acc}.
+%% has one (held/3): an error beside it where Written is longer and not
+%% whole.
+held_to_shortest(Span, Written, Name, {Namespace, Shortest} = Found, Acc) ->
+    case is_too_long(Written, Found) of
+        true -> {Namespace, [too_long(Span, Written ++ Name, Shortest ++ Name) | Acc]};
+        false -> {Namespace, Acc}
+    end.
+
+%% Report §4.2: whether a qualifier, Written, is refused for its form: it
+%% resolved to a namespace held to its shortest form (held/3), it is
+%% longer than that form, and it is not the namespace whole, which the
+%% lookup resolved it to.
+is_too_long(Written, {Namespace, [_ | _] = Shortest}) ->
+    length(Shortest) < length(Written) andalso Written =/= Namespace;
+is_too_long(_Written, {_Namespace, none}) ->
+    false.
 
 %% Report §4.2: a module's own type or constructor, which no binding can
-%% hide, is written by its plain name, a case of the shortest resolving
-%% form; the message names it whole.
-written_plain(Span, Written, OwnNamespace, Plain) ->
+%% hide, is written by its plain name or whole; any other qualified form
+%% is an error, whose message names it as the source writes it (§11.5).
+written_plain(Span, Written, Plain) ->
     PlainText = ern_namespace:text(Plain),
     #diagnostic{span = name_span(Span, Written ++ Plain), code = 'overqualified-name',
-                message = ern_namespace:text(OwnNamespace ++ Plain) ++ " is the module's own "
+                message = ern_namespace:text(Written ++ Plain) ++ " is the module's own "
                           ++ PlainText ++ ", which no binding hides",
                 help = "write `" ++ PlainText ++ "`"}.
 
 %% Report §11.5: a name written longer than its shortest resolving form,
-%% reported at the name as written, Written, which the message names whole,
-%% with a help line that writes the short one.
--spec too_long(ern_diagnostic:position() | ern_diagnostic:span(), [atom()], [atom()],
-               [atom()]) -> ern_diagnostic:diagnostic().
-too_long(Span, Written, Whole, Short) ->
+%% and not whole, reported at the name as written, Written, which the
+%% message names so, with a help line that writes the short one, Short.
+-spec too_long(ern_diagnostic:position() | ern_diagnostic:span(), [atom()], [atom()]) ->
+          ern_diagnostic:diagnostic().
+too_long(Span, Written, Short) ->
     #diagnostic{span = name_span(Span, Written), code = 'overqualified-name',
-                message = ern_namespace:text(Whole)
+                message = ern_namespace:text(Written)
                           ++ " is written longer than its shortest resolving form",
                 help = "write `" ++ ern_namespace:text(Short) ++ "`"}.
 
@@ -477,8 +488,8 @@ out_of_reach(#diagnostic{unknown_namespace = [_ | _] = Namespace, help = undefin
             use_hidden(Diagnostic, Target, {OwnNamespace, Uses, IsNamespace}, AtRoot, Writer);
         [] ->
             %% the shortest qualifier of the namespace, since a longer is
-            %% an error of its own, none that a `use` routes, whose target
-            %% was looked up
+            %% whole, its first segment found at the root, or an error of
+            %% its own, none that a `use` routes, whose target was looked up
             Outward = [Target || {{use, Target}, Found} <- Resolved, Found =:= Namespace]
                 ++ [Written || {[First | _] = Written, Found} <- Resolved, Found =:= Namespace,
                                not is_map_key(First, Uses)],
@@ -567,7 +578,7 @@ use_hidden(#diagnostic{unknown_namespace = Namespace, unknown_qualified_name = Q
 %% where Named answers so; a target whose shortest resolving form is one
 %% segment, which shortens nothing, however it is written, and where
 %% another `use` gives its last segment the second of the two; one written
-%% longer than that form, refused as any name so written is (too_long/4);
+%% longer than that form, refused as any name so written is (too_long/3);
 %% and a `use` of the last segment an earlier one gives, the earlier
 %% labeled.
 %%
@@ -603,7 +614,7 @@ first_refused([#use{target = Written, target_span = Span, namespace = Namespace}
                 _ -> shortens_nothing(Span, Namespace, Short)
             end;
         namespace when length(Short) < length(Written) ->
-            too_long(Span, Written, Namespace, Short);
+            too_long(Span, Written, Short);
         namespace ->
             case Giving of
                 [Use | _] -> first_refused(Rest, Place, Module, Named);

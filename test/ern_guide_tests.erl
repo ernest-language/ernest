@@ -363,9 +363,10 @@ quoted_runs(Base) ->
 %% port the harness found free, after `let below = 2000`, its deadline the
 %% harness's time for one wait in place of the guide's 5000. Answers what
 %% the shell printed, once `foo`'s standard error holds the reason of the
-%% answer too, as the guide says: eight waits, `foo`'s listening, the
-%% shell's first prompt and one after each input, its end and what it
-%% printed, and `foo`'s end and what it said.
+%% answer too, after `was not loaded:` and with `here` for the peer the
+%% answer names, as the guide and report §8.7 say: eight waits, `foo`'s
+%% listening, the shell's first prompt and one after each input, its end
+%% and what it printed, and `foo`'s end and what it said.
 not_loaded(Base) ->
     Listen = ern_harness:free_port(),
     Foo = ern_harness:made(Base, "foo", Listen),
@@ -391,7 +392,9 @@ not_loaded(Base) ->
     Printed = unicode:characters_to_binary(Out),
     {match, [Reason]} = re:run(Printed, "NotLoaded\\(\"([^\"]*)\"\\)",
                                [{capture, all_but_first, binary}]),
-    ?assertNotEqual(nomatch, binary:match(unicode:characters_to_binary(Err), Reason)),
+    [Lacked, <<>>] = binary:split(Reason, <<"on the peer foo">>),
+    ?assertNotEqual(nomatch, binary:match(unicode:characters_to_binary(Err),
+                                          <<"was not loaded: ", Lacked/binary, "here\n">>)),
     Printed.
 
 %% The programs the language guide's prose describes whose jobs' lines
@@ -469,12 +472,15 @@ quoted(Document, Before) ->
 
 %% The sites `:processes` lists at the end of a session replayed in Dir
 %% with Source and Inputs (replayed/3). A line of the listing is a site, an
-%% activity and, after a comma, the bytes (report §11.2), and its first
-%% follows the prompt, which a shell not at a terminal ends no line after.
+%% activity, `in` and its waiting frame where it has one, and, each after a
+%% comma, the messages queued where there are any and the bytes (report
+%% §11.2), and its first follows the prompt, which a shell not at a
+%% terminal ends no line after.
 listed(Dir, Source, Inputs) ->
     Out = replayed(Dir, {"counter.ern", Source}, Inputs ++ [<<":processes">>]),
     [Site || Line <- lines(Out),
-             {match, [Site]} <- [re:run(Line, "^(?:> )?([^ ]+) [a-z]+, [0-9]+ bytes$",
+             {match, [Site]} <- [re:run(Line, "^(?:> )?([^ ]+) [a-z]+(?: in [^ ,]+)?"
+                                              "(?:, [0-9]+ messages? queued)?, [0-9]+ bytes$",
                                         [{capture, all_but_first, binary}])]].
 
 %% What a shell session begun in Dir, its source root and its home, prints

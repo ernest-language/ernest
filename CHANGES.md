@@ -16,6 +16,9 @@ What changed:
 - A signed bitstring segment of 4,194,304 bits or more taking each value it holds, `<<5:size(4194304)-signed>>`, where it faulted with `segment overflow: 5 does not fit 4194304 signed bits`. An unsigned `0` at a negative size faults with a text that names both, `segment overflow: 0 does not fit -8 bits`: §5.11.
 - A guard false at an alternative of a clause tried at the clause's next alternative that matches, with that alternative's variables, as a `receive` did. `#(Some(x), _) or #(_, Some(x)) when x > limit -> x` is `5` for `#(Some(1), Some(5))` whatever the guard. Where the guard called a function, added or named a top-level `let`, the `match` went to the next clause: §5.9.
 - A later alternative of a guarded clause that an earlier alternative of it covers accepted, as the two clauses written apart are, `#(x, _) or #(_, x) when x > 3`. It was refused, `this alternative can never match`: §5.9.
+- A qualified name written whole, every segment from the root, accepted as well as its shortest resolving form, `Shop.Order.Closed` under `use Shop.Order` and in a sibling module. A module's own names are accepted whole in it too, `Net.Http.parse` in `net/http.ern`, so that what `Io.show` prints of a constructor reads back as code there. A form between the two is still refused: §4.2, Appendix E.1.
+- The refusal of a name for its form naming it as the source writes it, `Http.parse is written only where a binding hides parse` in `net/http.ern`, where it named the declaration whole, `Net.Http.parse`: §4.2, §11.5.
+- A fill from the module's own namespace, `Ops(..Order)` or `Ops(..Shop.Order)` in `shop/order.ern`, taking the module's declarations, exported or not. It was refused, `` `Ops(..Order)` lacks twice: Shop.Order has no twice``. A form between the two is refused as a qualified name so written is: §5.6, §4.2.
 
 ### The toolchain and the shell
 

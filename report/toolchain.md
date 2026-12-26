@@ -590,7 +590,7 @@ A diagnostic prints the name of a type, an alias, a function, a binding or a con
 
 - a prelude name that a declaration of the module or of the session hides, or a binding where the error stands, `Prelude.x`, and a module's own name that a binding hides there, whole;
 - a session's type that a later input declares again, and a type of a module's previous version, as §11.2 says;
-- the name that §4.2's error of a name written longer than its shortest resolving form is about, whole, from the root, a prelude name as `Prelude.x`.
+- a qualified name that §4.2 refuses for its form, as the source writes it.
 
 Code that a diagnostic writes, in its message or in its help, writes each name in its shortest resolving form where the error stands (§4.2), a type's among them: an annotation a help writes, the form a message asks for, `write Util.Circle(radius = ...)`, a fill as §5.6 quotes one, and the patterns of a `match` that does not cover its type. A pattern it writes has the parentheses it needs and no others (§5.10). A name no form reaches there is printed as a diagnostic prints a name (above). An error whose own sentence states its names otherwise prints them so.
 

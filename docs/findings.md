@@ -223,7 +223,7 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 ### Planned
 
-- **C2a 9**: a fill from the module's own namespace goes with item 354, which decides whether a module's own whole name is written in it.
+- **C2a 9**: a fill from the module's own namespace takes the module's declarations, by its short form or whole, with item 354 (the log's *How Far a Whole Name Is Accepted, Decided*). Done 2026-12-26.
 
 ### Known
 

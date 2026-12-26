@@ -5188,11 +5188,12 @@ bif_names_test() ->
         "}\n"),
     ?assertEqual(<<"2\n10\n">>, Output).
 
-%% report §4.2, §4.6, §8.5: a module names its own declaration qualified
-%% where a binding hides the plain name, a private function and a `let`,
-%% called and taken as values, and a `let` so named is still ordered after
-%% the one it reads; where nothing hides it, and for a type, a constructor
-%% or a member, which no binding hides, the qualified name is refused. A
+%% report §4.2, §4.6, §8.5: a module names its own declaration by its whole
+%% name, where a binding hides the plain name and where none does, a
+%% private function and a `let`, called and taken as values, and a `let`
+%% so named is still ordered after the one it reads; written qualified and
+%% not whole, where nothing hides it, and for a type, a constructor or a
+%% member, which no binding hides, the qualified name is refused. A
 %% regression test: each was a remote call, undefined for a private
 %% function, and the `let` was not seen as a dependency
 qualified_own_name_test() ->
@@ -5204,23 +5205,24 @@ qualified_own_name_test() ->
         "    let two = fn() : Int = 10;\n"
         "    let f = M.two;\n"
         "    Io.println(Int.toString(M.two() + f() + two()));\n"
-        "    Io.println(Int.toString(total))\n"
+        "    Io.println(Int.toString(total + M.base))\n"
         "}\n"),
-    ?assertEqual(<<"14\n6\n">>, Output),
-    Refused = fun(Text) ->
-                      {error, [Diagnostic | _]} = ern_typecheck:check_string(['M'], Text),
+    ?assertEqual(<<"14\n9\n">>, Output),
+    Refused = fun(Namespace, Text) ->
+                      {error, [Diagnostic | _]} = ern_typecheck:check_string(Namespace, Text),
                       Diagnostic#diagnostic.message
               end,
+    Nested = ['Shop', 'M'],
     ?assertEqual("M.two is written only where a binding hides two",
-                 Refused("fn two() : Int = 2\nfn f() : Int = M.two()\n")),
+                 Refused(Nested, "fn two() : Int = 2\nfn f() : Int = M.two()\n")),
     ?assertEqual("M.Box is the module's own Box, which no binding hides",
-                 Refused("type Box = Box(Int)\nfn f() : M.Box = Box(1)\n")),
+                 Refused(Nested, "type Box = Box(Int)\nfn f() : M.Box = Box(1)\n")),
     ?assertEqual("M.Box is the module's own Box, which no binding hides",
-                 Refused("type Box = Box(Int)\nfn f() : Box = M.Box(1)\n")),
+                 Refused(Nested, "type Box = Box(Int)\nfn f() : Box = M.Box(1)\n")),
     ?assertEqual("`M.Box.negate` names a member, which an expression reaches through prefix `-`",
-                 Refused("type Box = Box(Int)\n"
-                         "fn Box.negate(b : Box) : Box = b\n"
-                         "fn f() : Box = M.Box.negate(Box(1))\n")).
+                 Refused(['M'], "type Box = Box(Int)\n"
+                                "fn Box.negate(b : Box) : Box = b\n"
+                                "fn f() : Box = M.Box.negate(Box(1))\n")).
 
 %% report §6.3, §4.5: a timed receive's time below 0 is 0 whatever the
 %% module calls `max`. A regression test: the emitted `max(0, t)` called

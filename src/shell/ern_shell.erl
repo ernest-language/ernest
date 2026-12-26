@@ -3308,9 +3308,9 @@ declared_scheme(Session, Text) ->
 %% The name of an input that is one name, its declared scheme, and the
 %% environment it is read in, or none. A name read `whole` is a whole name,
 %% from the root; one read as `written` is read as an input reads it,
-%% through the session's `use`s, and is none where it is written longer
-%% than its shortest form there, which the input's check refuses (report
-%% §11.2's **Scope**, §4.2).
+%% through the session's `use`s, and is none where it is written in a
+%% form §4.2 refuses there, which the input's check refuses (report §11.2's
+%% **Scope**).
 one_name_declared(#session{scope = Scope} = Session, Text, Read) ->
     maybe
         {ok, it, #e_var{} = Var} ?= input(Text),
@@ -5005,8 +5005,8 @@ taken_source_lines(Ordered) ->
 
 %% Report §11.1, §11.2: whether a qualified name of a loaded module, or a
 %% `use`'s target, would now resolve to another namespace than its compiled
-%% form records, or be refused as longer than its shortest form, a module
-%% added or gone beside it, where `ern build` recompiles it (§4.2).
+%% form records, or be refused for its form, a module added or gone beside
+%% it, where `ern build` recompiles it (§4.2).
 is_resolved_otherwise(#session{source_root = SourceRoot} = Session, Namespace) ->
     case recorded(Session, Namespace) of
         #{resolved := Resolved} ->

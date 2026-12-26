@@ -365,8 +365,8 @@
 %% environment, which the compiler needs for the layouts of private types.
 %% Report §4.2: a module checked alone, which no module stands beside, has
 %% its names resolved first, its own namespace and those it stands in alone
-%% below the root; a name written longer than its shortest form is an
-%% error beside the checker's.
+%% below the root; a name written neither in its shortest form nor whole
+%% is an error beside the checker's.
 -spec check([atom()], [tuple()], [#interface{}]) ->
           {ok, [tuple()], #interface{}, env()} | {error, [ern_diagnostic:diagnostic()]}.
 check(Namespace, Parsed, Interfaces) ->
@@ -378,13 +378,13 @@ check(Namespace, Parsed, Interfaces) ->
 
 %% Report §4.2, §11.5: a module whose names the build resolved
 %% (ern_resolve), Shortest the shortest form of its own namespace; the
-%% errors of the names written longer than their shortest form, TooLong,
-%% stand beside the checker's, which checks the module as resolved; and
-%% IsNamespace, by which a `use`'s target names a namespace and the code a
-%% diagnostic writes names a name of another module in its shortest
-%% resolving form. Report §11.1: every module is checked against the one
-%% prelude's environment the host holds (held_prelude_env/0), and none is
-%% built for it.
+%% errors of the names written neither in their shortest form nor whole,
+%% TooLong, stand beside the checker's, which checks the module as
+%% resolved; and IsNamespace, by which a `use`'s target names a namespace
+%% and the code a diagnostic writes names a name of another module in its
+%% shortest resolving form. Report §11.1: every module is checked against
+%% the one prelude's environment the host holds (held_prelude_env/0), and
+%% none is built for it.
 -spec check_resolved([atom()], [tuple()], [#interface{}], [atom()],
                      [ern_diagnostic:diagnostic()], ern_resolve:is_namespace()) ->
           {ok, [tuple()], #interface{}, env()} | {error, [ern_diagnostic:diagnostic()]}.
@@ -556,16 +556,17 @@ kind_of([false, false, false]) -> none.
 check(Namespace, Parsed, Interfaces, SessionScope, Prelude) ->
     checked(Namespace, Parsed, Interfaces, SessionScope, Prelude, Namespace, undefined).
 
-%% Report §11.2, §4.2: an input at the prompt whose names the shell resolved
-%% through the session's `use`s, its scope's `uses`, and its own, which
-%% stand in Declarations, each holding the namespace its target resolved
-%% to (ern_resolve:resolved/3). A `use` of its own that §4.2 refuses ends
-%% the check and stands alone, as a module's does (check_resolved/7); the
-%% session's were checked at their own inputs. The errors of the names
-%% written longer than their shortest form, TooLong, stand beside the
-%% checker's, and the code a diagnostic writes takes its forms under both
-%% kinds of `use`, IsNamespace saying which namespaces hold a module; with
-%% neither, each form is the whole name, as at the root it is.
+%% Report §11.2, §4.2: an input at the prompt whose names the shell
+%% resolved through the session's `use`s, its scope's `uses`, and its own,
+%% which stand in Declarations, each holding the namespace its target
+%% resolved to (ern_resolve:resolved/3). A `use` of its own that §4.2
+%% refuses ends the check and stands alone, as a module's does
+%% (check_resolved/7); the session's were checked at their own inputs. The
+%% errors of the names written neither in their shortest form nor whole,
+%% TooLong, stand beside the checker's, and the code a diagnostic writes
+%% takes its forms under both kinds of `use`, IsNamespace saying which
+%% namespaces hold a module; with neither, each form is the whole name, as
+%% at the root it is.
 -spec check([atom()], [tuple()], [#interface{}], session_scope(), env(),
             [ern_diagnostic:diagnostic()], ern_resolve:is_namespace()) ->
           {ok, [tuple()], #interface{}, env()} | {error, [ern_diagnostic:diagnostic()]}.
@@ -5720,6 +5721,7 @@ filled(#e_constructor{span = Span, name = Name,
     Missing = [Field || Field <- Names, not lists:member(Field, Given)],
     alias_namespace(BaseSpan, Namespace, Env),
     named_namespace(BaseSpan, Namespace, Env),
+    own_fill_form(BaseSpan, BaseWritten ++ [BaseName], Namespace, Env),
     {Filled, Env1} = lists:mapfoldl(fun(Field, Acc) ->
                                         fill_field(BaseSpan, {Written, WrittenBase}, Namespace,
                                                    Field, Acc)
@@ -5834,14 +5836,25 @@ named_type_namespace(Span, Namespace, Env) ->
                                                      unknown_qualified_name = Namespace}})
     end.
 
-%% A field filled from the namespace, which must declare its name; one
-%% under `Ernest` is refused as the toolchain's own (report §4.2). Report
-%% §5.6: a fill takes no member, which no use site names (§4.5), and a
-%% field whose name in the namespace names one is refused saying so, the
-%% member named by its type's name as §11.5 prints it and the help giving
-%% the field beside the namespace as the source writes it: `compare` as the
-%% pun, which the use site's `compare` reaches the member through, and
-%% `negate` as the lambda over prefix `-`.
+%% Report §5.6, §4.2: a fill's namespace that is the module's own is
+%% written in its shortest resolving form or whole, as any namespace after
+%% `..` is, and another form is an error whose help writes the shortest.
+own_fill_form(Span, Written, OwnNamespace, #env{namespace = OwnNamespace, shortest = Shortest})
+  when Written =/= Shortest, Written =/= OwnNamespace ->
+    throw({type_error, ern_resolve:too_long(Span, Written, Shortest)});
+own_fill_form(_Span, _Written, _Namespace, _Env) ->
+    ok.
+
+%% A field filled from the namespace, which must declare its name that the
+%% use site may name, the module's own declarations among them, exported or
+%% not, whatever form of its namespace the fill writes (own_fill_form/4);
+%% one under `Ernest` is refused as the toolchain's own (report §4.2).
+%% Report §5.6: a fill takes no member, which no use site names (§4.5),
+%% and a field whose name in the namespace names one is refused saying so,
+%% the member named by its type's name as §11.5 prints it and the help
+%% giving the field beside the namespace as the source writes it:
+%% `compare` as the pun, which the use site's `compare` reaches the member
+%% through, and `negate` as the lambda over prefix `-`.
 fill_field(Span, {Written, WrittenBase}, Namespace, Field, Env) ->
     ernest_qualified(Span, "name", Namespace, Field, Env),
     case is_member_name(Namespace, Field, Env) of
@@ -5858,7 +5871,7 @@ fill_field(Span, {Written, WrittenBase}, Namespace, Field, Env) ->
         false ->
             ok
     end,
-    Declared = try lookup_value(Span, Namespace, Field, Env) of
+    Declared = try lookup_value(Span, {Namespace, Namespace}, Field, Env) of
                    {_, _, Env1} -> {ok, Env1}
                catch
                    throw:{type_error, _} -> none
@@ -6948,7 +6961,7 @@ declared_referent(Namespace, Name, Env) ->
 %% The scheme of a name and the declaration it refers to, or error where
 %% it names none; the position looked up at is never shown.
 declared_value(Namespace, Name, Env) ->
-    try lookup_value({1, 1, {1, 1}}, Namespace, Name, Env) of
+    try lookup_value({1, 1, {1, 1}}, {Namespace, Namespace}, Name, Env) of
         {Scheme, Referent, _} -> {ok, Scheme, Referent}
     catch
         throw:{type_error, _} -> error
@@ -6983,14 +6996,14 @@ infer(#e_interpolation{parts = Parts} = Expr, Env) ->
     %% fields they hold
     {Typed, Env1} = lists:mapfoldl(fun hole/2, Env, Parts),
     {Expr#e_interpolation{parts = Typed, type = ?STRING}, ?STRING, Env1};
-infer(#e_var{span = Span, namespace = Namespace, name = Name} = Expr, Env) ->
+infer(#e_var{span = Span, namespace = Namespace, name = Name, written = Written} = Expr, Env) ->
     %% report §4.5: a member's name is no value
     no_member_written(Expr, value, Env),
     %% report §11.2: a name the session declared resolves to the input that
     %% declared it, which its referent records; its namespace stays as written
     {Scheme, Referent, Env1} =
         try
-            lookup_value(Span, Namespace, Name, Env)
+            lookup_value(Span, {Written, Namespace}, Name, Env)
         catch
             throw:{type_error, #diagnostic{unknown_namespace = [_ | _]} = Diagnostic}
               when Name =:= length ->
@@ -10575,7 +10588,11 @@ negated_text(Operand) ->
 %% environment, since a local name whose group has not run is checked on
 %% demand. An unqualified name is the innermost of the names bound around
 %% it, then the module's declaration (report §4.2).
-lookup_value(Span, [], Name, #env{locals = Locals, local_values = LocalValues} = Env) ->
+%% The namespace is the one the name resolved to, beside the namespace as
+%% the source writes it, which a module's own name is held to (§4.2), none
+%% where the checker made the name.
+lookup_value(Span, {_Written, []}, Name,
+             #env{locals = Locals, local_values = LocalValues} = Env) ->
     case {Locals, LocalValues} of
         {#{Name := Scheme}, _} ->
             {Scheme, var, Env};
@@ -10584,7 +10601,7 @@ lookup_value(Span, [], Name, #env{locals = Locals, local_values = LocalValues} =
         _ ->
             lookup_outside(Span, Name, Env)
     end;
-lookup_value(Span, ['Prelude'], Name, #env{globals = Globals} = Env) ->
+lookup_value(Span, {_Written, ['Prelude']}, Name, #env{globals = Globals} = Env) ->
     %% report §4.2: `Prelude.x` is the prelude's x, where a binding or a
     %% declaration of the module's hides it
     case Globals of
@@ -10594,17 +10611,18 @@ lookup_value(Span, ['Prelude'], Name, #env{globals = Globals} = Env) ->
         _ ->
             unknown(Span, "name", ['Prelude', Name], Env)
     end;
-lookup_value(Span, ['Prelude' | _] = Namespace, Name, _Env) ->
+lookup_value(Span, {_Written, ['Prelude' | _] = Namespace}, Name, _Env) ->
     prelude_one(Span, Namespace, Name);
-lookup_value(Span, Namespace, Name,
+lookup_value(Span, {Written, Namespace}, Name,
              #env{namespace = OwnNamespace, local_values = LocalValues} = Env) ->
     ernest_qualified(Span, "name", Namespace, Name, Env),
     %% report §4.2: a dotted name's first segment is a namespace, a member
     %% standing in no expression (no_member_written/3); a module may name
-    %% its own declarations qualified where a binding hides the plain name
+    %% its own declarations by their whole name, and in another qualified
+    %% form where a binding hides the plain name
     case {Namespace =:= OwnNamespace, LocalValues} of
         {true, #{Name := QualifiedName}} ->
-            own_qualified(Span, Namespace, Name, Env),
+            own_qualified(Span, Written, Namespace, Name, Env),
             local_global(QualifiedName, Env);
         _ ->
             lookup_global(Span, Namespace, Name, Env)
@@ -10623,29 +10641,35 @@ ernest_qualified(Span, What, ['Ernest' | _] = Namespace, Name, _Env) ->
 ernest_qualified(_Span, _What, _Namespace, _Name, _Env) ->
     ok.
 
-%% Report §4.2: a module's own qualified name is written where a binding
-%% hides the plain name, and nowhere else, as `Prelude.` is; the span is
-%% the name's as the use writes it, which is the use's own.
-own_qualified(Span, Namespace, Name, #env{locals = Locals}) ->
+%% Report §4.2: a module's own qualified name is written whole, as the
+%% module's namespace, Namespace, and in another form only where a binding
+%% hides the plain name, as `Prelude.` is; a name the checker made, which
+%% the source writes nowhere, is whole. The error names the form as the
+%% source writes it (§11.5), and the span is the name's as the use writes
+%% it, which is the use's own.
+own_qualified(_Span, Written, Namespace, _Name, _Env)
+  when Written =:= Namespace; Written =:= [] ->
+    ok;
+own_qualified(Span, Written, _Namespace, Name, #env{locals = Locals}) ->
     case is_map_key(Name, Locals) of
         true ->
             ok;
         false ->
             Plain = atom_to_list(Name),
             fail(Span, 'overqualified-name',
-                 ern_namespace:text(Namespace ++ [Name])
+                 ern_namespace:text(Written ++ [Name])
                  ++ " is written only where a binding hides " ++ Plain, [],
                  "write `" ++ Plain ++ "`")
     end.
 
 %% Report §4.2, §11.5: where a binding hides it, a module's own name is
-%% written in the shortest form of the module's namespace, and a longer
-%% form is an error whose help writes that one.
+%% written whole or in the shortest form of the module's namespace, and
+%% another form is an error whose help writes the shortest.
 own_shortest(#e_var{span = Span, namespace = OwnNamespace, written = [_ | _] = Written,
                     name = Name},
-             #env{namespace = OwnNamespace, shortest = Shortest}) when Written =/= Shortest ->
-    throw({type_error, ern_resolve:too_long(Span, Written ++ [Name], OwnNamespace ++ [Name],
-                                            Shortest ++ [Name])});
+             #env{namespace = OwnNamespace, shortest = Shortest})
+  when Written =/= Shortest, Written =/= OwnNamespace ->
+    throw({type_error, ern_resolve:too_long(Span, Written ++ [Name], Shortest ++ [Name])});
 own_shortest(_, _) ->
     ok.
 

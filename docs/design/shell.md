@@ -193,11 +193,11 @@ The checker takes the session as its fourth argument, `ern_typecheck:check/7`: t
 
 A fourth map, `uses`, holds the session's `use`s, each last segment with the namespace its target resolved to, and an input's own `use`s replace its entries once the input has run, as a declaration does. An input of `use`s alone declares nothing, and its unit goes as an expression's does.
 
-Before the check the front end resolves the input as `ern build` resolves a module, through `ern_resolve:resolved/4`. It is given the session's `use`s, kept resolved, which the input's own replace by their last segment. So a first segment is looked up among both, a name written longer than its shortest form is refused, and the checker's diagnostics write code under both.
+Before the check the front end resolves the input as `ern build` resolves a module, through `ern_resolve:resolved/4`. It is given the session's `use`s, kept resolved, which the input's own replace by their last segment. So a first segment is looked up among both, a name written neither in its shortest form nor whole is refused, and the checker's diagnostics write code under both.
 
 A namespace holds a module where a module in scope stands at it or under it, and an input's own namespace holds none (`namespace_test/1`). What the input prints is in the session's names, the type state printing code through the shortest form under both kinds of `use` (`in_session_names/3`). The check refuses an input's own `use` as §4.2 refuses a module's, the session's having been checked at their own inputs.
 
-A command's argument and the reader's questions read a first segment through the same map (`routed/2`, `read_name/2`). A name the session declares, a member `T.f` among them, is read as it is, and any other through the `use`s. But `:load`'s argument, and the whole names the front end makes itself, a module's signature among them, are read from the root. `:type` reads its one name as an input reads it, so a name written longer than its shortest form falls to the check that refuses it.
+A command's argument and the reader's questions read a first segment through the same map (`routed/2`, `read_name/2`). A name the session declares, a member `T.f` among them, is read as it is, and any other through the `use`s. But `:load`'s argument, and the whole names the front end makes itself, a module's signature among them, are read from the root. `:type` reads its one name as an input reads it, so a name in a form §4.2 refuses falls to the check that refuses it.
 
 The session keeps the environment of the fifth argument between inputs, so that an input's check adds no interface again:
 
@@ -286,7 +286,7 @@ The load orders the set (`ern_build:order/1`) and places every module of it, a m
 
 Each evaluator is the root of what its evaluation started. So a refused load kills what each started, whatever code it runs, and erases what its bindings stored, while the units it brought stay loaded out of scope (§11.2).
 
-`:reload` finds a changed source by the hash its compiled module carries (§11.1). It also finds a module one of whose names would now resolve elsewhere, or be longer than its shortest form. It reads the qualifiers the module records, resolved again with no parse (`ern_resolve:is_resolved_as/3`, §4.2). It compiles every changed module, and every loaded module `ern build` would compile again for it, before it installs any.
+`:reload` finds a changed source by the hash its compiled module carries (§11.1). It also finds a module one of whose names would now resolve elsewhere, or be refused for its form. It reads the qualifiers the module records, resolved again with no parse (`ern_resolve:is_resolved_as/3`, §4.2). It compiles every changed module, and every loaded module `ern build` would compile again for it, before it installs any.
 
 A loaded module with no source under the source root is its compiled form's (`held_form/2`). `:reload` reads the file the module was loaded from, on the session's node, and holds what its interface chunk records against what the loaded one records. The source's hash alone would not do. A module is compiled again where one it uses changed, its own source as it was, and records then other hashes of what it uses. Another form is placed among the modules compiled, as a unit made from its forms beside the version that runs, never one whose bindings are evaluated (`compiled_unit/5`). An idle `:reload` over forty such modules of 38 KB took 24 ms, 2026-12-26.
 

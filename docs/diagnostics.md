@@ -2821,55 +2821,57 @@ example.ern:3:8: [exposed-private-type] Row is exported and its type names Cell,
   | = help: export Cell, or export it as `export abstract type Cell` so that its constructors stay private
 ```
 
-### `overqualified-name`: A module's own name written qualified where nothing hides it (§4.2)
-
-```ernest-rejected
-fn helper() : Int = 1
-
-export fn main() : Unit = Io.println(Int.toString(Example.helper()))
-```
-
-```console
-$ ern build example.ern
-example.ern:3:51: [overqualified-name] Example.helper is written only where a binding hides helper
-2 |
-3 | export fn main() : Unit = Io.println(Int.toString(Example.helper()))
-  |                                                   ^^^^^^^^^^^^^^
-  | = help: write `helper`
-```
-
-### `overqualified-name`: A module's own constructor written qualified (§4.2)
-
-```ernest-rejected
-type Box = Box(Int)
-
-fn f() : Box = Example.Box(1)
-```
-
-```console
-$ ern build example.ern
-example.ern:3:16: [overqualified-name] Example.Box is the module's own Box, which no binding hides
-2 |
-3 | fn f() : Box = Example.Box(1)
-  |                ^^^^^^^^^^^
-  | = help: write `Box`
-```
-
-### `overqualified-name`: A name written longer than its shortest resolving form (§4.2, §11.5)
+### `overqualified-name`: A module's own name written qualified, not whole, where nothing hides it (§4.2)
 
 ```ernest-rejected
 // shop/cart.ern
-fn count() : Int = 1
+fn helper() : Int = 1
 
-export fn twice(count : Int) : Int = count + Shop.Cart.count()
+export fn main() : Unit = Io.println(Int.toString(Cart.helper()))
 ```
 
 ```console
 $ ern build shop/cart.ern
-shop/cart.ern:4:46: [overqualified-name] Shop.Cart.count is written longer than its shortest resolving form
+shop/cart.ern:4:51: [overqualified-name] Cart.helper is written only where a binding hides helper
 3 |
-4 | export fn twice(count : Int) : Int = count + Shop.Cart.count()
-  |                                              ^^^^^^^^^^^^^^^
+4 | export fn main() : Unit = Io.println(Int.toString(Cart.helper()))
+  |                                                   ^^^^^^^^^^^
+  | = help: write `helper`
+```
+
+### `overqualified-name`: A module's own constructor written qualified, not whole (§4.2)
+
+```ernest-rejected
+// shop/cart.ern
+type Box = Box(Int)
+
+fn f() : Box = Cart.Box(1)
+```
+
+```console
+$ ern build shop/cart.ern
+shop/cart.ern:4:16: [overqualified-name] Cart.Box is the module's own Box, which no binding hides
+3 |
+4 | fn f() : Box = Cart.Box(1)
+  |                ^^^^^^^^
+  | = help: write `Box`
+```
+
+### `overqualified-name`: A name written longer than its shortest resolving form, not whole (§4.2, §11.5)
+
+```ernest-rejected
+// shop/store/cart.ern
+fn count() : Int = 1
+
+export fn twice(count : Int) : Int = count + Store.Cart.count()
+```
+
+```console
+$ ern build shop/store/cart.ern
+shop/store/cart.ern:4:46: [overqualified-name] Store.Cart.count is written longer than its shortest resolving form
+3 |
+4 | export fn twice(count : Int) : Int = count + Store.Cart.count()
+  |                                              ^^^^^^^^^^^^^^^^
   | = help: write `Cart.count`
 ```
 

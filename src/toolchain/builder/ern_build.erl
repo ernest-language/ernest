@@ -1515,9 +1515,9 @@ with_dependencies(#build_module{namespace = Namespace} = Module, Naming, SourceR
 %% target and each qualified name resolved from its namespace where
 %% IsNamespace says which namespaces hold a module, with what the `.erc`
 %% records of them, the shortest form of its own namespace under its
-%% `use`s, the error of each name written longer than its shortest form,
-%% which checked/4 reports, and whether each name and each `use` is in its
-%% shortest form.
+%% `use`s, the error of each name written neither in its shortest form nor
+%% whole, which checked/4 reports, and whether each name is in a form §4.2
+%% accepts and each `use` in its shortest form.
 -spec resolved_module(#build_module{}, [tuple()], ern_resolve:is_namespace()) ->
           #build_module{}.
 resolved_module(#build_module{namespace = Namespace} = Module, Parsed, IsNamespace) ->
@@ -2168,8 +2168,8 @@ build(#build_module{namespace = Namespace, file = File, relative = Relative,
     OutputBase = filename:join(BuildRoot, filename:rootname(Relative)),
     Erc = OutputBase ++ ".erc",
     IsErc = Emit =:= erc,
-    %% report §11.1: a source that would now be refused for a name or a
-    %% `use` longer than its shortest form is compiled again, and refused
+    %% report §11.1: a source that would now be refused for the form of a
+    %% name or a `use` is compiled again, and refused
     case IsErc andalso IsShortest
         andalso current(Namespace, Erc, {SourceHash, SourcePath, Resolved}, DependencyHashes,
                         Against, UsedInterfaces) of
@@ -2231,17 +2231,17 @@ compiled_from(Relative, SourceHash, DependencyHashes, Resolved) ->
 
 %% Report §4.2, §11.5: a parsed module checked against the interfaces
 %% Interfaces, its names resolved as its parse resolved them, and each name
-%% written longer than its shortest form an error beside the checker's,
-%% which checks it as resolved all the same. A name unknown where a nearer
-%% namespace or a `use` hid one, under SourceRoot or a root of LoadPath,
-%% is helped so (ern_resolve:out_of_reach/6), a refusal that needs another
-%% module's type to have an order or equality with the help that names its
-%% source (compare_hinted/2, equality_hinted/2), and then as any job helps
-%% an unknown name (unknown_hinted/5, lowercase_hinted/4), a module found
-%% nowhere with none near refused once (refused_once/1). The namespaces
-%% looked for as the parse's resolution looked for them say the shortest
-%% form of a name a diagnostic writes, and whether a `use`'s target that no
-%% given interface holds names a namespace, asked only then.
+%% written neither in its shortest form nor whole an error beside the
+%% checker's, which checks it as resolved all the same. A name unknown
+%% where a nearer namespace or a `use` hid one, under SourceRoot or a root
+%% of LoadPath, is helped so (ern_resolve:out_of_reach/6), a refusal that
+%% needs another module's type to have an order or equality with the help
+%% that names its source (compare_hinted/2, equality_hinted/2), and then as
+%% any job helps an unknown name (unknown_hinted/5, lowercase_hinted/4), a
+%% module found nowhere with none near refused once (refused_once/1). The
+%% namespaces looked for as the parse's resolution looked for them say the
+%% shortest form of a name a diagnostic writes, and whether a `use`'s
+%% target that no given interface holds names a namespace, asked only then.
 -spec checked(#build_module{}, [#interface{}], file:filename() | none, load_path()) ->
           {ok, [tuple()], #interface{}, ern_typecheck:env()}
           | {error, [ern_diagnostic:diagnostic()]}.

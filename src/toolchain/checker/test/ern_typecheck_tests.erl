@@ -2494,9 +2494,10 @@ requirement_callee_named_whole_test() ->
 %% in the tree as it now is, by which the shell's reload finds a module
 %% whose name would now resolve elsewhere, `Util` from App.Main, which is
 %% App.Util while that module stands and the root's once it has gone; or
-%% be longer than its shortest form, `App.Util` once App.Main.Util, which
-%% stood nearer, has gone, and a `use` once its last segment names the
-%% target already, or a shorter target does
+%% be refused for its form, `Main.Util`, a form between `Util` and the
+%% whole name, and a `use` once its last segment names the target already,
+%% or a shorter target does. The whole name `App.Util` holds once
+%% App.Main.Util, which stood nearer, has gone
 qualifiers_resolve_in_the_tree_as_it_is_test() ->
     Holds = fun(Recorded, Tree) ->
                     ern_resolve:is_resolved_as(Recorded, ['App', 'Main'],
@@ -2510,7 +2511,8 @@ qualifiers_resolve_in_the_tree_as_it_is_test() ->
     ?assert(Holds([{['Util'], ['Util']}], [['Util']])),
     Whole = [{['App', 'Util'], ['App', 'Util']}],
     ?assert(Holds(Whole, [['App', 'Util'], ['App', 'Main', 'Util']])),
-    ?assertNot(Holds(Whole, [['App', 'Util']])),
+    ?assert(Holds(Whole, [['App', 'Util']])),
+    ?assertNot(Holds([{['Main', 'Util'], ['App', 'Main', 'Util']}], [['App', 'Main', 'Util']])),
     Use = [{{use, ['App', 'Util']}, ['App', 'Util']}, {['Util'], ['App', 'Util']}],
     ?assert(Holds(Use, [['App', 'Util'], ['App', 'Main', 'Util']])),
     ?assertNot(Holds(Use, [['App', 'Util']])),
@@ -2519,6 +2521,31 @@ qualifiers_resolve_in_the_tree_as_it_is_test() ->
     Under = [['App', 'Util'], ['App', 'Util', 'Deep']],
     ?assert(Holds(Deep, [['App', 'Main', 'Util'] | Under])),
     ?assertNot(Holds(Deep, Under)).
+
+%% report §4.2, §11.5: a qualified name is written in its shortest
+%% resolving form or whole, and a form between is refused, the message
+%% naming it as written and the help writing the short one: from A.B.C,
+%% `D.f`, `A.B.D.f` and `B.D.f` all name A.B.D.f, and `B.D.f` alone is
+%% refused; under `use Lib.Box`, `Box.seal` and `Lib.Box.seal` are both
+%% accepted
+whole_name_resolved_test() ->
+    Namespace = ['A', 'B', 'C'],
+    Tree = [['A'], ['A', 'B'], Namespace, ['A', 'B', 'D'], ['Lib'], ['Lib', 'Box']],
+    IsNamespace = fun(Candidate) -> lists:member(Candidate, Tree) end,
+    Resolved = fun(Text) ->
+                       {ok, Parsed} = ern_parser:parse_string(Text),
+                       {Declarations, _, Errors} = ern_resolve:resolved(Parsed, Namespace,
+                                                                        IsNamespace),
+                       {lists:sort(names_namespaces(Declarations)),
+                        [{Message, Help} || #diagnostic{message = Message, help = Help} <- Errors]}
+               end,
+    ?assertEqual({[['A', 'B', 'D'], ['A', 'B', 'D']], []},
+                 Resolved("fn g() : Int = D.f() + A.B.D.f()\n")),
+    ?assertEqual({[['A', 'B', 'D']],
+                  [{"B.D.f is written longer than its shortest resolving form", "write `D.f`"}]},
+                 Resolved("fn g() : Int = B.D.f()\n")),
+    ?assertEqual({[['Lib', 'Box'], ['Lib', 'Box']], []},
+                 Resolved("use Lib.Box\n\nfn g() : Int = Box.seal() + Lib.Box.seal()\n")).
 
 %% report §4.2, §11.1: under `use Lib.Box` in Top.App, `Box` names the
 %% target, before a name and a module under it, and the `.erc` records the
@@ -6706,12 +6733,13 @@ abstract_type_test() ->
                  refusal("abstract type Stack(a) = Stack(List(a))")),
     ?assertEqual("Nope is not a type declared in this module", refusal("fn Nope.negate(n) = n")).
 
-%% report §4.2: a module may name its own declaration by its qualified name
-%% where a binding hides the plain one, in any order; report §4.5: its own
-%% member's name stands in no expression
+%% report §4.2: a module may name its own declaration by its whole name,
+%% where a binding hides the plain one, in any order, and where none does;
+%% report §4.5: its own member's name stands in no expression
 self_qualified_test() ->
     ?assertEqual("() -> Int", type_of("export fn f() = { let g = 0; M.g() + g }\nfn g() = 1\n",
                                       f)),
+    ?assertEqual("() -> Int", type_of("export fn f() = M.g()\nfn g() = 1\n", f)),
     ?assertEqual({"`M.T.negate` names a member, which an expression reaches through prefix `-`",
                   "write `-t`"},
                  refusal_and_help("export type T = T(Int)\nexport fn f(t : T) : T ="
@@ -9764,13 +9792,14 @@ fill_beside_a_constructor_test() ->
 
 %% report §5.6, §4.2, §11.5: a fill's namespace is resolved as a qualified
 %% name's is, every field given beside it too: the module's own type
-%% written qualified is refused as the type so written is, and a namespace
-%% that names no module and no type as the type of its name, its whole
-%% namespace the one a build names by its first segment found nowhere and
-%% the shell offers to load; the module's own type and namespace, the
-%% standard library's modules, a prelude type, and a module given and its
-%% type build, a module that exports nothing among them. A regression test:
-%% each refused one built, nothing of its namespace read
+%% written qualified and not whole is refused as the type so written is,
+%% and a namespace that names no module and no type as the type of its
+%% name, its whole namespace the one a build names by its first segment
+%% found nowhere and the shell offers to load; the module's own type,
+%% plain or whole, and its namespace, the standard library's modules, a
+%% prelude type, and a module given and its type build, a module that
+%% exports nothing among them. A regression test: each refused one built,
+%% nothing of its namespace read
 fill_namespace_resolved_test() ->
     Ops = "type Rank = Rank(Int) derives compare\n"
           "type Ops = Ops(compare : (Int, Int) -> Ordering, toString : (Int) -> String)\n"
@@ -9783,9 +9812,12 @@ fill_namespace_resolved_test() ->
                                        unknown_namespace = Unknown} | _]} = check(Ops ++ Text),
                   {Message, Help, Unknown}
               end,
-    ?assertEqual({"M.Rank is the module's own Rank, which no binding hides", "write `Rank`",
-                  undefined},
-                 Refused("fn f() : RankOps = RankOps(..M.Rank, =compare)\n")),
+    ?assertEqual(ok, ok(Ops ++ "fn f() : RankOps = RankOps(..M.Rank, =compare)\n")),
+    {error, [#diagnostic{message = Own, help = Plain} | _]} =
+        ern_typecheck:check_string(['Shop', 'M'],
+                                   Ops ++ "fn f() : RankOps = RankOps(..M.Rank, =compare)\n"),
+    ?assertEqual({"M.Rank is the module's own Rank, which no binding hides", "write `Rank`"},
+                 {Own, Plain}),
     ?assertEqual({"unknown type Nope", undefined, ['Nope']}, Refused(Given("Nope"))),
     ?assertEqual({"unknown type M.Nope", undefined, ['M', 'Nope']}, Refused(Given("M.Nope"))),
     ?assertEqual({"unknown type Nope.Deeper", undefined, ['Nope', 'Deeper']},
@@ -10352,11 +10384,12 @@ prelude_unknown_name_test() ->
                  Refused("fn f() = Prelude.Nope\n")).
 
 %% report §4.2, §11.5: a type or a constructor written qualified by the
-%% module's own namespace is refused as the module's own, with its plain
-%% name, where the module declares it of that kind, and as unknown, with
-%% the nearest name, where it does not. A regression test: a type nothing
-%% declared was the module's own, with a help to write a name that names
-%% nothing, and then unknown at the same span
+%% module's own namespace, which is not its whole name, is refused as the
+%% module's own, with its plain name, where the module declares it of that
+%% kind, and as unknown, with the nearest name, where it does not; written
+%% whole, as `M.Shape` in M, it is accepted. A regression test: a type
+%% nothing declared was the module's own, with a help to write a name that
+%% names nothing, and then unknown at the same span
 own_qualified_undeclared_test() ->
     Refused = fun(Text) ->
                   {error, Diagnostics} = ern_typecheck:check_string(['M'], Text),
@@ -10364,6 +10397,12 @@ own_qualified_undeclared_test() ->
                    || #diagnostic{message = Message, help = Help,
                                   nearest_help = NearestHelp} <- Diagnostics]
               end,
+    Nested = fun(Text) ->
+                 {error, Diagnostics} = ern_typecheck:check_string(['Geo', 'M'], Text),
+                 [{Message, Help, NearestHelp}
+                  || #diagnostic{message = Message, help = Help,
+                                 nearest_help = NearestHelp} <- Diagnostics]
+             end,
     Shape = "export type Shape = Circle(Float)\n",
     Own = fun(Name) ->
               {"M." ++ Name ++ " is the module's own " ++ Name ++ ", which no binding hides",
@@ -10375,12 +10414,15 @@ own_qualified_undeclared_test() ->
            end,
     ?assertEqual([Near("type", "Shap", "Shape")],
                  Refused(Shape ++ "type Pair = Pair(left : M.Shap)\n")),
-    ?assertEqual([Own("Shape")], Refused(Shape ++ "type Pair = Pair(left : M.Shape)\n")),
+    ?assertEqual([Own("Shape")], Nested(Shape ++ "type Pair = Pair(left : M.Shape)\n")),
+    ?assertEqual(ok, ok(Shape ++ "type Pair = Pair(left : M.Shape)\n")),
     ?assertEqual([Near("constructor", "Circel", "Circle")],
                  Refused(Shape ++ "fn f() : Shape = M.Circel(1.0)\n")),
-    ?assertEqual([Own("Circle")], Refused(Shape ++ "fn f() : Shape = M.Circle(1.0)\n")),
+    ?assertEqual([Own("Circle")], Nested(Shape ++ "fn f() : Shape = M.Circle(1.0)\n")),
     ?assertEqual([Own("Circle")],
-                 Refused(Shape ++ "fn f(s : Shape) : Float = match s { M.Circle(r) -> r }\n")),
+                 Nested(Shape ++ "fn f(s : Shape) : Float = match s { M.Circle(r) -> r }\n")),
+    ?assertEqual(ok, ok(Shape ++ "fn f(s : M.Shape) : Float = match s { M.Circle(r) -> r }\n"
+                         "fn g() : Shape = M.Circle(1.0)\n")),
     ?assertMatch([{"unknown constructor M.Shape", undefined, _}],
                  Refused(Shape ++ "fn f() : Shape = M.Shape(1.0)\n")).
 

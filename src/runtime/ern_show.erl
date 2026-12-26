@@ -106,12 +106,12 @@ by_type({con, Namespace, Constructors}, Value, Bound, Limits) when is_tuple(Valu
             end,
     [constructor(Namespace, Tag), "(", join(Parts), ")"].
 
-%% Report Appendix E.1: a constructor as code outside its module writes it,
-%% under its module's namespace, `Io.Timeout`, the one form that reads back
-%% as the same constructor from any module, since a value shown has no
-%% module of its own to resolve a shorter name from; the prelude's, and a
-%% shell session's own, by its name alone, as the descriptor's none says
-%% (ern_descriptor).
+%% Report Appendix E.1: a constructor by its whole name (§4.2), under its
+%% module's namespace, `Io.Timeout`, which reads back as that constructor
+%% in each module where the name resolves to it, its own among them, since
+%% a value shown has no module of its own to resolve a shorter name from;
+%% the prelude's, and a shell session's own, by its name alone, as the
+%% descriptor's none says (ern_descriptor).
 constructor(none, Tag) -> atom_to_list(Tag);
 constructor(Namespace, Tag) -> [Namespace, ".", atom_to_list(Tag)].
 

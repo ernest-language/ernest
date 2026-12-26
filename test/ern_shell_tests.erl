@@ -80,9 +80,9 @@ receive_in_an_input() ->
 %% report §11.2's **Inputs**, **Printing** and **Scope**, §4.2: a `use` at the
 %% prompt is the session's and prints as `use` and its target; a later
 %% input, a declaration among them, names the target by its last segment,
-%% and a name written whole where the `use` names it shorter is refused as
-%% a module's is. A later `use` of that segment replaces the earlier, and a
-%% declaration made under the earlier keeps what it named. An input that
+%% and a name written whole where the `use` names it shorter is accepted
+%% as a module's is. A later `use` of that segment replaces the earlier,
+%% and a declaration made under the earlier keeps what it named. An input that
 %% begins with a `use` holds no `let` and no expression, so the refusal of
 %% what follows its `use`s, or a declaration after them, names no `let`;
 %% and `use` alone is an expression. And **Loading and reloading**: a `use`
@@ -106,11 +106,8 @@ use_inputs() ->
                                                    "use\n",
                                                    "use Far.Away\n",
                                                    "use Lib.Box type T = A 1\n"]),
-    has(Output, <<"> use Lib.Box\n> 2 : Int\n> g : () -> Int\n">>),
-    has(Output, <<"[overqualified-name] Lib.Box.seal is written longer than its shortest"
-                  " resolving form">>),
-    has(Output, <<"= help: write `Box.seal`">>),
-    has(Output, <<"> use Other.Box\n> 101 : Int\n> 3 : Int\n">>),
+    has(Output, <<"> use Lib.Box\n> 2 : Int\n> g : () -> Int\n> 2 : Int\n> use Other.Box\n"
+                  "> 101 : Int\n> 3 : Int\n">>),
     has(Output, <<"input 10:1:13: [let-beside-declaration]">>),
     %% the log's *The Head's Refusal Names `use`*: after an input's `use`s a
     %% `use` may stand, and the refusal names it, and no `let`

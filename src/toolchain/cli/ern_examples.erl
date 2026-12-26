@@ -5,7 +5,7 @@
 %% directory of its own.
 -module(ern_examples).
 
--export([cases/5, in_directory/3, unload/1, laid_out/3]).
+-export([cases/5, in_directory/3, unload/1, laid_out/2]).
 
 -export_type([example/0, load/0]).
 
@@ -55,7 +55,7 @@
 
 %% Report §11.2: where an example's body begins, the line and the column of
 %% its first token in the example, and the columns the head of `docExample`
-%% takes before it there (laid_out/3).
+%% takes before it there (laid_out/2).
 -record(seam, {line, column, width}).
 
 %% Report §11.2: an example's case, the units its program initializes and
@@ -389,13 +389,13 @@ taken(_Line) ->
 %% alone, is `refused` where its first error has the error code `c`, and
 %% fails otherwise, and before it is compiled where `c` is no error code
 %% (promised/1); any other is `compiled` where it compiles. Neither of the
-%% last two runs anything (laid_out/3).
+%% last two runs anything (laid_out/2).
 %%
 %% Report §11.2: an example whose declarations or body are refused, read
 %% alone, fails with that refusal, placed in the example's own lines.
 example(Name, Block, SourceLines,
-        #example_module{namespace = Namespace, before = Before} = Module, Naming, Held) ->
-    {Laid, Last} = laid_out(Namespace, Before, Block),
+        #example_module{before = Before} = Module, Naming, Held) ->
+    {Laid, Last} = laid_out(Before, Block),
     case {promised(Last), Laid} of
         {{unknown, Failure}, _} ->
             {{failed(Name, Failure), none}, Held};
@@ -550,7 +550,7 @@ lines(Text) ->
 %% its module, of the namespace Namespace, holds past the lines BeforeLines
 %% counts, names the case and the line of the module's source that holds
 %% it, `Adds.f example 1:12`, the example's lines standing in its module
-%% as they stand in its doc block (laid_out/3), or the case alone where
+%% as they stand in its doc block (laid_out/2), or the case alone where
 %% SourceLines, the lines its lines stand on, are none. Every other frame
 %% is as the runtime wrote it, the module's own beside a private
 %% declaration's example among them; `docShown` leaves none, since it calls
@@ -595,32 +595,32 @@ source_line(Number, BeforeLines, SourceLines) ->
         false -> lists:last(SourceLines) + Index - length(SourceLines)
     end.
 
-%% Report §11.2, Appendix E.0 shape rule 6: the text of the module, of the
-%% namespace Namespace, that an example, Block, is compiled in, after
-%% Before, with its seam, or the refusal of its declarations or body; and
-%% beside it what the example's last line promises (split_result/1). The
-%% parser reads the example's `use`s and declarations, and where its body
-%% begins, by its tokens alone (ern_parser:example_parts/1). The body is
-%% the body of `docExample`, whose head stands on the body's first line,
-%% before its first token and after a space, so that it joins no token
-%% before it, and so that each line of the example stands on the line
-%% after Before's that is its line in the doc block, and a diagnostic and
-%% a trace name the example's line (placed/4, frames/2).
+%% Report §11.2, Appendix E.0 shape rule 6: the text of the module that an
+%% example, Block, is compiled in, after Before, with its seam, or the
+%% refusal of its declarations or body; and beside it what the example's
+%% last line promises (split_result/1). The parser reads the example's
+%% `use`s and declarations, and where its body begins, by its tokens alone
+%% (ern_parser:example_parts/1). The body is the body of `docExample`,
+%% whose head stands on the body's first line, before its first token and
+%% after a space, so that it joins no token before it, and so that each
+%% line of the example stands on the line after Before's that is its line
+%% in the doc block, and a diagnostic and a trace name the example's line
+%% (placed/4, frames/2).
 %%
-%% An example with a value runs: `docExample` gives its value to `Io.show`
-%% as the module writes it (shown/1), so that the example's last call
-%% leaves its frame, and `docShown` calls it. One without a value, a
-%% refused one among them, is called by nothing. Neither function is
-%% annotated, so `docShown` receives what the example receives, and the
+%% An example with a value runs: `docExample` gives its value to `Io.show`,
+%% its whole name, which Io itself writes too (§4.2), so that the example's
+%% last call leaves its frame, and `docShown` calls it. One without a
+%% value, a refused one among them, is called by nothing. Neither function
+%% is annotated, so `docShown` receives what the example receives, and the
 %% case's process, spawned as a test's is (ern_cli:run_test/3), has that
 %% mailbox type, an open one being Never.
--spec laid_out([atom()], binary(), binary()) ->
+-spec laid_out(binary(), binary()) ->
           {{iodata(), #seam{}} | {error, #diagnostic{}},
            {value, binary()} | {refused, binary()} | none}.
-laid_out(Namespace, Before, Block) ->
+laid_out(Before, Block) ->
     {Body, Last} = split_result(Block),
     {Head, Close} = case Last of
-                        {value, _} -> {[" fn docExample() = ", shown(Namespace), "({ "],
+                        {value, _} -> {" fn docExample() = Io.show({ ",
                                        "\n})\n\n" "export fn docShown() = docExample()\n"};
                         _ -> {" fn docExample() = { ", "\n}\n"}
                     end,
@@ -640,12 +640,6 @@ laid_out(Namespace, Before, Block) ->
 place(Declared) ->
     Lines = binary:split(Declared, <<"\n">>, [global]),
     {length(Lines), length(unicode:characters_to_list(lists:last(Lines))) + 1}.
-
-%% Report §4.2: `Io.show` as the example's module writes it, plain within
-%% Io itself, which writes its own declaration qualified only where a
-%% binding hides it.
-shown(['Io']) -> "show";
-shown(_) -> "Io.show".
 
 %% The build an example is compiled with: outside its module, its own
 %% namespace's unit; inside it, the module's unit named as a version is,
@@ -737,7 +731,7 @@ checked(Text, #example_module{namespace = Namespace, where = Where, env = Seeded
     end.
 
 %% Report §11.2, §4.8: the declarations of an example's module, Laid, with
-%% the functions its layout declares last (laid_out/3), `docExample` and
+%% the functions its layout declares last (laid_out/2), `docExample` and
 %% `docShown`, named as no program names a function, as the prompt names an
 %% input's, so that the checker knows them for the toolchain's and names
 %% neither (ern_typecheck).
