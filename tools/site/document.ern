@@ -341,14 +341,14 @@ fn packageOf(item : List(Markdown.Block)) : Either(String, Package) = {
     };
     match found {
         Some(package) -> Right(package)
-      | None -> Left(misformed(item))
+      | None -> Left(malformed(item))
     }
 }
 
 // Why a line of the packages' list is refused: the line, by the project its
 // link names where it begins with one and by its text otherwise, and the
 // two forms of a package's line.
-fn misformed(item : List(Markdown.Block)) : String = {
+fn malformed(item : List(Markdown.Block)) : String = {
     let named = match item {
         [Markdown.Paragraph(Markdown.Link(=text) :: _)] -> {
             let project = Markdown.text(text);

@@ -46,8 +46,9 @@ type Manifest =
 
 /// The releases the manifest under the root names, in its order; or why it
 /// names none: a manifest that is not JSON, an entry without its name, its
-/// version, its url or its digest, a url not of a release's asset, and two
-/// entries of one project.
+/// version, its url or its digest, one whose name, version or url holds
+/// whitespace, which `make site` reads its download's parts apart at, a url
+/// not of a release's asset, and two entries of one project.
 export fn read(root : Path) : Either(String, List(Release)) = {
     let manifest <- manifestOf(root, manifestPath);
     let releases <- List.tryMap(manifest.entries, fn(entry) = {
@@ -95,11 +96,7 @@ export fn repository(release : Release) : String =
 
 // The manifest at the path under the root.
 fn manifestOf(root : Path, path : String) : Either(String, Manifest) = {
-    let bytes <- Either.mapLeft(Fs.read(root <> Path(path), Repository.fileMs), fn(error) = {
-        let errorText = Io.errorText(error);
-        "cannot read \{path}: \{errorText}"
-    });
-    let text <- Either.fromOption(String.fromUtf8(bytes), "\{path} is not UTF-8");
+    let text <- Repository.textOf(root <> Path(path));
     let value <- Either.mapLeft(Json.parse(text), fn(error) = {
         let errorText = Json.errorText(error);
         "\{path} is not JSON: \{errorText}"
@@ -135,6 +132,16 @@ fn parsed(name : String,
           version : String,
           url : String,
           sha256 : String) : Either(String, Release) = {
+    let spaced =
+        List.filter([#("name", name), #("version", version), #("url", url)],
+                    fn(#(_, text)) = List.any(String.toList(text), Char.isSpace));
+    let _ <- match spaced {
+        #(field, _) :: _ ->
+            Left("\{manifestPath}: the entry for \{name} holds whitespace in its \{field}, and "
+                     <> "make reads a download's parts apart at a space")
+      | [] ->
+            Right(Unit)
+    };
     let file = archiveOf(name, version);
     let form = "\{repositoriesOrigin}<owner>/<project>/releases/download/<tag>/\{file}";
     let found =

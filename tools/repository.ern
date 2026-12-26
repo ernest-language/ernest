@@ -3,7 +3,9 @@
 //! bytes and its text, a list of paths without the files
 //! THIRD_PARTY_LICENSES says were copied from upstream, and the end of a
 //! tool that cannot go on, its line on standard error under the tool's
-//! name. A path is a path from the repository's root, where make runs
+//! name. Each read has two forms: one that answers why it failed, for a
+//! tool that says it in its own words, and one that ends the tool with
+//! that line. A path is a path from the repository's root, where make runs
 //! each tool. A file git tracks that the working tree lacks ends the tool
 //! that reads it, and the line names it.
 
@@ -20,43 +22,69 @@ export let reportFiles : List(String) =
      "report/shell.md",
      "report/library.md"]
 
+/// What git writes on its standard output for the arguments, or why it
+/// writes none: git's own reason where it fails, what it wrote on its
+/// standard error on one line, and the host's where git cannot be run.
+export fn gitOutput(arguments : List(String)) : Either(String, Bytes) = {
+    let command = "git " <> String.join(arguments, " ");
+    let finished <- Either.mapLeft(Os.run(Os.command("git", arguments), fileMs), fn(error) = {
+        let errorText = Io.errorText(error);
+        "cannot run \{command}: \{errorText}"
+    });
+    let reason = String.join(String.words(String.fromUtf8Lossy(finished.stderr)), " ");
+    let status = finished.status;
+    if status == 0 then
+        Right(finished.stdout)
+    else if reason == "" then
+        Left("\{command} failed with status \{status}")
+    else
+        Left("\{command} failed: \{reason}")
+}
+
 /// What git writes on its standard output for the arguments, the tool
-/// ended where git fails.
+/// ended where git fails, the line ending with why (`gitOutput`).
 export fn gitBytes(tool : String, arguments : List(String)) : Bytes =
-    match Os.run(Os.command("git", arguments), fileMs) {
-        Right(finished) when finished.status == 0 -> finished.stdout
-      | _ -> quit(tool, "git " <> String.join(arguments, " ") <> " failed")
-    }
+    ended(tool, gitOutput(arguments))
 
 /// What git writes for the arguments as text, its last line feeds and
 /// spaces trimmed.
 export fn git(tool : String, arguments : List(String)) : String =
     String.trimEnd(text(tool, "git " <> String.join(arguments, " "), gitBytes(tool, arguments)))
 
+/// The bytes of the file at the path, or why they cannot be read, which
+/// names the path.
+export fn bytesOf(path : Path) : Either(String, Bytes) =
+    Either.mapLeft(Fs.read(path, fileMs), fn(error) = {
+        let errorText = Io.errorText(error);
+        "cannot read \{path}: \{errorText}"
+    })
+
+/// The text of the file at the path, or why there is none: the file cannot
+/// be read, or is not UTF-8.
+export fn textOf(path : Path) : Either(String, String) = {
+    let read <- bytesOf(path);
+    decoded(Path.toString(path), read)
+}
+
 /// The bytes of the file at the path, the tool ended where it cannot read
 /// them, a file git tracks that the working tree lacks among them, the
 /// line naming the path.
 export fn bytes(tool : String, path : String) : Bytes =
-    match Fs.read(Path(path), fileMs) {
-        Right(read) ->
-            read
-      | Left(error) -> {
-            let errorText = Io.errorText(error);
-            quit(tool, "cannot read \{path}: \{errorText}")
-        }
-    }
+    ended(tool, bytesOf(Path(path)))
 
-/// The text of the file at the path, the tool ended where it is not UTF-8.
+/// The text of the file at the path, the tool ended where it cannot read it
+/// or it is not UTF-8.
 export fn contents(tool : String, path : String) : String =
-    text(tool, path, bytes(tool, path))
+    ended(tool, textOf(Path(path)))
 
 /// The bytes as text, the tool ended where they are not UTF-8, which names
 /// their source.
 export fn text(tool : String, source : String, read : Bytes) : String =
-    match String.fromUtf8(read) {
-        Some(written) -> written
-      | None -> quit(tool, "\{source} is not UTF-8")
-    }
+    ended(tool, decoded(source, read))
+
+// The bytes as text, or why they are none, naming their source.
+fn decoded(source : String, read : Bytes) : Either(String, String) =
+    Either.fromOption(String.fromUtf8(read), "\{source} is not UTF-8")
 
 /// The paths, but those THIRD_PARTY_LICENSES says were copied from
 /// upstream.
@@ -102,3 +130,22 @@ export fn quit(tool : String, message : String) : a = {
     Io.printlnError("\{tool}: \{message}");
     Os.exit(1)
 }
+
+// What a read answered, the tool ended where it answered why it failed.
+fn ended(tool : String, read : Either(String, a)) : a =
+    match read {
+        Right(value) -> value
+      | Left(message) -> quit(tool, message)
+    }
+
+//
+// Tests
+//
+
+/// git's own reason ends the line where git fails.
+let saysGitsReason =
+    Test.Case(name = "says why git failed",
+              run = fn() =
+                  Test.equal(gitOutput(["-C", "no/such/directory", "status"]),
+                             Left("git -C no/such/directory status failed: fatal: cannot change to "
+                                      <> "'no/such/directory': No such file or directory")))

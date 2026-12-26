@@ -8,12 +8,12 @@
 //! the loops and says what the hunt found.
 //!
 //! `ern run flakes.erc minutes loops records -- part program argument...`,
-//! a `--` and the part's name before each host's command: `minutes` the
-//! time after which no round begins, `loops` how many busy loops, and
-//! `records` the directory the hosts write their records in, made where it
-//! is missing. Of what stands there, only the files of the parts given are
-//! removed first, each a `PartFile`. Each host is told the hunt in its
-//! environment, as ern_flakes reads it.
+//! a `--` and the part's name before each host's command, each part of a
+//! name of its own: `minutes` the time after which no round begins, `loops`
+//! how many busy loops, and `records` the directory the hosts write their
+//! records in, made where it is missing. Of what stands there, only the
+//! files of the parts given are removed first, each a `PartFile`. Each host
+//! is told the hunt in its environment, as ern_flakes reads it.
 //!
 //! A termination ends the hosts and removes the rounds' directory before
 //! the program ends (report §8.6). The host's interrupt ends the program at
@@ -84,7 +84,8 @@ fn parsed(arguments : List(String)) : Either(String, Hunt) =
     }
 
 // The parts the words after the records' directory give, each a `--`, its
-// name and its host's command.
+// name and its host's command; a name given twice is refused, since the
+// part's files and its outcome are kept by its name.
 fn partsOf(words : List(String)) : Either(String, List(Part)) =
     match words {
         [] ->
@@ -92,7 +93,10 @@ fn partsOf(words : List(String)) : Either(String, List(Part)) =
       | "--" :: name :: program :: rest -> {
             let #(arguments, later) = List.splitWhile(rest, fn(word) = word != "--");
             let parts <- partsOf(later);
-            Right(Part(=name, =program, =arguments) :: parts)
+            if List.any(parts, fn(part) = part.name == name) then
+                Left("the part \{name} is given twice, and a part's files are named by it")
+            else
+                Right(Part(=name, =program, =arguments) :: parts)
         }
       | _ ->
             Left(usage)
@@ -358,3 +362,15 @@ fn removed(path : Path) : Either(String, Unit) = {
 // A line of the hunt's own on standard error.
 fn said(message : String) : Unit =
     Io.printlnError("make flakes: \{message}")
+
+//
+// Tests
+//
+
+/// Each part is named once, since its records' files and its outcome are
+/// kept by its name.
+let refusesAPartTwice =
+    Test.Case(name = "refuses a part named twice",
+              run = fn() =
+                  Test.equal(parsed(["1", "0", "records", "--", "a", "true", "--", "a", "false"]),
+                             Left("the part a is given twice, and a part's files are named by it")))

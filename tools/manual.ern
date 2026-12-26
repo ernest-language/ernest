@@ -10,7 +10,9 @@
 //!
 //! `ern run manual.erc toolchain.md shell.md version pages-dir`, which `make
 //! manual` runs, reads the two files and lists `pages-dir`, and writes the
-//! page to standard output, `version` the version text it names.
+//! page to standard output, `version` the version text it names. A
+//! `pages-dir` that holds no page refuses the run, since SEE ALSO would name
+//! none.
 
 export fn main() : Unit =
     match Os.arguments {
@@ -52,6 +54,7 @@ fn manual(toolchainPath : String,
     else
         Right(Unit);
     let files = List.filterMap(entries, fn(entry) = Path.name(entry.path));
+    let _ <- if List.any(files, isPage) then Right(Unit) else Left("no .3ern page in \{pages}");
     let blocks =
         [heading("SYNOPSIS")]
             <> List.map(synopsis, usage)
@@ -234,7 +237,7 @@ fn seeAlso(files : List(String)) : List(Markdown.Block) = {
     let names =
         List.filterMap(files,
                        fn(file) =
-                           if Path.extension(Path(file)) == Some("3ern") then
+                           if isPage(file) then
                                Path.name(Path.withoutExtension(Path(file)))
                            else
                                None);
@@ -248,6 +251,10 @@ fn seeAlso(files : List(String)) : List(Markdown.Block) = {
     [Markdown.Heading(level = 1, text = [Markdown.Text("SEE ALSO")]),
      Markdown.Paragraph(references(prelude <> modules) <> rest)]
 }
+
+// Whether a file is a manual page `ern doc --man` writes.
+fn isPage(file : String) : Bool =
+    Path.extension(Path(file)) == Some("3ern")
 
 // The pages by name, a comma between two, as man(7) writes a reference.
 fn references(names : List(String)) : List(Markdown.Inline) =

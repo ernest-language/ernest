@@ -11,3 +11,5 @@ What writing Ernest has felt against the principles, and what a reader found tha
 379. **An entry of a directory has a path and no name.** `Fs.list` answers entries whose name a reader takes by `Path.name(entry.path)`, an `Option` whose `None` cannot come, so six sites fault on it (the full review, *E3b 25*, 2026-12-25). The ask: `Fs.Entry` holds its name.
 
 380. **A function of one constructor takes the whole type or the fields one by one.** `Markdown`'s reader of a table's row works on a `TableOpen` alone. It took a `Leaf` and faulted on every other constructor, in a clause that nothing could reach, and now takes the constructor's four fields beside its own two (the full review's build of the site, 2026-12-26). A type of its own for the fields says it today, at the cost of a second name in every pattern. The ask: a parameter that is one constructor of its type.
+
+381. **The first element that stands twice is found by hand.** The tools refuse a name given twice at six sites, each its own search: `List.find` over the rest, `List.any`, or a count by `List.filter` (the full review's build of the tools, 2026-12-26). The ask: a word for it in `List`.

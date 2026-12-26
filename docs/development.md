@@ -142,7 +142,8 @@ tools/             the programs of the build: manual.ern writes ern(1) from the
                    sizes.ern, for make sizes; clones.ern, for make clones;
                    citations.ern reads a text's citations and keys the report's
                    sections, for the site's links, documents.ern, words.ern and the
-                   documents test alike;
+                   documents test alike; sentence.ern says where a sentence ends,
+                   for the site's descriptions and words.ern alike;
                    documents.ern, for make lengths, citations, terms, unchecked and edits;
                    slowest.ern, for make slowest; flakes.ern, for make flakes;
                    code_path.sh writes the toolchain's code path for a tree, which

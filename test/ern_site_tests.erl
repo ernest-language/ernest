@@ -63,13 +63,17 @@ generated_test_() ->
       {"encoded", {timeout, 30, fun encoded/0}},
       {"refused", {timeout, 30, fun refused/0}},
       {"collided", {timeout, 30, fun collided/0}},
+      {"chapter twice", {timeout, 30, fun chapter_twice/0}},
+      {"unended contents", {timeout, 30, fun unended_contents/0}},
+      {"id twice", {timeout, 30, fun id_twice/0}},
+      {"unquoted", {timeout, 30, fun unquoted/0}},
       {"declared twice", {timeout, 30, fun declared_twice/0}},
       {"package link", {timeout, 30, fun package_link/0}},
       {"package html", {timeout, 30, fun package_html/0}},
       {"schemes", {timeout, 30, fun schemes/0}},
       {"unlisted", {timeout, 30, fun unlisted/0}},
       {"unread", {timeout, 30, fun unread/0}},
-      {"misformed", {timeout, 30, fun misformed/0}},
+      {"malformed", {timeout, 30, fun malformed/0}},
       {"another's", {timeout, 30, fun anothers/0}},
       {"unpackaged", {timeout, 30, fun unpackaged/0}},
       {"unlogged", {timeout, 30, fun unlogged/0}},
@@ -207,7 +211,9 @@ symbol(Icon, Name) ->
 %% (*Anchors*), and on the declaration's own page to its anchor alone; a
 %% bare name is text, and so is a name the library does not declare, a code
 %% span that is more than a name, and a member of a type the page's own
-%% code declares (report §4.2).
+%% code declares, while a function of the module of that name links still
+%% (report §4.2). A regression test for the last: a page's own type made
+%% text of every name it qualified.
 qualified() ->
     Guide = read(?OUT, "guide/1.html"),
     List = <<"<a href=\"/man/stdlib/list.html#List.">>,
@@ -220,8 +226,9 @@ qualified() ->
     [?assertMatch({_, _}, binary:match(Guide, <<" <code>", Text/binary, "</code>">>))
      || Text <- [<<"spawn">>, <<"List.map">>, <<"List.size(list)">>]],
     ?assertMatch({_, _}, binary:match(Guide, <<"<span class=\"tok-type\">Markdown</span>.size">>)),
-    ?assertMatch({_, _}, binary:match(read(?OUT, "guide/2.html"),
-                                      <<" <code>Markdown.parse</code>">>)),
+    Last = read(?OUT, "guide/2.html"),
+    ?assertMatch({_, _}, binary:match(Last, <<" <code>List.&lt;&gt;</code>">>)),
+    ?assertMatch({_, _}, binary:match(Last, <<List/binary, "size\"><code>List.size</code></a>">>)),
     ?assertMatch({_, _}, binary:match(read(?OUT, "man/stdlib/list.html"),
                                       <<"<a href=\"#List.size\"><code>List.size</code></a>">>)).
 
@@ -345,8 +352,10 @@ schemes() ->
 
 %% docs/design/site.md *The generation* and *The other pages*: an entry of
 %% site/package.conf whose url is no release's archive on GitHub, which has
-%% no url or no digest, or whose repository, by its owner and its project,
-%% site/packages.md does not link, is refused, naming the entry.
+%% no url or no digest, whose name or url holds whitespace, which `make
+%% site` reads a download's parts apart at, or whose repository, by its
+%% owner and its project, site/packages.md does not link, is refused,
+%% naming the entry.
 unlisted() ->
     Url = <<"https://github.com/joagre/ernest-epx/releases/download/v0.5.0/epx-0.5.0.tar.gz">>,
     [begin
@@ -370,7 +379,11 @@ unlisted() ->
                     {<<"\"url\"">>, <<"\"address\"">>,
                      <<"site/package.conf: the entry for epx has no url">>},
                     {<<"\"sha256\"">>, <<"\"digest\"">>,
-                     <<"site/package.conf: the entry for epx has no sha256">>}]].
+                     <<"site/package.conf: the entry for epx has no sha256">>},
+                    {<<"/download/v0.5.0/">>, <<"/download/v 0.5.0/">>,
+                     <<"site/package.conf: the entry for epx holds whitespace in its url">>},
+                    {<<"\"name\": \"epx\"">>, <<"\"name\": \"my epx\"">>,
+                     <<"site/package.conf: the entry for my epx holds whitespace in its name">>}]].
 
 %% docs/design/site.md *The other pages*: a package's own manifest, in its
 %% unpacked archive, which its line's least Ernest and its needs are read
@@ -395,7 +408,8 @@ unread() ->
     _ = file:del_dir_r(Missing ++ "-out"),
     {Status, Output} = ern_integration_tests:sh(generate(Missing, Missing ++ "-out")),
     ?assertEqual(1, Status),
-    ?assertMatch({_, _}, binary:match(Output, <<"cannot read site/lib/epx/package.conf: ">>)).
+    ?assertMatch({_, _}, binary:match(Output, <<"cannot read build/site/unread/site/lib/epx/"
+                                                "package.conf: ">>)).
 
 %% docs/design/site.md *The other pages*: a line of site/packages.md of
 %% another form than `[project](its repository), license: purpose` or
@@ -406,7 +420,7 @@ unread() ->
 %% link is no repository on GitHub and one with no link. A document with no
 %% heading *The packages*, or with something else than a list right under
 %% it, is refused, though it holds other lists.
-misformed() ->
+malformed() ->
     Form = fun(Named) ->
                iolist_to_binary(["site/packages.md: ", Named, " is not a package's; a package's"
                                  " line is `[project](https://github.com/<owner>/<project>),"
@@ -416,7 +430,7 @@ misformed() ->
     None = <<"site/packages.md holds no list under The packages">>,
     [begin
          Changed = fun(Bytes) -> replaced(Bytes, Old, New) end,
-         {Status, Output} = varied("build/site/misformed", [{"site/packages.md", Changed}]),
+         {Status, Output} = varied("build/site/malformed", [{"site/packages.md", Changed}]),
          ?assertEqual(1, Status),
          ?assertMatch({_, _}, binary:match(Output, Said))
      end || {Old, New, Said}
@@ -515,6 +529,55 @@ collided() ->
     ?assertEqual(1, Status),
     ?assertMatch({_, _}, binary:match(Output, <<"report/shell.md: two parts of section 11.2 "
                                                 "are anchored 11.2-the-shell">>)).
+
+%% docs/design/site.md *The root*: a book's chapter is addressed by its
+%% number, so two chapters of one number are refused, naming the two. A
+%% regression test: the second chapter's page was written over the first's.
+chapter_twice() ->
+    {Status, Output} =
+        varied("build/site/chapter-twice",
+               [{"tour/README.md", appending("\n## 2. Two again\n\nThe chapter again.\n")}]),
+    ?assertEqual(1, Status),
+    ?assertMatch({_, _}, binary:match(Output, <<"site: tour/README.md: the chapters \"2. The "
+                                                "second\" and \"2. Two again\" are both numbered "
+                                                "2">>)).
+
+%% docs/design/site.md *The root*: a source's contents list for GitHub,
+%% which the site leaves out, is refused where it has no end marker,
+%% naming the source. A regression test: the rest of the source was left
+%% out with it.
+unended_contents() ->
+    Unended = fun(Text) -> replaced(Text, <<"<!-- /contents -->\n">>, <<>>) end,
+    {Status, Output} = varied("build/site/unended", [{"report/shell.md", Unended}]),
+    ?assertEqual(1, Status),
+    ?assertMatch({_, _}, binary:match(Output, <<"site: report/shell.md: its contents list has no "
+                                                "end, <!-- /contents -->">>)).
+
+%% docs/design/site.md *Links*: the build's check refuses a page that
+%% holds an id twice, whose second element no link reaches, naming the
+%% file and the id: here GitHub's anchors of three headings, `Twice`,
+%% `Twice` and `Twice 1`. A regression test.
+id_twice() ->
+    Headings = "\n### Twice\n\nOne.\n\n### Twice\n\nTwo.\n\n### Twice 1\n\nThree.\n",
+    {Status, Output} = varied("build/site/id-twice", [{"guide/faq.md", appending(Headings)}]),
+    ?assertEqual(1, Status),
+    ?assertMatch({_, _}, binary:match(Output, <<"site: build/site/id-twice-out/faq/index.html "
+                                                "holds the id twice-1 twice">>)).
+
+%% docs/design/site.md *Links*: an HTML block of a source that writes an
+%% attribute's value without `"`, in `'` or bare, is refused, naming the
+%% page and the attribute, since the build's check reads a link written
+%% between `"`s alone. A regression test: such a link was never checked.
+unquoted() ->
+    [begin
+         Block = appending(["\n<p>\n", Html, "\n</p>\n"]),
+         {Status, Output} = varied("build/site/unquoted", [{"guide/faq.md", Block}]),
+         ?assertEqual(1, Status),
+         ?assertMatch({_, _}, binary:match(Output, <<"site: /faq/ holds an HTML block that writes "
+                                                     "an attribute without \", ", Said/binary,
+                                                     ", and the site checks">>))
+     end || {Html, Said} <- [{"<a href='/nowhere/'>a page</a>", <<"<a href=">>},
+                             {"<img alt=\"x\" src=/no.png>", <<"<img alt=\"x\" src=">>}]].
 
 %% docs/design/site.md *Every page*: the site's own pages, the
 %% homepage, the shell's and the 404 page, are each described by the first
@@ -632,14 +695,23 @@ absolute() ->
 %% holds a blank line is offered to the shell, since the shell takes the
 %% paste whole (report §11.2).
 %%
+%% Three more are added. A block the lexer refuses and one of a comment
+%% alone have Copy alone (*The live shell*). The first sentence that
+%% describes a page ends after the closing parenthesis that follows its
+%% stop. A part of a section whose name holds a letter beyond ASCII is
+%% listed on the report's contents page by its fragment percent-encoded
+%% (*Anchors*).
+%%
 %% A regression test, written after the generator. It does not cover a
 %% module's page opening with a label, nor a link to a directory written
 %% without its `/`, which leads to GitHub's address of a file, and GitHub
 %% from there to the directory.
 additions() ->
-    Label = "# Frequently asked questions\n\n**A label.** The sentence after the label. Another.\n",
+    Label = "# Frequently asked questions\n\n**A label.** The sentence after the label (and its "
+        "aside.) Another.\n",
     Block = "\n```ernest\nfn pair(value : Int) : #(Int, Int) = {\n    let doubled = value * 2;\n\n"
-        "    #(value, doubled)\n}\n```\n",
+        "    #(value, doubled)\n}\n```\n\n```ernest\nlet x = \"open\n```\n\n"
+        "```ernest\n// A comment alone.\n```\n",
     Links = unicode:characters_to_binary(
               "\nThe [tools](../tools/) stay on GitHub, [one](deployment.md#111-again) and"
               " [the other](deployment.md#111-again-1) each have a heading, and so does"
@@ -649,14 +721,22 @@ additions() ->
     Headings = "\n### 11.1 Again\n\nOnce.\n\n## 111. Again\n\nTwice.\n",
     Titled = fun(Text) -> binary:replace(Text, <<"# Frequently asked questions\n">>,
                                          list_to_binary(Label)) end,
+    Part = unicode:characters_to_binary("\n#### 11.2.9 D\x{e9}cor\n\nA part.\n"),
     {Status, Output} =
         varied("build/site/varied",
                [{"guide/faq.md", fun(Text) -> (appending([Block, Links]))(Titled(Text)) end},
-                {"guide/deployment.md", appending(Headings)}]),
+                {"guide/deployment.md", appending(Headings)},
+                {"report/shell.md", appending(Part)}]),
     ?assertEqual({0, <<>>}, {Status, Output}),
+    ?assertMatch({_, _}, binary:match(read("build/site/varied-out", "report/index.html"),
+                                      <<"href=\"/report/shell.html#11.2-d%C3%A9cor\"">>)),
     Faq = read("build/site/varied-out", "faq/index.html"),
     [?assertMatch({_, _}, binary:match(Faq, Shown))
-     || Shown <- [<<"<meta name=\"description\" content=\"The sentence after the label.\">">>,
+     || Shown <- [<<"<meta name=\"description\" content=\"The sentence after the label (and its "
+                    "aside.)\">">>,
+                  <<"<pre class=\"code\"><code>let x = &quot;open</code></pre>">>,
+                  <<"<pre class=\"code\"><code><span class=\"tok-comment\">// A comment alone."
+                    "</span></code></pre>">>,
                   list_to_binary("<a href=\"https://github.com/ernest-language/ernest/tree/" ++ ?TAG
                                  ++ "/tools\">tools</a>"),
                   <<"<a href=\"/deployment/#11.1\">one</a>">>,
@@ -696,9 +776,10 @@ operator() ->
 %% made or written by hand, refuses a site with one that leads nowhere,
 %% naming each with its page: here a raw block's link to a page that is not
 %% there, to an anchor another page does not hold and to one its own page
-%% does not, one whose fragment is no percent-encoding (*Anchors*), and
-%% every page's link to an icon whose file is gone, which the
-%% icons' file then holds no symbol of.
+%% does not, one whose fragment is no percent-encoding (*Anchors*), one
+%% to a page that is not there by the site's own origin, which the check
+%% reads as the site's, and every page's link to an icon whose file is
+%% gone, which the icons' file then holds no symbol of.
 dangling() ->
     Source = "build/site/dangling",
     _ = file:del_dir_r(Source),
@@ -707,8 +788,9 @@ dangling() ->
      || File <- files(?SOURCE), File =/= "site/root/assets/img/icons/arrow-right.svg"],
     appended(Source ++ "/guide/faq.md",
              ["\n<p>\n<a href=\"/nowhere/\">a page</a>, <a href=\"/guide/1.html#nowhere\">",
-              "another's anchor</a>, <a href=\"#nowhere\">its own</a> and <a href=\"#100%\">",
-              "a fragment no browser decodes</a>\n</p>\n"]),
+              "another's anchor</a>, <a href=\"#nowhere\">its own</a>, <a href=\"#100%\">",
+              "a fragment no browser decodes</a> and <a href=\"https://ernest-lang.org/guide/",
+              "99.html\">a page by the site's origin</a>\n</p>\n"]),
     {Status, Output} =
         ern_integration_tests:sh(generate(Source, "build/site/dangling-out")),
     ?assertEqual(1, Status),
@@ -719,6 +801,8 @@ dangling() ->
                    " hold\n">>,
                  <<"\n  /faq/ links to #nowhere, an anchor /faq/ does not hold\n">>,
                  <<"\n  /faq/ links to #100%, whose fragment is no percent-encoding\n">>,
+                 <<"\n  /faq/ links to https://ernest-lang.org/guide/99.html, which is no file of "
+                   "the site\n">>,
                  <<"\n  /guide/0.html links to /assets/img/icons.">>]],
     Icons = "icons\\.[0-9a-f]{8}\\.svg",
     ?assertMatch({match, [_]},

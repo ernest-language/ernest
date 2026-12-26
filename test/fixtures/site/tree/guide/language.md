@@ -187,8 +187,8 @@ A heading with no number has no anchor and no line in the sidebar.
 
 ### 2.1 Its one section
 
-The last chapter has no chapter after it. Its code declares a type of its own, so `Markdown.parse` here is the type's, and text:
+The last chapter has no chapter after it. Its code declares a type of its own, `List`, so `List.<>` here is that type's member, and text, while `List.size` is the library's still:
 
 ```ernest
-type Markdown = Markdown(String)
+type List = List(Int)
 ```

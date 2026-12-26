@@ -126,6 +126,20 @@ manual_footer_test() ->
     ?assertMatch({{_, _}, {_, _}}, {binary:match(Manual, <<"\"1\" \"\" ", Footer/binary>>),
                                     binary:match(Page, <<"\"3ern\" \"\" ", Footer/binary>>)}).
 
+%% report §11.4: ern(1)'s SEE ALSO names the manual pages of the directory
+%% it is given, so a directory that holds none is refused, naming it, with
+%% the status 1. A regression test: the page was written with a SEE ALSO
+%% that named no page.
+manual_without_pages_test() ->
+    Empty = "build/manual-without-pages",
+    _ = file:del_dir_r(Empty),
+    ok = filelib:ensure_path(Empty),
+    {Status, Output} =
+        ern_integration_tests:sh("../bin/ern run ../build/tools/manual.erc "
+                                 "../report/toolchain.md ../report/shell.md 9.9.9 " ++ Empty),
+    ?assertEqual({1, <<"manual: no .3ern page in build/manual-without-pages\n">>},
+                 {Status, Output}).
+
 %% report §11.4: make writes ern(1) as `ern doc` writes a page, only where
 %% it is older than what it is made from, so `make manual` after a make,
 %% which this target's make runs first, leaves it as it is: its time, and

@@ -48,10 +48,8 @@ export fn tourWritten(run : Run.Run) : Either(String, Unit) = {
 
 fn written(run : Run.Run, book : Book) : Either(String, Unit) = {
     let _ <- contentsWritten(run, book);
-    let _ <-
-        List.tryMap(Run.neighbored(book.chapters),
-                    fn(neighbors) = chapterWritten(run, book, neighbors));
-    Right(Unit)
+    List.tryForEach(Run.neighbored(book.chapters),
+                    fn(neighbors) = chapterWritten(run, book, neighbors))
 }
 
 // The book a document is: its title, the first-level heading; its
@@ -65,7 +63,8 @@ fn booked(run : Run.Run,
           room : String,
           placing : (List(Markdown.Block)) -> List(CodeBlock.Placed)) : Either(String, Book) = {
     let document <- Run.documentOf(run.root, source);
-    let #(title, blocks) <- Run.titleOf(source, Run.withoutContents(document));
+    let kept <- Run.withoutContents(source, document);
+    let #(title, blocks) <- Run.titleOf(source, kept);
     let placed = Links.anchored(source, placing(blocks));
     let bookPage <- Run.linkPage(run, source, home, placed);
     let #(front, rest) = List.splitWhile(placed, fn(each) = !Run.isHeadingOf(2, each.block));
@@ -102,7 +101,7 @@ fn chapterLinked(run : Run.Run,
                  chapter : Chapter) : Either(String, Chapter) = {
     let page =
         Links.Page(..bookPage,
-                   address = "\{home}\{chapter.number}.html",
+                   address = Links.chapterAddress(home, chapter.number),
                    declared = CodeBlock.declared(chapter.blocks));
     let heading <- Links.headingLinked(chapter.heading, page);
     let blocks <- Run.linkedAll(run, chapter.blocks, page);
@@ -139,7 +138,8 @@ fn chapterSummary(numbers : List(String),
             None
     }
 
-// The chapters, each a second-level heading and the blocks up to the next.
+// The chapters, each a second-level heading and the blocks up to the next,
+// each of a number of its own, which addresses its page.
 fn chaptered(source : String, placed : List(CodeBlock.Placed)) : Either(String, List(Chapter)) =
     match placed {
         [] ->
@@ -151,7 +151,15 @@ fn chaptered(source : String, placed : List(CodeBlock.Placed)) : Either(String, 
                 Either.fromOption(Links.number(plainText),
                                   "\{source}: the chapter \"\{plainText}\" has no number");
             let others <- chaptered(source, later);
-            Right(Chapter(number = found, heading = text, blocks = own) :: others)
+            match List.find(others, fn(other) = other.number == found) {
+                Some(other) -> {
+                    let otherText = Markdown.text(other.heading);
+                    Left("\{source}: the chapters \"\{plainText}\" and \"\{otherText}\" are both "
+                             <> "numbered \{found}, and a chapter's number addresses its page")
+                }
+              | None ->
+                    Right(Chapter(number = found, heading = text, blocks = own) :: others)
+            }
         }
       | _ ->
             fault("a span up to a second-level heading leaves the heading first")
@@ -182,7 +190,7 @@ fn contentsWritten(run : Run.Run, book : Book) : Either(String, Unit) = {
 fn chapterEntry(run : Run.Run,
                 book : Book,
                 chapter : Chapter) : Either(String, List(Template.Line)) = {
-    let address = "\{book.home}\{chapter.number}.html";
+    let address = Links.chapterAddress(book.home, chapter.number);
     match Map.get(book.summaries, chapter.number) {
         Some(summary) ->
             Run.filled(run,
@@ -193,12 +201,13 @@ fn chapterEntry(run : Run.Run,
       | None -> {
             let lines <-
                 List.tryMap(List.filter(sections(chapter), fn(section) = section.level == 3),
-                            fn(section) =
+                            fn(section) = {
+                                let fragment = Html.fragment(section.anchor);
                                 Run.filled(run,
                                            "fragments/section.html",
-                                           [#("href",
-                                              Template.Plain("\{address}#\{section.anchor}")),
-                                            #("label_html", Run.labeled(section.text))]));
+                                           [#("href", Template.Plain("\{address}#\{fragment}")),
+                                            #("label_html", Run.labeled(section.text))])
+                            });
             let listed <- if lines == [] then
                 Right([])
             else
@@ -221,7 +230,7 @@ fn chapterWritten(run : Run.Run,
                   neighbors : #(Option(Chapter), Chapter, Option(Chapter)))
     : Either(String, Unit) = {
     let #(earlier, chapter, later) = neighbors;
-    let address = "\{book.home}\{chapter.number}.html";
+    let address = Links.chapterAddress(book.home, chapter.number);
     let sidebar <- Run.sidebar(run, "fragments/contents.html", sections(chapter));
     let titled <-
         Run.filled(run,
@@ -257,7 +266,7 @@ fn chapterWritten(run : Run.Run,
 }
 
 fn neighbor(book : Book, chapter : Chapter) : Run.Neighbor =
-    Run.Neighbor(address = "\{book.home}\{chapter.number}.html", text = chapter.heading)
+    Run.Neighbor(address = Links.chapterAddress(book.home, chapter.number), text = chapter.heading)
 
 // Each numbered heading under the chapter's, a section's or one under it,
 // as the sidebar and the contents list them.

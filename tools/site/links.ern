@@ -261,7 +261,10 @@ let fragmentDigits : Regex.Pattern = match Regex.compile(`^(?:appendix-[a-z0-9]*
 
 /// The section number a heading's text begins with: `1.1` of `1.1 The
 /// shell`, `1` of `1. Run a program`, `E.17` of `Appendix E.17. ...` and `A`
-/// of `Appendix A. Grammar`; none for a heading that is not numbered.
+/// of `Appendix A. Grammar`; none for a heading that is not numbered, and
+/// none for a part's, `11.2.8 Loading`, which is anchored by its name
+/// (`part`). `Citations.numberOf` keys a heading for the listings instead,
+/// a part's by its section and an appendix as `Appendix A`.
 export fn number(text : String) : Option(String) =
     Option.map(Regex.find(text, headingNumber), fn(found) = match found.groups {
         [Some(appendix)] -> appendix
@@ -482,8 +485,9 @@ let unslugged : Regex.Pattern = match Regex.compile(`[^\p{L}\p{M}\p{N}_-]`) {
 /// target, or why one cannot be: a citation of a report section no report
 /// page holds, a link that leaves the repository, one to a heading the
 /// site anchors none of, one with a scheme the site does not lead off to,
-/// and an HTML block on a package's page, which the site would write into
-/// the page as it is (site.md *Links*).
+/// an HTML block on a package's page, which the site would write into the
+/// page as it is, and one that writes an attribute's value without `"`,
+/// which the site's check of its links does not read (site.md *Links*).
 export fn linked(block : Markdown.Block, page : Page) : Either(String, Markdown.Block) =
     match block {
         Markdown.Heading(=level, =text) ->
@@ -504,8 +508,15 @@ export fn linked(block : Markdown.Block, page : Page) : Either(String, Markdown.
       | Markdown.Raw(first :: _) when isPackages(page.source) ->
             Left("\{page.address} holds an HTML block, \{first}: a package's page holds none, "
                      <> "since the site writes an HTML block into its page as it is")
-      | Markdown.Raw(_) ->
-            Right(block)
+      | Markdown.Raw(lines) ->
+            match Regex.find(String.join(lines, "\n"), unquoted) {
+                Some(found) ->
+                    Left("\{page.address} holds an HTML block that writes an attribute without \", "
+                             <> "\{found.text}, and the site checks a link written between \"s "
+                             <> "alone")
+              | None ->
+                    Right(block)
+            }
       | Markdown.Table(=columns, =rows) -> {
             let headed <-
                 List.tryMap(columns,
@@ -516,6 +527,14 @@ export fn linked(block : Markdown.Block, page : Page) : Either(String, Markdown.
                 List.tryMap(rows, fn(row) = List.tryMap(row, fn(cell) = inlinesLinked(cell, page)));
             Right(Markdown.Table(columns = headed, rows = cells))
         }
+    }
+
+// A tag's attribute up to its value, where the value does not begin with
+// `"`: in `'` or in none.
+let unquoted : Regex.Pattern =
+    match Regex.compile(`<[A-Za-z][^<>]*?\s[A-Za-z_:][-A-Za-z0-9_:.]*\s*=\s*(?!["\s])`) {
+        Right(pattern) -> pattern
+      | Left(error) -> fault(error.message)
     }
 
 /// A heading's text linked, as `linked` links a heading: the appendix it
@@ -717,8 +736,8 @@ fn addressOn(showing : Shown, anchor : Option(String)) : String =
         #(Book(home), None) ->
             home
       | #(Book(home), Some(found)) -> {
-            let page = chapter(found);
-            "\{home}\{page}.html#\{found}"
+            let page = chapterAddress(home, chapter(found));
+            "\{page}#\{found}"
         }
       | #(Numbered(whole), None) ->
             whole
@@ -784,10 +803,10 @@ fn local(page : Page, led : String) : String =
 
 // The address a qualified name in the page's code or its backticks links
 // to, its declaration's, where the library declares it as a heading of
-// a module's page, a type or a function, and no code of the page declares a
-// type of its qualifier's name, which a module's own type would shadow
-// (report §4.2); none for any other name, a bare one among them
-// (docs/design/site.md *Links*).
+// a module's page, a type or a function; none for any other name, a bare
+// one among them, and none for a member of a type whose name the page's
+// own code gives a type of its own, which owns the member there (report
+// §4.2, docs/design/site.md *Links*).
 fn declaration(page : Page, name : String) : Option(String) =
     Option.andThen(Map.get(page.declarations, name), fn(found) = declarationAddress(page, found))
 
@@ -797,13 +816,28 @@ export fn named(page : Page) : Map(String, String) =
     Map.filterMap(page.declarations, fn(_, found) = declarationAddress(page, found))
 
 fn declarationAddress(page : Page, found : Declaration) : Option(String) =
-    if List.contains(page.declared, found.namespace) then
+    if List.contains(page.declared, found.namespace) && isMember(found) then
         None
     else if found.address == page.address then
         Some("#" <> Html.fragment(found.anchor))
     else {
         let fragment = Html.fragment(found.anchor);
         Some("\{found.address}#\{fragment}")
+    }
+
+// Whether the declaration is a type's member (report §4.5): its `compare`,
+// its `negate` or an operator, a name that begins with no letter.
+fn isMember(found : Declaration) : Bool =
+    match String.stripPrefix(found.anchor, "\{found.namespace}.") {
+        Some(name) when name == "compare" || name == "negate" ->
+            true
+      | Some(name) ->
+            match String.toList(name) {
+                first :: _ -> !Char.isAsciiLetter(first)
+              | [] -> false
+            }
+      | None ->
+            false
     }
 
 /// The declaration a qualified name names, on its module's page at the
@@ -899,8 +933,8 @@ fn sectionAddress(document : Citations.Document,
         Citations.Report ->
             reportAnchor(found, page)
       | Citations.Guide -> {
-            let page = chapter(found);
-            Right("/guide/\{page}.html#\{found}")
+            let page = chapterAddress("/guide/", chapter(found));
+            Right("\{page}#\{found}")
         }
       | Citations.Deployment ->
             Right("/deployment/#\{found}")
@@ -913,6 +947,11 @@ fn reportAnchor(anchor : String, page : Page) : Either(String, String) =
         Some(address) -> Right("\{address}#\{anchor}")
       | None -> Left("\{page.source} cites \{anchor}, which no page of the report holds")
     }
+
+/// A book's chapter's page, by the book's contents page and the chapter's
+/// number: `/guide/3.html`.
+export fn chapterAddress(home : String, number : String) : String =
+    "\{home}\{number}.html"
 
 /// The chapter a section number is of, `6` of `6.5`.
 export fn chapter(found : String) : String =

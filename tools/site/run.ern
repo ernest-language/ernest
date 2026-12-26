@@ -3,8 +3,8 @@
 //! header's room marked and the footer naming its source; a page's sidebar,
 //! its previous and next, its title and its description; and the files read
 //! and written. Each kind of page is a module of its own, Site.Book,
-//! Site.Report, Site.Library and Site.Document, which writes its pages
-//! through this one.
+//! Site.Report, Site.Library, Site.Packages, Site.Document and
+//! Site.Examples, which writes its pages through this one.
 
 /// What every page is written with: the repository's files, where the site
 /// goes, the release and the tag it is built from, the templates by their
@@ -288,55 +288,54 @@ fn unlabeled(inlines : List(Markdown.Inline)) : Option(List(Markdown.Inline)) =
             Some(inlines)
     }
 
-/// The inlines up to the end of their first sentence: its `.`, `?` or `!`
-/// of prose that a space or the inlines' end follows, a code span's dots
-/// no end; the inlines whole where no sentence ends in them.
+/// The inlines up to the end of their first sentence, the first word that
+/// `Sentence.isEnd` reads as its end, a code span's stops ending none
+/// (`Sentence.codeMasked`), as the documents' listing of sentences reads
+/// one; the inlines whole where no sentence ends in them.
 export fn firstSentence(inlines : List(Markdown.Inline)) : List(Markdown.Inline) =
-    Option.withDefault(ended(inlines, ""), inlines)
+    match sentenceEnd(String.toList(Markdown.text(Sentence.codeMasked(inlines))), 0, []) {
+        Some(end) -> cut(inlines, end)
+      | None -> inlines
+    }
 
-// The inlines up to the end of the sentence that ends in them, `following`
-// the text after them; none where none ends in them.
-fn ended(inlines : List(Markdown.Inline), following : String) : Option(List(Markdown.Inline)) =
+// The place after the first word of the characters that ends a sentence,
+// `index` the place of the first character and `word` the characters
+// before it of the word it stands in, the latest first; none where no word
+// ends one.
+fn sentenceEnd(chars : List(Char), index : Int, word : List(Char)) : Option(Int) =
+    match chars {
+        [] ->
+            if isEnding(word) then Some(index) else None
+      | char :: rest when Char.isSpace(char) ->
+            if isEnding(word) then Some(index) else sentenceEnd(rest, index + 1, [])
+      | char :: rest ->
+            sentenceEnd(rest, index + 1, char :: word)
+    }
+
+fn isEnding(word : List(Char)) : Bool =
+    Sentence.isEnd(String.fromList(List.reverse(word)))
+
+// The inlines up to the place `end` of their text as `Markdown.text` reads
+// it, a code span whole where the place stands inside it.
+fn cut(inlines : List(Markdown.Inline), end : Int) : List(Markdown.Inline) =
     match inlines {
         [] ->
-            None
-      | inline :: rest ->
-            match endedIn(inline, Markdown.text(rest) <> following) {
-                Some(cut) -> Some([cut])
-              | None -> Option.map(ended(rest, following), fn(later) = inline :: later)
-            }
+            []
+      | _ when end <= 0 ->
+            []
+      | inline :: rest -> {
+            let size = List.size(String.toList(Markdown.text([inline])));
+            if size <= end then inline :: cut(rest, end - size) else [cutInside(inline, end)]
+        }
     }
 
-fn endedIn(inline : Markdown.Inline, following : String) : Option(Markdown.Inline) =
+fn cutInside(inline : Markdown.Inline, end : Int) : Markdown.Inline =
     match inline {
-        Markdown.Text(text) ->
-            Option.map(textEnded(String.toList(text), following),
-                       fn(chars) = Markdown.Text(String.fromList(chars)))
-      | Markdown.Emphasis(inner) ->
-            Option.map(ended(inner, following), Markdown.Emphasis)
-      | Markdown.Strong(inner) ->
-            Option.map(ended(inner, following), Markdown.Strong)
-      | Markdown.Link(=text, =url) ->
-            Option.map(ended(text, following), fn(cut) = Markdown.Link(text = cut, =url))
-      | _ ->
-            None
-    }
-
-// The characters up to the first `.`, `?` or `!` that a space follows, or
-// the end where the text after them begins with a space or is none.
-fn textEnded(chars : List(Char), following : String) : Option(List(Char)) =
-    match chars {
-        [] -> None
-      | char :: rest when (char == '.' || char == '?' || char == '!')
-            && endsSentence(rest, following) -> Some([char])
-      | char :: rest -> Option.map(textEnded(rest, following), fn(later) = char :: later)
-    }
-
-fn endsSentence(rest : List(Char), following : String) : Bool =
-    match rest {
-        ' ' :: _ -> true
-      | [] -> following == "" || String.startsWith(following, " ")
-      | _ -> false
+        Markdown.Text(text) -> Markdown.Text(String.fromList(List.take(String.toList(text), end)))
+      | Markdown.Emphasis(inner) -> Markdown.Emphasis(cut(inner, end))
+      | Markdown.Strong(inner) -> Markdown.Strong(cut(inner, end))
+      | Markdown.Link(=text, =url) -> Markdown.Link(text = cut(text, end), =url)
+      | _ -> inline
     }
 
 /// The blocks with their citations and their links made the site's, each
@@ -404,25 +403,32 @@ export fn linkPage(run : Run,
                      declared = CodeBlock.declared(placed)))
 }
 
-/// The blocks without the contents list a source keeps for GitHub, its
+/// The source's blocks without the contents list it keeps for GitHub, its
 /// `**Contents**` and the list between `<!-- contents -->` and `<!--
-/// /contents -->`; the site has its own.
-export fn withoutContents(blocks : List(Markdown.Block)) : List(Markdown.Block) =
+/// /contents -->`, since the site has its own; or why there are none, a
+/// list with no end.
+export fn withoutContents(source : String,
+                          blocks : List(Markdown.Block)) : Either(String, List(Markdown.Block)) =
     match blocks {
-        first :: second :: rest when opensContents(first, second) -> afterContents(rest)
-      | each :: rest -> each :: withoutContents(rest)
-      | [] -> []
+        first :: second :: rest when opensContents(first, second) ->
+            Either.fromOption(afterContents(rest),
+                              "\{source}: its contents list has no end, <!-- /contents -->")
+      | each :: rest ->
+            Either.map(withoutContents(source, rest), fn(later) = each :: later)
+      | [] ->
+            Right([])
     }
 
 fn opensContents(title : Markdown.Block, marker : Markdown.Block) : Bool =
     title == Markdown.Paragraph([Markdown.Strong([Markdown.Text("Contents")])])
         && marker == Markdown.Raw(["<!-- contents -->"])
 
-fn afterContents(blocks : List(Markdown.Block)) : List(Markdown.Block) =
+// The blocks after the contents list's end, none where it has none.
+fn afterContents(blocks : List(Markdown.Block)) : Option(List(Markdown.Block)) =
     match blocks {
-        Markdown.Raw(["<!-- /contents -->"]) :: rest -> rest
+        Markdown.Raw(["<!-- /contents -->"]) :: rest -> Some(rest)
       | _ :: rest -> afterContents(rest)
-      | [] -> []
+      | [] -> None
     }
 
 /// The document split at its title, its first first-level heading: the
@@ -479,35 +485,14 @@ export fn filled(run : Run,
 /// A document of the repository under its root, by its path, read as
 /// Markdown.
 export fn documentOf(root : Path, path : String) : Either(String, List(Markdown.Block)) =
-    Either.map(textOf(root <> Path(path)), Markdown.parse)
+    Either.map(Repository.textOf(root <> Path(path)), Markdown.parse)
 
 // A source's last commit date at the tag, from the checkout's history.
 fn committed(tag : String, path : String) : Either(String, String) = {
-    let command = Os.command("git", ["log", "-1", "--format=%cs", tag, "--", ":(top)\{path}"]);
-    let finished <-
-        Either.mapLeft(Os.run(command, Repository.fileMs),
-                       fn(error) = "cannot run git: " <> Io.errorText(error));
-    let date = String.trim(String.fromUtf8Lossy(finished.stdout));
-    if finished.status == 0 && date != "" then
-        Right(date)
-    else {
-        let stderr = String.trim(String.fromUtf8Lossy(finished.stderr));
-        Left("git knows no commit of \{path} at \{tag}: \{stderr}")
-    }
+    let written <- Repository.gitOutput(["log", "-1", "--format=%cs", tag, "--", ":(top)\{path}"]);
+    let date = String.trim(String.fromUtf8Lossy(written));
+    if date == "" then Left("git knows no commit of \{path} at \{tag}") else Right(date)
 }
-
-/// A file's text, which is UTF-8.
-export fn textOf(path : Path) : Either(String, String) = {
-    let bytes <- bytesOf(path);
-    Either.fromOption(String.fromUtf8(bytes), "\{path} is not UTF-8")
-}
-
-/// A file's bytes.
-export fn bytesOf(path : Path) : Either(String, Bytes) =
-    Either.mapLeft(Fs.read(path, Repository.fileMs), fn(error) = {
-        let errorText = Io.errorText(error);
-        "cannot read \{path}: \{errorText}"
-    })
 
 /// A directory's entries.
 export fn listed(path : Path) : Either(String, List(Fs.Entry)) =

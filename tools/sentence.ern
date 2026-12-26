@@ -1,0 +1,74 @@
+//! Where a sentence ends, one rule for the site's descriptions
+//! (`Site.Run.firstSentence`) and the documents' listing of sentences
+//! (tools/words.ern): at a word, a run between whitespace, that ends in a
+//! `.`, `?` or `!`, or in one before closing quotes, parentheses and
+//! brackets alone. Whitespace is Unicode's White_Space, as `String.words`
+//! and `Char.isSpace` read it. A colon, a semicolon and a dash end none, and
+//! nor does a stop inside a word, a version's, a section number's or a file
+//! name's, or a stop of a code span, which each reader masks (`codeMasked`).
+
+/// Whether the word ends its sentence: its last character a stop, or one
+/// before closing quotes, parentheses and brackets alone.
+export fn isEnd(word : String) : Bool = {
+    let #(_, rest) =
+        List.splitWhile(List.reverse(String.toList(word)),
+                        fn(char) = String.contains(")]\"'”’", Char.toString(char)));
+    match rest {
+        last :: _ -> isStop(last)
+      | [] -> false
+    }
+}
+
+/// The inlines with each stop of a code span made `_`, so that none ends a
+/// sentence and every character keeps its place in the inlines' text.
+export fn codeMasked(inlines : List(Markdown.Inline)) : List(Markdown.Inline) =
+    List.map(inlines, fn(inline) = match inline {
+        Markdown.CodeSpan(code) ->
+            Markdown.CodeSpan(String.fromList(List.map(String.toList(code),
+                                                       fn(char) =
+                                                           if isStop(char) then '_' else char)))
+      | Markdown.Emphasis(inner) ->
+            Markdown.Emphasis(codeMasked(inner))
+      | Markdown.Strong(inner) ->
+            Markdown.Strong(codeMasked(inner))
+      | Markdown.Link(=text, =url) ->
+            Markdown.Link(text = codeMasked(text), =url)
+      | _ ->
+            inline
+    })
+
+fn isStop(char : Char) : Bool =
+    char == '.' || char == '?' || char == '!'
+
+//
+// Tests
+//
+
+/// A stop ends a word's sentence at the word's end, or before its closing
+/// marks, and nowhere inside it.
+let readsEnds =
+    Test.Case(name = "reads where a sentence ends",
+              run = fn() =
+                  Test.equal(List.map(["end.",
+                                       "two.)",
+                                       "said.”",
+                                       "why?\"",
+                                       "a.b.",
+                                       "1.5",
+                                       "e.g",
+                                       "(aside)",
+                                       "list:",
+                                       ""],
+                                      isEnd),
+                             [true, true, true, true, true, false, false, false, false, false]))
+
+/// A code span's stops are masked in place, through emphasis and a link's
+/// text, and prose keeps its own.
+let masksCode = Test.Case(name = "masks a code span's stops", run = fn() = {
+    let inlines =
+        [Markdown.Text("See "),
+         Markdown.Emphasis([Markdown.CodeSpan("a.b")]),
+         Markdown.Text(". "),
+         Markdown.Link(text = [Markdown.CodeSpan("c!")], url = "u")];
+    Test.equal(Markdown.text(codeMasked(inlines)), "See a_b. c_")
+})

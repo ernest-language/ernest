@@ -132,10 +132,10 @@ fn backticked(inlines : List(Markdown.Inline)) : String =
       | Markdown.Break -> " "
     }), "")
 
-// The words of a block's text: a heading's, a paragraph's and each table
-// cell's, a code span's code among it, and a code block's lines and an HTML
-// block's.
-fn wordsOf(block : Markdown.Block) : Int = {
+// The count of the words of a block's text: a heading's, a paragraph's and
+// each table cell's, a code span's code among it, and a code block's lines
+// and an HTML block's.
+fn blockWordCount(block : Markdown.Block) : Int = {
     let texts = match block {
         Markdown.Heading(=text) -> [text]
       | Markdown.Paragraph(text) -> [text]
@@ -216,7 +216,8 @@ fn lengths() : List(String) = {
     let counted =
         List.map(files,
                  fn(path) =
-                     #(path, List.map(sectionsIn(path), fn(section) = #(section, words(section)))));
+                     #(path,
+                       List.map(sectionsIn(path), fn(section) = #(section, wordCount(section)))));
     let rows = List.flatMap(counted, fn(#(path, sections)) = lengthRows(path, sections));
     let sections = List.foldLeft(counted, 0, fn(acc, #(_, found)) = acc + List.size(found));
     let all =
@@ -230,9 +231,9 @@ fn lengths() : List(String) = {
         <> ["", "\{sections} sections in \{documentCount} documents, \{all} words."]
 }
 
-// The words of a section's blocks, its heading's aside.
-fn words(section : Section) : Int =
-    List.foldLeft(section.blocks, 0, fn(acc, #(_, block)) = acc + wordsOf(block))
+// The count of the words of a section's blocks, its heading's aside.
+fn wordCount(section : Section) : Int =
+    List.foldLeft(section.blocks, 0, fn(acc, #(_, block)) = acc + blockWordCount(block))
 
 // A section's line each: its words, and for a heading of the first or
 // second level the words of the sections under it with its own.
@@ -523,12 +524,12 @@ fn countOf(counted : Counted, term : Term) : Int = {
 // it, its document's path and the line after its fence, its code's first
 // line, under build/checked/ in a record named for the test
 // (ern_helpers:record_checked/3), and a block is checked where a record
-// read names it at the line `Markdown.located` answers for it. The tests are the test files git
-// tracks that call the recorder, each named by its file. A record's first
-// line names the moment its run's host started, and the record is read
-// where neither its test's source nor a document it covers has changed
-// since; any other, or none, is read as naming nothing, and the listing
-// says so by the test's name.
+// read names it at the line `Markdown.located` answers for it. The tests
+// are the test files git tracks that call the recorder, each named by its
+// file. A record's first line names the moment its run's host started, and
+// the record is read where neither its test's source nor a document it
+// covers has changed since; any other, or none, is read as naming nothing,
+// and the listing says so by the test's name.
 //
 
 // A code block: its document, its first line, its mark, the info string
@@ -952,7 +953,7 @@ let countsSectionWords = Test.Case(name = "counts a section's words", run = fn()
             <> "### 1.1 B\n"
             <> "three\n";
     let sections =
-        List.map(sectionsOf(Markdown.located(text)), fn(section) = #(section, words(section)));
+        List.map(sectionsOf(Markdown.located(text)), fn(section) = #(section, wordCount(section)));
     Test.equal(lengthRows("f.md", sections),
                ["      3      8  f.md:1  # T",
                 "      4      5  f.md:3  ## 1. `A`",

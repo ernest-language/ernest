@@ -1,9 +1,11 @@
 //! Report Appendix E.16: writes the table `Terminal.width` reads into
 //! src/stdlib/terminal.ern, between its two marker lines, from Unicode's data
 //! of the version the host's grapheme segmentation follows, and refuses data
-//! of another. `make unicode UC_SPEC=dir` runs it, as `ern run
-//! unicode_width.erc dir`, dir holding EastAsianWidth.txt, emoji-data.txt
-//! and UnicodeData.txt, as OTP's lib/stdlib/uc_spec does.
+//! of another, as EastAsianWidth.txt's first line and emoji-data.txt's
+//! `# Version:` line name it; UnicodeData.txt names none. `make unicode
+//! UC_SPEC=dir` runs it, as `ern run unicode_width.erc dir`, dir holding
+//! EastAsianWidth.txt, emoji-data.txt and UnicodeData.txt, as OTP's
+//! lib/stdlib/uc_spec does.
 //!
 //! A code point is Zero when it is a combining mark (Mn, Me), a format
 //! character (Cf) or a control (Cc); else Wide when it is East Asian Wide or
@@ -51,14 +53,14 @@ fn written(directory : String) : Either(String, String) = {
     let #(major, minor) = specVersion();
     let version = "\{major}.\{minor}";
     let widths <- contents(directory, "EastAsianWidth.txt");
-    let _ <- if isOfVersion(widths, version) then
+    let emoji <- contents(directory, "emoji-data.txt");
+    let _ <- if isOfVersion(widths, emoji, version) then
         Right(Unit)
     else
         Left("the data in \{directory} is not Unicode \{version}, the host's");
     let data <- contents(directory, "UnicodeData.txt");
-    let emoji <- contents(directory, "emoji-data.txt");
     let table <- tableOf(data, widths, emoji);
-    let source <- contents(".", terminal);
+    let source <- Repository.textOf(Path(terminal));
     let lines =
         ["\{beginMarker} from Unicode \{version}'s data, under the Unicode",
          "// License v3 (THIRD_PARTY_LICENSES); not edited by hand."]
@@ -80,19 +82,15 @@ fn written(directory : String) : Either(String, String) = {
     Right("\{rangeCount} ranges from Unicode \{version}")
 }
 
-// Whether EastAsianWidth.txt's text is of the version, as its first line
-// names it.
-fn isOfVersion(widths : String, version : String) : Bool =
+// Whether EastAsianWidth.txt's text and emoji-data.txt's are of the
+// version, as the first's first line names it and the second's line
+// `# Version:`.
+fn isOfVersion(widths : String, emoji : String, version : String) : Bool =
     String.contains(widths, "EastAsianWidth-\{version}.")
+        && List.contains(List.map(String.lines(emoji), String.trimEnd), "# Version: \{version}")
 
-fn contents(directory : String, name : String) : Either(String, String) = {
-    let path = Path(directory) <> Path(name);
-    let bytes <- Either.mapLeft(Fs.read(path, Repository.fileMs), fn(error) = {
-        let errorText = Io.errorText(error);
-        "cannot read \{path}: \{errorText}"
-    });
-    Either.fromOption(String.fromUtf8(bytes), "\{path} is not UTF-8")
-}
+fn contents(directory : String, name : String) : Either(String, String) =
+    Repository.textOf(Path(directory) <> Path(name))
 
 // The table from the three files' text: each code point given the width of
 // the last class that holds it, Pictographic, then Wide, then Zero, so that
@@ -232,7 +230,8 @@ let handData : String = "0010;<control>;Cc;0;BN;;;;;N;;;;;\n0011;<control>;Cc;0;
 let handWidths : String = "# EastAsianWidth-17.0.0.txt\n0011..0013     ; W  # Lo     [3] x\n"
 
 let handEmoji : String =
-    "0013..0015    ; Extended_Pictographic# E0.0   [3] x\n"
+    "# Version: 17.0\n"
+        <> "0013..0015    ; Extended_Pictographic# E0.0   [3] x\n"
         <> "0016          ; Emoji_Presentation   # E0.6   [1] x\n"
         <> "0020          ; Extended_Pictographic# E0.0   [1] x\n"
 
@@ -262,12 +261,15 @@ let readsFirstAndLast = Test.Case(name = "reads a First and Last range", run = f
     Test.equal(categories(text, ["Lo"]), Right([#(0x0041, 0x0041), #(0x3400, 0x4DBF)]))
 })
 
-/// Data of another version than the host's is refused.
+/// Data of another version than the host's is refused, the widths' or the
+/// emoji's.
 let readsTheVersion =
     Test.Case(name = "reads the data's version",
               run = fn() =
-                  Test.equal(#(isOfVersion(handWidths, "17.0"), isOfVersion(handWidths, "16.0")),
-                             #(true, false)))
+                  Test.equal([isOfVersion(handWidths, handEmoji, "17.0"),
+                              isOfVersion(handWidths, handEmoji, "16.0"),
+                              isOfVersion(handWidths, "# Version: 15.0\n", "17.0")],
+                             [true, false, false]))
 
 /// The table is laid out as `ern format` lays a long list out.
 let laysOutTheTable =

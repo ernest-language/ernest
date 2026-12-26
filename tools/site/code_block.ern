@@ -180,7 +180,8 @@ type Part = Use | Declaration | LetDeclaration | Statement(ended : Bool)
 // *Inputs*): an expression alone, a `let` alone, or `use`s and
 // declarations with no `let` among them. Declarations followed by a body
 // are more than one input, and so is a top-level `let` beside another
-// declaration.
+// declaration. A block the lexer refuses is none, and so is one of
+// comments alone, which gives the shell nothing to take.
 fn isOneInput(lines : List(String)) : Bool = {
     let found = match tokens(String.join(lines, "\n")) {
         Some(#(all, _)) ->
@@ -192,7 +193,8 @@ fn isOneInput(lines : List(String)) : Bool = {
     let #(declared, body) =
         List.splitWhile(rest, fn(part) = part == Declaration || part == LetDeclaration);
     match body {
-        [] -> !List.contains(declared, LetDeclaration) || uses == [] && declared == [LetDeclaration]
+        _ when found == [] -> false
+      | [] -> !List.contains(declared, LetDeclaration) || uses == [] && declared == [LetDeclaration]
       | [Statement(ended = false)] -> uses == [] && declared == []
       | _ -> false
     }
@@ -406,8 +408,9 @@ fn unlinked(block : Markdown.Block, given : Buttons) : Placed =
 //
 
 /// The types the blocks' code declares, each name a `type` declares, in
-/// the code the lexer reads: a program's, which may give a qualified name of
-/// the library another meaning (report §4.2). A signature and an
+/// the code the lexer reads: a program's, whose own type owns the members
+/// a qualified name of its name names, `List.<>` or `List.compare`, while
+/// `List.map` stays the library's (report §4.2). A signature and an
 /// `ernest-prelude` block show the library's own declarations, and declare
 /// none of the page's.
 export fn declared(placed : List(Placed)) : List(String) =
@@ -521,7 +524,7 @@ fn printed(line : String) : String =
         Some(#(margin, carets)) when Regex.contains(line, caretLine) ->
             margin <> span("tok-caret", "^\{carets}")
       | _ ->
-            written(line)
+            Template.escaped(line)
     }
 
 // The line under a diagnostic's source line that marks what is refused,
@@ -538,9 +541,9 @@ let caretLine : Regex.Pattern = match Regex.compile(`^ *\| +\^+$`) {
 fn colored(code : String, links : Map(String, String)) : String =
     match tokens(code) {
         Some(#(found, rest)) ->
-            String.join(tokensHtml(found, links, usesOf(found)), "") <> written(rest)
+            String.join(tokensHtml(found, links, usesOf(found)), "") <> Template.escaped(rest)
       | None ->
-            written(code)
+            Template.escaped(code)
     }
 
 // The tokens' HTML, a qualified name's in a link where `links` holds the
@@ -573,7 +576,8 @@ fn tokensHtml(found : List(Token),
 fn nameHtml(name : List(Token), address : Option(String)) : List(String) =
     match #(name, address) {
         #(first :: rest, Some(found)) -> {
-            let opened = written(first.before) <> "<a href=\"" <> written(found) <> "\">";
+            let opened =
+                Template.escaped(first.before) <> "<a href=\"" <> Template.escaped(found) <> "\">";
             let inside = List.map(Token(..first, before = "") :: rest, tokenHtml);
             [opened] <> inside <> ["</a>"]
         }
@@ -752,22 +756,19 @@ fn advanced(at : Position, char : Char) : Position =
 // A token's text after the text before it, in the span of its class, a
 // line feed that ends it, a doc block's, after the span.
 fn tokenHtml(token : Token) : String =
-    written(token.before) <> spanned(token.kind, token.text)
+    Template.escaped(token.before) <> spanned(token.kind, token.text)
 
 fn spanned(kind : Kind, text : String) : String =
     match #(class(kind), String.stripSuffix(text, "\n")) {
         #(Some(name), Some(line)) -> span(name, line) <> "\n"
       | #(Some(name), None) -> span(name, text)
-      | #(None, _) -> written(text)
+      | #(None, _) -> Template.escaped(text)
     }
 
 fn span(class : String, text : String) : String = {
-    let escaped = written(text);
+    let escaped = Template.escaped(text);
     "<span class=\"\{class}\">\{escaped}</span>"
 }
-
-fn written(text : String) : String =
-    Template.escaped(text)
 
 // The classes the stylesheet colors: the reserved words, the words read
 // by their position where they stand, and `true` and `false`, the types'

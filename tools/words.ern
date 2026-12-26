@@ -36,13 +36,11 @@
 //! version and a date, since the note of a release that is out stands as it
 //! was released. The heading of the note being written bears no date.
 //!
-//! A sentence stands in such a paragraph and ends at a `.`, `?` or `!`
-//! outside a code span, after any closing quote, parenthesis or bracket,
-//! where whitespace or the paragraph's end follows; emphasis's markers are
-//! no part of the text. A colon, a semicolon and a dash end none, and nor
-//! does a stop inside a word, a version's, a section number's or a file
-//! name's. No abbreviation is read, so the stop of a name's initial ends
-//! a sentence, and the documents write no other abbreviation. A sentence's
+//! A sentence stands in such a paragraph and ends at a word that
+//! `Sentence.isEnd` reads as its end, as the site's descriptions do, a
+//! stop of a code span ending none; emphasis's markers are no part of the
+//! text. No abbreviation is read, so the stop of a name's initial ends a
+//! sentence, and the documents write no other abbreviation. A sentence's
 //! words are counted as its paragraph's, and its line is its first word's,
 //! each line from the paragraph's first counted by its runs between
 //! whitespace, a quote's and a list item's markers left out.
@@ -288,12 +286,12 @@ let releaseHeading : Regex.Pattern =
 // paragraph's words, from 0, and its words.
 fn sentencesIn(inlines : List(Markdown.Inline)) : List(#(Int, List(String))) = {
     let written = String.words(Markdown.text(inlines));
-    let read = String.words(Markdown.text(codeMasked(inlines)));
+    let read = String.words(Markdown.text(Sentence.codeMasked(inlines)));
     let #(begun, words, found) =
         List.foldLeft(List.indexed(List.zip(written, read)),
                       #(0, [], []),
                       fn(#(begun, words, found), #(index, #(word, masked))) =
-                          if endsSentence(masked) then
+                          if Sentence.isEnd(masked) then
                               #(index + 1, [], #(begun, List.reverse(word :: words)) :: found)
                           else
                               #(begun, word :: words, found));
@@ -302,39 +300,6 @@ fn sentencesIn(inlines : List(Markdown.Inline)) : List(#(Int, List(String))) = {
       | _ -> List.reverse(#(begun, List.reverse(words)) :: found)
     }
 }
-
-// The inlines with each stop of a code span made `_`, so that none ends a
-// sentence and every word keeps its place.
-fn codeMasked(inlines : List(Markdown.Inline)) : List(Markdown.Inline) =
-    List.map(inlines, fn(inline) = match inline {
-        Markdown.CodeSpan(code) ->
-            Markdown.CodeSpan(String.fromList(List.map(String.toList(code),
-                                                       fn(char) =
-                                                           if isStop(char) then '_' else char)))
-      | Markdown.Emphasis(inner) ->
-            Markdown.Emphasis(codeMasked(inner))
-      | Markdown.Strong(inner) ->
-            Markdown.Strong(codeMasked(inner))
-      | Markdown.Link(=text, =url) ->
-            Markdown.Link(text = codeMasked(text), =url)
-      | _ ->
-            inline
-    })
-
-// Whether a word ends its sentence: its last character a stop, or one before
-// closing quotes, parentheses and brackets alone.
-fn endsSentence(word : String) : Bool = {
-    let #(_, rest) =
-        List.splitWhile(List.reverse(String.toList(word)),
-                        fn(char) = String.contains(")]\"'”’", Char.toString(char)));
-    match rest {
-        last :: _ -> isStop(last)
-      | [] -> false
-    }
-}
-
-fn isStop(char : Char) : Bool =
-    char == '.' || char == '?' || char == '!'
 
 // The markers a paragraph's first line may begin with, a quote's and a list
 // item's.

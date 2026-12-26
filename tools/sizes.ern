@@ -85,7 +85,7 @@ fn since(tag : String, files : Set(String)) : Since = {
     let found = changesOf(fields, []);
     let gone =
         List.foldLeft(found, Map.empty, fn(acc, change) = match Path.name(Path(change.path)) {
-            Some(name) when Set.contains(files, change.path) == false ->
+            Some(name) when !Set.contains(files, change.path) ->
                 Map.update(acc,
                            name,
                            fn(removed) = change.removed :: Option.withDefault(removed, []))

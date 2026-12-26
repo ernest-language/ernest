@@ -59,7 +59,7 @@ fn programs(root : Path, directory : String) : Either(String, List(String)) = {
 // its footer names its file.
 fn programWritten(run : Run.Run, path : String) : Either(String, Unit) = {
     let address <- Either.fromOption(Links.address(path), "\{path} has no page of the site");
-    let source <- Run.textOf(run.root <> Path(path));
+    let source <- Repository.textOf(run.root <> Path(path));
     let #(heading, blocks, code) <- programOf(path, source);
     let placed = CodeBlock.copied(blocks <> [Markdown.Code(info = "ernest", lines = code)]);
     let page <- Run.linkPage(run, path, address, placed);

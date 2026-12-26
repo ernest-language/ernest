@@ -82,7 +82,7 @@ fn generated(root : Path, out : Path, version : String, tag : String) : Either(S
     let templates <- templatesRead(root <> Path("site/templates"));
     let library <- Library.read(root);
     let report <- Report.read(root);
-    let logText <- Run.textOf(root <> Path("docs/log/README.md"));
+    let logText <- Repository.textOf(root <> Path("docs/log/README.md"));
     let log <- Links.logEntries(logText);
     let unrunnable <- Run.unrunnableRead(root);
     let releases <- Manifest.read(root);
@@ -335,7 +335,7 @@ fn templatesRead(directory : Path) : Either(String, Map(String, Template.Templat
     let pages <- htmlFiles(directory, "");
     let fragments <- htmlFiles(directory <> Path("fragments"), "fragments/");
     let read <- List.tryMap(pages <> fragments, fn(#(name, path)) = {
-        let text <- Run.textOf(path);
+        let text <- Repository.textOf(path);
         Either.map(Template.parse("site/templates/\{name}", text), fn(template) = #(name, template))
     });
     Right(Map.fromList(read))
@@ -360,10 +360,11 @@ fn htmlFiles(directory : Path, prefix : String) : Either(String, List(#(String, 
 // script, and the icons' file, which the icons are gathered into. The
 // vendored files keep their names.
 fn rootCopied(from : Path, out : Path) : Either(String, Run.Assets) = {
-    let digested = ["assets/css/site.css", "assets/js/site.js"];
-    let _ <- treeCopied(from, out, [], digested);
-    let stylesheet <- digestCopied(from, out, "assets/css/site.css");
-    let script <- digestCopied(from, out, "assets/js/site.js");
+    let stylesheetFile = "assets/css/site.css";
+    let scriptFile = "assets/js/site.js";
+    let _ <- treeCopied(from, out, [], [stylesheetFile, scriptFile]);
+    let stylesheet <- digestCopied(from, out, stylesheetFile);
+    let script <- digestCopied(from, out, scriptFile);
     let gathered <- iconsGathered(from <> Path("assets/img/icons"));
     let icons <- digestWritten(out, "assets/img/icons.svg", String.toUtf8(gathered));
     Right(Run.Assets(=stylesheet, =script, =icons))
@@ -394,7 +395,7 @@ fn treeCopied(from : Path,
 // digits of its SHA-1 digest, `site.3f9a2c1e.js`, and the address a page
 // names it by.
 fn digestCopied(from : Path, out : Path, relative : String) : Either(String, String) = {
-    let bytes <- Run.bytesOf(from <> Path(relative));
+    let bytes <- Repository.bytesOf(from <> Path(relative));
     digestWritten(out, relative, bytes)
 }
 
@@ -425,7 +426,7 @@ fn iconsGathered(directory : Path) : Either(String, String) = {
                                         && Path.extension(entry.path) == Some("svg")),
                     fn(entry) = Path.toString(entry.path));
     let symbols <- List.tryMap(icons, fn(entry) = {
-        let text <- Run.textOf(entry.path);
+        let text <- Repository.textOf(entry.path);
         let id = match Path.name(Path.withoutExtension(entry.path)) {
             Some(found) -> found
           | None -> fault("Fs.list joins each entry's name to its directory's path")
@@ -485,10 +486,8 @@ fn attributeOf(named : String, line : String) : Either(String, #(String, String)
 // (docs/design/site.md *The look*).
 fn logosCopied(root : Path, out : Path) : Either(String, Unit) = {
     let _ <- Run.made(out <> Path("assets"));
-    let _ <-
-        List.tryMap(["ernest-mark.svg", "ernest-avatar-64.png", "ernest-social-light.png"],
+    List.tryForEach(["ernest-mark.svg", "ernest-avatar-64.png", "ernest-social-light.png"],
                     fn(name) =
                         Run.copied(root <> Path("assets") <> Path(name),
-                                   out <> Path("assets") <> Path(name)));
-    Right(Unit)
+                                   out <> Path("assets") <> Path(name)))
 }

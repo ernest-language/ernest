@@ -202,9 +202,9 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The tools**
 
-- **E3b 1**: the site keeps its links beside a type of the module's own name, as §4.2 has it.
-- **E3b 2 to 13**: what a tool accepts and should refuse, and what it says.
-- **E3b 14 to 21**: names and rules written twice.
+- **E3b 1**: the site keeps its links beside a type of the module's own name, as §4.2 has it. Done 2026-12-26.
+- **E3b 2 to 13**: what a tool accepts and should refuse, and what it says. Done 2026-12-26.
+- **E3b 14 to 21**: names and rules written twice. Done 2026-12-26.
 
 **The tests and the bench**
 
