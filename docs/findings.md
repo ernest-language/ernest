@@ -219,9 +219,10 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 - **C1 4**: §11.6's sentence loses "or an operator". An operator after a closing brace begins the next line, as the layout has it. Done 2026-12-25.
 - **C1 8**: §11.6 says that an `if` after a `then` begins the next line. Done 2026-12-25.
 - **C2b 5; C6a 15**: two lines of the map. Done 2026-12-25.
-- **E1 2, 5, 6, 7, 8, 10, 16, 18, 21**: pages, and E.14's and E.18's sentences. E1 15's comments point at one copy.
-- **E1 15**: the comments alone. The helpers stay in each module, as E1 23 has it.
-- **E3a 9, 10, 13**: pages, and G.13's sentences.
+- **E1 2, 5, 6, 7, 8, 10, 16, 18, 21**: pages, and E.14's and E.18's sentences. E1 15's comments point at one copy. Done 2026-12-26.
+- **E1 15**: the comments alone. The helpers stay in each module, as E1 23 has it. Done 2026-12-26.
+- **E3a 9, 10, 13**: pages, and G.13's sentences. Done 2026-12-26.
+- **S2 11, 12, 16**: a line of the known issues, three rules of the site's policy, and the runbook's steps for versions long gone. Done 2026-12-26.
 - **H 1 to 15, 19**: `src/shell/README.md`.
 
 ### Planned
@@ -2846,6 +2847,12 @@ The four lines that build 3 fixed. The others stand here with their fixes.
 **S2 13. Root writes the certificate's key into a directory `httpd` owns.** `site/deploy/certbot-deploy.sh`. `httpd` may put a link where root writes. Read, not shown. Fix: a directory of root's that `httpd` may read.
 
 **S2 14. Two fetched parts are not pinned.** README step 3 builds OTP's source under `sudo` with no checksum. The shell's Containerfile takes its base image by tag, not digest. Read, not shown. Fix: a checksum and a digest.
+
+**S2 11. A short source takes gigabytes to build.** 17 lines of `let v2 = f0(v1);`, with `f0(x) = #(x, x)`, took a peak of 1.58 GB and 2.4 s. 14 lines took 291 MB. Each line doubles the type, as in every Hindley-Milner language. Supplier: the source's author. No known issue says it. Fix: a line in the known issues.
+
+**S2 12. The site's policy leaves three rules out.** `site/deploy/config.json` sets no `frame-ancestors`, `base-uri` or `form-action`, and `default-src` covers none of them. Any site may frame the live shell. Supplier: another site's author. Read, not shown. Fix: add the three.
+
+**S2 16. `site/deploy/README.md` keeps steps for versions long gone.** Line 112, "An installation of 0.1.0, which holds no `package.conf`". Line 155, "A directory made by an `ern` before 0.11", with its two refusals. Step 11, "A server of 0.2.0 or before ignores `CONFIG=`". The maintainer alone meets them. Fix: remove them.
 
 ### Reader T
 

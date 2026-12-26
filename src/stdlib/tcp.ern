@@ -280,8 +280,14 @@ foreign fn callUntilEnded(address : Address(m), request : (Reply(Unit)) -> m) : 
 /// `fe80::/10`, a link-local one, answers `Left(Invalid)` too, `"fe80::1"`
 /// among them.
 ///
-/// It answers `Left(Invalid)` for a port outside 0 to 65535, a host that holds
-/// U+0000, or an IPv4-mapped address, `"::ffff:a.b.c.d"`. It answers
+/// A name holds the characters U+0021 to U+007E alone. A text with any other,
+/// a space or a letter outside ASCII among them, answers `Left(Invalid)`, and a
+/// name in another script is given in its ASCII form,
+/// `"xn--rksmrgs-5wao1o.se"` for `"räksmörgås.se"`.
+///
+/// It answers `Left(Invalid)` for a port outside 0 to 65535, a host that is
+/// neither an address nor a name so read, or an IPv4-mapped address,
+/// `"::ffff:a.b.c.d"`. It answers
 /// `Left(Other(text))` where the host refuses, in the host's words:
 /// `Left(Other("address already in use"))` for a port another listener holds,
 /// `Left(Other("non-existing domain"))` for a name not found.
@@ -450,20 +456,13 @@ export fn acceptForever(listener : Address(ListenerMsg)) : Either(Io.Error, Addr
 /// Connects to `port` on `host`, within `ms` milliseconds, and answers the
 /// socket, which belongs to the caller.
 ///
-/// `host` is read as `ipAddress` reads an address, and any other text is looked
-/// up as a name, as `listen` looks one up. A text that `ipAddress` does not
-/// read but that the host's own reader of addresses takes for an address is not
-/// looked up, and answers `Left(Invalid)`. Such texts include `"127.1"`,
-/// `"0177.0.0.1"` and `"127.0.0.010"`. Any other text that `ipAddress` does not
-/// read answers `Left(Invalid)` too where it holds `:` or `%`, `"::1%1"`, or
-/// where its last label is digits alone, `"999.1.1.1"`. An IPv6 address in
-/// `fe80::/10`, a link-local one, answers `Left(Invalid)` too, `"fe80::1"`
-/// among them.
+/// `host` is read as `listen` reads it: an address, or a name that is looked
+/// up, and `Left(Invalid)` for a text that is neither.
 ///
 /// It answers `Left(Timeout)` where the connection is not made in time, and
 /// closes one made later. It answers `Left(Refused)` where nothing listens
-/// there, `Left(Invalid)` for a port outside 0 to 65535 or a host that holds
-/// U+0000, and `Left(Other(text))` for the host's other reasons,
+/// there, `Left(Invalid)` for a port outside 0 to 65535 or a host that is
+/// neither, and `Left(Other(text))` for the host's other reasons,
 /// `Left(Other("non-existing domain"))` for a name not found.
 ///
 /// ### Examples
@@ -526,14 +525,8 @@ export fn connect(host : String, port : Int, ms : Int) : Either(Io.Error, Addres
 /// host cannot sign with is not checked, and where it is not the certificate's
 /// it fails each handshake.
 ///
-/// `host` is read as `ipAddress` reads an address, and any other text is looked
-/// up as a name. A text that `ipAddress` does not read but that the host's own
-/// reader of addresses takes for an address is not looked up, and answers
-/// `Left(Invalid)`. Such texts include `"127.1"`, `"0177.0.0.1"` and
-/// `"127.0.0.010"`. Any other text that `ipAddress` does not read answers
-/// `Left(Invalid)` too where it holds `:` or `%`, `"::1%1"`, or where its last
-/// label is digits alone, `"999.1.1.1"`. An IPv6 address in `fe80::/10`, a
-/// link-local one, answers `Left(Invalid)` too, `"fe80::1"` among them.
+/// `host` is read as `listen` reads it: an address, or a name that is looked
+/// up, and `Left(Invalid)` for a text that is neither.
 ///
 /// A renegotiation that a client asks for over TLS 1.2 is refused, so
 /// over both versions the parameters of a connection are the ones its
@@ -581,14 +574,8 @@ export fn listenTls(host : String,
 /// `Left(Timeout)` where the connection and its handshake are not done in time,
 /// and `Left(Refused)` where nothing listens there.
 ///
-/// `host` is read as `ipAddress` reads an address, and any other text is looked
-/// up as a name. A text that `ipAddress` does not read but that the host's own
-/// reader of addresses takes for an address is not looked up, and answers
-/// `Left(Invalid)`. Such texts include `"127.1"`, `"0177.0.0.1"` and
-/// `"127.0.0.010"`. Any other text that `ipAddress` does not read answers
-/// `Left(Invalid)` too where it holds `:` or `%`, `"::1%1"`, or where its last
-/// label is digits alone, `"999.1.1.1"`. An IPv6 address in `fe80::/10`, a
-/// link-local one, answers `Left(Invalid)` too, `"fe80::1"` among them.
+/// `host` is read as `listen` reads it: an address, or a name that is looked
+/// up, and `Left(Invalid)` for a text that is neither.
 ///
 /// ### Examples
 ///

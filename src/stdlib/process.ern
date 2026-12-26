@@ -332,6 +332,12 @@ export foreign fn owned(process : Process) : List(Process) =
 /// then on. A subscription ends when its process dies or restarts. It does not
 /// keep a deadlock from being found (report §8.6).
 ///
+/// ### Errors
+///
+/// Faults where the table of processes leaves no room for the subscription's
+/// process, with the cause `error:system_limit`, as a spawn beyond the limit
+/// does (report §7.4).
+///
 /// ### Examples
 ///
 /// ```ernest
@@ -369,6 +375,12 @@ foreign fn subscribe(address : Address(FaultReport)) : Unit =
 /// caller reads it in the answer. `run` runs `f` on the caller's node with no
 /// time. Where `Peer.compute` faults the caller, `run` answers the fault
 /// instead.
+///
+/// ### Errors
+///
+/// Faults where the library's own process ends before the one that runs `f`,
+/// with the cause that says how it ended, `callee was killed` where it was
+/// killed (report §6.6).
 ///
 /// ### Examples
 ///
@@ -437,6 +449,10 @@ fn judged(reply : Reply(Either(Reason, a)), running : Address(m)) : Unit receivi
 /// `f` opens, and it is killed where the caller ends or restarts first.
 /// `runEach` keeps one process of the library's own beside them, as `run`
 /// does.
+///
+/// ### Errors
+///
+/// Faults as `run` does, where the library's own process ends first.
 ///
 /// ### Examples
 ///

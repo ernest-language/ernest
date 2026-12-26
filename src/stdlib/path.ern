@@ -52,8 +52,9 @@ export fn Path.<>(path : Path, other : Path) : Path =
     if isAbsolute(other) then other else join(split(path) <> split(other))
 
 /// The path of `segments`, the inverse of `split` for segments that are
-/// neither empty nor hold a separator. A root as the first segment stays a
-/// root, and the other segments are joined with one separator between them.
+/// neither empty nor hold a separator. A first segment that ends in a
+/// separator, a root among them, takes the next directly, and the other
+/// segments are joined with one separator between them.
 /// A segment is written as given. An empty first segment makes the path
 /// absolute, a segment holding a separator is read as its segments, and
 /// `..` names the directory above, so a segment from outside the program
@@ -75,8 +76,8 @@ export fn Path.<>(path : Path, other : Path) : Path =
 export fn join(segments : List(String)) : Path =
     Path(written(segments))
 
-// Segments as a path's text: after a root the next directly, else each
-// after a separator.
+// Segments as a path's text: after a first segment that ends in a
+// separator the next directly, else each after a separator.
 fn written(segments : List(String)) : String =
     match segments {
         [] ->

@@ -139,7 +139,9 @@ export foreign fn size() : Either(Io.Error, Size) =
 /// U+FE0F. It takes none where it is only combining marks, format characters
 /// and controls, such as a tab. The caller decides how wide a tab is. Any
 /// other grapheme takes one. An escape sequence takes none, so styled text
-/// counts as its text does.
+/// counts as its text does: `ESC [` to its final byte, or `ESC` and the byte
+/// after it. Any other sequence, a hyperlink's `ESC ]` among them, is counted as
+/// the text it holds.
 ///
 /// ### Examples
 ///

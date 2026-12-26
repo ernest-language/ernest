@@ -133,7 +133,8 @@ export foreign fn sleep(ms : Int) : Unit =
 /// Puts `wrap(time)` in the caller's mailbox after `ms` milliseconds, where
 /// `time` is the time the alarm fired. `alarm` answers the alarm, which
 /// `cancel` can end before it fires. A constructor of one argument can be
-/// passed as `wrap` directly: `Clock.alarm(100, Tick)` for `Tick(Int)`.
+/// passed as `wrap` directly: `Clock.alarm(100, Tick)` for `Tick(Int)`. A time
+/// of 0 or below fires at once.
 ///
 /// ### Examples
 ///

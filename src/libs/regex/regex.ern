@@ -25,10 +25,11 @@
 //!
 //! **Matches.** Every function takes the text first. A match is the text it
 //! matched and one entry for each group of the pattern, `None` for a group
-//! that took no part. An empty match is a match. After an empty match, the
-//! next match is looked for one code point on, or past a CR LF where the
-//! pattern's newline convention, `(*CRLF)`, `(*ANYCRLF)` or `(*ANY)`, makes
-//! a CR LF one newline.
+//! that took no part. An empty match is a match. After an empty match, a
+//! match that is not empty is looked for at the same place. Where there is
+//! none, the next match is looked for one code point on, or past a CR LF
+//! where the pattern's newline convention, `(*CRLF)`, `(*ANYCRLF)` or
+//! `(*ANY)`, makes a CR LF one newline.
 //!
 //! **The host's limit.** The host sets a bound of 10,000,000 on the
 //! positions a match may record to go back to. The positions are counted
@@ -38,7 +39,8 @@
 //! characters, and has held up to 2.5 GB by then. A class or a dot under a
 //! repeat records none, so `[ab]*c` does not. The bound does not limit the
 //! time a match takes, and `(*LIMIT_MATCH=n)` at the start of the pattern
-//! sets a lower bound.
+//! sets a lower bound. A pattern whose recursion loops, `((?1)|a)b`, is
+//! answered as no match, as the host answers it.
 //!
 //! **A pattern stays on its node.** No message carries one to a peer
 //! (report §3.11), and a peer compiles its own.
@@ -247,10 +249,12 @@ foreign fn every(text : String, pattern : Pattern) : Answer(#(List(#(String, Mat
 /// Every match of `pattern` in `text`, in the text's order, empty ones
 /// included; `[]` where it matches nowhere.
 ///
-/// The next match is looked for where a match ends. After an empty match, the
-/// next match is looked for one code point on, or past a CR LF where the
-/// pattern's newline convention makes a CR LF one newline. `x*` finds three
-/// matches in `"aé"`, each empty.
+/// The next match is looked for where a match ends. After an empty match, a
+/// match that is not empty is looked for at the same place. Where there is
+/// none, the next match is looked for one code point on, or past a CR LF where
+/// the pattern's newline convention makes a CR LF one newline. `x*` finds three
+/// matches in `"aé"`, each empty, and `^|,` finds `""`, `","` and `","` in
+/// `",a,b"`.
 ///
 /// ### Errors
 ///

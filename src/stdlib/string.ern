@@ -401,8 +401,7 @@ fn isSpaceFirst(grapheme : String) : Bool =
 foreign fn lastGrapheme(text : String) : Option(#(String, String)) =
     "ern_string:last_grapheme/1"
 
-/// `text` in lower case, by Unicode's rules, which may change its size: one
-/// letter may become two.
+/// `text` in lower case, by Unicode's rules.
 ///
 /// ### Examples
 ///

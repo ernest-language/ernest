@@ -390,7 +390,7 @@ At `HUP` and at `TERM` the wrapper ignores both from then on. Where podman's job
 
 - A `tls` listener on 443 and a `redirect` listener on 80, on each of `0.0.0.0` and `::`, since a listener takes its address's family alone (E.18). The two `tls` listeners name one certificate and key.
 - The hosts (the server's design, *The hosts*).
-- The headers `Strict-Transport-Security: max-age=31536000`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://` and the canonical host.
+- The headers `Strict-Transport-Security: max-age=31536000`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://` and the canonical host, and after it `frame-ancestors 'none'; base-uri 'self'; form-action 'self'`.
 - The log above.
 - `limits.connections`, which the server counts by listener (the server's design, *The listener*), and `limits.connections-per-address`. They are sized so that what the two `tls` listeners' connections hold together stays under 256 MiB. A connection that has served the site's largest file holds five times the file over TLS.
 - `timeouts.idle`, 15000, so that an idle connection soon gives back what it holds.

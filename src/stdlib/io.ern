@@ -13,8 +13,8 @@
 //! while the stream is behind, so a program is held to the pace of what reads
 //! the stream.
 //!
-//! **Errors.** Every system module, `Fs`, `Tcp` and `Os` for instance,
-//! answers `Error` in a `Left`.
+//! **Errors.** A system module whose request can fail, `Fs`, `Tcp` and `Os`
+//! for instance, answers `Error` in a `Left`.
 //!
 //! ## Examples
 //!
@@ -58,7 +58,7 @@
 ///   path names, a directory with anything else or anything else with a
 ///   directory.
 /// - `Exists`: the path already names something, where the operation needs the
-///   path free, as when a directory to be made is already there.
+///   path free, as when a file to be made is already there.
 /// - `NotEmpty`: a directory that `Fs.remove` may remove only empty holds an
 ///   entry.
 /// - `NameTooLong`: a path has a name longer than the host holds, or is longer

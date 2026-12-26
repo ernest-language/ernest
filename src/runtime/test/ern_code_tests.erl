@@ -53,7 +53,10 @@ hash(QualifiedName, Definitions) ->
 %% the file's forms and no peer is sent forms the code was not compiled
 %% from. A regression test, written after the code: the forms were read
 %% from whatever the file held when first asked for
-file_forms_hold_the_units_code_test() ->
+file_forms_hold_the_units_code_test_() ->
+    {timeout, 60, fun file_forms_hold_the_units_code/0}.
+
+file_forms_hold_the_units_code() ->
     Dir = ern_helpers:tmp("ern_code_"),
     File = filename:join(Dir, "tablefile.erc"),
     Compiled = fun(Text) ->

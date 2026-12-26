@@ -111,7 +111,7 @@ The server's `make install` puts:
 
 It replaces an installation there whole. A launcher there of another program's is refused, `/home/httpd/opt/local/bin/ernest_httpd is there already and is not this program's`. A later release installs the same way, from its own unpacked archive. `make uninstall PREFIX=/home/httpd/opt/local` there removes what `make install` put there, as the server's design says.
 
-An installation of 0.1.0, which holds no `package.conf`, is replaced as any other. `make install` then says `cp package.conf /home/httpd/opt/local/lib/ernest_httpd/package.conf` first. A `lib/ernest_httpd` there that holds neither `package.conf` nor `build/ernest_httpd.erc` is refused, `/home/httpd/opt/local/lib/ernest_httpd is there already and holds no installation of ernest_httpd`.
+A `lib/ernest_httpd` there that holds neither `package.conf` nor `build/ernest_httpd.erc` is refused, `/home/httpd/opt/local/lib/ernest_httpd is there already and holds no installation of ernest_httpd`.
 
 ## 5. The directories
 
@@ -150,10 +150,6 @@ These two are refused, and neither refusal changes anything:
 - A peer listed before, with the file's path: `ern config: ernest-httpd/node/ernest.conf: a peer is named "ops" already; edit its entry there, or remove it and list ops again`.
 
 A directory whose parent is not there is refused, `ern config: ernest-httpd: no such file or directory`. Make the server's directory first, by the step's fourth command.
-
-A directory made by an `ern` before 0.11 holds the node's own `public-key` in its `ernest.conf`. The server's of 0.1.0 is such a directory. Remove the line of `"public-key"` from its file as `httpd`. A peer's `public-key` under `peers` stays.
-
-An `ern` of 0.11 or later refuses such a file, naming it from the working directory. The server at step 8 says `ern run: ernest-httpd/node/ernest.conf: the file has the unknown field public-key`.
 
 ## 6. The configuration and a first certificate
 
@@ -328,7 +324,7 @@ https://ernest-lang.org:443/shell/client.js answers 200 as text/javascript; char
 https://ernest-lang.org:443/shell/session runs 1 + 2 and closes with 4004 at a stop: ok
 ```
 
-The smoke test reads the checks it runs from the configuration `CONFIG=` names. It checks every rule of the configuration but the file system's, since the files those rules name are the machine's. A configuration it refuses is said with its path, `smoke: /home/httpd/ernest-httpd/node/config.json: listeners is required`. The configuration's `shell` gives the last two lines, the client's and the shell's. A server of 0.2.0 or before ignores `CONFIG=` and reads its archive's own `deploy/config.json`, which holds no `shell`, so the shell's two checks do not run.
+The smoke test reads the checks it runs from the configuration `CONFIG=` names. It checks every rule of the configuration but the file system's, since the files those rules name are the machine's. A configuration it refuses is said with its path, `smoke: /home/httpd/ernest-httpd/node/config.json: listeners is required`. The configuration's `shell` gives the last two lines, the client's and the shell's.
 
 A check that fails says what came, and `make smoke` then exits with an error:
 

@@ -345,7 +345,8 @@ export fn write(path : Path, bytes : Bytes, ms : Int) : Either(Io.Error, Unit) =
     asked(fn(reply) = Write(=path, =bytes, =reply), ms)
 
 /// Writes the bytes after what the file holds. A file that is not there is
-/// created.
+/// created. A device is written to as a file is, a terminal among them, and a
+/// directory, a named pipe or a socket answers `Left(Io.NotAFile)`.
 ///
 /// ### Examples
 ///
@@ -533,8 +534,9 @@ export fn readLink(path : Path, ms : Int) : Either(Io.Error, Option(Path)) =
     asked(fn(reply) = ReadLink(=path, =reply), ms)
 
 /// Writes a new file, or writes none and answers `Left(Exists)` where
-/// the path names something already. It is the one way to claim a
-/// name, as a lock file or a temporary file needs.
+/// the path names something already. It claims a name, as a lock file
+/// or a temporary file needs, and `makeSymlink` and `makeHardLink` claim one so
+/// too.
 ///
 /// ### Examples
 ///
@@ -586,7 +588,8 @@ export fn makeTempDir(ms : Int) : Either(Io.Error, Path) = {
 }
 
 /// Sets the modification time, in milliseconds since the epoch as
-/// `Clock.now` gives it, kept to the second as the file system keeps it.
+/// `Clock.now` gives it, kept to the second as the file system keeps it. A
+/// time the host cannot hold answers `Left(Io.Invalid)`.
 ///
 /// ### Examples
 ///
@@ -606,7 +609,9 @@ export fn setModified(path : Path, modified : Int, ms : Int) : Either(Io.Error, 
 /// directory is made `0o700` while it holds nothing, a file written in it
 /// afterward is kept from others as it is written. A mode outside 0 to
 /// `0o7777`, or with the bit `0o1000`, which the host does not write, is
-/// `Left(Invalid)`.
+/// `Left(Invalid)`. Setting the bits sets the file's access and modification
+/// times to the second of the call, so a program that sets both sets the time
+/// last.
 ///
 /// ### Examples
 ///
@@ -666,11 +671,8 @@ fn asked(request : (IoReply(a)) -> FsMsg, ms : Int) : Either(Io.Error, a) =
 fn timed(ms : Int, call : () -> Either(Io.Error, a)) : Either(Io.Error, a) =
     if ms <= 0 then Left(Io.Timeout) else call()
 
-// Report Appendix E.17, E.21: a call without a time of its own, whose
-// request carries the time its callee answers within, and whose wait
-// `Process.status` reads as limited; `None` where its callee had ended. The
-// callee holds the time, by the time in the request, since an answer it
-// gives at its time must not be lost to a caller that stopped waiting.
+// Report Appendix E.17, E.21: `Tcp`'s `callLimited` (tcp.ern), where its
+// comment stands.
 foreign fn callLimited(address : Address(m), request : (Reply(a)) -> m) : Option(a) =
     "ern_rt:call_limited/2"
 
