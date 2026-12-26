@@ -426,9 +426,10 @@ shallow_heading_across_blank_lines_test() ->
 %% its info string's first word its language, its content's lines without
 %% as many spaces as the fence had, up to a closing fence of its character
 %% at least as long, before nothing but spaces, or up to the text's end; a
-%% backtick in a backtick fence's info string, four spaces before it, or a
-%% shorter closing fence, makes none. A regression test, written after the
-%% code: three readers disagreed, one a pattern of three backticks alone
+%% backtick in a backtick fence's info string, four spaces before it, a
+%% shorter closing fence, or a closing fence with text after it, makes
+%% none. A regression test, written after the code: three readers
+%% disagreed, one a pattern of three backticks alone
 fenced_test() ->
     Lines = fun(Text) -> binary:split(Text, <<"\n">>, [global]) end,
     ?assertMatch([<<"a">>,
@@ -445,6 +446,8 @@ fenced_test() ->
                  ern_parser:fenced(Lines(<<"```ernest`\n    ```ernest\n``ernest">>))),
     ?assertMatch([#fence{language = <<>>, lines = [<<"x">>], closing = none}],
                  ern_parser:fenced(Lines(<<"```\nx">>))),
+    ?assertMatch([#fence{lines = [<<"x">>, <<"``` y">>], closing = <<"```">>}],
+                 ern_parser:fenced(Lines(<<"```ernest\nx\n``` y\n```">>))),
     %% the lines a block takes, its fences and its content
     ?assertEqual([3, 2], [ern_parser:line_count(Fence)
                           || Fence <- ern_parser:fenced(Lines(<<"a\n```\nx\n```\nb\n```\ny">>)),
@@ -1643,13 +1646,10 @@ declaration_form_errors_test() ->
     ?assertEqual("a foreign function declares its result type",
                  refusal("foreign fn f(x : Int) = \"m:f/1\"")),
     %% `export` begins a declaration, once: a regression test, the list had
-    %% left it out
+    %% left it out; after `export` (head_refusal_names_use_test)
     ?assertEqual("expected a declaration (`export`, `type`, `abstract`, `fn`, `let`, `foreign`)"
                  " instead of `}`",
-                 refusal("fn f() = 1\n}")),
-    ?assertEqual("expected a declaration (`type`, `abstract`, `fn`, `let`, `foreign`) instead of"
-                 " `}`",
-                 refusal("export }")).
+                 refusal("fn f() = 1\n}")).
 
 %% report §4.2, §11.5, the log's *The Head's Refusal Names `use`*: where a
 %% `use` may stand, at a module's head and after its `use`s, the refusal of
@@ -2238,7 +2238,16 @@ incomplete_test() ->
     %% of one component
     ?assert(is_incomplete_expression("#(1")),
     ?assert(is_incomplete_program("let x : #(Int")),
-    ?assert(is_incomplete_expression("match x { #(y")).
+    ?assert(is_incomplete_expression("match x { #(y")),
+    %% a bitstring's `size` whose `(` is still to come, a member's type
+    %% name whose `.` is, and a field's name under its doc block whose `:`
+    %% is; written with the fix: each was refused
+    ?assert(is_incomplete_expression("<<x:size")),
+    ?assertNot(is_incomplete_expression("<<x:size>>")),
+    ?assert(is_incomplete_program("fn Alpha")),
+    ?assertNot(is_incomplete_program("fn Alpha(x) = 1")),
+    ?assert(is_incomplete_program("type P = P(\n    /// The line.\n    line")),
+    ?assertNot(is_incomplete_program("type P = P(\n    /// The line.\n    line)")).
 
 %% report §11.2: an input that stops inside a call says which call and
 %% which argument, the innermost call first, for `Shift-Tab`; `expected`
@@ -2859,6 +2868,13 @@ a_semicolon_after_a_clause_test() ->
                  expression_refusal_and_help("receive { A -> 1 | after 10 -> 2; 3 }")),
     ?assertMatch(#e_block{}, expression("{ match m { A -> 1 }; 2 }")).
 
+%% report §11.5, §5.9: a type name after a clause's body that begins no
+%% pattern, since what follows it parses as none, keeps the help of a call
+a_clause_start_that_is_no_pattern_test() ->
+    ?assertEqual({"the type name `B` cannot follow an expression",
+                  "a call is written `f(x)`, and statements are separated by `;`"},
+                 expression_refusal_and_help("match x {\n  A -> 1\n  B(=) -> 2\n}")).
+
 %% report §11.5, §5.9, §5.4: a name, a type name, a literal, a `_`, a `#(`
 %% or a `[` after a clause's body, where it begins a pattern that `or`,
 %% `when` or `->` follows, begins the next clause without its `|`, on a
@@ -3220,9 +3236,11 @@ let_assert_and_use_test() ->
                  expression_refusal_and_help("{ use 1; 2 }")).
 
 %% report §11.5, §5.4, §2.4: in a block, `type`, `export`, `abstract` or
-%% `foreign` where a statement begins or straight after a statement says
-%% that a block declares a `fn` or a `let`, the word as written, whatever
-%% follows it; inside a statement's expression it has no help
+%% `foreign` where a statement begins says that a block declares a `fn` or
+%% a `let`, the word as written, whatever follows it; inside a statement's
+%% expression it has no help. Where else the word stands, and that a
+%% statement before it changes nothing, a_word_after_an_expression_test
+%% holds
 a_declaration_in_a_block_test() ->
     Block = fun(Word) ->
                     "a block declares a `fn` or a `let`, and `" ++ Word ++ "` stands at the"
@@ -3231,16 +3249,6 @@ a_declaration_in_a_block_test() ->
     Begins = fun(Word) ->
                      "expected an expression instead of the reserved word `" ++ Word ++ "`"
              end,
-    After = fun(Word) -> "expected `;` or `}` instead of the reserved word `" ++ Word ++ "`" end,
-    ?assertMatch({error, #diagnostic{span = {2, 5, _},
-                                     message = "expected an expression instead of the reserved"
-                                               " word `type`",
-                                     help = "a block declares a `fn` or a `let`, and `type` stands"
-                                            " at the module's top level"}},
-                 ern_parser:parse_string("export fn main() : Unit = {\n"
-                                         "    type Color = Red | Green;\n"
-                                         "    Io.println(\"hi\")\n"
-                                         "}\n")),
     ?assertEqual({Begins("type"), Block("type")},
                  expression_refusal_and_help("{ type alias A = Int; 1 }")),
     ?assertEqual({Begins("export"), Block("export")},
@@ -3255,14 +3263,8 @@ a_declaration_in_a_block_test() ->
                  expression_refusal_and_help("{ x; foreign type Pid; 1 }")),
     ?assertEqual({Begins("type"), Block("type")}, expression_refusal_and_help("{ type x; 1 }")),
     ?assertEqual({Begins("type"), Block("type")}, expression_refusal_and_help("{ type }")),
-    ?assertEqual({After("type"), Block("type")},
-                 expression_refusal_and_help("{ x\ntype T = A }")),
-    ?assertEqual({After("export"), Block("export")},
-                 expression_refusal_and_help("{ let y = x export fn f() = 1; y }")),
     ?assertEqual({Begins("type"), undefined},
-                 expression_refusal_and_help("{ let x = type T; x }")),
-    ?assertEqual({"expected `,` or `)` instead of the reserved word `type`", undefined},
-                 expression_refusal_and_help("{ f(x type); 1 }")).
+                 expression_refusal_and_help("{ let x = type T; x }")).
 
 %% report §11.5, §5.10: a `..`, or a `_` after a named field's pattern,
 %% directly in a constructor's pattern leaves fields out as another
@@ -3625,8 +3627,9 @@ a_declaration_word_inside_brackets_test() ->
 
 %% report §2.2: a doc block between `export`, `abstract` or `foreign` and
 %% the word after it stands inside a declaration's head and documents
-%% nothing, in a module and in a doc example alike. Written with the fix:
-%% it was refused as an unexpected token
+%% nothing, in a module and in a doc example alike, and so does one inside
+%% a type's head, before its `=`, or anywhere in an alias. Written with the
+%% fix: it was refused as an unexpected token
 doc_block_inside_a_declaration_head_test() ->
     Detached = fun({error, #diagnostic{span = {2, 1, _}, code = 'detached-doc-block',
                                        message = "a doc block documents nothing here"}}) -> true;
@@ -3635,7 +3638,11 @@ doc_block_inside_a_declaration_head_test() ->
     [?assert(Detached(ern_parser:parse_string(Text)))
      || Text <- ["export\n/// D.\nfn g() : Int = 2", "abstract\n/// D.\ntype T = T",
                  "foreign\n/// D.\nfn f(x : Int) : Int = \"erlang:abs/1\"",
-                 "export\n/// D.\nabstract type T = T"]],
+                 "export\n/// D.\nabstract type T = T", "type\n/// D.\nT = A",
+                 "type T(\n/// D.\na) = A(a)", "type alias T =\n/// D.\nInt",
+                 "type alias\n/// D.\nT = Int"]],
+    ?assertMatch([#type_declaration{constructors = [#constructor{doc = <<"A.">>}]}],
+                 declarations("type T =\n/// A.\nA")),
     ?assert(Detached(ern_parser:parse_example("export\n/// D.\nfn g() : Int = 2;\ng()"))).
 
 %% report §2.2, Appendix I: a `///` in a doc example's body, or inside a

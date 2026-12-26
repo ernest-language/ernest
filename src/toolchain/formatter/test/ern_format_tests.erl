@@ -40,6 +40,22 @@ block_comment_apart_test() ->
     fixed(["fn k(x) =", "    h(x /* last */)"]),
     fixed(["fn m(x) =", "    x /* a */ + 1"]).
 
+%% report §11.6: a block comment that opens a line of code stays beside
+%% what follows it on its line, a token or a comment, one space apart, but
+%% for none before a closing bracket or a separator
+block_comment_opening_a_line_test() ->
+    fixed(["fn f(x) =",
+           "    g(x,",
+           "      /* force */ true,",
+           "      /* a */ /* b */ false,",
+           "      /* c */ // d",
+           "      x,",
+           "      /* e",
+           "         f */ y",
+           "      /* last */)"]),
+    laid_as(["fn f(x) = {", "    let y = 1;", "    /* why */ y", "}"],
+            ["fn f(x) = {", "    let y = 1;", "/* why */y", "}"]).
+
 %% report §11.6: a comment before the first item puts that item on a line
 %% of its own, and the items a step in, a block comment that ends the
 %% bracket's line as a line comment does; a first item after the comment
@@ -1560,3 +1576,200 @@ doc_example_uses_test() ->
              "fn g() = 1"]),
     ?assertEqual(<<"```ernest\nuse A.B\n\nfn f() =\n    B.x\n```">>,
                  ern_format:markdown(<<"```ernest\nuse   A.B\nfn f() = B.x\n```">>)).
+
+%% report §11.6: a line that opens with a closing bracket after a comment
+%% stands at the bracket's line, whether the items align or stand a step
+%% in, and a comment in an empty bracket stands a step in
+closing_bracket_after_comment_test() ->
+    laid_as(["let primes =", "    [2,", "     3", "     // 5,", "    ]",
+             "",
+             "let empty : List(Int) =", "    [", "        // 2,", "    ]"],
+            ["let primes = [", "    2,", "    3", "    // 5,", "]",
+             "",
+             "let empty : List(Int) = [", "    // 2,", "]"]),
+    fixed(["fn e() : Int =", "    f( // a", "        x,", "        y", "        // c", "    )"]),
+    fixed(["fn k(x) =", "    h(x", "      // after", "    )"]).
+
+%% report §11.6: what follows a closing brace follows it on its line, but
+%% an operator begins the next line
+operator_after_closing_brace_test() ->
+    laid_as(["fn f(m) =",
+             "    match m {",
+             "        A -> 1",
+             "      | B -> 2",
+             "    }",
+             "        + 1"],
+            ["fn f(m) = match m { A -> 1 | B -> 2 } + 1"]).
+
+%% report §11.6: a comment that ends a line is not counted in that line's
+%% width, a block comment that no token follows on its line as a line
+%% comment, which then ends the line in the layout too
+comment_ending_a_line_test() ->
+    Long = "    someFunctionWithALongName(alphaArgumentName, betaArgumentName, gammaArgumentNam)",
+    fixed(["fn f(alpha, beta) =", Long ++ " // a comment that ends the line"]),
+    fixed(["fn f(alpha, beta) =", Long ++ " /* a comment that ends the line */"]),
+    laid_as(["fn f(x, y) =", "    g(x, /* why */", "      y)"],
+            ["fn f(x, y) = g(x, /* why */", "y)"]).
+
+%% report §11.6: a block comment is one space apart from the tokens around
+%% it, but for none before a separator
+block_comment_before_separator_test() ->
+    laid_as(["fn f(x) = {",
+             "    let y = g(x /* a */, x /* b */);",
+             "    y /* c */;",
+             "    y",
+             "}"],
+            ["fn f(x) = {", "    let y = g(x /* a */ , x /* b */);", "    y /* c */ ;", "    y",
+             "}"]).
+
+%% report §11.6: a comment after an opening brace is one space from it, and
+%% the brace keeps its place, as after a line comment
+comment_after_brace_test() ->
+    laid_as(["fn f(m) =",
+             "    List.each(m, fn(x) = { /* c */",
+             "        h(x);",
+             "        g(x)",
+             "    })"],
+            ["fn f(m) = List.each(m, fn(x) = { /* c */ h(x); g(x) })"]),
+    fixed(["fn f(m) =",
+           "    List.each(m, fn(x) = { // c",
+           "        h(x);",
+           "        g(x)",
+           "    })"]).
+
+%% report §11.6: a block after a head's `=`, a `then`, an `else` or an
+%% arrow whose line a comment ends begins the next line a step in, as any
+%% other body there does, and what follows its closing brace with it
+block_after_comment_test() ->
+    laid_as(["fn h(x) =",
+             "    if x then // why",
+             "        {",
+             "            1",
+             "        } else",
+             "            2"],
+            ["fn h(x) =", "    if x then // why", "    {", "        1", "    } else 2"]),
+    fixed(["fn g() = // c",
+           "    {",
+           "        1;",
+           "        2",
+           "    }",
+           "",
+           "fn j(x, y) =",
+           "    if x then {",
+           "        1",
+           "    } else // because",
+           "        {",
+           "            3",
+           "        }",
+           "",
+           "fn k(x) =",
+           "    if x then",
+           "        // above",
+           "        {",
+           "            1",
+           "        } else",
+           "            2",
+           "",
+           "fn m(x) =",
+           "    match x {",
+           "        A -> // c",
+           "            {",
+           "                1;",
+           "                2",
+           "            }",
+           "      | _ ->",
+           "            3",
+           "    }"]).
+
+%% report §11.6: an `if` after a `then` begins the next line, and a branch
+%% that opens a brace stays beside its `then` or `else`, `then match x {`
+%% and `else match x {` among them
+if_after_then_test() ->
+    laid_as(["fn f(a) =",
+             "    if a then",
+             "        if b then {",
+             "            h();",
+             "            i()",
+             "        } else",
+             "            d",
+             "    else",
+             "        e"],
+            ["fn f(a) = if a then if b then { h(); i() } else d else e"]),
+    fixed(["fn f(a, x) =",
+           "    if a then match x {",
+           "        A -> 1",
+           "      | B -> 2",
+           "    } else match x {",
+           "        A -> 3",
+           "      | B -> 4",
+           "    }"]).
+
+%% report §11.6: a parenthesized `if` after `else` is a branch, not an
+%% `else if`, and begins the next line when the `if` breaks
+parenthesized_if_after_else_test() ->
+    fixed(["fn f(alphaCondition, betaCondition) =",
+           "    if alphaCondition then",
+           "        someLongFunctionName(alphaCondition)",
+           "    else",
+           "        (if betaCondition then 2 else 3)"]).
+
+%% report §11.6: a parenthesized `::` is one operand of the chain around
+%% it, its tail among them
+parenthesized_cons_tail_test() ->
+    fixed(["fn f(alpha, beta, gamma) =",
+           "    alphaValueWithALongName",
+           "        :: betaValueWithALongName",
+           "        :: gammaValueWithALongName",
+           "        :: (alpha :: betaTail)"]).
+
+%% report §11.6: a constructor whose last field opens a brace opens one as
+%% a last item, and an update's base, which opens a brace, keeps no line
+%% as a first item does
+constructor_braces_test() ->
+    fixed(["fn f(b) =", "    g(b, Some({", "        h();", "        i()", "    }))"]),
+    laid_as(["fn f(p) =",
+             "    Point(..{",
+             "              let q = p;",
+             "              q",
+             "          },",
+             "          x = 1)"],
+            ["fn f(p) = Point(..{ let q = p; q }, x = 1)"]).
+
+%% report §11.6: of two brackets on one line the outer breaks first
+outer_bracket_breaks_first_test() ->
+    laid_as(["fn f(x) =",
+             "    outerFunction(innerFunction(alphaArgument, betaArgument, gammaArgument),",
+             "                  deltaArgument,",
+             "                  xxxxxxxx)"],
+            ["fn f(x) = outerFunction(innerFunction(alphaArgument, betaArgument, gammaArgument),"
+             " deltaArgument, xxxxxxxx)"]).
+
+%% report §11.6, §11.5: a line fits within 100 columns, a column a code
+%% point, so a letter written as two code points takes two
+width_in_code_points_test() ->
+    Decomposed = lists:append(lists:duplicate(40, [$e, 16#301])),
+    Text = unicode:characters_to_binary(["fn f() = g(\"", Decomposed, "\", ",
+                                          lists:duplicate(45, $a), ")"]),
+    {ok, Laid} = ern_format:format(Text),
+    ?assertEqual([<<"fn f() =">>,
+                  unicode:characters_to_binary(["    g(\"", Decomposed, "\","]),
+                  unicode:characters_to_binary(["      ", lists:duplicate(45, $a), ")"])],
+                 binary:split(string:trim(Laid, trailing, "\n"), <<"\n">>, [global])).
+
+%% report §11.6: a first item that opens a brace keeps the bracket's line
+%% where what follows fits on the closing brace's line; whether it does is
+%% read before what stands inside the braces is laid out, so a nesting of
+%% such items takes time that grows with its depth, where it had doubled
+%% with each level
+first_item_hug_depth_test() ->
+    Nest = fun Nest(0) -> "1";
+               Nest(Depth) -> ["f(fn() = { ", Nest(Depth - 1), " }, ", lists:duplicate(95, $b), ")"]
+           end,
+    Reductions = fun(Depth) ->
+                         Text = iolist_to_binary(["fn f() = ", Nest(Depth), "\n"]),
+                         {reductions, Before} = process_info(self(), reductions),
+                         {ok, _} = ern_format:format(Text),
+                         {reductions, After} = process_info(self(), reductions),
+                         After - Before
+                 end,
+    ?assert(Reductions(18) < 4 * Reductions(9)).

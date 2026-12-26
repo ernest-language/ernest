@@ -185,12 +185,12 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The front end and the Emacs mode**
 
-- **C1 1, 26**: the mode takes a field given by its own name.
-- **C1 2, 3, 5, 6, 7, 10, 12**: comments and brackets the formatter places against §11.6, a doc block's own code, a width in code points, and two inputs that are unfinished.
-- **C1 9**: the brace stands a step in, as §11.6 has the body after a `then` that ends a line.
-- **C1 11**: the trial is decided before the inner part is laid out.
-- **C1 13, 14**: a test each.
-- **C1 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27**: comments, names and code written twice or never run.
+- **C1 1, 26**: the mode takes a field given by its own name. Done 2026-12-26.
+- **C1 2, 3, 5, 6, 7, 10, 12**: comments and brackets the formatter places against §11.6, a doc block's own code, a width in code points, and two inputs that are unfinished. Done 2026-12-26.
+- **C1 9**: the brace stands a step in, as §11.6 has the body after a `then` that ends a line. Done 2026-12-26.
+- **C1 11**: the trial is decided before the inner part is laid out. Done 2026-12-26.
+- **C1 13, 14**: a test each. Done 2026-12-26.
+- **C1 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27**: comments, names and code written twice or never run. Done 2026-12-26.
 
 **The site's client, the scripts and the build**
 

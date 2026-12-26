@@ -123,6 +123,17 @@ What changed:
 - `Tab` reaching a name by more than one first letter of a word, `List.fiMa` to `List.filterMap`: §11.2.
 - `Tab` after `:load` offering every module `:load` takes, a named package's from its build and the toolchain's libraries, `Json`, among them, where it offered only the source root's, a source at a package's namespace among them, which `:load` refuses: §11.2, §11.9.
 - A job's line for a directory where it writes a file, `ern install`'s, `ern uninstall`'s and `ern unpack`'s among them, saying `the wrong kind of file`, as `Io.errorText` writes `NotAFile`. It said the host's `illegal operation on a directory`: §11, §11.9, Appendix E.1.
+- `ern format` keeping a block comment that opens a line beside the token after it on that line, where it put the comment on a line of its own: §11.6.
+- `ern format` putting a closing bracket after a comment at its construct's line, and a comment in an empty bracket a step in, as the Emacs mode does. It put the bracket under the items and the comment at the bracket's column: §11.6.
+- `ern format` not counting a block comment that ends a line after code in the line's width, as it counts no line comment, and ending the line after it, where it broke the code before the comment: §11.6.
+- `ern format` writing a block comment after an opening brace one space from it, ending the brace's line. It wrote the comment against the brace and moved the brace to a line of its own: §11.6.
+- `ern format` putting a block a step in where a comment ends the line of its head's `=`, its `then`, its `else` or its clause's `->`, as the Emacs mode does, where it put the brace at the head's column: §11.6.
+- `ern format` counting a line's width in code points, a letter written as two counting two, where it counted the letters the eye sees: §11.5, §11.6.
+- `ern format` laying out a first item that opens a brace, nested in another such item, in time that grows with the depth, where it doubled with each level, 18 levels taking 6 s: §11.6.
+- A doc block inside a type's head, before its `=`, or anywhere in an alias, refused as one that documents nothing, with its help, where it was refused as an unexpected token with none: §2.2, §11.5.
+- The shell taking another line after `<<x:size`, after `fn Stack` and after a field's name under its doc block, where the next line may finish each, where it refused the input: §11.2.
+- The Emacs mode laying out a buffer that holds a field given by its own name, `seen = seen`, as `ern format` does, `=seen`, where it left the whole buffer as typed, `The formatter changed more than white space`: §11.6.
+- The Emacs mode painting and listing as a declaration's name only what Appendix A declares, not `fn Stack.push` or `let Stack.empty`, which the parser refuses: §4.5, Appendix A.
 
 ### The library
 

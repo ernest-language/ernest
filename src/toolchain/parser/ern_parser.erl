@@ -1,9 +1,16 @@
 %% Parser for Ernest, report Appendix A. Recursive descent over the token
 %% list from ern_lexer, threading {Node, Rest}; a precedence-climbing
 %% loop for binary operators, and right recursion for `::` in patterns.
-%% First-token dispatch; the bounded lookaheads the paragraph after
-%% Appendix A's grammar decides; no backtracking. Errors are thrown and
-%% returned as {error, #diagnostic{}}.
+%% First-token dispatch, and the bounded lookaheads the paragraph after
+%% Appendix A's grammar decides. Errors are thrown and returned as
+%% {error, #diagnostic{}}.
+%%
+%% A trial parse, whose refusal is caught, after which the parser goes on
+%% from the token the trial began at, decides two things only. Report §11.2: where
+%% a doc example's body begins (is_example_declaration/1). Report §11.5:
+%% which refusal to report and with which help (earlier_error/3,
+%% is_block_let/2, is_clause_start/1, specs_to_end/1). No tree a module
+%% parses to is chosen so.
 %% Every node's span runs from its first token to the end of the token
 %% before the rest, set by spanned/1.
 -module(ern_parser).
@@ -367,9 +374,10 @@ heading_too_high(Line, Column, Level, 3) ->
 %% after the module's first token or its first `///`, or in a text Reading
 %% reads that has no page, and is an error wherever it stands.
 %%
-%% InType is true inside a type or abstract type declaration, where no
-%% expression can occur. Depth counts the open brackets, so that only a
-%% declaration's word outside every bracket is top-level, or ends a type.
+%% InType says where in a type declaration the tokens stand (in_type/2),
+%% false outside one; no expression can occur inside one. Depth counts the
+%% open brackets, so that only a declaration's word outside every bracket
+%% is top-level, or ends a type.
 %% The brackets counted are those inside which a declaration's word or a
 %% documented part stands: a block's braces, whose `let` and `fn` declare
 %% nothing at the top level, and the parentheses of a type's parameters,
@@ -385,7 +393,7 @@ check_docs_attached([{doc, _, _} | [{module_doc, _, _} | _] = Rest], InType, Dep
     check_docs_attached(Rest, InType, Depth, Reading);
 check_docs_attached([{doc, Position, _}, Next | Rest], InType, Depth, Reading) ->
     Attached = (Depth =:= 0 andalso is_declaration_start(Next, Rest))
-               orelse (InType andalso is_documented_part(Next, Rest, Depth)),
+               orelse (InType =:= body andalso is_documented_part(Next, Rest, Depth)),
     case {Attached, Next} of
         {true, _} ->
             check_docs_attached([Next | Rest], InType, Depth, Reading);
@@ -393,6 +401,10 @@ check_docs_attached([{doc, Position, _}, Next | Rest], InType, Depth, Reading) -
             %% report §11.2: the declaration it documents may come on the
             %% next line, so the shell takes one
             throw({parse_error, (doc_documents_nothing(Position))#diagnostic{incomplete = true}});
+        {false, {ident, _, _}} when InType =:= body ->
+            %% report §11.2: so may the `:` after a field's name
+            Diagnostic = doc_documents_nothing(Position),
+            throw({parse_error, Diagnostic#diagnostic{incomplete = is_at_end(Rest)}});
         {false, _} ->
             throw({parse_error, doc_documents_nothing(Position)})
     end;
@@ -401,11 +413,7 @@ check_docs_attached([Token | Rest], InType, Depth, Reading) ->
         case ern_lexer:symbol(Token) of
             Symbol when Symbol =:= '('; Symbol =:= '#('; Symbol =:= '{' -> {InType, Depth + 1};
             Symbol when Symbol =:= ')'; Symbol =:= '}' -> {InType, Depth - 1};
-            _ when Depth =:= 0 ->
-                {is_type_head([Token | Rest])
-                 orelse (InType andalso not lists:member(ern_lexer:symbol(Token),
-                                                         ?DECLARATION_STARTS)),
-                 Depth};
+            _ when Depth =:= 0 -> {in_type([Token | Rest], InType), Depth};
             _ -> {InType, Depth}
         end,
     check_docs_attached(Rest, InType1, Depth1, Reading);
@@ -438,7 +446,26 @@ module_doc_misplaced(Position, _Reading) ->
     diagnostic(Position, 'detached-doc-block', "a doc block documents nothing here",
                "an input and an example have no module doc block; a comment is written `//`").
 
-%% Report §2.2: inside a type declaration, a doc block documents a
+%% Report §2.2: where the top-level token that begins Tokens stands in a
+%% type declaration, InType where the one before it stood: `head` before
+%% a type's `=`, `body` among its constructors after it, `alias` in an
+%% alias, its head and its body alike, and false outside a type
+%% declaration, which a declaration's word ends.
+in_type([{type, _}, {ident, _, alias} | _], _InType) ->
+    alias;
+in_type([{type, _} | _], _InType) ->
+    head;
+in_type([{'=', _} | _], head) ->
+    body;
+in_type(_, false) ->
+    false;
+in_type([Token | _], InType) ->
+    case lists:member(ern_lexer:symbol(Token), ?DECLARATION_STARTS) of
+        true -> false;
+        false -> InType
+    end.
+
+%% Report §2.2: among a type's constructors, a doc block documents a
 %% constructor or its `|`, outside every bracket, or a named field's name,
 %% and no type a field holds.
 is_documented_part({typename, _, _}, _, 0) -> true;
@@ -506,10 +533,6 @@ is_declaration_head(foreign, [{Next, _} | _]) ->
     Next =:= type orelse Next =:= fn;
 is_declaration_head(_, _) ->
     false.
-
-%% Appendix A's TypeDecl and AliasDecl, which begin with `type`.
-is_type_head([{type, _} | _]) -> true;
-is_type_head(_) -> false.
 
 %%
 %% Program and declarations
@@ -1216,10 +1239,13 @@ declaration_name([{typename, _, MemberOf}, {'.', _}, Token | Rest]) ->
                             Expected ++ " instead of " ++ describe(Token)),
             {MemberOf, ern_lexer:symbol(Token), Rest}
     end;
-declaration_name([{typename, _, _} = Token | _]) ->
-    fail(ern_lexer:position(Token), 'unexpected-token',
-         "expected a name instead of " ++ describe(Token),
-         "a function's name begins with a lowercase letter");
+declaration_name([{typename, _, _} = Token | Rest]) ->
+    %% report §11.2: at the input's end the `.` of a member may follow on
+    %% the next line, and the shell takes it
+    Diagnostic = diagnostic(ern_lexer:position(Token), 'unexpected-token',
+                            "expected a name instead of " ++ describe(Token),
+                            "a function's name begins with a lowercase letter"),
+    throw({parse_error, Diagnostic#diagnostic{incomplete = is_at_end(Rest)}});
 declaration_name([Token | _]) ->
     {ErrorCode, Message} = instead("expected a name", Token),
     fail(ern_lexer:position(Token), ErrorCode, Message).
@@ -2803,8 +2829,7 @@ named_fields(Tokens, Namespace, Name, Written) ->
 %% Report §5.6: a path written where a constructor pattern's one
 %% positional field stands, `C(a.b = p)`, is refused as a path.
 no_path_pattern(#p_var{}, [{'.', DotPosition} | _]) ->
-    fail(DotPosition, 'misplaced-path', "a path stands in a record update only, not in a pattern",
-         "match the field with a constructor pattern of its own");
+    path_in_pattern(DotPosition);
 no_path_pattern(_, _) ->
     ok.
 
@@ -2834,10 +2859,14 @@ field_pattern_of(Namespace, ConstructorName) ->
 
 %% Report §5.6: a path updates, and a pattern takes apart.
 no_path_in_field_pattern([{'.', DotPosition} | _]) ->
-    fail(DotPosition, 'misplaced-path', "a path stands in a record update only, not in a pattern",
-         "match the field with a constructor pattern of its own");
+    path_in_pattern(DotPosition);
 no_path_in_field_pattern(_) ->
     ok.
+
+%% Report §5.6, §11.5: the refusal of a path's dot in a pattern.
+path_in_pattern(DotPosition) ->
+    fail(DotPosition, 'misplaced-path', "a path stands in a record update only, not in a pattern",
+         "match the field with a constructor pattern of its own").
 
 %%
 %% Bitstrings. Value is an expression or a pattern, as Kind says, and the
@@ -2960,9 +2989,14 @@ bit_spec([{ident, Position, unit} | _]) ->
 bit_spec([{ident, Position, Name} | Rest]) ->
     case lists:member(Name, ?SPECS) of
         true -> {Name, Rest};
-        false -> fail(Position, 'unknown-specifier',
-                      "unknown bitstring specifier `" ++ atom_to_list(Name) ++ "`",
-                      specifiers_help())
+        false ->
+            %% report §11.2: `size` at the input's end may be followed by
+            %% its `(` on the next line, and the shell takes it
+            Diagnostic = diagnostic(Position, 'unknown-specifier',
+                                    "unknown bitstring specifier `" ++ atom_to_list(Name) ++ "`",
+                                    specifiers_help()),
+            throw({parse_error,
+                   Diagnostic#diagnostic{incomplete = Name =:= size andalso is_at_end(Rest)}})
     end;
 bit_spec([{int, _, Size} = Token | _]) ->
     %% report §5.11, §11.5: a size is written as a specifier of its own,
@@ -3014,6 +3048,26 @@ separated(Tokens, Separator, Parse) ->
             {[Item], Rest}
     end.
 
+%% Report §11.5: the helpers that refuse a token where another was
+%% expected, each for one place, so that the refusal's message and help
+%% fit what stands before the token:
+%%   expect/2                    a token after any other, with no help;
+%%   expect_after_items/1,2      the bracket that closes types, parameters
+%%                               or segments, or a `,`, with no help;
+%%   expect_after_items/3        the same after an expression, with the help
+%%                               a token has after one;
+%%   expect_after_expression/3   a token after an expression, with that help;
+%%   expect_after_pattern/2      a token after a pattern, with the help a
+%%                               token has after one;
+%%   expect_after_patterns/2     the bracket that closes patterns, or a `,`,
+%%                               with that help;
+%%   closed/4                    the bracket after a bracket's last item, an
+%%                               expression or a pattern, by one of the two.
+%%
+%% Those that give a refusal inside what they read a help of their own:
+%% helped/2 any refusal, helped_at/3 the refusal of one token, and
+%% fields_helped/3 and cons_helped/3 where a `..` begins the fields or a
+%% list's element.
 expect([{Symbol, _} | Rest], Symbol) ->
     Rest;
 expect([Token | _], Symbol) ->

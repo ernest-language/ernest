@@ -110,12 +110,16 @@ in test/ern_style_tests.erl checks.")
 (defconst ernest--userop-re "\\(?:<>\\|[-+*/%]\\)"
   "An operator a type may declare, `userop' in report §2.6.")
 
+(defconst ernest--member-re
+  (concat "\\(?:\\(?:compare\\|negate\\)\\_>\\|" ernest--userop-re "\\)")
+  "A member a `fn' declares after its type's name and a dot (report §4.5).")
+
 (defconst ernest--decl-name-re
-  (concat "\\(?:[a-z_][A-Za-z0-9_]*"
-          "\\|[A-Z][A-Za-z0-9_]*\\.\\(?:[a-z_][A-Za-z0-9_]*\\|" ernest--userop-re "\\)\\)")
-  "The name a `fn' or a `let' declares, `DeclName' in Appendix A.
-It is an identifier, or a type name, a dot, and an identifier or an
-operator: `merge', `Int.+', `Distance.<>'.")
+  (concat "\\(?:[a-z_][A-Za-z0-9_]*\\|[A-Z][A-Za-z0-9_]*\\." ernest--member-re "\\)")
+  "The name a `fn' declares, `DeclName' in Appendix A.
+It is an identifier, or a type name, a dot, and a member, `compare',
+`negate' or an operator: `merge', `Int.+', `Distance.<>'.  A `let'
+declares an identifier alone.")
 
 ;;; Syntax
 
@@ -243,10 +247,11 @@ reserved word does; a name elsewhere, `f(receiving)'."
         (lower "[a-z_][A-Za-z0-9_]*"))
     `(;; a declaration's name, so the eye finds definitions; in `Int.+'
       ;; the type is painted as a type, below
-      (,(concat "\\_<fn\\_>[ \t]+\\(?:" upper "\\.\\)?\\(" lower "\\|"
-                ernest--userop-re "\\)")
+      (,(concat "\\_<fn\\_>[ \t]+\\(" lower "\\)")
        1 'font-lock-function-name-face)
-      (,(concat "\\_<let\\_>[ \t]+\\(?:" upper "\\.\\)?\\(" lower "\\)")
+      (,(concat "\\_<fn\\_>[ \t]+" upper "\\.\\(" ernest--member-re "\\)")
+       1 'font-lock-function-name-face)
+      (,(concat "\\_<let\\_>[ \t]+\\(" lower "\\)")
        1 'font-lock-variable-name-face)
       (,(concat "\\_<\\(?:abstract[ \t]+\\|foreign[ \t]+\\)?type\\_>[ \t]+"
                 "\\(?:alias[ \t]+\\)?\\(" upper "\\)")
@@ -973,7 +978,7 @@ not to this one."
     `(("Function" ,(concat exported "\\(?:foreign[ \t]+\\)?fn[ \t]+" name) 1)
       ("Type" ,(concat exported "\\(?:abstract[ \t]+\\|foreign[ \t]+\\)?type[ \t]+"
                        "\\(?:alias[ \t]+\\)?" upper) 1)
-      ("Value" ,(concat exported "let[ \t]+" name) 1)))
+      ("Value" ,(concat exported "let[ \t]+\\([a-z_][A-Za-z0-9_]*\\)") 1)))
   "What `imenu' offers: the declarations, by kind.")
 
 ;;; Formatting.  `ern format -' lays out the buffer from standard input,
@@ -983,14 +988,18 @@ not to this one."
   "The buffer that shows why the buffer last laid out was not.")
 
 (defconst ernest--format-space " \t\r\n"
-  "The white space between tokens, all that `ern format' changes.")
+  "The white space between tokens, which `ern format' changes.")
+
+(defconst ernest--format-name "[a-z_][A-Za-z0-9_]*"
+  "A field's name, which `ern format' writes as a pun where its value is it.")
 
 (defun ernest-format-buffer ()
   "Lay out the buffer as `ern format' does, keeping point on its text.
-Only the white space that differs is replaced, so point, the mark and
-every window stay where they were in the text.  A buffer that does not
-parse is left as it is, and the formatter's diagnostic is shown in the
-buffer `*ern format*'."
+Only the white space that differs is replaced, and a field given by
+its own name, `seen = seen', is written `=seen' (report §11.6), so
+point, the mark and every window stay where they were in the text.
+A buffer that does not parse is left as it is, and the formatter's
+diagnostic is shown in the buffer `*ern format*'."
   (interactive)
   (let ((out (generate-new-buffer " *ern format output*" t))
         (err (make-temp-file "ern-format"))
@@ -1016,17 +1025,18 @@ buffer `*ern format*'."
 
 (defun ernest--format-apply (out)
   "Make the buffer's text the text of the buffer OUT, the formatter's.
-The two hold the same characters but for white space, so both are
-walked together and each run of white space that differs is replaced.
-Anything else that differs is an error, and the buffer is left as it
-was."
+The two hold the same characters but for white space and the pun, so
+both are walked together, and each run of white space that differs is
+replaced, and each field given by its own name that OUT writes as a
+pun.  Anything else that differs is an error, and the buffer is left as
+it was."
   (let ((word (concat "^" ernest--format-space))
         (edits nil))
     (save-excursion
       (goto-char (point-min))
       (with-current-buffer out (goto-char (point-min)))
       ;; a run of white space, which may differ, then a run of the rest,
-      ;; which may not
+      ;; which may not but for a pun
       (while (let ((start (point))
                    (want (ernest--format-take out ernest--format-space)))
                (skip-chars-forward ernest--format-space)
@@ -1037,17 +1047,49 @@ was."
                (there (with-current-buffer out (point)))
                (run (min (- (save-excursion (skip-chars-forward word) (point)) here)
                          (with-current-buffer out
-                           (- (save-excursion (skip-chars-forward word) (point)) there)))))
-          (unless (and (> run 0)
-                       (eql 0 (compare-buffer-substrings nil here (+ here run)
-                                                         out there (+ there run))))
-            (error "The formatter changed more than white space at %d" here))
-          (forward-char run)
-          (with-current-buffer out (forward-char run)))))
+                           (- (save-excursion (skip-chars-forward word) (point)) there))))
+               (differ (if (> run 0)
+                           (compare-buffer-substrings nil here (+ here run)
+                                                      out there (+ there run))
+                         1))
+               (same (if (eql differ 0) run (1- (abs differ)))))
+          (forward-char same)
+          (with-current-buffer out (forward-char same))
+          (unless (eql differ 0)
+            (let ((pun (ernest--format-pun out)))
+              (unless pun
+                (error "The formatter changed more than white space at %d" (point)))
+              (push pun edits)
+              (goto-char (nth 1 pun)))))))
     ;; from the last to the first, so each edit's positions still hold
     (save-excursion
       (dolist (edit edits)
         (apply #'ernest--format-replace edit)))))
+
+(defun ernest--format-pun (out)
+  "The edit that writes the field at point as the pun at point in OUT.
+The field is a name, `=' and the name again, white space between them,
+and OUT holds `=' and the name (report §11.6).  The edit is a list of
+the field's start, its end and the pun, and point in OUT is left past
+the pun; nil where the two are not so."
+  (let ((case-fold-search nil)
+        (space (concat "[" ernest--format-space "]*")))
+    (and (not (ernest--format-name-char-p (char-before)))
+         (looking-at (concat "\\(" ernest--format-name "\\)" space "=" space "\\1"))
+         (not (ernest--format-name-char-p (char-after (match-end 0))))
+         (let ((start (point))
+               (end (match-end 0))
+               (pun (concat "=" (match-string-no-properties 1))))
+           (with-current-buffer out
+             (when (and (looking-at-p (regexp-quote pun))
+                        (not (ernest--format-name-char-p
+                              (char-after (+ (point) (length pun))))))
+               (forward-char (length pun))
+               (list start end pun)))))))
+
+(defun ernest--format-name-char-p (char)
+  "Whether CHAR may stand in a name, so that a name does not end before it."
+  (and char (or (<= ?a char ?z) (<= ?A char ?Z) (<= ?0 char ?9) (eq char ?_))))
 
 (defun ernest--format-take (out chars)
   "The run of CHARS at point in the buffer OUT, with point left past it."
@@ -1057,7 +1099,7 @@ was."
       (buffer-substring-no-properties start (point)))))
 
 (defun ernest--format-replace (start end want)
-  "Make the white space from START to END WANT, changing only what differs.
+  "Make the text from START to END WANT, changing only what differs.
 What the two share at either end stays, so a line whose indentation
 alone changes keeps its line break, and a point after the change stays
 on the token after it."

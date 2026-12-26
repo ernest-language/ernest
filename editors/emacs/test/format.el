@@ -31,6 +31,17 @@
   (ernest-test-want "a loose buffer, laid out" (buffer-string) "fn f(x) =\n    x + 1\n")
   (ernest-test-want "point, after laying out" (looking-at-p "1\n") t))
 
+;; report §11.6: a field given by its own name is written as a pun, and
+;; point stays on its token
+(with-temp-buffer
+  (ernest-mode)
+  (insert "type S = S(seen : Int)\n\nfn f(seen : Int) : S =\n    S(seen\n  = seen)\n")
+  (search-backward "seen)")
+  (ernest-format-buffer)
+  (ernest-test-want "a field given by its own name, laid out" (buffer-string)
+                    "type S = S(seen : Int)\n\nfn f(seen : Int) : S =\n    S(=seen)\n")
+  (ernest-test-want "point, after a pun" (looking-at-p "seen)\n") t))
+
 ;; a large source, its indentation taken away, comes back as it was, and
 ;; point stays where it was in the text
 (let ((source (with-temp-buffer
@@ -56,22 +67,27 @@
     (ernest-test-want "the mark in shell.ern"
                       (save-excursion (goto-char (mark t)) (looking-at-p "type State =")) t)))
 
-;; a formatter's text that differs in more than white space is refused,
-;; and the buffer left as it was
-(with-temp-buffer
-  (insert "fn f(x) = x+1\n")
-  (let ((out (generate-new-buffer " *out*" t)))
-    (with-current-buffer out
-      (insert "fn f(y) =\n    y + 1\n"))
-    (ernest-test-want "a difference beyond white space"
-                      (condition-case nil
-                          (progn
-                            (ernest--format-apply out)
-                            'applied)
-                        (error 'refused))
-                      'refused)
-    (ernest-test-want "the buffer it was refused for" (buffer-string) "fn f(x) = x+1\n")
-    (kill-buffer out)))
+;; a formatter's text that differs in more than white space and a pun
+;; is refused, and the buffer left as it was; a pun of another name, or of
+;; a field whose value is another name, among them
+(dolist (case '(("fn f(x) = x+1\n" "fn f(y) =\n    y + 1\n")
+                ("fn f(x) = S(seen = other)\n" "fn f(x) =\n    S(=seen)\n")
+                ("fn f(x) = S(seen = seen)\n" "fn f(x) =\n    S(=see)\n")
+                ("fn f(x) = S(seen = seen1)\n" "fn f(x) =\n    S(=seen)1\n")))
+  (with-temp-buffer
+    (insert (nth 0 case))
+    (let ((out (generate-new-buffer " *out*" t)))
+      (with-current-buffer out
+        (insert (nth 1 case)))
+      (ernest-test-want (concat "a difference beyond white space and a pun, " (nth 1 case))
+                        (condition-case nil
+                            (progn
+                              (ernest--format-apply out)
+                              'applied)
+                          (error 'refused))
+                        'refused)
+      (ernest-test-want "the buffer it was refused for" (buffer-string) (nth 0 case))
+      (kill-buffer out))))
 
 ;; a buffer that does not parse is left as it is, and the diagnostic
 ;; names the buffer where the formatter names standard input `-'

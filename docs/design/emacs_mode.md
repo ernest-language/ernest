@@ -14,7 +14,7 @@ Derived from `prog-mode`, not from CC Mode.
 - `imenu`, `beginning-of-defun`, `end-of-defun` and `add-log-current-defun-function`.
 - An entry of `compilation-error-regexp-alist` for `file:line:col: message`, which takes a file name with a space in it.
 - `auto-mode-alist` for `.ern`.
-- `ernest-format-buffer`, which lays out the buffer with `ern format -` (report §11.6). It replaces only the white space that differs, so point, the mark and every window stay on their text.
+- `ernest-format-buffer`, which lays out the buffer with `ern format -` (report §11.6). It replaces only the white space that differs, and writes a field given by its own name, `seen = seen`, as the pun `=seen`, so point, the mark and every window stay on their text.
 
   A buffer that does not parse is left as it is, and the diagnostic is shown in the buffer `*ern format*`. The formatter names standard input `-`, and the diagnostic shown names the buffer's file in its place, or the buffer where it visits none.
 
@@ -41,7 +41,7 @@ Eight tests under `editors/emacs/test/`, which `make test-emacs` runs, or `make 
 | `half_typed.el` over `half_typed/` | each half-typed buffer, written to report §11.6's layout by hand, keeps its indentation, and a fresh line at its end takes the column a person expects |
 | `color.el` | one check for each kind of face, and what must not be painted |
 | `editing.el` | `imenu`, declaration movement, the diagnostic regexp |
-| `format.el` | a buffer is laid out with point on its token; `shell.ern`, every line moved to column zero, comes back as it was, point and mark in place; a buffer that does not parse is left as typed and its diagnostic names it; a formatter's text that differs beyond white space is refused; the header's line lays out a buffer as it is saved, and a buffer that does not parse, or an `ern` that is not there, is saved as typed, and `*ern format*` says why |
+| `format.el` | a buffer is laid out with point on its token; `shell.ern`, every line moved to column zero, comes back as it was, point and mark in place; a buffer that does not parse is left as typed and its diagnostic names it; a field given by its own name becomes its pun, point on its token; a formatter's text that differs beyond white space and a pun is refused; the header's line lays out a buffer as it is saved, and a buffer that does not parse, or an `ern` that is not there, is saved as typed, and `*ern format*` says why |
 
 The mode restates two of the language's tables, and `test/ern_style_tests.erl` holds each to its source. `emacs_mode_mirrors_the_lexer_test` checks that the reserved words are the lexer's, §2.4's but `true` and `false`, which the mode paints as constants, and that every operator the mode paints is one of the lexer's symbols. `emacs_mode_mirrors_the_parser_test` holds the mode's table of how tightly each binary operator binds (report §2.6), which places a line an operator opens, equal to the parser's.
 

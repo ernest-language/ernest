@@ -55,19 +55,21 @@ format(Text, Before) ->
             {CodeTokens, Trivia} = split(Tokens, SourceLines, Before),
             %% report §11.6, §2.2: the module is parsed as `ern build` parses
             %% it, its doc blocks in place, so that one that documents
-            %% nothing is refused; the layout is made without them
-            case {ern_parser:parse([Token || Token <- Tokens, ern_lexer:symbol(Token) =/= comment]),
-                  ern_parser:parse(CodeTokens)} of
-                {{error, _} = Error, _} -> Error;
-                {_, {error, _} = Error} -> Error;
-                {_, {ok, Declarations}} ->
-                    {ok, laid_out(Declarations, CodeTokens, Trivia, SourceLines, Before)}
+            %% nothing is refused; the layout is made without them, and a
+            %% module whose parse with them passes parses without them
+            Kept = [Token || Token <- Tokens, ern_lexer:symbol(Token) =/= comment],
+            case ern_parser:parse(Kept) of
+                {error, _} = Error ->
+                    Error;
+                {ok, _} ->
+                    {ok, Declarations} = ern_parser:parse(CodeTokens),
+                    {ok, laid_module(Declarations, CodeTokens, Trivia, SourceLines, Before)}
             end
     end.
 
 %% The module's text in the layout: its template, resolved over every
 %% code token and every comment, each written once.
-laid_out(Declarations, CodeTokens, Trivia, SourceLines, Before) ->
+laid_module(Declarations, CodeTokens, Trivia, SourceLines, Before) ->
     Code = code(CodeTokens, SourceLines),
     Template = module(Declarations, Code),
     {Layout, Cursor} = resolve(Template, Code, #cursor{trivia = Trivia}),
@@ -91,7 +93,7 @@ markdown(Text) ->
                    Language =:= <<"ernest">> orelse string:prefix(Language, "ernest-") =/= nomatch
                end,
     Kept = fun(Line) -> Line end,
-    iolist_to_binary(lists:join(<<"\n">>, fences(Lines, Kept, {Kept, IsErnest, 0}))).
+    iolist_to_binary(lists:join(<<"\n">>, laid_lines(Lines, Kept, {Kept, IsErnest, 0}))).
 
 %% Report §2.2, §11.6: lines whose CommonMark text ContentOf gives, each
 %% fenced block among them whose language IsLaid takes laid out
@@ -99,22 +101,25 @@ markdown(Text) ->
 %% each made a line by LineOf, which puts Margin columns before it, and
 %% measured with them; a line outside one, a block of another language,
 %% an unclosed block and one that does not change, as written.
-fences(Lines, ContentOf, Laying) ->
-    laid_out_fences(ern_parser:fenced([ContentOf(Line) || Line <- Lines]), Lines, Laying).
+laid_lines(Lines, ContentOf, Laying) ->
+    laid_parts(ern_parser:fenced([ContentOf(Line) || Line <- Lines]), Lines, Laying).
 
-laid_out_fences([#fence{} = Fence | Parts], Lines, Laying) ->
+%% The lines of the parts ern_parser:fenced/1 read, each a fenced block's
+%% or a line outside one.
+laid_parts([#fence{} = Fence | Parts], Lines, Laying) ->
     {Own, Rest} = lists:split(ern_parser:line_count(Fence), Lines),
-    laid_fence(Fence, Own, Laying) ++ laid_out_fences(Parts, Rest, Laying);
-laid_out_fences([_Text | Parts], [Line | Rest], Laying) ->
-    [Line | laid_out_fences(Parts, Rest, Laying)];
-laid_out_fences([], [], _Laying) ->
+    fence_lines(Fence, Own, Laying) ++ laid_parts(Parts, Rest, Laying);
+laid_parts([_Text | Parts], [Line | Rest], Laying) ->
+    [Line | laid_parts(Parts, Rest, Laying)];
+laid_parts([], [], _Laying) ->
     [].
 
-laid_fence(#fence{closing = none}, Own, _Laying) ->
+%% A fenced block's lines, Own, laid out or as written.
+fence_lines(#fence{closing = none}, Own, _Laying) ->
     Own;
-laid_fence(#fence{language = Language, indent = Indent, content = Content}, [Opening | Own],
-           {LineOf, IsLaid, Margin}) ->
-    case IsLaid(Language) andalso fence(Content, Margin + Indent) of
+fence_lines(#fence{language = Language, indent = Indent, content = Content}, [Opening | Own],
+            {LineOf, IsLaid, Margin}) ->
+    case IsLaid(Language) andalso example_lines(Content, Margin + Indent) of
         false ->
             [Opening | Own];
         Content ->
@@ -126,7 +131,7 @@ laid_fence(#fence{language = Language, indent = Indent, content = Content}, [Ope
 
 %% An example's lines laid out, or as written where it is laid out as
 %% neither a module nor an example (example/2).
-fence(Lines, Before) ->
+example_lines(Lines, Before) ->
     case example(iolist_to_binary(lists:join(<<"\n">>, Lines)), Before) of
         {ok, Formatted} -> Formatted;
         {error, _} -> Lines
@@ -244,7 +249,7 @@ trivia([{Kind, {_, _, {EndLine, _}, _}, _} = Doc | Rest], SourceLines, Before)
                                      end, Rest),
     [doc_trivium(Doc, Among, SourceLines, Before) | trivia(Later, SourceLines, Before)];
 trivia([Comment | Rest], SourceLines, Before) ->
-    [trivium(Comment, SourceLines, Before) | trivia(Rest, SourceLines, Before)];
+    [comment_trivium(Comment) | trivia(Rest, SourceLines, Before)];
 trivia([], _SourceLines, _Before) ->
     [].
 
@@ -254,7 +259,7 @@ relink([Token | Tokens], PreviousEnd) ->
 relink([], _) ->
     [].
 
-trivium({comment, {Line, Column, {EndLine, _}, _}, Text}, _SourceLines, _Before) ->
+comment_trivium({comment, {Line, Column, {EndLine, _}, _}, Text}) ->
     Kind = case Text of <<"/*", _/binary>> -> block; _ -> line end,
     #trivium{kind = Kind, line = Line, column = Column, end_line = EndLine, text = Text}.
 
@@ -295,7 +300,7 @@ placed_doc([#fence{} = Fence | Parts], Written, Comments, Laying) ->
     {First, _} = hd(Own),
     {Last, _} = lists:last(Own),
     Laid = case [Key || {Key, _} <- Comments, Key > First, Key < Last] of
-               [] -> [{First, laid_fence(Fence, [Text || {_, Text} <- Own], Laying)}];
+               [] -> [{First, fence_lines(Fence, [Text || {_, Text} <- Own], Laying)}];
                _ -> [{Key, [Text]} || {Key, Text} <- Own]
            end,
     Laid ++ placed_doc(Parts, Rest, Comments, Laying);
@@ -360,11 +365,15 @@ pairs([{Index, Token} | Rest], Open, Acc) ->
         _ -> pairs(Rest, Open, Acc)
     end.
 
-%% Report §2.6: the brackets of the language, each opening one closed by
-%% one of these.
+%% Report §2.6: the brackets and the brace of the language, each opening
+%% one closed by one of these.
 is_opening(Symbol) -> lists:member(Symbol, ['(', '#(', '[', '{', '<<']).
 
 is_closing(Symbol) -> lists:member(Symbol, [')', ']', '}', '>>']).
+
+%% Report §11.6: an opening bracket, which a block comment after it is not
+%% kept apart from; a brace is none.
+is_opening_bracket(Symbol) -> Symbol =/= '{' andalso is_opening(Symbol).
 
 %%
 %% Nodes and their tokens
@@ -388,9 +397,13 @@ last_index(Node, Code) ->
 %% Whether parentheses stand around a node: its span runs from the opening
 %% one to the closing one (report §11.5).
 is_parenthesized(Node, Code) ->
-    First = first_index(Node, Code),
-    ern_lexer:symbol(element(First, Code#code.tokens)) =:= '('
-        andalso maps:get(First, Code#code.pairs) =:= last_index(Node, Code).
+    is_paired_parenthesis(first_index(Node, Code), last_index(Node, Code), Code).
+
+%% Whether the token at Index is a parenthesis that the token at Close
+%% closes.
+is_paired_parenthesis(Index, Close, Code) ->
+    ern_lexer:symbol(element(Index, Code#code.tokens)) =:= '('
+        andalso maps:get(Index, Code#code.pairs) =:= Close.
 
 %% How a node's first line may end: a block's brace; a brace, for what
 %% runs over lines inside braces and may stay on the line before them
@@ -455,7 +468,7 @@ declaration(#fn_declaration{export = Export, member_of = MemberOf, params = Para
     [export(Export), token(fn), space(), name(MemberOf),
      head(Params, ResultType, Effect, Requirement, Code), space(), token('='),
      case ending(Body, Code) of
-         block -> [space(), expr(Body, Code)];
+         block -> {block_body, expr(Body, Code), []};
          _ -> {nest, 4, [hardline, expr(Body, Code)]}
      end];
 declaration(#let_declaration{export = Export, annotation = Annotation, body = Body}, Code) ->
@@ -573,11 +586,9 @@ type_params(Params) -> bracket(token('('), [token() || _ <- Params], ')').
 %% past the line break after the `=` and stand one a line, each further
 %% line led by its bar, as a `match`'s clauses do (report §11.6).
 alternatives([Constructor], Code) ->
-    %% a doc block puts the one alternative on a line of its own, a step in;
     %% one that does not fit breaks after the `=`, as several do, rather than
     %% inside the parentheses of the type's parameters or of its fields
-    {if_lead, {nest, 4, [space(), constructor(Constructor, Code)]},
-     {alternative, constructor(Constructor, Code)}};
+    {alternative, constructor(Constructor, Code)};
 alternatives([Constructor | Constructors], Code) ->
     Bar = {nest, -2, [line, token('|'), space()]},
     {group, {nest, 4, [line, constructor(Constructor, Code)
@@ -803,9 +814,7 @@ stage_parens(Call, Piped, Code) ->
     stage_parens(last_index(Piped, Code) + 2, last_index(Call, Code), Code, 0).
 
 stage_parens(Index, Close, Code, Count) ->
-    IsOwn = ern_lexer:symbol(element(Index, Code#code.tokens)) =:= '('
-        andalso maps:get(Index, Code#code.pairs) =:= Close,
-    case IsOwn of
+    case is_paired_parenthesis(Index, Close, Code) of
         true -> stage_parens(Index + 1, Close - 1, Code, Count + 1);
         false -> Count
     end.
@@ -844,13 +853,13 @@ right_chain(Node, _) ->
 %% if` continuing the ladder; a block, or a branch whose first line ends
 %% in a brace, stays beside its `then` or `else` (report §11.6).
 ladder(#e_if{condition = Condition, then_branch = ThenBranch, else_branch = ElseBranch}, Code) ->
+    Else = [token('else'), else_branch(ElseBranch, Code)],
     Then = case ending(ThenBranch, Code) of
-               block -> [space(), expr(ThenBranch, Code), space()];
-               brace -> {hug_then, expr(ThenBranch, Code)};
-               other -> [{nest, 4, [line, expr(ThenBranch, Code)]}, line]
+               block -> {block_body, expr(ThenBranch, Code), [space(), Else]};
+               brace -> [{hug_then, expr(ThenBranch, Code)}, Else];
+               other -> [{nest, 4, [line, expr(ThenBranch, Code)]}, line, Else]
            end,
-    [token('if'), space(), expr(Condition, Code), space(), token(then), Then, token('else'),
-     else_branch(ElseBranch, Code)].
+    [token('if'), space(), expr(Condition, Code), space(), token(then), Then].
 
 else_branch(#e_if{} = ElseBranch, Code) ->
     case is_parenthesized(ElseBranch, Code) of
@@ -859,7 +868,7 @@ else_branch(#e_if{} = ElseBranch, Code) ->
     end;
 else_branch(ElseBranch, Code) ->
     case ending(ElseBranch, Code) of
-        block -> [space(), expr(ElseBranch, Code)];
+        block -> {block_body, expr(ElseBranch, Code), []};
         brace -> {hug_else, expr(ElseBranch, Code)};
         other -> {nest, 4, [line, expr(ElseBranch, Code)]}
     end.
@@ -926,9 +935,7 @@ bare_first_index(Node, Code) ->
     inside(first_index(Node, Code), last_index(Node, Code), Code).
 
 inside(First, Last, Code) ->
-    IsOwn = ern_lexer:symbol(element(First, Code#code.tokens)) =:= '('
-        andalso maps:get(First, Code#code.pairs) =:= Last,
-    case IsOwn of
+    case is_paired_parenthesis(First, Last, Code) of
         true -> inside(First + 1, Last - 1, Code);
         false -> First
     end.
@@ -976,14 +983,6 @@ resolve({group, Template}, Code, Cursor) ->
     {[Lead, {group, Layout}], Cursor2};
 resolve({token, Expected}, Code, Cursor) ->
     consume(Expected, Code, Cursor);
-resolve({if_lead, WithLead, Without}, Code, Cursor) ->
-    {NextLine, NextColumn, _, _} = ern_lexer:position(next_token(Cursor, Code)),
-    case Cursor#cursor.trivia of
-        [#trivium{line = Line, column = Column} | _] when {Line, Column} < {NextLine, NextColumn} ->
-            resolve(WithLead, Code, Cursor);
-        _ ->
-            resolve(Without, Code, Cursor)
-    end;
 resolve({node, Node, Template}, Code, Cursor) ->
     parens(Node, Template, Code, Cursor);
 resolve({bracket, Open, Items, Close, Hug}, Code, Cursor) ->
@@ -996,25 +995,28 @@ resolve({clauses, [First | Rest]}, Code, Cursor) ->
                                        Cursor1, Rest),
     {{choice, clauses, clauses_placed(FirstParts, Barred, table),
       clauses_placed(FirstParts, Barred, down)}, Cursor2};
-%% Report §11.6: the body after a `let`'s `=` or `<-` stays on its line
-%% whole or up to a brace or a `then` that ends its first line, and the
-%% body after a lambda's `=` whole or up to a brace alone; otherwise each
-%% begins the next line.
-resolve({body, Template}, Code, Cursor) ->
-    {Layout, Cursor1} = resolve(Template, Code, Cursor),
-    {{choice, body, [space(), Layout], {nest, 4, [hardline, Layout]}}, Cursor1};
-resolve({lambda_body, Template}, Code, Cursor) ->
-    {Layout, Cursor1} = resolve(Template, Code, Cursor),
-    {{choice, lambda_body, [space(), Layout], {nest, 4, [hardline, Layout]}}, Cursor1};
-%% Report §11.6: a head's result type stays on the line of the closing
-%% parenthesis, whole, where that line fits up to the head's `=`, and
-%% otherwise begins the next line, a step in, opening with its `:`.
-resolve({Kind, Template}, Code, Cursor) when Kind =:= result; Kind =:= block_result ->
+%% Report §11.6: what stays on its line where ern_pretty's choice of the
+%% kind takes it, and otherwise begins the next line a step in: the body
+%% after a `let`'s `=` or `<-`, whole or up to a brace or a `then` that
+%% ends its first line; the body after a lambda's `=`, whole or up to a
+%% brace alone; a head's result type, whole, opening with its `:` where it
+%% moves; and a type's one alternative.
+resolve({Kind, Template}, Code, Cursor)
+  when Kind =:= body; Kind =:= lambda_body; Kind =:= result; Kind =:= block_result;
+       Kind =:= alternative ->
     {Layout, Cursor1} = resolve(Template, Code, Cursor),
     {{choice, Kind, [space(), Layout], {nest, 4, [hardline, Layout]}}, Cursor1};
-resolve({alternative, Template}, Code, Cursor) ->
-    {Layout, Cursor1} = resolve(Template, Code, Cursor),
-    {{choice, alternative, [space(), Layout], {nest, 4, [hardline, Layout]}}, Cursor1};
+%% Report §11.6: a block after a function head's `=`, a `then` or an
+%% `else` opens its brace on that line, but where a comment ends the line
+%% before the brace, the block begins the next line a step in, and what
+%% follows its closing brace on its line, After, an `else` and its branch,
+%% stands there with it.
+resolve({block_body, Template, After}, Code, Cursor) ->
+    {Layout, Cursor1} = resolve([Template, After], Code, Cursor),
+    case comment_ends_line(Cursor, Code) of
+        true -> {{nest, 4, [hardline, Layout]}, Cursor1};
+        false -> {[space(), Layout], Cursor1}
+    end;
 resolve({hug_then, Template}, Code, Cursor) ->
     {Layout, Cursor1} = resolve(Template, Code, Cursor),
     {{choice, branch, [space(), Layout, space()], [{nest, 4, [line, Layout]}, line]}, Cursor1};
@@ -1050,10 +1052,12 @@ pun(Pair, Code, #cursor{index = Index, trivia = Trivia} = Cursor) ->
 
 %% A clause's head and body resolved, beside whether its body is a block;
 %% a further clause's beside the bar that leads it.
+%% A block after a comment that ends the arrow's line begins the next line
+%% a step in, as any other body there does (report §11.6).
 clause_parts({Head, Body, IsBlock}, Code, Cursor) ->
     {HeadLayout, Cursor1} = resolve(Head, Code, Cursor),
     {BodyLayout, Cursor2} = resolve(Body, Code, Cursor1),
-    {{HeadLayout, BodyLayout, IsBlock}, Cursor2}.
+    {{HeadLayout, BodyLayout, IsBlock andalso not comment_ends_line(Cursor1, Code)}, Cursor2}.
 
 barred_parts(Clause, Code, Cursor) ->
     {Bar, Cursor1} = consume('|', Code, Cursor),
@@ -1092,9 +1096,7 @@ parens(Node, Template, Code, Cursor) ->
     end.
 
 opens(Last, Code, #cursor{index = Index} = Cursor, Acc) ->
-    IsOwn = ern_lexer:symbol(next_token(Cursor, Code)) =:= '('
-        andalso maps:get(Index, Code#code.pairs) =:= Last,
-    case IsOwn of
+    case is_paired_parenthesis(Index, Last, Code) of
         true ->
             {Layout, Cursor1} = consume('(', Code, Cursor),
             opens(Last - 1, Code, Cursor1, [Layout | Acc]);
@@ -1108,24 +1110,21 @@ opens(Last, Code, #cursor{index = Index} = Cursor, Acc) ->
 %% closing brace (report §11.6). What stands After the closing bracket, a
 %% head's result type, is laid out inside the bracket, which its fit
 %% counts.
+%% A line that opens with the closing bracket, after a comment, stands at
+%% the bracket's line, and a comment in an empty bracket a step in.
 items(Open, [], Close, _Hug, After, Code, Cursor) ->
     {OpenLayout, Cursor1} = resolve(Open, Code, Cursor),
     {Lead, Cursor2} = lead_trivia(Cursor1, Code),
     {CloseLayout, Cursor3} = consume(Close, Code, Cursor2),
     {AfterLayout, Cursor4} = resolve(After, Code, Cursor3),
-    {[OpenLayout, Lead, CloseLayout, AfterLayout], Cursor4};
+    {[OpenLayout, {nest, 4, Lead}, closing_break(Lead), CloseLayout, AfterLayout], Cursor4};
 items(Open, [First | Rest], Close, Hug, After, Code, Cursor) ->
     {Before, Cursor1} = lead_trivia(Cursor, Code),
     {OpenLayout, Cursor2} = resolve(Open, Code, Cursor1),
     %% a comment the bracket's line ends in, after the bracket, is the
     %% bracket's trailing comment and ends its line, a block comment as a
     %% line comment does
-    {NextLine, _, _, _} = ern_lexer:position(next_token(Cursor2, Code)),
-    EndsInComment = case Cursor2#cursor.previous of
-                        line -> true;
-                        block -> NextLine > Cursor2#cursor.last_line;
-                        _ -> false
-                    end,
+    EndsInComment = ends_in_comment(Cursor2, Code),
     {Above, Cursor3} = lead_trivia(Cursor2, Code),
     {FirstItem, Cursor4} = resolve(First, Code, Cursor3),
     FirstLayout = [Above, FirstItem],
@@ -1137,13 +1136,14 @@ items(Open, [First | Rest], Close, Hug, After, Code, Cursor) ->
     Closed = [CloseLayout, AfterLayout],
     Following = [[[Comma, space(), Layout] || {Comma, Layout} <- Pairs], Lead, Closed],
     Items = [FirstLayout, [[Comma, line, Layout] || {Comma, Layout} <- Pairs], Lead],
-    Broken = {bracket, [OpenLayout, {align, Items}, Closed]},
+    Closing = [closing_break(Lead), Closed],
+    Broken = {bracket, [OpenLayout, {align, Items}, Closing]},
     Laid = case {Pairs, Hug} of
                %% a comment or a doc block before the first item puts it on a
                %% line of its own, and the items a step in
                _ when Above =/= []; EndsInComment ->
-                   {bracket, [OpenLayout, {nest, 4, [hardline | Items]}, Closed]};
-               {[], none} -> [OpenLayout, {align, [FirstLayout, Lead]}, Closed];
+                   {bracket, [OpenLayout, {nest, 4, [hardline | Items]}, Closing]};
+               {[], none} -> [OpenLayout, {align, [FirstLayout, Lead]}, Closing];
                {[], _} -> [OpenLayout, FirstLayout, Lead, Closed];
                {_, none} -> Broken;
                {_, last} ->
@@ -1208,11 +1208,72 @@ lead_trivia(#cursor{trivia = [#trivium{kind = Kind, line = Line, column = Column
                                                         andalso not IsDoc),
                                     comment_above = not IsDoc},
             {More, Cursor2} = lead_trivia(Cursor1, Code),
-            {[hardline, Blank, Text, hardline, More], Cursor2};
+            %% report §11.6: a block comment that ends on the line of what
+            %% follows it, a comment or a token, stays beside it, a space
+            %% apart but for none before a closing bracket or a separator
+            Opening = case Cursor#cursor.previous =:= block
+                          andalso Line =:= Cursor#cursor.last_line of
+                          true -> [];
+                          false -> hardline
+                      end,
+            Closing = case Kind =:= block andalso followed_on_line(EndLine, Rest, Cursor, Code) of
+                          {true, Symbol} ->
+                              case is_closing(Symbol) orelse Symbol =:= ','
+                                  orelse Symbol =:= ';' of
+                                  true -> [];
+                                  false -> space()
+                              end;
+                          _ -> hardline
+                      end,
+            {[Opening, Blank, Text, Closing, More], Cursor2};
         false -> {[], Cursor}
     end;
 lead_trivia(Cursor, _Code) ->
     {[], Cursor}.
+
+%% The line break a lead of comments (lead_trivia/2) ends in, which, put
+%% outside an alignment or a nesting, puts what follows at the line the
+%% construct began on; none where its last comment stays beside what
+%% follows.
+closing_break([]) -> [];
+closing_break([_Opening, _Blank, _Text, Closing, []]) when Closing =:= hardline -> hardline;
+closing_break([_Opening, _Blank, _Text, _Closing, []]) -> [];
+closing_break([_Opening, _Blank, _Text, _Closing, More]) -> closing_break(More).
+
+%% Whether the line was ended by a comment after the code token before the
+%% cursor, a line comment or a block comment no token follows on its line.
+ends_in_comment(Cursor, Code) ->
+    {NextLine, _, _, _} = ern_lexer:position(next_token(Cursor, Code)),
+    case Cursor#cursor.previous of
+        line -> true;
+        block -> NextLine > Cursor#cursor.last_line;
+        _ -> false
+    end.
+
+%% Whether a comment ends a line before the cursor's next code token: one
+%% that ends the line of the token before, or one on a line of its own.
+comment_ends_line(#cursor{trivia = Trivia} = Cursor, Code) ->
+    {NextLine, NextColumn, _, _} = ern_lexer:position(next_token(Cursor, Code)),
+    ends_in_comment(Cursor, Code)
+        orelse case Trivia of
+                   [#trivium{line = Line, column = Column} | _] ->
+                       {Line, Column} < {NextLine, NextColumn};
+                   [] -> false
+               end.
+
+%% Whether what follows a comment that ends on line EndLine begins on that
+%% line, a comment of Trivia before the cursor's next token or the token,
+%% with what it is: a comment's kind or the token's symbol.
+followed_on_line(EndLine, Trivia, Cursor, Code) ->
+    Next = next_token(Cursor, Code),
+    {NextLine, NextColumn, _, _} = ern_lexer:position(Next),
+    case Trivia of
+        [#trivium{kind = Kind, line = Line, column = Column} | _]
+          when {Line, Column} < {NextLine, NextColumn} ->
+            {Line =:= EndLine, Kind};
+        _ ->
+            {NextLine =:= EndLine, ern_lexer:symbol(Next)}
+    end.
 
 %% Whether the comments before Next begin on the line after Last, each on
 %% the line after the one before, and a blank line follows them.
@@ -1230,7 +1291,10 @@ ends_before_gap(Last, _, {NextLine, _}, IsFirst) ->
 %% token: a line comment ends the line, a block comment need not, and is
 %% kept apart by a space from a token after it on its line but a closing
 %% bracket or a separator, and from the token before it but an opening
-%% bracket.
+%% bracket. A comment that ends its line, a block comment no token follows
+%% on its line among them, is not counted in the line's width, and neither
+%% is a block comment after an opening brace, whose line the brace's
+%% contents never share (report §11.6).
 trailing(#cursor{trivia = [#trivium{kind = Kind, line = Line, column = Column,
                                     end_line = EndLine, text = Text} | Rest]} = Cursor,
          Code, TokenLine)
@@ -1242,17 +1306,18 @@ trailing(#cursor{trivia = [#trivium{kind = Kind, line = Line, column = Column,
             NextSymbol = ern_lexer:symbol(Next),
             Apart = NextLine =:= EndLine andalso not is_closing(NextSymbol)
                 andalso NextSymbol =/= ',' andalso NextSymbol =/= ';',
-            Opened = is_opening(Cursor#cursor.previous),
+            EndsLine = NextLine > EndLine orelse Cursor#cursor.previous =:= '{',
             %% the space after a block comment is one with a space the
             %% layout puts there (ern_pretty)
-            Before = case Opened of
+            Before = case is_opening_bracket(Cursor#cursor.previous) of
                          true -> [];
                          false -> [space()]
                      end,
-            Comment = case {Kind, Apart} of
-                          {line, _} -> {suffix, <<" ", Text/binary>>};
-                          {block, true} -> [Before, Text, space()];
-                          {block, false} -> [Before, Text]
+            Comment = case {Kind, EndsLine, Apart} of
+                          {line, _, _} -> {suffix, <<" ", Text/binary>>};
+                          {block, true, _} -> {suffix, iolist_to_binary([Before, Text])};
+                          {block, false, true} -> [Before, Text, space()];
+                          {block, false, false} -> [Before, Text]
                       end,
             {More, Cursor1} = trailing(Cursor#cursor{trivia = Rest, last_line = EndLine,
                                                      previous = Kind}, Code, EndLine),

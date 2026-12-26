@@ -139,20 +139,16 @@ lex([Char | Rest], Line, Column, PreviousEnd, Acc, Lexing)
     lex(Rest, Line, Column + 1, PreviousEnd, Acc, Lexing);
 %% report §2.2: `///` begins a doc comment, `//!` a module's doc comment
 %% and `////` an ordinary one
-lex("////" ++ Rest, Line, Column, PreviousEnd, Acc, Lexing) ->
-    lex_line_comment("////", Rest, Line, Column, PreviousEnd, Acc, Lexing);
+lex("////" ++ _ = Input, Line, Column, PreviousEnd, Acc, Lexing) ->
+    lex_comment(Input, Line, Column, PreviousEnd, Acc, Lexing);
 lex("///" ++ Rest, Line, Column, PreviousEnd, Acc, Lexing) ->
     lex_doc(doc, Rest, Line, Column, PreviousEnd, Acc, Lexing);
 lex("//!" ++ Rest, Line, Column, PreviousEnd, Acc, Lexing) ->
     lex_doc(module_doc, Rest, Line, Column, PreviousEnd, Acc, Lexing);
-lex("//" ++ Rest, Line, Column, PreviousEnd, Acc, Lexing) ->
-    lex_line_comment("//", Rest, Line, Column, PreviousEnd, Acc, Lexing);
-lex("/*" ++ Rest, Line, Column, PreviousEnd, Acc, Lexing) ->
-    {Text, Rest1, EndLine, EndColumn} =
-        block_comment(Rest, 1, Line, Column + 2, Line, Column, "*/"),
-    Position = {Line, Column, {EndLine, EndColumn}, PreviousEnd},
-    lex(Rest1, EndLine, EndColumn, PreviousEnd,
-        with_comment(Lexing#lexing.comments, Text, Position, Acc), Lexing);
+lex("//" ++ _ = Input, Line, Column, PreviousEnd, Acc, Lexing) ->
+    lex_comment(Input, Line, Column, PreviousEnd, Acc, Lexing);
+lex("/*" ++ _ = Input, Line, Column, PreviousEnd, Acc, Lexing) ->
+    lex_comment(Input, Line, Column, PreviousEnd, Acc, Lexing);
 lex([Char | _] = Input, Line, Column, PreviousEnd, Acc, Lexing)
   when Char >= $0, Char =< $9 ->
     {Kind, Value, Rest, EndColumn} = number(Input, Line, Column),
@@ -218,15 +214,23 @@ illegal(Char) ->
 %% Comments
 %%
 
-%% A `//` or `////` comment runs to the end of its line.
-lex_line_comment(Opener, Input, Line, Column, PreviousEnd, Acc, Lexing) ->
-    {Body, Rest} = line(Input),
-    Text = Opener ++ Body,
-    EndColumn = Column + length(Text),
-    lex(Rest, Line, EndColumn, PreviousEnd,
-        with_comment(Lexing#lexing.comments, Text,
-                     {Line, Column, {Line, EndColumn}, PreviousEnd}, Acc),
-        Lexing).
+%% A comment between tokens, kept as a token where the lexing asks for
+%% comments.
+lex_comment(Input, Line, Column, PreviousEnd, Acc, Lexing) ->
+    {Text, Rest, EndLine, EndColumn} = comment(Input, Line, Column),
+    Position = {Line, Column, {EndLine, EndColumn}, PreviousEnd},
+    lex(Rest, EndLine, EndColumn, PreviousEnd,
+        with_comment(Lexing#lexing.comments, Text, Position, Acc), Lexing).
+
+%% Report §2.2: the comment Input begins with, a `//` or `////` comment,
+%% which runs to the end of its line, or a block comment: its text, what
+%% follows it, and the line and the column it ends at. The lexer reads a
+%% comment between tokens and one among a doc block's lines by it.
+comment("/*" ++ Rest, Line, Column) ->
+    block_comment(Rest, 1, Line, Column + 2, Line, Column, "*/");
+comment(Input, Line, Column) ->
+    {Text, Rest} = line(Input),
+    {Text, Rest, Line, Column + length(Text)}.
 
 %% Report §2.2: a doc block, of `///` lines or of `//!` lines, Kind, whose
 %% first line's text is Input, a token of its own; with `comments`, the
@@ -313,22 +317,17 @@ next_doc_line(_Kind, "//!" ++ _, _Line, _Column, _PreviousEnd, _Comments) ->
     no;
 next_doc_line(Kind, "//" ++ _ = Input, Line, Column, PreviousEnd, Comments) ->
     among_comment(Kind, Input, Line, Column, PreviousEnd, Comments);
-next_doc_line(Kind, "/*" ++ Rest, Line, Column, PreviousEnd, Comments) ->
-    {Text, Rest1, EndLine, EndColumn} =
-        block_comment(Rest, 1, Line, Column + 2, Line, Column, "*/"),
-    Comment = {comment, {Line, Column, {EndLine, EndColumn}, PreviousEnd},
-               unicode:characters_to_binary(Text)},
-    next_doc_line(Kind, Rest1, EndLine, EndColumn, PreviousEnd, [Comment | Comments]);
+next_doc_line(Kind, "/*" ++ _ = Input, Line, Column, PreviousEnd, Comments) ->
+    among_comment(Kind, Input, Line, Column, PreviousEnd, Comments);
 next_doc_line(_Kind, _Input, _Line, _Column, _PreviousEnd, _Comments) ->
     no.
 
-%% A line comment among a doc block's lines, and the next line after it.
+%% A comment among a doc block's lines, and the next line after it.
 among_comment(Kind, Input, Line, Column, PreviousEnd, Comments) ->
-    {Text, Rest} = line(Input),
-    EndColumn = Column + length(Text),
-    Comment = {comment, {Line, Column, {Line, EndColumn}, PreviousEnd},
+    {Text, Rest, EndLine, EndColumn} = comment(Input, Line, Column),
+    Comment = {comment, {Line, Column, {EndLine, EndColumn}, PreviousEnd},
                unicode:characters_to_binary(Text)},
-    next_doc_line(Kind, Rest, Line, EndColumn, PreviousEnd, [Comment | Comments]).
+    next_doc_line(Kind, Rest, EndLine, EndColumn, PreviousEnd, [Comment | Comments]).
 
 %% Report §2.2: a doc block's text, its lines joined by line feeds.
 -spec doc_text([doc_line()]) -> unicode:unicode_binary().

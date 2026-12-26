@@ -610,9 +610,9 @@ A directory named is no source root: the path shape is checked from it, and noth
 
 Only line breaks, the spaces between tokens and one spelling change. A field, not a path, given or matched by its own name alone, `seen = seen`, with no comment within it, is written as a pun, `=seen` (§5.6, §5.10), and a module that holds such a field is not in the layout. Every other token is written as it was written, so a literal keeps its spelling and a parenthesis stays.
 
-Every comment stays beside the token it was beside. A comment that ends a line is not counted in that line's width. No rule moves a comment or breaks a token, so a line passes 100 columns by a comment or by a token too long for it. A block comment on a line of code is one space apart from the tokens around it, but for none after an opening bracket and none before a closing bracket or a separator.
+Every comment stays beside the token it was beside. A comment that ends a line is not counted in that line's width. No rule moves a comment or breaks a token, so a line passes 100 columns by a comment or by a token too long for it. A block comment on a line of code is one space apart from the tokens around it, but for none after an opening bracket and none before a closing bracket or a separator. One that ends a line in the source ends it in the layout, and one that shares its line with what follows stays beside it.
 
-A blank line inside a construct is kept, one where there were several, except after an opening bracket and before a closing one. One blank line stands between two top-level declarations. A module's `use`s stand each on a line of its own, in the order written, with no blank line between two of them and one between the last and the first declaration.
+A blank line inside a construct is kept, one where there were several, except after an opening bracket or brace and before a closing one. One blank line stands between two top-level declarations. A module's `use`s stand each on a line of its own, in the order written, with no blank line between two of them and one between the last and the first declaration.
 
 A module's doc block stands with one blank line after it. Any other doc block stands directly above what it documents, and no blank line stands among a doc block's lines, where a comment among them stays. A comment above a doc block stands one blank line apart from the block. A comment between a doc block and what it documents stands with no blank line on either side. A doc block's text is kept as written, but each Ernest example in it that §11.2 reads as an example, or that parses as a module, is laid out as one, each of its lines measured with the indentation and the `/// ` or `//! ` before it; any other is left as it is.
 
@@ -631,7 +631,7 @@ The layout indents by steps of four spaces, and fits a line within 100 columns w
 
   The first item stays on the bracket's line, each further item stands under it, and the closing bracket ends the last item's line. The outermost bracket breaks first, and of two on one line the first. A bracket of one item does not break.
 
-  A comment before the first item that ends its line, a doc block among them, puts that item on a line of its own, and the items a step in.
+  A comment before the first item, a doc block among them, puts that item on a line of its own, and the items a step in.
 - **A last item that opens a brace keeps the items on the bracket's line** where that line fits up to the brace, as a lambda whose body is a `match` does. The brace and the bracket close together.
 
   An item opens a brace when it is a `match`, a `receive` or a block, or a lambda, a call or a constructor whose body, last argument or last field opens one. A list, a tuple, a bitstring, a parenthesized expression, an operation and an `if` open none, and neither does an item that goes on past its brace, a bitstring's segment with a size or a type among them.

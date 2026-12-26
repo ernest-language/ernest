@@ -123,12 +123,11 @@ print([{Indent, Mode, Layout} | Rest], Printer) ->
         {hug_first, Opening, Following, _} when Mode =:= flat ->
             print([{Indent, flat, [Opening, Following]} | Rest], Printer);
         {hug_first, Opening, Following, Otherwise} ->
+            Group = {Indent, break, {group, Following}},
             case hugged_first(Indent, Opening, Following, Rest, Printer) of
-                {true, Closed, After} -> print(After, Closed);
+                true -> print([{Indent, break, Opening}, Group | Rest], Printer);
                 false -> print([{Indent, break, Otherwise} | Rest], Printer)
             end;
-        %% where a hug_first's first item has closed its brace
-        {closed, Ref} -> throw({closed, Ref, Printer, Rest});
         {choice, Kind, First, Second} ->
             case accept(Kind, [{Indent, break, First}, {Indent, break, mark} | Rest], Printer) of
                 true -> print([{Indent, break, First} | Rest], Printer);
@@ -147,28 +146,51 @@ print([{Indent, Mode, Layout} | Rest], Printer) ->
 %% Report §11.6: a first item that opens a brace keeps the bracket's line
 %% where that line fits up to the brace and the items after it fit after
 %% the closing brace on its line. A trial of the bracket's line, as a
-%% hug's, then the bracket printed up to the brace's close, where
-%% Following must fit flat, as a group asks of its line; the printer at
-%% that close and what remains, which prints on from it.
+%% hug's; then Following must fit flat, as a group asks of its line, on
+%% the line the brace closes, which is read from the end of Opening, so
+%% that what stands inside the braces is laid out once.
 hugged_first(Indent, Opening, Following, Rest, Printer) ->
     Group = {Indent, break, {group, Following}},
-    case accept(hug, [{Indent, break, Opening}, {Indent, break, mark}, Group | Rest], Printer) of
-        false -> false;
-        true ->
-            Ref = make_ref(),
-            try print([{Indent, break, Opening}, {Indent, break, {closed, Ref}}, Group | Rest],
-                      Printer) of
-                _ -> false
-            catch
-                throw:{closed, Ref, Closed, After} ->
-                    Room = Closed#printer.width - column(Closed),
-                    case Closed#printer.suffixes =:= []
-                        andalso fits(Room, [{Indent, flat, Following} | Rest]) of
-                        true -> {true, Closed, After};
-                        false -> false
-                    end
-            end
-    end.
+    accept(hug, [{Indent, break, Opening}, {Indent, break, mark}, Group | Rest], Printer)
+        andalso case last_line(Opening, Indent, []) of
+                    {broken, LineIndent, Tail} ->
+                        fits(Printer#printer.width - LineIndent,
+                             [{LineIndent, flat, Tail}, {Indent, flat, Following} | Rest]);
+                    _ -> false
+                end.
+
+%% The last line of a layout printed in break mode at Indent, After
+%% following it: {broken, LineIndent, Tail}, the indentation of its last
+%% line break and what stands after it; {whole, Tail} where it holds no
+%% line break; unknown where a group, an alignment or the like decides
+%% it. A choice is read as its first layout, which a hug_first's trial of
+%% the line that ends in its brace takes for each choice on the way to the
+%% brace's close: a lambda's body, and a call's or a constructor's last
+%% item.
+last_line(Text, _Indent, After) when is_binary(Text) ->
+    {whole, [Text | After]};
+last_line(Layouts, Indent, After) when is_list(Layouts) ->
+    last_line_of(lists:reverse(Layouts), Indent, After);
+last_line(hardline, Indent, After) ->
+    {broken, Indent, After};
+last_line(blank, _Indent, After) ->
+    {whole, After};
+last_line({suffix, _} = Suffix, _Indent, After) ->
+    {whole, [Suffix | After]};
+last_line({nest, More, Inner}, Indent, After) ->
+    last_line(Inner, Indent + More, After);
+last_line({choice, _, First, _}, Indent, After) ->
+    last_line(First, Indent, After);
+last_line(_, _Indent, _After) ->
+    unknown.
+
+last_line_of([Last | Earlier], Indent, After) ->
+    case last_line(Last, Indent, After) of
+        {whole, Tail} -> last_line_of(Earlier, Indent, Tail);
+        Line -> Line
+    end;
+last_line_of([], _Indent, After) ->
+    {whole, After}.
 
 %%
 %% Writing
@@ -214,8 +236,8 @@ text(Text, _Indent, Printer) ->
 
 append(Text, Printer) ->
     Column = case binary:split(Text, <<"\n">>, [global]) of
-                 [One] -> Printer#printer.column + string:length(One);
-                 Parts -> string:length(lists:last(Parts))
+                 [One] -> Printer#printer.column + columns(One);
+                 Parts -> columns(lists:last(Parts))
              end,
     Printer#printer{line = [Text | Printer#printer.line], column = Column, started = true}.
 
@@ -251,6 +273,10 @@ without_laid_spaces([]) ->
 is_space(Text) ->
     string:trim(Text, both, " ") =:= <<>>.
 
+%% The columns a text takes, one a code point (report §11.5).
+columns(Text) ->
+    length(unicode:characters_to_list(Text)).
+
 %%
 %% Fitting
 %%
@@ -275,8 +301,8 @@ fits(Room, [{Indent, Mode, Layout} | Rest], Ended) ->
         Text when is_binary(Text) ->
             case {Ended andalso not is_space(Text), binary:split(Text, <<"\n">>)} of
                 {true, _} -> false;
-                {false, [One]} -> fits(Room - string:length(One), Rest, Ended);
-                {false, [First, _]} -> Room - string:length(First) >= 0
+                {false, [One]} -> fits(Room - columns(One), Rest, Ended);
+                {false, [First, _]} -> Room - columns(First) >= 0
             end;
         Layouts when is_list(Layouts) ->
             fits(Room, [{Indent, Mode, Part} || Part <- Layouts] ++ Rest, Ended);
@@ -303,7 +329,6 @@ fits(Room, [{Indent, Mode, Layout} | Rest], Ended) ->
         {whole, _} -> true;
         {hug_first, Opening, Following, _} ->
             fits(Room, [{Indent, Mode, [Opening, Following]} | Rest], Ended);
-        {closed, _} -> fits(Room, Rest, Ended);
         {suffix, _} -> fits(Room, Rest, true)
     end.
 

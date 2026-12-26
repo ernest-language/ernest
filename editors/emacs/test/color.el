@@ -52,6 +52,9 @@ fn named(kind : Int, x : receiving) : receiving = if kind > 0 then receiving els
 let wrong = f(type, abstract, foreign, record.export)
 let use = SecretBox.seal
 fn gleam() = { use x <- f(); x }
+fn Stack.push(s : Stack, x : Int) : Stack = s
+let Stack.empty = 1
+fn Stack.compare(a : Stack, b : Stack) : Order = Equal
 "
   "A buffer holding one of everything the keywords claim to paint.")
 
@@ -91,6 +94,11 @@ fn gleam() = { use x <- f(); x }
   ;; an operator a type declares, report §4.8
   (ernest-color-painted "Int.<>" 'font-lock-type-face)
   (ernest-color-painted "<>(a" 'font-lock-function-name-face)
+  ;; a member is an operator, `compare' or `negate', and a `let' declares
+  ;; none (report §4.5, Appendix A's DeclName and LetDecl)
+  (ernest-color-painted "compare(a : Stack" 'font-lock-function-name-face)
+  (ernest-color-painted "push(s" nil)
+  (ernest-color-painted "empty = 1" nil)
   ;; the prefix is lowercase, report §2.5
   (ernest-color-painted "0X1F" nil)
   (ernest-color-painted "`C:" 'font-lock-string-face)

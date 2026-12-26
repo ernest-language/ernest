@@ -81,6 +81,64 @@ fn f() : Int = {
             2;
     y
 }
+")
+    ;; a block comment that opens a line stays beside what follows it; a
+    ;; closing bracket after a comment stands at its construct's line, and
+    ;; a comment in an empty bracket a step in; a block comment after a
+    ;; brace ends its line, and a block whose brace a comment puts on the
+    ;; next line stands a step in (report §11.6)
+    ("comments-and-brackets.ern" . "fn f(x) =
+    g(x,
+      /* force */ true,
+      /* deep */ false)
+
+let primes =
+    [2,
+     3
+     // 5,
+    ]
+
+let empty : List(Int) =
+    [
+        // 2,
+    ]
+
+fn e() : Int =
+    f( // a
+        x,
+        y
+        // c
+    )
+
+fn m(xs) =
+    List.each(xs, fn(x) = { /* c */
+        h(x);
+        g(x)
+    })
+
+fn h(x) =
+    if x then // why
+        {
+            1
+        } else
+            2
+
+fn k() = // c
+    {
+        1;
+        2
+    }
+
+fn n(x) =
+    match x {
+        A -> // c
+            {
+                1;
+                2
+            }
+      | _ ->
+            3
+    }
 "))
   "Texts as `ern format' lays them out, each its name and its text.")
 
