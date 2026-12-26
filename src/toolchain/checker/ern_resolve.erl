@@ -26,8 +26,8 @@
 %% checker, whose rules for them read which binding hides a name.
 -module(ern_resolve).
 
--export([resolved/3, resolved/4, uses/1, qualifiers/3, shortest/4, use_form/3, too_long/4,
-         out_of_reach/6, refused_use/4, toolchain_named/3, name_span/2]).
+-export([resolved/3, resolved/4, uses/1, is_resolved_as/3, is_use_long/3, shortest/4,
+         use_form/3, too_long/4, out_of_reach/6, refused_use/4, toolchain_named/3, name_span/2]).
 
 -export_type([is_namespace/0, uses/0, resolution/0, named/0, writer/0]).
 
@@ -64,9 +64,8 @@
 %% target resolves to and each qualified name's namespace the one it
 %% resolves to from OwnNamespace, its `written` the namespace as the source
 %% writes it; what the `.erc` records, each `use`'s target and each
-%% qualifier the source writes with the namespace it resolves to, but a
-%% qualifier a `use` routes, which its target decides; and the error of
-%% each name written longer than its shortest resolving form. A target so
+%% qualifier the source writes with the namespace it resolves to; and the
+%% error of each name written longer than its shortest resolving form. A target so
 %% written is a `use` §4.2 refuses, and refused_use/4's.
 -spec resolved([tuple()], [atom()], is_namespace()) ->
           {[tuple()], [resolution()], [ern_diagnostic:diagnostic()]}.
@@ -91,8 +90,7 @@ resolved(Parsed, OwnNamespace, Given, IsNamespace) ->
     {Rewritten, Errors} = rewritten(Targeted, Resolved, []),
     {Rewritten,
      [{{use, Target}, Namespace} || {Target, Namespace} <- lists:zip(Targets, Found)]
-     ++ [{Qualifier, Namespace} || {[First | _] = Qualifier, {Namespace, _}} <- WithShortest,
-                                   not is_map_key(First, Uses)],
+     ++ [{Qualifier, Namespace} || {Qualifier, {Namespace, _}} <- WithShortest],
      lists:sort(Errors)}.
 
 %% Each `use` of Declarations holding the namespace its target resolved
@@ -130,25 +128,39 @@ declared_names(#alias_declaration{name = Name}) ->
 declared_names(_) ->
     [].
 
-%% Report §11.1, §11.2: each of Recorded, a qualifier or a `use`'s target
-%% as a `.erc` records them (resolved/3), with the namespace it resolves to
-%% from OwnNamespace in the tree as it now is, by which the shell's reload
-%% finds a module `ern build` recompiles though its source is as it was. A
-%% qualifier recorded is one no `use` routes, and a target is looked up
-%% without the `use`s, so none is read.
--spec qualifiers([[atom(), ...] | {use, [atom(), ...]}], [atom()], is_namespace()) ->
-          [resolution()].
-qualifiers(Recorded, OwnNamespace, IsNamespace) ->
-    {Resolved, _} = lists:mapfoldl(fun(Key, Probed) ->
-                                       {Namespace, Probed1} = looked_up(written_of(Key),
-                                                                        OwnNamespace, IsNamespace,
-                                                                        Probed),
-                                       {{Key, Namespace}, Probed1}
-                                   end, #{}, Recorded),
-    Resolved.
+%% Report §11.1, §11.2: whether what a `.erc` records of the names its
+%% source writes, Recorded (resolved/3), holds from OwnNamespace in the tree
+%% as it now is: each qualifier and each `use`'s target resolves as it did,
+%% and none is longer than its shortest form there, by which the shell's
+%% reload finds a module `ern build` recompiles though its source is as it
+%% was.
+-spec is_resolved_as([resolution()], [atom()], is_namespace()) -> boolean().
+is_resolved_as(Recorded, OwnNamespace, IsNamespace) ->
+    Targets = [Resolution || {{use, _}, _} = Resolution <- Recorded],
+    {Found, Probed} = lists:mapfoldl(fun({{use, Target}, _}, Acc) ->
+                                         looked_up(Target, OwnNamespace, IsNamespace, Acc)
+                                     end, #{}, Targets),
+    Uses = maps:from_list([{lists:last(Namespace), Namespace} || Namespace <- Found]),
+    Qualifiers = [Qualifier || {[_ | _] = Qualifier, _} <- Recorded],
+    {WithShortest, _} = with_shortest(Qualifiers, {OwnNamespace, Uses, IsNamespace}, Probed),
+    Recorded =:= [{Key, Namespace} || {{Key, _}, Namespace} <- lists:zip(Targets, Found)]
+                     ++ [{Qualifier, Namespace} || {Qualifier, {Namespace, _}} <- WithShortest]
+        andalso not lists:any(fun({Qualifier, {_, Shortest}}) ->
+                                  Shortest =/= none andalso length(Shortest) < length(Qualifier)
+                              end, WithShortest)
+        andalso not is_use_long(Recorded, OwnNamespace, IsNamespace).
 
-written_of({use, Target}) -> Target;
-written_of(Qualifier) -> Qualifier.
+%% Report §4.2, §11.1: whether a `use` whose target Recorded holds
+%% (resolved/3) shortens nothing in the module OwnNamespace, or writes its
+%% target longer than its shortest form, which refused_use/4 refuses.
+-spec is_use_long([resolution()], [atom()], is_namespace()) -> boolean().
+is_use_long(Recorded, OwnNamespace, IsNamespace) ->
+    lists:any(fun({{use, Target}, Namespace}) ->
+                      Short = target_form(Namespace, {OwnNamespace, #{}, IsNamespace}),
+                      length(Short) =:= 1 orelse length(Short) < length(Target);
+                 (_) ->
+                      false
+              end, Recorded).
 
 %% Report §4.2: the shortest form of a namespace from OwnNamespace under
 %% the module's `use`s, Uses, which the code a diagnostic writes takes
@@ -465,10 +477,12 @@ out_of_reach(#diagnostic{unknown_namespace = [_ | _] = Namespace, help = undefin
             use_hidden(Diagnostic, Target, {OwnNamespace, Uses, IsNamespace}, AtRoot, Writer);
         [] ->
             %% the shortest qualifier of the namespace, since a longer is
-            %% an error of its own
-            case lists:sort([{length(Written), Written}
-                             || {Key, Found} <- Resolved, Found =:= Namespace,
-                                Written <- [written_of(Key)]]) of
+            %% an error of its own, none that a `use` routes, whose target
+            %% was looked up
+            Outward = [Target || {{use, Target}, Found} <- Resolved, Found =:= Namespace]
+                ++ [Written || {[First | _] = Written, Found} <- Resolved, Found =:= Namespace,
+                               not is_map_key(First, Uses)],
+            case lists:sort([{length(Written), Written} || Written <- Outward]) of
                 [{Length, [First | _]} | _] when Length < length(Namespace) ->
                     Hiding = lists:sublist(Namespace, length(Namespace) - Length + 1),
                     case AtRoot(First) of

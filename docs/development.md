@@ -110,7 +110,8 @@ src/libs/          the first-party libraries, each a source root whose build end
                    crypto, ets, json, markdown, which needs ansi, proxy, regex,
                    time, uri and utilization; json, uri and regex each hold their
                    shim beside their Ernest, ern_json.erl, ern_uri.erl and
-                   ern_regex.erl, regex with its tests under test/
+                   ern_regex.erl, and these and markdown hold the tests the host
+                   alone can make under test/
 src/shell/         the shell as Ernest source under ernest/, its host half
                    ern_shell.erl, whose tests stand under test/, and README.md, which
                    guides a reader through the code; beside the shell, ern unpack's

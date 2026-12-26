@@ -44,13 +44,9 @@ One question at a time, after Christmas. Each stands with what is recommended.
 - **C3 1**: a false guard on an or-pattern. The code tries the next alternative where the host can test the guard, and the next clause where it cannot. §5.9 says "falls through to the next clause". Recommended: the first alternative whose pattern matches and whose guard holds, in a `match` and a `receive` alike, since the host gives a `receive` no other rule. §5.9's sentence is written first and read cold.
 - **E2 28**: a search for `"\n"` does not find the line end of a CR LF, one grapheme (E.5). *A Search Matches Whole Graphemes* of 2026-10-01 kept it so, and left out Erlang's rule, which finds a line feed in that pair alone. The review adds evidence: E2 2, E3a 8 and the known issue on the shell's keys are three defects of this one cause, in Ernest's own code. Recommended: Erlang's rule for that pair.
 - **E1 3**: `Fs.remove` of a directory that is not empty answers `Exists`, whose text is `already exists`. E.1 defines `Exists` as a path that names something where nothing may stand. Recommended: `Other("directory not empty")`, the host's words, and E.17's sentence with it.
-- **T 2**: `:reload` says `no source has changed` after an edit in a package, and also once `ern build` has built it. Recommended: `:reload` takes a package's newer compiled module, and names a package whose source is newer than its build, with `ern build`.
-- **T 6, 11, 12**: `ern install`. An error in `ern install dir` names the installation's copy, which the job then removes. A version replaced by another is not said. The installed packages cannot be listed without the right to write the installation. Recommended: the file under the directory given, one line where a version is replaced, and a listing that writes nothing where every build is current.
-- **T 10**: `:set rows n` counts the rows the shell draws again, and hides nothing. Recommended: the setting goes, since `:output` already sends a program's output elsewhere.
-- **T 13**: `Tab` after `:load` offers the modules under the source root alone, and `:load` takes a package's too. Recommended: it offers the named packages' modules, and not the libraries', which are in scope unloaded.
 - **C6b 2**: two `Code.load`s at once race. One is refused, or a binding is evaluated twice. One load at a time mends it, as the shell has it (§11.2). The report does not say what a load asked for within a load does, by a binding that calls `Code.load` or by a process it starts, which works today. Recommended: such a load runs at once, as part of the one in progress, and every other waits, the shell's among them. What it costs: a binding that never ends then holds every later load on the node. E.28's sentence is written first.
 - **B 4**: `the binding Work.limit has no value here` is a peer's text, read on the node that asked, where the value is. E.1 quotes four such texts. Recommended: `has no value on the peer store` where the asker reads it, and `here` in the peer's own line. E.1's texts and §8.7's sentence are written first.
-- **B 6 to 15**: what an output leaves out. Recommended to take, first where a process waits: its queued messages (6), its frame under `:processes` (7), and the ended callee as `Io.show` writes a process (8). Then what went wrong: why a dial failed (9), the outermost frames of a cut trace (10), and the case `ern test` ran at a signal (11). Then the program's own frame in `Killed` (12), the term a check refused (13), and a line's number and an ended peer's words (15). That the host ended a process by a link (14) is read in the code first.
+- **B 9 to 15**: what an output leaves out. Recommended to take, first what went wrong: why a dial failed (9), the outermost frames of a cut trace (10), and the case `ern test` ran at a signal (11). Then the program's own frame in `Killed` (12), the term a check refused (13), and a line's number and an ended peer's words (15). That the host ended a process by a link (14) is read in the code first.
 
 ### To fix, by build
 
@@ -111,15 +107,16 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The builder, the shared code and the pages**
 
-- **C6b 1, 3**: a stale `.erc` is no module for a name's look-up, and an incremental build refuses what a clean one does. §11.1's sentences are written first.
-- **C6b 4, 5, 6**: a help lost beside `lib`, a link replaced, and an internal error.
-- **C6b 8**: a damaged `.erc` refused in words, built with S1 5, whose function it is. Done 2026-12-25.
-- **T 4**: `ern test` of a directory that holds sources and no `.erc` is refused as a source named alone is, `build it first: ern build src`. §11.2 says so.
-- **T 3, 5, 22**: a path in a package the job did not read is refused, with what to write (the log's *A Path in a Package the Job Did Not Read, Decided*). §11.1, §11.2, §11.4 and §11.9 say so. T 20 stays.
-- **T 7**: a package under `lib` that is not built has the ending an installed one has.
-- **T 15, 18, 19**: a manifest that is not JSON says its line and column, a stale module's refusal says the place in the source, and "build it again" has one text.
-- **B 5**: where the initializer spawns, the help of `cyclic-initializer` says to use `self()` or to pass the address.
-- **C6b 14, 15, 16, 18, 19, 20, 22**: comments, names and code written twice.
+- **C6b 1, 3**: a stale `.erc` is no module for a name's look-up, and an incremental build refuses what a clean one does. §11.1's sentences are written first. Done 2026-12-26.
+- **C6b 4, 5, 6**: a help lost beside `lib`, a link replaced, and an internal error. Done 2026-12-26.
+- **C6b 8**: a damaged `.erc` refused in words, built with S1 5, whose function it is. Done 2026-12-25. The documentation chunk's shape followed on 2026-12-26. Damage in the host's own chunks is a known issue.
+- **S2 9**: a documentation chunk of another shape is refused in words, with C6b 8. Done 2026-12-26.
+- **T 4**: `ern test` of a directory that holds sources and no `.erc` is refused as a source named alone is, `build it first: ern build src`. In a package's `src` both go on, `, then ern test build`, since the build writes to `build`. §11.2 says so. Done 2026-12-26.
+- **T 3, 5, 22**: a path in a package the job did not read is refused, with what to write (the log's *A Path in a Package the Job Did Not Read, Decided*). §11.1, §11.2, §11.4 and §11.9 say so. T 20 stays. Done 2026-12-26.
+- **T 7**: a package under `lib` that is not built has the ending an installed one has. Done 2026-12-26.
+- **T 15, 18, 19**: a manifest that is not JSON says its line and column, a stale module's refusal says the place in the source, and "build it again" has one text. Done 2026-12-26.
+- **B 5**: where the initializer spawns, the help of `cyclic-initializer` says to use `self()` or to pass the address. Done 2026-12-26.
+- **C6b 14, 15, 16, 18, 19, 20, 22**: comments, names and code written twice. Done 2026-12-26.
 
 **The command line**
 
@@ -130,6 +127,7 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 - **T 14**: `--verbose` names the module a `foreign fn` reached, and `_index.md`.
 - **C6a 9**: the test reads the text and not the status alone.
 - **C6a 11, 12, 13, 14, 16, 17, 18, 19, 20**: names, comments, a help and tests written twice.
+- **T 6, 11, 12**: `ern install` names the file under the directory given and the version replaced, and lists where it may not write (the log's *`ern install` Names the Given File, the Version Replaced and the Packages, Decided*).
 
 **The shell's Erlang**
 
@@ -138,9 +136,13 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 - **T 8, 9**: `:load` lists its modules in the order they were evaluated, and a failed `:reload` says the modules that depend on the failed one.
 - **C5 4**: the test presses `Tab` where the listing would hold the name.
 - **C5 9 to 23; H 18**: comments, names and code written twice.
+- **T 2**: `:reload` takes a newer compiled form, and one older than its source is said (the log's *`:reload` Takes a Newer Compiled Form, Decided*).
+- **B 6, 7, 8**: the queued messages, the frame under `:processes`, and an ended callee by its number (the log's *What Is Said of a Process That Waits or Has Ended, Decided*).
 
 **The shell's Ernest**
 
+- **T 10**: `:set rows` and the kept rows go, first in the build (the log's *`:set rows` and the Kept Rows Go, Decided*).
+- **T 13**: `Tab` offers every module `:load` takes, the toolchain's libraries among them, which are not in scope unloaded (the log's *`Tab` Offers What `:load` Takes, Decided*).
 - **E2 2, 3, 4, 5, 9, 10**: a program's CR LF drawn again at every key, a history search left in the transcript, `Shift-Tab`'s brief, a name in bold, a command behind a space, and `failed`.
 - **E2 8**: a `\r` that no `\n` follows starts the unfinished line again, as a terminal does. shell.md says so.
 - **E2 11**: shell.md says that an abbreviation takes the first letters of a name's words, and a listing's `module` and `namespace` names stand in bold.

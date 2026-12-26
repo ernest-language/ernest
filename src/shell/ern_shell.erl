@@ -2671,11 +2671,16 @@ function_entries(Entries) ->
 %% the session can name no compiled module there.
 module_docs(Session, Namespace) ->
     case beam_of(Session, Namespace) of
-        none ->
-            [];
-        Beam ->
-            {ok, {docs_v1, _, _, _, _, _, Entries}} = ern_docs:read(Beam),
-            Entries
+        none -> [];
+        Beam -> documentation_entries(Beam)
+    end.
+
+%% The entries of the documentation of the module of Beam; none where the
+%% documentation cannot be read (ern_docs:read/1).
+documentation_entries(Beam) ->
+    case ern_docs:read(Beam) of
+        {ok, {docs_v1, _, _, _, _, _, Entries}} -> Entries;
+        {error, _} -> []
     end.
 
 %% Report §11.4: the lines of each type's code block on its page, by the
@@ -2749,7 +2754,7 @@ page_lines(QualifiedName, Info, Pages, TypeState) ->
     case maps:find(lists:last(QualifiedName), Pages) of
         {ok, [<<Plain:Size/binary, Rest/binary>> | Lines]} ->
             [<<Named/binary, Rest/binary>> | Lines];
-        error ->
+        _ ->
             [Named]
     end.
 
@@ -3403,8 +3408,8 @@ parameters(Session, Namespace, Name) ->
     end.
 
 entry_parameters(Beam, EntryName) ->
-    {ok, {docs_v1, _, _, _, _, _, Entries}} = ern_docs:read(Beam),
-    case [Params || {{function, Key, _}, _, _, _, #{params := Params}} <- Entries,
+    case [Params || {{function, Key, _}, _, _, _, #{params := Params}}
+                        <- documentation_entries(Beam),
                     atom_to_binary(Key) =:= EntryName] of
         [Params | _] -> Params;
         [] -> none
@@ -3542,7 +3547,7 @@ constructor_type(QualifiedName, Session) ->
 module_head(Session, Segments) ->
     case beam_of(Session, Segments) of
         none -> none;
-        Beam -> {ok, ern_page:module_head(Beam)}
+        Beam -> ern_page:module_head(Beam)
     end.
 
 prelude_doc([]) ->
@@ -4331,11 +4336,10 @@ refused_form(Session, Compiled, #placing{interfaces = Interfaces, placed = Place
 %% module (load_refusals/2), as `ern run` refuses it in place of this.
 compiled_refusals(#compiled{namespace = Namespace, chunk = #{deps := DependencyHashes} = Chunk},
                   Interfaces, StdlibHash) ->
-    Name = ern_namespace:text(Namespace),
-    [Name ++ " was compiled against another standard library; build " ++ Name ++ " again"
+    Against = ern_namespace:text(Namespace) ++ " was compiled against another ",
+    [Against ++ "standard library" ++ ern_build:compiles_again(Namespace)
      || not lists:member(maps:get(stdlib, Chunk, none), [none, StdlibHash])]
-        ++ [Name ++ " was compiled against another " ++ ern_namespace:text(Dependency)
-                ++ "; build " ++ Name ++ " again"
+        ++ [Against ++ ern_namespace:text(Dependency) ++ ern_build:compiles_again(Namespace)
             || {Dependency, Hash} <- DependencyHashes,
                [Interface | _] <- [held_interfaces(Dependency, Interfaces)],
                ern_interface:hash(Interface) =/= Hash].
@@ -4859,14 +4863,13 @@ reload_changed(#session{source_hashes = SourceHashes, source_expected = Expected
 
 %% Report §11.1, §11.2: whether a qualified name of a loaded module, or a
 %% `use`'s target, would now resolve to another namespace than its compiled
-%% form records, a module added or gone beside it, where `ern build`
-%% recompiles it (§4.2); a name a `use` routes is recorded by its target.
+%% form records, or be refused as longer than its shortest form, a module
+%% added or gone beside it, where `ern build` recompiles it (§4.2).
 is_resolved_otherwise(#session{source_root = SourceRoot} = Session, Namespace) ->
     case recorded(Session, Namespace) of
         #{resolved := Resolved} ->
             IsNamespace = ern_build:namespace_test(hd(Namespace), SourceRoot, load_path(Session)),
-            ern_resolve:qualifiers([Written || {Written, _} <- Resolved], Namespace, IsNamespace)
-                =/= Resolved;
+            not ern_resolve:is_resolved_as(Resolved, Namespace, IsNamespace);
         #{} ->
             false
     end.
@@ -5226,9 +5229,8 @@ current_candidate(#session{source_root = SourceRoot} = Session,
     try ern_build:dependency_interfaces(Namespace, Dependencies, Interfaces,
                                         load_path(Session), SourceRoot, shell) of
         DependencyInterfaces ->
-            Against = {lists:sort([{Dependency, ern_interface:hash(Interface)}
-                                   || {Dependency, Interface} <- DependencyInterfaces]),
-                       [Interface || {_, Interface} <- DependencyInterfaces],
+            {DependencyHashes, UsedInterfaces} = ern_build:compiled_against(DependencyInterfaces),
+            Against = {DependencyHashes, UsedInterfaces,
                        #{stdlib => ern_prelude:stdlib_hash(),
                          compiler => ern_build:compiler_build()}},
             case [Dependency || {Dependency, _} <- DependencyInterfaces,
@@ -5255,15 +5257,16 @@ first_qualified([{Root, Erc} | Candidates], Module, Digest, Against) ->
 %% qualifies: of this module, compiled from this source by the path it
 %% records from Root, the source's digest the one it records, never a
 %% time, which two machines keep by two clocks, each qualifier resolving
-%% to the namespace it records (§4.2); and compiled against the
-%% interfaces and the standard library of Against, by the build of `ern`
-%% it holds, as the build's own recompile rule compares them (§11.1), so
-%% that a form another build of `ern` wrote keeps no defect this one has
-%% fixed; and code the host will load as the module's unit, as the build's
-%% rule asks it too (§11). A file that cannot be read is none, one whose
-%% name reaches no regular file or whose records are not of their kinds
-%% among them (ern_job:regular_bytes/1, ern_build:interface_chunk/1), and
-%% the module is compiled from its source.
+%% to the namespace it records, in its shortest form (§4.2); compiled
+%% against the interfaces and the standard library of Against, by the build
+%% of `ern` it holds, as the build's own recompile rule compares them
+%% (§11.1); and code the host will load as the module's unit, as that rule
+%% asks too (§11). A file that cannot be read is none, one whose name
+%% reaches no regular file or whose records are not of their kinds among
+%% them (ern_job:regular_bytes/1, ern_build:interface_chunk/1), and the
+%% module is compiled from its source.
+qualified_form(_Root, _Erc, #build_module{is_shortest = false}, _Digest, _Against) ->
+    none;
 qualified_form(Root, Erc, Module, Digest, Against) ->
     case ern_job:regular_bytes(Erc) of
         {ok, Beam} -> compiled_against(Root, Erc, Beam, Module, Digest, Against);

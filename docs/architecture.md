@@ -430,25 +430,26 @@ A library under `src/libs/` stands on the host as the standard library does. The
 
 `load_path/1` is every job's load path past the roots the job puts first, `with_root/2`, and gives a `#load_path{}` no other module looks inside. The path holds the options' directories first, then those of the named packages of the root package the job read, `ern_package:packages/1`. After them it holds the build of each library, which `ern_tree:libraries/0` lists (§11.1, §11.2, §11.9).
 
-Every lookup by namespace asks `looked_in/3` where to look, a module found out of its place refused by `found_out_of_place/4`, and a node's start walks the load path through `compiled_on/1` (§11.9).
+Every lookup by namespace asks `looked_in/3` where to look, a module found out of its place refused by `found_out_of_place/4`, and a node's start walks the load path through `compiled_on/1` (§11.9). To a build and to `ern doc` a stale compiled form is no module, whoever asks whether one stands at a namespace (`is_compiled/3`, §11.1), and a module they find nowhere is refused with the stale form at its place (`stale_ended/4`).
 
 `ern_job` holds what §11 says of every job:
 
 - a refusal (`fail/1`);
 - a path made absolute (`absolute/1`);
+- the walk of a directory, by one rule of what is passed over (`sources/1`, `outputs/2`, `entries/2`, §11.1, §11.9);
 - a file read where it is a regular file (`regular_bytes/1`), and a file written whole (`write_whole/2`, `write_output/2,3`);
 - the job's escape (`control_free/1`) and the path a line shows (`shown/1`);
 - a shell's access to its source root (`read_through/2`).
 
 `ern_cli:root_package/3` looks for a manifest's name once, as a job that reads one begins, and gives the job's options its root package. The options carry the named packages, and the lines `--verbose` says, as data. `ern_package:read/4` reads the package and refuses it whole. It refuses a running `ern` earlier than the package's `ernest` first and alone, but in the installation's package (`held_to_release/3`). Of these jobs `ern build` alone holds the package to the build's rules.
 
-A job that reads no manifest of the working directory, but `ern unpack`, reads the installation's package's, `ern_tree:build("package")`; a job with neither loads nothing more (§11.9). `ern install` and `ern uninstall` read the installation's package with the build's rules, in their own words (`rule_words/3`).
+A job that reads no manifest of the working directory, but `ern unpack`, reads the installation's package's, `ern_tree:build("package")`; a job with neither loads nothing more (§11.9). A path such a job is given that stands in a package is refused by the manifest's name alone (`ern_cli:package_above/1`, §11.1, §11.2). `ern install` and `ern uninstall` read the installation's package with the build's rules, in their own words (`rule_words/3`).
 
 `ern build` started in a root package builds its named packages first, in `ern_package:built_order/1`'s order (`ern_build:packages_built/4`), a module that fails or is not compiled held in the package's `failed` (`is_failed/2`). The root package's `src` and `build` are the roots of a path under that `src` (§11.1, §11.9). Where a namespace is looked for, what a job takes of its root package and how the named packages are built are [`design/code.md`](design/code.md)'s *Loading at run time*.
 
 Each job that runs Ernest, `ern unpack`, `ern install` and `ern uninstall` among them, also installs `ern_signals`, for a test that calls the job, and lowers the host's logger to warnings (`run_started/0`).
 
-- **`ern build`** (§11.1): `modules_of/4` finds the modules, and `parse_all/3` parses each to find what it uses. The parse keeps none of a module's declarations, which the module's turn parses again where the module is not current (`build/9`). `order/2` puts each module after those it uses, and otherwise in the order of their paths (`ordered/2`). It orders them over a `digraph` that holds the build root's and the load path's modules too (`recorded_uses/4`), and `module_cycle/1` refuses a cycle. A checked module is written once every module its forms name is checked (`built/4`).
+- **`ern build`** (§11.1): `modules_of/4` finds the modules, and `parse_all/4` parses each to find what it uses. The parse keeps none of a module's declarations, which the module's turn parses again where the module is not current (`build/9`). It says too whether each name and each `use` is in its shortest form, without which no module is current (§4.2, §11.1). `order/2` puts each module after those it uses, and otherwise in the order of their paths (`ordered/2`). It orders them over a `digraph` that holds the build root's and the load path's modules too (`recorded_uses/4`), and `module_cycle/1` refuses a cycle. A checked module is written once every module its forms name is checked (`built/4`).
 - **`ern run`** (§11.2): `program/3` loads the `.erc` and its dependencies (`loaded_unit/5`, `no_cycle/2`) and calls `run_main`. `reporting_options/2` gives the run `report_fault/4` as its `faults`.
 - With `--config-dir` and no `.erc`, `ern run` starts a bare node (`with_config_dir/5`, `run_bare/3`, §8.7).
 - **`ern shell`** loads a file and names its entry point (`shell_entry/2`); `ern_cli:shell/3` starts the shell (*The shell*).

@@ -32,11 +32,11 @@
 -type package_version() :: none | {file:filename(), string()}.
 
 %% Report §11.4: what a manual page's footer names: the toolchain's version
-%% text, `none`; the package the module's `since` line names and the
-%% version its root package's or installed package's `VERSION` holds,
-%% `{since, Version}`; or a named package and the version its own `VERSION`
-%% holds, `{package, Name, Version}`.
--type footer() :: none | {since, string()} | {package, string(), string()}.
+%% text, `none`; the module's own package, whether or not the module has a
+%% `since` line, and the version its root package's or installed package's
+%% `VERSION` holds, `{own_package, Version}`; or a named package and the
+%% version its own `VERSION` holds, `{package, Name, Version}`.
+-type footer() :: none | {own_package, string()} | {package, string(), string()}.
 
 %% Report §11.4: the page of one compiled module, built from its
 %% documentation chunk and the namespace in its interface chunk (§11.1),
@@ -58,12 +58,18 @@ prelude_page() ->
 
 %% Report §11.2: a module's documentation as `:doc` shows it, the head of
 %% its page: the title, the version, and the module's doc block. What the
-%% module declares is `:browse`'s to list.
--spec module_head(binary()) -> unicode:chardata().
+%% module declares is `:browse`'s to list. None where the documentation
+%% cannot be read (ern_docs:read/1).
+-spec module_head(binary()) -> {ok, unicode:chardata()} | none.
 module_head(Beam) ->
     {ok, #{interface := #interface{namespace = Namespace}}} = ern_interface:read(Beam),
-    {ok, {docs_v1, _, ernest, _, ModuleDoc, _, _}} = ern_docs:read(Beam),
-    head(["Ernest module ", ern_namespace:text(Namespace)], ModuleDoc, package_name(Namespace)).
+    case ern_docs:read(Beam) of
+        {ok, {docs_v1, _, ernest, _, ModuleDoc, _, _}} ->
+            {ok, head(["Ernest module ", ern_namespace:text(Namespace)], ModuleDoc,
+                      package_name(Namespace))};
+        {error, _} ->
+            none
+    end.
 
 %% Report §11.4: the page of one compiled module as a manual page,
 %% `Ernest.Net.Http` in section 3ern, naming Source as page/2 does, its
@@ -85,22 +91,21 @@ prelude_manual() ->
          footer_text([], none, [])).
 
 %% Report §11.4: what the footer of a page names where the job read the
-%% package's `VERSION`, Held: the package the module's `since` line names
-%% and the version Held gives, and the toolchain's version text where it
-%% gives none.
--spec footer_of(package_version()) -> none | {since, string()}.
+%% package's `VERSION`, Held: the module's own package and the version Held
+%% gives, and the toolchain's version text where it gives none.
+-spec footer_of(package_version()) -> none | {own_package, string()}.
 footer_of(none) -> none;
-footer_of({_, Version}) -> {since, Version}.
+footer_of({_, Version}) -> {own_package, Version}.
 
 %% Report §11.4: a manual page's footer, Footer, as the page writes it, of
 %% the module at Namespace: a named package and its version, `leaf 1.2.0`;
-%% the package of the module as its `since` lines name it, no package's
+%% the module's own package, by the first segment of its path, no package's
 %% name taking a namespace of Taken (package_name/2), and the version,
 %% `epx 0.7.0`; and the toolchain's version text (§11.7), `Ernest 0.16.0`,
 %% where the module is no package's or its package holds no version.
 footer_text(_Namespace, {package, Name, Version}, _Taken) ->
     unicode:characters_to_binary([Name, " ", Version]);
-footer_text(Namespace, {since, Version}, Taken) ->
+footer_text(Namespace, {own_package, Version}, Taken) ->
     case package_name(Namespace, Taken) of
         none -> footer_text(Namespace, none, Taken);
         PackageName -> unicode:characters_to_binary([PackageName, " ", Version])
@@ -353,7 +358,8 @@ since_text(Version, PackageName) -> unicode:characters_to_binary([PackageName, "
 %% signature is the one given, as the shell prints it, a member's in its
 %% form with the heading given, its form in the session's names
 %% (ern_docs:member_heading/3), or with `entry` the entry's own, in the
-%% module's names.
+%% module's names. None where the documentation holds no such entry or
+%% cannot be read (ern_docs:read/1).
 -spec declaration(binary(), binary(), signature()) -> {ok, unicode:chardata()} | none.
 declaration(Beam, Name, Signature) ->
     declaration(Beam, Name, Signature, fun ern_namespace:text/1).
@@ -364,13 +370,12 @@ declaration(Beam, Name, Signature) ->
           {ok, unicode:chardata()} | none.
 declaration(Beam, Name, Signature, Written) ->
     {ok, #{interface := #interface{namespace = Namespace}}} = ern_interface:read(Beam),
-    {ok, {docs_v1, _, ernest, _, _, _, Entries}} = ern_docs:read(Beam),
-    case find(Name, Entries) of
-        {ok, Entry} ->
-            {ok, with_signature(Entry, Written(Namespace) ++ ".", Signature,
-                                package_name(Namespace))};
-        none ->
-            none
+    maybe
+        {ok, {docs_v1, _, ernest, _, _, _, Entries}} ?= ern_docs:read(Beam),
+        {ok, Entry} ?= find(Name, Entries),
+        {ok, with_signature(Entry, Written(Namespace) ++ ".", Signature, package_name(Namespace))}
+    else
+        _ -> none
     end.
 
 with_signature(Entry, Prefix, entry, PackageName) ->

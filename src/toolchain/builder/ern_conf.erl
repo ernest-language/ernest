@@ -4,43 +4,94 @@
 %% fields in the file's order and twice where the file gives one twice, and
 %% an object's fields held to the names it knows. A fault is said in the
 %% same words in either file; the reader of the file says it, after the
-%% file's name, `ernest.conf: is not JSON`. And written the one way, in one
+%% file's name (faulted/2). And written the one way, in one
 %% layout, by `ern config` and by `ern install` (written/1).
 -module(ern_conf).
 
--export([decoded/1, pairs/3, fields/3, quoted/1, written/1]).
+-export([decoded/1, faulted/2, pairs/3, fields/3, quoted/1, written/1]).
 
 %% A JSON value as read; `too_large` stands where a number too large for
 %% the host stood, in a value read with that fault alone (decoded/1).
 -type value() :: {object, [{binary(), value()}]} | [value()] | binary() | number()
                | boolean() | null | too_large.
--export_type([value/0]).
+%% What keeps a file from being read, or is not of its form: its text, and
+%% the line and the column it stands at where the text stops being JSON.
+-type fault() :: string() | {at, {pos_integer(), pos_integer()}, string()}.
+-export_type([value/0, fault/0]).
 
 %% The text as one JSON value, or the one fault that keeps it from being
-%% read: no JSON, more than one value, or a number too large for the host
-%% to hold, a whole number longer than it holds or one with a fraction or
-%% an exponent past its range, `1e400`. That fault comes with the value
-%% read, the atom `too_large` where each such number stands, so that a
-%% reader may read the file's other fields all the same, a manifest's
-%% `ernest` (report §11.9); the others come with none. A number too small
-%% for the range, `1e-400`, is `0.0`, as the host reads it.
+%% read: no JSON, at the place where the text stops being it, more than one
+%% value, or a number too large for the host to hold, a whole number longer
+%% than it holds or one with a fraction or an exponent past its range,
+%% `1e400`. That fault comes with the value read, the atom `too_large`
+%% where each such number stands, so that a reader may read the file's
+%% other fields all the same, a manifest's `ernest` (report §11.9); the
+%% others come with none. A number too small for the range, `1e-400`, is
+%% `0.0`, as the host reads it.
 -spec decoded(binary()) ->
-          {ok, value()} | {fault, string(), value() | none}.
+          {ok, value()} | {fault, fault(), value() | none}.
 decoded(Text) ->
+    case value_from(Text, 0) of
+        {ok, Decoded, End} ->
+            case {is_blank_from(Text, End), holds_too_large(Decoded)} of
+                {true, false} -> {ok, Decoded};
+                {true, true} -> {fault, "holds a number too large for the host to read", Decoded};
+                {false, _} -> second_value(Text, End)
+            end;
+        {stops, Offset} ->
+            not_json(Text, Offset)
+    end.
+
+%% What stands after the text's value, from the byte Offset, is another, or
+%% no JSON.
+second_value(Text, Offset) ->
+    case value_from(Text, Offset) of
+        {ok, _, _} -> {fault, "holds more than one JSON value", none};
+        {stops, Stop} -> not_json(Text, Stop)
+    end.
+
+%% The JSON value that begins the text from the byte Offset, with the byte
+%% it ends before; or the byte at which the host's decoder stops, the
+%% text's end where the value is unfinished.
+value_from(Text, Offset) ->
     Decoders = #{object_start => fun(_) -> [] end,
                  object_push => fun(Name, Item, Acc) -> [{Name, Item} | Acc] end,
                  object_finish => fun(Acc, Outer) -> {{object, lists:reverse(Acc)}, Outer} end,
                  integer => fun integer/1, float => fun float_read/1},
-    try json:decode(Text, ok, Decoders) of
-        {Decoded, ok, Rest} ->
-            case {string:trim(Rest), holds_too_large(Decoded)} of
-                {<<>>, false} -> {ok, Decoded};
-                {<<>>, true} -> {fault, "holds a number too large for the host to read", Decoded};
-                _ -> {fault, "holds more than one JSON value", none}
-            end
+    <<_:Offset/binary, From/binary>> = Text,
+    try json:decode(From, ok, Decoders) of
+        {Decoded, ok, Rest} -> {ok, Decoded, byte_size(Text) - byte_size(Rest)}
     catch
-        error:_ -> {fault, "is not JSON", none}
+        error:unexpected_end -> {stops, byte_size(Text)};
+        error:{Fault, _}:Trace when Fault =:= invalid_byte; Fault =:= unexpected_sequence ->
+            [{json, _, _, Info} | _] = Trace,
+            {error_info, #{cause := #{position := Position}}} = lists:keyfind(error_info, 1, Info),
+            {stops, Offset + Position}
     end.
+
+%% Whether the text holds JSON's white space alone from the byte Offset.
+is_blank_from(Text, Offset) ->
+    <<_:Offset/binary, Rest/binary>> = Text,
+    lists:all(fun(Byte) -> lists:member(Byte, " \t\n\r") end, binary_to_list(Rest)).
+
+%% Report §11.9, §11.5: the text stops being JSON at the byte Offset, by its
+%% line and its column there, each character one column, and each byte that
+%% begins none one.
+not_json(Text, Offset) ->
+    Lines = binary:split(binary:part(Text, 0, Offset), <<"\n">>, [global]),
+    {fault, {at, {length(Lines), columns(lists:last(Lines), 1)}, "is not JSON"}, none}.
+
+columns(<<_/utf8, Rest/binary>>, Column) -> columns(Rest, Column + 1);
+columns(<<_, Rest/binary>>, Column) -> columns(Rest, Column + 1);
+columns(<<>>, Column) -> Column.
+
+%% Report §11.9, §12.5: a fault as a refusal says it, after the file's name,
+%% File, and its place where it has one, `package.conf:1:38: is not JSON`.
+-spec faulted(string(), fault()) -> string().
+faulted(File, {at, {Line, Column}, Fault}) ->
+    lists:flatten(io_lib:format("~ts:~B:~B: ~ts", [File, Line, Column, Fault]));
+faulted(File, Fault) ->
+    File ++ ": " ++ Fault.
 
 %% The number a numeral gives, which is JSON, so that the host refuses it
 %% only for its size or its range: `too_large` there, which no JSON value

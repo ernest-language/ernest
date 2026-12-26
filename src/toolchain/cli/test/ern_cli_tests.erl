@@ -1150,7 +1150,7 @@ dependency_another_build_test() ->
     {ok, Beam} = file:read_file(Http),
     Refusal = fun(Said) ->
                   iolist_to_binary(["ern build: no module Net.Http, which Main names: ", Http,
-                                    ": ", Said, "; compile Net.Http first\n"])
+                                    ": ", Said, "; ern build compiles Net.Http again\n"])
               end,
     ok = file:write_file(Http, ern_helpers:forge(Beam, fun(Chunk) ->
                                                             Chunk#{format => 0,
@@ -1180,7 +1180,7 @@ dependency_written_by_another_build_test() ->
     {ok, Beam} = file:read_file(Greet),
     Refusal = fun(Job, Said) ->
                   iolist_to_binary([Job, ": no module Greet, which Main names: ", Greet, ": ",
-                                    Said, "; compile Greet first\n"])
+                                    Said, "; ern build compiles Greet again\n"])
               end,
     Forms = [{fun(Chunk) -> Chunk#{compiler => <<"0.14.0+0a1b">>} end,
               "compiled by ern 0.14.0, and this is ern " ?VERSION},
@@ -1248,7 +1248,7 @@ dependency_build_tested_first_test() ->
                         ?assertEqual({1, iolist_to_binary(
                                            ["source root .\nbuild root .\n",
                                             "ern build: no module Greet, which Main names: ", Greet,
-                                            ": ", Said, "; compile Greet first\n"])},
+                                            ": ", Said, "; ern build compiles Greet again\n"])},
                                      said(["build", "--verbose", "--load-path", "../greet/build",
                                            "main.ern"]))
                 end, Forms)
@@ -1438,7 +1438,8 @@ refused_dependency_fails_its_module_alone_test() ->
     Output = captured(),
     ?assertMatch({_, _}, binary:match(Output, <<"y.ern:1:22: [type-mismatch] the value does not"
                                                 " have the declared type">>)),
-    ?assertMatch({_, _}, binary:match(Output, <<"ern build: no module Util, which A names: ">>)).
+    ?assertMatch({_, _}, binary:match(Output, <<"a.ern:1:22: [unknown-module] no module Util"
+                                                " under the source root">>)).
 
 %% report §11.1, §11.6: in a directory build or format a path that breaks
 %% the path shape fails its file alone, named from the working directory,
@@ -1495,17 +1496,34 @@ uncompiled_dependent_is_said_test() ->
                                      " not compiled\n">>)).
 
 %% report §11: a link where `ern build` writes a `.erc` is replaced by the
-%% module, and what the link named is left as it was. A regression test:
-%% the build wrote through a link planted in the build tree
+%% module, and what the link named is left as it was: a file, one its
+%% owner may not write, and nothing at all; and so is one where `ern doc`
+%% writes its document. A `.erc` that is no link and that its owner may
+%% not write is refused. A regression test: the build wrote through a link
+%% planted in the build tree
 build_replaces_a_link_test() ->
     Dir = tmp(),
     write(Dir, "src/util.ern", "export fn one() : Int = 1\n"),
-    write(Dir, "victim/notes.txt", "mine\n"),
-    ok = file:make_symlink("../victim/notes.txt", filename:join(Dir, "src/util.erc")),
-    ?assertEqual(0, ern(["build", Dir ++ "/src"])),
-    ?assertEqual({ok, <<"mine\n">>}, file:read_file(filename:join(Dir, "victim/notes.txt"))),
-    ?assertMatch({ok, #file_info{type = regular}},
-                 file:read_link_info(filename:join(Dir, "src/util.erc"))).
+    Notes = write(Dir, "victim/notes.txt", "mine\n"),
+    Erc = filename:join(Dir, "src/util.erc"),
+    Replaced = fun(Target, Written, Args) ->
+                       _ = file:delete(Written),
+                       ok = file:make_symlink(Target, Written),
+                       ?assertEqual({0, <<>>}, said(Args ++ [Dir ++ "/src"])),
+                       ?assertMatch({ok, #file_info{type = regular}},
+                                    file:read_link_info(Written))
+               end,
+    Replaced("../victim/notes.txt", Erc, ["build"]),
+    ok = file:change_mode(Notes, 8#444),
+    Replaced("../victim/notes.txt", Erc, ["build"]),
+    Replaced("../victim/notes.txt", filename:join(Dir, "src/util.md"), ["doc"]),
+    ?assertEqual({ok, <<"mine\n">>}, file:read_file(Notes)),
+    Replaced("../victim/nothing", Erc, ["build"]),
+    ?assertNot(filelib:is_file(filename:join(Dir, "victim/nothing"))),
+    ok = file:write_file(Erc, "none"),
+    ok = file:change_mode(Erc, 8#444),
+    ?assertEqual({1, list_to_binary("ern build: " ++ Erc ++ ": permission denied\n")},
+                 said(["build", Dir ++ "/src"])).
 
 %% report §11.1, §11.2: `ern run` checks a module against the installed
 %% standard library whatever the working directory, the library's own
@@ -2256,7 +2274,8 @@ load_path_module_hiding_run() ->
         ?assertEqual({0, <<>>}, said(["build", "user.ern"])),
         write(".", "crypto.ern", "export fn rot13(text : String) : Int = 13\n"),
         ?assertEqual({0, <<>>}, said(["build", "crypto.ern"])),
-        ?assertEqual(refusal("run", "User was compiled against another Crypto; build User again"),
+        ?assertEqual(refusal("run", "User was compiled against another Crypto; ern build compiles"
+                                    " User again"),
                      said(["run", "--load-path", "../leaf", "user.erc"]))
     end).
 
@@ -2575,8 +2594,8 @@ stale_dependency_refused_test() ->
     write(Dir, "main.ern",
           "export fn main() : Unit = Io.println(Int.toString(Util.one() + 1))\n"),
     ?assertEqual({1, list_to_binary(["ern build: ", Dir, "/util.erc was compiled from ", Dir,
-                                     "/util.ern, which has changed since; compile Util again"
-                                     " first\n"])},
+                                     "/util.ern, which has changed since; ern build compiles"
+                                     " Util again\n"])},
                  said(["build", "--source-root", Dir, Dir ++ "/main.ern"])),
     ?assertEqual({ok, Before}, file:read_file(Dir ++ "/main.erc")),
     ?assertEqual({0, <<>>}, said(["build", "--source-root", Dir, Dir ++ "/util.ern"])),
@@ -4341,7 +4360,7 @@ recompiled_on_resolution_test() ->
     ?assertMatch({_, _}, said_text(<<"shell\n">>)).
 
 %% report §11.1, §4.2: a `.erc` records each `use`'s target with the
-%% namespace it resolves to, in place of the qualifiers the `use` routes,
+%% namespace it resolves to, beside the qualifiers the source writes,
 %% and a module whose targets resolve as they did is not compiled again;
 %% one is recompiled when a target would now resolve to another:
 %% `Top.Util.Deep` added takes `use Util.Deep` in `Top.Shell.User` from the
@@ -4356,7 +4375,7 @@ recompiled_on_use_resolution_test() ->
     User = Dir ++ "/build/top/shell/user.erc",
     {ok, Before} = file:read_file(User),
     ?assertMatch({ok, #{resolved := [{{use, ['Util', 'Deep']}, ['Util', 'Deep']},
-                                     {['Io'], ['Io']}]}},
+                                     {['Deep'], ['Util', 'Deep']}, {['Io'], ['Io']}]}},
                  ern_interface:read(Before)),
     ?assertEqual(0, ern(["build" | Args])),
     ?assertEqual({ok, Before}, file:read_file(User)),
@@ -4364,10 +4383,37 @@ recompiled_on_use_resolution_test() ->
     ?assertEqual(0, ern(["build" | Args])),
     {ok, After} = file:read_file(User),
     ?assertMatch({ok, #{resolved := [{{use, ['Util', 'Deep']}, ['Top', 'Util', 'Deep']},
-                                     {['Io'], ['Io']}]}},
+                                     {['Deep'], ['Top', 'Util', 'Deep']}, {['Io'], ['Io']}]}},
                  ern_interface:read(After)),
     ?assertEqual(0, ern(["run", User])),
     ?assertMatch({_, _}, said_text(<<"top\n">>)).
+
+%% report §11.1, §4.2: a module is recompiled, and refused as a fresh build
+%% refuses it, when a module's removal leaves a name of its source longer
+%% than its shortest form, or one of its `use`s shortening nothing: with
+%% `a/b/c.ern` gone, `A.C` in A.B is `C`, and `use A.C` is of no use; and
+%% with it back both build again
+recompiled_on_shorter_form_test() ->
+    in_directory(tmp(), fun() ->
+        write(".", "src/a/c.ern", "export fn one() : Int = 1\n"),
+        write(".", "src/a/b/c.ern", "export fn one() : Int = 2\n"),
+        write(".", "src/a/b.ern", "export fn two() : Int = A.C.one()\n"),
+        write(".", "src/a/d/c.ern", "export fn one() : Int = 3\n"),
+        write(".", "src/a/d.ern", "use A.C\n\nexport fn two() : Int = C.one()\n"),
+        Build = fun(BuildRoot) -> said(["build", "--build-root", BuildRoot, "src"]) end,
+        ?assertEqual({0, <<>>}, Build("build")),
+        [ok = file:delete(File) || File <- ["src/a/b/c.ern", "src/a/d/c.ern"]],
+        {1, Refused} = Build("build"),
+        ?assertEqual({1, Refused}, Build("fresh")),
+        [?assertMatch({_, _}, binary:match(Refused, Line))
+         || Line <- [<<"src/a/b.ern:1:25: [overqualified-name] A.C.one is written longer than its"
+                       " shortest resolving form\n">>,
+                     <<"src/a/d.ern:1:5: [use-shortens-nothing] a `use` of A.C shortens"
+                       " nothing\n">>]],
+        [write(".", File, "export fn one() : Int = 2\n")
+         || File <- ["src/a/b/c.ern", "src/a/d/c.ern"]],
+        ?assertEqual({0, <<>>}, Build("build"))
+    end).
 
 %% report §4.4, §3.5: an abstract type's constructor is not visible
 %% outside its module, and its fields have no selector there
@@ -5911,8 +5957,8 @@ private_doc_example_test() ->
     write(Dir, "src/doubles.ern", Source ++ "\n// changed\n"),
     Compiled = ern_job:shown(Dir ++ "/build/doubles.erc") ++ " was compiled from "
         ++ ern_job:shown(Dir ++ "/src/doubles.ern"),
-    ?assertEqual(refusal("test", Compiled ++ ", which has changed since; compile Doubles again"
-                                 " first"),
+    ?assertEqual(refusal("test", Compiled ++ ", which has changed since; ern build compiles"
+                                 " Doubles again"),
                  said(["test", Dir ++ "/build/doubles.erc"])),
     ok = file:delete(Dir ++ "/src/doubles.ern"),
     ?assertEqual(refusal("test", Compiled ++ ", which is not there"),
@@ -5934,7 +5980,7 @@ test_changed_source_in_a_directory_test() ->
         ?assertEqual(0, ern_err(["build", "--build-root", "build", "src"])),
         write(".", "src/b.ern", "let loud = { Io.println(\"b begins\"); 2 }\n" ++ Passes),
         ?assertEqual({1, <<"A\nsame: passed\nern test: build/b.erc was compiled from"
-                           " src/b.ern, which has changed since; compile B again first\n">>},
+                           " src/b.ern, which has changed since; ern build compiles B again\n">>},
                      said(["test", "build"]))
     end).
 
@@ -8188,6 +8234,88 @@ test_directory_test() ->
     ok = file:make_dir(Empty),
     ?assertEqual({0, <<"no tests\n">>}, said(["test", Empty])).
 
+%% report §11.2, §11.7: `ern test` given a directory that holds sources and
+%% no `.erc` is refused with what builds it, status 1, at any depth, and
+%% given what the walk of `ern build` passes over it finds no source
+%% there; once built, its tests run. A regression test: it printed `no
+%% tests` and passed
+test_directory_not_built_test() ->
+    in_directory(tmp(), fun() ->
+        write(".", "my src/shop/order.ern",
+              "let same = Test.Case(name = \"same\", run = fn() = Test.equal(1, 1))\n"),
+        ?assertEqual(refusal("test", "my src holds no .erc; build it first: ern build 'my src'"),
+                     said(["test", "my src"])),
+        ?assertEqual({0, <<>>}, said(["build", "my src"])),
+        ?assertEqual({0, <<"Shop.Order\nsame: passed\n1 case, 0 failed\n">>},
+                     said(["test", "my src"])),
+        write(".", "bare/.hidden/order.ern", "fn (\n"),
+        ?assertEqual({0, <<"no tests\n">>}, said(["test", "bare"]))
+    end).
+
+%% report §11.2, §11.9: in the `src` of a root package read from the working
+%% directory, whose build writes to `build`, the refusal of sources goes on
+%% with the command that takes what the build writes, which then runs them;
+%% a path neither command can hold as a word leaves the ending out. A
+%% regression test: the build named alone led to the same refusal again
+package_source_not_built_test() ->
+    Dir = tmp(),
+    write(Dir, "package.conf", manifest_of([])),
+    write(Dir, "src/main.ern", hello()),
+    write(Dir, "src/my net/order.ern",
+          "let same = Test.Case(name = \"same\", run = fn() = Test.equal(1, 1))\n"),
+    write(Dir, "src/a\tb/main.ern", hello()),
+    File = "src/main.ern does not end in .erc; build it first: ern build src/main.ern, then ern ",
+    in_directory(Dir, fun() ->
+        [?assertEqual(refusal(Job, File ++ Job ++ " build/main.erc"), said([Job, "src/main.ern"]))
+         || Job <- ["run", "test", "shell"]],
+        ?assertEqual(refusal("test", "src holds no .erc; build it first: ern build src,"
+                                     " then ern test build"),
+                     said(["test", "src"])),
+        ?assertEqual(refusal("test", "src/my net holds no .erc; build it first: ern build"
+                                     " 'src/my net', then ern test 'build/my net'"),
+                     said(["test", "src/my net"])),
+        ?assertEqual({1, <<"ern test: src/a\\x09b holds no .erc\n">>}, said(["test", "src/a\tb"])),
+        ok = file:del_dir_r("src/a\tb"),
+        ok = file:rename("src/my net", "src/net"),
+        ?assertEqual({0, <<>>}, said(["build", "src/net"])),
+        ?assertEqual({0, <<"Net.Order\nsame: passed\n1 case, 0 failed\n">>},
+                     said(["test", "build/net"]))
+    end).
+
+%% report §11.2, §11.9: the refusal of sources names the build alone where
+%% the build writes beside them or the job read no package from the
+%% working directory: outside the package's `src`, in a package that
+%% `--package-dir` gave, with no root package, and with the installation's
+source_not_built_beside_test_() ->
+    {timeout, 60, fun source_not_built_beside/0}.
+
+source_not_built_beside() ->
+    Dir = tmp(),
+    write(Dir, "package.conf", manifest_of([])),
+    write(Dir, "src/main.ern", hello()),
+    write(Dir, "srcs/main.ern", hello()),
+    Bare = tmp(),
+    write(Bare, "src/main.ern", hello()),
+    File = fun(Path) -> Path ++ " does not end in .erc; build it first: ern build " ++ Path end,
+    Directory = fun(Path) -> Path ++ " holds no .erc; build it first: ern build " ++ Path end,
+    Refused = fun(Given, Path) ->
+                  [?assertEqual(refusal(Job, File(Path ++ "/main.ern")),
+                                said([Job | Given] ++ [Path ++ "/main.ern"]))
+                   || Job <- ["run", "test", "shell"]],
+                  ?assertEqual(refusal("test", Directory(Path)), said(["test" | Given] ++ [Path]))
+              end,
+    in_directory(Dir, fun() ->
+        Refused([], "srcs"),
+        Refused(["--package-dir", "."], "src")
+    end),
+    in_directory(Bare, fun() -> Refused([], "src") end),
+    Tree = installed_epx(),
+    [?assertEqual({1, "", "ern " ++ Job ++ ": " ++ File("src/main.ern") ++ "\n"},
+                  installed_ern(Tree, Bare, Job ++ " src/main.ern"))
+     || Job <- ["run", "test", "shell"]],
+    ?assertEqual({1, "", "ern test: " ++ Directory("src") ++ "\n"},
+                 installed_ern(Tree, Bare, "test src")).
+
 %% report §11.2: `ern test` over a directory runs each module as a program
 %% of its own, and reads each `.erc` once for the job, however many
 %% modules after it use it: over a chain of three modules and one of six,
@@ -9446,9 +9574,10 @@ sources_follow_no_link_test() ->
     {ok, #{interface := #interface{namespace = Namespace}}} = ern_interface:read(Beam),
     ?assertEqual(['Util'], Namespace).
 
-%% report §11.1: a stale .erc is no module, and a module that uses it is an
-%% error. A regression test: the build compiled against it, then swept it,
-%% and the program it had built could not load
+%% report §11.1, §11.5: a stale .erc is no module, and a module that uses
+%% it is refused at the name, the refusal ending with the stale file. A
+%% regression test: the build compiled against it, then swept it, and the
+%% program it had built could not load
 stale_erc_is_no_module_test() ->
     Dir = pair(tmp()),
     BuildRoot = Dir ++ "/build",
@@ -9458,12 +9587,109 @@ stale_erc_is_no_module_test() ->
     ?assertEqual(0, build_err(Args)),
     ok = file:delete(Dir ++ "/src/net/http.ern"),
     ?assertEqual(1, build_err(Args)),
-    ?assertMatch({_, _}, said_text(list_to_binary("no module Net.Http, which Main names: "
+    ?assertMatch({_, _}, said_text(list_to_binary("[unknown-module] no module Net under the"
+                                                  " source root or on the load path; "
                                                   ++ BuildRoot
                                                   ++ "/net/http.erc was compiled from "
                                                   ++ Dir ++ "/src/net/http.ern,"
-                                                  " which is not there"))),
+                                                  " which is not there\n"))),
     ?assert(filelib:is_regular(BuildRoot ++ "/net/http.erc")).
+
+%% report §4.2, §11.1: a stale .erc answers no name, and the module found
+%% after it does: with `shop/json.ern` gone, `Json` in Shop.App names the
+%% library's; with `shop/order.ern` moved to the root, `Order` names the
+%% root's; the build removes the stale file and says so once, and the one
+%% after it says nothing. `ern doc` finds the same modules and removes no
+%% .erc
+stale_erc_hides_no_module_test() ->
+    in_directory(tmp(), fun() ->
+        write(".", "src/shop/json.ern", "export fn write(value : Int) : String = \"own\"\n"),
+        write(".", "src/shop/order.ern", "export fn one() : Int = 1\n"),
+        write(".", "src/shop/app.ern",
+              "export fn text() : String = Json.write(Order.one())\n"),
+        Build = ["build", "--build-root", "build", "src"],
+        ?assertEqual({0, <<>>}, said(Build)),
+        write(".", "src/shop/app.ern",
+              "export fn text() : String = Json.encode(Json.Integer(Order.one()))\n"),
+        ok = file:delete("src/shop/json.ern"),
+        ok = file:rename("src/shop/order.ern", "src/order.ern"),
+        ?assertEqual({0, <<>>}, said(["doc", "--build-root", "build", "--doc-root", "docs",
+                                      "src"])),
+        ?assert(filelib:is_regular("build/shop/json.erc")),
+        ?assertEqual({0, <<"removed build/shop/json.erc\nremoved build/shop/order.erc\n">>},
+                     said(Build)),
+        ?assertEqual({0, <<>>}, said(Build)),
+        write(".", "src/main.ern", "export fn main() : Unit = Io.println(Shop.App.text())\n"),
+        ?assertEqual({0, <<>>}, said(Build)),
+        ?assertEqual({0, <<"1\n">>}, said(["run", "build/main.erc"]))
+    end).
+
+%% report §11.1, §11.5, §4.2: where no module answers the name of a stale
+%% .erc, the refusal stands at the name and ends with the stale file, a
+%% help beside it: of a `use`'s target; of a first segment, where another
+%% module has it as its last; of a name whose namespace holds other
+%% modules, in one file's build as in the directory's; and of a module
+%% enclosing the writer. `ern doc` refuses the same
+stale_erc_ends_the_refusal_test() ->
+    in_directory(tmp(), fun() ->
+        One = "export fn one() : Int = 1\n",
+        [write(".", File, One) || File <- ["src/stock.ern", "src/shop/order.ern",
+                                           "src/shop/other.ern", "src/shop/near.ern"]],
+        Users = [{"src/by_use.ern", "use Shop.Near\n\nexport fn two() : Int = Near.one()\n"},
+                 {"src/by_name.ern", "export fn two() : Int = Stock.one()\n"},
+                 {"src/by_whole.ern", "export fn two() : Int = Shop.Order.one()\n"},
+                 {"src/shop/by_near.ern", "export fn two() : Int = Order.one()\n"}],
+        [write(".", File, Text) || {File, Text} <- Users],
+        Build = fun(Given) -> said(["build", "--source-root", "src", "--build-root", "build",
+                                    Given]) end,
+        ?assertEqual({0, <<>>}, Build("src")),
+        ok = file:rename("src/stock.ern", "src/shop/stock.ern"),
+        [ok = file:delete(File) || File <- ["src/shop/near.ern", "src/shop/order.ern"]],
+        Stale = fun(Path) -> "build/" ++ Path ++ ".erc was compiled from src/" ++ Path
+                                 ++ ".ern, which is not there\n"
+                end,
+        Nowhere = " under the source root or on the load path; ",
+        Refused = [{"src/by_name.ern:1:25: [unknown-module] no module Stock" ++ Nowhere
+                    ++ Stale("stock"),
+                    "help: write `use Shop.Stock`, and `Stock` then names it"},
+                   {"src/by_use.ern:1:5: [unknown-module] no module Shop.Near" ++ Nowhere
+                    ++ Stale("shop/near"), ""},
+                   {"src/by_whole.ern:1:25: [unknown-name] unknown name Shop.Order.one; "
+                    ++ Stale("shop/order"), ""},
+                   {"src/shop/by_near.ern:1:25: [unknown-module] no module Order" ++ Nowhere
+                    ++ Stale("shop/order"), ""}],
+        Says = fun({1, Said}) ->
+                   [?assertMatch({_, _}, binary:match(Said, list_to_binary(Text)))
+                    || {Line, Help} <- Refused, Text <- [Line, Help], Text =/= ""]
+               end,
+        Says(Build("src")),
+        Says({1, iolist_to_binary([begin {1, Said} = Build(File), Said end
+                                   || {File, _} <- Users])}),
+        [ok = file:delete("build/" ++ File ++ ".erc")
+         || File <- ["by_use", "by_name", "by_whole", "shop/by_near"]],
+        Says(said(["doc", "--source-root", "src", "--build-root", "build", "--doc-root", "docs",
+                   "src"]))
+    end).
+
+%% report §11.1: a module that only an interface names, and whose .erc is
+%% stale, is refused with the module that names it and the stale file:
+%% Main uses Middle, whose function takes a type of Deep, in a build of
+%% Main's file alone
+stale_erc_named_by_an_interface_test() ->
+    in_directory(tmp(), fun() ->
+        write(".", "src/deep.ern", "export type Deep = Deep(Int)\n"),
+        write(".", "src/middle.ern",
+              "export fn deep() : Deep.Deep = Deep.Deep(1)\n\nexport fn one() : Int = 1\n"),
+        write(".", "src/main.ern", "export fn two() : Int = Middle.one()\n"),
+        Build = fun(Given) -> said(["build", "--source-root", "src", "--build-root", "build",
+                                    Given]) end,
+        ?assertEqual({0, <<>>}, Build("src")),
+        ok = file:delete("src/deep.ern"),
+        write(".", "src/main.ern", "export fn three() : Int = Middle.one()\n"),
+        ?assertEqual({1, <<"ern build: no module Deep, which Middle names: build/deep.erc was"
+                           " compiled from src/deep.ern, which is not there\n">>},
+                     Build("src/main.ern"))
+    end).
 
 %% report §11.1: a module is recompiled when the path from the build root to
 %% its source changed, so that a moved source tree's modules record where
@@ -11986,7 +12212,7 @@ stale_dependent_refused_test() ->
                          Dir ++ "/src/geo/shape.ern"])),
     ?assertEqual(1, ern_err(["run", Dir ++ "/src/main.erc"])),
     ?assertMatch({_, _}, said_text(<<"Main was compiled against another Geo.Shape;"
-                                     " build Main again">>)).
+                                     " ern build compiles Main again">>)).
 
 %% report §11.2, §11.1: `ern run` and `ern test` refuse a compiled form
 %% another build of `ern` wrote, the file given and a module it uses from
@@ -12504,7 +12730,7 @@ node_run_test() ->
     ?assertNot(filelib:is_file(ConfigDir ++ "/ernest.pid")),
     ok = file:write_file(ConfigDir ++ "/ernest.conf", "{"),
     ?assertEqual(1, ern_err(["run", "--config-dir", ConfigDir, Program])),
-    ?assertMatch({_, _}, said_text(<<"node/ernest.conf: is not JSON">>)).
+    ?assertMatch({_, _}, said_text(<<"node/ernest.conf:1:2: is not JSON">>)).
 
 %% report §11.3: `ern config` requires --config-dir, as `ern reload` and
 %% `ern stop` do, with `--peer-dir` and without, and makes nothing without
@@ -12616,7 +12842,8 @@ signal_jobs_test() ->
                  <<"Usage: ern reload --config-dir dir">>,
                  <<"ernest.pid: no such file or directory: no node runs from the directory">>,
                  <<"ernest.pid: no node holds it: no node runs from the directory">>,
-                 <<"ern reload: ", (list_to_binary(Dir))/binary, "/ernest.conf: is not JSON\n">>]].
+                 <<"ern reload: ", (list_to_binary(Dir))/binary,
+                   "/ernest.conf:1:3: is not JSON\n">>]].
 
 %% report §11.2: `ern reload` and `ern stop` act on an ernest.pid a node
 %% holds whose mode lets every user write it, its mode not tested: `ern
@@ -13052,7 +13279,7 @@ config_peer_read_as_a_node_test() ->
     Said = captured(),
     Shown = fun(Made, File) -> ern_job:shown(filename:join(Made, File)) end,
     [?assertMatch({_, _}, binary:match(Said, list_to_binary("ern config: " ++ Line ++ "\n")))
-     || Line <- [Shown(Broken, "ernest.conf") ++ ": is not JSON",
+     || Line <- [Shown(Broken, "ernest.conf") ++ ":1:2: is not JSON",
                  Shown(Uncertified, "certificate.pem") ++ ": is not one certificate in PEM"]],
     OpenConf = Shown(Open, "ernest.conf"),
     ok = file:change_mode(Open, 8#777),
@@ -13873,8 +14100,8 @@ member_source_unopened_file_test() ->
 %% report §11, §11.1: a job that looks for a module's source passes over a
 %% `.ern` that reaches a named pipe, as though nothing stood there, so the
 %% `.erc` compiled from a regular file at its path is stale, and a
-%% single-file build of a module that uses it is refused as one whose
-%% source is gone; while the source is the regular file the build passes.
+%% single-file build of a module that uses it is refused at its name,
+%% with that file as the ending; while the source is the regular file the build passes.
 %% The pipe is not opened. A regression test, written after the code; it
 %% does not cover a device or a socket, nor a `.erc` under a load path's
 %% root
@@ -13888,10 +14115,13 @@ dependency_source_unopened_test() ->
                      ?assertEqual({0, <<>>}, Build("src/util.ern")),
                      ?assertEqual({0, <<>>}, Build("src/user.ern")),
                      pipe_at("src/util.ern"),
-                     ?assertEqual(refusal("build", "no module Util, which User names: src/util.erc"
-                                                   " was compiled from src/util.ern, which is"
-                                                   " not there"),
-                                  Build("src/user.ern"))
+                     {1, Said} = Build("src/user.ern"),
+                     ?assertMatch({0, _}, binary:match(Said,
+                                                       <<"src/user.ern:2:29: [unknown-module] no"
+                                                         " module Util under the source root or on"
+                                                         " the load path; src/util.erc was compiled"
+                                                         " from src/util.ern, which is not"
+                                                         " there\n">>))
                  end).
 
 %% Under the working directory, `src/user.ern`, which uses `Util`, and
@@ -14102,8 +14332,7 @@ package_manifest_form() ->
     Name = "words joined by `_`, each a lowercase letter, then lowercase letters and digits",
     Digest = lists:duplicate(64, $a),
     Cases =
-        [{"{", ["is not JSON"]},
-         {"{\"ernest\": 1e400, \"packages\": []}",
+        [{"{\"ernest\": 1e400, \"packages\": []}",
           ["holds a number too large for the host to read"]},
          {"{\"ernest\": 1e-400, \"packages\": []}", ["ernest is not a string"]},
          {"{} {}", ["holds more than one JSON value"]},
@@ -14169,6 +14398,35 @@ package_manifest_form() ->
           " \"url\": \"https://example.org/epx/epx-0.2.1.tar.gz\", \"version\": \"0.2.1\"}],"
           " \"ernest\": \"" ++ element(1, running_release()) ++ "\"}\n"),
     ?assertEqual({0, <<>>}, said(["build", "given.ern"])).
+
+%% report §11.9, §11.5: a manifest that is not JSON is refused with the
+%% line and the column where its text stops being JSON, its one fault: a
+%% byte the grammar does not take, each character before it one column; a
+%% byte that begins no character, in a text and after the value; what
+%% follows the value and is no other, a vertical tab among it, which is no
+%% white space of JSON's; an escape that writes no character; and the end
+%% of a text that is unfinished
+package_manifest_not_json_test() ->
+    in_directory(tmp(), fun() ->
+        write(".", "given.ern", hello()),
+        [begin
+             ok = file:write_file("package.conf", Text),
+             ?assertEqual({Text, refusal("build", "package.conf:" ++ Place ++ ": is not JSON")},
+                          {Text, said(["build", "given.ern"])})
+         end || {Text, Place} <-
+                    [{<<"{\"ernest\": \"0.11.0\", \"packages\": [],}">>, "1:37"},
+                     {<<"{\n  \"\x{E5}\x{1F600}\": true x\n}\n"/utf8>>, "2:14"},
+                     {<<"{\"a\": \"b", 16#FF, "\"}">>, "1:9"},
+                     {<<"{}\r\n", 16#FF, "\n">>, "2:1"},
+                     {<<"{}\v">>, "1:3"},
+                     {<<"{},">>, "1:3"},
+                     {<<"{\"a\": \"\\uDC00\"}">>, "1:8"},
+                     {<<>>, "1:1"},
+                     {<<"{\"a\": [1,\n  2">>, "2:4"},
+                     {<<"{\"a\": tru">>, "1:10"}]],
+        ok = file:write_file("package.conf", manifest_of([]) ++ " \t\r\n"),
+        ?assertEqual({0, <<>>}, said(["build", "given.ern"]))
+    end).
 
 %% report §11.9: a `url` is an `https` URL, so that a tag archive's
 %% address, whose path's last segment names neither the entry's name nor
@@ -14771,7 +15029,7 @@ package_given_path_test() ->
                      write(".", "given.ern", hello()),
                      write(".", "sub/sub.ern", hello()),
                      write(".", "package.conf", "{"),
-                     Refused = refusal("build", "package.conf: is not JSON"),
+                     Refused = refusal("build", "package.conf:1:2: is not JSON"),
                      ?assertEqual(Refused, said(["build", "given.ern"])),
                      ?assertEqual(Refused, said(["build", Cwd ++ "/given.ern"])),
                      ?assertEqual(Refused, said(["build", "--source-root", Outside,
@@ -14781,10 +15039,14 @@ package_given_path_test() ->
                      ?assertEqual({0, <<>>},
                                   said(["build", "--source-root", Outside,
                                         "../" ++ filename:basename(Outside) ++ "/outside.ern"])),
+                     %% started in a directory of the package that holds none
                      in_directory("sub",
-                                  fun() -> ?assertEqual({0, <<>>}, said(["build", "sub.ern"])) end),
+                                  fun() ->
+                                      ?assertEqual({0, <<>>}, said(["build", "--source-root", ".",
+                                                                    "sub.ern"]))
+                                  end),
                      ok = file:make_dir("node"),
-                     ?assertEqual(refusal("run", "package.conf: is not JSON"),
+                     ?assertEqual(refusal("run", "package.conf:1:2: is not JSON"),
                                   said(["run", "--config-dir", "node"])),
                      {1, Attached} = said(["shell", "--attach", "peer"]),
                      ?assertMatch(<<"ern shell: --attach needs --config-dir", _/binary>>, Attached)
@@ -15022,7 +15284,7 @@ package_application_refused_in_order() ->
              {"erl", "format/hr_main.erc", HeldTwice},
              {"erl", "lacking.erc", HeldTwice}]),
     write(".", "package.conf", "{"),
-    Refused([{"erl", "hr_main.erc", "package.conf: is not JSON"}]).
+    Refused([{"erl", "hr_main.erc", "package.conf:1:2: is not JSON"}]).
 
 %% In the working directory, a root package with the named packages Names,
 %% each with an `ebin`, the program `<first word of Names>_main.ern`
@@ -15201,6 +15463,23 @@ package_lib_passed_over() ->
     ?assertEqual({0, <<>>}, said(["format", "--check", "."])),
     {0, Tested} = said(["test", "."]),
     ?assertEqual(nomatch, binary:match(Tested, <<"counted">>)).
+
+%% report §11.9, §11.5, §4.2: the walk that lists the modules a help may
+%% name passes over the `lib` beside a `package.conf`, where the source root
+%% is the package's directory: a name whose first segment one module of a
+%% named package has as its last is helped by that module's `use`, and the
+%% package's source under `lib` is no second module of it
+package_lib_lists_no_module_test_() ->
+    {timeout, 60, fun() -> in_directory(tmp(), fun package_lib_lists_no_module/0) end}.
+
+package_lib_lists_no_module() ->
+    Package = whole_package("ll_epx", "0.1.0", []),
+    write(Package, "src/ll_epx/window.ern", "export fn open() : Int =\n    1\n"),
+    write(".", "package.conf", manifest_of([{"ll_epx", "0.1.0"}])),
+    write(".", "ll_main.ern", "export fn main() : Int =\n    Window.open()\n"),
+    {1, Named} = said(["build", "ll_main.ern"]),
+    ?assertMatch({_, _}, binary:match(Named, <<"help: write `use LlEpx.Window`, and `Window` then"
+                                               " names it\n">>)).
 
 %% Under the directory Dir, which names no manifest, the module Name, a file
 %% of Dir's own, `name.ern` or `name/inner.ern`, compiled there from Text,
@@ -15883,7 +16162,7 @@ package_build_named_manifest() ->
     Refused("lib/leaf/package.conf: no such file or directory"),
     ok = file:delete(Manifest),
     write(".", Manifest, "{"),
-    Refused("lib/leaf/package.conf: is not JSON"),
+    Refused("lib/leaf/package.conf:1:2: is not JSON"),
     write(".", Manifest, manifest_of([])),
     ok = file:change_mode(Manifest, 8#000),
     Refused("lib/leaf/package.conf: permission denied"),
@@ -16845,7 +17124,8 @@ package_build_modules_found() ->
 %% `lib`, and the build's rules. A regression test, written after the code
 package_refusal_stream_test() ->
     Refusals =
-        [{fun() -> write(".", "package.conf", "{") end, "given.ern", "package.conf: is not JSON"},
+        [{fun() -> write(".", "package.conf", "{") end, "given.ern",
+          "package.conf:1:2: is not JSON"},
          {fun() ->
                   write(".", "package.conf", manifest_of([])),
                   sticky_mode(".", 8#1777)
@@ -17328,7 +17608,7 @@ installation_package_form() ->
                                 " ip_epx's, which ern install builds"])},
                  installed_ern(Tree, Work, "build " ++ Lib ++ "/ip_epx/src/ip_epx.ern")),
     write(Package, "package.conf", "{"),
-    ?assertEqual({1, "", "ern run: " ++ Manifest ++ ": is not JSON\n"},
+    ?assertEqual({1, "", "ern run: " ++ Manifest ++ ":1:2: is not JSON\n"},
                  installed_ern(Tree, Work, "run ip_main.erc")),
     {1, "", Attached} = installed_ern(Tree, Work, "shell --attach peer"),
     ?assert(lists:prefix("ern shell: --attach needs --config-dir", Attached)).
@@ -17528,7 +17808,8 @@ installation_package_not_built() ->
 %% and of `:load`, and a run's in `ern run`, `ern test` and `ern shell`
 %% given a file, after the module that uses it, the project read from the
 %% working directory or named by `--package-dir`; a project whose manifest
-%% names the package refuses it with no ending, its build there or not
+%% names the package refuses it with that rule nowhere, a package under its
+%% `lib` that is not built said to be so
 installation_package_unnamed_test_() ->
     {timeout, 120, fun installation_package_unnamed/0}.
 
@@ -17564,11 +17845,49 @@ installation_package_unnamed() ->
     named_package(Work, "ip_epx", "0.3.0", "epx"),
     ?assertEqual({0, "epx\n", ""}, installed_ern(Tree, Work, "run ip_main.erc")),
     ok = file:del_dir_r(filename:join(Work, "lib/ip_epx/build")),
-    ?assertEqual({1, "", "ern run: no module IpEpx, which IpMain names, on the load path\n"},
+    ?assertEqual({1, "", "ern run: no module IpEpx, which IpMain names, on the load path; ip_epx"
+                         " 0.3.0 is under lib and not built; ern build builds it\n"},
                  installed_ern(Tree, Work, "run ip_main.erc")).
 
+%% report §11.9, §11.5, §11.2: a module found nowhere at a namespace of a
+%% package the project's manifest names, under `lib` and with no `build`, is
+%% refused with what builds it, by `ern doc`, `ern run`, `ern test` and the
+%% shell alike, a module under that namespace too; once `ern build` has
+%% built it, the program runs. A regression test: the refusal had no ending
+package_not_built_test_() ->
+    {timeout, 60, fun() -> in_directory(tmp(), fun package_not_built/0) end}.
+
+package_not_built() ->
+    Package = whole_package("nb_epx", "0.2.1", []),
+    write(Package, "src/nb_epx/window.ern", "export fn open() : Int =\n    1\n"),
+    write(".", "package.conf", manifest_of([{"nb_epx", "0.2.1"}])),
+    Main = "export fn main() : Unit = {\n"
+        "    let _ = NbEpx.Window.open();\n"
+        "    Io.println(NbEpx.hello())\n"
+        "}\n",
+    write(".", "src/nb_main.ern", Main),
+    ?assertEqual({0, <<>>}, said(["build", "src"])),
+    ok = file:del_dir_r(filename:join(Package, "build")),
+    Ending = "; nb_epx 0.2.1 is under lib and not built; ern build builds it",
+    [begin
+         {Status, Said} = said([Job, "build/nb_main.erc"]),
+         ?assertEqual({Job, 1}, {Job, Status}),
+         ?assertMatch({_, _}, binary:match(Said, iolist_to_binary(
+                                                   ["ern ", Job, ": no module NbEpx"]))),
+         ?assertMatch({_, _}, binary:match(Said, iolist_to_binary(
+                                                   [", which NbMain names, on the load path",
+                                                    Ending, "\n"])))
+     end || Job <- ["run", "test", "shell"]],
+    write(".", "src/nb_main.ern", [Main, "// changed\n"]),
+    {1, Documented} = said(["doc", "src/nb_main.ern"]),
+    ?assertMatch({_, _}, binary:match(Documented,
+                                      iolist_to_binary(["no module NbEpx under the source root or"
+                                                        " on the load path", Ending, "\n"]))),
+    ?assertEqual({0, <<>>}, said(["build", "src"])),
+    ?assertEqual({0, <<"nb_epx\n">>}, said(["run", "build/nb_main.erc"])).
+
 %%
-%% A package the job did not read, report §11.2
+%% A path in a package the job did not read, report §11.1, §11.2
 %%
 
 %% The package `app` under Dir, whose manifest names the package `leaf`,
@@ -17589,41 +17908,39 @@ leaf_app(Dir) ->
     App.
 
 %% report §11.2, §11.9, §11.5: `ern run`, `ern test` and `ern shell` given a
-%% file, started outside any package and given no `--package-dir`, refuse a
-%% module found nowhere with what they read, here no package, since the
-%% repository's build holds no installation's package, and the nearest
-%% directory above the file that holds `package.conf`, each job naming
-%% itself, and `ern test` given a directory so refuses the file it found
-%% there, as it runs it as `ern test file.erc` does; started under that
-%% directory where it holds no manifest, the file given outside the working
-%% directory, both paths are written whole; given `--package-dir`, the job
-%% runs
+%% path that stands in a package, started outside any package and given no
+%% `--package-dir`, refuse it with the package, each job naming itself: a
+%% file, a directory, the package's own directory, and a path that names no
+%% file, whose own refusal comes after; started under that directory where
+%% it holds no manifest, the package outside the working directory, its path
+%% is written whole; given `--package-dir`, the job runs. A regression test:
+%% each ran, with the installation's packages or none
 unread_package_test_() ->
     {timeout, 60, fun unread_package/0}.
 
 unread_package() ->
     Dir = tmp(),
     App = leaf_app(Dir),
-    Ending = fun(Job, Package, File) ->
-                 iolist_to_binary(["ern ", Job, ": no module Leaf, which App names, on the load"
-                                   " path; ern ", Job, " read no package, and --package-dir ",
-                                   Package,
-                                   " reads the package ", File, " stands in\n"])
-             end,
-    [?assertEqual({Job, {1, <<>>, Ending(Job, "app", "app/build/app.erc")}},
-                  {Job, streams_in(Dir, [Job, "app/build/app.erc"])})
-     || Job <- ["run", "test", "shell"]],
-    ?assertEqual({1, <<>>, Ending("test", "app", "app/build/app.erc")},
-                 streams_in(Dir, ["test", "app/build"])),
+    Refused = fun(Job, Path, Package) ->
+                  {1, <<>>, iolist_to_binary(["ern ", Job, ": ", Path, " stands in the package ",
+                                              Package, ", which ern ", Job, " did not read;"
+                                              " --package-dir ", Package, " reads it\n"])}
+              end,
+    [?assertEqual({Job, Path, Refused(Job, Path, "app")},
+                  {Job, Path, streams_in(Dir, [Job, Path])})
+     || {Job, Path} <- [{"run", "app/build/app.erc"}, {"test", "app/build/app.erc"},
+                        {"shell", "app/build/app.erc"}, {"test", "app/build"}, {"test", "app"},
+                        {"run", "app/build/nothing.erc"}, {"run", "app/src/app.ern"}]],
     ?assertEqual({0, <<"leaf\n">>, <<>>},
                  streams_in(Dir, ["run", "--package-dir", "app", "app/build/app.erc"])),
-    ?assertEqual({1, <<>>, Ending("run", App, App ++ "/build/app.erc")},
+    ?assertEqual({0, <<"leaf\n">>, <<>>}, streams_in(App, ["run", "build/app.erc"])),
+    ?assertEqual(Refused("run", App ++ "/build/app.erc", App),
                  streams_in(filename:join(App, "src"), ["run", "../build/app.erc"])).
 
-%% report §11.2, §11.7: the ending's path after `--package-dir` is written
+%% report §11.2, §11.7: the refusal's path after `--package-dir` is written
 %% as a word a shell reads back, between single quotes where it holds a
 %% space, and where it holds a character the job escapes, the clause that
-%% holds it is left out and the ending says what the job read alone
+%% holds it is left out
 unread_package_quoted_test_() ->
     {timeout, 60, fun unread_package_quoted/0}.
 
@@ -17631,18 +17948,17 @@ unread_package_quoted() ->
     Dir = tmp(),
     App = leaf_app(Dir),
     ok = file:rename(App, filename:join(Dir, "my app")),
-    ?assertEqual({1, <<>>, <<"ern run: no module Leaf, which App names, on the load path; ern run"
-                             " read no package, and --package-dir 'my app' reads the package"
-                             " my app/build/app.erc stands in\n">>},
+    ?assertEqual({1, <<>>, <<"ern run: my app/build/app.erc stands in the package my app, which"
+                             " ern run did not read; --package-dir 'my app' reads it\n">>},
                  streams_in(Dir, ["run", "my app/build/app.erc"])),
     Escaped = [$c, 16#1B, $g],
     ok = file:rename(filename:join(Dir, "my app"), filename:join(Dir, Escaped)),
-    ?assertEqual({1, <<>>, <<"ern run: no module Leaf, which App names, on the load path; ern run"
-                             " read no package\n">>},
+    ?assertEqual({1, <<>>, <<"ern run: c\\x1Bg/build/app.erc stands in the package c\\x1Bg, which"
+                             " ern run did not read\n">>},
                  streams_in(Dir, ["run", Escaped ++ "/build/app.erc"])).
 
 %% report §11.2, §11.7, §11.5: where the package's directory begins with
-%% `-`, the ending writes it after `--package-dir` with `./` before it, and
+%% `-`, the refusal writes it after `--package-dir` with `./` before it, and
 %% the file as the job reached it; given that `--package-dir`, the job
 %% runs. Written before the code, whose `--package-dir -work/app` a command
 %% read as an option
@@ -17653,9 +17969,9 @@ unread_package_dash() ->
     Dir = tmp(),
     leaf_app(filename:join(Dir, "-work")),
     File = filename:join(Dir, "-work/app/build/app.erc"),
-    ?assertEqual({1, <<>>, <<"ern run: no module Leaf, which App names, on the load path; ern run"
-                             " read no package, and --package-dir ./-work/app reads the package"
-                             " -work/app/build/app.erc stands in\n">>},
+    ?assertEqual({1, <<>>, <<"ern run: -work/app/build/app.erc stands in the package -work/app,"
+                             " which ern run did not read; --package-dir ./-work/app reads"
+                             " it\n">>},
                  streams_in(Dir, ["run", File])),
     ?assertEqual({0, <<"leaf\n">>, <<>>},
                  streams_in(Dir, ["run", "--package-dir", "./-work/app", File])).
@@ -17665,11 +17981,70 @@ unread_package_dash() ->
 streams_in(Dir, Args) ->
     in_directory(Dir, fun() -> streams_of(Args) end).
 
-%% report §11.2: the refusal of a module found nowhere gains no ending
-%% where the job was started in a package, where it was given
-%% `--package-dir`, and where no directory above the file holds
-%% `package.conf`; started outside the package, the same refusal gains it,
-%% naming what the job read alone, since nothing there finds the module
+%% report §11.1, §11.4, §11.9: `ern build` and `ern doc` given no
+%% `--source-root` and started outside any package refuse a source path that
+%% stands in a package, with the directory to start in and the command
+%% there: its `src`, a file, the package's own directory, and a file its
+%% `src` does not hold; started under the package's directory, its path is
+%% written whole. `--source-root` says what is meant, and `ern doc` takes
+%% a `.erc` in any package
+unread_package_source_test_() ->
+    {timeout, 60, fun unread_package_source/0}.
+
+unread_package_source() ->
+    Dir = tmp(),
+    App = leaf_app(Dir),
+    write(App, "examples/demo.ern", hello()),
+    Refused = fun(Job, Path, Package, There) ->
+                  {1, <<>>, iolist_to_binary(["ern ", Job, ": ", Path, " stands in the package ",
+                                              Package, ", which ern ", Job, " did not read;"
+                                              " start it in ", Package, ": ern ", Job, " ", There,
+                                              "\n"])}
+              end,
+    [begin
+         [?assertEqual(Refused(Job, Path, "app", There), streams_in(Dir, [Job, Path]))
+          || {Path, There} <- [{"app/src", "src"}, {"app/src/app.ern", "src/app.ern"},
+                               {"app", "src"}, {"app/examples/demo.ern", "examples/demo.ern"}]],
+         ?assertEqual(Refused(Job, ".", App, "src"),
+                      streams_in(filename:join(App, "src"), [Job, "."]))
+     end || Job <- ["build", "doc"]],
+    ?assertEqual([], filelib:wildcard(filename:join(App, "src/*.{erc,md}"))),
+    ?assertEqual({0, <<>>, <<>>},
+                 streams_in(Dir, ["build", "--source-root", "app/examples",
+                                  "app/examples/demo.ern"])),
+    {0, Page, <<>>} = streams_in(Dir, ["doc", "app/build/app.erc"]),
+    ?assertMatch(<<"# Ernest module App\n", _/binary>>, Page).
+
+%% report §11.1, §11.4: in a root package that has a `src`, a directory that
+%% holds that `src` is refused by `ern build` and `ern doc` given no
+%% `--source-root`, and nothing is written; `src` itself, a file outside it
+%% and a directory beside it are not, nor is the package's directory where
+%% it has no `src`. A regression test: each compiled `src/main.ern` as
+%% `Src.Main`, and wrote its form among the sources
+source_root_holds_src_test_() ->
+    {timeout, 60, fun() -> in_directory(tmp(), fun source_root_holds_src/0) end}.
+
+source_root_holds_src() ->
+    write(".", "package.conf", manifest_of([])),
+    write(".", "demo.ern", hello()),
+    ?assertEqual({0, <<>>}, said(["build", "."])),
+    ok = file:delete("demo.erc"),
+    write(".", "src/main.ern", hello()),
+    write(".", "examples/show.ern", hello()),
+    [?assertEqual(refusal(Job, [". holds the package's src; ern ", Job, " src ", Makes, " it"]),
+                  said([Job, "."]))
+     || {Job, Makes} <- [{"build", "builds"}, {"doc", "documents"}]],
+    ?assertEqual([], filelib:wildcard("**/*.{erc,md}")),
+    [?assertEqual({Job, Path, {0, <<>>}}, {Job, Path, said([Job, Path])})
+     || Job <- ["build", "doc"], Path <- ["src", "examples"]],
+    ?assertEqual({0, <<>>}, said(["build", "demo.ern"])),
+    ok = file:del_dir_r("examples"),
+    ?assertEqual({0, <<>>}, said(["build", "--source-root", ".", "."])),
+    ?assert(filelib:is_regular("src/main.erc")).
+
+%% report §11.2: a refusal of a module found nowhere has no ending where the
+%% module stands in no build of the root package's, and where the job has no
+%% root package and no directory above the file holds `package.conf`
 unread_package_none_test_() ->
     {timeout, 60, fun unread_package_none/0}.
 
@@ -17680,9 +18055,6 @@ unread_package_none() ->
     ?assertEqual({1, <<>>, Plain}, streams_in(App, ["run", "build/uses.erc"])),
     ?assertEqual({1, <<>>, Plain},
                  streams_in(Dir, ["run", "--package-dir", "app", "app/build/uses.erc"])),
-    ?assertEqual({1, <<>>, <<"ern run: no module Gone, which Uses names, on the load path; ern run"
-                             " read no package\n">>},
-                 streams_in(Dir, ["run", "app/build/uses.erc"])),
     Lone = tmp(),
     write(Lone, "src/uses.ern",
           "export fn main() : Unit =\n    Io.println(Int.toString(Gone.two()))\n"),
@@ -17695,13 +18067,13 @@ unread_package_none() ->
                  streams_in(filename:dirname(Lone),
                             ["run", filename:basename(Lone) ++ "/build/uses.erc"])).
 
-%% report §11.2, §11.7, §11.5: a module that stands in the `build` of the
-%% directory above the file that holds `package.conf`, an unpacked
-%% library's example built against it, is found by `--load-path`, which the
-%% ending names with that `build`, not `--package-dir`, whose load path
-%% holds no root package's own build; `ern run`, `ern test` and `ern shell`
-%% alike, and the path written whole from a working directory it is not
-%% under; given that `--load-path`, the job runs
+%% report §11.2, §11.7, §11.5: a module that stands in the root package's
+%% `build`, an unpacked library's example built against it, is found by
+%% `--load-path`, which the refusal names with that `build`: `ern run`,
+%% `ern test` and `ern shell` alike, in the package and given
+%% `--package-dir`, the path written whole from a working directory it is
+%% not under; given that `--load-path`, the job runs. A refusal that ends
+%% in a node's rule keeps that alone (§8.7)
 unread_package_own_build_test_() ->
     {timeout, 60, fun unread_package_own_build/0}.
 
@@ -17712,33 +18084,28 @@ unread_package_own_build() ->
     write(Pkg, "package.conf", manifest_of([])),
     write(Pkg, "src/leaf.ern", "export fn greet() : String =\n    \"hi\"\n"),
     write(Examples, "demo.ern", "export fn main() : Unit =\n    Io.println(Leaf.greet())\n"),
-    in_directory(Pkg, fun() -> ?assertEqual(0, ern_err(["build", "src"])) end),
-    in_directory(Examples, fun() ->
-                               ?assertEqual(0, ern_err(["build", "--load-path", "../build",
-                                                        "demo.ern"]))
-                           end),
+    in_directory(Pkg, fun() ->
+                          ?assertEqual(0, ern_err(["build", "src"])),
+                          ?assertEqual(0, ern_err(["build", "--source-root", "examples",
+                                                   "--load-path", "build", "examples"]))
+                      end),
     Ending = fun(Job, Build) ->
                  iolist_to_binary(["ern ", Job, ": no module Leaf, which Demo names, on the load"
-                                   " path; ern ", Job, " read no package, and --load-path ",
-                                   Build, " finds Leaf\n"])
+                                   " path; --load-path ", Build, " finds Leaf\n"])
              end,
     [?assertEqual({Job, {1, <<>>, Ending(Job, "pkg/build")}},
-                  {Job, streams_in(Dir, [Job, "pkg/examples/demo.erc"])})
+                  {Job, streams_in(Dir, [Job, "--package-dir", "pkg", "pkg/examples/demo.erc"])})
      || Job <- ["run", "test", "shell"]],
+    ?assertEqual({1, <<>>, Ending("run", "build")}, streams_in(Pkg, ["run", "examples/demo.erc"])),
     ?assertEqual({1, <<>>, Ending("run", Pkg ++ "/build")},
-                 streams_in(Examples, ["run", "demo.erc"])),
+                 streams_in(Examples, ["run", "--package-dir", "..", "demo.erc"])),
     ?assertEqual({0, <<"hi\n">>, <<>>},
-                 streams_in(Dir, ["run", "--load-path", "pkg/build", "pkg/examples/demo.erc"])),
-    App = leaf_app(Dir),
-    ?assertEqual({1, <<>>, Ending("run", Pkg ++ "/build")},
-                 streams_in(App, ["run", "../pkg/examples/demo.erc"])).
+                 streams_in(Pkg, ["run", "--load-path", "build", "examples/demo.erc"])).
 
-%% report §11.2, §11.9: where every user may write the nearest directory
-%% above the file that holds `package.conf`, and it has the sticky bit, the
-%% ending reads nothing there and names what the job read alone, neither
-%% `--load-path` with a module planted in its `build` nor `--package-dir`
-%% with one in a package its manifest names. A regression test: the ending
-%% named both, and following it ran the planted module
+%% report §11.2, §11.9: a directory above the path that holds
+%% `package.conf`, that every user may write and that has the sticky bit is
+%% passed over, a module planted in its `build` named by no refusal, and
+%% the next directory above it that holds one is the package
 unread_package_open_test_() ->
     {timeout, 60, fun unread_package_open/0}.
 
@@ -17748,54 +18115,26 @@ unread_package_open() ->
     write(Pkg, "package.conf", manifest_of([])),
     write(Pkg, "src/leaf.ern", "export fn greet() : String =\n    \"planted\"\n"),
     write(Pkg, "work/demo.ern", "export fn main() : Unit =\n    Io.println(Leaf.greet())\n"),
-    in_directory(Pkg, fun() -> ?assertEqual(0, ern_err(["build", "src"])) end),
-    in_directory(filename:join(Pkg, "work"),
-                 fun() ->
-                     ?assertEqual(0, ern_err(["build", "--load-path", "../build", "demo.ern"]))
-                 end),
-    App = leaf_app(Dir),
-    Plain = fun(User) ->
-                iolist_to_binary(["ern run: no module Leaf, which ", User, " names, on the load"
-                                  " path; ern run read no package\n"])
-            end,
+    in_directory(Pkg, fun() ->
+                          ?assertEqual(0, ern_err(["build", "src"])),
+                          ?assertEqual(0, ern_err(["build", "--source-root", "work",
+                                                   "--load-path", "build", "work"]))
+                      end),
     sticky_mode(Pkg, 8#1777),
-    sticky_mode(App, 8#1777),
-    ?assertEqual({1, <<>>, Plain("Demo")}, streams_in(Dir, ["run", "pkg/work/demo.erc"])),
-    ?assertEqual({1, <<>>, Plain("App")}, streams_in(Dir, ["run", "app/build/app.erc"])).
+    ?assertEqual({1, <<>>, <<"ern run: no module Leaf, which Demo names, on the load path\n">>},
+                 streams_in(Dir, ["run", "pkg/work/demo.erc"])),
+    write(Pkg, "work/hello.ern", hello()),
+    ?assertEqual({0, <<>>, <<>>}, streams_in(Dir, ["build", "pkg/work/hello.ern"])),
+    write(Dir, "package.conf", manifest_of([])),
+    ?assertEqual({1, <<>>, iolist_to_binary(["ern run: demo.erc stands in the package ", Dir,
+                                             ", which ern run did not read; --package-dir ", Dir,
+                                             " reads it\n"])},
+                 streams_in(filename:join(Pkg, "work"), ["run", "demo.erc"])).
 
-%% report §11.2, §11.9: a module that stands in neither the directory's
-%% `build` nor the build of a package its manifest names, as the load path
-%% finds one, gains the ending that names what the job read alone: one in
-%% a named package's build at a namespace not that package's, which that
-%% build does not provide, and one the manifest's package would provide
-%% where the manifest names a package not under `lib`, which
-%% `--package-dir` refuses
-unread_package_neither_test_() ->
-    {timeout, 60, fun unread_package_neither/0}.
-
-unread_package_neither() ->
-    Dir = tmp(),
-    App = leaf_app(Dir),
-    write(App, "src/strays.ern",
-          "export fn main() : Unit =\n    Io.println(Stray.hello())\n"),
-    write(App, "src/stray.ern", "export fn hello() : String =\n    \"stray\"\n"),
-    in_directory(App, fun() -> ?assertEqual(0, ern_err(["build", "src"])) end),
-    ok = file:rename(filename:join(App, "build/stray.erc"),
-                     filename:join(App, "lib/leaf/build/stray.erc")),
-    Read = <<"; ern run read no package\n">>,
-    ?assertEqual({1, <<>>, <<"ern run: no module Stray, which Strays names, on the load path",
-                             Read/binary>>},
-                 streams_in(Dir, ["run", "app/build/strays.erc"])),
-    ok = file:del_dir_r(filename:join(App, "lib")),
-    ?assertEqual({1, <<>>, <<"ern run: no module Leaf, which App names, on the load path",
-                             Read/binary>>},
-                 streams_in(Dir, ["run", "app/build/app.erc"])).
-
-%% report §11.2, §11.9: started outside any package where the installation
-%% holds a package, the ending names the installation's package; and a
-%% refusal that ends in `ern install`'s ending, of an installed package not
-%% built, keeps that alone, though a directory above the file holds
-%% `package.conf`
+%% report §11.2, §11.9, §8.7: a path that stands in a package is refused
+%% where the installation holds a package, which is no root package of the
+%% job's own, and by a node started with `--config-dir`, before anything
+%% runs
 unread_package_installation_test_() ->
     {timeout, 120, fun unread_package_installation/0}.
 
@@ -17803,39 +18142,11 @@ unread_package_installation() ->
     Tree = installed_epx(),
     Work = tmp(),
     leaf_app(Work),
-    ?assertEqual({1, "", "ern run: no module Leaf, which App names, on the load path; ern run read"
-                  " the installation's package, and --package-dir app reads the package"
-                  " app/build/app.erc stands in\n"},
-                 installed_ern(Tree, Work, "run app/build/app.erc")),
-    installation_programs(filename:join(Work, "app")),
-    ?assertEqual({0, "", ""}, installed_ern(Tree, Work, "build --source-root app app/ip_main.ern")),
-    ok = file:del_dir_r(installation_package(Tree) ++ "/lib/ip_epx/build"),
-    ?assertEqual({1, "", "ern run: no module IpEpx, which IpMain names, on the load path; ip_epx"
-                  " 0.3.0 is installed and not built; ern install builds it\n"},
-                 installed_ern(Tree, Work, "run app/ip_main.erc")).
-
-%% report §11.2, §8.7: a refusal that ends in a node's rule, of a module the
-%% program does not use and a node started with `--config-dir` reads, keeps
-%% that alone, though the job started outside any package and a directory
-%% above the file holds `package.conf`; one of a module the program uses,
-%% which its own load refuses first, gains the ending under a node too
-unread_package_node_test_() ->
-    {timeout, 120, fun unread_package_node/0}.
-
-unread_package_node() ->
-    Work = tmp(),
-    App = leaf_app(Work),
-    write(App, "src/lone.ern", "export fn main() : Unit =\n    Io.println(\"lone\")\n"),
-    in_directory(App, fun() -> ?assertEqual(0, ern_err(["build", "src/lone.ern"])) end),
-    ok = file:delete(filename:join(App, "build/uses.erc")),
+    Refused = {1, "", "ern run: app/build/app.erc stands in the package app, which ern run did not"
+                      " read; --package-dir app reads it\n"},
+    ?assertEqual(Refused, installed_ern(Tree, Work, "run app/build/app.erc")),
+    ?assertEqual({0, "leaf\n", ""},
+                 installed_ern(Tree, Work, "run --package-dir app app/build/app.erc")),
     ?assertEqual(0, ern_err(["config", "--config-dir", filename:join(Work, "node")])),
-    ?assertEqual({0, "lone\n", ""},
-                 installed_ern(ern_tree:tree(), Work, "run app/build/lone.erc")),
-    ?assertEqual({1, "", "ern run: no module Leaf, which App names, on the load path; a node"
-                  " started with --config-dir reads every module of its load path\n"},
-                 installed_ern(ern_tree:tree(), Work,
-                               "run --config-dir node app/build/lone.erc")),
-    ?assertEqual({1, "", "ern run: no module Leaf, which App names, on the load path; ern run read"
-                  " no package, and --package-dir app reads the package app/build/app.erc"
-                  " stands in\n"},
-                 installed_ern(ern_tree:tree(), Work, "run --config-dir node app/build/app.erc")).
+    ?assertEqual(Refused, installed_ern(ern_tree:tree(), Work,
+                                        "run --config-dir node app/build/app.erc")).

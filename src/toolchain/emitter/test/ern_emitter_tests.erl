@@ -1482,6 +1482,50 @@ docs_chunk_test() ->
     {ok, Read} = ern_interface:read(Beam),
     ?assertEqual(false, is_map_key(source, Read)).
 
+%% report §11.1: a documentation chunk that reads but holds a part of
+%% another shape is another compiler's, whichever part it is. A regression
+%% test: the outer shape alone was looked at, and `ern doc` ended with an
+%% internal error on the part
+docs_chunk_shape_test() ->
+    Source = <<"//! The module.\n\n"
+               "/// A shape.\n"
+               "export type Shape = Dot | At(\n"
+               "    /// across\n"
+               "    x : Int)\n"
+               "export fn Shape.negate(shape : Shape) : Shape = shape\n">>,
+    {ok, Typed, Interface, Env} = ern_typecheck:check_string(['Shapes'], Source),
+    Build = #{source_hash => <<>>, deps => [], source => <<"shapes.ern">>},
+    {ok, _, Beam} = ern_compile:compile(['Shapes'], Typed, Interface, Env, Build),
+    {ok, Docs} = ern_docs:read(Beam),
+    {docs_v1, _, ernest, _, _, _, [Type, Negate]} = Docs,
+    {_, _, _, _, #{items := [Dot, #{fields := [Field]} = At]} = TypeMeta} = Type,
+    {_, _, _, _, #{member := Member} = NegateMeta} = Negate,
+    {ok, _, Chunks} = beam_lib:all_chunks(Beam),
+    Read = fun(Written) ->
+               Chunk = {"Docs", term_to_binary(Written)},
+               {ok, Forged} = beam_lib:build_module(lists:keyreplace("Docs", 1, Chunks, Chunk)),
+               ern_docs:read(Forged)
+           end,
+    Entry = fun(Changed) -> setelement(7, Docs, [Changed]) end,
+    Item = fun(Changed) -> Entry(setelement(5, Type, TypeMeta#{items := [Dot, Changed]})) end,
+    ?assertEqual({ok, Docs}, Read(Docs)),
+    Other = {error, "the documentation chunk is of another compiler version"},
+    [?assertEqual({Written, Other}, {Written, Read(Written)})
+     || Written <- [setelement(5, Docs, #{<<"em">> => <<"The module.">>}),
+                    setelement(5, Docs, #{<<"en">> => <<255>>}),
+                    setelement(7, Docs, [Type | Negate]),
+                    Entry(area),
+                    Entry(setelement(1, Type, {type, <<"Shape">>, 0})),
+                    Entry(setelement(3, Type, [<<"type Shape">> | <<>>])),
+                    Entry(setelement(3, Type, [<<255>>])),
+                    Entry(setelement(4, Type, <<"A shape.">>)),
+                    Entry(setelement(5, Type, [])),
+                    Item(At#{name := <<"At">>}),
+                    Item(At#{fields := [Field#{type := none}]}),
+                    Item(At#{fields := [Field#{doc := 1}]}),
+                    Entry(setelement(5, Negate, NegateMeta#{params := [<<"shape">>]})),
+                    Entry(setelement(5, Negate, NegateMeta#{member := Member#{heading := 1}}))]].
+
 %% report §11.4, §3.4, §4.9: the Docs chunk keys a function by the arity
 %% the module exports it at, a requirement's members among it, and writes
 %% a function-typed result under an outer `receiving` in its parentheses. A

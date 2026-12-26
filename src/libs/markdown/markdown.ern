@@ -2870,7 +2870,7 @@ let intrawordAccented =
 // report Appendix G.2: runs of marks, brackets, destinations and backticks
 // that nothing closes are text, however many there are. A regression test:
 // each was searched to the text's end again, and a paragraph of 100 KB of
-// them took half a minute; src/toolchain/builder/test/ern_page_tests.erl
+// them took half a minute; src/libs/markdown/test/ern_markdown_tests.erl
 // holds the time
 let unclosedAtLength =
     Test.Case(name = "a long text of marks that nothing closes is text", run = fn() = {

@@ -12,21 +12,76 @@
 chunk_name() ->
     <<"Docs">>.
 
-%% A compiled module's documentation. A chunk of another format, from
-%% another version of the compiler, reads as an error, and so does a module
-%% without the chunk.
+%% A compiled module's documentation. A chunk of another format or of
+%% another shape, from another version of the compiler, reads as an error,
+%% and so does a module without the chunk.
 -spec read(binary()) -> {ok, tuple()} | {error, string()}.
 read(Beam) ->
     case ern_chunk:read(Beam, chunk_name()) of
         {ok, Chunk} ->
             %% data alone, since a `.erc` may come from anywhere (ern_chunk)
             case ern_chunk:term(Chunk) of
-                {ok, {docs_v1, _, ernest, _, _, _, _} = Docs} -> {ok, Docs};
-                _ -> {error, "the documentation chunk is of another compiler version"}
+                {ok, Docs} -> of_shape(Docs);
+                error -> another_version()
             end;
         _ ->
             {error, "the module has no documentation chunk"}
     end.
+
+%% Report §11.1: the documentation Docs where each part a job reads is as
+%% build/4 writes it, since a `.erc` may come from anywhere.
+of_shape(Docs) ->
+    case is_documentation(Docs) of
+        true -> {ok, Docs};
+        false -> another_version()
+    end.
+
+another_version() ->
+    {error, "the documentation chunk is of another compiler version"}.
+
+is_documentation({docs_v1, _, ernest, _, ModuleDoc, _, Entries}) ->
+    is_doc(ModuleDoc) andalso is_list_of(fun is_entry/1, Entries);
+is_documentation(_) ->
+    false.
+
+is_entry({{Kind, Name, Arity}, _, Signature, Doc, Meta}) ->
+    lists:member(Kind, [type, function]) andalso is_atom(Name) andalso is_integer(Arity)
+        andalso is_list_of(fun is_text/1, Signature) andalso is_doc(Doc) andalso is_meta(Meta);
+is_entry(_) ->
+    false.
+
+is_meta(#{} = Meta) ->
+    is_list_of(fun is_atom/1, maps:get(params, Meta, []))
+        andalso is_list_of(fun is_item/1, maps:get(items, Meta, []))
+        andalso is_member(maps:get(member, Meta, none));
+is_meta(_) ->
+    false.
+
+is_member(#{type := Type, name := Name, heading := Heading}) ->
+    is_atom(Type) andalso is_atom(Name) andalso is_text(Heading);
+is_member(Member) ->
+    Member =:= none.
+
+is_item(#{kind := constructor, name := Name, doc := Doc, fields := Fields}) ->
+    is_atom(Name) andalso is_text_or_none(Doc) andalso is_list_of(fun is_field/1, Fields);
+is_item(_) ->
+    false.
+
+is_field(#{name := Name, type := Type, doc := Doc}) ->
+    is_atom(Name) andalso is_text(Type) andalso is_text_or_none(Doc);
+is_field(_) ->
+    false.
+
+is_doc(#{<<"en">> := Text}) -> is_text(Text);
+is_doc(Doc) -> Doc =:= none.
+
+is_text_or_none(Text) -> Text =:= none orelse is_text(Text).
+
+is_text(Text) -> is_binary(Text) andalso is_list(unicode:characters_to_list(Text)).
+
+%% Whether List is a proper list, each element of which Is holds of.
+is_list_of(Is, [Element | Rest]) -> Is(Element) andalso is_list_of(Is, Rest);
+is_list_of(_, Rest) -> Rest =:= [].
 
 %% Report §11.1, EEP 48: the module's documentation, read by `ern doc`
 %% (§11.4) and by the host's own tools. One entry per declaration §11.4

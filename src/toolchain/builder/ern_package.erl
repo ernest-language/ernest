@@ -71,7 +71,7 @@
 %% the first of each name, and the same entries with their `url` and their
 %% `sha256`; and every name an entry gives that is of its form, the entry's
 %% or not.
--record(form, {faults = [] :: [string()],
+-record(form, {faults = [] :: [ern_conf:fault()],
                ernest = none :: string() | none,
                named = [] :: [{string(), string()}],
                entries = [] :: [entry()],
@@ -157,7 +157,8 @@ read(Dir, Place, Job, Given) ->
                 true -> rules(Words, RootForm, Manifests);
                 false -> []
             end,
-    case [Shown ++ ": " ++ Fault || Fault <- Form] ++ Open ++ Taken ++ Absent ++ Under ++ Rules of
+    Unformed = [ern_conf:faulted(Shown, Fault) || Fault <- Form],
+    case Unformed ++ Open ++ Taken ++ Absent ++ Under ++ Rules of
         [] -> #package{manifest = Manifest, lib = Lib, installation = Installed, named = Named,
                        packages = named_packages(Manifest, Packages, Builds, Job, Manifests,
                                                  Installed),
@@ -351,7 +352,7 @@ entries_read(Manifest) ->
         #form{faults = [], entries = Entries} ->
             {ok, Entries};
         #form{faults = Faults} ->
-            {faults, [ern_job:control_free(ern_job:shown(Manifest) ++ ": " ++ Fault)
+            {faults, [ern_job:control_free(ern_conf:faulted(ern_job:shown(Manifest), Fault))
                       || Fault <- Faults]}
     end.
 
@@ -861,7 +862,7 @@ named_manifest(Words, Package) ->
             {[said_by(Words) ++ ern_job:shown(Package) ++ " holds no package.conf"], #form{}};
         _ ->
             #form{faults = Faults} = Form = manifest(Manifest),
-            {[ern_job:shown(Manifest) ++ ": " ++ Fault || Fault <- Faults], Form}
+            {[ern_conf:faulted(ern_job:shown(Manifest), Fault) || Fault <- Faults], Form}
     end.
 
 %% Report §11.9: a named package's `VERSION` of its form, which says its

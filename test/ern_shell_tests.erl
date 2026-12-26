@@ -4094,6 +4094,36 @@ load_code_not_loadable() ->
     lacks(Output, <<"fault">>),
     has(Output, <<"1 : Int">>).
 
+%% report §11.2, §11.4: a compiled form whose documentation is of another
+%% shape has none the session can show: `:doc` says so, `:browse` lists the
+%% names, and the session goes on. A regression test: `:doc` and `:browse`
+%% faulted the shell, which ended with status 70
+documentation_of_another_shape_test_() ->
+    ern_harness:counted_test({waits, 2}, fun documentation_of_another_shape/0).
+
+documentation_of_another_shape() ->
+    Dir = ern_helpers:tmp("ern_shape_"),
+    ok = file:write_file(filename:join(Dir, "top.ern"),
+                         "/// A pair.\nexport type Pair = Pair(left : Int, right : Int)\n"
+                         "/// The top one.\nexport fn f() : Int = 41\n"),
+    {0, _} = ern_pty:sh("../bin/ern build --source-root " ++ Dir ++ " --build-root " ++ Dir
+                        ++ " " ++ Dir),
+    ok = file:delete(filename:join(Dir, "top.ern")),
+    Erc = filename:join(Dir, "top.erc"),
+    {ok, Beam} = file:read_file(Erc),
+    {ok, Docs} = ern_docs:read(Beam),
+    {ok, _, Chunks} = beam_lib:all_chunks(Beam),
+    Chunk = {"Docs", term_to_binary(setelement(7, Docs, [none]))},
+    {ok, Shaped} = beam_lib:build_module(lists:keyreplace("Docs", 1, Chunks, Chunk)),
+    ok = file:write_file(Erc, Shaped),
+    {0, Output} = source_root_session(Dir, ":load Top\n:doc Top.f\n:doc Top\n:browse Top\n"
+                                           "Top.f()\n"),
+    has(Output, <<"no documentation for Top.f\n">>),
+    has(Output, <<"type Top.Pair\n">>),
+    has(Output, <<"Top.f : () -> Int\n">>),
+    lacks(Output, <<"fault">>),
+    has(Output, <<"41 : Int">>).
+
 %% report §11.2: one `:load` decodes each module's interface chunk and its
 %% canonical chunk once, reads each source once and lexes it once, and
 %% computes the standard library's hash once, counted in the shell's node
@@ -6853,7 +6883,7 @@ load_beside_a_form_hiding_a_library() ->
                                       ":load Crypto\nCrypto.rot13(\"x\")\n:load Leaf\n"),
     has(Output, <<"> Crypto, from ", (shown(Other, "crypto.erc"))/binary, "\n> \"x\" : String\n> ",
                   (hides_crypto(Other, "crypto.erc"))/binary, "\n">>),
-    lacks(Output, <<"build Leaf again">>).
+    lacks(Output, <<"Leaf was compiled against">>).
 
 %% report §4.2, §11.1: `:load Main` in a session whose `--load-path` root,
 %% built where it stands, holds its own `crypto.erc` beside a `leaf.erc`
@@ -6952,8 +6982,8 @@ load_a_forms_source() ->
     ok = file:write_file(filename:join(Dir, "util.ern"),
                          [Util, "\nexport fn other() : Int = 1\n"]),
     {0, Other} = source_root_session(Dir, ":load Main\nUtil.other()\n"),
-    has(Other, <<"> Main was compiled against another Util; build"
-                 " Main again\n> ">>),
+    has(Other, <<"> Main was compiled against another Util; ern build"
+                 " compiles Main again\n> ">>),
     has(Other, <<"unknown name Util.other">>).
 
 %% report §11.1, §11.2: a source under the source root at the namespace of
@@ -7270,8 +7300,8 @@ load_names_users_of_a_refused_form() ->
     ok = file:write_file(filename:join(Dir, "top.ern"),
                          "export fn top() : String = Main.greet()\n"),
     {0, Output} = source_root_session(Dir, ":load Top\nTop.top()\n"),
-    has(Output, <<"> Main was compiled against another Util; build"
-                  " Main again\nTop is not loaded, since it names"
+    has(Output, <<"> Main was compiled against another Util; ern build"
+                  " compiles Main again\nTop is not loaded, since it names"
                   " Main, which failed\n> ">>),
     has(Output, <<"unknown name Top.top">>).
 
@@ -7301,8 +7331,8 @@ reload_names_users_of_a_refused_form() ->
                                                          "export fn a() : String ="
                                                          " Main.greet()\n"),
                                             ":reload\nA.a()\n"]),
-    has(Output, <<"> Main was compiled against another Util; build"
-                  " Main again\nA is not loaded, since it names"
+    has(Output, <<"> Main was compiled against another Util; ern build"
+                  " compiles Main again\nA is not loaded, since it names"
                   " Main, which failed\nnothing was reloaded\n"
                   "> \"a\" : String\n">>).
 
@@ -10052,8 +10082,7 @@ load_refuses_stale_compiled() ->
                          "export fn answer() : String = \"five\"\n"),
     BuildPath(filename:join(Library, "dep.ern")),
     {0, Output} = source_root_session(Empty, [Build], [":load User\n", "User.twice()\n"]),
-    has(Output, <<"User was compiled against another Dep; build User"
-                  " again">>),
+    has(Output, <<"User was compiled against another Dep; ern build compiles User again">>),
     has(Output, <<"unknown name User.twice">>).
 
 %% report §11.2: the fields completion offers inside a constructor are

@@ -6,12 +6,15 @@
 %% (docs/design/install.md).
 -module(ern_tree).
 
--export([tree/0, build/1, is_installation/0, libraries/0, code_path/0, own_code/0, run_code/0]).
+-export([tree/0, build/1, is_installation/0, libraries/0, code_path/0, own_code/0, run_code/0,
+         absolute/1]).
 
-%% The tree, found from where this module was loaded, its build/shared/ebin.
+%% The tree, found from where this module was loaded, its build/shared/ebin,
+%% by a path the code path a test gives the host may write from the
+%% working directory.
 -spec tree() -> file:filename().
 tree() ->
-    Segments = normalized(filename:split(filename:absname(code:which(?MODULE))), []),
+    Segments = filename:split(absolute(code:which(?MODULE))),
     {Tree, ["build", "shared", "ebin", _]} = lists:split(length(Segments) - 4, Segments),
     filename:join(Tree).
 
@@ -69,8 +72,13 @@ run_code() ->
                               ++ libraries(),
              Beam <- filelib:wildcard(filename:join(Directory, "*.beam"))].
 
-%% A path's segments with `.` and `..` resolved, a `..` at the root naming
-%% the root, since the code path a test gives the host is relative.
+%% Report §11: a path made absolute from the working directory, its `.` and
+%% `..` taken away without following a link, a `..` at the root naming the
+%% root.
+-spec absolute(file:filename()) -> file:filename().
+absolute(Path) ->
+    filename:join(normalized(filename:split(filename:absname(Path)), [])).
+
 normalized([], Acc) -> lists:reverse(Acc);
 normalized(["." | Rest], Acc) -> normalized(Rest, Acc);
 normalized([".." | Rest], ["/"] = Root) -> normalized(Rest, Root);

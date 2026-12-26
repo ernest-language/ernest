@@ -2471,26 +2471,42 @@ requirement_callee_named_whole_test() ->
               {"unique needs b.compare, which g does not declare",
                "add `needs b.compare` to g's signature"}}]].
 
-%% report §4.2, §11.2: each qualifier a `.erc` records, with the namespace
-%% it resolves to in the tree as it now is, by which the shell's reload
-%% finds a module whose name would now resolve elsewhere: `Util` from
-%% App.Main is App.Util while that module stands, and the root's once it
-%% has gone
+%% report §4.2, §11.1, §11.2: whether the qualifiers a `.erc` records hold
+%% in the tree as it now is, by which the shell's reload finds a module
+%% whose name would now resolve elsewhere, `Util` from App.Main, which is
+%% App.Util while that module stands and the root's once it has gone; or
+%% be longer than its shortest form, `App.Util` once App.Main.Util, which
+%% stood nearer, has gone, and a `use` once its last segment names the
+%% target already, or a shorter target does
 qualifiers_resolve_in_the_tree_as_it_is_test() ->
-    Namespace = ['App', 'Main'],
-    Tree = fun(Namespaces) -> fun(Candidate) -> lists:member(Candidate, Namespaces) end end,
-    ?assertEqual([{['Util'], ['App', 'Util']}, {['Util', 'Deep'], ['App', 'Util', 'Deep']}],
-                 ern_resolve:qualifiers([['Util'], ['Util', 'Deep']], Namespace,
-                                        Tree([['App'], ['App', 'Util']]))),
-    ?assertEqual([{['Util'], ['Util']}],
-                 ern_resolve:qualifiers([['Util']], Namespace, Tree([['App']]))).
+    Holds = fun(Recorded, Tree) ->
+                    ern_resolve:is_resolved_as(Recorded, ['App', 'Main'],
+                                               fun(Candidate) ->
+                                                   lists:member(Candidate, [['App'] | Tree])
+                                               end)
+            end,
+    Util = [{['Util'], ['App', 'Util']}, {['Util', 'Deep'], ['App', 'Util', 'Deep']}],
+    ?assert(Holds(Util, [['App', 'Util'], ['App', 'Util', 'Deep']])),
+    ?assertNot(Holds(Util, [['Util']])),
+    ?assert(Holds([{['Util'], ['Util']}], [['Util']])),
+    Whole = [{['App', 'Util'], ['App', 'Util']}],
+    ?assert(Holds(Whole, [['App', 'Util'], ['App', 'Main', 'Util']])),
+    ?assertNot(Holds(Whole, [['App', 'Util']])),
+    Use = [{{use, ['App', 'Util']}, ['App', 'Util']}, {['Util'], ['App', 'Util']}],
+    ?assert(Holds(Use, [['App', 'Util'], ['App', 'Main', 'Util']])),
+    ?assertNot(Holds(Use, [['App', 'Util']])),
+    Deep = [{{use, ['App', 'Util', 'Deep']}, ['App', 'Util', 'Deep']},
+            {['Deep'], ['App', 'Util', 'Deep']}],
+    Under = [['App', 'Util'], ['App', 'Util', 'Deep']],
+    ?assert(Holds(Deep, [['App', 'Main', 'Util'] | Under])),
+    ?assertNot(Holds(Deep, Under)).
 
 %% report §4.2, §11.1: under `use Lib.Box` in Top.App, `Box` names the
 %% target, before a name and a module under it, and the `.erc` records the
-%% target with the namespace it resolved to in place of each qualifier the
-%% `use` routes, beside `Top.Box`, which reaches the module the `use`
-%% hides; the shell's reload, resolving what is recorded in the tree as it
-%% is, finds what the build found. The shortest resolving form of a name
+%% target with the namespace it resolved to, and each qualifier with its
+%% own, `Top.Box` among them, which reaches the module the `use` hides; the
+%% shell's reload, resolving what is recorded in the tree as it is, finds
+%% what the build found. The shortest resolving form of a name
 %% under the target is the `use`'s, and of the hidden module the one with
 %% another first segment
 use_resolution_test() ->
@@ -2504,10 +2520,10 @@ use_resolution_test() ->
     ?assertEqual([['Lib', 'Box'], ['Lib', 'Box', 'Inner'], ['Top', 'Box']],
                  lists:sort(names_namespaces(Declarations))),
     ?assertMatch([#use{namespace = ['Lib', 'Box']} | _], Declarations),
-    Recorded = [{{use, ['Lib', 'Box']}, ['Lib', 'Box']}, {['Top', 'Box'], ['Top', 'Box']}],
-    ?assertEqual(Recorded, Resolved),
-    ?assertEqual(Recorded, ern_resolve:qualifiers([Key || {Key, _} <- Recorded], Namespace,
-                                                  IsNamespace)),
+    ?assertEqual([{{use, ['Lib', 'Box']}, ['Lib', 'Box']}, {['Box'], ['Lib', 'Box']},
+                  {['Box', 'Inner'], ['Lib', 'Box', 'Inner']}, {['Top', 'Box'], ['Top', 'Box']}],
+                 Resolved),
+    ?assert(ern_resolve:is_resolved_as(Resolved, Namespace, IsNamespace)),
     Uses = ern_resolve:uses(Declarations),
     ?assertEqual([['Box'], ['Box', 'Inner'], ['Top', 'Box'], ['Box']],
                  [ern_resolve:shortest(Name, Namespace, Uses, IsNamespace)
@@ -5111,6 +5127,41 @@ let_cycle_through_a_named_function_test() ->
     ?assertEqual(["the initializer of a depends on itself"], refusals("let a = fn() = a\n")),
     ?assertEqual(["the initializer of a depends on itself"],
                  refusals("let a : () -> Int = fn() : Int = a()\n")).
+
+%% report §8.5, §11.5, §6.2: the help of a cycle through a function names
+%% the function that closes it: with a `fn` that builds the value where the
+%% initializer starts no process, a spawn in a function it holds among
+%% them, and with `self()` and an argument where it starts one, by `spawn`
+%% itself, in a block, a constructor or a pipe, and on a peer. A regression
+%% test: the help of a service that sends to itself by its name wrote a
+%% `fn`, which starts a service at each call
+let_cycle_service_help_test() ->
+    Help = fun(Initializer) ->
+               {error, [#diagnostic{code = 'cyclic-initializer', help = Text}]} =
+                   check("type Msg = Add(Int) | Check\ntype Service = Service(Address(Msg))\n"
+                         "let tally = " ++ Initializer ++ "\n"
+                         "fn other() : Unit = { let _ = tally; Unit }\n"
+                         "fn count(total : Int) : Unit receiving Msg = {\n"
+                         "    let _ = tally;\n"
+                         "    receive { Add(n) -> count(total + n) | Check -> count(total) }\n"
+                         "}\n"),
+               Text
+           end,
+    Address = "count reads tally when it is called; use `self()` in the process, or give count the"
+              " address as an argument",
+    [?assertEqual({Initializer, Address}, {Initializer, Help(Initializer)})
+     || Initializer <- ["spawn(fn() = count(0))",
+                        "{ let address = spawn(fn() = count(0)); address }",
+                        "Service(spawn(fn() = count(0)))",
+                        "(fn() = count(0)) |> spawn",
+                        "Peer.spawn(\"store\", fn() = count(0), 1000)"]],
+    [?assertEqual({Initializer, "count reads tally when it is called; a `fn tally() = ...` builds"
+                                " the value when it is asked for"},
+                  {Initializer, Help(Initializer)})
+     || Initializer <- ["[count]", "#(fn() = spawn(fn() = count(0)), 1)"]],
+    ?assertEqual("other reads tally when it is called; use `self()` in the process, or give other"
+                 " the address as an argument",
+                 Help("{ other(); spawn(fn() = Unit) }")).
 
 %% report §5: a block's `let` whose initializer names a name its own
 %% pattern binds, with no earlier binding of the name in scope, depends on

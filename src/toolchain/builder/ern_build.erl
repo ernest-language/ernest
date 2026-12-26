@@ -11,28 +11,24 @@
 -module(ern_build).
 
 -export([compile/4, compile_in_memory/5, no_source_said/3, started_said/4, packages_built/4,
-         held_another/4, verbose/2, saying/1, package_said/2, modules_of/4,
-         hiding/6, hidden_library/3, library_modules/1, taken_from/2, form_hiding/5,
-         taken_hiding/5,
+         held_another/4, verbose/2, saying/1, package_said/2, modules_of/4, hiding/6,
+         hidden_library/3, library_modules/1, taken_from/2, form_hiding/5, taken_hiding/5,
          outside_package/3, form_out_of_place/3, found_out_of_place/4, installed_ending/2,
-         library_name/1, compiled_in_order/3, module_of/2, module_of/3,
-         shape/2, parse_all/3, source_module/4, order/1,
-         module_cycle/1, resolved_module/3, namespace_test/3, compiled_dependencies/1,
-         source_root/3, build_root/2, doc_root/2, is_stdlib_root/1, taken_namespaces/0, checked/4,
-         checked/5, refused_once/1, unknown_hinted/5, compare_hinted/2, equality_hinted/2,
-         lowercase_hinted/4, beginnings/3, ending_in/3,
-         module_taken/3, at_root/3,
-         dependency_interfaces/6, changed_since/3, changed_cause/2, gone_since/2, load_path/1,
-         load_path_of/1, set_load_path/1, load_path/0, with_root/2,
-         directories/1, gives_up_application/1, looked_in/3, compiled_on/1, is_compiled_against/4,
-         compiler_modules/0, compiler_build/0, another_build/2, is_version/1, interface_chunk/1,
-         sweep_documents/5, compile_source/6]).
+         library_name/1, compiled_in_order/3, module_of/2, module_of/3, shape/2, parse_all/3,
+         source_module/4, order/1, module_cycle/1, resolved_module/3, namespace_test/3,
+         compiled_dependencies/1, source_root/3, build_root/2, doc_root/2, is_stdlib_root/1,
+         taken_namespaces/0, compiled_against/1, checked/4, checked/5, refused_once/1,
+         unknown_hinted/5, compare_hinted/2, equality_hinted/2, lowercase_hinted/4, beginnings/3,
+         ending_in/3, module_taken/3, at_root/3, dependency_interfaces/6, changed_since/3,
+         compiles_again/1, changed_cause/2, gone_since/2, load_path/1, load_path_of/1,
+         set_load_path/1, load_path/0, with_root/2, directories/1, gives_up_application/1,
+         looked_in/3, compiled_on/1, is_compiled_against/4, compiler_modules/0, compiler_build/0,
+         another_build/2, is_version/1, interface_chunk/1, sweep_documents/5, compile_source/6]).
 
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("checker/include/ern_types.hrl").
 -include_lib("checker/include/ern_canonical.hrl").
 -include_lib("shared/include/ern_diagnostic.hrl").
--include_lib("kernel/include/file.hrl").
 -include_lib("builder/include/ern_build.hrl").
 
 -type load_path() :: #load_path{}.
@@ -48,6 +44,10 @@
 %% its types' members and the names it declares a type, an alias or a
 %% constructor, any where they cannot be read.
 -type reached() :: {[atom()], [{atom(), atom()}], [atom()] | any}.
+%% What may depend on a library's module that another hides (dependents/5):
+%% a named package's build or a library's, or a compiled module of neither.
+-type dependent() :: {package, #named_package{}} | {library, file:filename()}
+                   | {module, [atom()]}.
 %% What a build is given (given/2).
 -type given() :: {directory, file:filename(), [ern_job:found()]} | {file, file:filename()}.
 -export_type([load_path/0, given/0]).
@@ -235,8 +235,9 @@ built_tree(Job, Given, {SourceRoot, BuildRoot, IsRootGiven}, LoadPath, Emit, Ear
     IsErc = Emit =:= erc,
     %% report §11.1: the roots a dependency is found under, the build root
     %% and then each root of the load path, and report §11.9: a named
-    %% package's namespace under its build alone
-    DependencyRoots = with_root(BuildRoot, LoadPath),
+    %% package's namespace under its build alone; a stale compiled module
+    %% is none of them
+    DependencyRoots = (with_root(BuildRoot, LoadPath))#load_path{stale_under = SourceRoot},
     %% report §11.1: a path that is no module's fails that file alone, and
     %% the rest are built; so does a module whose .erc holds another's
     {Found, Misnamed} = modules_of(Files, SourceRoot, Mode, DependencyRoots),
@@ -248,7 +249,7 @@ built_tree(Job, Given, {SourceRoot, BuildRoot, IsRootGiven}, LoadPath, Emit, Ear
     %% report §11.9: a build, which writes its modules, removes a stale
     %% compiled module it meets at a named package's namespace outside that
     %% package's build, saying so with the flag or without (§11.1); `ern
-    %% doc`, which removes none, passes over it (built_found/3)
+    %% doc` removes none
     Removed = case Emit of
                   {memory, _} -> none;
                   _ -> saying(ErrorDevice)
@@ -257,8 +258,7 @@ built_tree(Job, Given, {SourceRoot, BuildRoot, IsRootGiven}, LoadPath, Emit, Ear
         %% report §11.1: a module outside the source root is found under
         %% build-root, then under each --load-path root
         {Parsed, Refused, ParseFailed} =
-            refused_hiding(Modules, parsed_without_stale(Modules, SourceRoot, DependencyRoots,
-                                                         Removed),
+            refused_hiding(Modules, parse_all(Modules, SourceRoot, DependencyRoots, Removed),
                            SourceRoot, DependencyRoots),
         Unparsed = Misnamed ++ Refused ++ Held ++ ParseFailed,
         %% report §11.1: the library's own modules depend on each other as
@@ -277,7 +277,7 @@ built_tree(Job, Given, {SourceRoot, BuildRoot, IsRootGiven}, LoadPath, Emit, Ear
                           true ->
                               [];
                           false ->
-                              _ = stale_removed(Namespace, DependencyRoots, SourceRoot, Removed),
+                              stale_removed(Namespace, DependencyRoots, Removed),
                               recorded_uses(Namespace, DependencyRoots, SourceRoot, Say)
                       end
                   end,
@@ -308,40 +308,26 @@ built_tree(Job, Given, {SourceRoot, BuildRoot, IsRootGiven}, LoadPath, Emit, Ear
         put_back(SetAside)
     end.
 
-%% Report §11.9, §11.1, §4.2: every module parsed, as parse_all/3 parses
-%% them, a build's once it has removed each stale compiled module at a
-%% named package's namespace outside that package's build that one of them
-%% uses (stale_removed/4), which its parse found; parsed again where one
-%% was removed, so that each name resolves where the file is not, to the
-%% package's build or to no module. Removed is none for a job that removes
-%% none.
-parsed_without_stale(Modules, SourceRoot, DependencyRoots, Removed) ->
-    {Parsed, _} = Result = parse_all(Modules, SourceRoot, DependencyRoots),
-    Own = [Namespace || #build_module{namespace = Namespace} <- Modules],
-    Used = lists:usort([Dependency || #build_module{dependencies = Dependencies} <- Parsed,
-                                      Dependency <- Dependencies]) -- Own,
-    case lists:member(true, [stale_removed(Dependency, DependencyRoots, SourceRoot, Removed)
-                             || Dependency <- Used]) of
-        true -> parse_all(Modules, SourceRoot, DependencyRoots);
-        false -> Result
-    end.
-
 %% Report §11.9, §11.1: each stale compiled module of Namespace a build
 %% meets outside its named package's build, before the module is found
-%% (stale_found/3), removed and said by Removed, as the cleanup removes
-%% and says one (sweep/4); whether one was. A removal the host refuses
-%% refuses the build with its reason (ern_job:delete/1).
-stale_removed(_Namespace, _LoadPath, _SourceRoot, none) ->
-    false;
-stale_removed(_Namespace, #load_path{named = []}, _SourceRoot, _Removed) ->
-    false;
-stale_removed(Namespace, LoadPath, SourceRoot, Removed) ->
-    {Stale, _} = stale_found(Namespace, LoadPath, SourceRoot),
-    lists:foreach(fun({_, File}) ->
-                      ok = ern_job:delete(File),
-                      Removed(["removed ", ern_job:shown(File)])
-                  end, Stale),
-    Stale =/= [].
+%% (stale_forms/2), removed and said by Removed, as the cleanup removes and
+%% says one (sweep/4). A removal the host refuses refuses the build with its
+%% reason (ern_job:delete/1). Removed is none for a job that removes none.
+stale_removed(_Namespace, _LoadPath, none) ->
+    ok;
+stale_removed(_Namespace, #load_path{named = []}, _Removed) ->
+    ok;
+stale_removed(Namespace, #load_path{named = Named} = LoadPath, Removed) ->
+    case package_at(ern_namespace:module_path(Namespace), Named) of
+        none ->
+            ok;
+        #named_package{build = Build} ->
+            [begin
+                 ok = ern_job:delete(File),
+                 Removed(["removed ", ern_job:shown(File)])
+             end || {Root, File} <- stale_forms(Namespace, LoadPath), Root =/= Build],
+            ok
+    end.
 
 %% Report §11.1: whether a module's failure, as built/4 answers it, is its
 %% own, `failed`, or that it was left `uncompiled` since a module it uses
@@ -528,7 +514,8 @@ hiding(File, Namespace, Source, Libraries, LoadPath, Taking) ->
     case hidden_library(Namespace, Source, Libraries) of
         none -> none;
         Library -> hides(File, Namespace, Library,
-                         dependents(Libraries, LoadPath, Taking(), form_root(File, Namespace)))
+                         dependents(whole, Libraries, LoadPath, Taking(),
+                                    form_root(File, Namespace)))
     end.
 
 %% Report §4.2, §11.1: the build of the library whose module of Namespace
@@ -566,7 +553,7 @@ library_modules(Libraries) ->
 %% Failed, with each module of the build's that hides a library's module
 %% refused where a compiled module the job takes depends on the hidden
 %% module, naming the first such in the load path's order, by its build
-%% where a library's or a named package's holds it (taken_dependents/4);
+%% where a library's or a named package's holds it (dependents/5);
 %% its refusal is its only error, and it fails by its namespace, so that a
 %% module that uses it is named as one left uncompiled. The compiled
 %% modules the job takes are those the modules it is given, Modules,
@@ -580,11 +567,11 @@ refused_hiding(Modules, {Parsed, Failed}, SourceRoot, DependencyRoots) ->
         [] ->
             {Parsed, [], Failed};
         Hiding ->
-            Dependents = taken_dependents(Libraries, DependencyRoots,
-                                          reach(Parsed, SourceRoot, DependencyRoots), none),
+            Dependents = dependents(taken, Libraries, DependencyRoots,
+                                    reach(Parsed, SourceRoot, DependencyRoots), none),
             Refused = [{Namespace, {refused, Refusal}, []}
                        || {Namespace, File, Library} <- Hiding,
-                          Refusal <- [hides_taken(File, Namespace, Library, Dependents)],
+                          Refusal <- [hides(File, Namespace, Library, Dependents)],
                           Refusal =/= none],
             IsRefused = fun(Namespace) -> lists:keymember(Namespace, 1, Refused) end,
             {[Module || #build_module{namespace = Namespace} = Module <- Parsed,
@@ -641,7 +628,7 @@ build_root({package, #named_package{build = Build}}) -> Build.
 %% Report §11.1, Appendix E.28: the refusal of a compiled form, File, that
 %% hides a library's module, as hiding/6 gives a module's, by its interface
 %% chunk, Chunk: a library's and a named package's build counted whole
-%% beside the compiled modules Taking gives (dependents/4).
+%% beside the compiled modules Taking gives (dependents/5).
 -spec form_hiding(file:filename(), ern_interface:chunk(), [file:filename()], load_path(),
                   fun(() -> [#taken_form{}])) -> none | string().
 form_hiding(File, #{interface := #interface{namespace = Namespace}} = Chunk, Libraries,
@@ -653,7 +640,7 @@ form_hiding(File, #{interface := #interface{namespace = Namespace}} = Chunk, Lib
 %% module, where one of the compiled modules the job takes, which Taking
 %% gives, depends on the library's module: File named as §11.1 names a
 %% module that hides the library's, whatever its interface, with the first
-%% such dependent in the load path's order (taken_dependents/4), a
+%% such dependent in the load path's order (dependents/5), a
 %% library's or a named package's counted only where the job takes it, and
 %% one under File's own root passed over (hiding/6); none otherwise. What
 %% the job takes is asked only where File hides one.
@@ -665,9 +652,8 @@ taken_hiding(File, #{interface := #interface{namespace = Namespace}} = Chunk, Li
         none ->
             none;
         Library ->
-            hides_taken(File, Namespace, Library,
-                        taken_dependents(Libraries, LoadPath, Taking(),
-                                         form_root(File, Namespace)))
+            hides(File, Namespace, Library,
+                  dependents(taken, Libraries, LoadPath, Taking(), form_root(File, Namespace)))
     end.
 
 %% The source a compiled form, File, records in its interface chunk, Chunk,
@@ -683,34 +669,26 @@ form_source(File, Chunk, Namespace) ->
     end.
 
 %% Report §11.1, §11.2: the dependents of a library's module in the load
-%% path's order (in_order/2): the builds whose modules may depend on it,
-%% each named package's, `{package, Package}`, and each library's,
-%% `{library, Root}`, and each module of Taken, the compiled modules the
-%% job takes, that stands under another root, `{module, Namespace, Uses}`,
-%% Uses the modules it depends on (standing/3); none under Beside, the
-%% root of the module that hides the library's (hiding/6).
-dependents(Libraries, LoadPath, Taken, Beside) ->
+%% path's order (in_order/2), each with the modules it uses: each of Taken,
+%% the compiled modules the job takes, by the dependent it stands for
+%% (standing/3), with those its compiled form records. Where Builds is
+%% `whole`, each named package's build and each library's stands there too,
+%% with `whole` for what it uses, since every module it holds counts
+%% (is_dependent/2), in place of the modules of it that the job takes. A
+%% module of the job's own is left out, and so is one under Beside, the root
+%% of the module that hides the library's, or none for a build's, whose own
+%% modules are under its own roots.
+-spec dependents(whole | taken, [file:filename()], load_path(), [#taken_form{}],
+                 file:filename() | none) -> [{dependent(), [[atom()]] | whole}].
+dependents(Builds, Libraries, LoadPath, Taken, Beside) ->
     BuildRoots = build_roots(Libraries, LoadPath),
-    in_order([{Root, [], Build} || {Root, Build} <- BuildRoots, Root =/= Beside]
-             ++ [{Root, Namespace, Module}
-                 || Form <- Taken,
-                    {Root, {module, Namespace, _} = Module} <- [standing(Form, BuildRoots,
-                                                                         LoadPath)],
-                    Root =/= Beside],
-             LoadPath).
-
-%% Report §11.1, §11.2: the modules of Taken, the compiled modules a build
-%% or a run takes, each by the dependent it stands for (standing/3), with
-%% the modules it depends on, in the load path's order (in_order/2); a
-%% module of the job's own is left out, and so is one under Beside, the
-%% root of a compiled form that hides the library's (taken_hiding/5), or
-%% none for a build, whose own modules are under its own roots.
-taken_dependents(Libraries, LoadPath, Taken, Beside) ->
-    BuildRoots = build_roots(Libraries, LoadPath),
+    Held = [{Root, Build, whole} || Builds =:= whole, {Root, Build} <- BuildRoots],
+    Stood = [{Root, Dependent, Uses}
+             || #taken_form{uses = Uses} = Form <- Taken,
+                {Root, Dependent} <- [standing(Form, BuildRoots, LoadPath)],
+                not lists:keymember(Root, 1, Held)],
     in_order([{Root, dependent_key(Dependent), {Dependent, Uses}}
-              || #taken_form{uses = Uses} = Form <- Taken,
-                 {Root, Dependent} <- [standing(Form, BuildRoots, LoadPath)],
-                 Root =/= Beside],
+              || {Root, Dependent, Uses} <- Held ++ Stood, Root =/= Beside],
              LoadPath).
 
 %% The root a module's file, File, stands under, absolute, as standing/3
@@ -718,7 +696,7 @@ taken_dependents(Libraries, LoadPath, Taken, Beside) ->
 form_root(File, Namespace) ->
     ern_job:root_of(ern_job:absolute(File), Namespace).
 
-dependent_key({module, Namespace, _}) -> Namespace;
+dependent_key({module, Namespace}) -> Namespace;
 dependent_key(_) -> [].
 
 %% The builds of each named package of LoadPath and of each library of
@@ -731,11 +709,10 @@ build_roots(Libraries, #load_path{named = Named}) ->
 %% Report §11.1: the dependent the compiled module Taken stands for, beside
 %% the root it stands under, the directory its namespace descends from: a
 %% build of BuildRoots that is that root, a library's or a named package's,
-%% or the module itself, `{module, Namespace, Uses}`, under any other root
-%% that is none of the job's own (with_root/2); none under one of those,
-%% whose modules are the program's.
-standing(#taken_form{namespace = Namespace, file = File, uses = Uses}, BuildRoots,
-         #load_path{own = Own}) ->
+%% or the module itself, `{module, Namespace}`, under any other root that is
+%% none of the job's own (with_root/2); none under one of those, whose
+%% modules are the program's.
+standing(#taken_form{namespace = Namespace, file = File}, BuildRoots, #load_path{own = Own}) ->
     Root = ern_job:root_of(ern_job:absolute(File), Namespace),
     case lists:keyfind(Root, 1, BuildRoots) of
         {Root, Build} ->
@@ -743,7 +720,7 @@ standing(#taken_form{namespace = Namespace, file = File, uses = Uses}, BuildRoot
         false ->
             case lists:member(Root, Own) of
                 true -> none;
-                false -> {Root, {module, Namespace, Uses}}
+                false -> {Root, {module, Namespace}}
             end
     end.
 
@@ -884,26 +861,33 @@ package_at(Path, Named) ->
 
 %% Report §11.9: the ending of a refusal of a module found nowhere, §11.5's,
 %% the shell's or a run's (§11.2), at the path Path, `epx` or `epx/window`,
-%% that says what the installation's package holds at its namespace: where
-%% it stands at the namespace of a named package of the installation's
-%% package whose build is not there, `; epx 0.3.0 is installed and not
-%% built; ern install builds it`; where the root package is a project's and
-%% it stands at the namespace of no package the project's manifest names,
-%% that of a package the installation's package holds (unnamed_installed/2);
-%% none, the empty text, for any other, a package the project names among
-%% them, built or not. The version is the one its entry gives.
+%% that says what holds its namespace: where it stands at the namespace of a
+%% named package whose build is not there, `; epx 0.3.0 is installed and not
+%% built; ern install builds it` of the installation's package, and `; epx
+%% 0.2.1 is under lib and not built; ern build builds it` of a project's;
+%% where the root package is a project's and it stands at the namespace of
+%% no package the project's manifest names, that of a package the
+%% installation's package holds (unnamed_installed/2); none, the empty text,
+%% for any other. A package whose build is not there and which the job
+%% itself builds, its build on the load path all the same, has none. The
+%% version is the one its entry gives.
 -spec installed_ending(file:filename(), load_path()) -> string().
 installed_ending(Path, #load_path{named = Named, versions_installed = VersionsInstalled}) ->
     case package_at(Path, Named) of
-        #named_package{installation = true, name = Name, version = Version, build = Build} ->
-            case filelib:is_dir(Build) of
+        #named_package{installation = Installed, name = Name, version = Version, build = Build,
+                       roots = Roots} ->
+            {Where, Job} = case Installed of
+                               true -> {" is installed", "install"};
+                               false -> {" is under lib", "build"}
+                           end,
+            case lists:member(Build, Roots) orelse filelib:is_dir(Build) of
                 true -> "";
-                false -> lists:flatten(["; ", Name, " ", Version, " is installed and not built;"
-                                        " ern install builds it"])
+                false -> lists:flatten(["; ", Name, " ", Version, Where, " and not built; ern ",
+                                        Job, " builds it"])
             end;
         none when VersionsInstalled =/= none ->
             unnamed_installed(Path, VersionsInstalled);
-        _ ->
+        none ->
             ""
     end.
 
@@ -947,45 +931,32 @@ is_package_held(Namespace, #load_path{named = Named}) ->
 %% Library's own among them, by its library or its named package, and by
 %% itself where it has neither, and the file's name to change, as a taken
 %% segment's refusal names the part of the path to rename
-%% (placed_module/3); none where none does. A dependent is a named
-%% package's build, `{package, Package}`, a library's, `{library, Root}`,
-%% or a compiled module the job takes from another root,
-%% `{module, Namespace, Uses}` (dependents/4).
+%% (placed_module/3); none where none does.
 hides(File, Namespace, Library, Dependents) ->
-    hides_by(File, Namespace, Library,
-             lists:search(fun(Dependent) -> is_dependent(Dependent, Namespace) end, Dependents)).
+    case lists:search(fun(Dependent) -> is_dependent(Dependent, Namespace) end, Dependents) of
+        {value, {Dependent, _}} ->
+            lists:flatten([ern_job:shown(File), ": ", ern_namespace:text(Namespace),
+                           " hides the library ", library_name(Library), ", which ",
+                           dependent_text(Dependent), " names; give ",
+                           filename:rootname(filename:basename(File)), " another name"]);
+        false ->
+            none
+    end.
 
-%% The same, where Dependents holds the dependent each compiled module the
-%% job takes stands for, with what that module depends on
-%% (taken_dependents/4).
-hides_taken(File, Namespace, Library, Dependents) ->
-    hides_by(File, Namespace, Library,
-             case lists:search(fun({_, Uses}) -> lists:member(Namespace, Uses) end,
-                               Dependents) of
-                 {value, {Dependent, _}} -> {value, Dependent};
-                 false -> false
-             end).
-
-hides_by(File, Namespace, Library, {value, Dependent}) ->
-    lists:flatten([ern_job:shown(File), ": ", ern_namespace:text(Namespace), " hides the library ",
-                   library_name(Library), ", which ", dependent_text(Dependent), " names; give ",
-                   filename:rootname(filename:basename(File)), " another name"]);
-hides_by(_File, _Namespace, _Library, false) ->
-    none.
-
-%% Whether a module of a dependent's build depends on the module of
-%% Namespace, as its compiled form records what it was compiled against; a
-%% form this build of `ern` cannot read records nothing. Report §11.9: a
+%% Whether a dependent uses the module of Namespace: by the modules it uses,
+%% or, a build counted whole, where a module of it depends on that one, as
+%% its compiled form records what it was compiled against; a form this
+%% build of `ern` cannot read records nothing. Report §11.9: a
 %% named package's modules are those of its build as the job finds it, at
 %% the package's namespaces alone, which `ern build` builds first; a build
 %% that is not there holds none.
-is_dependent({package, #named_package{build = Build} = Package}, Namespace) ->
+is_dependent({{package, #named_package{build = Build} = Package}, whole}, Namespace) ->
     filelib:is_dir(Build)
         andalso lists:any(fun({_, Erc}) -> is_compiled_using(Erc, Namespace) end,
                           compiled_on(#load_path{roots = [Build], named = [Package]}));
-is_dependent({library, Root}, Namespace) ->
+is_dependent({{library, Root}, whole}, Namespace) ->
     lists:any(fun(Erc) -> is_compiled_using(Erc, Namespace) end, ern_job:compiled_under(Root));
-is_dependent({module, _, Uses}, Namespace) ->
+is_dependent({_, Uses}, Namespace) ->
     lists:member(Namespace, Uses).
 
 is_compiled_using(Erc, Namespace) ->
@@ -998,7 +969,7 @@ dependent_text({package, #named_package{name = Name}}) ->
     ["the package ", Name];
 dependent_text({library, Root}) ->
     ["the library ", library_name(Root)];
-dependent_text({module, Namespace, _}) ->
+dependent_text({module, Namespace}) ->
     ["the module ", ern_namespace:text(Namespace)].
 
 %% Report Appendix G: a library by its namespace, its directory's name read
@@ -1295,8 +1266,19 @@ shape(File, Component, Advice) ->
           {[#build_module{}], [{[atom()], file:filename() | {refused, string()},
                                 [ern_diagnostic:diagnostic()]}]}.
 parse_all(Modules, SourceRoot, DependencyRoots) ->
+    parse_all(Modules, SourceRoot, DependencyRoots, none).
+
+%% The same, and report §11.9: each stale compiled module at a named
+%% package's namespace that a name of the modules writes removed and said
+%% by Removed (stale_removed/3), none for a job that removes none.
+parse_all(Modules, SourceRoot, DependencyRoots, Removed) ->
     Skip = skipped(SourceRoot),
     Read = [read_module(Module, SourceRoot, DependencyRoots, Skip) || Module <- Modules],
+    [stale_removed(Namespace, DependencyRoots, Removed)
+     || Namespace <- lists:usort([lists:sublist(Path, Length)
+                                  || {_, _, {ok, _, {_, References, Targets}}} <- Read,
+                                     Path <- [Path || {Path, _} <- References] ++ Targets,
+                                     Length <- lists:seq(1, length(Path))])],
     Declared = maps:from_list([{File, Names} || {#build_module{file = File}, Names, _} <- Read,
                                                 Names =/= none]),
     {Parsed, Failed} =
@@ -1372,8 +1354,10 @@ parse_resolved(#build_module{namespace = Namespace} = Module, Source, SourceRoot
                 _ -> none
             end,
     Outcome = try resolved_source(Module, Source, SourceRoot, DependencyRoots) of
-                  #build_module{declarations = Declarations, resolved = Resolved} ->
-                      {ok, Module#build_module{resolved = Resolved}, naming(Declarations, Skip)}
+                  #build_module{declarations = Declarations, resolved = Resolved,
+                                is_shortest = IsShortest} ->
+                      {ok, Module#build_module{resolved = Resolved, is_shortest = IsShortest},
+                       naming(Declarations, Skip)}
               catch
                   throw:{errors, _, _} = Thrown -> {failed, failure(Namespace, Thrown)};
                   throw:{cli_error, _} = Thrown -> {failed, failure(Namespace, Thrown)}
@@ -1529,16 +1513,19 @@ with_dependencies(#build_module{namespace = Namespace} = Module, Naming, SourceR
 %% target and each qualified name resolved from its namespace where
 %% IsNamespace says which namespaces hold a module, with what the `.erc`
 %% records of them, the shortest form of its own namespace under its
-%% `use`s and the error of each name written longer than its shortest
-%% form, which checked/2 reports.
+%% `use`s, the error of each name written longer than its shortest form,
+%% which checked/4 reports, and whether each name and each `use` is in its
+%% shortest form.
 -spec resolved_module(#build_module{}, [tuple()], ern_resolve:is_namespace()) ->
           #build_module{}.
 resolved_module(#build_module{namespace = Namespace} = Module, Parsed, IsNamespace) ->
     {Declarations, Resolved, TooLong} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
     Shortest = ern_resolve:shortest(Namespace, Namespace, ern_resolve:uses(Declarations),
                                     IsNamespace),
+    IsShortest = TooLong =:= []
+        andalso not ern_resolve:is_use_long(Resolved, Namespace, IsNamespace),
     Module#build_module{declarations = Declarations, resolved = Resolved, too_long = TooLong,
-                        shortest = Shortest}.
+                        shortest = Shortest, is_shortest = IsShortest}.
 
 %% Report §4.2: the function that answers whether a namespace below the
 %% root holds a module: a source at its path under the source root, or a
@@ -1566,8 +1553,8 @@ namespace_test(First, GivenRoot, LoadPath) ->
                 end,
         Path = ern_namespace:module_path(Namespace),
         not lists:member(lists:last(Namespace), Taken)
-            andalso lists:any(fun({Root, Kind}) -> holds_module(filename:join(Root, Path), Kind)
-                              end, Roots)
+            andalso lists:any(fun({Root, Kind}) -> holds_module(Root, Path, Kind, LoadPath) end,
+                              Roots)
     end.
 
 %% The roots that hold the directory of the first segment First, each with
@@ -1579,21 +1566,28 @@ top_roots(First, GivenRoot, LoadPath) ->
                              ern_job:is_source_directory(filename:join(SourceRoot, Top))]
         ++ [{Root, compiled} || Root <- DependencyRoots, filelib:is_dir(filename:join(Root, Top))].
 
-%% Whether a module's file stands at Path, or in the directory at Path at
-%% any depth: a source, read through a shell's access where one is given
-%% (ern_job:read_through/2), or a compiled module. A name that begins with a dot
-%% and a link to a directory are passed over, as a build passes them over
-%% (report §11.1).
-holds_module(Path, source) ->
-    ern_job:is_source(Path ++ ".ern") orelse holds_in(Path, source);
-holds_module(Path, compiled) ->
-    filelib:is_regular(Path ++ ".erc") orelse holds_in(Path, compiled).
+%% Whether a module's file stands under the root Root at the path Path, or
+%% in the directory at that path at any depth: a source, read through a
+%% shell's access where one is given (ern_job:read_through/2), or a compiled
+%% module, a stale one being none (is_stale/3, report §11.1).
+holds_module(Root, Path, source, _LoadPath) ->
+    File = filename:join(Root, Path),
+    ern_job:is_source(File ++ ".ern") orelse holds_in(File, source, fun(_) -> true end);
+holds_module(Root, Path, compiled, LoadPath) ->
+    File = filename:join(Root, Path),
+    is_compiled(Root, Path, LoadPath)
+        orelse holds_in(File, compiled, fun(Erc) -> not is_stale(Erc, Root, LoadPath) end).
 
-holds_in(Dir, Kind) ->
-    lists:any(fun({Name, file}) -> filename:extension(Name) =:= extension(Kind);
-                 ({Name, directory}) -> holds_in(filename:join(Dir, Name), Kind)
-              end, [Entry || {Name, _} = Entry <- ern_job:entries(Dir, Kind),
-                             not ern_job:is_dot_name(Name)]).
+%% Whether the directory Dir holds a module's file of Kind, at any depth,
+%% that IsModule answers is one, walked as a build walks its sources
+%% (ern_job:entries/2, report §11.1).
+holds_in(Dir, Kind, IsModule) ->
+    lists:any(fun({Name, file}) ->
+                      filename:extension(Name) =:= extension(Kind)
+                          andalso IsModule(filename:join(Dir, Name));
+                 ({Name, directory}) ->
+                      holds_in(filename:join(Dir, Name), Kind, IsModule)
+              end, ern_job:entries(Dir, Kind)).
 
 extension(source) -> ".ern";
 extension(compiled) -> ".erc".
@@ -1729,27 +1723,17 @@ members(Declarations) ->
 %% by its qualified name (Appendix H), the private values its
 %% `private_values`, and its types, aliases and constructors with the
 %% private ones its `private_names` holds; none, and `any` declared, where
-%% no root holds it, it does not read, or it is stale. Where SourceRoot is
-%% none, as for a doc example, the compiled form is taken as it stands, as
-%% a run takes it (report §11.2).
+%% no root holds it or it does not read.
 -spec interface_names_in([atom()], load_path(), file:filename() | none) -> reached().
 interface_names_in(Namespace, DependencyRoots, SourceRoot) ->
     case compiled_found(Namespace, DependencyRoots, SourceRoot) of
-        {Dir, Erc} ->
+        {_, Erc} ->
             case read_erc(Erc) of
                 {ok, #{interface := #interface{types = Types, values = Values,
-                                               private_values = Private} = Interface} = Chunk} ->
-                    case SourceRoot =:= none orelse gone(Chunk, Dir, SourceRoot) =:= false of
-                        true ->
-                            {Exported, Members} =
-                                interface_names(Namespace, maps:keys(Values), Types),
-                            {PrivateNames, _} =
-                                interface_names(Namespace, maps:keys(Private), #{}),
-                            {Exported ++ PrivateNames, Members,
-                             interface_declared(Namespace, Interface)};
-                        false ->
-                            {[], [], any}
-                    end;
+                                               private_values = Private} = Interface}} ->
+                    {Exported, Members} = interface_names(Namespace, maps:keys(Values), Types),
+                    {PrivateNames, _} = interface_names(Namespace, maps:keys(Private), #{}),
+                    {Exported ++ PrivateNames, Members, interface_declared(Namespace, Interface)};
                 {error, _} ->
                     {[], [], any}
             end;
@@ -1795,11 +1779,11 @@ skipped(SourceRoot) ->
 
 %% Whether a module stands at the path Relative where it is looked for: its
 %% source under the source root, or its compiled form under a root of the
-%% load path.
+%% load path, a stale one being none (report §11.1).
 is_module(Relative, GivenRoot, LoadPath) ->
     {SourceRoot, Roots} = looked_in(Relative, GivenRoot, LoadPath),
     SourceRoot =/= none andalso ern_job:is_source(filename:join(SourceRoot, Relative ++ ".ern"))
-        orelse is_compiled(Relative, Roots)
+        orelse lists:any(fun(Root) -> is_compiled(Root, Relative, LoadPath) end, Roots)
         orelse is_failed(Relative, LoadPath).
 
 %% Report §11.9: whether the module at the path Relative is a named
@@ -1991,9 +1975,11 @@ module_prefix(Path, IsModule) ->
         false -> module_prefix(lists:droplast(Path), IsModule)
     end.
 
-%% Whether a root of Roots holds the compiled module at the path Relative.
-is_compiled(Relative, Roots) ->
-    lists:any(fun(Dir) -> filelib:is_regular(filename:join(Dir, Relative ++ ".erc")) end, Roots).
+%% Whether the root Root holds the compiled module at the path Relative,
+%% one that is not stale (is_stale/3).
+is_compiled(Root, Relative, LoadPath) ->
+    Erc = filename:join(Root, Relative) ++ ".erc",
+    filelib:is_regular(Erc) andalso not is_stale(Erc, Root, LoadPath).
 
 %% Report §11.1, §11.9: the source root is --source-root; without it, the
 %% standard library's or the shell's root for a path under it, the root
@@ -2130,7 +2116,7 @@ taken_namespaces() ->
 %% module may not take and every check is given, so that no dependency is
 %% looked for under them. `Ernest`, the toolchain's, is taken too and given
 %% to no check: the shell's modules are found under it as any module is,
-%% and a program looks for none there (dependencies/4).
+%% and a program looks for none there (with_dependencies/4).
 given_namespaces() ->
     lists:usort(prelude_namespaces() ++ stdlib_namespaces()).
 
@@ -2167,22 +2153,24 @@ build(#build_module{namespace = Namespace}, Interfaces, _SourceRoot, _Dependency
     {ok, #{interface := Interface}} = ern_interface:read(Beam),
     {Interfaces#{Namespace => Interface}, {Namespace, [], fun(_) -> Beam end}};
 build(#build_module{namespace = Namespace, file = File, relative = Relative,
-                    dependencies = Dependencies, resolved = Resolved} = Module,
+                    dependencies = Dependencies, resolved = Resolved,
+                    is_shortest = IsShortest} = Module,
       Interfaces, SourceRoot, #load_path{roots = [BuildRoot | _]} = DependencyRoots, Emit, Against,
       Namespaces, Reader, Say) ->
     DependencyInterfaces = dependency_interfaces(Namespace, Dependencies, Interfaces,
                                                  DependencyRoots, SourceRoot, Reader),
-    DependencyHashes = lists:sort([{Dependency, ern_interface:hash(DependencyInterface)}
-                                   || {Dependency, DependencyInterface} <- DependencyInterfaces]),
+    {DependencyHashes, UsedInterfaces} = compiled_against(DependencyInterfaces),
     Source = ern_job:source_bytes(File),
     SourceHash = crypto:hash(sha256, Source),
     SourcePath = path_from(BuildRoot, File),
     OutputBase = filename:join(BuildRoot, filename:rootname(Relative)),
     Erc = OutputBase ++ ".erc",
-    UsedInterfaces = [DependencyInterface || {_, DependencyInterface} <- DependencyInterfaces],
     IsErc = Emit =:= erc,
-    case IsErc andalso current(Namespace, Erc, {SourceHash, SourcePath, Resolved},
-                               DependencyHashes, Against, UsedInterfaces) of
+    %% report §11.1: a source that would now be refused for a name or a
+    %% `use` longer than its shortest form is compiled again, and refused
+    case IsErc andalso IsShortest
+        andalso current(Namespace, Erc, {SourceHash, SourcePath, Resolved}, DependencyHashes,
+                        Against, UsedInterfaces) of
         {true, Interface} ->
             {Interfaces#{Namespace => Interface}, none};
         false ->
@@ -2195,11 +2183,10 @@ build(#build_module{namespace = Namespace, file = File, relative = Relative,
                 {ok, Typed, Interface, Env} ->
                     Standard = is_stdlib_root(SourceRoot),
                     Canonical = ern_canonical:module(Namespace, Typed, Env, Standard),
-                    Build = Against#{source_hash => SourceHash, source_path => SourcePath,
-                                     deps => DependencyHashes, resolved => Resolved1,
-                                     standard => Standard,
-                                     source => list_to_binary(filename:basename(Relative)),
-                                     canonical => Canonical},
+                    Compiled = compiled_from(Relative, SourceHash, DependencyHashes, Resolved1),
+                    Build = maps:merge(Against, Compiled#{source_path => SourcePath,
+                                                          standard => Standard,
+                                                          canonical => Canonical}),
                     Named = named_references(Canonical),
                     Referenced = referenced(Named, Namespace, Namespaces),
                     Outside = [UsedInterface
@@ -2222,6 +2209,23 @@ build(#build_module{namespace = Namespace, file = File, relative = Relative,
                     throw({errors, File, Diagnostics})
             end
     end.
+
+%% Report §11.1: what a module is compiled against, of the interfaces of
+%% the modules it depends on, each beside its namespace: their hashes, in
+%% the order its compiled form records them, and the interfaces alone.
+-spec compiled_against([{[atom()], #interface{}}]) -> {[{[atom()], binary()}], [#interface{}]}.
+compiled_against(DependencyInterfaces) ->
+    {lists:sort([{Dependency, ern_interface:hash(Interface)}
+                 || {Dependency, Interface} <- DependencyInterfaces]),
+     [Interface || {_, Interface} <- DependencyInterfaces]}.
+
+%% Report §11.1: what a build and the shell's load alike give the compiler
+%% to record of a module at Relative under its source root: its file's
+%% name, its source's hash, the hashes of the modules it depends on and
+%% the namespace each qualifier resolved to.
+compiled_from(Relative, SourceHash, DependencyHashes, Resolved) ->
+    #{source => list_to_binary(filename:basename(Relative)), source_hash => SourceHash,
+      deps => DependencyHashes, resolved => Resolved}.
 
 %% Report §4.2, §11.5: a parsed module checked against the interfaces
 %% Interfaces, its names resolved as its parse resolved them, and each name
@@ -2281,9 +2285,11 @@ checked(#build_module{namespace = Namespace, declarations = Declarations, shorte
                          OutOfReach = ern_resolve:out_of_reach(Diagnostic, Namespace, Resolved,
                                                                IsNamespace, AtRoot, module),
                          Helped = equality_hinted(compare_hinted(OutOfReach, Took), Took),
-                         lowercase_hinted(unknown_hinted(Helped, Took, AtRoot,
-                                                         {Beginnings, EndingIn}, Asked),
-                                          Namespace, Took, Beginnings)
+                         stale_ended(lowercase_hinted(unknown_hinted(Helped, Took, AtRoot,
+                                                                     {Beginnings, EndingIn},
+                                                                     Asked),
+                                                      Namespace, Took, Beginnings),
+                                     Namespace, SourceRoot, LoadPath)
                      end,
             {error, refused_once(lists:map(Hinted, Diagnostics))};
         Checked ->
@@ -2466,9 +2472,11 @@ ending_in(Segment, SourceRoot, LoadPath) ->
 %% under SourceRoot and each compiled module under a root of the load path
 %% LoadPath, in order, once each: what the helps of a first segment found
 %% nowhere read, listed once for all of a module's refusals (checked/5).
-listed(SourceRoot, #load_path{roots = Roots}) ->
+listed(SourceRoot, #load_path{roots = Roots} = LoadPath) ->
     Bases = [{SourceRoot, source} || SourceRoot =/= none] ++ [{Root, compiled} || Root <- Roots],
-    lists:usort([Namespace || {Base, Kind} <- Bases, Namespace <- modules_under(Base, Kind, [])]).
+    lists:usort([Namespace || {Base, Kind} <- Bases,
+                              {Namespace, File} <- modules_under(Base, Kind, []),
+                              Kind =:= source orelse not is_stale(File, Base, LoadPath)]).
 
 %% The listing Listed, or where a check took none, the one listed/2 takes.
 listing(unlisted, SourceRoot, LoadPath) -> listed(SourceRoot, LoadPath);
@@ -2504,19 +2512,19 @@ is_listing_asked(#diagnostic{unknown_namespace = Unknown, lowercase_module = Low
                    _ -> false
                end.
 
-%% The namespaces of the modules under Dir, each below Above.
+%% The namespaces of the modules under Dir, each below Above, each with its
+%% file.
 modules_under(Dir, Kind, Above) ->
     lists:append([case {Type, ern_namespace:segment(entry_component(Name, Kind))} of
                       {file, {ok, Segment}} ->
-                          [Above ++ [list_to_atom(Segment)]
+                          [{Above ++ [list_to_atom(Segment)], filename:join(Dir, Name)}
                            || filename:extension(Name) =:= extension(Kind)];
                       {directory, {ok, Segment}} ->
                           modules_under(filename:join(Dir, Name), Kind,
                                         Above ++ [list_to_atom(Segment)]);
                       {_, error} ->
                           []
-                  end || {Name, Type} <- ern_job:entries(Dir, Kind),
-                         not ern_job:is_dot_name(Name)]).
+                  end || {Name, Type} <- ern_job:entries(Dir, Kind)]).
 
 %% The component a directory's entry names: a module's file without its
 %% extension, and a directory's name.
@@ -2621,6 +2629,40 @@ found_nowhere(#diagnostic{code = Code, unknown_namespace = [First | _] = Namespa
 found_nowhere(Diagnostic, _IsFound, _Beginnings, _LoadPath) ->
     Diagnostic.
 
+%% Report §11.1: Diagnostic, an unknown qualified name in the module
+%% OwnNamespace, ending with the stale compiled module at the name's
+%% namespace, or at the longest beginning of it that has one, looked for
+%% as the name is, outward from the module (§4.2), and not past a module
+%% that is there; any other diagnostic as it is.
+stale_ended(#diagnostic{unknown_namespace = [_ | _] = Unknown, message = Message} = Diagnostic,
+            OwnNamespace, SourceRoot, #load_path{stale_under = StaleUnder} = LoadPath)
+  when StaleUnder =/= none ->
+    Asked = [lists:sublist(OwnNamespace, Above) ++ lists:sublist(Unknown, Length)
+             || Above <- lists:seq(length(OwnNamespace), 0, -1),
+                Length <- lists:seq(length(Unknown), 1, -1)],
+    IsThere = fun(Namespace) ->
+                  is_module(ern_namespace:module_path(Namespace), SourceRoot, LoadPath)
+              end,
+    Ending = lists:search(fun(Namespace) ->
+                              IsThere(Namespace) orelse stale_forms(Namespace, LoadPath) =/= []
+                          end, Asked),
+    case Ending of
+        {value, Namespace} ->
+            case IsThere(Namespace) of
+                true ->
+                    Diagnostic;
+                false ->
+                    [{Root, File} | _] = stale_forms(Namespace, LoadPath),
+                    {ok, Chunk} = read_erc(File),
+                    Diagnostic#diagnostic{message = Message ++ "; "
+                                              ++ gone_since(File, gone(Chunk, Root, StaleUnder))}
+            end;
+        false ->
+            Diagnostic
+    end;
+stale_ended(Diagnostic, _OwnNamespace, _SourceRoot, _LoadPath) ->
+    Diagnostic.
+
 %% Report §11.5: Diagnostic with the help that names the nearest name its
 %% namespace exports, where the checker found one near and no other help
 %% stands; any other as it is.
@@ -2675,7 +2717,7 @@ at_root(Segment, GivenRoot, LoadPath) ->
     {SourceRoot, DependencyRoots} = looked_in(Path, GivenRoot, LoadPath),
     Roots = [{SourceRoot, source} || SourceRoot =/= none]
         ++ [{Root, compiled} || Root <- DependencyRoots],
-    lists:any(fun({Root, Kind}) -> holds_module(filename:join(Root, Path), Kind) end, Roots).
+    lists:any(fun({Root, Kind}) -> holds_module(Root, Path, Kind, LoadPath) end, Roots).
 
 %% Report §11.1: the qualified names a module's forms name by name, a
 %% prelude name or an operator's resolution among them.
@@ -2725,7 +2767,7 @@ longest_module(QualifiedName, Namespaces) ->
 %% module where it is kept, none where it is written. Erlang source holds
 %% no interface, but a service's and a spawn's hashes as the compiled
 %% module does (§8.7), so its dependents are compiled against its hashes
-%% too, which its check gave them (build/8). Report §11.1: Say says each
+%% too, which its check gave them (build/9). Report §11.1: Say says each
 %% file written, with the module and its source. The Erlang source's first
 %% line names the source as §11.5 writes a path (ern_job:path_text/1), so that no
 %% line feed in it ends the comment.
@@ -2822,9 +2864,10 @@ type_names(_, Acc) ->
 %% and one whose source the source root holds under the build directory
 %% alone, and report §11.9: a named package's under its build, one found
 %% under any other root refused as a .erc of another module is, with the
-%% same effect (found_by/4), but a stale one, which a build removes.
-%% A stale .erc is no module. User is the module that names it, by its
-%% source or by its interface, which a refusal names.
+%% same effect (found_out_of_place/4). A stale .erc is no module, and one
+%% that alone stands where an interface names a module is refused as gone.
+%% User is the module that names it, by its source or by its interface,
+%% which a refusal names.
 %%
 %% Reader is the job that reads it: a build's, `{build, IsRootGiven}`,
 %% refuses a .erc whose source the source root holds and has changed since
@@ -2837,17 +2880,11 @@ type_names(_, Acc) ->
                            file:filename(), reader()) ->
           {[atom()], #interface{}}.
 dependency_interface(User, Dependency, Interfaces,
-                     #load_path{roots = [BuildRoot | _]} = DependencyRoots, SourceRoot, Reader) ->
+                     DependencyRoots, SourceRoot, Reader) ->
     case Interfaces of
         #{Dependency := Interface} -> {Dependency, Interface};
         _ ->
-            {Dir, Erc} = case found_by(Reader, Dependency, DependencyRoots, SourceRoot) of
-                             none ->
-                                 Relative = ern_namespace:module_path(Dependency) ++ ".erc",
-                                 {BuildRoot, filename:join(BuildRoot, Relative)};
-                             Found ->
-                                 Found
-                         end,
+            {Dir, Erc} = dependency_form(Dependency, DependencyRoots, SourceRoot),
             Name = ern_namespace:text(Dependency),
             Missing = ["no module ", Name, ", which ", ern_namespace:text(User), " names: "],
             %% report §11.5: the refusal of a .erc not read, the path from
@@ -2857,8 +2894,12 @@ dependency_interface(User, Dependency, Interfaces,
             %% cycle compiling it first would meet
             Unread = fun(Error) ->
                          case source_cycle(User, Dependency, SourceRoot, DependencyRoots) of
-                             none -> [Missing, ern_job:shown(Erc), ": ", Error,
-                                      compile_advice(Reader, Dependency, DependencyRoots)];
+                             none -> [Missing, ern_job:shown(Erc), ": ",
+                                      case Error of
+                                          {another_build, Text} -> Text;
+                                          Text -> Text
+                                      end,
+                                      compile_advice(Reader, Dependency, DependencyRoots, Error)];
                              Cycle -> module_cycle(Cycle)
                          end
                      end,
@@ -2876,12 +2917,34 @@ dependency_interface(User, Dependency, Interfaces,
                                 Source -> ern_job:fail(changed_since(Erc, Source, Dependency))
                             end;
                         {false, false} ->
-                            ern_job:fail(Unread(compiled_by(maps:get(compiler, Chunk, none))));
+                            Recorded = maps:get(compiler, Chunk, none),
+                            ern_job:fail(Unread({another_build, compiled_by(Recorded)}));
                         {Source, _} ->
                             ern_job:fail([Missing, gone_since(Erc, Source)])
                     end;
                 {error, Error} ->
                     ern_job:fail(Unread(Error))
+            end
+    end.
+
+%% The compiled form a dependency, Namespace, is read from, beside its
+%% root, one outside its named package's build refused (report §11.9,
+%% found_out_of_place/4): the first found, or else the first stale one, or
+%% else the place it would have under the build root, where there is none.
+dependency_form(Namespace, #load_path{roots = [BuildRoot | _]} = LoadPath, SourceRoot) ->
+    case compiled_found(Namespace, LoadPath, SourceRoot) of
+        {Root, File} = Found ->
+            case found_out_of_place(Root, File, Namespace, LoadPath) of
+                none -> Found;
+                Refusal -> ern_job:fail(Refusal)
+            end;
+        none ->
+            case stale_forms(Namespace, LoadPath) of
+                [Stale | _] ->
+                    Stale;
+                [] ->
+                    Relative = ern_namespace:module_path(Namespace) ++ ".erc",
+                    {BuildRoot, filename:join(BuildRoot, Relative)}
             end
     end.
 
@@ -2892,43 +2955,21 @@ dependency_interface(User, Dependency, Interfaces,
 is_this_build(Chunk) ->
     maps:get(compiler, Chunk, none) =:= compiler_build().
 
-%% Report §11.9: the compiled form of a dependency, Namespace, as the job
-%% Reader finds it, one outside its named package's build refused
-%% (found_out_of_place/4): a build's and `ern doc`'s pass over such a one
-%% that is stale (built_found/3), which a build has removed, and `ern doc`
-%% takes it only where no root after it holds the module, to refuse it as
-%% stale (§11.1); the shell's takes the first found (compiled_found/3).
-found_by(Reader, Namespace, LoadPath, SourceRoot) ->
-    Found = case Reader of
-                {build, _} -> built_found(Namespace, LoadPath, SourceRoot);
-                shell -> compiled_found(Namespace, LoadPath, SourceRoot)
-            end,
-    case Found of
-        none ->
-            none;
-        {Root, File} ->
-            case found_out_of_place(Root, File, Namespace, LoadPath) of
-                none ->
-                    Found;
-                Refusal ->
-                    case Reader =/= shell
-                         andalso is_stale_module(File, Namespace, Root, SourceRoot) of
-                        true -> Found;
-                        false -> ern_job:fail(Refusal)
-                    end
-            end
-    end.
-
-%% The advice for a dependency's .erc that cannot be read, or that another
-%% build wrote, which a build gives and the shell does not
-%% (dependency_interface/6). Report §11.9: a module at a named package's
-%% namespace is compiled by the build of the root package, and not alone,
-%% by `ern install` where the root package is the installation's.
-compile_advice(shell, _Dependency, _LoadPath) ->
+%% The advice for a dependency's .erc that is not there, that cannot be
+%% read or that another build wrote, Error (read_erc/1), which a build gives
+%% and the shell does not (dependency_interface/6). Report §11.9: a module at a
+%% named package's namespace is compiled by the build of the root package,
+%% and not alone, by `ern install` where the root package is the
+%% installation's.
+compile_advice(shell, _Dependency, _LoadPath, _Error) ->
     "";
-compile_advice({build, _}, Dependency, #load_path{named = Named}) ->
+compile_advice({build, _}, Dependency, #load_path{named = Named}, Error) ->
     case package_at(ern_namespace:module_path(Dependency), Named) of
-        none -> ["; compile ", ern_namespace:text(Dependency), " first"];
+        none ->
+            case Error of
+                {another_build, _} -> compiles_again(Dependency);
+                _ -> ["; compile ", ern_namespace:text(Dependency), " first"]
+            end;
         #named_package{installation = true} -> "; ern install builds it";
         #named_package{} -> "; ern build builds it"
     end.
@@ -2943,8 +2984,13 @@ held_advice(_Reader) -> rebuild.
 %% gone, in one text in every job that refuses one.
 -spec changed_since(file:filename(), file:filename(), [atom()]) -> string().
 changed_since(Erc, Source, Namespace) ->
-    lists:flatten([changed_cause(Erc, Source), "; compile ", ern_namespace:text(Namespace),
-                   " again first"]).
+    changed_cause(Erc, Source) ++ compiles_again(Namespace).
+
+%% Report §11, §11.1, §11.2: the ending that says what mends a compiled form
+%% of the module Namespace that no job takes as it is, in every job.
+-spec compiles_again([atom()]) -> string().
+compiles_again(Namespace) ->
+    "; ern build compiles " ++ ern_namespace:text(Namespace) ++ " again".
 
 %% The cause alone, which a shell given a file writes at its start with
 %% advice of its own (ern_shell:changed_at_start/1).
@@ -3016,54 +3062,46 @@ source_uses(Namespace, SourceRoot, DependencyRoots) ->
 %% (looked_in/3, found_out_of_place/4).
 compiled_found(Namespace, LoadPath, GivenRoot) ->
     Path = ern_namespace:module_path(Namespace),
+    case lists:search(fun(Root) -> is_compiled(Root, Path, LoadPath) end,
+                      form_roots(Path, LoadPath, GivenRoot)) of
+        {value, Root} -> {Root, filename:join(Root, Path) ++ ".erc"};
+        false -> none
+    end.
+
+%% The roots under which the compiled form of the module at the path Path
+%% is looked for, as compiled_found/3 says.
+form_roots(Path, LoadPath, GivenRoot) ->
     {SourceRoot, Roots} = looked_in(Path, GivenRoot, LoadPath),
-    Looked = case SourceRoot =/= none
-                  andalso ern_job:is_source(filename:join(SourceRoot, Path ++ ".ern")) of
-                 true -> build_root_of(LoadPath);
-                 false -> Roots
-             end,
-    first_holding(Path ++ ".erc", Looked).
-
-%% Report §11.9, §11.1: the compiled form a build or `ern doc` takes for
-%% Namespace, as compiled_found/3 finds it, but each one found outside its
-%% named package's build that holds the module and is stale is passed
-%% over, which a build has removed (stale_removed/4); the first such where
-%% no root after them holds the module, which `ern doc` refuses as stale. A
-%% compiled module there that is not stale is refused by the job that
-%% takes it (found_out_of_place/4), and so is one that holds another
-%% module, its namespace tested before its staleness.
-built_found(Namespace, LoadPath, SourceRoot) ->
-    case stale_found(Namespace, LoadPath, SourceRoot) of
-        {[First | _], none} -> First;
-        {_, Found} -> Found
+    case SourceRoot =/= none
+        andalso ern_job:is_source(filename:join(SourceRoot, Path ++ ".ern")) of
+        true -> build_root_of(LoadPath);
+        false -> Roots
     end.
 
-%% The stale compiled modules of Namespace found outside its named
-%% package's build, each with its root, in the load path's order, before
-%% the compiled form found after them, or none.
-stale_found(Namespace, #load_path{roots = Roots} = LoadPath, SourceRoot) ->
-    case compiled_found(Namespace, LoadPath, SourceRoot) of
-        {Root, File} = Found ->
-            case found_out_of_place(Root, File, Namespace, LoadPath) =/= none
-                andalso is_stale_module(File, Namespace, Root, SourceRoot) of
-                true ->
-                    Further = LoadPath#load_path{roots = lists:delete(Root, Roots)},
-                    {Stale, After} = stale_found(Namespace, Further, SourceRoot),
-                    {[Found | Stale], After};
-                false ->
-                    {[], Found}
-            end;
-        none ->
-            {[], none}
-    end.
+%% Report §11.1: the stale compiled modules of Namespace, each with its
+%% root, in the load path's order, before the first that is not stale;
+%% none for a job that passes over none.
+stale_forms(_Namespace, #load_path{stale_under = none}) ->
+    [];
+stale_forms(Namespace, #load_path{stale_under = SourceRoot} = LoadPath) ->
+    Path = ern_namespace:module_path(Namespace),
+    lists:takewhile(fun({Root, File}) -> is_stale(File, Root, LoadPath) end,
+                    [{Root, File} || Root <- form_roots(Path, LoadPath, SourceRoot),
+                                     File <- [filename:join(Root, Path) ++ ".erc"],
+                                     filelib:is_regular(File)]).
 
-%% Whether File, under the root Root, is a compiled module of Namespace
-%% that is stale (gone/3).
-is_stale_module(File, Namespace, Root, SourceRoot) ->
+%% Report §11.1: whether File, a file of the root Root, is a compiled
+%% module that the job with the load path LoadPath passes over as stale
+%% (gone/3). One that holds the module of another path is no stale one,
+%% and is refused as another module's.
+is_stale(_File, _Root, #load_path{stale_under = none}) ->
+    false;
+is_stale(File, Root, #load_path{stale_under = SourceRoot}) ->
     case read_erc(File) of
         {ok, #{interface := #interface{namespace = Namespace}} = Chunk} ->
-            gone(Chunk, Root, SourceRoot) =/= false;
-        _ ->
+            filename:join(Root, ern_namespace:module_path(Namespace)) ++ ".erc" =:= File
+                andalso gone(Chunk, Root, SourceRoot) =/= false;
+        {error, _} ->
             false
     end.
 
@@ -3087,19 +3125,18 @@ first_holding(Relative, Roots) ->
 %% compiled form records them, the form found as dependency_interface/6
 %% finds it; none for a module whose form no root holds, does not read,
 %% holds another module, was written by another build of `ern`
-%% (is_this_build/1), is stale or stands outside its named package's build
-%% (report §11.9), which is no module, and which the build refuses where a
-%% module of its own uses it. A build's order reads each such module here,
-%% first and once, so Say says it here (report §11.1, --verbose), and says
-%% none it refuses.
+%% (is_this_build/1) or stands outside its named package's build (report
+%% §11.9), which the build refuses where a module of its own uses it. A
+%% build's order reads each such module here, first and once, so Say says it
+%% here (report §11.1, --verbose), and says none it refuses.
 recorded_uses(Namespace, DependencyRoots, SourceRoot, Say) ->
-    case built_found(Namespace, DependencyRoots, SourceRoot) of
+    case compiled_found(Namespace, DependencyRoots, SourceRoot) of
         {Dir, Erc} ->
             case found_out_of_place(Dir, Erc, Namespace, DependencyRoots) =:= none
                 andalso read_erc(Erc) of
                 {ok, #{interface := #interface{namespace = Namespace},
                        deps := DependencyHashes} = Chunk} ->
-                    case is_this_build(Chunk) andalso gone(Chunk, Dir, SourceRoot) =:= false of
+                    case is_this_build(Chunk) of
                         true ->
                             Say(["read ", ern_namespace:text(Namespace), " from ",
                                  ern_job:shown(Erc)]),
@@ -3241,7 +3278,7 @@ load_path() ->
 %% no other namespace there either (§11.9, looked_in/3). A `--load-path`
 %% that gives Root too no longer puts it there alone (found_out_of_place/4).
 %% Root is one of the job's own, whose modules no refusal of a module that
-%% hides a library's names (dependents/4).
+%% hides a library's names (dependents/5).
 -spec with_root(file:filename(), load_path()) -> load_path().
 with_root(Root, #load_path{roots = Roots, given_alone = Alone, own = Own} = LoadPath) ->
     Absolute = ern_job:absolute(Root),
@@ -3558,6 +3595,10 @@ code_md5(ErlangModule) ->
             Md5
     end.
 
+%% The interface chunk of a compiled form's file, or why it does not read,
+%% `{another_build, Text}` where the form records the build that wrote it.
+-spec read_erc(file:filename()) ->
+          {ok, ern_interface:chunk()} | {error, string() | {another_build, string()}}.
 read_erc(Erc) ->
     case ern_job:regular_bytes(Erc) of
         {ok, Bytes} ->
@@ -3617,7 +3658,7 @@ is_named_hashes(Rest) ->
 %% (compiled_by/1), and a file without one in the reader's Error.
 unread_cause(Bytes, Error) ->
     case ern_interface:recorded_build(Bytes) of
-        {ok, Recorded} -> compiled_by(Recorded);
+        {ok, Recorded} -> {another_build, compiled_by(Recorded)};
         error -> Error
     end.
 
@@ -3630,34 +3671,15 @@ sweep(Dir, SourceRoot, BuildRoot, Say) ->
                       ok = ern_job:delete(Erc),
                       Say(["removed ", ern_job:shown(Erc)]),
                       remove_emptied(filename:dirname(Erc), Mirror, BuildRoot)
-                  end, [Erc || Erc <- outputs(Mirror, ".erc"),
-                               is_stale(Erc, BuildRoot, SourceRoot)]).
+                  end, [Erc || Erc <- ern_job:outputs(Mirror, ".erc"),
+                               is_sourceless(Erc, BuildRoot, SourceRoot)]).
 
 %% A .erc that does not read as this compiler's records nothing, and is
 %% kept, one whose records are not of their kind among them (read_erc/1).
-is_stale(Erc, BuildRoot, SourceRoot) ->
+is_sourceless(Erc, BuildRoot, SourceRoot) ->
     case read_erc(Erc) of
         {ok, Chunk} -> gone(Chunk, BuildRoot, SourceRoot) =/= false;
         {error, _} -> false
-    end.
-
-%% Report §11.1: every file of an extension under a directory, passing over
-%% each name that begins with a dot, as ern_job:sources/1 does, each symbolic link,
-%% and a `lib` beside a `package.conf` (§11.9).
-outputs(Dir, Extension) ->
-    %% a name the host gives as its bytes is not UTF-8, and so no module's
-    %% output, which is passed over as ern_job:sources/1 passes over a source
-    case file:list_dir_all(Dir) of
-        {ok, Names} ->
-            lists:append([case file:read_link_info(Path) of
-                              {ok, #file_info{type = directory}} -> outputs(Path, Extension);
-                              {ok, #file_info{type = regular}} ->
-                                  [Path || filename:extension(Name) =:= Extension];
-                              _ -> []
-                          end || Name <- lists:sort(Names), is_list(Name), hd(Name) =/= $.,
-                                 not ern_job:is_packages(Name, Names),
-                                 Path <- [filename:join(Dir, Name)]]);
-        {error, _} -> []
     end.
 
 %% Report §11.4: remove every document `ern doc` wrote in the mirror of the
@@ -3681,7 +3703,7 @@ sweep_documents(Dir, SourceRoot, DocRoot, Kept, Say) ->
                       ok = ern_job:delete(Document),
                       Say(["removed ", ern_job:shown(Document)]),
                       remove_emptied(filename:dirname(Document), Mirror, DocRoot)
-                  end, [Document || Document <- outputs(Mirror, ".md"),
+                  end, [Document || Document <- ern_job:outputs(Mirror, ".md"),
                                     {ok, Segments} <- [document_of(Document, DocRoot)],
                                     not lists:member(Segments, Names)]).
 
@@ -3751,25 +3773,21 @@ compile_source(#build_module{namespace = Namespace, file = File, relative = Rela
             resolved_source(Module, ern_parser:parse_string(Bytes), SourceRoot, LoadPath),
         DependencyInterfaces = dependency_interfaces(Namespace, Dependencies, Interfaces,
                                                      LoadPath, SourceRoot, shell),
-        DependencyHashes =
-            lists:sort([{Dependency, ern_interface:hash(DependencyInterface)}
-                        || {Dependency, DependencyInterface} <- DependencyInterfaces]),
+        {DependencyHashes, UsedInterfaces} = compiled_against(DependencyInterfaces),
         Hash = crypto:hash(sha256, Bytes),
-        UsedInterfaces = [DependencyInterface || {_, DependencyInterface} <- DependencyInterfaces],
         case checked(Parsed, UsedInterfaces, SourceRoot, LoadPath) of
             {ok, Typed, Interface, Env} ->
                 %% the dependencies are recorded as `ern build` records them, so
                 %% the shell loads them before the module, and the namespace
                 %% each qualifier resolved to, by which a reload finds it
                 %% changed (report §11.2, §11.1)
-                Build = #{source_hash => Hash, deps => DependencyHashes, resolved => Resolved,
-                          source => list_to_binary(filename:basename(Relative)), units => Units},
+                Build = compiled_from(Relative, Hash, DependencyHashes, Resolved),
                 Sites = case SiteNamespace of
                             own -> #{};
                             _ -> #{site_namespace => SiteNamespace}
                         end,
                 {ok, _, Beam} = ern_compile:compile(Namespace, Typed, Interface, Env,
-                                                   maps:merge(Build, Sites)),
+                                                    maps:merge(Build#{units => Units}, Sites)),
                 {ok, Namespace, Beam, Hash};
             {error, Diagnostics} ->
                 {error, File, Diagnostics}

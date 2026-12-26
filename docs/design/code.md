@@ -125,7 +125,7 @@ A job's load path holds its named packages with its roots. Every lookup by names
 
 A module whose source lies outside a library's source root, at the namespace of that library's module, hides that module. It is refused where a module the job takes depends on the hidden one. The modules that count are the compiled ones the job takes from any other root but the job's own, the roots it puts first (`ern_build:with_root/2`). A library's and a named package's are among them. One under the hiding module's own root was compiled against that module, and is passed over too.
 
-The refusal names the first such module in the load path's order, by its build where it has one and by itself where not (§4.2, §11.1; `ern_build:hiding/6`, `taken_dependents/4`). A build and a run count the modules they take, a session and `Code.load` every library's and named package's build whole beside them (`dependents/4`).
+The refusal names the first such module in the load path's order, by its build where it has one and by itself where not (§4.2, §11.1; `ern_build:hides/4`). One list serves every job, each dependent with the modules it uses (`dependents/5`). A build and a run count the modules they take, a session and `Code.load` every library's and named package's build whole beside them.
 
 A build reads its reach for it only where one of its modules hides a library's. A run tests every module it loads, whatever its interface, before anything runs. It lists the libraries' modules once, and reads its program's reach only where a module it loaded stands at one's namespace (§11.2; `ern_cli:not_hiding/3`, `ern_build:library_modules/1`, `taken_hiding/5`). Where the module it refuses as compiled against another interface uses one that hides a library's, that refusal stands in its place. A node started with `--config-dir` takes its whole load path, and tests it once its start has read it (§4.2, §8.7; `ern_cli:whole_build/2`).
 
@@ -133,7 +133,7 @@ A build reads its reach for it only where one of its modules hides a library's. 
 
 The installation's package, which a job that reads no manifest takes as §11.9 says (*The root package*, *The installation's package*), stands at `build/package` under the toolchain's tree. It gives no root and no `ebin` of its own.
 
-Each named package carries whether it is the installation's. Where it is, a module refused at its namespace is told the other way out, a directory that holds a manifest. Where such a package's build is not there, a module found nowhere at its namespace is told that `ern install` builds it. The build's refusal says so, and so do a run's and the shell's two.
+Each named package carries whether it is the installation's. Where it is, a module refused at its namespace is told the other way out, a directory that holds a manifest. Where a named package's build is not there, a module found nowhere at its namespace is told what builds it, `ern install` the installation's and `ern build` a project's. The build's refusal says so, and so do a run's and the shell's two.
 
 Under a project's root package, a package the installation holds may be one the project's manifest does not name. A module found nowhere at that package's namespace is told that a package reads only what `package.conf` names (§11.9; `ern_cli:root_package/3`, `ern_build:packages_namespace/3`, `installed_ending/2`; the log's *The Installation's Package, Built*).
 

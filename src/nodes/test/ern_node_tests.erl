@@ -321,8 +321,7 @@ read_refusals_test() ->
                   refusal(fun() -> ern_node:read(Dir) end)
               end,
     Cases =
-        [{fun() -> conf(Dir, <<"{">>) end, "is not JSON"},
-         {fun() -> conf(Dir, <<"{} {}">>) end, "holds more than one JSON value"},
+        [{fun() -> conf(Dir, <<"{} {}">>) end, "holds more than one JSON value"},
          {fun() -> conf(Dir, <<"[]">>) end, "the file is not a JSON object"},
          {fun() -> conf(Dir, <<"{\"peers\": [], \"peers\": []}">>) end,
           "the file gives peers twice"},
@@ -418,9 +417,17 @@ read_refusals_test() ->
                           Ends(refusal(fun() -> ern_node:read(Dir) end), Expected)
                   end, Cases),
     %% the refusal names the file
-    conf(Dir, <<"{">>),
-    ?assertEqual(filename:join(Dir, "ernest.conf") ++ ": is not JSON",
-                 refusal(fun() -> ern_node:read(Dir) end)).
+    conf(Dir, <<"[]">>),
+    ?assertEqual(filename:join(Dir, "ernest.conf") ++ ": the file is not a JSON object",
+                 refusal(fun() -> ern_node:read(Dir) end)),
+    %% and the place where the text stops being JSON, a byte after the value
+    %% among them, one that is no white space of JSON's or no UTF-8
+    [begin
+         conf(Dir, Text),
+         ?assertEqual({Text, filename:join(Dir, "ernest.conf") ++ ":" ++ Place ++ ": is not JSON"},
+                      {Text, refusal(fun() -> ern_node:read(Dir) end)})
+     end || {Text, Place} <- [{<<"{">>, "1:2"}, {<<"{\n  \"peers\": [],\n}\n">>, "3:1"},
+                              {<<"{}\n", 16#FF>>, "2:1"}, {<<"{} \v">>, "1:4"}]].
 
 %% report §12.5, Appendix C: a refusal names a field and quotes a value past
 %% ASCII as the file gives them, each a character, the same way a

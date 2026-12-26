@@ -145,7 +145,7 @@ TimeoutStopSec=90
 WantedBy=multi-user.target
 ```
 
-A program that names packages reads its manifest from the directory it is started in, here the directory `WorkingDirectory` names. A program started from another directory is given the directory of its manifest with `--package-dir /srv/counter` (the language guide's §9.6, report §11.9).
+A program that names packages reads its manifest from the directory it is started in, here the directory `WorkingDirectory` names. A program started from another directory is given the directory of its manifest with `--package-dir /srv/counter`, and `ern run` refuses it without (the language guide's §9.6, report §11.2).
 
 `ern` runs the `erl` it finds on the path. systemd's path holds `/usr/local/bin` and `/usr/bin`, and no version manager's directory. For an OTP installed elsewhere, as kerl installs it, `[Service]` puts that OTP's `bin` first on the path: `Environment=PATH=dir/bin:/usr/local/bin:/usr/bin:/bin`, where `dir` is the directory OTP was installed in.
 

@@ -656,12 +656,14 @@ configuration(ConfigDir) ->
 
 %% `ernest.conf` as one JSON value, read as every JSON file of the
 %% toolchain's is (ern_conf), the file and the fault named where it is not
-%% one a node reads: no JSON, more than one value, or a number, whole or
-%% not, too large for the host to read (report §12.5).
+%% one a node reads: no JSON, at its place, more than one value, or a
+%% number, whole or not, too large for the host to read (report §12.5,
+%% §11.2).
 decoded(ConfigDir) ->
-    case ern_conf:decoded(ern_job:read(file(ConfigDir, conf))) of
+    File = file(ConfigDir, conf),
+    case ern_conf:decoded(ern_job:read(File)) of
         {ok, Decoded} -> Decoded;
-        {fault, Fault, _} -> fail(ConfigDir, ?CONF, Fault)
+        {fault, Fault, _} -> ern_job:fail(ern_conf:faulted(ern_job:shown(File), Fault))
     end.
 
 %% A JSON object's fields as a map, each name among Known and none given

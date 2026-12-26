@@ -3668,17 +3668,17 @@ So a file changed after it was unpacked is built as it stands, and so is a check
 
 **A package that calls C.** Its NIF or its port program stands in its `priv`, built on the machine that made its archive. No job builds a package's C, so the archive serves only a machine with the same processor and operating system, and system libraries no older. On any other machine, the first call that reaches the C faults, and the host says why it could not load the C (report §11.9, §12.3). Such a package says in its README which machines its archive serves, and how it is built and installed on another.
 
-**Started from another directory.** A job reads the manifest of the directory it is started in, and looks for none in a directory above. Started elsewhere, it takes the installation's package, and the program finds no `leaf`: in *Installed once*, `ern uninstall leaf` took it out of the installation. A job started below a package's own directory, in its `examples` or its `src`, takes the installation's package too. It runs over the installed version of the package, not over the version in the checkout.
+**Started from another directory.** A job reads the manifest of the directory it is started in, and no manifest in a directory above. Started elsewhere, or below the package's own directory, in its `examples` or its `src`, a job refuses a path that stands in the package:
 
 ```console
 $ cd ..
 $ ern run chart/build/main.erc
-ern run: no module Leaf, which Main names, on the load path; ern run read the installation's package, and --package-dir chart reads the package chart/build/main.erc stands in
+ern run: chart/build/main.erc stands in the package chart, which ern run did not read; --package-dir chart reads it
 $ ern run --package-dir chart chart/build/main.erc
 to be or not
 ```
 
-`--package-dir dir`, of `ern run`, `ern test` and `ern shell`, names the root package in place of the directory the job is started in. A program installed on a machine is started so: its launcher, or its service manager's unit, names the directory that holds its `package.conf` and its `lib` (the deployment guide's [section 1.5](deployment.md#15-under-a-service-manager)).
+`--package-dir dir`, of `ern run`, `ern test` and `ern shell`, names the root package in place of the directory the job is started in. A program installed on a machine is started so: its launcher, or its service manager's unit, names the directory that holds its `package.conf` and its `lib` (the deployment guide's [section 1.5](deployment.md#15-under-a-service-manager)). `ern build` and `ern doc` take no `--package-dir`, and are started in the package: `ern build: chart/src stands in the package chart, which ern build did not read; start it in chart: ern build src`.
 
 **A package worked on beside its program.** Its checkout is linked under the project's `lib` at the package's name, in place of the unpacked package. Here a copy of the package made above stands in for the checkout:
 

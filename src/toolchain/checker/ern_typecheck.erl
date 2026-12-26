@@ -3315,22 +3315,49 @@ depends_on_itself(Span, Name, Body, Between, Fns) ->
 
 %% Report §11.5: a lambda on a cycle is a recursive function, which is a
 %% `fn` whatever else the cycle holds; a value that a function reads, the
-%% function that closes the cycle, is built by a `fn` when it is asked for;
+%% function that closes the cycle, is built by a `fn` when it is asked for,
+%% or, where its initializer Body spawns, so that such a `fn` would start a
+%% process at each call, is `self()` in the process or an argument (§6.2);
 %% a cycle closed by a let has no help.
 cycle_help(LetName, #e_lambda{}, _, _) ->
     "a recursive function is declared with `fn " ++ LetName ++ "(...) = ...`";
 cycle_help(_, _, [], _) ->
     undefined;
-cycle_help(LetName, _, Between, Fns) ->
-    {MemberOf, Reader} = lists:last(Between),
-    case lists:member({MemberOf, Reader}, Fns) of
-        true ->
-            lists:flatten([local_name(MemberOf, Reader), " reads ", LetName,
-                           " when it is called; a `fn ", LetName, "() = ...` builds the value"
-                           " when it is asked for"]);
-        false ->
+cycle_help(LetName, Body, Between, Fns) ->
+    {MemberOf, ValueName} = lists:last(Between),
+    Reader = local_name(MemberOf, ValueName),
+    Reads = [Reader, " reads ", LetName, " when it is called; "],
+    case {lists:member({MemberOf, ValueName}, Fns), is_spawning(Body)} of
+        {true, true} ->
+            lists:flatten([Reads, "use `self()` in the process, or give ", Reader,
+                           " the address as an argument"]);
+        {true, false} ->
+            lists:flatten([Reads, "a `fn ", LetName, "() = ...` builds the value when it is asked"
+                           " for"]);
+        {false, _} ->
             undefined
     end.
+
+%% Report §6.2, Appendix E.27: whether evaluating a typed expression calls
+%% `spawn` or `Peer.spawn`, not counting the body of a function it holds,
+%% which runs when that is called. `spawnMonitored` tells its caller's
+%% mailbox, and an initializer has none (§8.5).
+is_spawning(#e_lambda{}) ->
+    false;
+is_spawning(#fn_declaration{}) ->
+    false;
+is_spawning(#e_call{callee = #e_var{referent = Referent}, args = Args}) ->
+    is_spawn(Referent) orelse is_spawning(Args);
+is_spawning(Node) when is_tuple(Node) ->
+    is_spawning(tuple_to_list(Node));
+is_spawning([First | Rest]) ->
+    is_spawning(First) orelse is_spawning(Rest);
+is_spawning(_) ->
+    false.
+
+is_spawn({prelude, [spawn]}) -> true;
+is_spawn(#remote_declaration{namespace = ['Peer'], member_of = undefined, name = spawn}) -> true;
+is_spawn(_) -> false.
 
 %% Unify a placeholder with what the annotations say, before any body. A
 %% local fn's annotations name the enclosing definition's variables where

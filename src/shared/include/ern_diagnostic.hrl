@@ -32,7 +32,7 @@
 %% unknown_namespace: the namespace of a qualified name that names nothing
 %%   in scope, or that a `use`'s target names and that is none, for the
 %%   helps that answer one: the module nearer than the root that hides the
-%%   root's, and the namespace a `use` hides (ern_resolve:out_of_reach/5),
+%%   root's, and the namespace a `use` hides (ern_resolve:out_of_reach/6),
 %%   the module that hides a library's (ern_build:library_hidden/2), the
 %%   refusal of a first segment found nowhere (ern_build:found_nowhere/4),
 %%   and at the shell the `:load` that would put it in scope (§11.2) and the
@@ -41,7 +41,7 @@
 %% unknown_qualified_name: the qualified name that names nothing, its
 %%   namespace unknown_namespace, a fill's namespace whole, for the help
 %%   that writes the name that reaches a namespace a `use` hides
-%%   (ern_resolve:out_of_reach/5); `undefined` for every other failure, the
+%%   (ern_resolve:out_of_reach/6); `undefined` for every other failure, the
 %%   refusal of a `use`'s target among them.
 %% unknown_name: an unqualified name that names nothing, a block `let`'s own
 %%   name in its initializer among them (§5), for a doc example's help to

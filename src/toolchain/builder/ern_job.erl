@@ -13,8 +13,8 @@
 -export([fail/1, form_fail/1, refused/2, refusal/2, reason/1, path_kind/1, given_refused/2,
          control_free/1, bytes_text/1, shown/1, path_text/1, command_word/1, command_clause/3,
          absolute/1, relative/2, root_of/2, regular_bytes/1, regular_bytes/2, read/1, sources/1,
-         found_path/1, compiled_under/1, is_dot_name/1, is_packages/2, write_whole/2,
-         write_output/2, write_output/3, make_dirs/1, make_private_dir/1, delete/1,
+         found_path/1, compiled_under/1, outputs/2, write_whole/2, write_output/2,
+         write_output/3, make_dirs/1, make_private_dir/1, delete/1,
          read_through/2, source_read/1, is_source/1, source_bytes/1, entries/2,
          is_source_directory/1]).
 
@@ -208,13 +208,7 @@ quoted_char(Char) -> [Char].
 %% of `.` is a prefix of the files under it.
 -spec absolute(file:filename()) -> file:filename().
 absolute(Path) ->
-    filename:join(normalize(filename:split(filename:absname(Path)), [])).
-
-normalize([], Acc) -> lists:reverse(Acc);
-normalize(["." | Rest], Acc) -> normalize(Rest, Acc);
-normalize([".." | Rest], ["/"] = Root) -> normalize(Rest, Root);
-normalize([".." | Rest], [_ | Acc]) -> normalize(Rest, Acc);
-normalize([Segment | Rest], Acc) -> normalize(Rest, [Segment | Acc]).
+    ern_tree:absolute(Path).
 
 %% Path relative to Base, or outside.
 -spec relative(file:filename(), file:filename()) -> file:filename() | outside.
@@ -327,48 +321,85 @@ compiled_under(Dir) ->
     lists:sort([found_path(Found) || Found <- files_under(Dir, ".erc")]).
 
 files_under(Dir, Extension) ->
-    Names = case file:list_dir_all(Dir) of
-                {ok, Found} -> Found;
-                {error, Error} -> refused(Dir, Error)
-            end,
-    lists:append([file_under(Dir, Name, Extension) || Name <- lists:sort(Names),
-                                                      not is_dot_name(Name),
-                                                      not is_packages(Name, Names)]).
-
-file_under(Dir, Name, Extension) when is_binary(Name) ->
-    Path = filename:join(Dir, Name),
-    IsModule = filename:extension(Name) =:= list_to_binary(Extension)
-        orelse (filelib:is_dir(Path) andalso not is_link(Path)
-                andalso files_under(Path, Extension) =/= []),
-    IsModule andalso fail("a name that is not UTF-8: " ++ bytes_text(Path)),
-    [];
-file_under(Dir, Name, Extension) ->
-    Path = filename:join(Dir, Name),
-    case file:read_file_info(Path) of
-        {ok, #file_info{type = directory}} ->
-            case is_link(Path) of
-                false -> files_under(Path, Extension);
-                true -> []
-            end;
-        {ok, #file_info{type = Type}} when Type =/= regular ->
-            [{unopened, Path} || filename:extension(Name) =:= Extension];
-        _ ->
-            [Path || filename:extension(Name) =:= Extension]
+    case walked(Dir, followed) of
+        {ok, Entries} ->
+            lists:append([file_under(filename:join(Dir, Name), Name, Kind, Extension)
+                          || {Name, Kind} <- Entries]);
+        {error, Error} ->
+            refused(Dir, Error)
     end.
 
-%% Report §11.1: whether a name begins with a dot, which a walk passes
-%% over.
--spec is_dot_name(file:filename_all()) -> boolean().
-is_dot_name(<<$., _/binary>>) -> true;
-is_dot_name([$. | _]) -> true;
-is_dot_name(_) -> false.
+file_under(Path, Name, Kind, Extension) when is_binary(Name) ->
+    IsModule = case Kind of
+                   directory -> files_under(Path, Extension) =/= [];
+                   _ -> filename:extension(Name) =:= list_to_binary(Extension)
+               end,
+    IsModule andalso fail("a name that is not UTF-8: " ++ bytes_text(Path)),
+    [];
+file_under(Path, _Name, directory, Extension) ->
+    files_under(Path, Extension);
+file_under(Path, Name, Kind, Extension) ->
+    [case Kind of
+         unopened -> {unopened, Path};
+         _ -> Path
+     end || filename:extension(Name) =:= Extension].
 
-%% Report §11.9: whether Name, among the names of one directory, Names, is
-%% the `lib` beside a `package.conf`, which holds the named packages and
-%% which every walk of a directory passes over.
--spec is_packages(file:filename_all(), [file:filename_all()]) -> boolean().
-is_packages("lib", Names) -> lists:member("package.conf", Names);
-is_packages(_, _) -> false.
+%% Report §11.1, §11.4: every file with an extension that a job wrote under
+%% a directory, by which `ern build` and `ern doc` find what to remove: a
+%% link is none, to a file as to a directory. None where the directory
+%% cannot be listed.
+-spec outputs(file:filename(), string()) -> [file:filename()].
+outputs(Dir, Extension) ->
+    lists:append([case Kind of
+                      directory -> outputs(filename:join(Dir, Name), Extension);
+                      _ -> [filename:join(Dir, Name)
+                            || Kind =:= file, filename:extension(Name) =:= Extension]
+                  end || {Name, Kind} <- named_entries(walked(Dir, passed))]).
+
+%% Report §11.1, §11.9: the entries of a directory in the order of their
+%% names, as every job that walks one takes them, each with what it
+%% reaches: a regular file, a directory, a file no job opens, `unopened`,
+%% or `unread` where the host does not say. Passed over are each name that
+%% begins with a dot, the `lib` beside a `package.conf`, and each link to a
+%% directory, and where Links is `passed` every link. The host gives a name
+%% that is not UTF-8 as its bytes.
+-spec walked(file:filename_all(), followed | passed) ->
+          {ok, [{file:filename_all(), file | directory | unopened | unread}]}
+          | {error, term()}.
+walked(Dir, Links) ->
+    case file:list_dir_all(Dir) of
+        {ok, Names} ->
+            {ok, [{Name, Kind} || Name <- lists:sort(Names), not is_passed_over(Name, Names),
+                                  Kind <- walked_kind(filename:join(Dir, Name), Links)]};
+        {error, _} = Error ->
+            Error
+    end.
+
+walked_kind(Path, Links) ->
+    Info = case Links of
+               followed -> file:read_file_info(Path);
+               passed -> file:read_link_info(Path)
+           end,
+    case Info of
+        {ok, #file_info{type = regular}} -> [file];
+        {ok, #file_info{type = directory}} when Links =:= passed -> [directory];
+        {ok, #file_info{type = directory}} -> [directory || not is_link(Path)];
+        {ok, #file_info{type = symlink}} -> [];
+        {ok, _} -> [unopened];
+        {error, _} -> [unread]
+    end.
+
+%% The entries of a walk whose names are UTF-8, as every module's is; none
+%% where the directory cannot be listed.
+named_entries({ok, Entries}) -> [Entry || {Name, _} = Entry <- Entries, is_list(Name)];
+named_entries({error, _}) -> [].
+
+%% Whether a walk of a directory whose names are Names passes over Name,
+%% whatever it reaches (walked/2).
+is_passed_over(<<$., _/binary>>, _Names) -> true;
+is_passed_over([$. | _], _Names) -> true;
+is_passed_over("lib", Names) -> lists:member("package.conf", Names);
+is_passed_over(_, _Names) -> false.
 
 is_link(Path) ->
     case file:read_link_info(Path) of
@@ -408,9 +439,11 @@ write_output(File, Data, Mode) ->
 %% File's data written at Place, the file itself or where its links lead.
 write_at(File, Place, Data, Mode) ->
     Info = file:read_link_info(Place),
-    %% report §11: a file its owner may not write is refused, not replaced
+    %% report §11: a file its owner may not write is refused, not replaced;
+    %% a link is replaced, whose access the host answers of its target
     case Info of
-        {ok, #file_info{access = Access}} when Access =:= read; Access =:= none ->
+        {ok, #file_info{type = Type, access = Access}}
+          when Type =/= symlink, Access =:= read orelse Access =:= none ->
             fail(shown(File) ++ ": " ++ file:format_error(eacces));
         _ ->
             ok
@@ -583,31 +616,21 @@ source_bytes(File) ->
         {error, Error} -> refused(File, Error)
     end.
 
-%% A directory's files and directories, each by its name, the shell's
-%% through its access for a source; none where it is no directory.
+%% Report §11.1, §11.9: a directory's files and directories, each by its
+%% name, as a walk takes them (walked/2), the shell's through its access for
+%% a source; none where it is no directory. A name that reaches no regular
+%% file and no directory is none, since a lookup of a module passes over it
+%% (report §11).
 -spec entries(file:filename(), source | compiled) -> [{file:filename(), file | directory}].
-entries(Dir, source) ->
-    case get(?SOURCES) of
-        #{entries := Entries} -> Entries(Dir);
-        undefined -> local_entries(Dir)
-    end;
-entries(Dir, compiled) ->
-    local_entries(Dir).
-
-local_entries(Dir) ->
-    case file:list_dir(Dir) of
-        {ok, Names} ->
-            [{Name, Kind} || Name <- Names, Path <- [filename:join(Dir, Name)],
-                             Kind <- entry_kind(Path)];
-        {error, _} ->
-            []
-    end.
-
-entry_kind(Path) ->
-    case {filelib:is_regular(Path), filelib:is_dir(Path)} of
-        {true, _} -> [file];
-        {_, true} -> [directory || not is_link(Path)];
-        _ -> []
+entries(Dir, Kind) ->
+    case {Kind, get(?SOURCES)} of
+        {source, #{entries := Entries}} ->
+            Listed = Entries(Dir),
+            Names = [Name || {Name, _} <- Listed],
+            [Entry || {Name, _} = Entry <- Listed, not is_passed_over(Name, Names)];
+        _ ->
+            [Entry || {_, Type} = Entry <- named_entries(walked(Dir, followed)),
+                      Type =:= file orelse Type =:= directory]
     end.
 
 %% Whether a directory of the source root is there, the shell's through

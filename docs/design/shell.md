@@ -268,7 +268,7 @@ A load finds each module where a build finds it (§11.9; `ern_build:looked_in/3`
 
 A declaring input keeps, beside its text, the session's names and `use`s as they stood at it, those its text writes. `:reload` resolves and checks it again under them, so a later `use` of a last segment changes nothing it meant (§11.2 *Loading and reloading*).
 
-The load has two refusals of a module found nowhere: of one `:load` names, and of one a compiled form uses. Both end as the build's does (§11.9; `ern_build:installed_ending/2`; the log's *The Ending of a Package Not Built, in the Shell Too*). There is an ending at the namespace of an installed package not built, where the root package is the installation's. There is another at the namespace of a package the installation holds and a project's manifest does not name.
+The load has two refusals of a module found nowhere: of one `:load` names, and of one a compiled form uses. Both end as the build's does (§11.9; `ern_build:installed_ending/2`; the log's *The Ending of a Package Not Built, in the Shell Too*). There is an ending at the namespace of a named package not built. There is another at the namespace of a package the installation holds and a project's manifest does not name.
 
 A load gathers every module it takes before it compiles any (`found/3`; the log's *A Compiled Form's Sources*). The walk starts at the module named and follows what each source and each compiled form uses. It takes each module the session has not loaded by its source first and else by its compiled form, and the placing takes a form from what the walk read.
 
@@ -286,7 +286,7 @@ The load orders the set (`ern_build:order/1`) and places every module of it, a m
 
 Each evaluator is the root of what its evaluation started. So a refused load kills what each started, whatever code it runs, and erases what its bindings stored, while the units it brought stay loaded out of scope (§11.2).
 
-`:reload` finds a changed source by the hash its compiled module carries (§11.1). It also finds a module one of whose names would now resolve elsewhere, by the qualifiers the module records, resolved again with no parse (`ern_resolve:qualifiers/3`, §4.2). It compiles every changed module, and every loaded module `ern build` would compile again for it, before it installs any.
+`:reload` finds a changed source by the hash its compiled module carries (§11.1). It also finds a module one of whose names would now resolve elsewhere, or be longer than its shortest form. It reads the qualifiers the module records, resolved again with no parse (`ern_resolve:is_resolved_as/3`, §4.2). It compiles every changed module, and every loaded module `ern build` would compile again for it, before it installs any.
 
 What a loaded module's compiled form records, `:reload` reads as the session compiled it. For a module the node's runner loaded, it reads the chunk as the runner read it at the load, kept in the code table, and never the file again (`ern_code:chunk/1`). It loads each module it compiled as a unit of its own beside the previous version's, unloading nothing, so that a process or a function value of the previous version keeps it (§6.10).
 

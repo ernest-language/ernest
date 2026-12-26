@@ -3,15 +3,16 @@
 %% Report §4.2: once parsed, its declarations are those its names resolved
 %% in, beside the namespace each qualifier its source writes resolved to,
 %% which its `.erc` records, the shortest form of its own namespace, which
-%% the checker holds a name of it written qualified to, and the error of
-%% each name written longer than its shortest form (ern_resolve). A
-%% directory's module holds its namespaces alone until its turn, which
-%% parses it again for the rest (ern_build:parse_all/3). Report §11.2: a
-%% source of the shell's load carries the bytes it was read as, which the
-%% load compiles without reading the file again, none for any other
-%% (ern_build:source_module/4).
+%% the checker holds a name of it written qualified to, the error of
+%% each name written longer than its shortest form (ern_resolve), and
+%% whether each name and each `use` is in its shortest form, by which a
+%% compiled form is current (report §11.1). A directory's module holds its
+%% namespaces alone until its turn, which parses it again for the rest
+%% (ern_build:parse_all/4). Report §11.2: a source of the shell's load
+%% carries the bytes it was read as, which the load compiles without reading
+%% the file again, none for any other (ern_build:source_module/4).
 -record(build_module, {namespace, file, relative, declarations, dependencies = [],
-                       resolved = [], shortest, too_long = [], source = none}).
+                       resolved = [], shortest, too_long = [], is_shortest = true, source = none}).
 
 %% A named package as a job's load path holds it (report §11.9): its name,
 %% `epx`, which is its namespace's path, the version its entry gives, its
@@ -46,7 +47,7 @@
 %% a refusal of a module found out of its place names leaving out
 %% (ern_build:found_out_of_place/4), and the root package's own `ebin`,
 %% `root_ebin`, or none, whose application a named package's may be
-%% (ern_build:gives_up_application/2), and the roots the job puts first,
+%% (ern_build:gives_up_application/1), and the roots the job puts first,
 %% `own`, a build's build root, a loaded module's root and a session's
 %% source root (ern_build:with_root/2), whose modules are the program's own
 %% and none that §11.1's test of a module that hides a library's names
@@ -56,10 +57,12 @@
 %% or none, with which a module found nowhere is refused naming a package
 %% the installation holds and the project does not
 %% (ern_package:installed_versions/0, ern_build:installed_ending/2), none
-%% for any other job. ern_build makes and reads it (load_path/1,
+%% for any other job; and the source root of a build or of `ern doc`,
+%% `stale_under`, to which a compiled module that is stale is no module
+%% (ern_build:is_stale/3), or none. ern_build makes and reads it (load_path/1,
 %% looked_in/3); no other module looks inside it.
 -record(load_path, {roots = [], named = [], given_alone = [], root_ebin = none, own = [],
-                    versions_installed = none}).
+                    versions_installed = none, stale_under = none}).
 
 %% A compiled module a job takes (report §11.1, §11.2): its namespace, its
 %% file and the modules its compiled form records that it depends on, which
