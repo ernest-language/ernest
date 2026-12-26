@@ -42,6 +42,7 @@ Each fact has one owner, and every other document points at it.
 - **Where the report is silent on what a user meets, it gains a sentence.** Input is never accepted silently.
 - **The user decides the language.** A change to the report, the library, an error's text or the plan that someone could argue with goes to the user first, with a recommendation and its reason. One that nobody would argue with is made and reported.
 - **One question at a time**, the argument before the verdict.
+- **A question stops the work.** It is put when it comes up, whole, and nothing is built past it until the user answers. Asked what waits, the session says every question.
 - **Where a step looks wrong, say so once, plainly.** The user's own idea is a step too. If the user insists, build it whole.
 - **A design stays in its proposal** until the user says it is ready. It is called ready only after it is read against each owner it touches.
 - **A session opened to discuss writes nothing** until the user asks.
@@ -60,7 +61,7 @@ Each fact has one owner, and every other document points at it.
 - **A run is waited on by its process number or its end**, never by a pattern, which matches the waiting shell too.
 - **Work in proportion.** Read the code before running anything. What the reading shows to be deterministic is verified once, and only what is intermittent is run again. The checks an item gets are sized to what it changes.
 - **A published specification or a general-purpose engine is a library's work.** A program that finds itself writing one stops, and the user decides whether a library is written.
-- **`make test` runs before a commit**, `make test-docs` for documents alone, and `make test-full` before the commit that closes an item that changed code. Commit only after the check passes, on make's own exit status. A new file is made known with `git add -N` before the check runs, since the checks read what git tracks.
+- **`make test` runs before a commit**, `make test-docs` for documents alone, and `make test-full` before the commit that closes an item that changed code. `make test-shell`, `make test-guide` and `make test-nodes` run too where the change reaches what they check, since `make test` runs none of them. Commit only after the check passes, on make's own exit status. A new file is made known with `git add -N` before the check runs, since the checks read what git tracks.
 - **Every report section has a test** whose comment cites it.
 - **The plan holds no stale sentence and no open question.** A step sweeps what it makes redundant in its own commit, and a question that waits for the user is a named decision in a milestone.
 - **The report's section numbers never change.**

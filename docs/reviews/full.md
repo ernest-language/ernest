@@ -126,6 +126,7 @@ Who works a finding is *The findings*'s. An agent that makes a fix runs at the e
 
   Once the line's change is made, the line carries `done` too, with the date.
 - Each reader's whole list is kept below the lines, since a line is too short to fix from.
+- A reader's line or a build's finding that someone could use against a release stands outside the repository, in the session's notes, until its fix is made, and its text enters the findings file in the commit of its fix. That commit is pushed only with the release that carries the fix, and until then the line is said in no issue, page or message. A fault of the host's own that it shows is the user's to report, by the host's private route, and is written nowhere public before.
 - The lines are sorted before anything is built, and the sorting is read first. A line nobody would argue about once the finding is read is `fix`. It is made at once, and the line says what was done. The session writes a sentence, a soundness paragraph or prose. Agents write code or a test, each from a brief that names the lines in its files and the shape of each fix (CLAUDE.md, *The work*; [`agents.md`](../agents.md), *The brief*).
 
   Every other line is `decide`: a rule, a sentence of §0 or E.0, what an error text means, a fix that could go two ways, a departure from a proposal. Each is discussed with the user one at a time, the argument before the verdict, with a recommendation that weighs the candidate rule against §0's five principles and names the one that decided (CLAUDE.md, *Authority*).
