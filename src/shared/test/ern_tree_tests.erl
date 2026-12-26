@@ -37,3 +37,26 @@ code_path_script_test() ->
     Named = os:cmd("sh '" ++ Script ++ "' \"/a b/it's\""),
     ?assertMatch({_, _}, binary:match(list_to_binary(Named),
                                       <<"-pa '/a b/it'\\''s'/build/shared/ebin ">>)).
+
+%% docs/development.md: the repository's Makefile gives the script the
+%% checkout's path quoted, so that in a checkout whose path holds a space and
+%% a quote a recipe's shell reads its code path as the script names it, and
+%% the checkout's path as one word. The Makefile is run in such a directory
+%% through links to the three parts it reads, with a rule of the test's own.
+%% A regression test: the path was given unquoted, and the code path was
+%% empty.
+makefile_code_path_test() ->
+    ern_helpers:tmp("ern_tree_make_", fun makefile_code_path/1).
+
+makefile_code_path(Base) ->
+    Tree = ern_tree:tree(),
+    Dir = filename:join(Base, "a b/it's"),
+    ok = filelib:ensure_path(Dir),
+    [ok = file:make_symlink(filename:join(Tree, Part), filename:join(Dir, Part))
+     || Part <- ["Makefile", "test", "tools"]],
+    Quoted = "'" ++ lists:flatten(string:replace(Dir, "'", "'\\''", all)) ++ "'",
+    Shown = os:cmd("make -s --no-print-directory -C " ++ Quoted ++ " --eval"
+                   " 'shown: ; @printf \"%s\\n\" $(HERE) $(CODE_PATH)' shown 2>/dev/null"),
+    Expanded = os:cmd("eval \"set -- $(sh '" ++ filename:join(Tree, "tools/code_path.sh")
+                      ++ "' " ++ Quoted ++ ")\"; printf '%s\\n' \"$@\""),
+    ?assertEqual(Dir ++ "\n" ++ Expanded, Shown).

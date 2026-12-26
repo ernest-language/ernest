@@ -7,10 +7,11 @@
 %% forms a node ships to a peer that lacks a definition (report §12.7),
 %% and the host's EEP 48 Docs, which its tools read. The host's development
 %% tools, cover, xref and dialyzer, read what goes, and they run in the
-%% checkout.
+%% checkout. The directory's own name is no pattern, so that one holding
+%% a `[` or a `*` is stripped as any other.
 
 main([Dir]) ->
-    Files = filelib:wildcard(filename:join(Dir, "**/*.{beam,erc}")),
+    Files = [filename:join(Dir, File) || File <- filelib:wildcard("**/*.{beam,erc}", Dir)],
     lists:foreach(fun(File) ->
                       {ok, Beam} = file:read_file(File),
                       {ok, {_, Stripped}} = beam_lib:strip(Beam, ["ErnI", "ErnC", "Docs"]),

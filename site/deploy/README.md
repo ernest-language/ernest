@@ -12,7 +12,7 @@ The machine runs Debian 13 with systemd, podman and certbot, `sudo apt install p
 
 Each of the two ports has a listener on `0.0.0.0` and one on `::`, since a listener takes connections of its address's family alone. The four names resolve to the machine's address of each family it serves.
 
-The deployment's files come from a checkout of Ernest's repository, this directory, and the site from `make site TAG=` there (step 5). Ernest and the server each come from its release archive on GitHub, which `httpd` fetches by `curl` on the machine beside its checksum and checks by `sha256sum -c` (step 4). In the commands and lines below:
+The deployment's files come from a checkout of Ernest's repository, this directory, and the site from `make site TAG=` there (step 5). OTP comes from its source release on GitHub, checked by `sha256sum -c` against the digest step 3 writes. Ernest and the server each come from its release archive on GitHub, which `httpd` fetches by `curl` on the machine beside its checksum and checks by `sha256sum -c` (step 4). In the commands and lines below:
 
 - `RELEASE` stands for the server's version.
 - `VERSION` stands for Ernest's, the one the server's release was built with, which its section of `CHANGES.md` names.
@@ -56,18 +56,20 @@ dev$ scp -r site/deploy ernest-lang.org:
 
 ## 3. Erlang/OTP
 
-Build OTP from its source release, the one the shell's image runs, since `ern` runs on Erlang/OTP 29, which Debian 13 does not package. The superuser installs it under `/usr/local`, where the server's user and the operator both find it:
+Build OTP from its source release, the one the shell's image runs, since `ern` runs on Erlang/OTP 29, which Debian 13 does not package. The archive is checked against its digest, written here, before it is unpacked. The superuser installs it under `/usr/local`, where the server's user finds it:
 
 ```console
 $ sudo apt install build-essential autoconf libncurses-dev libssl-dev
 $ curl -fLO https://github.com/erlang/otp/releases/download/OTP-29.1.2/otp_src_29.1.2.tar.gz
+$ echo 'c79966661e35fe4aff8ec003db63682e3b33b10b672220d51bf93c0a9244b049  otp_src_29.1.2.tar.gz' | sha256sum -c
+otp_src_29.1.2.tar.gz: OK
 $ tar -xzf otp_src_29.1.2.tar.gz && cd otp_src_29.1.2
 $ ./configure --prefix=/usr/local && make && sudo make install
 $ erl -noshell -eval 'io:format("~s~n", [erlang:system_info(otp_release)]), halt().'
 29
 ```
 
-`./configure` ends with the applications it will not build. Where `crypto` and `ssl` are among them, install `libssl-dev` and configure again: it found no OpenSSL, which the server's TLS needs. An `erl` that prints another release is another one earlier on `PATH`, a package's; `which erl` says which.
+An archive that is not the one the digest names says `otp_src_29.1.2.tar.gz: FAILED` and `sha256sum: WARNING: 1 computed checksum did NOT match`: the step stops there, and the archive is not unpacked. `./configure` ends with the applications it will not build. Where `crypto` and `ssl` are among them, install `libssl-dev` and configure again: it found no OpenSSL, which the server's TLS needs. An `erl` that prints another release is another one earlier on `PATH`, a package's; `which erl` says which.
 
 ## 4. Ernest and the server
 
@@ -99,7 +101,7 @@ httpd$ cd && command -v ernest_httpd
 /home/httpd/opt/local/bin/ernest_httpd
 ```
 
-`ern --version` prints the version alone, the archive being a release's. `make` without a C compiler fails at the helper's line, `make: cc: No such file or directory`, and `ern` without OTP says `ern: erl, of Erlang/OTP 29, is not on the path`. A prefix the user cannot write fails at its first `mkdir`, `Permission denied`.
+`ern --version` prints the version alone, the archive being a release's. `make` without a C compiler fails at the helper's line, `make: cc: No such file or directory`, and `ern` without OTP says `ern: erl, of Erlang/OTP 29, is not on the path`. A prefix the user cannot write is refused by Ernest's `make install` before it writes anything, `make install: /home/httpd/opt cannot be written; run make install as a user who can write there, or give another PREFIX`, naming the prefix's nearest directory that exists. The server's `make install` fails at its first `mkdir`, `Permission denied`.
 
 The server's `make install` puts:
 
@@ -131,30 +133,27 @@ A later site is unpacked from its own archive and copied the same way, and the s
 
 An archive that is not there is refused, `tar (child): site-TAG.tar.gz: Cannot open: No such file or directory`, and a directory made before, `mkdir: cannot create directory 'site-TAG': File exists`; neither changes `site/`.
 
-The node's directory, `node/`, listens on the loopback alone and lists one peer, the operator's directory, `~/ops`. That directory lists the server with its address. A configuration directory opens to its owner alone, so the superuser makes the two and lists each in the other, with the prefix's `ern`, and then gives each to its user:
+The node's directory, `node/`, listens on the loopback alone and lists one peer, `ops`, the directory in `httpd`'s home that step 12's shell attaches from. `ops` lists the server with its address. `httpd` makes the two and lists each in the other:
 
 ```console
-$ path=/home/httpd/opt/local/bin:$PATH
-$ sudo env PATH=$path ern config --config-dir /home/httpd/ernest-httpd/node --listen 127.0.0.1:8654
-$ sudo env PATH=$path ern config --config-dir ~/ops
-$ sudo env PATH=$path ern config --config-dir /home/httpd/ernest-httpd/node --peer-dir ~/ops
-$ sudo env PATH=$path ern config --config-dir ~/ops --peer-dir /home/httpd/ernest-httpd/node
-$ sudo chown -R httpd:httpd /home/httpd/ernest-httpd/node
-$ sudo chown -R "$USER": ~/ops
+httpd$ ern config --config-dir ernest-httpd/node --listen 127.0.0.1:8654
+httpd$ ern config --config-dir ops
+httpd$ ern config --config-dir ernest-httpd/node --peer-dir ops
+httpd$ ern config --config-dir ops --peer-dir ernest-httpd/node
 ```
 
-Each directory lists the other by its name, the server the peer `ops` and the operator `node`. Each one made says so before its public key, `created /home/httpd/ernest-httpd/node`.
+Each directory lists the other by its name, the server the peer `ops` and `ops` the peer `node`. Each one made says so before its public key, `created ernest-httpd/node`.
 
 These two are refused, and neither refusal changes anything:
 
-- A directory made before, where `--listen` is given: `ern config: --listen is not taken for a directory that exists: ern config changes nothing in /home/httpd/ernest-httpd/node; edit listen in /home/httpd/ernest-httpd/node/ernest.conf`. Where `--listen` is not given, as for `~/ops`, a directory made before is left as it is, and its public key is printed again.
-- A peer listed before, with the file's path: `ern config: /home/httpd/ernest-httpd/node/ernest.conf: a peer is named "ops" already; edit its entry there, or remove it and list ops again`.
+- A directory made before, where `--listen` is given: `ern config: --listen is not taken for a directory that exists: ern config changes nothing in ernest-httpd/node; edit listen in ernest-httpd/node/ernest.conf`. Where `--listen` is not given, as for `ops`, a directory made before is left as it is, and its public key is printed again.
+- A peer listed before, with the file's path: `ern config: ernest-httpd/node/ernest.conf: a peer is named "ops" already; edit its entry there, or remove it and list ops again`.
 
-A directory whose parent is not there is refused, `ern config: /home/httpd/ernest-httpd: no such file or directory`. Make the server's directory first, by the step's fourth command.
+A directory whose parent is not there is refused, `ern config: ernest-httpd: no such file or directory`. Make the server's directory first, by the step's fourth command.
 
-A directory made by an `ern` before 0.11 holds the node's own `public-key` in its `ernest.conf`. The server's and the operator's of 0.1.0 are such directories. Remove the line of `"public-key"` from each of the two files, the server's as `httpd` and the operator's as the operator. A peer's `public-key` under `peers` stays.
+A directory made by an `ern` before 0.11 holds the node's own `public-key` in its `ernest.conf`. The server's of 0.1.0 is such a directory. Remove the line of `"public-key"` from its file as `httpd`. A peer's `public-key` under `peers` stays.
 
-An `ern` of 0.11 or later refuses such a file, naming it from the working directory. The server at step 8 says `ern run: ernest-httpd/node/ernest.conf: the file has the unknown field public-key`. The operator's shell at step 12 says `ern shell: ops/ernest.conf: the file has the unknown field public-key`.
+An `ern` of 0.11 or later refuses such a file, naming it from the working directory. The server at step 8 says `ern run: ernest-httpd/node/ernest.conf: the file has the unknown field public-key`.
 
 ## 6. The configuration and a first certificate
 
@@ -304,7 +303,7 @@ $ sudo certbot certonly --webroot -w /home/httpd/ernest-httpd/acme --cert-name e
 $ sudo certbot renew --dry-run
 ```
 
-Where `certbot --version` says a release before 3.2, run the hook once by hand, `sudo /etc/letsencrypt/renewal-hooks/deploy/ernest-httpd.sh`. certbot 3.2 and later runs the hook after the issue itself, and an earlier one runs the hooks of the directory only at a renewal. A name that does not lead to the server fails its challenge, `Invalid response from http://ernest-lang.se/.well-known/acme-challenge/...`, or `Connection refused` where nothing listens on 80.
+The hook reads each file as root and writes it as `httpd`. It writes both before either takes its place, so a renewal that fails leaves the old pair. Where `httpd` cannot write the node's directory it says `cannot create /home/httpd/ernest-httpd/node/fullchain.pem.new: Permission denied`, writes nothing there and exits with an error, which certbot reports. Where `certbot --version` says a release before 3.2, run the hook once by hand, `sudo /etc/letsencrypt/renewal-hooks/deploy/ernest-httpd.sh`. certbot 3.2 and later runs the hook after the issue itself, and an earlier one runs the hooks of the directory only at a renewal. A name that does not lead to the server fails its challenge, `Invalid response from http://ernest-lang.se/.well-known/acme-challenge/...`, or `Connection refused` where nothing listens on 80.
 
 ## 10. The access log
 
@@ -349,21 +348,10 @@ That is 128 MiB of memory, no swap and 128 processes, and the container's root i
 
 ## 12. Looking in
 
-The operator's shell attaches to the server's node from the operator's directory, as the deployment guide of the installation, `share/doc/ernest/guide/deployment.md`, shows in its section 5, with an `ern` of the same archive as the server's. Install that `ern` as the operator, under a prefix of the operator's own, `~/opt/local`, as step 4 does under the server's, since the operator may not read the server's home. It runs on the OTP step 3 installed for both. The superuser gives the archive, and the prefix's `bin` goes first on `PATH`:
+A shell attaches to the server's node from `ops`, as `httpd`, with step 4's `ern`, as the deployment guide of the installation, `share/doc/ernest/guide/deployment.md`, shows in its sections 2.1 and 5. A node that attaches is open to the node it attaches to, which may run anything in the shell's node as the shell may in the server's. So the shell runs as `httpd`, whose files are the server's already, and no password is typed in `httpd`'s shell:
 
 ```console
-$ cd && export PATH=$HOME/opt/local/bin:$PATH
-$ sudo install -o $USER -g $USER -m 0644 /home/httpd/ern-VERSION.tar.gz ~/
-$ tar -xzf ern-VERSION.tar.gz && cd ern-VERSION
-$ make && make install PREFIX=$HOME/opt/local
-$ cd && ern --version
-ern VERSION
-```
-
-`ern --version` prints step 4's line, the same version. Each command fails as step 4's do, and `install` without the archive says `cannot stat '/home/httpd/ern-VERSION.tar.gz': No such file or directory`. A shell begun later exports the `PATH` again, or puts `PATH=$HOME/opt/local/bin:$PATH` in front of the `ern` line. Then the attach:
-
-```console
-$ ern shell --config-dir ~/ops --attach node
+httpd$ ern shell --config-dir ops --attach node
 the peer node connected
 > :processes
 > :quit
@@ -398,7 +386,7 @@ As `httpd`:
 3. Restart the unit through the rule of step 8.
 4. Run step 11's smoke test.
 
-Then the operator installs the operator's own `ern` of step 12. Where a check fails, the way back is the same steps with the last release's archive, which stays in `httpd`'s home.
+Where a check fails, the way back is the same steps with the last release's archive, which stays in `httpd`'s home.
 
 ## A new server
 

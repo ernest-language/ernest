@@ -80,25 +80,8 @@ source_file(Base) when Base =:= "hello"; Base =:= "services" ->
 source_file(Base) ->
     "test/fixtures/programs/" ++ Base ++ ".ern".
 
-%% The forms of an example and of a target file, made comparable: no
-%% annotations, and variables renamed in order of first occurrence, each
-%% clause's pattern variables fresh in that clause, so that a hand-written
-%% target may reuse a name across clauses where the emitter does not.
-example_forms(Base) ->
-    {Namespace, Source} = example(Base),
-    {ok, Typed, _, Env} = ern_typecheck:check_string(Namespace, Source),
-    normalize(ern_compile:forms(Namespace, Typed, Env)).
-
-target_forms(File) ->
-    {ok, Forms} = epp:parse_file("test/fixtures/target/" ++ File, []),
-    normalize([Form || Form <- Forms, not is_eof(Form), not is_file_attribute(Form)]).
-
-is_eof({eof, _}) -> true;
-is_eof(_) -> false.
-
-is_file_attribute({attribute, _, file, _}) -> true;
-is_file_attribute(_) -> false.
-
+%% Forms made comparable: no annotations, and variables renamed in order of
+%% first occurrence, each clause's pattern variables fresh in that clause.
 normalize(Forms) ->
     [normalized(Form) || Form <- Forms].
 
@@ -142,7 +125,7 @@ rename(Node, {Names, Counter} = State) ->
     end.
 
 %%
-%% Golden tests: the emitter reproduces the hand-written targets
+%% The host's compiler over what the emitter makes
 %%
 
 %% report §11, and docs/otp_bugs.md's report 3, the compiler's validator
@@ -617,14 +600,6 @@ tuple_parts(Terms) when is_list(Terms) ->
     lists:append([tuple_parts(Part) || Part <- Terms]);
 tuple_parts(_) ->
     [].
-
-%% report §8.1, §12.2, Appendix B
-hello_golden_test() ->
-    ?assertEqual(target_forms("hello.erl"), example_forms("hello")).
-
-%% report §6.2, §6.3, §6.6, §12.2, Appendix B
-counter_golden_test() ->
-    ?assertEqual(target_forms("counter.erl"), example_forms("counter")).
 
 %%
 %% Golden files: the Erlang source of each example golden_names/0 lists, as

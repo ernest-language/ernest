@@ -104,8 +104,8 @@ beams: $(BEAMS) prepare machines pty
 named:
 	@$(MAKE) -s -C .. runtime-test-beams
 
-# AREA_RUN, the run's directory and its home, which the repository's Makefile
-# shares.
+# AREA_RUN, the run's directory and its home, and quoted, a path as one word
+# of the shell, which the repository's Makefile shares.
 include run.mk
 
 # The modules $(2), each one's tests side by side, in an area's run for
@@ -284,7 +284,7 @@ load: $(EBIN)/ern_load.beam measured named
 	@$(HOST) -eval 'ern_load:main(["inputs", "build/load/shell.in"])'
 	@status=0; \
 	for p in $(LOADS); do $(HOST) -eval "ern_load:main([\"$$p\"])" 2>/dev/null || status=1; done; \
-	HOME=$(abspath build/load/home) $(HOST) \
+	HOME=$(call quoted,$(abspath build/load/home)) $(HOST) \
 	  -eval 'ern_load:main(["shell"])' < build/load/shell.in > build/load/shell.out 2>&1 \
 	  || status=1; \
 	cat build/load/shell.txt; exit $$status

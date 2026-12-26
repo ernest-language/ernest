@@ -59,7 +59,7 @@ at a commit, by the release the review came before:
   canonical form and the emitter, the checker, `ern install` with `ern unpack`, the
   runtime's processes, sockets, files, programs and the terminal, and code, peers and nodes.
   Built on 2026-12-26: the builder, the command line, the shell, what the runtime
-  says, an or-pattern's guard, the standard library, the libraries and the front end.
+  says, an or-pattern's guard, the standard library, the libraries, the front end and the site.
   What is left: the decisions' builds and the other builds. `make test-full` runs before the commit
   that closes the item.
 

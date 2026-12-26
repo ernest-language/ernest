@@ -97,8 +97,13 @@
 %% the declaration's or the binding's qualified name, and each name as a
 %% line writes it.
 -type lack() :: {binding, binary()} | {undeclared, binary()}
-              | {module | refused | arrived_without, binary(), binary()}
-              | {function, binary(), binary(), binary()}.
+              | {arrived_without, binary(), binary()} | host_lack().
+
+%% What a node lacks of the host's function a foreign declaration calls,
+%% the three of lack/0 that host_lacked/4 gives: its module, a module the
+%% host refused to load, or the function in it.
+-type host_lack() :: {module | refused, binary(), binary()}
+                   | {function, binary(), binary(), binary()}.
 
 %%
 %% What the carrier gives
@@ -941,7 +946,7 @@ reach_lacked(Bindings, Foreigns) ->
 %% implementation (host_lacked/4), or none. A unit an exchange makes asks
 %% it of each foreign function its definitions call beyond the reach
 %% (ern_arrival).
--spec foreign_lacked(#foreign_function{}) -> lack() | none.
+-spec foreign_lacked(#foreign_function{}) -> host_lack() | none.
 foreign_lacked(#foreign_function{qualified_name = QualifiedName, scheme = Scheme,
                                  host_module = HostModule, host_function = HostFunction}) ->
     host_lacked(HostModule, HostFunction, ern_canonical:scheme_arity(Scheme),
@@ -954,6 +959,7 @@ foreign_lacked(#foreign_function{qualified_name = QualifiedName, scheme = Scheme
 %% is loaded first where it is on the code path, as the declaring module's
 %% call would load it, so that its name and its functions' are atoms here
 %% once it answers none.
+-spec host_lacked(binary(), binary(), arity(), binary()) -> host_lack() | none.
 host_lacked(HostModule, HostFunction, Arity, Named) ->
     Module = host_name(HostModule),
     case is_present(HostModule) andalso code:ensure_loaded(binary_to_atom(HostModule)) of

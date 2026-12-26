@@ -75,11 +75,21 @@ checks() ->
      {"a list of modules", fun modules/1},
      {"a package's Copy", fun entry/1},
      {"the navigation that keeps the panel", fun navigation/1},
+     {"a reload finds the scroll", fun reloaded/1},
+     {"a back to an anchor that loads whole", fun whole_back/1},
+     {"a page that does not answer in time", fun slow_page/1},
+     {"the reader's place kept as the layout changes", fun place_kept/1},
+     {"the layout a Paste in a narrow window opens", fun kept_layout/1},
      {"an address whose fragment is no percent-encoding", fun unencoded/1},
      {"a page still on its way", fun on_its_way/1},
      {"a whole load and a joined session", fun joined/1},
      {"Hide, the handle and F6", fun keyboard/1},
      {"Stop, Start and Restart", fun ends/1},
+     {"a stop the client never answers", fun silent_stop/1},
+     {"pastes after an end", fun dropped_pastes/1},
+     {"the handle's drag", fun dragged/1},
+     {"the sidebar beside the panel below", fun sidebar_below/1},
+     {"a page printed with the panel open", fun printed/1},
      {"the warning and an expiry's notice", fun expiry/1},
      {"the other ends", fun closes/1},
      {"a paste waits for the first output", fun waiting/1},
@@ -444,10 +454,12 @@ entry(#{page := Page, url := Url}) ->
 %% session and its screen kept; the new page's blocks have their tools, the
 %% header marks its room, it starts at its top, the next Tab reaches the
 %% skip link and its title is said; back returns to the page and its
-%% scroll, forward again, and a link to another page's anchor puts it in
-%% view.
+%% scroll, and forward to the next page and the scroll the reader left it
+%% at; a link to another page's anchor puts it in view, and back and
+%% forward find it there again. The window is short, so that the fixture's
+%% second page scrolls.
 navigation(#{page := Page, url := Url}) ->
-    fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
+    fresh(Page, Url ++ "/guide/1.html", {1440, 400}),
     eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
     Session = start(Page),
     until(Page, rows() ++ ".includes('session 1')"),
@@ -466,20 +478,69 @@ navigation(#{page := Page, url := Url}) ->
     key(Page, "Tab", 9),
     ?assertEqual(<<"skip-link">>, eval(Page, "document.activeElement.className")),
     ?assert(eval(Page, "document.querySelector('.announcer').textContent === document.title")),
+    Left = scrolled_to_end(Page),
     eval(Page, "history.back()"),
     until(Page, "location.pathname === '/guide/1.html' && document.title.startsWith('1.')"),
     ?assertEqual(Kept, eval(Page, "document.querySelector('.page').scrollTop")),
     ?assert(eval(Page, "window.kept === document.querySelector('.xterm')")),
     eval(Page, "history.forward()"),
-    until(Page, "location.pathname === '/guide/2.html'"),
+    until(Page, "location.pathname === '/guide/2.html' && document.title.startsWith('2.')"),
+    ?assertEqual(Left, eval(Page, "document.querySelector('.page').scrollTop")),
     eval(Page, "history.back()"),
     until(Page, "location.pathname === '/guide/1.html' && document.title.startsWith('1.')"),
     eval(Page, "document.querySelector('main a[href=\"/guide/2.html#2.1\"]').click()"),
     until(Page, "location.pathname + location.hash === '/guide/2.html#2.1'"),
     ?assert(eval(Page, "(() => { const top = document.getElementById('2.1')"
                        ".getBoundingClientRect().top; return top >= 0 && top < innerHeight; })()")),
+    Anchored = eval(Page, "document.querySelector('.page').scrollTop"),
+    ?assert(Anchored > 0),
+    eval(Page, "history.back()"),
+    until(Page, "location.pathname === '/guide/1.html' && document.title.startsWith('1.')"),
+    eval(Page, "history.forward()"),
+    until(Page, "location.hash === '#2.1' && document.title.startsWith('2.')"),
+    ?assertEqual(Anchored, eval(Page, "document.querySelector('.page').scrollTop")),
     ?assertEqual(1, eval(Page, "stub.sessions.length")),
     stop(Page, Session).
+
+%% The page's column scrolled to its end, as a reader scrolls it, once the
+%% scroll has ended: where it ended.
+scrolled_to_end(Page) ->
+    eval(Page, "new Promise((resolve) => { const page = document.querySelector('.page');"
+               " page.addEventListener('scrollend', () => resolve(page.scrollTop),"
+               " { once: true }); page.scrollTop = page.scrollHeight; })").
+
+%% docs/design/site.md *The live shell*: a reload, or a page loaded whole
+%% again, finds the scroll the reader left, as the browser restores it,
+%% after pages put in place under the panel and the panel closed; and with
+%% the panel open, whose column the browser does not restore, the scroll
+%% the history kept for it. A regression test, written after the code: the
+%% reload found the page's top.
+reloaded(#{page := Page, repository := Url}) ->
+    fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    eval(Page, "document.querySelector('.page-nav [rel=\"next\"]').click()"),
+    until(Page, "location.pathname === '/guide/2.html' && document.title.startsWith('2.')"),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    Scroll = "new Promise((resolve) => { addEventListener('scrollend', () =>"
+             " resolve(scrollY), { once: true }); scrollTo(0, 3000); })",
+    ?assertEqual(3000, eval(Page, Scroll)),
+    reload(Page),
+    until(Page, "scrollY === 3000"),
+    ?assertEqual(<<"auto">>, eval(Page, "history.scrollRestoration")),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    Column = trunc(scrolled_to_end(Page) / 2),
+    eval(Page, "new Promise((resolve) => { const page = document.querySelector('.page');"
+               " page.addEventListener('scrollend', () => resolve(true), { once: true });"
+               " page.scrollTop = " ++ integer_to_list(Column) ++ "; })"),
+    reload(Page),
+    ?assertEqual(Column, eval(Page, "document.querySelector('.page').scrollTop")).
+
+%% The page loaded again, as the browser's reload does.
+reload(Page) ->
+    eval(Page, "window.leaving = true"),
+    call(Page, <<"Page.reload">>, #{}),
+    until(Page, "!window.leaving && document.readyState === 'complete' && typeof panel ==="
+                " 'object' && panel.element !== null").
 
 %% docs/design/site.md *Anchors* and *The live shell*: an address from
 %% outside the site's links may hold a fragment that is no
@@ -721,7 +782,7 @@ styled(#{page := Page, url := Url}) ->
     eval(Page, "panel.start.click()"),
     until(Page, "window.heldStyle !== undefined && typeof FitAddon === 'object'"),
     ?assert(eval(Page, "document.querySelector('.panel-screen .xterm') === null && "
-                       ++ state() ++ " === ''")),
+                       ++ state() ++ " === 'loading'")),
     eval(Page, "delete document.head.append; document.head.append(heldStyle)"),
     Session = connected(Page, 0),
     until(Page, rows() ++ ".includes('session 1')"),
@@ -796,6 +857,228 @@ thrown(#{<<"exceptionDetails">> := #{<<"text">> := Text}}) ->
     Text;
 thrown(Other) ->
     Other.
+
+%% docs/design/site.md *A page kept under the panel*: back to an address
+%% with an anchor, whose page must load whole, as one that cannot be
+%% fetched, loads it whole and not only its scroll, which leaves the page
+%% that was put in place under the address. A regression test, written
+%% after the code.
+whole_back(#{page := Page, url := Url}) ->
+    fresh(Page, Url ++ "/guide/2.html", {1440, 900}),
+    open(Page, Url ++ "/guide/1.html#1.1", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    eval(Page, "document.querySelector('.page-nav [rel=\"next\"]').click()"),
+    until(Page, "location.pathname === '/guide/2.html' && document.title.startsWith('2.')"),
+    eval(Page, "window.stayed = true; window.fetch = () => Promise.reject(new Error('down'))"),
+    eval(Page, "history.back()"),
+    arrived(Page, "window.stayed === undefined && document.readyState === 'complete'"
+                  " && typeof panel === 'object'"),
+    ?assertEqual([<<"/guide/1.html#1.1">>, true],
+                 eval(Page, "[location.pathname + location.hash,"
+                            " document.title.startsWith('1.')]")).
+
+%% docs/design/site.md *A page kept under the panel*: a page fetched in
+%% place that has not answered in 5 seconds is loaded whole. The fetch is
+%% held here until its time ends.
+slow_page(#{page := Page, url := Url}) ->
+    fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    eval(Page, "window.stayed = true; window.fetch = (url, options) => new Promise((resolve,"
+               " reject) => options.signal.addEventListener('abort', () =>"
+               " reject(options.signal.reason)))"),
+    Asked = erlang:monotonic_time(millisecond),
+    eval(Page, "document.querySelector('.page-nav [rel=\"next\"]').click()"),
+    arrived(Page, "window.stayed === undefined && document.readyState === 'complete'"
+                  " && document.title.startsWith('2.')"),
+    ?assert(erlang:monotonic_time(millisecond) - Asked >= 5000),
+    ?assertEqual(<<"/guide/2.html">>, eval(Page, "location.pathname")).
+
+%% docs/design/site.md *The panel*: opening the panel, moving it below and
+%% hiding it keep the reader's place, the element at the top of the page's
+%% view still there, though the page moves between the window and its own
+%% narrower column. Read on the repository's guide, whose chapter is long.
+%% A regression test, written after the code: each change put the page at
+%% its top.
+place_kept(#{page := Page, repository := Url}) ->
+    fresh(Page, Url ++ "/guide/4.html", {1440, 900}),
+    eval(Page, "scrollTo(0, 4000)"),
+    eval(Page, "window.read = (" ++ at_view_top() ++ ")()"),
+    Held = "(() => { const top = panel.layout === null ? 0 : document.querySelector('.page')"
+           ".getBoundingClientRect().top; const box = read.getBoundingClientRect(); return"
+           " box.top < top + 40 && box.bottom > top; })()",
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    ?assert(eval(Page, Held)),
+    eval(Page, "document.querySelector('.page').scrollTop += 2000;"
+               " window.read = (" ++ at_view_top() ++ ")()"),
+    eval(Page, "document.querySelector('.panel-toggle button:not(.beside)').click()"),
+    ?assert(eval(Page, Held)),
+    eval(Page, "document.querySelector('.panel-bar [aria-label=\"Hide the shell\"]').click()"),
+    ?assert(eval(Page, "document.querySelector('.shell-panel').hidden")),
+    ?assert(eval(Page, Held)).
+
+%% The page's function that finds the first element of the article's text
+%% from the top of the page's view down, a little in from its left edge,
+%% and not the article itself, which a gap between two paragraphs shows.
+at_view_top() ->
+    "() => { const top = panel.layout === null ? 0 : document.querySelector('.page')"
+    ".getBoundingClientRect().top; const article = document.querySelector('.article');"
+    " const left = article.getBoundingClientRect().left + 30; for (let y = top + 1;"
+    " y < top + 200; y += 4) { const found = document.elementFromPoint(left, y); if (found"
+    " !== article && article.contains(found)) { return found; } } return null; }".
+
+%% docs/design/site.md *The panel*: the layout kept is the one the visitor
+%% pressed, and a Paste in a window too narrow for beside opens the panel
+%% below and keeps beside, which the panel takes again once the window is
+%% wide. A regression test, written after the code: the Paste kept below.
+kept_layout(#{page := Page, url := Url}) ->
+    fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    resized(Page, {950, 900}),
+    click_tool(Page, "pre.code[data-shell=\"paste\"]", "Paste into the shell"),
+    Session = connected(Page, 0),
+    ?assert(eval(Page, "document.body.classList.contains('panel-below')")),
+    ?assertEqual(<<"beside">>, eval(Page, "localStorage.getItem('ernest.panel')")),
+    resized(Page, {1440, 900}),
+    until(Page, "document.body.classList.contains('panel-beside')"),
+    stop(Page, Session).
+
+%% docs/design/site.md *The session's states*: a stop the client never
+%% says the end of is let go after 5 seconds, as a lost session,
+%% `disconnected`, and the end the client says later is dropped; a Restart
+%% whose stop is never answered opens its new session then. The stub's end
+%% is held here. A regression test, written after the code: the bar said
+%% `running` and Restart opened nothing.
+silent_stop(#{page := Page, url := Url}) ->
+    fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    First = start(Page),
+    until(Page, rows() ++ ".includes('session 1')"),
+    Silenced = fun(Index) ->
+                   told(Page, Index, "held = " ++ stubbed(Index) ++ ".end; "
+                                     ++ stubbed(Index) ++ ".end = () => {}")
+               end,
+    Silenced(First),
+    Asked = erlang:monotonic_time(millisecond),
+    eval(Page, "panel.stop.click()"),
+    until(Page, state() ++ " === 'disconnected'"),
+    ?assert(erlang:monotonic_time(millisecond) - Asked >= 5000),
+    until(Page, rows() ++ ".endsWith('disconnected |')"),
+    told(Page, First, "held('stopped')"),
+    ?assertEqual(<<"disconnected">>, eval(Page, state())),
+    ?assertNot(eval(Page, rows() ++ ".includes('stopped')")),
+    Second = start(Page),
+    until(Page, state() ++ " === 'running'"),
+    Silenced(Second),
+    eval(Page, "panel.start.click()"),
+    asked(Page, Second, "stop"),
+    Third = connected(Page, Second + 1),
+    until(Page, state() ++ " === 'running'"),
+    stop(Page, Third).
+
+%% docs/design/site.md *A Paste*: a session that ends before its first
+%% output, turned away as `unavailable`, takes the Paste that waited for it
+%% along, so that the next Try it sends the example once. A regression
+%% test, written after the code: the next session was sent both, which the
+%% shell refuses as a type declared twice.
+dropped_pastes(#{page := Page, url := Url}) ->
+    fresh(Page, Url ++ "/", {1440, 900}),
+    Code = eval(Page, "document.querySelector('.home-use pre.code').textContent"),
+    eval(Page, "window.stubMode = { held: true }"),
+    eval(Page, "document.querySelector('.opening .run button').click()"),
+    First = connected(Page, 0),
+    until(Page, state() ++ " === 'running'"),
+    told(Page, First, "end('unavailable')"),
+    until(Page, state() ++ " === 'unavailable'"),
+    eval(Page, "window.stubMode = {}"),
+    eval(Page, "document.querySelector('.opening .run button').click()"),
+    Second = connected(Page, First + 1),
+    ?assertEqual(bracketed(Code), keys(Page, Second, <<"\e[201~">>)),
+    stop(Page, Second).
+
+%% docs/design/site.md *The panel*: the handle is dragged by the main
+%% button, a touch or a pen, and a drag ends however its pointer is let
+%% go: a press of the right button moves nothing, and after a touch the
+%% browser canceled, the mouse passing over the handle moves nothing. A
+%% regression test, written after the code: both moved the panel's edge.
+dragged(#{page := Page, url := Url}) ->
+    fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    Width = "Math.round(panel.element.getBoundingClientRect().width)",
+    [X, Y] = eval(Page, "(() => { const box = panel.handle.getBoundingClientRect(); return"
+                        " [Math.round(box.left + box.width / 2), Math.round(box.top +"
+                        " box.height / 2)]; })()"),
+    Before = eval(Page, Width),
+    Mouse = fun(Type, AtX, Button, Buttons) ->
+                call(Page, <<"Input.dispatchMouseEvent">>,
+                     #{type => Type, x => AtX, y => Y, button => Button, buttons => Buttons,
+                       clickCount => 1})
+            end,
+    Mouse(<<"mousePressed">>, X, <<"right">>, 2),
+    Mouse(<<"mouseMoved">>, X - 150, <<"right">>, 2),
+    Mouse(<<"mouseReleased">>, X - 150, <<"right">>, 0),
+    drawn(Page),
+    ?assertEqual(Before, eval(Page, Width)),
+    call(Page, <<"Emulation.setTouchEmulationEnabled">>, #{enabled => true, maxTouchPoints => 1}),
+    Touch = fun(Type, Points) ->
+                call(Page, <<"Input.dispatchTouchEvent">>, #{type => Type, touchPoints => Points})
+            end,
+    Touch(<<"touchStart">>, [#{x => X, y => Y}]),
+    Touch(<<"touchMove">>, [#{x => X - 100, y => Y}]),
+    Touch(<<"touchCancel">>, []),
+    call(Page, <<"Emulation.setTouchEmulationEnabled">>, #{enabled => false}),
+    drawn(Page),
+    Dragged = eval(Page, Width),
+    ?assert(Dragged > Before),
+    Over = eval(Page, "Math.round(panel.handle.getBoundingClientRect().left + 1)"),
+    Mouse(<<"mouseMoved">>, Over, <<"none">>, 0),
+    Mouse(<<"mouseMoved">>, Over + 5, <<"none">>, 0),
+    drawn(Page),
+    ?assertEqual(Dragged, eval(Page, Width)).
+
+%% docs/design/site.md *The generation*: with the panel below, the sidebar
+%% is no taller than the page's column above the panel, and keeps the
+%% section being read in its view there. Read on the repository's report,
+%% whose sidebar is long. A regression test, written after the code: the
+%% sidebar was the window's height, and its marked link below the column.
+sidebar_below(#{page := Page, repository := Url}) ->
+    fresh(Page, Url ++ "/report/language.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle button:not(.beside)').click()"),
+    Inside = "(() => { const page = document.querySelector('.page').getBoundingClientRect();"
+             " const at = document.querySelector('.contents [aria-current=\"location\"]');"
+             " if (at === null) return false; const link = at.getBoundingClientRect(); return"
+             " link.top >= page.top && link.bottom <= page.bottom; })()",
+    ?assert(eval(Page, "document.querySelector('.contents details').getBoundingClientRect()"
+                       ".bottom <= document.querySelector('.page').getBoundingClientRect()"
+                       ".bottom")),
+    lists:foreach(fun(Section) ->
+                      eval(Page, "document.getElementById('" ++ Section ++ "').scrollIntoView()"),
+                      until(Page, "document.querySelector('.contents [aria-current=\"location\"]')"
+                                  "?.hash === '#" ++ Section ++ "'"),
+                      ?assert({Section, eval(Page, Inside)} =:= {Section, true})
+                  end, ["5.10", "7.4", "9.3"]).
+
+%% docs/design/site.md *The look*: a page printed with the panel open is
+%% printed as with the panel closed, its text alone on as many pages,
+%% without the panel, the notice or a line's Paste. Read on the
+%% repository's guide, whose chapter is long. A regression test, written
+%% after the code: the panel and blank pages were printed.
+printed(#{page := Page, repository := Url}) ->
+    fresh(Page, Url ++ "/guide/2.html", {1440, 900}),
+    Closed = printed_pages(Page),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    ?assertEqual(Closed, printed_pages(Page)),
+    call(Page, <<"Emulation.setEmulatedMedia">>, #{media => <<"print">>}),
+    Shown = eval(Page, "['.shell-panel', '.notice', '.line-paste']"
+                       ".map((part) => document.querySelector(part).checkVisibility())"),
+    call(Page, <<"Emulation.setEmulatedMedia">>, #{media => <<>>}),
+    ?assertEqual([false, false, false], Shown).
+
+%% The pages the page prints on, each an object of the PDF Chrome makes of
+%% it, `/Type /Page` on a line of its own.
+printed_pages(Page) ->
+    #{<<"data">> := Data} = call(Page, <<"Page.printToPDF">>, #{}),
+    length(binary:matches(base64:decode(Data), <<"/Type /Page\n">>)).
 
 %%
 %% The world: the site with its stub client, httpd, and Chrome

@@ -1005,8 +1005,9 @@ ets() ->
 %% report §12.1, Appendix E.1: standard input is UTF-8 whatever the
 %% host's locale, a line without its line feed or the carriage return
 %% before it, a last line without a line feed; a line that is not UTF-8
-%% faults; lines and bytes are one stream, and bytes go out as they are;
-%% report §6.9 too: a read its reader's restart leaves is dropped. Its
+%% faults, its cause naming its bytes (§12.3); lines and bytes are one
+%% stream, and bytes go out as they are; report §6.9 too: a read its
+%% reader's restart leaves is dropped. Its
 %% steps: four builds and five runs.
 stdin_test_() ->
     ern_harness:counted_test({waits, 9}, fun stdin/0).
@@ -1027,7 +1028,7 @@ stdin() ->
                  sh("printf 'ok\\n\\377\\nnext\\n' | LANG=C ../bin/ern run build/stdin/lines.erc 2>"
                     ++ ErrorFile)),
     {ok, Said} = file:read_file(ErrorFile),
-    ?assertEqual([<<"Lines.main faulted: the standard input is not UTF-8">>],
+    ?assertEqual([<<"Lines.main faulted: the standard input is not UTF-8: \\xFF">>],
                  untraced(unstamped(sorted_lines(Said)))),
     ?assertEqual({0, <<"head\n", 255, 16#e9/utf8, "tail\nbytes 8\n">>},
                  Launch("head\\n\\377\\303\\251tail\\n", "stream")),
@@ -1589,6 +1590,56 @@ launcher_options() ->
         %% the name other tests' wildcards cannot read, which the host warns of
         ok = file:del_dir(Bad)
     end.
+
+%% report §11: ern refuses to start in a working directory the host cannot
+%% name, one removed, with its own line, the last it writes after the system
+%% shell's note that it cannot name it either; `ern --version` and
+%% `ern --help` answer there. Written with the code. Its steps: the three
+%% commands.
+removed_working_directory_test_() ->
+    ern_harness:counted_test({waits, 3}, fun removed_working_directory/0).
+
+removed_working_directory() ->
+    ern_helpers:tmp("ern_removed_cwd_", fun removed_working_directory/1).
+
+removed_working_directory(Dir) ->
+    Gone = filename:join(Dir, "gone"),
+    Ern = fun(Words) ->
+              sh("sh -c 'mkdir " ++ Gone ++ " && cd " ++ Gone ++ " && rmdir " ++ Gone ++ " && "
+                 ++ filename:absname("../bin/ern") ++ " " ++ Words ++ "'")
+          end,
+    {1, Refused} = Ern("run x.erc"),
+    [Last | Notes] = lists:reverse(binary:split(Refused, <<"\n">>, [global, trim])),
+    ?assertEqual(<<"ern: the working directory cannot be read">>, Last),
+    ?assertEqual([], [Note || Note <- Notes, binary:match(Note, <<"getcwd">>) =:= nomatch]),
+    {0, Version} = Ern("--version"),
+    ?assert(lists:member(iolist_to_binary(["ern ", ern_release:version_text()]),
+                         binary:split(Version, <<"\n">>, [global]))),
+    {0, Usage} = Ern("--help"),
+    ?assertMatch({_, _}, binary:match(Usage, <<"Usage: ern <job> [options] ...\n">>)).
+
+%% report §11, Appendix E.23: ern started by a relative path finds its tree
+%% whatever CDPATH holds, a directory holding a `bin` of its own among it,
+%% and the program's environment is the one ern was started in, CDPATH
+%% among it. A regression test: such a CDPATH led the launcher's `cd`
+%% into it. Its steps: the build and the run.
+cdpath_test_() ->
+    ern_harness:counted_test({waits, 2}, fun cdpath/0).
+
+cdpath() ->
+    ern_helpers:tmp("ern_cdpath_", fun cdpath/1).
+
+cdpath(Dir) ->
+    ok = filelib:ensure_path(filename:join([Dir, "decoy", "bin"])),
+    ok = file:write_file(filename:join(Dir, "env.ern"),
+                         "export fn main() : Unit =\n"
+                         "    Io.println(Io.show(Os.getEnv(\"CDPATH\")))\n"),
+    0 = build("--source-root " ++ Dir ++ " --build-root " ++ Dir ++ " "
+              ++ filename:join(Dir, "env.ern")),
+    Decoy = filename:join(Dir, "decoy"),
+    ?assertEqual({0, iolist_to_binary(["Some(\"", Decoy, "\")\n"])},
+                 sh("sh -c 'cd .. && CDPATH=" ++ Decoy ++ " bin/ern run "
+                    ++ filename:join(Dir, "env.erc") ++ "'")).
 
 make_dir(Dir) ->
     case file:make_dir(Dir) of
@@ -2912,7 +2963,8 @@ private_mailbox_shown() ->
 %% report §4.2, §8.4, §11.1: an address of a mailbox type another module
 %% keeps private, exposed to foreign code, keeps the check of each message
 %% foreign code sends it: one of the type reaches the process, and one of
-%% no constructor of it faults the process, the cause naming the type. A
+%% no constructor of it faults the process, the cause naming the type and
+%% the host's term (§12.3). A
 %% regression test: the build ended with an internal error, as the shown
 %% program's did
 private_mailbox_exposed_test_() ->
@@ -2922,8 +2974,8 @@ private_mailbox_exposed() ->
     {0, Output} = private_mailbox_printed("exposed"),
     ?assertEqual(lists:sort([<<"added 5">>,
                              <<"the process <process.N> of Exposed.main:12 faulted:"
-                               " message does not match Plain.Msg">>,
-                             <<"Fault(\"message does not match Plain.Msg\")">>]),
+                               " message does not match Plain.Msg: is {'Take',5}">>,
+                             <<"Fault(\"message does not match Plain.Msg: is {'Take',5}\")">>]),
                  untraced(unstamped(sorted_lines(ern_helpers:unnumbered(Output))))).
 
 %% report §3.11, §4.2, §8.7: `Peer.spawn` of a function whose mailbox type

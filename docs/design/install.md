@@ -49,7 +49,9 @@ In each `.md` of those paths, as it is staged, a link into the checkout to a fil
 
 ## The launcher
 
-`bin/ern` is a POSIX sh script, the same in the repository and in an installation. It follows its own links to the tree it stands in, however many lead to it. Before the host starts, it refuses a working directory whose name `iconv` does not read as UTF-8 (report §11), and, of its own, a `PATH` without `iconv` and one without `erl`. `ern --help` and `ern --version`, which start the host in the root directory, are spared the first two. It exits with status 141 where standard output or standard error is closed, since the host would open `/dev/null` in its place (report §11.8).
+`bin/ern` is a POSIX sh script, the same in the repository and in an installation. It follows its own links to the tree it stands in, however many lead to it, and enters that tree with `CDPATH` cleared for the `cd` alone, so that the program's environment keeps it. Before the host starts, it refuses a working directory that `pwd -P` cannot name by an absolute path, as one removed, and one whose name `iconv` does not read as UTF-8 (report §11), and, of its own, a `PATH` without `iconv` and one without `erl`. `ern --help` and `ern --version`, which start the host in the root directory, are spared the first three.
+
+The system shell itself writes a line of its own in a removed directory before the launcher runs, as dash's `getcwd() failed`, which the launcher cannot keep back. It exits with status 141 where standard output or standard error is closed, since the host would open `/dev/null` in its place (report §11.8).
 
 It then starts `erl` with the tree's own Erlang on its code path: `build/toolchain/*/ebin` and the `ebin` of `build/shared`, `build/nodes`, `build/runtime` and `build/shell`. The path holds no compiled Ernest module, since `ern` loads each from its `.erc` at its first call. A job that makes a node starts the host twice, the first start running no program (report §12.5). The host is given:
 
@@ -82,6 +84,8 @@ The launcher needs `sh`, `readlink`, `dirname` and `iconv`, and uses `nproc` or 
 The archive's `make` compiles the helper with `cc`, or the `CC` given; its `make install` and `make uninstall` take `PREFIX` and `DESTDIR` as the checkout's do. Its version text says what it was made from (§11.7). At the release's tag with no uncommitted change it is the version alone. Else it is the version, `+` and the commit, with `.dirty` after it where the tree had changes. `ern_release` is compiled into the archive with that mark.
 
 ## Removing it
+
+`tools/install.sh` runs under the mask `022`, whatever mask it was started under, so that every directory it makes, the prefix's own among them, is open to every user to read, as its files are. It clears `CDPATH`, so that a `cd` goes where it names.
 
 The tree's `installed` lists every file put outside it, one a line, relative to the prefix. It also lists each directory of the installation's own, `share/doc/ernest/` and each beneath it, with a slash after it. Each directory is listed before the one that holds it.
 

@@ -4,6 +4,9 @@
 # written in Ernest; `make test` runs every test by area; docs/development.md
 # names every other target and what it is for.
 
+# A recipe's `cd` goes where it names, whatever CDPATH the environment holds.
+unexport CDPATH
+
 # The roots of the toolchain's Erlang under src/, each a directory of modules
 # beside its include/ and test/, compiled into build/<root>/ebin, which bin/ern
 # puts on the host's code path. A library's shim stands beside its Ernest and
@@ -22,21 +25,26 @@ SHIM_TEST_ROOTS = $(filter libs/%,$(TEST_ROOTS))
 # compiled modules of its tests.
 root = $(filter %/$(1) $(1),$(TEST_ROOTS))
 test_beams = $(patsubst src/%.erl,build/%.beam,$(wildcard src/$(1)/test/*.erl))
+
+# AREA_RUN, the run's directory and its home, and quoted, a path as one word
+# of the shell, which test/Makefile shares.
+include test/run.mk
+
+# The checkout's path as one word of a command, so that a checkout whose
+# path holds a space or a quote builds and tests as any other.
+HERE := $(call quoted,$(CURDIR))
 # The toolchain on a host's code path, as bin/ern gives it (tools/code_path.sh).
-CODE_PATH := $(shell sh tools/code_path.sh $(CURDIR))
+CODE_PATH := $(shell sh tools/code_path.sh $(HERE))
 
 # The jobs a make runs side by side, as many as the host has cores.
 JOBS := $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 
 # Every Ernest source of the repository, which `make format` lays out and
-# the Emacs mode's tests read (report §11.6, docs/design/emacs_mode.md).
-ERNEST_SOURCES = src/stdlib/*.ern src/shell/ernest/*.ern src/shell/ernest/shell/*.ern \
-		src/shell/ernest/unpack/*.ern \
-		examples/*.ern \
-		examples/upgrade/*/*.ern \
-		test/fixtures/*/*.ern test/fixtures/programs/modules/*.ern \
-		test/fixtures/programs/modules/*/*.ern \
-		src/libs/*/*.ern tools/*.ern tools/*/*.ern
+# the Emacs mode's tests read (report §11.6, docs/design/emacs_mode.md):
+# every one git tracks, less the proposals' experiments and the Emacs
+# mode's half-typed cases, which are not laid out on purpose.
+ERNEST_SOURCES := $(shell git ls-files -- '*.ern' ':(exclude)docs/proposals/' \
+		':(exclude)editors/emacs/test/half_typed/')
 
 # The Ernest trees, src/stdlib/, src/libs/, src/shell/ and tools/, are
 # built by `ern build` every time, and its own rule decides what in each to
@@ -287,7 +295,7 @@ version:
 # archive's file, its package's name and its project. A tag whose site/
 # holds no package.conf is built without the packages, whose pages its
 # generator does not read.
-SITE_ERN = $(CURDIR)/build/site-source/bin/ern
+SITE_ERN = $(HERE)/build/site-source/bin/ern
 SITE_DOWNLOADS = build/site-source/build/downloads.txt
 site:
 	@test -n "$(TAG)" || { \
@@ -311,7 +319,7 @@ site:
 	  (cd build/site-source/site && $(SITE_ERN) unpack) || exit 1; \
 	  while read -r url file name project; do \
 	    (cd "build/site-source/site/lib/$$name" && $(SITE_ERN) build src && \
-	     $(SITE_ERN) doc src --doc-root "$(CURDIR)/build/site-source/build/projects/$$project") \
+	     $(SITE_ERN) doc src --doc-root $(HERE)/build/site-source/build/projects/"$$project") \
 	    || exit 1; \
 	  done < $(SITE_DOWNLOADS); \
 	fi
@@ -399,9 +407,6 @@ test-erl: all
 	@$(MAKE) -s -j $(APP_TESTS)
 endif
 
-# AREA_RUN, the run's directory and its home, which test/Makefile shares.
-include test/run.mk
-
 # The tests of the root $(1), every $(2)nd from the $(3)th, bound to Mine,
 # each module's found in its test directory, so that make test can run one
 # root's in several hosts at once, and the host they run in. Each test runs
@@ -414,8 +419,8 @@ UNIT_TESTS = Modules = [list_to_atom(filename:basename(File, ".beam")) \
 	           || File <- lists:sort(filelib:wildcard("build/$(1)/test/*_tests.beam"))], \
 	Mine = [Test || {Index, Test} <- lists:enumerate(0, ern_eunit:alone(Modules)), \
 	                Index rem $(2) =:= $(3)]
-UNIT_HOST = erl -noshell $(CODE_PATH) -pa $(CURDIR)/build/runtime/test \
-	-pa $(CURDIR)/build/$(1) -pa $(CURDIR)/build/$(1)/test
+UNIT_HOST = erl -noshell $(CODE_PATH) -pa $(HERE)/build/runtime/test \
+	-pa $(HERE)/build/$(1) -pa $(HERE)/build/$(1)/test
 RUN_UNIT_TESTS = @$(call AREA_RUN,test,$(call UNIT_HOST,$(1)) \
 	  -eval '$(call UNIT_TESTS,$(1),$(2),$(3))$(comma) \
 	  halt(case $(EUNIT_TEST)(Mine, []) of ok -> 0; _ -> 1 end).')
@@ -648,8 +653,8 @@ clean:
 # every program of test/fixtures/programs/ and services, after an intended change
 # to the emitter.
 golden: all $(call test_beams,toolchain/emitter) $(call test_beams,runtime)
-	@erl -noshell $(CODE_PATH) -pa $(CURDIR)/build/runtime/test \
-	  -pa $(CURDIR)/build/toolchain/emitter/test \
+	@erl -noshell $(CODE_PATH) -pa $(HERE)/build/runtime/test \
+	  -pa $(HERE)/build/toolchain/emitter/test \
 	  -eval 'ern_emitter_tests:write_golden(), halt().'
 
 # Each unit of the standard library, the shell and the libraries, its .erc,
@@ -661,13 +666,14 @@ units: all
 	@rm -rf $(UNITS) && mkdir -p $(UNITS)
 	@for d in build/stdlib build/shell build/libs/*; do (cd $$d && find . -name '*.erc') \
 	  | while read -r f; do m=$${f#./}; \
-	    ln -s $(CURDIR)/$$d/$$m $(UNITS)/ern@$$(echo $${m%.erc} | tr / @).beam; done; done
+	    ln -s $(HERE)/$$d/$$m $(UNITS)/ern@$$(echo $${m%.erc} | tr / @).beam; done; done
 
 # Dialyzer over the toolchain's Erlang, which holds no test, and over the
 # units of the standard library, the shell and the libraries
 # (docs/reviews/release.md). The table of the host's applications the
-# toolchain calls is built once, into build/dialyzer.plt, and Dialyzer
-# checks it against the host at each run. A function one of those
+# toolchain calls is built into build/dialyzer.plt, again where this
+# Makefile, which lists them, is newer, and Dialyzer checks it against the
+# host at each run. A function one of those
 # applications calls in another the table does not hold, os_mon's alarms
 # in sasl, is the host's and not the toolchain's, and is not said as the
 # table is built, where it ended the first run with status 2. Beside its
@@ -676,9 +682,11 @@ units: all
 # says so.
 DIALYZER_APPS = erts kernel stdlib compiler syntax_tools crypto public_key asn1 parsetools \
 		os_mon ssl
-dialyzer: units
-	@test -f build/dialyzer.plt || dialyzer --build_plt -Wno_unknown \
-	  --output_plt build/dialyzer.plt --apps $(DIALYZER_APPS)
+build/dialyzer.plt: Makefile
+	@mkdir -p build
+	@dialyzer --build_plt -Wno_unknown --output_plt $@.new --apps $(DIALYZER_APPS)
+	@mv $@.new $@
+dialyzer: units build/dialyzer.plt
 	@dialyzer --plt build/dialyzer.plt -Wextra_return -Werror_handling \
 	  $(ROOT_BEAMS) $(SHIM_BEAMS) $(UNITS)/*.beam
 
@@ -690,7 +698,7 @@ dialyzer: units
 # and the helper built again as make builds it, whatever the tests did. It
 # passes where nothing was written. Without clang it says so and stops
 # with the status 2, as test-browser does without Chrome.
-SANITIZE = $(abspath build/sanitize)
+SANITIZE = $(HERE)/build/sanitize
 sanitize: all
 	@command -v clang > /dev/null || { echo "make sanitize: no clang found; the helper's" \
 	  "analysis and its sanitizers run under it"; exit 2; }
@@ -802,21 +810,21 @@ coverage:
 # block no test's record under build/checked/ names, which the tests that
 # check blocks write as they run, and edits each section by the commits
 # that changed it.
-COVER = $(CURDIR)/build/cover
-SLOWEST = $(CURDIR)/build/slowest
+COVER = $(HERE)/build/cover
+SLOWEST = $(HERE)/build/slowest
 RECORDED = { $(MAKE) -s -C test beams && { $(FULL_FIRST) -k EUNIT_TEST=ern_recorder:test; \
 	  first=$$?; $(FULL_SECOND) EUNIT_TEST=ern_recorder:test && [ $$first = 0 ]; }; } \
-	  > $(2)/test-full.txt 2>&1 || { echo "make $(1): what failed of make test-full," \
-	    "as $(2)/test-full.txt says; the listing reads what was recorded:"; \
+	  > $(2)/test-full.txt 2>&1 || { echo "make $(1): what failed of make test-full, as" \
+	    $(2)/test-full.txt "says; the listing reads what was recorded:"; \
 	  grep -E '\.\.\.\*(failed|timed out)\*|^make(\[[0-9]+\])?: \*\*\* ' \
 	    $(2)/test-full.txt | sed 's/^/  /'; echo; }
 cover: all $(call test_beams,runtime)
 	@rm -rf $(COVER) && mkdir -p $(COVER)/runs
-	@erl -noshell $(CODE_PATH) -pa $(CURDIR)/build/runtime/test \
-	  -eval 'ern_recorder:covered("$(COVER)"), halt().'
+	@ERN_COVER_DIR=$(COVER) erl -noshell $(CODE_PATH) -pa $(HERE)/build/runtime/test \
+	  -eval 'ern_recorder:covered(os:getenv("ERN_COVER_DIR")), halt().'
 	@export ERN_COVER_DIR=$(COVER); $(call RECORDED,cover,$(COVER))
-	@erl -noshell $(CODE_PATH) -pa $(CURDIR)/build/runtime/test \
-	  -eval 'ern_recorder:uncovered("$(COVER)"), halt().'
+	@ERN_COVER_DIR=$(COVER) erl -noshell $(CODE_PATH) -pa $(HERE)/build/runtime/test \
+	  -eval 'ern_recorder:uncovered(os:getenv("ERN_COVER_DIR")), halt().'
 slowest: all tools $(call test_beams,runtime)
 	@rm -rf $(SLOWEST) && mkdir -p $(SLOWEST)
 	@export ERN_TIMES_DIR=$(SLOWEST); $(call RECORDED,slowest,$(SLOWEST))

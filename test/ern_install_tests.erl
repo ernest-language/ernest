@@ -188,12 +188,16 @@ install() ->
 
 %% docs/design/install.md: a DESTDIR stages the same tree, which
 %% runs where it is staged, and make uninstall with it removes every file.
-%% Written with the code.
+%% Written with the code. make install runs under a CDPATH that holds a
+%% directory with a `bin` and a `tools` of its own as under none, a
+%% regression test: the launcher's `cd` entered it, and nothing was
+%% installed.
 staged(Base) ->
     Version = version(),
     Stage = Base ++ "/stage",
-    _ = ern_integration_tests:succeed("make -s -C .. install DESTDIR=" ++ Stage
-                                      ++ " PREFIX=/opt/ernest"),
+    [ok = filelib:ensure_path(Base ++ "/decoy/" ++ Part) || Part <- ["bin", "tools"]],
+    _ = ern_integration_tests:succeed("env CDPATH=" ++ Base ++ "/decoy make -s -C .. install"
+                                      " DESTDIR=" ++ Stage ++ " PREFIX=/opt/ernest"),
     ?assertEqual({0, <<"ern ", Version/binary, "-dev\n">>},
                  in_work(Base, Stage ++ "/opt/ernest/bin/ern --version")),
     _ = ern_integration_tests:succeed("make -s -C .. uninstall DESTDIR=" ++ Stage
@@ -341,6 +345,35 @@ unwritable_package(Base) ->
     after
         file:change_mode(Leaf, 8#755)
     end.
+
+%% tools/install.sh, docs/design/install.md: every directory an
+%% installation makes is open to every user to read and its files are
+%% readable, under the mask 077 too. The script is run over a staged tree
+%% of its own making, which builds nothing. A regression test:
+%% the directories were made under the caller's mask, and a closed one
+%% hid the installation from every other user.
+masked_install_test() ->
+    ern_helpers:tmp("ern_install_masked_", fun masked_install/1).
+
+masked_install(Base) ->
+    {_, Root} = staged_install(Base),
+    Stage = Base ++ "/stage",
+    ok = filelib:ensure_path(Stage ++ "/share/doc/ernest"),
+    ok = file:write_file(Stage ++ "/share/doc/ernest/README.md", <<"# Ernest\n">>),
+    ok = file:write_file(Stage ++ "/lib/ernest/installed",
+                         <<"bin/ern\nshare/doc/ernest/README.md\nshare/doc/ernest/\n">>),
+    ?assertEqual({0, <<>>},
+                 ern_integration_tests:sh("sh -c 'umask 077 && sh ../tools/install.sh install "
+                                          ++ Stage ++ " \"\" " ++ Root ++ "'")),
+    Mode = fun(Path) ->
+               {ok, Info} = file:read_file_info(Root ++ "/" ++ Path),
+               element(8, Info) band 8#777
+           end,
+    ?assertEqual([{Dir, 8#755} || Dir <- ["bin", "lib", "lib/ernest", "share", "share/doc",
+                                          "share/doc/ernest"]],
+                 [{Dir, Mode(Dir)} || Dir <- ["bin", "lib", "lib/ernest", "share", "share/doc",
+                                              "share/doc/ernest"]]),
+    ?assertEqual(8#644, Mode("share/doc/ernest/README.md")).
 
 %% A tree staged under Base as install.sh's install takes one, its helper
 %% an empty file and its launcher a script that does nothing, `installed`
@@ -543,7 +576,7 @@ kept_links(Documents) ->
 %% The links of the documents under a directory, at any depth, that name
 %% nothing: a link's target and an image's source, a `<picture>`'s `srcset`
 %% among them, each read from the document's own directory, an address with
-%% a scheme and an anchor of the document's own aside; a target with a
+%% a scheme, `https:` or `mailto:`, and an anchor of the document's own aside; a target with a
 %% slash after it names a directory, and any other a file. Each is given
 %% by the document's path under the directory. The `srcset` is read since
 %% the logo's files were renamed: a regression test, which reads a `srcset`
@@ -564,7 +597,7 @@ link_targets(Document) ->
     case re:run(Text, Pattern, [global, {capture, all_but_first, list}]) of
         {match, Matches} ->
             [Target || Match <- Matches, Target <- Match,
-                       Target =/= [], string:find(Target, "://") =:= nomatch];
+                       Target =/= [], re:run(Target, "^[A-Za-z][A-Za-z0-9+.-]*:") =:= nomatch];
         nomatch ->
             []
     end.

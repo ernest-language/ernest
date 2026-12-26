@@ -134,6 +134,9 @@ What changed:
 - The shell taking another line after `<<x:size`, after `fn Stack` and after a field's name under its doc block, where the next line may finish each, where it refused the input: §11.2.
 - The Emacs mode laying out a buffer that holds a field given by its own name, `seen = seen`, as `ern format` does, `=seen`, where it left the whole buffer as typed, `The formatter changed more than white space`: §11.6.
 - The Emacs mode painting and listing as a declaration's name only what Appendix A declares, not `fn Stack.push` or `let Stack.empty`, which the parser refuses: §4.5, Appendix A.
+- `ern` refusing to start in a working directory the host cannot name, as one removed, `ern: the working directory cannot be read`, where the host failed as it booted. `ern --help` and `ern --version` answer there: §11.
+- `ern` finding its own tree whatever `CDPATH` holds, where one that held a directory with a `bin` of its own led it there. The program's environment keeps `CDPATH`: §11, Appendix E.23.
+- `make install` making every directory of the installation readable by every user, whatever the mask it runs under, where a mask of `077` closed `bin`, `lib` and `share` to the others. It finds the checkout whatever `CDPATH` holds: §11, `README.md`.
 
 ### The library
 
@@ -184,6 +187,12 @@ What changed:
 - `examples/shout.ern` logging the limit of open files, `Io.AtLimit`, waiting a second and accepting again, where it ended with status 1. It ends so for any other error of its accept: Appendix E.18, `examples/shout.ern`.
 - `examples/snake.ern` placing its apples from the clock's time, or from the seed the command line gives, `ern run snake.erc 42`, where every game placed the same apples: Appendix E.13, `examples/snake.ern`.
 - `examples/interpreter.ern` writing `error: ` before each mistake of a line, `error: unexpected end of input`, as it wrote one before an evaluation's: §7.1, `examples/interpreter.ern`.
+- The site's shell panel keeping in view what was being read as it opens, closes and moves, and a page's scroll across back, forward and a reload, where each could put the page at its top. A window narrowed and widened again gives back the layout the visitor chose: §11.2, `site/`.
+- The site's shell taking a session whose stop is not answered in 5 seconds as lost, so that Restart starts a new one, where the panel said running and Restart did nothing. A paste waiting for a session that ends is dropped, where the next session was sent it twice: §11.2, `site/`.
+- The site loading whole a page that does not answer in 5 seconds, and a move of the history to a page that must load whole, where the page stayed or the address and the page parted. The bar says that the shell is loading while its scripts load: §11.2, `site/`.
+- The site's panel handle dragged by the main button alone, a drag ending however its pointer is let go; the sidebar beside the panel below kept within the page's column; and a page printed with the panel open printing as with it closed: §11.2, `site/`.
+- The deployment guide's shell attaching to a service's node as the service's user, from a directory of that user's own, where the superuser made a directory for the operator: `guide/deployment.md`.
+- ernest-lang.org's deployment steps attaching the shell as `httpd`, from `ops` in its home, with no `ern` of the operator's. OTP's source archive is checked against its digest before it is unpacked, and the shell's image names its base by its digest. The certificate's hook writes the two files as `httpd`: `guide/deployment.md`, `site/deploy/README.md`.
 
 ## 0.16.1, 2026-12-25
 

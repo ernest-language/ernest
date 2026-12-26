@@ -873,22 +873,20 @@ is_release(Name, Version, {match, [_, File]}) ->
 is_release(_, _, nomatch) ->
     false.
 
-%% docs/design/site.md *The deployment*: what two files of this repository
-%% must agree on, which no step of a deploy would catch before a visitor
-%% did. The configuration's canonical host, its shell's origin and the
-%% wss:// host of its policy are the origin the generator writes into the
-%% sitemap; its shell's client is the path the site's script imports the
-%% client from; the unit's TimeoutStopSec is above the configuration's
-%% write and file deadlines, its shell's hangup and the 85 seconds a
-%% silent peer holds the node's end (docs/design/site.md) together; and
-%% the OTP release the Containerfile's image is tagged with is the one the
-%% steps' step 3 fetches and builds. Each disagreement names its two files
-%% and their two values.
+%% docs/design/site.md *The deployment*, *The test.*: what two files of
+%% this repository must agree on, which no step of a deploy would catch
+%% before a visitor did, each agreement that list names. The configuration's
+%% origins, its shell's client, the unit's TimeoutStopSec against the
+%% deadlines and a silent peer's 85 seconds, the image's OTP release and its
+%% digest, step 7's run through the wrapper against shell.command, and
+%% step 8's commands through sudo against the rule's and their count. Each
+%% disagreement names its two files and their two values.
 deployment_test() ->
     Config = json:decode(read(?DEPLOY, "config.json")),
     #{<<"canonical-host">> := Host, <<"headers">> := Headers, <<"shell">> := Shell,
       <<"timeouts">> := #{<<"write">> := Write, <<"file">> := File}} = Config,
-    #{<<"origins">> := Origins, <<"client">> := Client, <<"hangup">> := Hangup} = Shell,
+    #{<<"origins">> := Origins, <<"client">> := Client, <<"hangup">> := Hangup,
+      <<"command">> := Command} = Shell,
     Origin = site_origin(),
     #{host := OriginHost} = uri_string:parse(Origin),
     Policy = maps:get(<<"Content-Security-Policy">>, Headers),
@@ -897,8 +895,12 @@ deployment_test() ->
                                               "\\nconst clientPath = \"([^\"]*)\";")],
     Stop = stop_seconds(),
     Deadlines = Write + File + Hangup + 85000,
-    Image = image_release(),
+    {Image, Pinned} = image_release(),
     Built = built_releases(),
+    Steps = read(?DEPLOY, "README.md"),
+    Wrapped = wrapper_run(Steps),
+    Rule = sudo_commands(),
+    {Listed, Sudo} = sudo_steps(Steps),
     Run = "tools/site/run.ern's siteOrigin",
     Disagreements =
         [said("site/deploy/config.json's canonical-host", Host, Run, Origin)
@@ -919,7 +921,17 @@ deployment_test() ->
             || Stop * 1000 =< Deadlines]
         ++ [said("site/deploy/Containerfile's FROM, as an OTP release", Image,
                  "site/deploy/README.md's step 3's OTP releases", Built)
-            || Built =/= [Image]],
+            || Built =/= [Image]]
+        ++ ["site/deploy/Containerfile's FROM names no digest after its tag" || not Pinned]
+        ++ [said("site/deploy/README.md's step 7's run through the wrapper", Wrapped,
+                 "site/deploy/config.json's shell.command", Command)
+            || Wrapped =/= Command]
+        ++ [said("site/deploy/README.md's step 8's command through sudo", Line,
+                 "site/deploy/sudoers's commands", Rule)
+            || Line <- Sudo, not lists:member(Line, Rule)]
+        ++ [said("site/deploy/README.md's step 8's count of the rule's commands", Listed,
+                 "site/deploy/sudoers's commands", Rule)
+            || Listed =/= length(Rule)],
     ?assertEqual([], Disagreements).
 
 %% The origin the generator writes into the sitemap, as tools/site/run.ern
@@ -934,15 +946,45 @@ stop_seconds() ->
     [[Seconds]] = matches(read(?DEPLOY, "ernest-httpd.service"), "\\nTimeoutStopSec=([0-9]+)\\n"),
     binary_to_integer(Seconds).
 
-%% The OTP release the Containerfile's FROM names: the Erlang image's tag
-%% before `-slim`, its trailing zero parts dropped down to its major and
-%% minor, as OTP's own version drops them, so that the image's 29.1.2.0 is
-%% OTP's 29.1.2.
+%% The OTP release the Containerfile's FROM names, and whether the FROM
+%% pins the image by a digest after its tag. The release is the Erlang
+%% image's tag before `-slim`, its trailing zero parts dropped down to its
+%% major and minor, as OTP's own version drops them, so that the image's
+%% 29.1.2.0 is OTP's 29.1.2.
 image_release() ->
-    [[Tag]] = matches(read(?DEPLOY, "Containerfile"),
-                      "\\nFROM docker\\.io/library/erlang:([0-9.]+)-slim\\n"),
+    [[Tag | Digest]] = matches(read(?DEPLOY, "Containerfile"),
+                               "\\nFROM docker\\.io/library/erlang:([0-9.]+)-slim"
+                               "(@sha256:[0-9a-f]{64})?\\n"),
     Parts = lists:reverse(without_zeros(lists:reverse(binary:split(Tag, <<".">>, [global])))),
-    iolist_to_binary(lists:join(".", Parts)).
+    {iolist_to_binary(lists:join(".", Parts)), Digest =/= []}.
+
+%% The words of step 7's run through the wrapper, a command over lines
+%% each ended by a backslash but the last, the wrapper named as from
+%% httpd's home, /home/httpd.
+wrapper_run(Steps) ->
+    [[Run]] = matches(Steps, "\\nhttpd\\$ (ernest-httpd/shell\\.sh (?:[^\\n]*\\\\\\n)*[^\\n]*)\\n"),
+    [Wrapper | Words] = string:lexemes(binary:replace(Run, <<"\\\n">>, <<>>, [global]),
+                                       " "),
+    [<<"/home/httpd/", Wrapper/binary>> | Words].
+
+%% The commands of the rule of sudo, each written whole.
+sudo_commands() ->
+    Lines = [Line || Line <- binary:split(read(?DEPLOY, "sudoers"), <<"\n">>, [global]),
+                     string:prefix(Line, "#") =:= nomatch],
+    Joined = binary:replace(iolist_to_binary(lists:join(<<"\n">>, Lines)), <<"\\\n">>, <<>>,
+                            [global]),
+    [[Commands]] = matches(Joined, "NOPASSWD: ([^\\n]*)"),
+    [string:trim(Command) || Command <- binary:split(Commands, <<",">>, [global])].
+
+%% The count of commands step 8 says `sudo -n -l` lists, and each command
+%% step 8 has httpd run through sudo, its program by its full path.
+sudo_steps(Steps) ->
+    Counts = [<<"one">>, <<"two">>, <<"three">>, <<"four">>, <<"five">>, <<"six">>,
+              <<"seven">>, <<"eight">>],
+    [[Word]] = matches(Steps, "`sudo -n -l` lists the ([a-z]+) commands"),
+    Lines = [<<"/usr/bin/", Line/binary>>
+             || [Line] <- matches(Steps, "\\nhttpd\\$ sudo ((?:systemctl|journalctl) [^\\n]*)")],
+    {length(lists:takewhile(fun(Count) -> Count =/= Word end, Counts)) + 1, Lines}.
 
 %% A version's parts, last first, without the zeros that end it, two parts
 %% kept.

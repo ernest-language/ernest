@@ -655,12 +655,13 @@ The shell that is `a` says:
 ```console
 the peer foo ended
 > Counter.apply(far, "inc apples 1")
+the peer foo was not reached: connection refused
 "ok" : String
 > Counter.apply(far, "report")
 "no answer" : String
 ```
 
-`ern stop` ends a node in order, and each shell connected to it is told. `foo`'s own terminal says `Terminated`, the word your command shell uses for a job that the termination signal ended, with status 143 (the deployment guide's §1.4). `far` now names a process that ended with its node. `Counter.apply` answers `"ok"` for `inc`, whose message is dropped, and the `report` request ends at once with no one to answer it. A process that monitored the counter would have heard a `Down` with the reason `ProgramEnd`. A peer started again is reached by a new spawn or compute, since its processes are gone with it (the deployment guide's §2.3). `ern stop --config-dir bar` ends the rest, and the shell says `the peer bar ended`.
+`ern stop` ends a node in order, and each shell connected to it is told. `foo`'s own terminal says `Terminated`, the word your command shell uses for a job that the termination signal ended, with status 143 (the deployment guide's §1.4). `far` now names a process that ended with its node. `Counter.apply` answers `"ok"` for `inc`, whose message is dropped. Its send dials `foo`, which no longer listens, and the shell says so once (the deployment guide's §7). The `report` request ends at once with no one to answer it. A process that monitored the counter would have heard a `Down` with the reason `ProgramEnd`. A peer started again is reached by a new spawn or compute, since its processes are gone with it (the deployment guide's §2.3). `ern stop --config-dir bar` ends the rest, and the shell says `the peer bar ended`.
 
 The tour ends here, where the operator's work begins. The deployment guide's §8 runs this move across three nodes with `examples/upgrade/`, and the deployment guide's §6.3 is the operator's side of it. The guide's §8.4 states the rule the move rests on, and the guide's §9 names the tools.
 

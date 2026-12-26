@@ -89,7 +89,11 @@ function layoutFor(wanted) {
     return wanted === "beside" && !wide.matches ? "below" : wanted;
 }
 
+// A change of the layout keeps the reader's place: the page moves between
+// the window and its own column, which is narrower beside the panel, so
+// what stood at the top of the page's view is put back there.
 function showLayout(layout) {
+    const place = readingPlace();
     document.body.classList.toggle("panel-beside", layout === "beside");
     document.body.classList.toggle("panel-below", layout === "below");
     for (const [name, button] of Object.entries(panel.buttons)) {
@@ -101,7 +105,40 @@ function showLayout(layout) {
         panel.hide.replaceChildren(icon(layoutIcon(layout)));
         showHandle();
     }
+    place();
     showWaiting();
+}
+
+// The reader's place, the element at the top of the page's view and its
+// distance below that top, and the function that puts it back there. It is
+// found from the page's main down: at each level the first element whose
+// lower edge is below the view's top, until one that begins below it or
+// holds no other. The sidebar, which stays in view, is passed over.
+function readingPlace() {
+    const top = viewTop(scroller());
+    let element = document.querySelector("main");
+    for (;;) {
+        const next = [...element.children].find((child) =>
+            child.getBoundingClientRect().bottom > top && !child.matches(".contents"));
+        if (next === undefined) {
+            break;
+        }
+        element = next;
+        if (next.getBoundingClientRect().top >= top) {
+            break;
+        }
+    }
+    const below = element.getBoundingClientRect().top - top;
+    return () => {
+        const now = scroller();
+        now.scrollTop += element.getBoundingClientRect().top - viewTop(now) - below;
+    };
+}
+
+// Where the scroller's view begins in the window: the window's top, or the
+// page's own column's.
+function viewTop(element) {
+    return element === document.scrollingElement ? 0 : element.getBoundingClientRect().top;
 }
 
 function layoutIcon(layout) {
@@ -119,16 +156,16 @@ function showWaiting() {
 }
 
 function openPanel(wanted) {
-    const layout = layoutFor(wanted);
     panel.opener = document.activeElement;
-    showLayout(layout);
-    remember("ernest.panel", layout);
+    showLayout(layoutFor(wanted));
     remember("ernest.panel.open", "yes");
     focusTerminal();
 }
 
 // Closing returns the focus to what opened the panel, or, where that is
-// gone with its page or was no control, to the header's button.
+// gone with its page or was no control, to the header's button, and leaves
+// the page where the reader was: the header's button stands at the page's
+// top.
 function closePanel() {
     const layout = panel.layout;
     const within = panel.element.contains(document.activeElement);
@@ -137,14 +174,17 @@ function closePanel() {
     if (within) {
         const opener = panel.opener?.isConnected && panel.opener !== document.body ?
             panel.opener : panel.buttons[layout];
-        opener?.focus();
+        opener?.focus({ preventScroll: true });
     }
 }
 
+// The layout kept is the one the visitor pressed a button for, and not one
+// a narrow window forced on a Paste.
 function toggle(layout) {
     if (panel.layout === layout) {
         closePanel();
     } else {
+        remember("ernest.panel", layout);
         openPanel(layout);
     }
 }
@@ -166,7 +206,8 @@ const clientPath = "/shell/client.js";
 // The session's seven states, each the bar's word and the mark at a
 // session's end: connecting, running and disconnected, the page's own, and
 // one for each end the client names, a lost session being a dropped
-// connection.
+// connection. Before the first session the bar says loading while the
+// terminal and the client load.
 const endings = {
     expired: "expired",
     takenOver: "taken over",
@@ -174,6 +215,13 @@ const endings = {
     stopped: "stopped",
     lost: "disconnected",
 };
+
+// The time a stop waits for the client to say the session ended, and a page
+// fetched in place for its answer, in milliseconds (site.md *The live
+// shell*): the client's end comes only when its socket closes, and a
+// network that drops what it is sent closes nothing.
+const patience = 5000;
+
 const encoder = new TextEncoder();
 const session = {
     client: null,
@@ -185,6 +233,7 @@ const session = {
     joined: false,
     spoken: false,
     clear: false,
+    stopped: null,
 };
 
 function loadScript(src) {
@@ -250,13 +299,17 @@ function terminalSize() {
 }
 
 // A terminal or a client that does not load leaves no session, in the
-// page's own word for a connection lost, and the next start loads it again.
-// A second start made while they load finds the first's session when they
-// come, and starts none.
+// page's own word for a connection lost, drops the pastes that waited for
+// it, and the next start loads it again. A second start made while they
+// load finds the first's session when they come, and starts none.
 async function startSession() {
+    if (session.client === null || session.terminal === null) {
+        setState("loading");
+    }
     try {
         [session.client] = await Promise.all([loadClient(), loadXterm()]);
     } catch {
+        session.pastes.length = 0;
         setState("disconnected");
         return;
     }
@@ -302,19 +355,27 @@ async function startSession() {
 }
 
 // A session started at the terminal's size, its handle kept until it ends.
+// What the client says of a session the page has let go is dropped.
 function connect() {
     session.joined = false;
     session.spoken = false;
     setState("connecting");
-    session.handle = session.client.start(session.terminal.rows, session.terminal.cols, {
-        output: (bytes) => {
+    let handle = null;
+    const current = (heard) => (...said) => {
+        if (handle === null || session.handle === handle) {
+            heard(...said);
+        }
+    };
+    handle = session.client.start(session.terminal.rows, session.terminal.cols, {
+        output: current((bytes) => {
             session.spoken = true;
             session.terminal.write(bytes, pasteWaiting);
-        },
-        attached,
-        warning: warn,
-        ended,
+        }),
+        attached: current(attached),
+        warning: current(warn),
+        ended: current(ended),
     });
+    session.handle = handle;
 }
 
 // A restart starts on a clear screen; a start after an end keeps the ended
@@ -335,8 +396,11 @@ function attached(joined) {
     }
 }
 
+// A session's end. One that is no restart drops the pastes that waited for
+// its first output, so that the next session is not sent them twice.
 function ended(reason) {
     session.handle = null;
+    clearTimeout(session.stopped);
     panel.warning.hidden = true;
     const ending = endings[reason];
     setState(ending);
@@ -345,6 +409,7 @@ function ended(reason) {
         session.clear = true;
         connect();
     } else {
+        session.pastes.length = 0;
         markEnd(ending);
         if (ending === "expired") {
             expired();
@@ -400,9 +465,20 @@ function pasteWaiting() {
 }
 
 // A stop asked for before the session is attached is the client's to
-// order.
+// order. A session whose end the client has not said within the patience
+// is let go as lost, and what its handle says later is dropped.
 function stopSession() {
-    session.handle?.stop();
+    const handle = session.handle;
+    if (handle === null) {
+        return;
+    }
+    handle.stop();
+    clearTimeout(session.stopped);
+    session.stopped = setTimeout(() => {
+        if (session.handle === handle) {
+            ended("lost");
+        }
+    }, patience);
 }
 
 // A restart stops the session and starts anew at its end, or at once where
@@ -510,9 +586,14 @@ function addNotice() {
 
 // The handle on the panel's inner edge sets its width beside, or its
 // height below, as a share of the window, kept for the next page: dragged,
-// or by the arrow keys where it has the focus.
+// or by the arrow keys where it has the focus. A drag is the main button's,
+// a touch's or a pen's, and ends however the pointer is let go, a press
+// the browser canceled among them.
 function addHandle(handle) {
     handle.addEventListener("pointerdown", (down) => {
+        if (down.button !== 0) {
+            return;
+        }
         handle.setPointerCapture(down.pointerId);
         const move = (event) => {
             if (panel.layout === "beside") {
@@ -522,8 +603,8 @@ function addHandle(handle) {
             }
         };
         handle.addEventListener("pointermove", move);
-        handle.addEventListener("pointerup", () => handle.removeEventListener("pointermove", move),
-            { once: true });
+        handle.addEventListener("lostpointercapture",
+            () => handle.removeEventListener("pointermove", move), { once: true });
     });
     handle.addEventListener("keydown", (event) => {
         const steps = panel.layout === "beside" ?
@@ -645,9 +726,11 @@ function addPanelToggle() {
     group.append(panel.buttons.beside, panel.buttons.below);
     document.querySelector(".header-inner").append(group);
     panel.toggle = group;
+    // A window narrowed past beside's room moves the panel below, and one
+    // widened again gives it the layout the visitor chose.
     wide.addEventListener("change", () => {
-        if (panel.layout === "beside") {
-            showLayout("below");
+        if (panel.layout !== null) {
+            showLayout(layoutFor(remembered("ernest.panel", "beside")));
         }
     });
 }
@@ -898,8 +981,7 @@ function followReading() {
 function addToPage() {
     placing?.disconnect();
     placing = new ResizeObserver(placeTools);
-    // A block of the page, not a still picture of a terminal.
-    for (const pre of document.querySelectorAll("main pre:not(.terminal-frame pre)")) {
+    for (const pre of document.querySelectorAll("main pre")) {
         addBlockTools(pre);
         if (pre.dataset.shell === "paste" && pre.classList.contains("transcript")) {
             addInputPastes(pre);
@@ -945,6 +1027,8 @@ function scroller() {
         document.querySelector(".page") : document.scrollingElement;
 }
 
+// The scroll is kept in the history's entry as the reader scrolls, and at
+// a link, so that back and forward find it where the reader left it.
 function keepScroll() {
     history.replaceState({ ...history.state, scroll: scroller().scrollTop }, "");
 }
@@ -986,7 +1070,8 @@ async function navigate(url, state, pushed) {
     shown = null;
     let page;
     try {
-        const response = await fetch(url, { headers: { Accept: "text/html" } });
+        const response = await fetch(url, { headers: { Accept: "text/html" },
+            signal: AbortSignal.timeout(patience) });
         const type = response.headers.get("Content-Type") ?? "";
         if ((!response.ok && response.status !== 404) || !type.startsWith("text/html")) {
             throw new Error("not a page");
@@ -994,7 +1079,7 @@ async function navigate(url, state, pushed) {
         page = new DOMParser().parseFromString(await response.text(), "text/html");
     } catch {
         if (navigation === navigations) {
-            location.assign(url);
+            loadWhole(url, pushed);
         }
         return;
     }
@@ -1008,17 +1093,30 @@ async function navigate(url, state, pushed) {
     const whole = (selector) =>
         page.querySelector(selector) !== null && document.querySelector(selector) !== null;
     if (!swapped.every(whole) || oldScript !== newScript || oldStyle !== newStyle) {
-        location.assign(url);
+        loadWhole(url, pushed);
         return;
     }
     if (pushed) {
         keepScroll();
-        history.pushState({ scroll: 0 }, "", url);
+        history.pushState({}, "", url);
     }
     history.scrollRestoration = "manual";
     shown = url.pathname;
     putInPlace(page);
     arrive(url, state);
+    keepScroll();
+}
+
+// A page loaded whole: a link's address, or, after a move of the history,
+// which has already moved the address, the address itself loaded again,
+// since an address that differs from the shown one by its fragment alone
+// would only move within the page.
+function loadWhole(url, pushed) {
+    if (pushed) {
+        location.assign(url);
+    } else {
+        location.reload();
+    }
 }
 
 // The parts of a page another puts in place of its own; a page that lacks
@@ -1102,6 +1200,20 @@ function addNavigation() {
             scrolled(url, event.state);
         }
     });
+    // The page's own scroll kept as each scroll ends, the window's or its
+    // column's, and no other element's.
+    document.addEventListener("scrollend", (event) => {
+        const view = scroller();
+        if (event.target === view || (event.target === document
+                && view === document.scrollingElement)) {
+            keepScroll();
+        }
+    }, true);
+    // A page left gives the browser its own restoring back, so that a
+    // reload, or a return to a page loaded whole, finds its scroll.
+    window.addEventListener("pagehide", () => {
+        history.scrollRestoration = "auto";
+    });
 }
 
 addPanel();
@@ -1114,3 +1226,8 @@ if (remembered("ernest.panel.open", "no") === "yes" && !phone.matches
     showLayout(layoutFor(remembered("ernest.panel", "beside")));
 }
 addToPage();
+// A page loaded whole with the panel open scrolls in its own column, which
+// the browser does not restore: the scroll its entry kept is put back.
+if (panel.layout !== null && typeof history.state?.scroll === "number") {
+    scroller().scrollTop = history.state.scroll;
+}

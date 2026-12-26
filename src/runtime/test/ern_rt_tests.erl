@@ -2660,11 +2660,11 @@ site_kept_after_init_test() ->
         code:delete(ErlangModule)
     end.
 
-%% Compile a hand-written target module from forms, as the compiler will
-%% compile its own output, and run its main, the function of its number
-%% Main (report §11.1), as the runner does, collecting what reaches stdout.
+%% Compile a module the emitter wrote, its golden file, from its forms, and
+%% run its main, the function of its number Main (report §11.1), as the
+%% runner does, collecting what reaches stdout.
 run_target(File, EntryPoint) ->
-    Path = "test/fixtures/target/" ++ File,
+    Path = "test/fixtures/emitted/" ++ File,
     {ok, Forms} = epp:parse_file(Path, []),
     {ok, ErlangModule, Beam} = compile:forms(Forms, [return_errors]),
     {module, ErlangModule} = code:load_binary(ErlangModule, Path, Beam),

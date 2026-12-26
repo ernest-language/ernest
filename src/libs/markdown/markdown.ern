@@ -1072,7 +1072,7 @@ fn taking(leaf : Leaf, line : Line, place : Place) : Taking =
                 Taken(closed = [], tip = Some(open))
         }
       | TableOpen(=number, =columns, =rows, =gained) ->
-            tableTaking(TableOpen(=number, =columns, =rows, =gained), line, place)
+            tableTaking(number, columns, rows, gained, line, place)
     }
 
 // A paragraph's lines, without the spaces and tabs before each, end at a
@@ -1291,31 +1291,33 @@ fn isDelimiterRow(bytes : Bytes, index : Int, piped : Bool) : Bool =
 // each with a cell for every column: an empty one for each it lacks, and
 // none for those beyond. They gain `mostEmptyCells` empty cells at most
 // together, and a line whose row would need more begins none, the table
-// ending before it (report Appendix G.2).
-fn tableTaking(table : Leaf, line : Line, place : Place) : Taking =
-    match table {
-        TableOpen(=number, =columns, =rows, =gained) ->
-            if isBlankAt(line, place) then
-                Taken(closed = leafBlocks(table), tip = None)
-            else if interrupts(line, place) then
-                Passed(leafBlocks(table))
-            else {
-                let count = List.size(columns);
-                let cells = List.take(cellTexts(textFrom(line, place)), count);
-                let lacking = count - List.size(cells);
-                if gained + lacking > mostEmptyCells then
-                    Passed(leafBlocks(table))
-                else
-                    Taken(closed = [],
-                          tip = Some(TableOpen(=number,
-                                               =columns,
-                                               rows = fitted(List.map(cells, inlines), count)
-                                                   :: rows,
-                                               gained = gained + lacking)))
-            }
-      | _ ->
-            fault("a table's rows are read while a table is open")
+// ending before it (report Appendix G.2). The open table is given by its
+// fields.
+fn tableTaking(number : Int,
+               columns : List(Column),
+               rows : List(TableRow),
+               gained : Int,
+               line : Line,
+               place : Place) : Taking = {
+    let table = TableOpen(=number, =columns, =rows, =gained);
+    if isBlankAt(line, place) then
+        Taken(closed = leafBlocks(table), tip = None)
+    else if interrupts(line, place) then
+        Passed(leafBlocks(table))
+    else {
+        let count = List.size(columns);
+        let cells = List.take(cellTexts(textFrom(line, place)), count);
+        let lacking = count - List.size(cells);
+        if gained + lacking > mostEmptyCells then
+            Passed(leafBlocks(table))
+        else
+            Taken(closed = [],
+                  tip = Some(TableOpen(=number,
+                                       =columns,
+                                       rows = fitted(List.map(cells, inlines), count) :: rows,
+                                       gained = gained + lacking)))
     }
+}
 
 // A row with a cell for every column: an empty one for each it lacks, and
 // none for those beyond.

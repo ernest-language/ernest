@@ -3,9 +3,10 @@
 # job, which ern_cli carries out. This launcher finds the toolchain's tree
 # by following its own links, so that a link to it from a directory on the
 # path works wherever the tree is (docs/design/install.md); it
-# refuses a working directory whose name is not UTF-8 before the host
-# starts, since the host hangs as it boots in one whose name is not UTF-8
-# (report §11), but for --help and --version; and it starts the host with
+# refuses a working directory that cannot be named, as one removed, and
+# one whose name is not UTF-8, before the host starts, since the host
+# fails as it boots in the first and hangs in the second (report §11), but
+# for --help and --version; and it starts the host with
 # the tree's code on its path. The host reads no
 # input of its own (-noinput), so that standard input is the runtime's
 # alone (report §8.2), and -noinput comes after -noshell, since the host
@@ -29,7 +30,9 @@ while [ -L "$self" ]; do
         *) self=$(dirname "$self")/$link ;;
     esac
 done
-tree=$(cd "$(dirname "$self")/.." && pwd -P)
+# CDPATH is cleared for the cd alone, which goes where it names, and a
+# program's environment keeps it (report Appendix E.23).
+tree=$(CDPATH= cd "$(dirname "$self")/.." && pwd -P)
 
 # Report §11: `ern --help` and `ern --version` read nothing of the working
 # directory, so the host starts for them in the root directory, whose name
@@ -44,6 +47,16 @@ case "$#:${1-}" in
                  "is not on the path" >&2
             exit 1
         fi
+        # pwd -P names the working directory by an absolute path, and one
+        # it cannot name, as a directory removed, by nothing: dash's own
+        # pwd then answers 0.
+        case $(pwd -P 2>/dev/null) in
+            /*) ;;
+            *)
+                echo "ern: the working directory cannot be read" >&2
+                exit 1
+                ;;
+        esac
         if ! pwd -P | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1; then
             echo "ern: the working directory's name is not UTF-8" >&2
             exit 1

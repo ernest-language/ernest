@@ -109,8 +109,7 @@ main {
 /* Buttons and icons
    ---------------------------------------------------------------------- */
 
-button,
-select {
+button {
     font: inherit;
 }
 
@@ -688,11 +687,14 @@ pre.rejected {
 }
 
 /* The sidebar stays in view beside a long chapter, and scrolls on its
-   own where it is longer than the window. */
+   own where it is longer than the column the page scrolls in: the window,
+   or beside or above the panel the page's own column, a container of its
+   height, whose 100cqh is that height, and the window's where there is
+   none. */
 .contents details {
     position: sticky;
     top: 1rem;
-    max-height: calc(100vh - 2rem);
+    max-height: calc(100cqh - 2rem);
     overflow-y: auto;
 }
 
@@ -742,7 +744,6 @@ pre.rejected {
     text-decoration: none;
 }
 
-.contents [aria-current="page"],
 .contents [aria-current="location"] {
     border-color: var(--accent);
     background: var(--panel);
@@ -1081,15 +1082,6 @@ td.right {
     color: var(--terminal-ink);
 }
 
-.terminal-frame pre {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    white-space: pre-wrap;
-}
-
 .shell-notes {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -1211,46 +1203,6 @@ td.right {
 }
 
 
-/* Print: the text alone, in black
-   ---------------------------------------------------------------------- */
-
-@media print {
-    :root {
-        --paper: white;
-        --ink: black;
-        --muted: #444;
-        --line: #bbb;
-        --panel: #f6f6f6;
-        --accent: black;
-    }
-
-    .site-header,
-    .site-footer,
-    .contents,
-    .page-nav,
-    .block-tools {
-        display: none;
-    }
-
-    .wrap {
-        width: 100%;
-    }
-
-    .doc-layout {
-        display: block;
-    }
-
-    .article {
-        max-width: none;
-    }
-
-    pre {
-        white-space: pre-wrap;
-        overflow: visible;
-    }
-}
-
-
 /* The shell panel: beside the page or below it, sharing the window. The
    header spans the top, and the page, its main and footer, scrolls on its
    own beside or above the panel.
@@ -1312,6 +1264,7 @@ body.panel-beside .page,
 body.panel-below .page {
     min-height: 0;
     overflow: auto;
+    container-type: size;
 }
 
 .shell-panel {
@@ -1535,5 +1488,63 @@ body:has(.terminal-frame .shell-panel) main {
 @media (width < 62.5em) {
     .panel-toggle .beside {
         display: none;
+    }
+}
+
+
+/* Print: the text alone, in black
+   ---------------------------------------------------------------------- */
+
+@media print {
+    :root {
+        --paper: white;
+        --ink: black;
+        --muted: #444;
+        --line: #bbb;
+        --panel: #f6f6f6;
+        --accent: black;
+    }
+
+    .site-header,
+    .site-footer,
+    .contents,
+    .page-nav,
+    .block-tools,
+    .line-paste,
+    .line-copy,
+    .shell-panel,
+    .notice {
+        display: none;
+    }
+
+    /* With the panel open the page is printed whole, as without it. */
+    body.panel-beside,
+    body.panel-below {
+        display: block;
+        height: auto;
+        overflow: visible;
+    }
+
+    body.panel-beside .page,
+    body.panel-below .page {
+        container-type: normal;
+        overflow: visible;
+    }
+
+    .wrap {
+        width: 100%;
+    }
+
+    .doc-layout {
+        display: block;
+    }
+
+    .article {
+        max-width: none;
+    }
+
+    pre {
+        white-space: pre-wrap;
+        overflow: visible;
     }
 }

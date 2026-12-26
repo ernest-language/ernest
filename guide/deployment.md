@@ -171,7 +171,7 @@ Each node is made on its own machine with `ern config`, and the two then list ea
 
 Two nodes on one machine list each other without an edit. `ern config --config-dir b --listen 127.0.0.1:8655` makes `b` on a port of its own, since the two cannot share one. `ern config --config-dir a --peer-dir b` then lists `b` in `a`'s file under the name `b`. It takes the key from `b`'s certificate and the address from `b`'s `listen`, writing `127.0.0.1` in place of `0.0.0.0` (report §11.3). `--peer-dir a` does the same the other way. `services` is written by hand, on one machine or two.
 
-Where one node runs as a service's user and the other as the operator, neither can open the other's directory. The node that an attached shell starts from runs as the operator (section 5). For the service's node and the operator's node, the superuser makes both directories, lists each node in the other with `--peer-dir`, and gives each directory with its files to its user, with `chown -R`. A later `--peer-dir` into either directory is then run by that directory's user or by the superuser. Only the user who runs the service's node can `ern reload` or `ern stop` it (section 1.3).
+A node trusts each peer it lists, and a peer that may spawn on it may run anything on it (report §8.7). Two nodes that list each other are open to each other, so a shell that attaches to a service's node is open to that node (section 5). It therefore runs as the service's user, from a directory of that user's own, and holds nothing the service cannot reach already. That user makes both directories and lists each in the other with `--peer-dir`, with no superuser and no `chown`. Only the user who runs the service's node can `ern reload` or `ern stop` it (section 1.3).
 
 ### 2.2 The connection
 
@@ -283,7 +283,7 @@ The rows are a selection. Report §12.5, *What it says*, and §12.7 name every l
 
 **Attaching.** A shell attached to a node is the operator's window. `ern shell --config-dir ops --attach b` runs a session on `b`: each input is checked against `b`'s modules, compiled on `b` and run in a process there. The terminal, the history and the files the session reads stay with `ops`, the node the shell starts from (report §11.2, *The attached shell*). Every module of `b`'s build is in scope at the prompt. With `--attach`, `ern shell` refuses a program file, `--main`, `--load-path`, `--libs-dir` and `--package-dir`, since the program and the load path are the node's.
 
-`ops` is a directory of its own, made with `ern config` and no `--listen`, since the shell dials in. `ops` lists `b` with `b`'s address, and `b` lists `ops` without an address. On one machine, `ern config --peer-dir` lists each in the other (section 2.1). Every peer `b` lists may attach to it, as every one may spawn on it. Where `b` runs as another user than the operator, section 2.1 says who makes the two directories.
+`ops` is a directory of its own, made with `ern config` and no `--listen`, since the shell dials in. `ops` lists `b` with `b`'s address, and `b` lists `ops` without an address. On one machine, `ern config --peer-dir` lists each in the other (section 2.1). Every peer `b` lists may attach to it, as every one may spawn on it, and `b` may spawn on `ops` as well: an attached shell is open to its node. Where `b` runs as a service's user, the shell runs as that user, from a directory of that user's own, as section 2.1 says, and no password or key of another account is typed at its prompt.
 
 **A session.** On section 8's `b`, whose counter `--main serve` started:
 

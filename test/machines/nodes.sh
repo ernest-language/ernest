@@ -11,6 +11,8 @@ case $1 in
     *) echo "usage: $0 check | pull | start | stop | status" >&2; exit 2 ;;
 esac
 
+# a cd goes where it names, whatever CDPATH the environment holds
+unset CDPATH
 tests=$(cd "$(dirname "$0")/.." && pwd -P)
 if ! test -f "$tests/../build/shared/ebin/ern_tree.beam"; then
     echo "nodes.sh: this checkout is not built: make at its top builds it" >&2

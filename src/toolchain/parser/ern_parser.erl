@@ -2864,6 +2864,7 @@ no_path_in_field_pattern(_) ->
     ok.
 
 %% Report §5.6, §11.5: the refusal of a path's dot in a pattern.
+-spec path_in_pattern(ern_diagnostic:position()) -> no_return().
 path_in_pattern(DotPosition) ->
     fail(DotPosition, 'misplaced-path', "a path stands in a record update only, not in a pattern",
          "match the field with a constructor pattern of its own").

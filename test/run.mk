@@ -1,5 +1,6 @@
-# The run's directory and its home, stated once: test/Makefile's areas and
-# the repository's Makefile's unit tests of the roots include this file.
+# The run's directory and its home, and a path quoted for the shell, stated
+# once: test/Makefile's areas and the repository's Makefile's unit tests of
+# the roots include this file.
 
 # The run's startup file, found from this file's own place, so that the path
 # holds from the directory of either Makefile that includes it. Read before
@@ -8,6 +9,10 @@ RUN_STARTUP := $(dir $(lastword $(MAKEFILE_LIST)))fixtures/session/startup
 
 # A comma, which the argument of a call cannot hold as written.
 comma := ,
+
+# The path $(1) as one word of the shell, in single quotes, each quote it
+# holds written '\'', so that a space or a quote in it splits nothing.
+quoted = '$(subst ','\'',$(1))'
 
 # The function each host that runs EUnit's tests calls them by, EUnit's
 # own, which make cover and make slowest set to ern_recorder's, in the

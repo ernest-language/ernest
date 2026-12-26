@@ -9,7 +9,9 @@
 #   podman build -t ernest-shell .    in a directory of this file,
 #                                     shell-start.sh and ern.tar.gz
 
-FROM docker.io/library/erlang:29.1.2.0-slim
+# The base, by its tag and the digest of its index, which a new OTP
+# changes with the tag (docs/design/site.md *The test.*).
+FROM docker.io/library/erlang:29.1.2.0-slim@sha256:120ef68687ba6baee90e3c853192e2671c82ceb08ca8607a2311cac15d28f076
 
 # make install from the unpacked archive, under /usr/local: `ern` on PATH,
 # the standard library, Ernest's libraries and share/doc/ernest, its

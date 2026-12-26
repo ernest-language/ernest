@@ -4,10 +4,29 @@
 # *The deployment*). certbot runs it once the certificate is issued or renewed: it
 # copies the certificate's chain and its key into the node's directory,
 # /home/httpd/ernest-httpd/node, owned by the server's user, httpd, and the
-# key readable by that user alone, since certbot's own are root's. The
-# server's listeners serve the new pair within 2 minutes, with no restart,
+# key readable by that user alone, since certbot's own are root's. Each file
+# is read as root, on standard input, and written as httpd, into a new file
+# of mode 0600, 0644 for the chain, and the two are renamed over the old pair
+# once both are written, so that nothing is written in the directory but what
+# httpd may write there itself.
+# The server's listeners serve the new pair within 2 minutes, with no restart,
 # since the host reads the two files again (report Appendix E.18). It does
-# nothing else.
+# nothing else, and exits with an error where a file cannot be written.
 set -eu
-install -o httpd -g httpd -m 0644 /etc/letsencrypt/live/ernest-lang.org/fullchain.pem /home/httpd/ernest-httpd/node/fullchain.pem
-install -o httpd -g httpd -m 0600 /etc/letsencrypt/live/ernest-lang.org/privkey.pem /home/httpd/ernest-httpd/node/privkey.pem
+
+live=/etc/letsencrypt/live/ernest-lang.org
+node=/home/httpd/ernest-httpd/node
+
+# The file $1 written as httpd's $node/$2.new, of mode $3.
+written() {
+    /usr/sbin/runuser -u httpd -- /bin/sh -c 'umask 077 && cat > "$1.new" &&
+        chmod "$2" "$1.new"' written "$node/$2" "$3" < "$1"
+}
+
+# Both are written before either takes its place, so that a file that cannot
+# be read or written leaves the old pair, and never a chain beside another
+# certificate's key.
+written "$live/fullchain.pem" fullchain.pem 0644
+written "$live/privkey.pem" privkey.pem 0600
+/usr/sbin/runuser -u httpd -- /bin/sh -c 'mv -f "$1/privkey.pem.new" "$1/privkey.pem" &&
+    mv -f "$1/fullchain.pem.new" "$1/fullchain.pem"' renamed "$node"

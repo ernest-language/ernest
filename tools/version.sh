@@ -16,6 +16,8 @@
 # run that stopped is run again with the same version.
 
 set -euf
+# a cd goes where it names, whatever CDPATH the environment holds
+unset CDPATH
 
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 new=${1:-}

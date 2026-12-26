@@ -29,8 +29,15 @@
 # epx 0.3.0, http 0.1.0; ern install builds them`. make uninstall removes
 # the packages with the tree, and before it each package's manual pages,
 # which ern install wrote into share/man/man3 (report §11.9).
+#
+# Every directory it makes is open to every user to read, whatever the
+# mask it was started under, as its files are: an installation is for
+# every user of the machine. A `cd` goes where it names, whatever CDPATH
+# the environment holds.
 
 set -eu
+unset CDPATH
+umask 022
 
 job=$1
 repo=$(cd "$(dirname "$0")/.." && pwd -P)

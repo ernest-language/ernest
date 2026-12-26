@@ -194,10 +194,11 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The site's client, the scripts and the build**
 
-- **C7c 1, 2, 3, 4, 5, 8, 9, 10, 15**: the site's panel, its history and its print.
-- **C7c 6, 7, 11**: `CDPATH`, the mask at `make install`, and a space in the checkout's path.
-- **C7c 12**: a working directory that is gone is refused in Ernest's words. §11 gains the sentence.
-- **C7c 13, 14, 16, 17, 18, 19, 20**: `make format`'s list, the runbook's line, the Dialyzer table, tests, and what no page meets.
+- **C7c 1, 2, 3, 4, 5, 8, 9, 10, 15**: the site's panel, its history and its print. Done 2026-12-26.
+- **C7c 6, 7, 11**: `CDPATH`, the mask at `make install`, and a space in the checkout's path. Done 2026-12-26.
+- **C7c 12**: a working directory that is gone is refused in Ernest's words. §11 gains the sentence. Done 2026-12-26.
+- **C7c 13, 14, 16, 17, 18, 19, 20**: `make format`'s list, the runbook's line, the Dialyzer table, tests, and what no page meets. Done 2026-12-26.
+- **S2 7, 8, 13, 14**: the server's runbook. The shell attaches as `httpd`, the certificate's hook writes as `httpd`, and OTP's archive and the image's base are pinned by digest (the log's *The Web Server's Runbook, Decided*). Done 2026-12-26.
 
 **The tools**
 
@@ -2837,6 +2838,14 @@ The four lines that build 3 fixed. The others stand here with their fixes.
    - A list item, 16,000 blank lines and an indented line, 16 KB: 2 s.
    - Through the toolchain: `ern doc --man` on an 8,372-byte `.erc` whose doc comment nests 6,000 `>` took 10.4 s.
 5. Fix: bound the nesting, or read a line's markers in one pass, and carry whether a line that is not blank follows. A bound changes what a user sees for such texts alone.
+
+**S2 7. The superuser runs an `ern` that `httpd` owns.** `site/deploy/README.md:138` to 141, `sudo env PATH=$path ern config …`, with `$path` in `httpd`'s home. Step 2 says no file `httpd` can write is installed as the superuser. Step 12 has the operator copy the Ernest archive from `httpd`'s home and build it, with no checksum. Supplier: whoever holds `httpd`, after a break-in at the server. Read, not shown. Fix: the operator fetches the archive and its checksum, and uses that `ern` under `sudo`.
+
+**S2 8. The operator's node trusts the web server.** The same step 5 makes the operator's `~/ops` and the server peers of each other. `report/language.md:1342`: "a peer that may spawn on a node may run anything on it." While the operator is attached, a broken server may run code as the operator. The README does not say so. Read, not shown; I ran no two nodes. Fix: say it, and attach from an account that holds nothing else.
+
+**S2 13. Root writes the certificate's key into a directory `httpd` owns.** `site/deploy/certbot-deploy.sh`. `httpd` may put a link where root writes. Read, not shown. Fix: a directory of root's that `httpd` may read.
+
+**S2 14. Two fetched parts are not pinned.** README step 3 builds OTP's source under `sudo` with no checksum. The shell's Containerfile takes its base image by tag, not digest. Read, not shown. Fix: a checksum and a digest.
 
 ### Reader T
 

@@ -526,20 +526,27 @@ looked_up(Name) ->
 %% The same until the deadline, and `{error, timeout}` once it has passed.
 %% E.0 shape rule 8: the host's look-up takes no time of its caller's, so a
 %% process of its own waits for it, which ends with the deadline, and what
-%% the host's resolver answers after it goes nowhere. Report §7.4, §12.5:
-%% `limited` where the table of processes leaves no room for that process.
+%% the host's resolver answers after it goes nowhere: the answer is sent to
+%% an alias of the caller's, which takes one message, and which the caller
+%% lets go at the deadline, so that a later answer is dropped. Report §7.4,
+%% §12.5: `limited` where the table of processes leaves no room for that
+%% process.
 looked_up(Name, Deadline) ->
-    try erlang:spawn_monitor(fun() -> exit({looked_up, looked_up(Name)}) end) of
-        {LookUp, MonitorRef} ->
+    Alias = alias([reply]),
+    try spawn(fun() -> Alias ! {Alias, looked_up(Name)} end) of
+        LookUp ->
             receive
-                {'DOWN', MonitorRef, process, _, {looked_up, Answer}} -> Answer
+                {Alias, Answer} -> Answer
             after ern_rt:remaining(Deadline) ->
                 exit(LookUp, kill),
-                erlang:demonitor(MonitorRef, [flush]),
+                unalias(Alias),
+                receive {Alias, _} -> ok after 0 -> ok end,
                 {error, timeout}
             end
     catch
-        error:system_limit -> limited
+        error:system_limit ->
+            unalias(Alias),
+            limited
     end.
 
 family({_, _, _, _, _, _, _, _}) -> [inet6];
