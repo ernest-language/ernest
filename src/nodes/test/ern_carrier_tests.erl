@@ -383,8 +383,10 @@ forged(#configuration{config_dir = Dir}, Host) ->
     public_key:pkix_decode_cert(ern_helpers:forged_certificate(Dir, Host), otp).
 
 %% report §12.5: a certificate that names another host than its key gives is
-%% refused, though its key is listed, and the node says so; the rule's
-%% refusals are said once a run's standard error is there
+%% refused, though its key is listed, and the node says so, the first such
+%% at once, in the node's counts, which the test puts as the carrier's
+%% start does; the rule's refusals are said once a run's standard error is
+%% there
 other_host_test() ->
     Own = configured(),
     Peer = configured(),
@@ -400,11 +402,80 @@ other_host_test() ->
                                                         server)}
            end,
     Said = fun(Bytes) -> Self ! {said, Bytes} end,
-    ?assertEqual(ok, ern_rt:run_main(Main, <<"main">>, #{stdout => Said, stderr => Said})),
+    persistent_term:put({ern_carrier, counts}, ern_carrier:counts()),
+    try
+        ?assertEqual(ok, ern_rt:run_main(Main, <<"main">>, #{stdout => Said, stderr => Said}))
+    after
+        persistent_term:erase({ern_carrier, counts})
+    end,
     ?assertEqual({verified, {fail, other_host}}, receive {verified, _} = Verified -> Verified end),
     ?assertEqual({said, <<"the peer store was refused: its certificate names another host than"
                           " its key gives\n">>},
                  receive {said, _} = Line -> Line end).
+
+%% report §12.5: three lines are said the first time at once and then
+%% counted, each with its own count: a waiting connection closed, a node
+%% refused for a key no peer has, and one refused for a certificate that
+%% names another host. Of those that come in the time after one is said,
+%% the node says only how many, in one line as the time ends, `1 more` for
+%% one and nothing for none, and the first after that is said at once
+%% again. One kind's first is said at once while another kind's count
+%% runs. The test gives counts of its own, half a second in place of 60
+%% seconds and its own first lines, and waits for each count's process to
+%% end; the count lines of one time come in the order their processes end
+counted_lines_test() ->
+    Self = self(),
+    First = fun(Kind) -> ["the first ", atom_to_list(Kind)] end,
+    Main = fun() ->
+                   Counts = ern_carrier:counts(),
+                   Count = fun(Kind) -> ern_carrier:counted(Kind, First(Kind), Counts, 500) end,
+                   Phase = fun(Mores) ->
+                                   Countings = [Counting || {Kind, _} <- Mores,
+                                                            {counting, Counting} <- [Count(Kind)]],
+                                   Counted = [Count(Kind) || {Kind, More} <- Mores,
+                                                             _ <- lists:seq(1, More)],
+                                   MonitorRefs = [erlang:monitor(process, Counting)
+                                                  || Counting <- Countings],
+                                   %% the wait counts as timed, so that it is no deadlock
+                                   ern_rt:timed(),
+                                   [receive {'DOWN', MonitorRef, process, _, _} -> ok end
+                                    || MonitorRef <- MonitorRefs],
+                                   ern_rt:untimed(),
+                                   {length(Countings), lists:usort(Counted)}
+                           end,
+                   Phases = [Phase([{unlisted, 41}, {closed, 1}, {other_host, 41}]),
+                             Phase([{unlisted, 1}, {closed, 41}, {other_host, 1}]),
+                             Phase([{unlisted, 0}])],
+                   ok = ern_rt:wait_for_later(),
+                   Self ! {phases, Phases}
+           end,
+    Said = fun(Bytes) -> Self ! {said, Bytes} end,
+    ?assertEqual(ok, ern_rt:run_main(Main, <<"main">>, #{stdout => Said, stderr => Said})),
+    ?assertEqual({phases, [{3, [counted]}, {3, [counted]}, {1, []}]},
+                 receive {phases, _} = Phases -> Phases end),
+    Heard = fun(N) -> [begin
+                           {said, Line} = receive {said, _} = Got -> Got end,
+                           Line
+                       end || _ <- lists:seq(1, N)]
+            end,
+    Lines = fun(Texts) -> [iolist_to_binary([Text, "\n"]) || Text <- Texts] end,
+    Firsts = Lines([First(Kind) || Kind <- [unlisted, closed, other_host]]),
+    ?assertEqual(Firsts, Heard(3)),
+    ?assertEqual(lists:sort(Lines(["41 more nodes were refused: no peer has their key",
+                                   "1 more connection was closed: 128 connections waited to"
+                                   " shake hands",
+                                   "41 more dials were refused: a certificate names another"
+                                   " host than its key gives"])),
+                 lists:sort(Heard(3))),
+    ?assertEqual(Firsts, Heard(3)),
+    ?assertEqual(lists:sort(Lines(["1 more node was refused: no peer has its key",
+                                   "41 more connections were closed: 128 connections waited to"
+                                   " shake hands",
+                                   "1 more dial was refused: a certificate names another host"
+                                   " than its key gives"])),
+                 lists:sort(Heard(3))),
+    ?assertEqual(Lines([First(unlisted)]), Heard(1)),
+    ?assertEqual(none, receive {said, _} = Late -> Late after 0 -> none end).
 
 %% report §12.5: a peer's name is resolved at each dial, where its family is
 %% checked: a name that resolves only to the other family fails the dial

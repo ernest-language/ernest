@@ -248,7 +248,7 @@ bound(Base) ->
     {_, ErrA} = ern_harness:said(A),
     %% the line as the deployment guide quotes it
     ern_deployment_tests:cataloged(ErrA, "7", "gives another name", []),
-    ern_deployment_tests:cataloged(ErrA, "7", "certificate names another host", [{"b", "b"}]).
+    ern_deployment_tests:cataloged(ErrA, "7", "its certificate names another host", [{"b", "b"}]).
 
 %% A node's key's digest, as a refusal names an unlisted key.
 digest(Dir) ->
@@ -2057,6 +2057,255 @@ accept_at_the_file_limit(Base) ->
     ?assertEqual(1, length(string:split(StoreErr, "a connection waits", all)) - 1),
     %% the line as the deployment guide quotes it
     ern_deployment_tests:cataloged(StoreErr, "7", "a connection waits: too many open files", []).
+
+%% report §12.5: a node holds at most 128 connections whose handshake has
+%% not ended. One that comes while it holds 128 is taken, and the one that
+%% has waited longest is closed: the 129th idle connection closes the
+%% first, and each of 200 more the next. The node says the first it
+%% closes, by the address it came from, and counts the rest, a count that
+%% runs as the node ends not said. With 128 waiting, a listed peer's
+%% compute answers, on a node held to two processors, and the peer's own
+%% lines are as they are without the waiting ones.
+%%
+%% A regression test: the node shook hands with as many connections at once
+%% as its host had schedulers, so that two idle ones kept a peer's out of
+%% a node on two processors, and it said nothing. The test's connections
+%% send nothing, and the test waits for the node to close each, which it
+%% closes then too.
+waiting_handshakes_test_() ->
+    ern_harness:nodes_test({waits, 12}, fun waiting_handshakes/1).
+
+waiting_handshakes(Base) ->
+    PortB = ern_harness:free_port(),
+    B = ern_harness:made(Base, "b", PortB),
+    A = ern_harness:made(Base, "a", none),
+    ern_harness:lists(B, [{"a", A, none}]),
+    ern_harness:lists(A, [{"b", B, PortB}]),
+    Root = filename:join(Base, "build"),
+    ok = filelib:ensure_path(Root),
+    ok = file:write_file(filename:join(Root, "computing.ern"), [<<"
+// Once a line comes on its standard input, a compute on the peer b, and
+// what it answered.
+export fn main() : Unit = {
+    Io.println(\"ready\");
+    let _ = Io.readLine();
+    Io.println(Io.show(Peer.compute(\"b\", fn() = 6 * 7, waitMs())))
+}
+">>, ern_harness:wait_ms_declaration()]),
+    Program = ern_harness:program(Root),
+    {_, WaitB} = ern_harness:launched(B, ["exec taskset -c 0,1 ", ?ERN, " run --config-dir ", B,
+                                          " ", Program]),
+    ern_harness:prints(B, "waiting"),
+    {Ask, WaitA} = ern_harness:started(A, filename:join(Root, "computing.erc"), []),
+    ern_harness:prints(A, "ready"),
+    ern_harness:step(first_closed),
+    [First | Held] = [idle(PortB) || _ <- lists:seq(1, 128)],
+    Later = idle(PortB),
+    FirstPort = closed_by_node(First),
+    Closed = " was closed: 128 connections wait to shake hands",
+    ern_harness:says(B, "a connection from 127.0.0.1:" ++ integer_to_list(FirstPort) ++ Closed),
+    ern_harness:step(two_hundred_closed),
+    Waiting = lists:foldl(fun(_, [Oldest | Rest]) ->
+                                  Next = idle(PortB),
+                                  _ = closed_by_node(Oldest),
+                                  Rest ++ [Next]
+                          end, Held ++ [Later], lists:seq(1, 200)),
+    true = port_command(Ask, "compute\n"),
+    ern_harness:prints(A, "Right(42)"),
+    ?assertEqual(0, WaitA()),
+    ern_harness:says(B, "the peer a ended"),
+    ern_harness:stop(B, WaitB),
+    [ok = gen_tcp:close(Socket) || Socket <- Waiting],
+    {_, ErrB} = ern_harness:said(B),
+    {_, ErrA} = ern_harness:said(A),
+    ?assertEqual(["listening on 127.0.0.1:" ++ integer_to_list(PortB),
+                  "a connection from 127.0.0.1:" ++ integer_to_list(FirstPort) ++ Closed,
+                  "the peer a connected", "the peer a ended"],
+                 stopped_lines(ErrB)),
+    ?assertEqual({0, ["the peer b connected"]}, lines_said({0, ErrA})),
+    %% the line as the deployment guide quotes it
+    ern_deployment_tests:cataloged(ErrB, "7", "connections wait to shake hands",
+                                   [{"10.0.0.7:53114",
+                                     "127.0.0.1:" ++ integer_to_list(FirstPort)}]).
+
+%% The lines Err holds, a node's standard error once ern_harness:stop/2 has
+%% ended it, each after its time, but the shell's own for a command that a
+%% signal ended, which the harness's shell writes there.
+stopped_lines(Err) ->
+    {_, Lines} = lines_said({0, Err}),
+    [Line || Line <- Lines, Line =/= "Terminated"].
+
+%% A connection to the node at Port of the loopback interface, which sends
+%% nothing.
+idle(Port) ->
+    {ok, Socket} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}], ?WAIT_MS),
+    Socket.
+
+%% The local port of Socket, an idle connection, once the node has closed
+%% it, closed here too; a read that waits out the harness's time for one
+%% wait fails.
+closed_by_node(Socket) ->
+    {ok, Port} = inet:port(Socket),
+    case gen_tcp:recv(Socket, 0, ?WAIT_MS) of
+        {error, Reason} when Reason =:= closed; Reason =:= econnreset -> ok
+    end,
+    ok = gen_tcp:close(Socket),
+    Port.
+
+%% report §12.5: a node says at once the first node it refuses for a key no
+%% peer has, and of those it refuses so in the 60 seconds after says only
+%% how many as they end: 500 dials with one such key write one line, and
+%% so do 500 with a key each, on another node, since the node counts and
+%% holds no table of keys, and a count that runs as the node ends is not
+%% said. The count's line is counted_lines_test's, and ern_carrier_tests'
+%% counted_lines_test's, which shortens the 60 seconds. A listed peer's
+%% lines are as they were.
+%%
+%% A regression test: each refusal was a line. The dials are the test's,
+%% over the host's TLS, each waiting for the node's refusal before the
+%% next.
+refusals_counted_test_() ->
+    ern_harness:nodes_test({waits, 12}, fun refusals_counted/1).
+
+refusals_counted(Base) ->
+    {PortB, PortC} = {ern_harness:free_port(), ern_harness:free_port()},
+    B = ern_harness:made(Base, "b", PortB),
+    C = ern_harness:made(Base, "c", PortC),
+    A = ern_harness:made(Base, "a", none),
+    ern_harness:lists(B, [{"a", A, none}]),
+    ern_harness:lists(A, [{"b", B, PortB}]),
+    Program = ern_harness:program(filename:join(Base, "build")),
+    WaitB = ern_harness:start(B, Program, []),
+    ern_harness:prints(B, "waiting"),
+    WaitC = ern_harness:start(C, Program, []),
+    ern_harness:prints(C, "waiting"),
+    {ok, _} = application:ensure_all_started(ssl),
+    %% each node stopped once its dials are done, well within the 60 seconds
+    ern_harness:step(one_key),
+    One = stranger(),
+    [refused_dial(PortB, One) || _ <- lists:seq(1, 500)],
+    WaitA = ern_harness:start(A, Program, ["connect", ern_harness:name(B)]),
+    ?assertEqual(0, WaitA()),
+    ern_harness:says(B, "the peer a ended"),
+    ern_harness:stop(B, WaitB),
+    ern_harness:step(a_key_each),
+    [First | _] = Each = [stranger() || _ <- lists:seq(1, 500)],
+    [refused_dial(PortC, Stranger) || Stranger <- Each],
+    ern_harness:stop(C, WaitC),
+    {_, ErrB} = ern_harness:said(B),
+    {_, ErrC} = ern_harness:said(C),
+    {OutA, ErrA} = ern_harness:said(A),
+    Refused = fun(Stranger) ->
+                      "a node with the key " ++ stranger_digest(Stranger)
+                          ++ " was refused: no peer has its key"
+              end,
+    ?assertEqual(["listening on 127.0.0.1:" ++ integer_to_list(PortB), Refused(One),
+                  "the peer a connected", "the peer a ended"],
+                 stopped_lines(ErrB)),
+    ?assertEqual(["listening on 127.0.0.1:" ++ integer_to_list(PortC), Refused(First)],
+                 stopped_lines(ErrC)),
+    ern_harness:has(OutA, "connect: true"),
+    ?assertEqual({0, ["the peer b connected"]}, lines_said({0, ErrA})).
+
+%% report §12.5: three lines are said the first time at once and then
+%% counted, each with its own count, and of those that come in the 60
+%% seconds after one is said the node says only how many, in one line as
+%% they end. A client holds 128 connections that send nothing, then 200
+%% times drops its oldest, which the node closes as its handshake fails,
+%% and dials twice, the second closing the oldest: the closed line is said
+%% once and its count as the 60 seconds end, at least 199. 50 dials with a
+%% listed peer's key whose certificate names another host, and 50 with a
+%% key no peer has, each write their first line at once, while the counts
+%% before them run, and a count of 49 as their own 60 seconds end.
+%%
+%% A regression test: each certificate that named another host was a
+%% line. The test waits for each count's line, which the node writes 60
+%% seconds after its first; ern_carrier_tests' counted_lines_test holds
+%% the counts with a shorter time.
+counted_lines_test_() ->
+    ern_harness:nodes_test({waits, 13, 60000}, fun counted_lines/1).
+
+counted_lines(Base) ->
+    PortB = ern_harness:free_port(),
+    B = ern_harness:made(Base, "b", PortB),
+    P = ern_harness:made(Base, "p", none),
+    ern_harness:lists(B, [{"p", P, none}]),
+    WaitB = ern_harness:start(B, ern_harness:program(filename:join(Base, "build")), []),
+    ern_harness:prints(B, "waiting"),
+    {ok, _} = application:ensure_all_started(ssl),
+    ern_harness:step(dropped_and_dialed),
+    Held = [idle(PortB) || _ <- lists:seq(1, 128)],
+    Waiting = lists:foldl(fun(_, [Dropped, Oldest | Rest]) ->
+                                  ok = gen_tcp:shutdown(Dropped, write),
+                                  _ = closed_by_node(Dropped),
+                                  Next = idle(PortB),
+                                  Later = idle(PortB),
+                                  _ = closed_by_node(Oldest),
+                                  Rest ++ [Next, Later]
+                          end, Held, lists:seq(1, 200)),
+    ern_harness:says(B, " was closed: 128 connections wait to shake hands"),
+    ern_harness:step(other_host),
+    {Forged, Key} = forged(P, host(B)),
+    [refused_dial(PortB, [{certfile, Forged}, {keyfile, Key}]) || _ <- lists:seq(1, 50)],
+    OtherHost = "the peer p was refused: its certificate names another host than its key gives",
+    ern_harness:says(B, OtherHost),
+    ern_harness:step(unlisted),
+    Stranger = stranger(),
+    [refused_dial(PortB, Stranger) || _ <- lists:seq(1, 50)],
+    Unlisted = "a node with the key " ++ stranger_digest(Stranger)
+        ++ " was refused: no peer has its key",
+    ern_harness:says(B, Unlisted),
+    ern_harness:says(B, " more connections were closed: ", 60000 + ?WAIT_MS),
+    Counts = ["49 more dials were refused: a certificate names another host than its key gives",
+              "49 more nodes were refused: no peer has their key"],
+    [ern_harness:says(B, Count) || Count <- Counts],
+    ern_harness:stop(B, WaitB),
+    [ok = gen_tcp:close(Socket) || Socket <- Waiting],
+    {_, ErrB} = ern_harness:said(B),
+    ["listening on 127.0.0.1:" ++ _, ClosedLine, OtherHost, Unlisted | Ended] = stopped_lines(ErrB),
+    ?assertMatch({match, _}, re:run(ClosedLine, "^a connection from 127\\.0\\.0\\.1:[0-9]+ was"
+                                                " closed: 128 connections wait to shake hands$")),
+    [Closed] = [Line || Line <- Ended, not lists:member(Line, Counts)],
+    ?assertEqual(lists:sort(Counts), lists:sort(Ended -- [Closed])),
+    {match, [More]} = re:run(Closed, "^([0-9]+) more connections were closed: 128 connections"
+                                     " waited to shake hands$", [{capture, all_but_first, list}]),
+    ?assert(list_to_integer(More) >= 199),
+    %% the lines as the deployment guide quotes them
+    ern_deployment_tests:cataloged(ErrB, "7", "more connections were closed", [{"41", More}]),
+    ern_deployment_tests:cataloged(ErrB, "7", "more dials were refused", [{"41", "49"}]),
+    ern_deployment_tests:cataloged(ErrB, "7", "more nodes were refused", [{"41", "49"}]).
+
+%% A key no node lists and the certificate it signs itself, its DER.
+stranger() ->
+    Key = public_key:generate_key({namedCurve, ed25519}),
+    #{cert := Certificate} = public_key:pkix_test_root_cert("stranger", [{key, Key}]),
+    {Key, Certificate}.
+
+%% A stranger's key's digest, as a refusal names it: the digest of the
+%% certificate's SubjectPublicKeyInfo.
+stranger_digest({_, Certificate}) ->
+    #'Certificate'{tbsCertificate = Tbs} = public_key:pkix_decode_cert(Certificate, plain),
+    Info = public_key:der_encode('SubjectPublicKeyInfo', Tbs#'TBSCertificate'.subjectPublicKeyInfo),
+    binary_to_list(binary:encode_hex(crypto:hash(sha256, Info), lowercase)).
+
+%% A dial of the node at Port with a stranger's key, or with the certificate
+%% and key the options name, which the node refuses: the client's handshake
+%% ends, and its read meets the node's alert once the node has checked the
+%% certificate.
+refused_dial(Port, {Key, Certificate}) ->
+    {'PrivateKeyInfo', Der, not_encrypted} = public_key:pem_entry_encode('PrivateKeyInfo', Key),
+    refused_dial(Port, [{cert, Certificate}, {key, {'PrivateKeyInfo', Der}}]);
+refused_dial(Port, Given) ->
+    case ssl:connect({127, 0, 0, 1}, Port, Given ++ [binary, {active, false},
+                                                     {verify, verify_none},
+                                                     {versions, ['tlsv1.3']}, {log_level, none}],
+                     ?WAIT_MS) of
+        {ok, Socket} ->
+            {error, {tls_alert, _}} = ssl:recv(Socket, 0, ?WAIT_MS),
+            ssl:close(Socket);
+        {error, {tls_alert, _}} ->
+            ok
+    end.
 
 %% The processor time the node of Dir has spent, in ticks, as Linux counts
 %% a process's user and system time.

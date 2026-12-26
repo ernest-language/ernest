@@ -88,6 +88,7 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 - **S1 2**: `Verified` takes a chain only where it leads to an authority's certificate, or where the file holds the far end's own. Done 2026-12-25.
 - **S1 4**: E.18 names the host's match for HTTPS. Done 2026-12-25.
 - **S1 6**: the helper opens a file without waiting, and looks at what it opened. Done 2026-12-25.
+- **S1 1, 3**: a node holds at most 128 waiting handshakes and closes the oldest for a later one. Three lines that a connection with no listed key repeats are said once and then counted (the log's *Who May Hold a Node's Handshakes, Decided*). Done 2026-12-26.
 
 **Code, peers and nodes**
 
@@ -2751,6 +2752,28 @@ The lines that are fixed. The others stand here with their fixes.
 - Place: `src/runtime/c_src/ern_exec.c:1071-1073` and `:1110-1112`, `is_unopened` and then `open` without `O_NONBLOCK`.
 - What is wrong: a named pipe put there between the two holds the job. The input comes from another writer of the directory. **Not shown: by reading alone.** E.17 states the same race for `Fs`; I found no such sentence for these two.
 - Fix: open with `O_NONBLOCK`, then `fstat`. No user sees it.
+
+**S1 1. A stranger with a few idle connections keeps every listed peer out of a node, and the node says nothing.**
+- Place: `src/nodes/ern_tls_dist.erl:92-96` and `:186-189`.
+- Quote: `case map_size(Pending) < erlang:system_info(schedulers_online) of`, and `ssl:handshake(Socket, ..., net_kernel:connecttime())`.
+- What is wrong: the acceptor holds as many handshakes at once as the host has schedulers. One that sends nothing holds its place for 7 s, and a peer's dial gives up after the same 7 s. No key is needed.
+- Who meets it: anyone whose node listens where others reach it, as the deployment guide's `--listen 0.0.0.0:8654` does. The input comes from a stranger who reaches the port.
+- Shown: a node, its listed peer calling `Peer.compute("srv", fn() = 6 * 7, 6000)`, and `node/idle.py`, which opens connections, sends nothing and redials each one closed.
+  - No stranger: `Right(42)`, 0.68 s.
+  - 48 idle connections, node on 24 processors: `Left(Io.Timeout)`, 6.6 s, twice of two.
+  - 4 idle connections, node held to 2 processors by `taskset`: `Left(Io.Timeout)`, 6.6 s.
+  - After the strangers left: `Right(42)`.
+  - The node's standard error held no line about any of it.
+  - By the code, as many connections as processors are enough. I did not run that exact count.
+- For contrast, a `Tcp.listenTls` program on 2 processors served a client at once beside 200 idle connections.
+- Not tried: a connection already open. By the code it needs no accept and stands.
+- Fix: hold far more waiting handshakes than schedulers, close the oldest when full, and say so once. A user sees the new line.
+
+**S1 3. A stranger writes a node's standard error without limit.**
+- Place: the line `a node with the key ... was refused: no peer has its key` (§12.5, *What it says*).
+- What is wrong: each refused dial is one line of about 143 bytes, however often one key dials. The input comes from a stranger who reaches the port, with any certificate.
+- Shown: `node/dials.py`, one client in sequence with one key, made 1,358 dials in 2 s and the node wrote 1,358 lines. That rate is about 8 GB a day.
+- Fix: say a key's refusal once, then a count at an interval. A user sees fewer lines.
 
 ### Reader S2
 

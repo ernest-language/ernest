@@ -272,7 +272,8 @@ Each chunk is read through `ern_chunk`. A name a shell session declares is writt
 | a closer's waiter | a closer, at its first ask (`with_waiter/1`) | a link to the closer | sends the host nothing at each of the closer's asks, a send the host answers as it gives the kernel bytes (`waiter/3`, E.18) |
 | a running program's process | `os` | `ern_held`, as opened | owns the program's `ern_exec` port (E.23) |
 | the code table's holder | `ern_code`, at the table's first use | | holds `ern_code` and `ern_code_sums` for the host's life |
-| the carrier's acceptor | the host's `net_kernel`, as the carrier listens (`ern_tls_dist:accept/1`) | a link to `net_kernel` | takes each peer's connection, and makes a process for each that shakes hands with the peer and hands the connection to the host (*A node*) |
+| the carrier's acceptor | the host's `net_kernel`, as the carrier listens (`ern_tls_dist:accept/1`) | a link to `net_kernel` | takes each peer's connection, and makes a process for each that shakes hands with the peer and hands the connection to the host, killing the oldest of 128 that wait (*A node*) |
+| a count | the acceptor or the check of a certificate, at the first line of a counted kind in 60 seconds (`ern_carrier:counted/4`) | | waits 60 seconds and says how many lines of its kind came after the first (*A node*) |
 | the gateway, registered `ern_gateway`, and a worker for each peer | `ern_carrier:start/1` | | takes the runtime's frames from the peers (*A node*) |
 | the exchange, registered `ern_exchange` | `ern_gateway:start/0` | | carries a reach's definitions between nodes (*The exchange and arrivals*) |
 | the shell's table's holder | `ern_shell`, at the table's first need (`table/0`) | | holds `ern_shell` for the host's life |

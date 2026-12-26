@@ -4,8 +4,10 @@
 %% by its protocol and `_dist`. The host's acceptor ends at a connection a
 %% full table of processes leaves no room for, and spins at the limit of
 %% open files (docs/otp_bugs.md, 12 and 14); this one closes such a
-%% connection and says so, and waits at the limit. Everything else is the
-%% host's, over the node's family of addresses (family/0).
+%% connection and says so, and waits at the limit. It holds at most 128
+%% handshakes (ern_carrier:waiting/0), where the host's holds one for each
+%% scheduler online, and closes the oldest for a later one. Everything else
+%% is the host's, over the node's family of addresses (family/0).
 %%
 %% A connection the acceptor takes needs room for its own process, the
 %% host's TLS, the host's handshake and that handshake's timer, and then the
@@ -21,7 +23,7 @@
 
 -include_lib("nodes/include/ern_node.hrl").
 
--receives({own_process, [accepted/5, settled_one/1, given/3, handed/4, watched/2]}).
+-receives({own_process, [taken/2, given/3, handed/4, watched/2]}).
 
 %% Report §12.5: the host's handshake answers a full table as a DTLS upgrade
 %% it does not support, a reason its specification leaves out
@@ -85,37 +87,46 @@ accept(Listener) ->
               dist_util:net_ticker_spawn_options()).
 
 %% Report §12.5: each connection taken in turn and given a process of its
-%% own, which shakes hands with the peer, at most as many at once as the
-%% host has schedulers online, as the host's acceptor holds its handshakes.
-%% Pending holds each such process until it hands its connection to the
-%% host, or ends.
+%% own, which shakes hands with the peer. Pending holds each such process,
+%% with the order it came in, its monitor and the address it came from,
+%% until it hands its connection to the host or ends. It holds at most 128:
+%% a connection taken while it holds 128 closes the one that has waited
+%% longest (room/1). The acceptor never waits for room, so a peer's
+%% connection is taken however many wait before it.
+%%
+%% A connection gone before the acceptor reads its address is closed, and
+%% nothing is said of it.
 accepting(Listener, Kernel, Family, Pending) ->
-    case map_size(Pending) < erlang:system_info(schedulers_online) of
-        true -> accepted(Listener, Kernel, Family, settled(Pending), unsaid);
-        false -> accepting(Listener, Kernel, Family, settled_one(Pending))
+    Socket = taken(Listener, unsaid),
+    case inet:peername(Socket) of
+        {ok, Peer} ->
+            Waiting = room(settled(Pending)),
+            accepting(Listener, Kernel, Family, opened(Socket, Peer, Kernel, Family, Waiting));
+        {error, _} ->
+            _ = gen_tcp:close(Socket),
+            accepting(Listener, Kernel, Family, Pending)
     end.
 
-%% Report §12.5: a connection whose process the full table leaves no room
-%% for is closed as it opens, and the node says so by the address it came
-%% from; one the full table of ports keeps from being taken the host closes,
-%% and the node says so. At the limit of open files the connection waits
-%% unaccepted, and the acceptor tries again once the dial's time has
-%% passed: the host signals no file freed, and a dial waits that long for
-%% its answer (ern_carrier:dial_ms/0), so that the node accepts again
-%% within a dial's time of a file freed. It says so once, until it takes a
+%% Report §12.5: the next connection the listener takes. One the full
+%% table of ports keeps from being taken the host closes, and the node says
+%% so. At the limit of open files the connection waits unaccepted, and the
+%% acceptor tries again once the dial's time has passed: the host signals
+%% no file freed, and a dial waits that long for its answer
+%% (ern_carrier:dial_ms/0), so that the node accepts again within a dial's
+%% time of a file freed. It says so once, Said, until it takes a
 %% connection.
-accepted(Listener, Kernel, Family, Pending, Said) ->
+taken(Listener, Said) ->
     case gen_tcp:accept(Listener) of
         {ok, Socket} ->
-            accepting(Listener, Kernel, Family, opened(Socket, Kernel, Family, Pending));
+            Socket;
         {error, Limit} when Limit =:= emfile; Limit =:= enfile ->
             Said =:= said
                 orelse ern_carrier:say_later(["a connection waits: ", inet:format_error(Limit)]),
             receive after ern_carrier:dial_ms() -> ok end,
-            accepted(Listener, Kernel, Family, Pending, said);
+            taken(Listener, said);
         {error, system_limit} ->
             ern_carrier:say_later("a connection was refused: this node's table of ports is full"),
-            accepting(Listener, Kernel, Family, Pending);
+            taken(Listener, unsaid);
         %% the listener's own end, or an error of it, ends the acceptor,
         %% which the host's `net_kernel` makes again while it listens, as it
         %% makes its own
@@ -123,29 +134,46 @@ accepted(Listener, Kernel, Family, Pending, Said) ->
             exit(Error)
     end.
 
-%% The process a connection taken shakes hands in, given the socket, or
-%% the connection closed where the table leaves no room for it.
-opened(Socket, Kernel, Family, Pending) ->
+%% Report §12.5: Pending with room for one more connection. Where it holds
+%% 128, the process of the one that has waited longest is ended, and its
+%% connection with it: the host's TLS of that connection ends with the
+%% process it serves. The node says the first it closes by the address that
+%% connection came from, and counts those after it (ern_carrier:counted/2).
+room(Pending) ->
+    Waiting = ern_carrier:waiting(),
+    case map_size(Pending) < Waiting of
+        true ->
+            Pending;
+        false ->
+            {_, Process} = lists:min([{Order, Process} || Process := {Order, _, _} <- Pending]),
+            #{Process := {_, MonitorRef, Peer}} = Pending,
+            erlang:demonitor(MonitorRef, [flush]),
+            exit(Process, kill),
+            ern_carrier:counted(closed, ["a connection from ", ern_node:listen_text(Peer),
+                                         " was closed: ", integer_to_list(Waiting),
+                                         " connections wait to shake hands"]),
+            maps:remove(Process, Pending)
+    end.
+
+%% The process a connection taken from Peer shakes hands in, given the
+%% socket, or the connection closed where the table leaves no room for it,
+%% the node saying so by the address it came from.
+opened(Socket, Peer, Kernel, Family, Pending) ->
     Acceptor = self(),
     try spawn_monitor(fun() -> given(Acceptor, Kernel, Family) end) of
         {Process, MonitorRef} ->
             _ = gen_tcp:controlling_process(Socket, Process),
-            Process ! {given, Socket},
-            Pending#{Process => MonitorRef}
+            Process ! {given, Socket, Peer},
+            Pending#{Process => {erlang:unique_integer([monotonic]), MonitorRef, Peer}}
     catch
         error:system_limit ->
-            From = case inet:peername(Socket) of
-                       {ok, Peer} -> [" from ", ern_node:listen_text(Peer)];
-                       {error, _} -> []
-                   end,
             _ = gen_tcp:close(Socket),
-            ern_carrier:table_full(["a connection" | From]),
+            ern_carrier:table_full(["a connection from ", ern_node:listen_text(Peer)]),
             Pending
     end.
 
 %% Pending without each process that has handed its connection on or
-%% ended, as far as the acceptor has heard (settled/1); and the same once
-%% one has, where it holds as many as it may (settled_one/1).
+%% ended, as far as the acceptor has heard.
 settled(Pending) ->
     receive
         {handed, Process} -> settled(unpended(Process, Pending));
@@ -154,15 +182,9 @@ settled(Pending) ->
         Pending
     end.
 
-settled_one(Pending) ->
-    receive
-        {handed, Process} -> unpended(Process, Pending);
-        {'DOWN', _, process, Process, _} -> maps:remove(Process, Pending)
-    end.
-
 unpended(Process, Pending) ->
     case Pending of
-        #{Process := MonitorRef} ->
+        #{Process := {_, MonitorRef, _}} ->
             erlang:demonitor(MonitorRef, [flush]),
             maps:remove(Process, Pending);
         #{} ->
@@ -174,29 +196,23 @@ unpended(Process, Pending) ->
 %%
 
 %% Report §12.5: a connection's process, once the acceptor has given it the
-%% socket: the TLS handshake within the host's time for a connection's
-%% setup, by the host's options for a server, which check the peer by the
-%% rule (ern_carrier:verify/3), then the connection handed to the host's
-%% `net_kernel` for its own handshake. One that fails closes the
-%% connection: the rule says why where it refused the peer, and the node
-%% says so where the host's TLS found no room for its processes.
+%% socket and the address it came from: the TLS handshake within the host's
+%% time for a connection's setup, by the host's options for a server, which
+%% check the peer by the rule (ern_carrier:verify/3), then the connection
+%% handed to the host's `net_kernel` for its own handshake. One that fails
+%% closes the connection: the rule says why where it refused the peer, and
+%% the node says so where the host's TLS found no room for its processes.
 given(Acceptor, Kernel, Family) ->
-    receive {given, Socket} -> ok end,
-    case inet:peername(Socket) of
-        {ok, {Address, _} = Peer} ->
-            Options = inet_tls_dist:get_ssl_server_options(Address),
-            case ssl:handshake(Socket, [{active, false}, {packet, 4} | Options],
-                               net_kernel:connecttime()) of
-                {ok, TlsSocket} ->
-                    certified(Acceptor, Kernel, Family, TlsSocket);
-                {error, Reason} ->
-                    _ = gen_tcp:close(Socket),
-                    no_room(Reason) andalso
-                        ern_carrier:table_full(["a connection from ",
-                                                ern_node:listen_text(Peer)])
-            end;
-        {error, _} ->
-            gen_tcp:close(Socket)
+    receive {given, Socket, {Address, _} = Peer} -> ok end,
+    Options = inet_tls_dist:get_ssl_server_options(Address),
+    case ssl:handshake(Socket, [{active, false}, {packet, 4} | Options],
+                       net_kernel:connecttime()) of
+        {ok, TlsSocket} ->
+            certified(Acceptor, Kernel, Family, TlsSocket);
+        {error, Reason} ->
+            _ = gen_tcp:close(Socket),
+            no_room(Reason) andalso
+                ern_carrier:table_full(["a connection from ", ern_node:listen_text(Peer)])
     end.
 
 %% Whether the host's TLS failed for want of room for its processes, which

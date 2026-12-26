@@ -11,13 +11,16 @@
 %% the lines a node says of its peers, one each on its standard error.
 -module(ern_carrier).
 
--export([dial_ms/0, boot_flags/1, name/1, host/1, cookie/0, cookie/2, start/1, list/1, booted/0,
-         configuration/0, has_config_dir/0, attaching/1, tells/0, reload/0, depart/0, peer/1,
-         verify/3, dialing/1, listed/1, names_own_host/1, say/1, say_later/1, say_limits/0,
-         named/1, certified/1, table_full/1, said/1, unreached/2, dial_words/1, filter/2]).
+-export([dial_ms/0, waiting/0, boot_flags/1, name/1, host/1, cookie/0, cookie/2, start/1, list/1,
+         booted/0, configuration/0, has_config_dir/0, attaching/1, tells/0, reload/0, depart/0,
+         peer/1, verify/3, counts/0, counted/2, counted/4, dialing/1, listed/1, names_own_host/1,
+         say/1, say_later/1, say_limits/0, named/1, certified/1, table_full/1, said/1, unreached/2,
+         dial_words/1, filter/2]).
 
 -include_lib("public_key/include/public_key.hrl").
 -include_lib("nodes/include/ern_node.hrl").
+
+-receives({own_process, [count_ended/3]}).
 
 %% Report §12.5: the protocol's version, in the cookie, so that two nodes of
 %% different protocols never connect.
@@ -39,6 +42,14 @@
 %% host it dials (dialing/1).
 -define(DIALED, {?MODULE, dialed}).
 
+%% Report §12.5: the milliseconds, after the first line of a counted kind
+%% is said, over which the lines of its kind are counted (counted/4).
+-define(COUNT_MS, 60000).
+
+%% Report §12.5: the kinds of line said the first time at once and then
+%% counted, each with a count of its own (counts/0).
+-type counted() :: closed | unlisted | other_host.
+
 %% Report §8.7: the milliseconds after which the host gives up a dial that
 %% nothing answers, which the host boots with in seconds (boot_flags/1):
 %% the one statement of it, which the shell asks, since an attached shell
@@ -47,6 +58,13 @@
 -spec dial_ms() -> pos_integer().
 dial_ms() ->
     7000.
+
+%% Report §12.5: the most connections whose handshake has not ended that a
+%% node holds: the one statement of it, which the acceptor reads
+%% (ern_tls_dist) and the count of those it closed says (counted/4).
+-spec waiting() -> pos_integer().
+waiting() ->
+    128.
 
 %%
 %% The host's boot
@@ -206,7 +224,8 @@ code_digest() ->
 %% Report §8.7, §12.5: the carrier started once the bindings have their values,
 %% in the entry process, the node's peers listed (list/1): the host's own
 %% reports of its nodes turned off, the gateway, which watches the node's
-%% connections, and the host's distribution under the node's name,
+%% connections, the node's counts of the lines said the first time at once
+%% (counted/4), and the host's distribution under the node's name,
 %% listening where `listen` names an interface, its listed peers' names
 %% allowed (allow/1). A carrier that cannot start ends the node before
 %% `main` runs as a job that cannot start (§11.8), the line saying why
@@ -219,6 +238,7 @@ start(_Configuration) when node() =/= nonode@nohost ->
 start(#configuration{public_key = PublicKey, listen = Listen}) ->
     ok = logger:add_primary_filter(?MODULE, {fun ?MODULE:filter/2, []}),
     ok = ern_gateway:start(),
+    ok = persistent_term:put({?MODULE, counts}, counts()),
     case net_kernel:start(name(PublicKey), #{name_domain => longnames,
                                              dist_listen => Listen =/= none}) of
         {ok, _} ->
@@ -450,20 +470,27 @@ verify(Certificate, _Event, Side) ->
         {{listed, Peer}, true} ->
             answered(Side, Peer);
         {{listed, #peer{name = Name}}, false} ->
-            refused_dial(Side, ["the peer ", Name, " was refused: its certificate names another"
-                                                   " host than its key gives"]),
+            refused(Side, other_host, ["the peer ", Name, " was refused: its certificate names"
+                                                          " another host than its key gives"]),
             {fail, other_host};
         {{unlisted, Digest}, _} ->
-            refused_dial(Side, ["a node with the key ", Digest, " was refused: no peer has its key",
-                                dial_answered(Side)]),
+            refused(Side, unlisted, ["a node with the key ", Digest,
+                                     " was refused: no peer has its key", dial_answered(Side)]),
             {fail, not_listed}
     end.
 
-%% Report §12.5: a node refused, Line said; on the client's side the dial it
-%% answered is said by that line alone (ern_gateway:dial_failed/2).
-refused_dial(server, Line) ->
-    say_later(Line);
-refused_dial(client, Line) ->
+%% Report §12.5: a node refused, Line saying so: on the server's side said
+%% the first time at once and then counted, Kind's count (counted/2); on
+%% the client's said at each dial (refused_dial/1).
+refused(server, Kind, Line) ->
+    counted(Kind, Line);
+refused(client, _, Line) ->
+    refused_dial(Line).
+
+%% Report §12.5: a node that answered this node's dial refused, Line said;
+%% the dial it answered is said by that line alone
+%% (ern_gateway:dial_failed/2).
+refused_dial(Line) ->
     say_later(Line),
     case dialed() of
         {dialed, Dial, _} -> ern_gateway:dial_failed(Dial, said);
@@ -480,6 +507,83 @@ dial_answered(client) ->
         unknown -> []
     end.
 
+%% Report §12.5: the node's counts, one for each kind of line said the
+%% first time at once and then counted, which the node holds from its
+%% start: each -1, none counted and no count running.
+-spec counts() -> atomics:atomics_ref().
+counts() ->
+    Counts = atomics:new(length(kinds()), [{signed, true}]),
+    lists:foreach(fun(Kind) -> ok = atomics:put(Counts, place(Kind), -1) end, kinds()),
+    Counts.
+
+kinds() ->
+    [closed, unlisted, other_host].
+
+place(closed) -> 1;
+place(unlisted) -> 2;
+place(other_host) -> 3.
+
+%% Report §12.5: Line, of the kind Kind, said the first time at once and
+%% then counted, in the node's counts, for 60 seconds.
+-spec counted(counted(), iodata()) -> ok.
+counted(Kind, Line) ->
+    _ = counted(Kind, Line, persistent_term:get({?MODULE, counts}), ?COUNT_MS),
+    ok.
+
+%% Report §12.5: Line, of the kind Kind, said at once where no count of the
+%% kind runs, which starts one of Ms, and counted in Counts (counts/0) where
+%% one runs. A count's process says how many were counted as its Ms end, and
+%% nothing for none, so that the node holds a count and a time for each
+%% kind and no table of keys, addresses or peers, and the next after it is
+%% said at once again. Answers the count's process where it started one,
+%% which a test waits on; `counted` where a count ran; and `said` where the
+%% full table of processes left no room for the count's process, which ends
+%% the count as it begins, so that each line is said.
+-spec counted(counted(), iodata(), atomics:atomics_ref(), pos_integer()) ->
+          {counting, pid()} | counted | said.
+counted(Kind, Line, Counts, Ms) ->
+    case atomics:add_get(Counts, place(Kind), 1) of
+        0 ->
+            say_later(Line),
+            try spawn(fun() -> count_ended(Kind, Counts, Ms) end) of
+                Counting -> {counting, Counting}
+            catch
+                error:system_limit -> more_said(Kind, Counts), said
+            end;
+        _ ->
+            counted
+    end.
+
+%% The count's process: the count said as its Ms end.
+count_ended(Kind, Counts, Ms) ->
+    receive after Ms -> ok end,
+    more_said(Kind, Counts).
+
+%% Report §12.5: Kind's count ended, how many it counted said in one line,
+%% and nothing for none; the next of the kind is said at once.
+more_said(Kind, Counts) ->
+    case atomics:exchange(Counts, place(Kind), -1) of
+        0 -> ok;
+        More -> say_later(more(Kind, More))
+    end.
+
+more(closed, 1) ->
+    ["1 more connection was closed: ", waited()];
+more(closed, More) ->
+    [integer_to_list(More), " more connections were closed: ", waited()];
+more(unlisted, 1) ->
+    "1 more node was refused: no peer has its key";
+more(unlisted, More) ->
+    [integer_to_list(More), " more nodes were refused: no peer has their key"];
+more(other_host, 1) ->
+    "1 more dial was refused: a certificate names another host than its key gives";
+more(other_host, More) ->
+    [integer_to_list(More),
+     " more dials were refused: a certificate names another host than its key gives"].
+
+waited() ->
+    [integer_to_list(waiting()), " connections waited to shake hands"].
+
 %% A listed key whose certificate names its own host: taken on the server's
 %% side, and on the client's where it gives the host dialed; refused, the
 %% node saying why, where it gives another, or where the dial it answers is
@@ -494,8 +598,8 @@ answered(client, #peer{name = Name, public_key = Key}) ->
             ok = allow([Key]),
             {valid, client};
         {dialed, _, Dialed} ->
-            refused_dial(client, ["the peer ", Name, " was refused: it answered the dial of ",
-                                  host_named(Dialed)]),
+            refused_dial(["the peer ", Name, " was refused: it answered the dial of ",
+                          host_named(Dialed)]),
             {fail, not_dialed};
         unknown ->
             say_later(["the peer ", Name, " was refused: the dial it answered is not known"]),
@@ -617,8 +721,8 @@ certified(Der) ->
 %% Report §12.5: the line of a connection refused as it opens, since the
 %% full table of processes leaves no room to serve it, Named: by its peer
 %% as a line names one (named/1, certified/1), or, before the TLS handshake
-%% gives the peer's key, as `a connection`, from the address it came from
-%% where the host still gives it (ern_tls_dist).
+%% gives the peer's key, as `a connection` from the address it came from
+%% (ern_tls_dist).
 -spec table_full(iodata()) -> ok.
 table_full(Named) ->
     say_later([Named, " was refused: this node's table of processes is full"]).

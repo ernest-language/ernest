@@ -202,6 +202,10 @@ A socket, a listener, a program the node starts, the node's listener, each conne
 
 A connection the operating system's limit of open files (§12) keeps the node's listener from taking waits unaccepted. The node tries to take it again each time 7 seconds have passed, the time after which §8.7 gives up a dial that nothing answers, and says once that a connection waits. A connection waits the same way where the machine's own table of open files is full, and the line names which limit with the host's reason, `a connection waits: too many open files` or `a connection waits: file table overflow`.
 
+A node holds at most 128 connections whose handshake has not ended. One that comes while it holds 128 is taken, and the one that has waited longest is closed. The node says the first it closes, by the address it came from: `a connection from 10.0.0.7:53114 was closed: 128 connections wait to shake hands`.
+
+Three lines are said the first time at once and then counted: that a waiting connection was closed, that a node that dialed was refused for a key no peer has, and that one was refused for a certificate that names another host than its key gives. Of those that come in the 60 seconds after one is said, the node says only how many, in one line as they end, and nothing where none came: `41 more connections were closed: 128 connections waited to shake hands`, `41 more nodes were refused: no peer has their key`, `41 more dials were refused: a certificate names another host than its key gives`. The first after that is said at once again. Each line has its own count. A count that runs as the node ends is not said, and at a full table of processes each line is said.
+
 A node refuses to start where `ernest.conf`:
 
 - is not JSON;
@@ -236,6 +240,7 @@ It follows no link at `ernest.pid`, and one that starts and finds a link there r
 - that a peer was refused for its key, for answering the dial of another peer, for standing on another floor, or for the node's full table of processes;
 - that a connection was refused for the node's full table of ports;
 - that a connection waits at the limit of open files;
+- that a connection that waited to shake hands was closed for a later one;
 - that a living connection was replaced by another from the same node;
 - what a reload did.
 

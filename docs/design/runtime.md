@@ -312,6 +312,7 @@ The host's persistent terms, each put once at a job's start, a launch or a reloa
 - `{ern_installation, given}`, the command and the device the build writes on, put as `ern install` or `ern uninstall` starts, which its program reads (§11.9).
 - `{ern_peer, names}`, `{ern_peer, nodes}`, `{ern_peer, named}`, `{ern_peer, services}`, `{ern_carrier, configuration}` and `{ern_carrier, peers}`, a node's configuration, peers and services, put as it starts and again at each reload (§8.7, §12.5).
 - `{ern_carrier, attached}`, the node an attached shell's session runs on, on the shell's own node (§11.2).
+- `{ern_carrier, counts}`, a node's counts of the lines said the first time at once and then counted, an `atomics` put once as the carrier starts (§12.5).
 - `{ern_prelude, stdlib_directory}`, the standard library's directory, found once in a host's life and put again where a test or the library's own build sets it (§11.1).
 - `{ern_prelude, stdlib_interfaces}`, the standard library's interfaces, put at their first need with the setting they were read under and put again at the next need after the directory is set (§11.1).
 - `{ern_typecheck, prelude_env}`, the prelude's environment, put with the standard library's setting at its first need, and put again at the next need after the directory is set. A build's check, the shell, a node's exchange or a load of a peer's code is what needs it (§8.7, §11.1).
