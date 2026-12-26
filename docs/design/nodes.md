@@ -67,6 +67,8 @@ A worker that has run a loss, and whose connection has not opened again, asks th
 
 A frame the peer's worker cannot read is faulty, and the node ends the connection; a message to the gateway that names no process of a peer names no connection, and is dropped and said.
 
+The gateway says a dial that failed (§12.5, *What it says*). `ern_epmd`'s `address_please`, which runs in the host's dialing process, asks the gateway to watch that process; its exit's reason gives the words (`ern_carrier:dial_words/1`), and a dial the host's own lookup refused, or the key check refused, is told the gateway by `ern_gateway:dial_failed/2`. The gateway keeps the words it last said of each listed peer, says a line only where they differ, forgets them as the peer connects, and drops a peer's at a reload that removes it. A reason it has no words for, a handshake's or a kill's, is not said.
+
 The gateway is the teller too. While the node lists peers it keeps one timer of its own, armed from the interval. Each time the interval has passed it sends a telling to every connected peer with no dial, so that a telling never opens a connection (the log's *Placing Work by Name*).
 
 The gateway waits on no peer. What it sends a peer itself goes by the host's `nosuspend`, so what the host would hold, the peer's buffer being past its limit, is not sent. A telling is stale by the next one, so one not sent is the right answer. Every other process that serves the whole node sets `async_dist` instead (Appendix E.27; §8.7, *Messages*; the log's *What a Full Buffer Holds*).

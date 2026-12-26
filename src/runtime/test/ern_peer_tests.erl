@@ -297,8 +297,9 @@ set_utilization_test() ->
 
 %% report §12.6: a frame whose fields are not those of its kind is one the
 %% gateway cannot read: an answer that names no spawn's outcome, a
-%% `NotLoaded` without its text or with text that is not UTF-8 (§8.7,
-%% Appendix E.1), or a process of another node than the peer's, a find
+%% `NotLoaded` without what the peer lacked, with text in its place, or
+%% with a lack of no kind or whose name is not UTF-8 (§8.7, Appendix E.1),
+%% or a process of another node than the peer's, a find
 %% whose name is no text,
 %% a message to an adapted address another node made, and a telling whose
 %% utilization is no float of 0.0 or more or whose interval is no whole
@@ -317,6 +318,9 @@ faulty_fields_test() ->
          || Body <- [{answer, make_ref(), garbage}, {answer, make_ref(), {failed, 'Other'}},
                      {answer, make_ref(), {failed, 'NotLoaded'}},
                      {answer, make_ref(), {failed, {'NotLoaded', <<255>>}}},
+                     {answer, make_ref(), {failed, {'NotLoaded', {binding, <<255>>}}}},
+                     {answer, make_ref(), {failed, {'NotLoaded', {absent, <<"M.f">>}}}},
+                     {answer, make_ref(), {failed, {'NotLoaded', {function, <<"M.f">>, <<"m">>}}}},
                      {answer, make_ref(), {spawned, Elsewhere}}, {answer, nothing, {spawned, Here}},
                      {find, 1, <<"Int">>, make_ref()},
                      %% a find or a compute whose alias is another node's
@@ -449,9 +453,10 @@ program_lives_in_each_run_test() ->
 %% binding starts in a run that never initialized its module, where a rule
 %% by module once refused it.
 %%
-%% Otherwise the spawn answers NotLoaded(text), `text` what this node
-%% lacked (§8.7, Appendix E.1), and the frame's reading answers it, which
-%% the gateway says: a binding with no value, which a function it calls
+%% Otherwise the spawn answers NotLoaded with what this node lacked, of
+%% which the spawner writes `text` naming this node (§8.7, Appendix E.1),
+%% and the frame's reading answers it, which the gateway says, `here` in
+%% the peer's place: a binding with no value, which a function it calls
 %% names, a foreign declaration's module, and a function its module here
 %% does not export, a regression, since the spawned function had started
 %% and faulted at its call. A function this node does not hold, by its
@@ -512,15 +517,26 @@ spawn_by_identity_and_a_quoted_lack_test() ->
         ?assertMatch([{{spawned, _}, ok}, _, _, _, {{spawned, _}, ok}, {{spawned, _}, ok}, _, _,
                       _, _],
                      Before),
-        ?assertEqual([{{failed, {'NotLoaded', list_to_binary(Lacked)}},
-                       {not_loaded, spawn, <<"M.f:1">>, Lacked}}
-                      || Lacked <- ["the binding Peerreach.greeting has no value here",
-                                    "the binding Peerreach.greeting has no value here",
-                                    Absent, Absent, Quoted, Beyond, Beyond]],
-                     [{Answer, {not_loaded, spawn, Site,
-                                lists:flatten(io_lib:format("~ts", [Lacked]))}}
-                      || {Answer, {not_loaded, spawn, Site, Lacked}}
+        %% report §8.7, Appendix E.1: the answer carries what this node
+        %% lacked, of which the spawner writes its text, naming the peer
+        %% where this node's line says `here`
+        Greeting = "the binding Peerreach.greeting has no value here",
+        ?assertEqual([{Lacked, {not_loaded, spawn, <<"M.f:1">>, Lacked}}
+                      || Lacked <- [Greeting, Greeting, Absent, Absent, Quoted, Beyond, Beyond]],
+                     [{lists:flatten(io_lib:format("~ts", [ern_peer:lacked_text(Lack, here)])),
+                       {not_loaded, spawn, Site, lists:flatten(io_lib:format("~ts", [Lacked]))}}
+                      || {{failed, {'NotLoaded', Lack}}, {not_loaded, spawn, Site, Lacked}}
                              <- [lists:nth(Index, Before) || Index <- [2, 3, 4, 7, 8, 9, 10]]]),
+        ?assertEqual([<<"the binding Peerreach.greeting has no value on the peer b">>,
+                      <<"the module ern_peer_tests_absent, which Peerreach.missing calls, is not"
+                        " on the peer b">>,
+                      <<"the module 'Elixir.ErnPeerTests.Absent', which Peerreach.quoted calls,"
+                        " is not on the peer b">>,
+                      <<"the module lists, which Peerreach.beyond calls, has no function"
+                        " ern_peer_tests_absent/0 on the peer b">>],
+                     [ern_peer:lacked_text(Lack, <<"b">>)
+                      || {{failed, {'NotLoaded', Lack}}, _}
+                             <- [lists:nth(Index, Before) || Index <- [2, 7, 8, 10]]]),
         ?assertError(badarg, binary_to_existing_atom(<<"Peernone">>)),
         ?assertEqual(unreadable, Wrong),
         ?assertEqual([{exchange, {function, <<7:256>>}}, {exchange, {lambda, <<8:256>>, 2}},
@@ -546,9 +562,15 @@ refused_quoted_module_test() ->
                                         scheme = Scheme, host_module = <<"Ern.PeerRefused">>,
                                         host_function = <<"valid?">>},
         try
+            Lack = ern_peer:foreign_lacked(Declaration),
             ?assertEqual(<<"the module 'Ern.PeerRefused', which Peerrefused.valid calls, is here"
                            " and the host refused it">>,
-                         iolist_to_binary(ern_peer:foreign_lacked(Declaration))),
+                         ern_peer:lacked_text(Lack, here)),
+            %% report Appendix E.1: the spawner's text names the peer and
+            %% its host
+            ?assertEqual(<<"the module 'Ern.PeerRefused', which Peerrefused.valid calls, is on"
+                           " the peer b and its host refused it">>,
+                         ern_peer:lacked_text(Lack, <<"b">>)),
             ?assertEqual("Error loading module 'Ern.PeerRefused':\n  corrupt file header\n",
                          receive {refused, Report} -> string:find(Report, "Error loading") end)
         after
@@ -736,8 +758,7 @@ computed_here_test() ->
                       {_, faulted, #fault{cause = <<"division by zero">>,
                                           trace = <<"erlang:'div'/2\nPeercomputed.divided:3\n",
                                                     _/binary>>}},
-                      {_, failed, {'NotLoaded', <<"the binding Peercomputed.greeting has no"
-                                                  " value here">>}},
+                      {_, failed, {'NotLoaded', {binding, <<"Peercomputed.greeting">>}}},
                       {_, failed, 'Unreachable'}, {_, ended, 'Killed'}], Answers),
         {not_loaded, compute, <<"M.f:1">>, Lacked} = NotLoaded,
         ?assertEqual("the binding Peercomputed.greeting has no value here",
@@ -811,12 +832,13 @@ computed_restarting_test() ->
 %% report §8.7, §12.6, §6.6, §11.2, Appendix E.27: a compute's caller waits
 %% as a call's caller does, on one host its peer's gateway a process that
 %% records each frame: the frame names the caller's alias, through which the
-%% value, a failure, `NotLoaded` with its text, a fault with the trace and
-%% the callee's site that
-%% crossed, which faults the caller with the cause unchanged, its trace
-%% ending in the compute's site, and whose report names the callee and the
-%% peer beside the cause, and the Reason of a process that ended before it
-%% answered come, each letting the caller's CALL key go with no second note.
+%% value, a failure, `NotLoaded` with what the peer lacked, whose text the
+%% caller writes naming the peer, a fault with the trace and the callee's
+%% site that crossed, which faults the caller with the cause unchanged, its
+%% trace ending in the compute's site, and whose report names the callee and
+%% the peer beside the cause, and how a process that ended before it
+%% answered ended, in words, come, each letting the caller's CALL key go
+%% with no second note.
 %%
 %% Where the time runs out, or the caller is killed while it waits, the
 %% second note follows; and where the gateway is gone the wait ends
@@ -852,10 +874,11 @@ compute_caller_test() ->
                                     true = register(ern_gateway, self()),
                                     Told ! registered,
                                     Gateway(Told, [[computed, 7],
-                                                   [failed, {'NotLoaded', <<"the binding M.limit"
-                                                                           " has no value here">>}],
+                                                   [failed, {'NotLoaded',
+                                                             {binding, <<"M.limit">>}}],
                                                    [ended, 'ProgramEnd'],
-                                                   [failed, {'NotLoaded', <<255>>}],
+                                                   [ended, 'Killed'],
+                                                   [failed, {'NotLoaded', <<"M.limit">>}],
                                                    [faulted, #fault{cause = 42, trace = foo}],
                                                    [faulted, #fault{cause = <<"x">>,
                                                                     trace = <<"M.f:4\n">>,
@@ -869,7 +892,7 @@ compute_caller_test() ->
                              ern_rt:compute(node(), fun compute_frame/1, ern_rt:deadline(Ms),
                                             {<<"p">>, <<"M.f:1">>})
                          end,
-               Answered = [Compute(600000) || _ <- lists:seq(1, 5)],
+               Answered = [Compute(600000) || _ <- lists:seq(1, 6)],
                Faulting = ern_rt:spawn_monitored(fun() -> Compute(600000) end,
                                                  fun(Down) -> Down end, <<"M.f:2">>),
                Faulted = receive {'Down', Faulting, Reason, _} -> Reason end,
@@ -877,7 +900,7 @@ compute_caller_test() ->
                %% the gateway told of each frame in the order they came: a
                %% second note follows the time run out alone
                Frames = [receive {Kind, From} when Kind =:= noted; Kind =:= over -> {Kind, From} end
-                         || _ <- lists:seq(1, 8)],
+                         || _ <- lists:seq(1, 9)],
                Since = ern_rt:monotonic(),
                Waiting = ern_rt:spawn(fun() -> Compute(600000) end, <<"M.f:3">>),
                receive {noted, Waiting} -> ok = ern_waits:calling(Waiting) end,
@@ -897,15 +920,17 @@ compute_caller_test() ->
                Me = self(),
                Self ! {caller, Answered, Faulted, TimedOut,
                        Frames =:= [{noted, Me}, {noted, Me}, {noted, Me}, {noted, Me}, {noted, Me},
-                                   {noted, Faulting}, {noted, Me}, {over, Me}],
+                                   {noted, Me}, {noted, Faulting}, {noted, Me}, {over, Me}],
                        WaitingOver =:= Waiting, WaitingStatus, {Lost, get('$ern_call')}}
            end,
     ?assertEqual(ok, ern_rt:run_main(Main, <<"main">>,
                                      ern_helpers:quiet(#{faults => ern_helpers:reporter(),
                                                          carrier => fun() -> ok end}))),
     ?assertEqual({caller, [{'Right', 7},
-                           {'Left', {'NotLoaded', <<"the binding M.limit has no value here">>}},
-                           {'Left', {'Other', <<"ProgramEnd">>}},
+                           {'Left', {'NotLoaded', <<"the binding M.limit has no value on the"
+                                                    " peer p">>}},
+                           {'Left', {'Other', <<"the process ended with its program">>}},
+                           {'Left', {'Other', <<"the process was killed">>}},
                            {'Left', {'Other', <<"the peer's answer could not be read">>}},
                            {'Left', {'Other', <<"the peer's answer could not be read">>}}],
                   {'Fault', <<"x">>}, {'Left', 'Timeout'}, true, true, true,
@@ -1069,7 +1094,7 @@ group_binding_test() ->
         ?assertEqual(ok, ern_rt:run_main(Main, <<"main">>, ern_helpers:quiet())),
         {spawned, Answer, {not_loaded, spawn, Site, Lacked}} =
             receive {spawned, _, _} = Got -> Got end,
-        ?assertEqual({{failed, {'NotLoaded', <<"the binding Peergroup.zero has no value here">>}},
+        ?assertEqual({{failed, {'NotLoaded', {binding, <<"Peergroup.zero">>}}},
                       <<"M.f:1">>, "the binding Peergroup.zero has no value here"},
                      {Answer, Site, lists:flatten(io_lib:format("~ts", [Lacked]))})
     after

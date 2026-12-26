@@ -10691,7 +10691,8 @@ local_files() ->
 
 %% report §11.2: on a terminal the shell reads keys, paints what is typed,
 %% takes Backspace and C-d, and reads the interrupt as a key, which kills a
-%% running input and leaves the session standing
+%% running input, named by the frame it ran in, and leaves the session
+%% standing
 terminal_test_() ->
     ern_harness:counted_test({waits, 7}, fun terminal/0).
 
@@ -10712,7 +10713,7 @@ terminal() ->
                   {send, hex(Long ++ "\r")},
                   {expect, "running"},
                   {send, "03"},                         % the interrupt
-                  {expect, "Killed"},
+                  {expect, "Killed, in $Session1.input 2:1"},
                   {send, hex("1 + 1\r")},
                   {expect, "2 : Int"},
                   {send, "04"}]),
@@ -10720,11 +10721,12 @@ terminal() ->
     %% the interrupt reached the shell as a key: the session was not ended,
     %% answered the next input, and ended at `C-d` with status 0, which
     %% raw/3 asserts
-    has(Screen, <<"Killed">>),
     has(Screen, <<"2 : Int">>),
-    %% report §11.2: the input ran and did not wait, so its line names no
-    %% wait
-    lacks(Screen, <<"Killed,">>).
+    %% report §11.2, Appendix E.21: the input ran and did not wait, so its
+    %% line names the frame it ran in, its own, since the library's
+    %% `List.foldLeft` is not the program's, and no wait
+    has(Screen, <<"Killed, in $Session1.input 2:1\n">>),
+    lacks(Screen, <<"Killed, waiting">>).
 
 %% report §11.2: an input whose process is killed, by itself or by a process
 %% it started, answers `Killed`, with no waiting frame, and the session goes
@@ -10760,15 +10762,34 @@ killed_input() ->
                      {send, "04"}], {16, 70}),
     has(Screen, <<"> kill(Process.current())\nKilled\n> 40 + 2\n42 : Int\n">>).
 
+%% report §11.2, §6.9: an input whose process the host ended, here by
+%% foreign code's exit signal, answers `ended by the host:` and the host's
+%% term, with no trace, and the session goes on. Written with the code
+ended_by_the_host_test_() ->
+    ern_harness:counted_test({waits, 2}, fun ended_by_the_host/0).
+
+ended_by_the_host() ->
+    Inputs = ["foreign fn stop(process : Process, reason : Foreign.Term) : Bool ="
+              " \"erlang:exit/2\"\n",
+              "type Waits = Waits\n",
+              "{ let _ = stop(Process.current(), Foreign.atom(\"boom\"));"
+              " receive { Waits -> 1 } }\n",
+              "1 + 1\n"],
+    {0, Output} = line_session(fresh_home(), "", Inputs),
+    has(Output, <<"> ended by the host: boom\n> 2 : Int\n">>),
+    lacks(Output, <<"fault:">>).
+
 %% report §11.2, §12.4: an input the interrupt ends answers `Killed`, and
 %% where its process waited, its waiting frame, and where it waited in a
 %% call, `on` and the callee's spawn site, as a deadlock's line writes
 %% them, a frame where the stack shows one: a call in tail position leaves
-%% its caller's frame off the stack. Each input says when it is about to
-%% wait, and the interrupt is sent then. A regression test: the interrupt
-%% answered `Killed` alone
+%% its caller's frame off the stack, and the program's own frame where the
+%% wait is in a library's function (Appendix E.21), `Tcp.acceptForever`'s
+%% here. Each input says when it is about to wait, and the interrupt is
+%% sent then. A regression test: the interrupt answered `Killed` alone;
+%% and the accept's line named the library's frame, written after the code
 interrupt_names_the_wait_test_() ->
-    ern_harness:counted_test({waits, 9}, fun interrupt_names_the_wait/0).
+    ern_harness:counted_test({waits, 11}, fun interrupt_names_the_wait/0).
 
 interrupt_names_the_wait() ->
     Dir = ern_helpers:tmp("ern_stuck_"),
@@ -10789,6 +10810,10 @@ interrupt_names_the_wait() ->
                   {expect, "asking last"},
                   {send, "03"},
                   {expect, "Killed, waiting on Stuck.start:6"},
+                  {send, hex("Stuck.accepting()\r")},
+                  {expect, "accepting"},
+                  {send, "03"},
+                  {expect, "Killed, waiting in Stuck.accepting:36 on Tcp.listen"},
                   {send, "04"}]),
     %% a `receive` names no callee
     lacks(Screen, <<"Stuck.wait:27 on">>).
@@ -10796,10 +10821,11 @@ interrupt_names_the_wait() ->
 %% A module whose functions wait for ever, each saying first that it is
 %% about to: `wait` in a `receive` on line 27, and `ask` in a call on line
 %% 15 of the server `start` spawns on line 6, and `askLast` in the same
-%% call in tail position (report §12.4).
+%% call in tail position, and `accepting` in `Tcp.acceptForever` on line 36
+%% (report §12.4).
 stuck_module(Dir) ->
     ok = file:write_file(filename:join(Dir, "stuck.ern"),
-                         ["//! A server that never answers, and a wait for nothing.\n",
+                         ["//! A server that never answers, and waits for nothing.\n",
                           "\n",
                           "export type Msg = Ask(Reply(Int)) | Other\n",
                           "\n",
@@ -10827,6 +10853,17 @@ stuck_module(Dir) ->
                           "    Io.println(\"waiting\");\n",
                           "    receive {\n",
                           "        Other -> Unit\n",
+                          "    }\n",
+                          "}\n",
+                          "\n",
+                          "export fn accepting() : Unit = {\n",
+                          "    match Tcp.listen(\"127.0.0.1\", 0) {\n",
+                          "        Right(listener) -> {\n",
+                          "            Io.println(\"accepting\");\n",
+                          "            let _ = Tcp.acceptForever(listener);\n",
+                          "            Unit\n",
+                          "        }\n",
+                          "      | Left(_) -> Unit\n",
                           "    }\n",
                           "}\n"]).
 

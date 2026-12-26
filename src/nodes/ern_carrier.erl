@@ -14,7 +14,7 @@
 -export([dial_ms/0, boot_flags/1, name/1, host/1, cookie/0, cookie/2, start/1, list/1, booted/0,
          configuration/0, has_config_dir/0, attaching/1, tells/0, reload/0, depart/0, peer/1,
          verify/3, dialing/1, listed/1, names_own_host/1, say/1, say_later/1, say_limits/0,
-         named/1, certified/1, table_full/1, said/1, filter/2]).
+         named/1, certified/1, table_full/1, said/1, unreached/2, dial_words/1, filter/2]).
 
 -include_lib("public_key/include/public_key.hrl").
 -include_lib("nodes/include/ern_node.hrl").
@@ -450,13 +450,24 @@ verify(Certificate, _Event, Side) ->
         {{listed, Peer}, true} ->
             answered(Side, Peer);
         {{listed, #peer{name = Name}}, false} ->
-            say_later(["the peer ", Name, " was refused: its certificate names another host"
-                                          " than its key gives"]),
+            refused_dial(Side, ["the peer ", Name, " was refused: its certificate names another"
+                                                   " host than its key gives"]),
             {fail, other_host};
         {{unlisted, Digest}, _} ->
-            say_later(["a node with the key ", Digest, " was refused: no peer has its key",
-                       dial_answered(Side)]),
+            refused_dial(Side, ["a node with the key ", Digest, " was refused: no peer has its key",
+                                dial_answered(Side)]),
             {fail, not_listed}
+    end.
+
+%% Report §12.5: a node refused, Line said; on the client's side the dial it
+%% answered is said by that line alone (ern_gateway:dial_failed/2).
+refused_dial(server, Line) ->
+    say_later(Line);
+refused_dial(client, Line) ->
+    say_later(Line),
+    case dialed() of
+        {dialed, Dial, _} -> ern_gateway:dial_failed(Dial, said);
+        unknown -> ok
     end.
 
 %% What the line of a node refused for its key adds where this node dialed
@@ -465,7 +476,7 @@ dial_answered(server) ->
     [];
 dial_answered(client) ->
     case dialed() of
-        {dialed, Host} -> ["; it answered the dial of ", host_named(Host)];
+        {dialed, _, Host} -> ["; it answered the dial of ", host_named(Host)];
         unknown -> []
     end.
 
@@ -479,12 +490,12 @@ answered(server, #peer{public_key = Key}) ->
 answered(client, #peer{name = Name, public_key = Key}) ->
     Host = host(Key),
     case dialed() of
-        {dialed, Host} ->
+        {dialed, _, Host} ->
             ok = allow([Key]),
             {valid, client};
-        {dialed, Dialed} ->
-            say_later(["the peer ", Name, " was refused: it answered the dial of ",
-                       host_named(Dialed)]),
+        {dialed, _, Dialed} ->
+            refused_dial(client, ["the peer ", Name, " was refused: it answered the dial of ",
+                                  host_named(Dialed)]),
             {fail, not_dialed};
         unknown ->
             say_later(["the peer ", Name, " was refused: the dial it answered is not known"]),
@@ -501,9 +512,9 @@ dialing(Host) ->
     _ = put(?DIALED, Host),
     ok.
 
-%% The host dialed for the connection whose certificate the rule checks on
-%% the client's side, or unknown where no process, or more than one, holds
-%% one. The host's TLS gives the check nothing of its connection but the
+%% The process that dialed the connection whose certificate the rule checks
+%% on the client's side and the host it dialed, or unknown where no process,
+%% or more than one, holds one. The host's TLS gives the check nothing of its connection but the
 %% certificate, and runs it in the connection's own process, which monitors
 %% the process that dialed, its user, the one process it monitors that
 %% holds a host dialed (dialing/1). That monitor is ssl's own and
@@ -514,10 +525,10 @@ dialing(Host) ->
 %% refused, saying so.
 dialed() ->
     {monitors, Monitored} = process_info(self(), monitors),
-    case [Host || {process, Pid} <- Monitored, is_pid(Pid),
-                  {_, Host} <- [process_info(Pid, {dictionary, ?DIALED})],
-                  Host =/= undefined] of
-        [Host] -> {dialed, Host};
+    case [{Pid, Host} || {process, Pid} <- Monitored, is_pid(Pid),
+                         {_, Host} <- [process_info(Pid, {dictionary, ?DIALED})],
+                         Host =/= undefined] of
+        [{Pid, Host}] -> {dialed, Pid, Host};
         _ -> unknown
     end.
 
@@ -644,6 +655,59 @@ said({nodedown, Node, Info}) ->
     end;
 said(_) ->
     none.
+
+%% Report §12.5: the line of a dial of Host that failed, Words why
+%% (dial_words/1), or none: for a host no peer is listed under, and for the
+%% node an attached shell's session runs on (attaching/1).
+-spec unreached(string(), binary()) -> iolist() | none.
+unreached(Host, Words) ->
+    case {peer(Host), persistent_term:get({?MODULE, attached}, none)} of
+        {none, _} ->
+            none;
+        {#peer{public_key = Key}, {attached, Node}} when is_atom(Node) ->
+            case ern_peer:host_of(Node) =:= host(Key) of
+                true -> none;
+                false -> unreached_line(Host, Words)
+            end;
+        {#peer{}, _} ->
+            unreached_line(Host, Words)
+    end.
+
+unreached_line(Host, Words) ->
+    [host_named(Host), " was not reached: ", Words].
+
+%% Report §12.5, Appendix E.1: why a dial failed, in a line's words, from
+%% the reason the host's process that dialed ended with (inet_tls_dist's
+%% do_setup/7), or the one the peer's name did not resolve for: `it did not
+%% answer` where nothing answered before the dial was given up, `it closed
+%% the connection` where the node dialed ended the connection before it
+%% stood, as one that refuses the key does, and otherwise the reason in
+%% the words of `Io.errorText`; none for a reason that says no why, as a
+%% dial the host killed or ended because another connection stands.
+-spec dial_words(term()) -> binary() | none.
+dial_words(setup_timer_timeout) ->
+    <<"it did not answer">>;
+dial_words({ssl_connect_failed, _, _, {error, Reason}}) ->
+    reason_words(Reason);
+dial_words({error, Reason}) ->
+    reason_words(Reason);
+%% the first answer after TLS stands, which a refusal of this node's key
+%% that TLS 1.3 sends once the client has finished its part ends; a node
+%% dialed that ends the connection later, for the floor, says so alone
+dial_words({recv_status_failed, {error, Reason}}) ->
+    reason_words(Reason);
+dial_words(_) ->
+    none.
+
+reason_words(timeout) ->
+    <<"it did not answer">>;
+reason_words(closed) ->
+    <<"it closed the connection">>;
+reason_words({tls_alert, _}) ->
+    <<"it closed the connection">>;
+reason_words(Reason) ->
+    unicode:characters_to_binary(
+      ern_io:error_text(ern_io:host_error(Reason, fun inet:format_error/1))).
 
 %% The line of a peer's connection lost, for the reason Info gives.
 lost(Node, Info) ->

@@ -34,14 +34,14 @@
 %% The shape is docs/design/nodes.md's.
 -module(ern_gateway).
 
--export([start/0, reloaded/0, departing/0, work/2, outcome/2]).
+-export([start/0, reloaded/0, departing/0, dialing/1, dial_failed/2, work/2, outcome/2]).
 
 -include_lib("nodes/include/ern_node.hrl").
 -include_lib("runtime/include/ern_rt.hrl").
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md).
 -receives({answered_at_once, [start/0, asked/1]}).
--receives({own_process, [gateway/4, work/1]}).
+-receives({own_process, [gateway/5, work/1]}).
 
 -define(NAME, ern_gateway).
 
@@ -62,6 +62,12 @@
 -record(worker, {node, gateway, kept = #{}, addresses = #{}, waits = #{}, restarts = #{},
                  taken = 0, lost = false}).
 
+%% Report §12.5: the dials the gateway watches, each dialing process's
+%% monitor and the host it dials, by the process; and the words the node
+%% last said of a listed peer's dial that failed, by its host, `said` where
+%% a line of its own said the dial (dial_failed/3).
+-record(dials, {watched = #{}, said = #{}}).
+
 %% The gateway registered and running, watching the node's connections to
 %% every kind of node, before the node listens, and telling its peers how
 %% busy the node is; the exchange it hands frames to running before it.
@@ -74,7 +80,7 @@ start() ->
                         ok = ern_peer:tables(),
                         ok = net_kernel:monitor_nodes(true, [nodedown_reason, {node_type, all}]),
                         Self ! {self(), started},
-                        gateway(#{}, #{}, armed(none, false), false)
+                        gateway(#{}, #{}, armed(none, false), false, #dials{})
                     end),
     receive {Gateway, started} -> ok end.
 
@@ -94,6 +100,23 @@ reloaded() ->
 -spec departing() -> ok.
 departing() ->
     asked(departing).
+
+%% Report §12.5: the dial of Host, by the calling process, the host's
+%% process that dials, watched from the moment it asks for the peer's
+%% address (ern_epmd:address_please/3) until the peer connects, so that a
+%% dial that fails is said with the reason its process ends with.
+-spec dialing(string()) -> ok.
+dialing(Host) ->
+    asked({dialing, Host}).
+
+%% Report §12.5: the dial of the process Dial failed as it began, Failure
+%% why: `said` where a line of the node's own has said it, which then
+%% stands alone, the dial refused by the rule (ern_carrier:verify/3) or a
+%% peer's name resolving only to the other family (ern_epmd), or
+%% `{error, Reason}` where the peer's name did not resolve.
+-spec dial_failed(pid(), said | {error, term()}) -> ok.
+dial_failed(Dial, Failure) ->
+    asked({dial_failed, Dial, Failure}).
 
 %% The gateway asked Request and answered once it has done it, or at its
 %% end; nothing where it has not started (ern_rt:gateways/0).
@@ -116,26 +139,27 @@ asked(Request) ->
 %% before the end comes, `ends` for a peer that told this node it ends,
 %% until that end or its next telling, and `refused` for one this node
 %% refused as it connected, until that end; Deadline the moment of the next
-%% telling, none while the node lists no peer or once it ends (armed/2); and
-%% Departed whether it has ended (departing/0).
-gateway(Workers, Ends, Deadline, Departed) ->
+%% telling, none while the node lists no peer or once it ends (armed/2);
+%% Departed whether it has ended (departing/0); and Dials the dials it
+%% watches and what it said of those that failed (#dials{}).
+gateway(Workers, Ends, Deadline, Departed, Dials) ->
     receive
         {ern_frame, From, {call_waits, Callee, Reply}} when is_pid(From), node(From) =/= node(),
                                                            is_pid(Callee),
                                                            is_reference(Reply) ->
             noted(fun() -> ern_rt:note_call(Callee, From, Reply) end),
-            gateway(Workers, Ends, Deadline, Departed);
+            gateway(Workers, Ends, Deadline, Departed, Dials);
         {ern_frame, From, {call_over, Reply}} when is_pid(From), node(From) =/= node(),
                                                     is_reference(Reply) ->
             noted(fun() -> ern_rt:drop_note(Reply) end),
-            gateway(Workers, Ends, Deadline, Departed);
+            gateway(Workers, Ends, Deadline, Departed, Dials);
         %% report §12.6: a compute's frame is its call's first note, recorded
         %% here before the worker for its peer starts its process
         {ern_frame, From, #compute{alias = Alias}} = Frame
           when is_pid(From), node(From) =/= node(), is_reference(Alias),
                node(Alias) =:= node(From) ->
             noted(fun() -> ern_rt:note_compute(From, Alias) end),
-            gateway(hand(node(From), Frame, Workers), Ends, Deadline, Departed);
+            gateway(hand(node(From), Frame, Workers), Ends, Deadline, Departed, Dials);
         %% report §12.6, §8.7, §11.2: how busy the node is, answered through
         %% the asker's alias as a find is answered, with the interval of its
         %% tellings where it tells the asker (answered/2), `Unreachable` once
@@ -151,7 +175,7 @@ gateway(Workers, Ends, Deadline, Departed) ->
             %% report Appendix E.27: an answer that would wait as a send
             %% waits is not sent, so that the gateway waits on no peer
             _ = erlang:send(Alias, {Alias, Answer}, [nosuspend]),
-            gateway(Workers, Ends, Deadline, Departed);
+            gateway(Workers, Ends, Deadline, Departed, Dials);
         %% report §8.7, Appendix E.27: a peer's telling of how busy it is
         %% and of its interval, held as it comes; a node that ends tells
         %% each peer so and then its connections close, telling none how
@@ -162,20 +186,39 @@ gateway(Workers, Ends, Deadline, Departed) ->
           when is_pid(From), node(From) =/= node(), is_float(Utilization), Utilization >= 0.0,
                is_integer(Interval), Interval >= 1 ->
             ok = ern_peer:hold_utilization(node(From), Utilization, Interval),
-            gateway(Workers, going_on(node(From), Ends), Deadline, Departed);
+            gateway(Workers, going_on(node(From), Ends), Deadline, Departed, Dials);
         %% report §12.6: a peer that ends says so before its connection
         %% closes, so that its end is said as an end and not as a loss
         {ern_frame, From, node_ends} when is_pid(From), node(From) =/= node() ->
-            gateway(Workers, Ends#{node(From) => ends}, Deadline, Departed);
+            gateway(Workers, Ends#{node(From) => ends}, Deadline, Departed, Dials);
         {departing, From, MonitorRef} when is_pid(From), node(From) =:= node() ->
             From ! {MonitorRef, departing},
-            gateway(Workers, Ends, none, true);
+            gateway(Workers, Ends, none, true, Dials);
         {new_run, Pid, MonitorRef} when is_pid(Pid) ->
             Pid ! {MonitorRef, fresh},
-            gateway(Workers, Ends, Deadline, Departed);
+            gateway(Workers, Ends, Deadline, Departed, Dials);
+        %% report §12.5: what was said of a peer's dial goes with a reload
+        %% that removes the peer
         {reloaded, From, MonitorRef} when is_pid(From), node(From) =:= node() ->
             From ! {MonitorRef, reloaded},
-            gateway(Workers, Ends, armed(Deadline, Departed), Departed);
+            gateway(Workers, Ends, armed(Deadline, Departed), Departed, listed_dials(Dials));
+        %% report §12.5: a dial watched before its process asks for the
+        %% peer's address, which it waits for, so that no end of it is
+        %% missed; and one that failed as it began, said or told by a line
+        %% of the node's own
+        {{dialing, Host} = Request, From, MonitorRef} when is_pid(From), node(From) =:= node() ->
+            Watched = watched(From, Host, Dials),
+            From ! {MonitorRef, Request},
+            gateway(Workers, Ends, Deadline, Departed, Watched);
+        {{dial_failed, Dial, Failure} = Request, From, MonitorRef}
+          when is_pid(From), node(From) =:= node() ->
+            Failed = dial_failed(Dial, Failure, Dials),
+            From ! {MonitorRef, Request},
+            gateway(Workers, Ends, Deadline, Departed, Failed);
+        %% report §12.5: a dial's process that ended before the peer
+        %% connected, with the host's reason
+        {'DOWN', _, process, Dial, Reason} when is_map_key(Dial, Dials#dials.watched) ->
+            gateway(Workers, Ends, Deadline, Departed, dial_failed(Dial, Reason, Dials));
         %% report §8.7, Appendix E.27: every interval, each connected peer
         %% told how busy the node is while the program lives (told/1), until
         %% the node ends; the timer is set again whether or not it told, so
@@ -188,21 +231,21 @@ gateway(Workers, Ends, Deadline, Departed) ->
             case ern_rt:remaining(Deadline) of
                 0 ->
                     told(connected_peers()),
-                    gateway(Workers, Ends, armed(none, Departed), Departed);
+                    gateway(Workers, Ends, armed(none, Departed), Departed, Dials);
                 _ ->
-                    gateway(Workers, Ends, sliced(Deadline), Departed)
+                    gateway(Workers, Ends, sliced(Deadline), Departed, Dials)
             end;
         {deadline, _} ->
-            gateway(Workers, Ends, Deadline, Departed);
+            gateway(Workers, Ends, Deadline, Departed, Dials);
         %% report §12.7: the exchange's four, handed on as they come
         {ern_frame, From, Body} = Frame
           when is_pid(From), node(From) =/= node(), is_tuple(Body), tuple_size(Body) > 0,
                element(1, Body) =:= reach_request orelse element(1, Body) =:= reach
                orelse element(1, Body) =:= lacks orelse element(1, Body) =:= code_frame ->
             ern_exchange:handed(Frame),
-            gateway(Workers, Ends, Deadline, Departed);
+            gateway(Workers, Ends, Deadline, Departed, Dials);
         {ern_frame, From, _Body} = Frame when is_pid(From), node(From) =/= node() ->
-            gateway(hand(node(From), Frame, Workers), Ends, Deadline, Departed);
+            gateway(hand(node(From), Frame, Workers), Ends, Deadline, Departed, Dials);
         {nodedown, Node, _} = Event ->
             %% report §8.7: the worker reads the frames before the loss, a
             %% spawn's answer it is handing over among them, and then lets
@@ -218,7 +261,7 @@ gateway(Workers, Ends, Deadline, Departed) ->
                      #{Node := refused} -> refused;
                      _ -> Event
                  end),
-            gateway(hand(Node, Loss, Workers), maps:remove(Node, Ends), Deadline, Departed);
+            gateway(hand(Node, Loss, Workers), maps:remove(Node, Ends), Deadline, Departed, Dials);
         %% report §8.7: a worker that has run a loss and holds nothing ends
         %% where it has taken every message it was handed, and is the
         %% node's worker no longer; one handed more since asks again
@@ -226,9 +269,9 @@ gateway(Workers, Ends, Deadline, Departed) ->
             case Workers of
                 #{Node := {Worker, Taken}} ->
                     Worker ! stop,
-                    gateway(maps:remove(Node, Workers), Ends, Deadline, Departed);
+                    gateway(maps:remove(Node, Workers), Ends, Deadline, Departed, Dials);
                 #{} ->
-                    gateway(Workers, Ends, Deadline, Departed)
+                    gateway(Workers, Ends, Deadline, Departed, Dials)
             end;
         %% report §12.6: a peer that connects has its worker before any of
         %% its frames, which the host delivers after the connection's
@@ -248,21 +291,71 @@ gateway(Workers, Ends, Deadline, Departed) ->
                 {ok, Workers1} ->
                     said(Event),
                     told([Node || tells(Node, Departed)]),
-                    gateway(Workers1, Ends, Deadline, Departed);
+                    gateway(Workers1, Ends, Deadline, Departed, dial_connected(Node, Dials));
                 limited ->
                     ern_carrier:table_full(ern_carrier:named(Node)),
                     ok = net_kernel:async_disconnect(Node),
-                    gateway(Workers, Ends#{Node => refused}, Deadline, Departed)
+                    gateway(Workers, Ends#{Node => refused}, Deadline, Departed, Dials)
             end;
         %% the node's own start, which the host tells as a connection too,
         %% and which is said by no line
         {nodeup, _, _} ->
-            gateway(Workers, Ends, Deadline, Departed);
+            gateway(Workers, Ends, Deadline, Departed, Dials);
         _ ->
             ern_carrier:say_later("a frame that names no peer's process came to the gateway,"
                                   " and was dropped"),
-            gateway(Workers, Ends, Deadline, Departed)
+            gateway(Workers, Ends, Deadline, Departed, Dials)
     end.
+
+%% Report §12.5: the dial of the process Dial, to Host, watched.
+watched(Dial, Host, #dials{watched = Watched} = Dials) ->
+    Dials#dials{watched = Watched#{Dial => {erlang:monitor(process, Dial), Host}}}.
+
+%% Report §12.5: the dial of the process Dial failed, Failure why, as its
+%% process ended (ern_carrier:dial_words/1) or as it began (dial_failed/2),
+%% watched no more; the node says it once, and again only for other words
+%% or after the peer has connected since (dial_connected/2), and nothing of
+%% a dial a line of its own has said, or whose reason is none that says
+%% why.
+dial_failed(Dial, Failure, #dials{watched = Watched, said = Said} = Dials) ->
+    case maps:take(Dial, Watched) of
+        {{Watch, Host}, Left} ->
+            erlang:demonitor(Watch, [flush]),
+            Dials#dials{watched = Left, said = unreached(Host, Failure, Said)};
+        error ->
+            Dials
+    end.
+
+unreached(Host, said, Said) ->
+    Said#{Host => said};
+unreached(Host, Failure, Said) ->
+    case ern_carrier:dial_words(Failure) of
+        none ->
+            Said;
+        Words when map_get(Host, Said) =:= Words ->
+            Said;
+        Words ->
+            case ern_carrier:unreached(Host, Words) of
+                none -> Said;
+                Line -> ern_carrier:say_later(Line), Said#{Host => Words}
+            end
+    end.
+
+%% Report §12.5: a peer connected, its dials watched no more, since the
+%% process of the one that connected lives on as its connection's, and
+%% what was said of its failed dials forgotten.
+dial_connected(Node, #dials{watched = Watched, said = Said}) ->
+    Host = ern_peer:host_of(Node),
+    Connected = maps:filter(fun(_, {_, Dialed}) -> Dialed =:= Host end, Watched),
+    lists:foreach(fun({Watch, _}) -> erlang:demonitor(Watch, [flush]) end,
+                  maps:values(Connected)),
+    #dials{watched = maps:without(maps:keys(Connected), Watched),
+           said = maps:remove(Host, Said)}.
+
+%% Report §12.5: what was said of the dials of peers a reload removed
+%% forgotten, kept for a listed peer alone.
+listed_dials(#dials{said = Said} = Dials) ->
+    Dials#dials{said = maps:filter(fun(Host, _) -> ern_carrier:peer(Host) =/= none end, Said)}.
 
 %% Report §12.6: a peer that tells after it said it ends goes on, its word
 %% dropped; one this node refused as it connected stays refused until its

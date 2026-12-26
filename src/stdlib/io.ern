@@ -72,8 +72,8 @@
 /// - `NotLoaded(text)`: a binding that the function reaches has no value on the
 ///   peer. Or a foreign declaration that the function reaches calls a module,
 ///   and the peer lacks the module or the function in it, or the peer's host
-///   refused to load the module. `text` is what the peer says it lacked,
-///   `"the binding M.limit has no value here"`.
+///   refused to load the module. `text` says what the peer lacked and names
+///   the peer, `"the binding M.limit has no value on the peer b"`.
 /// - `Other(text)`: another reason, in the host's words, `"address already in
 ///   use"`. For a file the host refuses, the file's name and what is wrong on
 ///   one line, `"key.pem: not a key"` (`Tcp.listenTls`).

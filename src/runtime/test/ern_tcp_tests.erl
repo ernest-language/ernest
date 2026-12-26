@@ -885,7 +885,8 @@ close_listener_takes_a_foreign_fault_test() ->
                ok = ended_by(Listener, fun() -> ok end),
                Self ! {faulted, {Waits, Closed, Faulted, accepted()}}
            end, <<"main">>, ern_helpers:quiet()),
-    ?assertEqual({ok, 'Unit', {'Fault', <<"message does not match Int">>}, {'Left', 'Closed'}},
+    ?assertEqual({ok, 'Unit', {'Fault', <<"message does not match Int: is <<\"no Int\">>">>},
+                  {'Left', 'Closed'}},
                  ern_waits:wait(faulted)).
 
 %% A wait for nothing, as the compiler writes a receive: a fault that took
@@ -1355,7 +1356,7 @@ tls_fault_ends_a_socket_test() ->
 %% report §8.4, §6.5, Appendix E.18: a bad message foreign code sends
 %% through the check in front of a listener ends the listener, which has no
 %% wait of Ernest's, as a fault in an adapted address's function does, with
-%% the reason `Fault("message does not match Tcp.ListenerMsg")`: its monitor
+%% the reason `Fault("message does not match Tcp.ListenerMsg: is 1")`: its monitor
 %% is told so, the fault is reported with an empty trace, since it was met
 %% in no code of the program's, and a later call answers `Left(Closed)`.
 %% Written before the fix, on which it failed (the log's *A Resource Ends at
@@ -1384,9 +1385,10 @@ bad_message_ends_a_listener_test() ->
         "            Io.println(said(Tcp.port(listener)))\n"
         "        }\n"
         "    }\n", #{faults => ern_helpers:reporter()}),
-    ?assertEqual(<<"Fault(\"message does not match Tcp.ListenerMsg\") Tcp.listen\n"
+    ?assertEqual(<<"Fault(\"message does not match Tcp.ListenerMsg: is 1\") Tcp.listen\n"
                    "Left(Io.Closed)\n">>, Output),
-    ?assertMatch([{'FaultReport', _, <<"Tcp.listen">>, <<"message does not match Tcp.ListenerMsg">>,
+    ?assertMatch([{'FaultReport', _, <<"Tcp.listen">>,
+                   <<"message does not match Tcp.ListenerMsg: is 1">>,
                    false, <<>>, _, 'None', 'None', _}],
                  ern_helpers:reported()).
 
@@ -1427,9 +1429,10 @@ bad_message_ends_a_socket_test() ->
         "        Left(error) -> Io.println(Io.show(error))\n"
         "      | Right(_) -> Unit\n"
         "    }\n", #{faults => ern_helpers:reporter()}),
-    ?assertEqual(<<"Fault(\"message does not match Tcp.SocketMsg\") Tcp.accept\n"
+    ?assertEqual(<<"Fault(\"message does not match Tcp.SocketMsg: is 1\") Tcp.accept\n"
                    "Left(Io.Closed)\nLeft(Io.Closed)\n">>, Output),
-    ?assertMatch([{'FaultReport', _, <<"Tcp.accept">>, <<"message does not match Tcp.SocketMsg">>,
+    ?assertMatch([{'FaultReport', _, <<"Tcp.accept">>,
+                   <<"message does not match Tcp.SocketMsg: is 1">>,
                    false, <<>>, _, 'None', 'None', _}],
                  ern_helpers:reported()).
 

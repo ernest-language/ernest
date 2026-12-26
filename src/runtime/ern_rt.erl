@@ -56,8 +56,8 @@
          peer_restarted/1, waiting/1, left_waiting/1, added/3, forgotten/3, counted_link/2,
          undelivered/2, abandoned/1, wait_for_deliveries/0, started_by/1,
          kill_started/1, processes/0, own/1, own_input/1,
-         screen/2, drop_screens/1, root_screen/1, root_of/1,
-         tracing_begun/2, next_answer/1, tracing_ended/1, end_settled/2, status/1,
+         screen/2, drop_screens/1, root_screen/1, root_of/1, is_ended_by_host/1,
+         tracing_begun/2, next_answer/1, tracing_ended/1, end_settled/2, status/1, status_framed/1,
          writes_through/1, faults/1, termination/1, option/1,
          expected/2, is_ernest/1, checker_for/3, source_begin/0, source_begin/1, source_end/0,
          source_dropped/1, end_source/2,
@@ -308,6 +308,11 @@
 %% wait; later while something can still deliver, since a deadlock can
 %% begin only once that has ended. A program at rest pays for each look
 %% with a wake-up of the host, so there the look comes seldom.
+%% Appendix E.28, E.21, report §10: the frames the host keeps of a stack,
+%% which a run sets (run_main/3), and by which a trace tells a stack the
+%% host may have cut (traced/3).
+-define(BACKTRACE_DEPTH, 64).
+
 -define(LOOK_SOON, 100).
 -define(LOOK_LATER, 1000).
 
@@ -1098,7 +1103,7 @@ call_forever(Address, Request, Check) ->
     case Answer of
         {answered, Answered} -> Answered;
         {fault, Cause} -> fault(Cause);
-        {restarted, asked} -> callee_ended(<<"callee was restarted">>, Site);
+        {restarted, asked} -> callee_ended(Callee, <<"callee was restarted">>, Site);
         {restarted, {fault, Cause}} -> callee_fault(Callee, Cause, Site);
         {ended, ExitReason} -> ended(Callee, Site, reason(ExitReason));
         restart -> left(Callee, Reply, Callee =:= system_process(stdin))
@@ -1370,12 +1375,16 @@ callee_fault(_Callee, Cause, Site) ->
 
 %% Report §6.6, §11.2, Appendix E.21: a caller's fault whose cause says how
 %% its callee ended, the callee's site beside it as a Down gives it,
-%% `Ended` of it, `, the callee Ledger.start:6`, and none where the site
-%% is empty, as a callee's of another node is (§6.9); its trace the
-%% caller's stack (met/3).
--spec callee_ended(binary(), binary()) -> no_return().
-callee_ended(Cause, <<>>) -> fault(Cause);
-callee_ended(Cause, Site) -> throw({ern, #fault{cause = Cause, callee = {'Ended', Site}}}).
+%% `Ended` of it, `, the callee Ledger.start:6`; or, where the site is
+%% empty, as a callee's of another node, of one the runtime did not start
+%% and of one that had ended before the call is (§6.9), the callee as
+%% `Io.show` writes it, `, the callee <process.84>`; its trace the caller's
+%% stack (met/3).
+-spec callee_ended(pid(), binary(), binary()) -> no_return().
+callee_ended(Callee, Cause, <<>>) ->
+    throw({ern, #fault{cause = Cause, callee = {'Ended', ern_show:show(process, Callee)}}});
+callee_ended(_Callee, Cause, Site) ->
+    throw({ern, #fault{cause = Cause, callee = {'Ended', Site}}}).
 
 %% Report §8.4: an answer foreign code gave, checked against the reply's
 %% type as a foreign function's return is.
@@ -1387,17 +1396,18 @@ foreign_answer({Descriptor, Cause}, Value) -> ern_boundary:value(Descriptor, Val
 %% the program the caller ends too.
 -spec ended(pid(), binary(), term()) -> no_return().
 ended(Callee, Site, {'Fault', Cause}) -> callee_fault(Callee, Cause, Site);
-ended(_Callee, Site, 'Killed') -> callee_ended(<<"callee was killed">>, Site);
-ended(_Callee, Site, 'Returned') -> callee_ended(<<"callee returned without answering">>, Site);
-ended(_Callee, Site, 'Unknown') -> callee_ended(<<"callee had ended">>, Site);
+ended(Callee, Site, 'Killed') -> callee_ended(Callee, <<"callee was killed">>, Site);
+ended(Callee, Site, 'Returned') ->
+    callee_ended(Callee, <<"callee returned without answering">>, Site);
+ended(Callee, Site, 'Unknown') -> callee_ended(Callee, <<"callee had ended">>, Site);
 %% report §8.7: the callee's node was lost, and the callee may live on
 ended(_Callee, _, 'Unreachable') -> fault(<<"callee is unreachable">>);
 ended(Callee, _, 'ProgramEnd') when node(Callee) =:= node() ->
     end_with_program();
 %% report §6.6, §8.7: a callee of another node ended with its program, its
 %% node stopping in order, and the caller's program runs on
-ended(_Callee, _, 'ProgramEnd') ->
-    fault(<<"callee ended with its program">>).
+ended(Callee, Site, 'ProgramEnd') ->
+    callee_ended(Callee, <<"callee ended with its program">>, Site).
 
 %% Report §8.6: the caller ended with the program, by a signal, not an
 %% exception, which run/1 would take for a fault. The signal ends a process
@@ -1515,8 +1525,9 @@ gateway_of(Callee) -> {ern_gateway, node(Callee)}.
 %% The answer is the value, the caller's fault with the cause, the trace
 %% and the callee that crossed, the peer's name beside them and the
 %% trace followed by the compute's site, {Peer, Site} being the two (§8.7,
-%% §11.2), `Other` with the Reason of a process that ended before it
-%% answered, or the failure the peer answered or the wait met.
+%% §11.2), `Other` with how a process that ended before it answered
+%% ended (compute_ended/1), or the failure the peer answered or the wait
+%% met, `NotLoaded`'s text naming the peer by Peer (ern_peer:lacked_text/2).
 -spec compute(node(), fun((reference()) -> term()), integer(), {binary(), binary()}) ->
           {'Right', term()} | {'Left', term()}.
 compute(Node, Frame, Deadline, {Peer, Site}) ->
@@ -1537,13 +1548,21 @@ compute(Node, Frame, Deadline, {Peer, Site}) ->
              end,
     case Answer of
         {'Right', _} = Value -> Value;
+        {'Left', {'NotLoaded', Lack}} -> {'Left', {'NotLoaded', ern_peer:lacked_text(Lack, Peer)}};
         {'Left', _} = Failure -> Failure;
         {faulted, Cause, Trace, Callee} ->
             throw({ern, #fault{cause = Cause, trace = computed_trace(Trace, Site),
                                callee = Callee, peer = Peer}});
-        {ended, Reason} -> {'Left', {'Other', ern_show:show(?REASON, Reason)}};
+        {ended, Reason} -> {'Left', {'Other', compute_ended(Reason)}};
         restart -> restart_by_reference()
     end.
+
+%% Report §8.7, Appendix E.27: how a compute's process that ended before it
+%% answered ended, in words, killed or with the peer's program, and any
+%% other Reason as `Io.show` writes it.
+compute_ended('Killed') -> <<"the process was killed">>;
+compute_ended('ProgramEnd') -> <<"the process ended with its program">>;
+compute_ended(Reason) -> ern_show:show(?REASON, Reason).
 
 %% The compute's answer through the alias, which lets the caller's key go
 %% with no second note, the peer having let its note go; a loss, after
@@ -1583,8 +1602,9 @@ computed_answer(Alias, Deadline) ->
 %% Report §8.7, Appendix E.21: the trace that crossed followed by the
 %% caller's frame, its compute's site, which joins a run of identical lines
 %% the trace ends with: a function written on the compute's line and its
-%% caller have one line. A trace cut short ends with the line that counts
-%% the frames it leaves out, which is no frame, and the caller's follows it.
+%% caller have one line. A trace the host's depth cut short ends with the
+%% line that counts the frames it leaves out, which is no frame, and the
+%% caller's follows it.
 computed_trace(Trace, Site) ->
     case lists:last([<<>> | binary:split(Trace, <<"\n">>, [global, trim_all])]) of
         Site -> Trace;
@@ -1594,8 +1614,9 @@ computed_trace(Trace, Site) ->
 %% Report §8.7, Appendix E.27: the peer's answer as the caller takes it. A
 %% fault crosses as the peer's #fault{}, of which the caller takes the
 %% cause, the trace and the callee, each text, and only where each is
-%% UTF-8, since the caller's fault is reported as text (§11.2); a failure's
-%% text, `NotLoaded`'s and `Other`'s, so too, as a spawn's answer is read
+%% UTF-8, since the caller's fault is reported as text (§11.2); `Other`'s
+%% text so too, and the names of what `NotLoaded` says the peer lacked, of
+%% which compute/4 makes its text, as a spawn's answer is read
 %% (ern_peer:frame/2); an answer of another shape, or a fault or a failure
 %% that is not text, is none a peer's runtime writes, and answers `Other`
 %% with this node's reason. The answer comes through the caller's alias and
@@ -1608,9 +1629,14 @@ answer_taken(Message) ->
             {'Right', Value};
         {_, failed, 'Unreachable'} ->
             {'Left', 'Unreachable'};
-        {_, failed, {Error, Text}} when Error =:= 'NotLoaded'; Error =:= 'Other' ->
+        {_, failed, {'Other', Text}} ->
             case is_text(Text) of
-                true -> {'Left', {Error, Text}};
+                true -> {'Left', {'Other', Text}};
+                false -> unreadable_answer()
+            end;
+        {_, failed, {'NotLoaded', Lack}} ->
+            case ern_peer:is_lack(Lack) of
+                true -> {'Left', {'NotLoaded', Lack}};
                 false -> unreadable_answer()
             end;
         {_, ended, Reason} ->
@@ -1935,25 +1961,29 @@ unsuspended(Pid) ->
     _ = try erlang:resume_process(Pid) catch error:badarg -> false end,
     ok.
 
-stack_asked({found, _}) -> [current_stacktrace];
+stack_asked({found, _}) -> [current_stacktrace, message_queue_len];
 stack_asked(_) -> [].
 
-exit_reason(Pid, {found, Cause}, Call, [{current_stacktrace, Stack}]) ->
-    ended_with(Pid, #fault{cause = Cause, trace = called_on(trace(Stack), Call), time = now()});
+exit_reason(Pid, {found, Cause}, Call, [{current_stacktrace, Stack}, {_, Queued}]) ->
+    ended_with(Pid, #fault{cause = Cause, trace = called_on(trace(Stack), Call, Queued),
+                           time = now()});
 exit_reason(_Pid, ExitReason, _Call, []) ->
     ExitReason.
 
 %% Report §12.4: the trace of a fault found in a process that waits in a
 %% call, a deadlock's, its first line naming the callee's spawn site after
-%% it as a waiting process's line does (left_waiting_line/2), `Forgot.main:21
-%% on Forgot.main:19`; as it is where the process waits in no call, or in
-%% one whose callee has no site.
-called_on(Trace, Call) ->
-    case {waited_on(Call), binary:split(Trace, <<"\n">>)} of
-        {none, _} -> Trace;
-        {_, [<<>>]} -> Trace;
-        {Callee, [First, Rest]} ->
-            <<First/binary, " on ", (ern_show:controls(Callee, line))/binary, "\n", Rest/binary>>
+%% it and counting the Queued messages its mailbox holds, as a waiting
+%% process's line does (left_waiting_line/3), `Forgot.main:21 on
+%% Forgot.main:19, 1 message queued`; as it is where the process waits in
+%% no call, the site left out where the callee has none.
+called_on(Trace, undefined, _Queued) ->
+    Trace;
+called_on(Trace, Call, Queued) ->
+    case binary:split(Trace, <<"\n">>) of
+        [<<>>] ->
+            Trace;
+        [First, Rest] ->
+            iolist_to_binary([First, on(waited_on(Call)), queued(Queued), "\n", Rest])
     end.
 
 -spec reason(term()) -> term().
@@ -2643,24 +2673,29 @@ loading() ->
 %% their sites, then by their frames and then by their callees' sites, each
 %% by its name's code points and then by its line as a number (by_line/1),
 %% `1 process of Mutual.main:6 waits in Mutual.firstLoop:20 on
-%% Mutual.main:7`. The frame is the first of the program's in the process's
-%% stack, as its trace would begin (trace/1); the callee is the one under
-%% the process's CALL key, by its spawn site (waiting/1).
+%% Mutual.main:7`, and with the messages their mailboxes hold together
+%% where they hold any, `, 3 messages queued`. The frame is the process's
+%% waiting frame and the callee the one under its CALL key, by its spawn
+%% site, each read with its mailbox's count (waiting/1).
 %%
 %% The stacks and the calls are read once the look has found the deadlock,
 %% while every process still waits, so that nothing is added to any
 %% operation's path: who waits on whom is read here alone.
 left_waiting_lines(Victim) ->
     Entry = entry_process(),
-    Waiting = [{Site, Frame, Callee} || #process_row{pid = Pid, site = Site} <- live_rows(),
-                                        Pid =/= Victim, Pid =/= Entry,
-                                        {Frame, Callee} <- [waiting(Pid)]],
-    Counted = lists:foldl(fun(Group, Acc) -> maps:update_with(Group, fun(Count) -> Count + 1 end,
-                                                             1, Acc)
+    Waiting = [{{Site, Frame, Callee}, Queued}
+               || #process_row{pid = Pid, site = Site} <- live_rows(),
+                  Pid =/= Victim, Pid =/= Entry,
+                  {Frame, Callee, Queued} <- [waiting(Pid)]],
+    Counted = lists:foldl(fun({Group, Queued}, Acc) ->
+                                  maps:update_with(Group, fun({Count, Held}) ->
+                                                                  {Count + 1, Held + Queued}
+                                                          end, {1, Queued}, Acc)
                           end, #{}, Waiting),
     Ordered = lists:sort(fun(Group, Other) -> by_line(Group) =< by_line(Other) end,
                          maps:keys(Counted)),
-    [left_waiting_line(maps:get(Group, Counted), Group) || Group <- Ordered].
+    [left_waiting_line(Count, Queued, Group)
+     || Group <- Ordered, {Count, Queued} <- [maps:get(Group, Counted)]].
 
 %% Report §12.4: a group of a site, a frame and a callee's site as the lines
 %% are ordered by it, each by its name, whose bytes are in the order of its
@@ -2682,26 +2717,46 @@ numbered(Text) ->
             {Text, 0}
     end.
 
-%% Report §12.4, §6.6, §8.6: where a waiting process waits, its frame and
-%% its callee's spawn site, the stack and the CALL key read in one ask; none
-%% for a frame the stack does not show, and for the callee of a process
-%% that waits in a receive. A callee in a deadlock has a row, since a call
-%% to a process with none is one that may deliver (calling_the_foreign/1).
-%% Report §11.2: the shell's interrupt reads it too (ern_shell:waiting/1).
--spec waiting(pid()) -> {binary() | none, binary() | none}.
+%% Report §12.4, §6.6, §8.6: where a process waits, its waiting frame
+%% (Appendix E.21) and its callee's spawn site, with the messages its
+%% mailbox holds, the stack, the CALL key and the count read in one ask;
+%% none for a frame the stack does not show, and for the callee of a
+%% process that waits in a receive. A callee in a deadlock has a row, since
+%% a call to a process with none is one that may deliver
+%% (calling_the_foreign/1). Report §11.2: the shell's interrupt reads it
+%% too (ern_shell:waiting/1), and `:processes` its frame (status_framed/1),
+%% of a process that runs as well, whose stack shows where it runs.
+-spec waiting(pid()) -> {binary() | none, binary() | none, non_neg_integer()}.
 waiting(Pid) ->
-    case erlang:process_info(Pid, [current_stacktrace, {dictionary, ?CALL}]) of
-        [{current_stacktrace, Stack}, {_, Call}] ->
-            {waiting_frame(Stack), waited_on(Call)};
+    case erlang:process_info(Pid, [current_stacktrace, {dictionary, ?CALL}, message_queue_len]) of
+        [{current_stacktrace, Stack}, {_, Call}, {_, Queued}] ->
+            {waiting_frame(Stack), waited_on(Call), Queued};
         undefined ->
-            {none, none}
+            {none, none, 0}
     end.
 
+%% Appendix E.21: the waiting frame of a stack, the innermost frame of
+%% Ernest code that is of no library of the toolchain's own
+%% (ern_code:is_library/1), and the trace's first line where it holds no
+%% such frame; none where the trace is empty.
 waiting_frame(Stack) ->
-    case binary:split(trace(Stack), <<"\n">>) of
-        [<<>> | _] -> none;
-        [Frame | _] -> Frame
+    case programs_frame(Stack) of
+        none ->
+            case binary:split(trace(Stack), <<"\n">>) of
+                [<<>> | _] -> none;
+                [Frame | _] -> Frame
+            end;
+        Frame ->
+            Frame
     end.
+
+programs_frame([{ErlangModule, _, _, _} = Entry | Stack]) ->
+    case is_program_frame(Entry) andalso not ern_code:is_library(ErlangModule) of
+        true -> trace_line(Entry);
+        false -> programs_frame(Stack)
+    end;
+programs_frame(_) ->
+    none.
 
 waited_on(undefined) ->
     none;
@@ -2711,7 +2766,7 @@ waited_on(#call{callee = Callee}) ->
         Site -> Site
     end.
 
-left_waiting_line(Count, {Site, Frame, Callee}) ->
+left_waiting_line(Count, Queued, {Site, Frame, Callee}) ->
     Waits = case Count of
                 1 -> [<<"1 process of ">>, Site, <<" waits">>];
                 _ -> [integer_to_binary(Count), <<" processes of ">>, Site, <<" wait">>]
@@ -2720,11 +2775,21 @@ left_waiting_line(Count, {Site, Frame, Callee}) ->
              none -> [];
              _ -> [<<" in ">>, Frame]
          end,
-    On = case Callee of
-             none -> [];
-             _ -> [<<" on ">>, Callee]
-         end,
-    ern_show:controls(iolist_to_binary([Waits, In, On]), line).
+    iolist_to_binary([ern_show:controls(iolist_to_binary([Waits, In]), line), on(Callee),
+                      queued(Queued)]).
+
+%% Report §12.4: what follows a waiting process's frame: `on` and its
+%% callee's spawn site, where it waits on a callee that has one, escaped as
+%% a site is.
+on(none) -> [];
+on(Callee) -> [<<" on ">>, ern_show:controls(Callee, line)].
+
+%% Report §12.4, §11.2: the messages a mailbox holds, after a comma, where
+%% it holds any: `, 1 message queued`, `, 3 messages queued`.
+-spec queued(non_neg_integer()) -> iodata().
+queued(0) -> [];
+queued(1) -> <<", 1 message queued">>;
+queued(Queued) -> [<<", ">>, integer_to_binary(Queued), <<" messages queued">>].
 
 %% Report §12.4, §11.2: the lines of the processes the deadlock that faulted
 %% Pid left waiting, taken, which its report writes beneath its trace; none
@@ -3236,6 +3301,18 @@ root_screen(Root) ->
 root_of(Pid) ->
     try ets:lookup_element(?PROCESSES, Pid, #process_row.root, none)
     catch error:badarg -> none
+    end.
+
+%% Report §6.9, §11.2: whether the process whose end the reaper reports, as
+%% it reports it, ended by the host and met no fault, its row holding none
+%% (died/2, ended_fault/2): read by a launch's reporter, which writes
+%% `ended by the host` for it, before the row goes, as root_of/1 is. A
+%% restart's report, whose process lives on with no fault in its row, is
+%% none of these, and its reporter reads its `restarted`.
+-spec is_ended_by_host(pid()) -> boolean().
+is_ended_by_host(Pid) ->
+    try ets:lookup_element(?PROCESSES, Pid, #process_row.fault, carried) =:= none
+    catch error:badarg -> false
     end.
 
 %% Report Appendix E.24: Test.reaches's trace of Pids begun, by a tracer, a
@@ -3816,6 +3893,25 @@ reaper_deliveries(Alias) ->
 status(Pid) when node(Pid) =:= node() ->
     status_of(Pid, erlang:process_info(Pid, [status | ?STATUS_ASKED]));
 status(_) ->
+    'None'.
+
+%% Report §11.2: a process's status as status/1 answers it, with its
+%% waiting frame as waiting/1 chooses it (Appendix E.21), or None where its
+%% stack shows none: what `:processes` writes of each process, read in one
+%% ask of the host, since an ask of another process costs about as much
+%% whatever it reads.
+-spec status_framed(pid()) -> 'None' | {'Some', {status(), option(binary())}}.
+status_framed(Pid) when node(Pid) =:= node() ->
+    case erlang:process_info(Pid, [current_stacktrace, status | ?STATUS_ASKED]) of
+        [{current_stacktrace, Stack} | Asked] ->
+            case status_of(Pid, Asked) of
+                {'Some', Status} -> {'Some', {Status, option(waiting_frame(Stack))}};
+                'None' -> 'None'
+            end;
+        undefined ->
+            'None'
+    end;
+status_framed(_) ->
     'None'.
 
 %% Appendix E.24, E.21: the status of Pid, a process of this node, as
@@ -5047,7 +5143,8 @@ found_fault(Pid, Cause) ->
 trace(Stack) ->
     Own = ern_code:own_modules(),
     traced([Entry || {ErlangModule, _, _, _} = Entry <- Stack, not is_map_key(ErlangModule, Own),
-                     not is_helper_frame(Entry)]).
+                     not is_helper_frame(Entry)],
+           <<>>, is_whole(Stack)).
 
 %% Appendix E.21, report §7.4, §12.3: the trace of a fault whose cause names a
 %% host error, Error, a failure in the runtime or a foreign function's raise,
@@ -5056,7 +5153,7 @@ trace(Stack) ->
 %% names after its frame what the host says of the raise (described/2).
 -spec failure_trace(term(), [tuple()]) -> binary().
 failure_trace(Error, Stack) ->
-    traced(Stack, described(Error, Stack)).
+    traced(Stack, described(Error, Stack), is_whole(Stack)).
 
 %% Appendix E.21, report §12.3: what the host says of the raise of Error, read
 %% from the first frame's error_info by the module and function it names, as
@@ -5095,24 +5192,25 @@ description(Described) ->
         _:_ -> <<>>
     end.
 
-%% Appendix E.21: a trace, the stack given, the innermost first, a frame a
-%% line, a run of identical lines one line, its innermost twelve lines,
-%% and a thirteenth that counts the frames the cut leaves out, `... 6 more
-%% frames`, where it cuts any; the frames beneath the outermost frame of
-%% the program's code are left out and not counted, and a stack with no
-%% frame of the program's has an empty trace. A frame of Ernest code is
-%% written as a spawn site is (§6.9), by the name the unit's sites write
-%% its function by (ern_code:function_text/2) and its line,
-%% `Counter.worker:23`; a frame of the host's or the runtime's by the
-%% function as the host writes it, quoted where the host quotes it, and its
-%% line, `lists:nth/2:213`, `erlang:'div'/2` (ern_namespace:host_function_text/3);
-%% either without a line where the host gives none. Report §11.2: the
-%% printer indents it.
-traced(Stack) ->
-    traced(Stack, <<>>).
+%% Appendix E.21, report §10: whether the host kept the whole of a stack,
+%% fewer frames than it keeps of one, so that its outermost frame is the
+%% stack's own.
+is_whole(Stack) ->
+    length(Stack) < ?BACKTRACE_DEPTH.
 
-%% The same, Described written after the first line's frame (failure_trace/2).
-traced(Stack, Described) ->
+%% Appendix E.21: a trace, the stack given, the innermost first, a frame a
+%% line, a run of identical lines one line, Described written after the
+%% first line's frame (failure_trace/2), cut as kept_lines/2 cuts it. The
+%% frames beneath the outermost frame of the program's code are left out
+%% and not counted, and a stack with no frame of the program's has an
+%% empty trace. A frame of Ernest code is written as a spawn site is
+%% (§6.9), by the name the unit's sites write its function by
+%% (ern_code:function_text/2) and its line, `Counter.worker:23`; a frame
+%% of the host's or the runtime's by the function as the host writes it,
+%% quoted where the host quotes it, and its line, `lists:nth/2:213`,
+%% `erlang:'div'/2` (ern_namespace:host_function_text/3); either without a
+%% line where the host gives none. Report §11.2: the printer indents it.
+traced(Stack, Described, Whole) ->
     Program = lists:reverse(lists:dropwhile(fun(Entry) -> not is_program_frame(Entry) end,
                                             lists:reverse(Stack))),
     Lines = case [trace_line(Entry) || {_, _, _, _} = Entry <- Program] of
@@ -5121,9 +5219,10 @@ traced(Stack, Described) ->
                 [] ->
                     []
             end,
-    {Kept, Cut} = kept_lines(runs(Lines)),
-    unicode:characters_to_binary([[[Line, $\n] || {Line, _} <- Kept]
-                                  | more_frames(lists:sum([Count || {_, Count} <- Cut]))]).
+    {Inner, Cut, Outer} = kept_lines(runs(Lines), Whole),
+    unicode:characters_to_binary([[[Line, $\n] || {Line, _} <- Inner],
+                                  more_frames(lists:sum([Count || {_, Count} <- Cut])),
+                                  [[Line, $\n] || {Line, _} <- Outer]]).
 
 %% The lines, each a run of identical lines as one, with the count of the
 %% frames it stands for.
@@ -5134,9 +5233,17 @@ runs([Line | Lines], Line, Count) -> runs(Lines, Line, Count + 1);
 runs([Next | Lines], Line, Count) -> [{Line, Count} | runs(Lines, Next, 1)];
 runs([], Line, Count) -> [{Line, Count}].
 
-%% A trace's twelve lines, and the runs the cut leaves out.
-kept_lines(Runs) when length(Runs) > 12 -> lists:split(12, Runs);
-kept_lines(Runs) -> {Runs, []}.
+%% Appendix E.21: a trace's innermost lines, the runs the cut leaves out,
+%% which a line counts, `... 6 more frames`, and its outermost lines: all
+%% of them where they are twelve or fewer, and else nine and three of a
+%% whole stack, and twelve and none of one the host may have cut, Whole
+%% false.
+kept_lines(Runs, Whole) when length(Runs) > 12 ->
+    {Inner, Rest} = lists:split(case Whole of true -> 9; false -> 12 end, Runs),
+    {Cut, Outer} = lists:split(length(Rest) - case Whole of true -> 3; false -> 0 end, Rest),
+    {Inner, Cut, Outer};
+kept_lines(Runs, _Whole) ->
+    {Runs, [], []}.
 
 %% Appendix E.21: the line that counts the frames a cut left out, and none
 %% where it left none.
@@ -5324,8 +5431,8 @@ run_main(EntryPoint, Site, Options) ->
     %% where its backtrace depth names as many, eight by default, and keeps
     %% consecutive frames that return to one call as one; each raise reads
     %% the stack until it has kept that many, a run of one call whole, and a
-    %% fault's trace shows the innermost twelve (trace/1)
-    _ = erlang:system_flag(backtrace_depth, 64),
+    %% fault's trace shows twelve of its lines and a count (kept_lines/2)
+    _ = erlang:system_flag(backtrace_depth, ?BACKTRACE_DEPTH),
     Launch = launched(Options),
     Runner = erlang:self(),
     Reaper = erlang:spawn(fun() -> reaper(Runner) end),
@@ -7454,7 +7561,7 @@ note_compute(Caller, Alias) ->
 %% node's reason where the exchange brought its function and it did not run
 %% it, or `Unreachable` where no run is in progress to start it
 %% (asked_of_run/1). Between two launches there is no table, and no note.
--spec computed(reference(), {'NotLoaded', binary()} | 'Unreachable' | {'Other', binary()}) ->
+-spec computed(reference(), {'NotLoaded', ern_peer:lack()} | 'Unreachable' | {'Other', binary()}) ->
           ok.
 computed(Alias, Error) ->
     try dropped_note(Alias) catch error:badarg -> false end,

@@ -34,7 +34,9 @@
          compute/4, compute_anywhere/2, compute_anywhere/3, pick/0, utilization/2,
          utilization_answered/2, peers/0, utilizations/0, set_utilization/1, hold_utilization/3,
          hold_answer/3, drop_utilization/1, frame/2, restart_told/1, watchers_told/1, lacking/1,
-         failed/4, unstarted/2, time_limit/1, reach_lacked/2, foreign_lacked/1, lost/2]).
+         lacked_text/2, is_lack/1, failed/4, unstarted/2, time_limit/1, reach_lacked/2,
+         foreign_lacked/1, lost/2]).
+-export_type([lack/0]).
 
 -export_type([identity/0]).
 
@@ -85,6 +87,18 @@
 %% declaration.
 -type identity() :: {function, binary()} | {lambda, binary(), pos_integer()}
                   | {foreign, [binary()]}.
+
+%% Report §8.7, §12.7: what a node lacked of a spawn's or a compute's
+%% reach, as it crosses to the asking node, which writes its text naming
+%% the peer (lacked_text/2): a binding without its value, a host module
+%% that is not there, or that its host refused, a host function not in it,
+%% `seven/0`, a foreign declaration the node does not have, or a host
+%% module that was not there when the code that calls it arrived; Named
+%% the declaration's or the binding's qualified name, and each name as a
+%% line writes it.
+-type lack() :: {binding, binary()} | {undeclared, binary()}
+              | {module | refused | arrived_without, binary(), binary()}
+              | {function, binary(), binary(), binary()}.
 
 %%
 %% What the carrier gives
@@ -314,7 +328,7 @@ spawned(Name, Spawned, Wrap, Ms, Site) ->
                      after ern_rt:left_foreign()
                      end,
             erlang:demonitor(MonitorRef, [flush]),
-            started(Answer, Ref, Wrap)
+            started(Answer, Ref, Wrap, Name)
     end.
 
 spawn_answer({_, Ref} = Key, MonitorRef, Deadline) ->
@@ -340,13 +354,15 @@ given_up({_, Ref} = Key, Error) ->
         [] -> receive {Ref, Answer} -> Answer end
     end.
 
-started({spawned, Pid}, _Ref, none) ->
+started({spawned, Pid}, _Ref, none, _Name) ->
     {'Right', Pid};
-started({spawned, Pid}, Ref, Wrap) ->
+started({spawned, Pid}, Ref, Wrap, _Name) ->
     ern_rt:monitor(Pid, Wrap),
     Pid ! {ern_go, Ref},
     {'Right', Pid};
-started({failed, Error}, _Ref, _Wrap) ->
+started({failed, {'NotLoaded', Lack}}, _Ref, _Wrap, Name) ->
+    {'Left', {'NotLoaded', lacked_text(Lack, Name)}};
+started({failed, Error}, _Ref, _Wrap, _Name) ->
     {'Left', Error}.
 
 %% Report §8.7, Appendix E.27: a function run on the peer named, in a
@@ -648,11 +664,15 @@ frame(From, {answer, Ref, {spawned, Pid} = Answer})
     answered(From, Ref, Answer);
 frame(From, {answer, Ref, {failed, 'Unreachable'} = Answer}) when is_reference(Ref) ->
     answered(From, Ref, Answer);
-%% report §12.6: a peer's reason, and what it lacked, its words, read as
-%% UTF-8 as a site is
-frame(From, {answer, Ref, {failed, {Error, Text}} = Answer})
-  when is_reference(Ref), Error =:= 'Other' orelse Error =:= 'NotLoaded', is_binary(Text) ->
-    case ern_fs:is_utf8(Text) of
+%% report §12.6: a peer's reason, its words, and what it lacked, the names
+%% of a lack/0, read as UTF-8 as a site is
+frame(From, {answer, Ref, {failed, {'Other', Text}} = Answer}) when is_reference(Ref) ->
+    case is_text(Text) of
+        true -> answered(From, Ref, Answer);
+        false -> unreadable
+    end;
+frame(From, {answer, Ref, {failed, {'NotLoaded', Lack}} = Answer}) when is_reference(Ref) ->
+    case is_lack(Lack) of
         true -> answered(From, Ref, Answer);
         false -> unreadable
     end;
@@ -799,26 +819,74 @@ started_here(Kind, Unit, Foreigns, Site, Asked) ->
             not_loaded(Kind, Site, Lacked)
     end.
 
-%% Report §8.7, §12.5, §11.2: `NotLoaded(text)`, `text` what this node
-%% lacked, the words the gateway says after `was not loaded:`, so that the
-%% spawner is told what this node's terminal says (Appendix E.1); and what
-%% the gateway says of the spawn or the compute, the site the caller's
-%% words as they came, read as UTF-8 as the frame arrived (frame/2), and
-%% written as they are, as a fault's line and the end's lines write a site.
-not_loaded(Kind, Site, Lacked) ->
-    {{failed, lacking(Lacked)}, {not_loaded, Kind, Site, Lacked}}.
+%% Report §8.7, §12.5, §11.2: the `NotLoaded` that carries what this node
+%% lacked, Lack, of which the spawner makes its text (lacking/1); and what
+%% the gateway says of the spawn or the compute after `was not loaded:`,
+%% the same words with `here` (lacked_text/2), the site the caller's words
+%% as they came, read as UTF-8 as the frame arrived (frame/2), and written
+%% as they are, as a fault's line and the end's lines write a site.
+not_loaded(Kind, Site, Lack) ->
+    {{failed, lacking(Lack)}, {not_loaded, Kind, Site, lacked_text(Lack, here)}}.
 
-%% Report §8.7, Appendix E.1: the `NotLoaded` that carries what this node
-%% lacked, as it says it.
--spec lacking(iodata()) -> {'NotLoaded', binary()}.
-lacking(Lacked) ->
-    {'NotLoaded', iolist_to_binary(Lacked)}.
+%% Report §8.7, §12.7: the `NotLoaded` a peer is answered, carrying what
+%% this node lacked as data, of which the peer's node makes the text that
+%% names this node (lacked_text/2).
+-spec lacking(lack()) -> {'NotLoaded', lack()}.
+lacking(Lack) ->
+    {'NotLoaded', Lack}.
+
+%% Report §8.7, Appendix E.1: what a node lacked, as the words of
+%% `NotLoaded`'s text and of the node's own line, one writer for both:
+%% Where is `here` on the node that lacked it, whose line names its host
+%% `the host`, and the name the asking node's configuration gives the peer
+%% on that node, `on the peer b` and `its host`. Each name of a lack is
+%% the peer's text, its controls shown once more where it crosses.
+-spec lacked_text(lack(), here | binary()) -> binary().
+lacked_text(Lack, Where) ->
+    ern_show:controls(iolist_to_binary(lacked_words(Lack, Where)), line).
+
+lacked_words({binding, Named}, Where) ->
+    ["the binding ", Named, " has no value ", where(Where)];
+lacked_words({module, Named, Module}, Where) ->
+    [called_module(Module, Named), "is not ", where(Where)];
+lacked_words({refused, Named, Module}, here) ->
+    [called_module(Module, Named), "is here and the host refused it"];
+lacked_words({refused, Named, Module}, Peer) ->
+    [called_module(Module, Named), "is ", where(Peer), " and its host refused it"];
+lacked_words({function, Named, Module, Function}, Where) ->
+    [called_module(Module, Named), "has no function ", Function, " ", where(Where)];
+lacked_words({undeclared, Named}, here) ->
+    ["this node does not have ", Named];
+lacked_words({undeclared, Named}, Peer) ->
+    ["the peer ", Peer, " does not have ", Named];
+lacked_words({arrived_without, Named, Module}, Where) ->
+    [called_module(Module, Named), "was not ", where(Where), " when its code arrived"].
+
+where(here) -> "here";
+where(Peer) -> ["on the peer ", Peer].
+
+%% Report §12.6: whether a peer's answer of what it lacked is one a peer's
+%% runtime writes, each name text, read as UTF-8 as a site is (frame/2,
+%% ern_rt's answer_taken/1).
+-spec is_lack(term()) -> boolean().
+is_lack({Kind, Named}) when Kind =:= binding; Kind =:= undeclared ->
+    is_text(Named);
+is_lack({Kind, Named, Module}) when Kind =:= module; Kind =:= refused;
+                                    Kind =:= arrived_without ->
+    is_text(Named) andalso is_text(Module);
+is_lack({function, Named, Module, Function}) ->
+    is_text(Named) andalso is_text(Module) andalso is_text(Function);
+is_lack(_) ->
+    false.
+
+is_text(Text) ->
+    is_binary(Text) andalso ern_fs:is_utf8(Text).
 
 %% Report §8.7, §12.5: a spawn or a compute frame, read by frame/2 and handed to
 %% the exchange, that this node starts no process for, answered with Error,
 %% `NotLoaded(text)` or `Other(text)`, as frame/2 answers one; and what the
 %% node says of it, Lacked being what it lacked or why it did not start it.
--spec failed(pid(), #spawn{} | #compute{}, {'NotLoaded', binary()} | {'Other', binary()},
+-spec failed(pid(), #spawn{} | #compute{}, {'NotLoaded', lack()} | {'Other', binary()},
              iodata()) ->
           {not_loaded, spawn | compute, binary(), iodata()}.
 failed(From, #spawn{ref = Ref} = Body, Error, Lacked) ->
@@ -846,15 +914,15 @@ time_limit(#spawn{ms = Ms}) -> Ms;
 time_limit(#compute{ms = Ms}) -> Ms.
 
 %% Report §12.7: what this node lacks of a reach a peer gave, before any of
-%% its code crosses, or none: the first foreign declaration whose module is
-%% not here, or whose function is not in it, each a #foreign_function{}
-%% whose names, its module and its function are text, then the first
-%% binding without its value here, each `{QualifiedName, Hash}`. The names
-%% are a peer's text, which makes no atom here where none is; a host module
-%% or function is written as the host writes its atom (host_name/1), and
-%% each name with its controls shown, as a foreign function's name a spawn
-%% gives is.
--spec reach_lacked([{[binary()], binary()}], [#foreign_function{}]) -> iolist() | none.
+%% its code crosses, a lack/0, or none: the first foreign declaration whose
+%% module is not here, or whose function is not in it, each a
+%% #foreign_function{} whose names, its module and its function are text,
+%% then the first binding without its value here, each `{QualifiedName,
+%% Hash}`. The names are a peer's text, which makes no atom here where none
+%% is; a host module or function is written as the host writes its atom
+%% (host_name/1), and each name with its controls shown, as a foreign
+%% function's name a spawn gives is.
+-spec reach_lacked([{[binary()], binary()}], [#foreign_function{}]) -> lack() | none.
 reach_lacked(Bindings, Foreigns) ->
     case first_lacked([foreign_lacked(Foreign) || Foreign <- Foreigns]) of
         none ->
@@ -871,7 +939,7 @@ reach_lacked(Bindings, Foreigns) ->
 %% implementation (host_lacked/4), or none. A unit an exchange makes asks
 %% it of each foreign function its definitions call beyond the reach
 %% (ern_arrival).
--spec foreign_lacked(#foreign_function{}) -> iolist() | none.
+-spec foreign_lacked(#foreign_function{}) -> lack() | none.
 foreign_lacked(#foreign_function{qualified_name = QualifiedName, scheme = Scheme,
                                  host_module = HostModule, host_function = HostFunction}) ->
     host_lacked(HostModule, HostFunction, ern_canonical:scheme_arity(Scheme),
@@ -880,12 +948,12 @@ foreign_lacked(#foreign_function{qualified_name = QualifiedName, scheme = Scheme
 %% Report §8.7, §12.7: what this node lacks of the host's function a
 %% foreign declaration calls, Named the declaration's name as a line writes
 %% it: its module, a module here that the host refused to load, or the
-%% function in it at the declaration's arity, or none; the module is
-%% loaded first where it is on the code path, as the declaring module's
+%% function in it at the declaration's arity, a lack/0, or none; the module
+%% is loaded first where it is on the code path, as the declaring module's
 %% call would load it, so that its name and its functions' are atoms here
 %% once it answers none.
 host_lacked(HostModule, HostFunction, Arity, Named) ->
-    Module = called_module(HostModule, Named),
+    Module = host_name(HostModule),
     case is_present(HostModule) andalso code:ensure_loaded(binary_to_atom(HostModule)) of
         {module, Loaded} ->
             Exported = case existing_atoms([HostFunction]) of
@@ -893,21 +961,24 @@ host_lacked(HostModule, HostFunction, Arity, Named) ->
                            none -> false
                        end,
             case Exported of
-                true -> none;
-                false -> [Module, "has no function ", host_name(HostFunction), "/",
-                          integer_to_list(Arity), " here"]
+                true ->
+                    none;
+                false ->
+                    {function, Named, Module,
+                     iolist_to_binary([host_name(HostFunction), "/", integer_to_list(Arity)])}
             end;
         %% report §8.7: a file here that the host refuses to load, whose
         %% reason the host's report beside the line gives (§12.3)
         {error, Refused} when Refused =/= nofile ->
-            [Module, "is here and the host refused it"];
+            {refused, Named, Module};
         _ ->
-            [Module, "is not here"]
+            {module, Named, Module}
     end.
 
-%% The host's module a line names first, by the declaration that calls it.
-called_module(HostModule, Named) ->
-    ["the module ", host_name(HostModule), ", which ", Named, " calls, "].
+%% The host's module a line names first, written (host_name/1), by the
+%% declaration that calls it.
+called_module(Module, Named) ->
+    ["the module ", Module, ", which ", Named, " calls, "].
 
 %% Report Appendix E.27, §12.3: a host module or function, a peer's text or
 %% the text of this node's atom, as the host writes the atom of that name,
@@ -1023,7 +1094,7 @@ lacked_host_function(Called, QualifiedName) ->
                                       host_function = ern_namespace:text_segment(HostFunction)},
                                     Named);
                 [] ->
-                    ["this node does not have ", Named]
+                    {undeclared, Named}
             end;
         Implementations ->
             first_lacked([host_lacked(atom_to_binary(HostModule), atom_to_binary(HostFunction),
@@ -1045,13 +1116,13 @@ first_lacked(Asked) ->
 %% unit's code still calls the fault for.
 linked_to_fault(#foreign_function{host_module = HostModule} = Declaration, Named) ->
     case foreign_lacked(Declaration) of
-        none -> [called_module(HostModule, Named), "was not here when its code arrived"];
+        none -> {arrived_without, Named, host_name(HostModule)};
         Lacked -> Lacked
     end.
 
 %% A binding of the reach without its value here, as what this node lacked.
 absent({QualifiedName, _}) ->
-    ["the binding ", qualified_text(QualifiedName), " has no value here"].
+    {binding, qualified_text(QualifiedName)}.
 
 %% A spawn's answer, taken only from the peer the spawn went to: handed to
 %% the process that waits for it, where it lives; where it does not, or none

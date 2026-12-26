@@ -70,7 +70,9 @@ The system processes of §8.2, what each does with what its module asks.
 
 **Text from the host.** Text the host gives a program is UTF-8, or is an error of the function that met it: a value where the function's type carries one, and a fault of the process that asked where it does not. Nothing is left out for its bytes; where a whole cannot be given as text, a directory's listing, the error names it.
 
-**Standard input.** Standard input is read as UTF-8, whatever the host's locale. `stdin` answers each request with the next line, without its line feed and without one carriage return before the line feed, and with `None` at end of input. A last line without a line feed is a line, and keeps a carriage return it ends in. A line that is not UTF-8 faults the process that asked for it with `Fault("the standard input is not UTF-8")`. A standard input that cannot be read as lines or bytes faults the process that asked for the line or the bytes with `Fault("the standard input could not be read: r")`, `r` the host's reason, but one that is a directory, or a descriptor open for writing alone, answers no read, and the process that asked waits without end; keys are **Keys**'s.
+**Standard input.** Standard input is read as UTF-8, whatever the host's locale. `stdin` answers each request with the next line, without its line feed and without one carriage return before the line feed, and with `None` at end of input. A last line without a line feed is a line, and keeps a carriage return it ends in. A line that is not UTF-8 faults the process that asked for it with `Fault("the standard input is not UTF-8: l")`, `l` the line, each byte past ASCII written `\xHH` as §11 writes one, with a `chars_limit` of 80 (§12.3): `the standard input is not UTF-8: caf\xE9`.
+
+A standard input that cannot be read as lines or bytes faults the process that asked for the line or the bytes with `Fault("the standard input could not be read: r")`, `r` the host's reason, but one that is a directory, or a descriptor open for writing alone, answers no read, and the process that asked waits without end; keys are **Keys**'s.
 
 A request for bytes is answered with what has arrived, at least one byte, and `None` at end of input. A line is read whole however long it is. Lines and bytes are read from one stream, each request taking up where the one before it stopped.
 
@@ -156,9 +158,9 @@ A function of the program's that foreign code calls faults as it would anywhere,
 
 A mismatch at a check of §8.4 faults the calling process: `Fault("the return of foreign function m:f/n does not match T")`, `Fault("reply does not match T")`, and an argument foreign code gives an Ernest function with the cause §8.4 states.
 
-A return's cause names after `T` the first part of the return that fails and the host's term there, `the return of foreign function m:f/n does not match List(#(Int, String)): element 3, field 2, is three`, the term as the host writes one in a cause (§11.2), with a `chars_limit` of 80, which ends what it cuts with `...`. The parts are named from the outside in: a list's element and a tuple's or a constructor's field by its place from 1, a map's key as `a key` and the value of one as `the value of key K`, `K` the key's term, and a set's element as `a member`. A return that fails whole names no part, `does not match Int: is ok`.
+Each such cause, and a message's (below), names after the type the first part of the value that fails and the host's term there, `the return of foreign function m:f/n does not match List(#(Int, String)): element 3, field 2, is three`, the term as the host writes one in a cause (§11.2), with a `chars_limit` of 80, which ends what it cuts with `...`. The parts are named from the outside in: a list's element and a tuple's or a constructor's field by its place from 1, a map's key as `a key` and the value of one as `the value of key K`, `K` the key's term, and a set's element as `a member`. A value that fails whole names no part, `does not match Int: is ok`.
 
-A message foreign code sends that does not match the type its address crossed at, `M`, faults the receiver on delivery (§8.4): `Fault("message does not match M")`.
+A message foreign code sends that does not match the type its address crossed at, `M`, faults the receiver on delivery (§8.4), `Fault("message does not match M")` with the part that fails: `message does not match Ends.Msg: field 1, is <<"5">>`.
 
 Each names the declared type, an alias as its expansion (§3.12). A type name in it is written whole from the root, as a trace writes a name (§4.2), whichever module's crossing made the check, and a type variable in it is written `a`, `b` and on in the order the variables stand in the type, whatever names the declaration writes (Appendix H), and with its mark where §11.5 prints one. Each check reaches as far as §8.4 has it reach: its **What is checked** and **Type variables** say what crosses unchecked.
 
@@ -170,9 +172,9 @@ What the end of §8.6 does beyond its rules: a signal before the runtime takes s
 
 A signal that comes before the runtime can take signals, in the host's first fraction of a second, may be lost, or may end the program as the host ends it, with status 0 and a line of the host's own. At the host's interrupt, and at a termination during the end's flush (§8.6), output the system processes have not yet written may be lost. The runtime prints nothing of its own about a signal.
 
-**A deadlock's report** (§8.6, §11.2) lists the waiting processes beneath the trace, the faulting process left out, in lines indented by four spaces as a frame of the trace is. Where the faulting process waits in a call, its trace's first line names the callee's spawn site as a listed line does, `Forgot.main:21 on Forgot.main:19`.
+**A deadlock's report** (§8.6, §11.2) lists the waiting processes beneath the trace, the faulting process left out, in lines indented by four spaces as a frame of the trace is. Where the faulting process waits in a call, its trace's first line names the callee's spawn site and counts the messages its mailbox holds as a listed line does, `Forgot.main:21 on Forgot.main:19`.
 
-A line stands for each group of processes that share a spawn site, a waiting frame (Appendix E.21) and a callee's site; a group that waits in a `receive` has no callee. The line gives the group's count, its site, its frame where the stack shows one, and, where the group waits in a call (§6.6), `on` and the callee's spawn site (§6.9): `3 processes of Dinner.table:40 wait in Dinner.take:112`, `1 process of Dead.main:7 waits in Dead.work:14`, `1 process of Mutual.main:6 waits in Mutual.firstLoop:20 on Mutual.main:7`. A listener, a socket, a running program and an open file (Appendix E.17, E.18, E.23) are among the processes listed, and their stacks show no frame: `2 processes of Tcp.listen wait`.
+A line stands for each group of processes that share a spawn site, a waiting frame (Appendix E.21) and a callee's site; a group that waits in a `receive` has no callee. The line gives the group's count, its site, its frame where the stack shows one, and, where the group waits in a call (§6.6), `on` and the callee's spawn site (§6.9): `3 processes of Dinner.table:40 wait in Dinner.take:112`, `1 process of Dead.main:7 waits in Dead.work:14`, `1 process of Mutual.main:6 waits in Mutual.firstLoop:20 on Mutual.main:7`. Where messages wait in the group's mailboxes, the line ends with how many they hold together: `1 process of Pool.main:30 waits in Pool.lock:10, 3 messages queued`. A listener, a socket, a running program and an open file (Appendix E.17, E.18, E.23) are among the processes listed, and their stacks show no frame: `2 processes of Tcp.listen wait`.
 
 The lines are ordered by their sites, then by their frames and then by their callees' sites, each compared by its name's code points and then by its line as a number, one without a line first, and a group without a frame or without a callee before one with it: `Dead.alpha:9` before `Dead.alpha:10`.
 
@@ -228,17 +230,20 @@ It follows no link at `ernest.pid`, and one that starts and finds a link there r
 - that a peer connected;
 - that a peer ended;
 - that a peer was lost, and whether it fell silent or closed;
+- that a peer it dialed was not reached, and why;
 - that a peer was refused for its key, for answering the dial of another peer, for standing on another floor, or for the node's full table of processes;
 - that a connection was refused for the node's full table of ports;
 - that a connection waits at the limit of open files;
 - that a living connection was replaced by another from the same node;
 - what a reload did.
 
-An attached shell's own node says nothing of the end or the loss of the node its session runs on (§11.2).
+An attached shell's own node says nothing of the end or the loss of the node its session runs on, nor of a dial of it that fails (§11.2).
 
 Each line names the peer by its name in `ernest.conf`, by its key's digest where it is not listed, and by the address its connection came from where the node refused the connection before the TLS handshake gave the key: `a connection from 10.0.0.7:53114 was refused: this node's table of processes is full`. A node refused for a name its key does not give is named by the name it gave, `a node named ghost@node.ernest was refused: its key gives another name`.
 
 A connection's lines read `the peer store connected`, `the peer store ended`, `the peer store was lost: it fell silent`, `the peer store was lost: it closed` and `the peer store's connection was replaced by another from the same node`. A line of a connection the node did not take names no peer. Each is written as `ern run` writes a fault's line, its time first where standard error is neither a terminal nor a journal (§11.2). A node says which address and port it listens on as it starts to, `listening on 127.0.0.1:51204`, once.
+
+A dial that fails is said by the node that dialed, with the host's reason in the words of `Io.errorText` (Appendix E.1), `the peer foo was not reached: connection refused` or `the peer foo was not reached: non-existing domain`. Where the node dialed ends the connection before it stands, as one that refuses the key does, the line says `it closed the connection`, and where nothing answers before the dial is given up (§8.7), `it did not answer`. The line is said once, and again only where a dial of that peer fails for another reason or the peer has connected since. A dial that one of the lines below says has that line alone.
 
 A dial answered by another listed peer than the one dialed is refused by the dialing node, which says which peer answered the dial of which, `the peer c was refused: it answered the dial of the peer b`; the answering node says nothing. A dial answered by a node that is not listed is refused so too, `a node with the key … was refused: no peer has its key; it answered the dial of the peer b`. A dial from another floor is refused by the node dialed, which alone says so.
 
@@ -299,7 +304,7 @@ How the definitions a spawn or a compute needs cross to a peer that lacks them (
 
 **The exchange.** A spawn's frame, or a compute's, names its function by its identity. A peer that holds the identity starts the process without an exchange, as §8.7 says. One that lacks it asks the spawner's node for the function's reach. The node answers with the identities the function references, transitively, code and types, and the foreign functions it reaches, each by its name with the host's module and function its declaration names and the line it is declared at.
 
-The peer answers with the identities it lacks, among them a definition it holds in no unit that exports its function (§11.1), or with `NotLoaded(text)` (§8.7) where it lacks the module a foreign declaration names, or the function in it, or a binding of the reach has no value there. The node then sends each lacking definition as a *code frame*, dependencies first, which carries the definition's canonical form (Appendix H) with the definition's name where the form does not hold it and the lines of its source, and never compiled code.
+The peer answers with the identities it lacks, among them a definition it holds in no unit that exports its function (§11.1), or with what it lacks, of which the node makes the text of `NotLoaded` (§8.7), where it lacks the module a foreign declaration names, or the function in it, or a binding of the reach has no value there. The node then sends each lacking definition as a *code frame*, dependencies first, which carries the definition's canonical form (Appendix H) with the definition's name where the form does not hold it and the lines of its source, and never compiled code.
 
 The peer waits for the reach and its code frames until the furthest of the deadlines of the frames that wait on them, each frame's `ms` counted from the frame's coming. When that passes it drops the exchange and those frames, says that the spawn or the compute was not loaded, its time run out before the function's reach and code arrived, and answers nothing.
 

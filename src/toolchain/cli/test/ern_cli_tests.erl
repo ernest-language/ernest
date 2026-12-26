@@ -4853,10 +4853,11 @@ deadlock_faults_the_entry_process_test() ->
 %% of one spawn site, one waiting frame and one callee's site, with their
 %% count, in the order of the sites, the frame the first of the program's
 %% in the process's stack: two accounts each calling the other, each line
-%% naming the other's site, and three workers of one site waiting in one
-%% frame, in a receive, which have no callee, under `ern run`, and under
-%% `ern test`, where the deadlock is the test's fault. Written with the
-%% code
+%% naming the other's site and the count of the messages its mailbox
+%% holds, the other's request, and three workers of one site waiting in
+%% one frame, in a receive, which have no callee and no message, under
+%% `ern run`, and under `ern test`, where the deadlock is the test's fault.
+%% Written with the code, and again for the messages
 deadlock_lists_the_waiting_test() ->
     Dir = tmp(),
     Program = "type AccountMsg = Peer(Address(AccountMsg)) | Audit(Reply(Int))\n"
@@ -4878,8 +4879,10 @@ deadlock_lists_the_waiting_test() ->
               "    send(b, Peer(a));\n"
               "    List.forEach([1, 2, 3], fn(_) = { let _ = spawn(worker); Unit })\n"
               "}\n",
-    Waiting = <<"    1 process of Locks.locked:14 waits in Locks.audited:9 on Locks.locked:15\n"
-                "    1 process of Locks.locked:15 waits in Locks.audited:9 on Locks.locked:14\n"
+    Waiting = <<"    1 process of Locks.locked:14 waits in Locks.audited:9 on Locks.locked:15,"
+                " 1 message queued\n"
+                "    1 process of Locks.locked:15 waits in Locks.audited:9 on Locks.locked:14,"
+                " 1 message queued\n"
                 "    3 processes of Locks.locked:18 wait in Locks.worker:12\n">>,
     write(Dir, "src/locks.ern",
           Program ++ "export fn main() : Unit receiving Waits = {\n"
@@ -4975,8 +4978,9 @@ deadlock_lines_by_number_test() ->
 %% process by its site, the entry point's name with no line: four clients
 %% of one site waiting in one frame, two calling one server, one another
 %% and one main, the lines ordered by the callees' sites, main's first, as
-%% one without a line, and the servers' lines as numbers, 9 before 10.
-%% Written with the code
+%% one without a line, and the servers' lines as numbers, 9 before 10, each
+%% server's line with the requests its mailbox holds, `1 message queued`
+%% and `2 messages queued`. Written with the code
 deadlock_lines_by_callee_test() ->
     Dir = tmp(),
     write(Dir, "src/split.ern",
@@ -4999,8 +5003,8 @@ deadlock_lines_by_callee_test() ->
     ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
     {1, _, Errors} = streams_of(["run", Dir ++ "/build/split.erc"]),
     {_, Listed} = deadlock_listed(<<"Split.main faulted: deadlock\n">>, "Split.main", Errors),
-    ?assertEqual(<<"    1 process of Split.split:9 waits in Split.server:2\n"
-                   "    1 process of Split.split:10 waits in Split.server:2\n"
+    ?assertEqual(<<"    1 process of Split.split:9 waits in Split.server:2, 1 message queued\n"
+                   "    1 process of Split.split:10 waits in Split.server:2, 2 messages queued\n"
                    "    1 process of Split.split:11 waits in Split.client:4 on Split.main\n"
                    "    1 process of Split.split:11 waits in Split.client:4 on Split.split:9\n"
                    "    2 processes of Split.split:11 wait in Split.client:4 on Split.split:10\n">>,
@@ -5215,7 +5219,7 @@ callee_killed_by_its_case_end_test() ->
     ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
     ?assertEqual({1, <<"crowd: faulted: deadlock\n"
                        "    Crowd.crowd:14\n"
-                       "    1 process of Crowd.crowd:11 waits in Crowd.held:3\n"
+                       "    1 process of Crowd.crowd:11 waits in Crowd.held:3, 1 message queued\n"
                        "    100 processes of Crowd.crowd:12 wait in Crowd.worker:8\n"
                        "    1 process of Crowd.crowd:13 waits in Crowd.caller:5 on Crowd.crowd:11\n"
                        "1 case, 1 failed\n">>},
@@ -7827,6 +7831,40 @@ test_ends_answers_test() ->
                  " started by the case \"restart\"">>],
     Lines = binary:split(ern_helpers:unnumbered(Errors), <<"\n">>, [global]),
     ?assertMatch([_, _, _], [Line || Line <- Lines, lists:member(Line, Started)]).
+
+%% report §6.9, §12.4, §12.3: a process the host ended, here by foreign
+%% code's exit signal, is reported with `ended by the host` and the
+%% host's term, and not as a fault of the program's own: `ern run`'s line
+%% for the entry process, `ern test`'s case line for a case's own process,
+%% and the line of a process a case started. Written with the code
+ended_by_the_host_test() ->
+    Dir = tmp(),
+    write(Dir, "src/host.ern",
+          "foreign fn stop(process : Process, reason : Foreign.Term) : Bool = \"erlang:exit/2\"\n"
+          "type Waits = Waits\n"
+          "fn ended() : Unit receiving Waits = {\n"
+          "    let _ = stop(Process.current(), Foreign.atom(\"boom\"));\n"
+          "    receive { Waits -> Unit }\n"
+          "}\n"
+          "export fn main() : Unit receiving Waits = ended()\n"
+          "let ends = Test.Case(name = \"ends\",\n"
+          "    run = fn() : Test.Result receiving Waits = { ended(); Test.Passed })\n"
+          "let other = Test.Case(name = \"other\",\n"
+          "    run = fn() : Test.Result receiving Waits = {\n"
+          "    let _ = spawn(ended);\n"
+          "    Test.Passed\n"
+          "})\n"),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    {1, _, Errors} = streams_of(["run", Dir ++ "/build/host.erc"]),
+    ?assertMatch({_, _}, binary:match(Errors, <<"Host.main ended by the host: boom\n">>)),
+    ?assertEqual(nomatch, binary:match(Errors, <<"faulted">>)),
+    {1, Tested} = said(["test", Dir ++ "/build/host.erc"]),
+    ?assertMatch({_, _}, binary:match(Tested, <<"ends: ended by the host: boom\n">>)),
+    ?assertMatch({_, _}, binary:match(ern_helpers:unnumbered(Tested),
+                                      <<"the process <process.N> of Host.other:12 ended by the"
+                                        " host: boom, started by the case \"other\"\n">>)),
+    ?assertMatch({_, _}, binary:match(Tested, <<"other: passed\n2 cases, 1 failed\n">>)),
+    ?assertEqual(nomatch, binary:match(Tested, <<"faulted">>)).
 
 %% report Appendix E.24: before it asks `check`, `Test.reaches` answers
 %% `Failed("the caller's own process")` where one of the processes is the

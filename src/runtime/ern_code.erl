@@ -56,7 +56,7 @@
 %% every run of the host: `ern test` over a directory runs many (§11.2).
 -module(ern_code).
 
--export([ensure_loaded/1, own_loaded/1, own_file/1, own_builds/0, load_runtime/0,
+-export([ensure_loaded/1, own_loaded/1, own_file/1, own_builds/0, is_library/1, load_runtime/0,
          without_application/1, own_modules/0, absent_calls/1, load/4, documented/1, chunk/1,
          chunks/0, loaded/2, loaded/3, unloaded/1, spawnable/1, holders/1, linkable/1,
          holder_with_value/1, holder/1, is_constant/1, grounded/1, forms/1, recorded/2,
@@ -177,6 +177,38 @@ own_builds() ->
     [ern_tree:build(Build)
      || Build <- ["shell", "libs/ansi", "libs/markdown", "libs/ets", "libs/crypto"]].
 
+%% Appendix E.21, report §11.2: whether a unit is a module of the standard
+%% library's or of a library of the toolchain's own (Appendix G), by where
+%% the toolchain holds it: the host loaded it from a file under the tree's
+%% build of the standard library or of its libraries (library_roots/0). A
+%% unit no such file holds, a program's, a session's input or one an
+%% exchange made, is none. A loaded unit's file is the host's table's, read
+%% without a call of the host's code server, since `:processes` asks this
+%% of each frame of every process.
+-spec is_library(module()) -> boolean().
+is_library(Unit) ->
+    case code:is_loaded(Unit) of
+        {file, File} when is_list(File) ->
+            lists:any(fun(Root) -> lists:prefix(Root, File) end, library_roots());
+        _ ->
+            false
+    end.
+
+%% The tree's builds of the standard library and of its libraries, each
+%% its path with a `/` after it (ern_tree:build/1), found once in a host's
+%% life as own_modules/0 finds the toolchain's own: at a run's start
+%% (load_runtime/0), or at the first ask in a host where no run has
+%% started.
+library_roots() ->
+    case persistent_term:get({?MODULE, library_roots}, none) of
+        none ->
+            Roots = [ern_tree:build(Build) ++ "/" || Build <- ["stdlib", "libs"]],
+            persistent_term:put({?MODULE, library_roots}, Roots),
+            Roots;
+        Roots ->
+            Roots
+    end.
+
 %% Report §12: what a run loads at its start, so that the limit of open
 %% files leaves its system processes, a fault's report and its end able to
 %% run: the toolchain's own Erlang of the run's side (ern_tree:run_code/0),
@@ -188,13 +220,14 @@ own_builds() ->
 %% calls are loaded at their first call. The libraries' shims are on the
 %% host's code path from here, first after the toolchain's own and before
 %% the load path's other directories (ern_cli:host_path/1). The toolchain's
-%% own modules, which tell the host's apart here, are found here for the
-%% host's life (own_modules/0).
+%% own modules and the libraries' roots are found here for the host's life
+%% (own_modules/0, library_roots/0).
 -spec load_runtime() -> ok.
 load_runtime() ->
     ok = code:add_pathsz([without_application(Library) || Library <- ern_tree:libraries()]),
     Files = ern_tree:run_code(),
     Own = own_modules(),
+    _ = library_roots(),
     Host = [Called || File <- Files, Called <- absent_calls(File), not is_map_key(Called, Own)],
     ok = code:ensure_modules_loaded([list_to_atom(filename:basename(File, ".beam"))
                                      || File <- Files]),

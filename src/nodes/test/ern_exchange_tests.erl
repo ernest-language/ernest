@@ -714,9 +714,9 @@ pool_test() ->
 %% reach calls, or the function in it, or the value of a binding it names,
 %% the spawn is answered NotLoaded before any code crosses, no lacks
 %% asked, and the node says what it lacked, the names the peer's text,
-%% which make no atom here; report §8.7, Appendix E.1: `NotLoaded(text)`
-%% carries the words the node writes after `was not loaded:`, each of the
-%% three
+%% which make no atom here; report §8.7, Appendix E.1: `NotLoaded` carries
+%% what the node lacked, whose text with `here` is the words the node
+%% writes after `was not loaded:`, each of the three
 %%
 %% Report Appendix E.27: a host module and function are written as the host
 %% writes them, quoted where the host quotes an atom, and a quoted name on
@@ -779,8 +779,11 @@ not_loaded_from_reach() ->
               <<"the module 'Ern.ExchangeQuoted', which Exabsent.valid calls, has no function"
                 " 'valid?'/0 here">>,
               <<"the module 'Ern\\nAbsent\\u{202E}', which Exabsent.shown calls, is not here">>],
-    ?assertEqual({answered, [{{failed, {'NotLoaded', Text}}, []} || Text <- Lacked]},
-                 receive {answered, _} = Got -> Got end),
+    %% report §8.7, Appendix E.1: the answer carries what this node lacked,
+    %% whose text the spawner writes, here as this node says it
+    {answered, Answered} = receive {answered, _} = Got -> Got end,
+    ?assertEqual(Lacked, [ern_peer:lacked_text(Lack, here)
+                          || {{failed, {'NotLoaded', Lack}}, []} <- Answered]),
     ?assertEqual([<<"the node nohost's spawn at M.f:1 was not loaded: ", Text/binary, "\n">>
                   || Text <- Lacked],
                  Said()),
@@ -992,7 +995,7 @@ joined_peer_lost_test() ->
     {Said, Options} = stderr_kept(),
     ?assertEqual(ok, run(Main, Options)),
     Text = <<"the binding Exjoined.note has no value here">>,
-    ?assertEqual({joined, {failed, {'NotLoaded', Text}}, []},
+    ?assertEqual({joined, {failed, {'NotLoaded', {binding, <<"Exjoined.note">>}}}, []},
                  receive {joined, _, _} = Got -> Got end),
     ?assertEqual([<<"the node nohost's spawn at M.f:1 was not loaded: ", Text/binary, "\n">>],
                  Said()).

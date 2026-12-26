@@ -158,8 +158,24 @@ without_return(Line) ->
 answer_line(Reply, Text) ->
     case ern_fs:is_utf8(Text) of
         true -> ern_rt:answer(Reply, {'Some', Text});
-        false -> ern_rt:refuse(Reply, not_utf8())
+        false -> ern_rt:refuse(Reply, iolist_to_binary([not_utf8(), ": ", bytes_text(Text, 80)]))
     end.
+
+%% Report §12.1, §12.3, §11: a line that is not UTF-8 as its cause names
+%% it, each byte past ASCII written `\xHH`, `caf\xE9`, and the text cut at
+%% Limit characters, which ends what it cuts with `...`, as the host's
+%% `chars_limit` does, so that a long line is never written whole.
+bytes_text(Bytes, Limit) ->
+    bytes_text(Bytes, Limit, []).
+
+bytes_text(<<>>, _Limit, Acc) ->
+    iolist_to_binary(lists:reverse(Acc));
+bytes_text(_Bytes, Limit, Acc) when Limit =< 0 ->
+    iolist_to_binary(lists:reverse(Acc, ["..."]));
+bytes_text(<<Byte, Rest/binary>>, Limit, Acc) when Byte < 16#80 ->
+    bytes_text(Rest, Limit - 1, [Byte | Acc]);
+bytes_text(<<Byte, Rest/binary>>, Limit, Acc) ->
+    bytes_text(Rest, Limit - 4, [io_lib:format("\\x~2.16.0B", [Byte]) | Acc]).
 
 %% Report §12.1: what has arrived, at least one byte, or None at the end,
 %% and what is unread after it; report §6.9: a read dropped leaves what
@@ -202,14 +218,14 @@ input_unreadable(Error) ->
     end_with_fault(unreadable(Error)).
 
 %% Report §12.1, §11.8: whether a fault's cause is one of standard input's,
-%% which ends a shell as it ends a run, by its input and not by a defect.
+%% which ends a shell as it ends a run, by its input and not by a defect: a
+%% read that failed, a line that is not UTF-8 with the line, and keys that
+%% are not, without one.
 -spec by_input(binary()) -> boolean().
 by_input(Cause) ->
-    Prefix = unreadable(),
-    case Cause of
-        <<Prefix:(byte_size(Prefix))/binary, _/binary>> -> true;
-        _ -> Cause =:= not_utf8()
-    end.
+    lists:any(fun(Prefix) -> string:prefix(Cause, Prefix) =/= nomatch end,
+              [unreadable(), <<(not_utf8())/binary, ": ">>])
+        orelse Cause =:= not_utf8().
 
 %% The input as it arrives, for one request: at least one byte, eof, or
 %% {error, Error}. The input is open from the request to its first answer,

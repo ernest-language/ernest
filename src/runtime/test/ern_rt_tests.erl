@@ -96,9 +96,33 @@ stdin_stream_test() ->
                        end, <<"main">>, ern_helpers:quiet(#{stdin => Next}))),
     ?assertEqual([{'Some', <<"ab">>}, {'Some', <<"cd">>}, {'Some', <<>>}, {'Some', <<"rest">>},
                   {'Some', <<"ok">>}], ern_waits:wait(got)),
-    ?assertMatch({'Down', _, {'Fault', <<"the standard input is not UTF-8">>}, _},
+    ?assertMatch({'Down', _, {'Fault', <<"the standard input is not UTF-8: \\xFF">>}, _},
                  ern_waits:wait(down)),
     ?assertEqual([{'Some', <<"next">>}, 'None', 'None'], ern_waits:wait(after_fault)).
+
+%% report §12.1: a line that is not UTF-8 faults the process that asked
+%% for it with the line, each byte past ASCII written `\xHH`,
+%% `caf\xE9`, and a line of more than 80 characters so written cut,
+%% `...` after what is kept. Written with the code
+stdin_line_not_utf8_test() ->
+    Next = queued_input([<<"caf", 16#E9, "\n">>, <<(binary:copy(<<16#E9>>, 30))/binary, "\n">>],
+                        fun() -> eof end),
+    Line = fun() ->
+               ern_rt:call_forever(ern_rt:system_process(stdin), fun(Reply) ->
+                                                                     {'ReadLine', Reply}
+                                                                 end)
+           end,
+    Asked = fun() ->
+                _ = ern_rt:spawn_monitored(Line, fun(Down) -> {down, Down} end, <<"asker">>),
+                receive {down, {'Down', _, Reason, _}} -> Reason end
+            end,
+    Self = self(),
+    ?assertEqual(ok, ern_rt:run_main(fun() -> Self ! {reasons, [Asked(), Asked()]} end,
+                                     <<"main">>, ern_helpers:quiet(#{stdin => Next}))),
+    ?assertEqual([{'Fault', <<"the standard input is not UTF-8: caf\\xE9">>},
+                  {'Fault', iolist_to_binary(["the standard input is not UTF-8: ",
+                                              lists:duplicate(20, "\\xE9"), "..."])}],
+                 ern_waits:wait(reasons)).
 
 %% report §12.1: one carriage return before a line feed is dropped, and a
 %% last line without a line feed keeps its own. A regression test: the last
@@ -4013,7 +4037,11 @@ never_given_address_test() ->
            end, <<"main">>, ern_helpers:quiet()),
     {EntryProcess, Given, Found} = ern_waits:wait(held),
     ?assertEqual(EntryProcess, Given),
-    ?assertEqual({ern, fault, <<"bad return">>}, Found).
+    %% report §12.3: the cause names the term that fails, here the
+    %% process, as the host writes it
+    ?assertEqual({ern, fault, iolist_to_binary(["bad return: is ",
+                                                io_lib:format("~0tp", [EntryProcess])])},
+                 Found).
 
 %% report §8.4: a Set from foreign code is checked to its whole depth, so a
 %% map whose values are not [] is no Set, as an argument foreign code calls
@@ -4026,7 +4054,8 @@ map_of_marks_is_no_set_test() ->
             " \"maps:from_list/1\"\n",
     NotSet = "pairs([Foreign.term(#(1, 2)), Foreign.term(#(3, \"x\"))])",
     Main = "export fn main() : Unit = ",
-    ?assertMatch({{fault, <<"an argument of M.main from foreign code does not match Set(Int)">>,
+    ?assertMatch({{fault, <<"an argument of M.main from foreign code does not match Set(Int): is"
+                            " #{1 => 2,3 => <<\"x\">>}">>,
                    _}, _},
                  ern_program:run(
                      "foreign fn applied(f : (Set(Int)) -> Int, arguments : List(Foreign.Term))"
@@ -4156,7 +4185,8 @@ retyped_address_bad_message_test() ->
                Outer ! <<"no Bool">>,
                receive {down, Down} -> Self ! {d, Down} end
            end, <<"main">>, ern_helpers:quiet()),
-    ?assertMatch({'Down', _, {'Fault', <<"message does not match Bool">>}, <<"Main.target:3">>},
+    ?assertMatch({'Down', _, {'Fault', <<"message does not match Bool: is <<\"no Bool\">>">>},
+                  <<"Main.target:3">>},
                  ern_waits:wait(d)).
 
 %% report §6.5, §8.4, §6.9: a fault in the function of an adapted address
@@ -5862,7 +5892,8 @@ fault_met_at_a_receive_alone_test() ->
         code:purge(Unit),
         code:delete(Unit)
     end,
-    ?assertEqual({{{'Some', 'Unit'}, 'Unit'}, 1, {'Fault', <<"message does not match Int">>}},
+    ?assertEqual({{{'Some', 'Unit'}, 'Unit'}, 1,
+                  {'Fault', <<"message does not match Int: is <<\"no Int\">>">>}},
                  ern_waits:wait(met)).
 
 %% A callee that answers each call `Unit`.
@@ -6037,7 +6068,7 @@ fault_met_at_a_return_test() ->
                Self ! {met, {Ends, Exits, Stood}}
            end, <<"main">>, ern_helpers:quiet(#{faults => ern_helpers:reporter()})),
     {Ends, Exits, Stood} = ern_waits:wait(met),
-    Cause = <<"message does not match Int">>,
+    Cause = <<"message does not match Int: is <<\"no Int\">>">>,
     ?assertEqual({[{<<"M.plain:1">>, 'Returned'}, {<<"M.target:2">>, {'Fault', Cause}}],
                   [normal, {ern, fault, Cause, <<>>}]}, {Ends, Exits}),
     [{'FaultReport', _, Site, Met, _, Trace, _, _, _, Time}, After] = ern_helpers:reported(),
@@ -6100,7 +6131,8 @@ restart_not_at_a_return_test() ->
                Killed = receive {ended, receiving, {'Down', _, Reason2, _}} -> Reason2 end,
                Self ! {restarts, {Returned, Again, Killed, [More || {started, _, More} <- flush()]}}
            end, <<"main">>, ern_helpers:silent()),
-    ?assertEqual({{'Fault', <<"message does not match Int">>}, 'AfterFault', 'Killed', []},
+    ?assertEqual({{'Fault', <<"message does not match Int: is <<\"no Int\">>">>}, 'AfterFault',
+                  'Killed', []},
                  ern_waits:wait(restarts)).
 
 %% report §12.9, §6.3, §6.6, Appendix E.15: the return of a process's
@@ -6615,7 +6647,7 @@ bad_message_ends_a_foreign_target_test() ->
                adapted_over_foreign(Foreign) ! <<"no Int">>,
                Self ! {met, ended_or_took(MonitorRef, Foreign)}
            end, <<"main">>, ern_helpers:quiet()),
-    ?assertEqual({ended, {ern, fault, <<"message does not match Int">>, <<>>}},
+    ?assertEqual({ended, {ern, fault, <<"message does not match Int: is <<\"no Int\">>">>, <<>>}},
                  ern_waits:wait(met)).
 
 %% report §8.4, §6.5, §12.2: such a target that traps exits takes the exit
@@ -6645,7 +6677,8 @@ bad_message_to_a_trapping_foreign_target_test() ->
                Self ! {met, {Checker, First, Second, Alive}}
            end, <<"main">>, ern_helpers:quiet()),
     ?assertMatch({Checker,
-                  {'EXIT', Checker, {ern, fault, <<"message does not match Int">>, <<>>}},
+                  {'EXIT', Checker,
+                   {ern, fault, <<"message does not match Int: is <<\"no Int\">>">>, <<>>}},
                   <<"5">>, true},
                  ern_waits:wait(met)).
 
@@ -6656,7 +6689,7 @@ bad_message_to_a_trapping_foreign_target_test() ->
 %% as the host's exit signal of a fault's end, its trace empty
 bad_message_ends_a_foreign_caller_test() ->
     Self = self(),
-    Cause = <<"message does not match Int">>,
+    Cause = <<"message does not match Int: is <<\"no Int\">>">>,
     ok = ern_rt:run_main(
            fun() ->
                EntryProcess = erlang:self(),
@@ -7068,6 +7101,27 @@ wrap_call_to_its_recipient_faults_test() ->
                    "      | Ask(reply = _) -> Io.println(\"asked of main\")\n"
                    "    }\n"
                    "}\n")).
+
+%% report §6.6, §11.2, Appendix E.21: a call whose callee had ended, and
+%% whose spawn site no row holds any more, names the callee in its fault
+%% report as `Io.show` writes the process, `Ended("<process.84>")`, the
+%% number the program printed. Written with the code
+callee_ended_without_site_test() ->
+    {Outcome, Output} = ern_program:run(['M'],
+        "type Msg = Ask(reply : Reply(Int))\n"
+        "type MainMsg = Died(Down)\n"
+        "export fn main() : Unit receiving MainMsg = {\n"
+        "    let s = spawnMonitored(fn() : Unit receiving Msg = Unit, Died);\n"
+        "    receive { Died(_) -> Unit };\n"
+        "    Io.println(Io.show(Process.fromAddress(s)));\n"
+        "    Io.println(Int.toString(Address.callForever(s, fn(r) = Ask(reply = r))))\n"
+        "}\n", #{faults => ern_helpers:reporter()}),
+    ?assertMatch({fault, <<"callee had ended">>, _}, Outcome),
+    [Shown] = binary:split(Output, <<"\n">>, [trim]),
+    ?assertMatch(<<"<process.", _/binary>>, Shown),
+    ?assertMatch([{'FaultReport', _, <<"main">>, <<"callee had ended">>, false, _, _,
+                   {'Some', {'Ended', Shown}}, 'None', _}],
+                 ern_helpers:reported()).
 
 %% report §6.6, §6.9, §12.2: a callForever on a listener and on an open
 %% file that the program closes while the call waits faults its caller

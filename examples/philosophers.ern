@@ -33,7 +33,7 @@
 //!     each philosopher holds the fork on their left
 //!     Philosophers.main faulted: deadlock
 //!         Philosophers.eating:69
-//!         5 processes of Philosophers.layFork:77 wait in Philosophers.held:90
+//!         5 processes of Philosophers.layFork:77 wait in Philosophers.held:90, 5 messages queued
 //!         5 processes of Philosophers.seatPhilosopher:98 wait in Philosophers.dine:110 on Philosophers.layFork:77
 
 // A fork on the table, taken by one philosopher at a time.

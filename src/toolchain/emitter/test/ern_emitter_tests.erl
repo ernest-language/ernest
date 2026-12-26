@@ -1171,37 +1171,47 @@ local_names(Terms) when is_list(Terms) ->
 local_names(_) ->
     [].
 
-%% Appendix E.21, E.28, report §10: a fault's trace is the innermost twelve
-%% frames of the host's stack, which the runtime keeps 64 of from its start
-%% (E.28), the host eight unless told, the innermost first: under a
-%% recursion twenty deep, the host's raise above the program's frames, then
-%% the foreign function's and the recursion's; and a thirteenth line counts
-%% the frames the cut leaves out, the recursion's other thirty and main's,
-%% `... 1 more frame` for main's alone under a recursion five deep. A
-%% regression test of a defect, a trace of eight lines under a deeper
-%% stack, written in Ernest since the trace ends with the program's frames
+%% Appendix E.21, E.28, report §10: a fault's trace is the host's stack,
+%% which the runtime keeps 64 frames of from its start (E.28), the host
+%% eight unless told, the innermost first: the host's raise above the
+%% program's frames, then the foreign function's and the recursion's. One
+%% of twelve lines is whole; one of thirteen is cut to its nine innermost,
+%% `... 1 more frame` and its three outermost, main's the last; one of 43
+%% to nine, `... 31 more frames` and three; and one the host cut at its 64
+%% frames to its twelve innermost and the line that counts the rest, since
+%% its outermost may be lost. A regression test of two defects, a trace of
+%% eight lines under a deeper stack, and a cut trace that showed no
+%% outermost frame of a stack the host kept whole; written in Ernest since
+%% the trace ends with the program's frames
 trace_twelve_frames_test() ->
-    Text = fun(Depth) ->
+    Text = fun(Depth, Start) ->
                    "foreign fn parsed(text : String) : Int = \"erlang:binary_to_integer/1\"\n"
                    "fn nested(count : Int, text : String) : Int =\n"
                    "    if count == 0 then parsed(text) else 1 + again(count - 1, text)\n"
                    "fn again(count : Int, text : String) : Int = 1 + nested(count, text)\n"
-                   "export fn main() : Unit = Io.println(Int.toString(nested(" ++ Depth ++
-                       ", \"x\")))\n"
+                   "fn start(count : Int) : Int = 1 + nested(count, \"x\")\n"
+                   "export fn main() : Unit = Io.println(Int.toString(" ++ Start ++ "("
+                       ++ Depth ++ ")))\n"
            end,
-    {{fault, _, Shallow}, _} = ern_program:run(['Deep'], Text("5"), #{}),
-    ?assertMatch([_, _, _, _, _, _, _, _, _, _, _, _, <<"... 1 more frame">>], frames(Shallow)),
-    {{fault, _, Trace}, _} = ern_program:run(['Deep'], Text("20"), #{}),
-    Frames = frames(Trace),
-    ?assertMatch([?UNPARSED, <<"Deep.parsed:1">> | _], Frames),
+    Run = fun(Depth, Start) ->
+                  {{fault, _, Trace}, _} = ern_program:run(['Deep'], Text(Depth, Start), #{}),
+                  frames(Trace)
+          end,
     %% each call returns to another function than the last, so that the
     %% host keeps every frame, which it does not of a function's own
     %% recursion; `nested`'s last call is a tail call, which leaves no frame
     Again = <<"Deep.again:4">>,
     Nested = <<"Deep.nested:3">>,
-    ?assertEqual([Again, Nested, Again, Nested, Again, Nested, Again, Nested, Again, Nested,
-                  <<"... 31 more frames">>],
-                 lists:nthtail(2, Frames)).
+    Main = <<"Deep.main:6">>,
+    Pairs = fun(Count) -> lists:append(lists:duplicate(Count, [Again, Nested])) end,
+    ?assertMatch([?UNPARSED, <<"Deep.parsed:1">> | _], Run("4", "start")),
+    ?assertEqual(Pairs(4) ++ [<<"Deep.start:5">>, Main], lists:nthtail(2, Run("4", "start"))),
+    ?assertEqual(Pairs(3) ++ [Again, <<"... 1 more frame">>, Again, Nested, Main],
+                 lists:nthtail(2, Run("5, \"x\"", "nested"))),
+    ?assertEqual(Pairs(3) ++ [Again, <<"... 31 more frames">>, Again, Nested, Main],
+                 lists:nthtail(2, Run("20, \"x\"", "nested"))),
+    ?assertEqual(Pairs(5) ++ [<<"... 52 more frames">>],
+                 lists:nthtail(2, Run("40, \"x\"", "nested"))).
 
 %% Appendix E.21: a frame of the runtime's is left out of the trace of a
 %% fault the runtime raises by design wherever it stands, and the trace
@@ -1230,6 +1240,21 @@ trace_leaves_the_runtime_out_test() ->
                      Types ++ "    let s = spawnMonitored(fn() : Unit receiving Msg = Unit,"
                               " Died);\n"
                               "    receive { Died(_) -> Unit };\n" ++ Called)).
+
+%% report §12.4: the first line of a deadlock's trace, where its process
+%% waits in a call, counts the messages its mailbox holds after the
+%% callee's site, as a waiting process's line does. Written with the code
+deadlock_trace_counts_the_queued_test() ->
+    Source = "type Msg = Ask(reply : Reply(Int))\n"
+             "type MainMsg = Note\n"
+             "fn deaf() : Unit receiving Msg = receive { Ask(reply = _) -> deaf() }\n"
+             "export fn main() : Unit receiving MainMsg = {\n"
+             "    let s = spawn(deaf);\n"
+             "    send(self(), Note);\n"
+             "    Io.println(Int.toString(Address.callForever(s, fn(r) = Ask(reply = r))))\n"
+             "}\n",
+    ?assertMatch({{fault, <<"deadlock">>, <<"M.main:7 on M.main:5, 1 message queued\n">>}, _},
+                 ern_program:run(Source)).
 
 %% Appendix E.21, report §7.3: a process that waits in a receive shows one
 %% line, the receive's own. A receive without an `after` is the host's,
@@ -4285,13 +4310,14 @@ foreign_messages_test() ->
                                    "    junk(self());\n"
                                    "    receive { Go(n) -> Io.println(Int.toString(n)) }\n"
                                    "}\n"),
-    ?assertMatch({fault, <<"message does not match M.Msg">>, _}, Result1),
+    ?assertMatch({fault, <<"message does not match M.Msg: field 1, is <<\"x\">>">>, _}, Result1),
     {WithStop, _} = ern_program:run("type Msg = Go(Int) | Stop\n" ++ Junk ++
                                     "export fn main() : Unit receiving Msg = {\n"
                                     "    junk(self());\n"
                                     "    receive { Stop -> Unit }\n"
                                     "}\n"),
-    ?assertMatch({fault, <<"message does not match M.Msg">>, _}, WithStop),
+    ?assertMatch({fault, <<"message does not match M.Msg: field 1, is <<\"x\">>">>, _},
+                 WithStop),
     {ok, Output} = ern_program:run("type Msg = Go(Int)\n"
                                    "foreign fn good(a : Address(Msg)) : Unit ="
                                    " \"ern_emitter_tests:good/1\"\n"
@@ -4323,7 +4349,7 @@ foreign_messages_test() ->
         "    let n = Address.callForever(server(), fn(r) = Ask(reply = r));\n"
         "    Io.println(Int.toString(n))\n"
         "}\n"),
-    ?assertMatch({fault, <<"reply does not match Int">>, _}, Result2).
+    ?assertMatch({fault, <<"reply does not match Int: is <<\"x\">>">>, _}, Result2).
 
 %% report §8.4, Appendix E.21: a bad message foreign code sends to a process
 %% the runtime started faults it at the `receive` that reaches it, and the
@@ -4333,7 +4359,8 @@ foreign_messages_test() ->
 %% (trace_through_a_wait_test/0), and not one the check sends; it does not
 %% cover a receiver on another node
 bad_message_trace_is_the_receivers_test() ->
-    ?assertMatch({{fault, <<"message does not match M.Msg">>, <<"M.main:6\n">>}, _},
+    ?assertMatch({{fault, <<"message does not match M.Msg"
+                            ": field 1, is <<\"x\">>">>, <<"M.main:6\n">>}, _},
                  ern_program:run(
                      "type Msg = Go(Int)\n"
                      "foreign fn junk(a : Address(Msg)) : Unit = \"ern_emitter_tests:junk/1\"\n"
@@ -4357,7 +4384,8 @@ nested_function_checked_test() ->
                  "export fn main() : Unit =\n"
                  "    Io.println(Int.toString(call(#(4, fn(n) = n * 2))))\n"
              end,
-    ?assertMatch({fault, <<"an argument of M.main from foreign code does not match Int">>, _},
+    ?assertMatch({fault, <<"an argument of M.main from foreign code does not match Int"
+                           ": is <<\"bad\">>">>, _},
                  outcome(Source("call_nested_bad"))),
     ?assertEqual({ok, <<"8\n">>}, ern_program:run(Source("call_nested_good"))).
 
@@ -4377,7 +4405,8 @@ foreign_address_message_test() ->
                  "    receive { Go(n) -> Io.println(Int.toString(n)) }\n"
                  "}\n"
              end,
-    ?assertMatch({fault, <<"message does not match M.Msg">>, _}, outcome(Source("hello_junk"))),
+    ?assertMatch({fault, <<"message does not match M.Msg: field 1, is <<\"x\">>">>, _},
+                 outcome(Source("hello_junk"))),
     ?assertEqual({ok, <<"1\n">>}, ern_program:run(Source("hello_good"))).
 
 %% report §8.4, §12.3: a function value foreign code gave is a foreign
@@ -4397,7 +4426,7 @@ function_value_address_checked_test() ->
                  "    receive { Go(n) -> Io.println(Int.toString(n)) }\n"
                  "}\n"
              end,
-    ?assertMatch({fault, <<"message does not match M.Msg">>, _},
+    ?assertMatch({fault, <<"message does not match M.Msg: is garbage">>, _},
                  outcome(Source("Foreign.atom(\"garbage\")"))),
     ?assertEqual({ok, <<"1\n">>}, ern_program:run(Source("Foreign.term(Go(1))"))).
 
@@ -4419,7 +4448,8 @@ function_value_list_address_checked_test() ->
                  "    receive { Go(n) -> Io.println(Int.toString(n)) }\n"
                  "}\n"
              end,
-    ?assertMatch({fault, <<"message does not match M.Msg">>, _}, outcome(Source("junk_all"))),
+    ?assertMatch({fault, <<"message does not match M.Msg: field 1, is <<\"x\">>">>, _},
+                 outcome(Source("junk_all"))),
     ?assertEqual({ok, <<"2\n">>}, ern_program:run(Source("tell"))).
 
 %% report §8.4: a function inside a tuple the program calls a function value
@@ -4438,7 +4468,8 @@ function_value_nested_function_checked_test() ->
                  "    Io.println(Int.toString(call(#(4, fn(n) = n * 2))))\n"
                  "}\n"
              end,
-    ?assertMatch({fault, <<"an argument of M.main from foreign code does not match Int">>, _},
+    ?assertMatch({fault, <<"an argument of M.main from foreign code does not match Int"
+                           ": is <<\"bad\">>">>, _},
                  outcome(Source("call_nested_bad"))),
     ?assertEqual({ok, <<"8\n">>}, ern_program:run(Source("call_nested_good"))).
 
@@ -4449,7 +4480,7 @@ function_value_nested_function_checked_test() ->
 %% the argument went as it was, and the bad message was received, its
 %% binary bound where an Int was declared
 function_value_recursive_argument_test() ->
-    ?assertMatch({fault, <<"message does not match M.Msg">>, _},
+    ?assertMatch({fault, <<"message does not match M.Msg: field 1, is <<\"x\">>">>, _},
                  outcome("type Msg = Go(Int)\n"
                          "type Tree = Leaf(Address(Msg)) | Node((Tree) -> Unit)\n"
                          "foreign fn node() : Tree = \"ern_emitter_tests:junk_node/0\"\n"
@@ -4483,12 +4514,12 @@ function_value_given_back_test() ->
                  "    receive { Go(n) -> Io.println(Int.toString(n)) }\n"
                  "}\n"
              end,
-    ?assertMatch({fault, <<"message does not match M.Msg">>, _},
+    ?assertMatch({fault, <<"message does not match M.Msg: is garbage">>, _},
                  outcome(Source("Foreign.term(self()), Foreign.atom(\"garbage\")"))),
     ?assertEqual({ok, <<"1\n">>},
                  ern_program:run(Source("Foreign.term(self()), Foreign.term(Go(1))"))),
     ?assertMatch({fault, <<"an argument of erlang:send/2 from foreign code does not match"
-                           " Address(M.Msg)">>, _},
+                           " Address(M.Msg): is 5">>, _},
                  outcome(Source("Foreign.term(5), Foreign.atom(\"garbage\")"))).
 
 %% report §8.4: what a function that crossed returns to foreign code
@@ -4508,7 +4539,8 @@ function_result_address_checked_test() ->
                  "    receive { Go(n) -> Io.println(Int.toString(n)) }\n"
                  "}\n"
              end,
-    ?assertMatch({fault, <<"message does not match M.Msg">>, _}, outcome(Source("called_junk"))),
+    ?assertMatch({fault, <<"message does not match M.Msg: field 1, is <<\"x\">>">>, _},
+                 outcome(Source("called_junk"))),
     ?assertEqual({ok, <<"2\n">>}, ern_program:run(Source("called_good"))).
 
 %% report §8.4: an address inside a list or a constructor that a function
@@ -4528,7 +4560,7 @@ function_result_inner_address_checked_test() ->
                  "}\n"
              end,
     Results = [{"List(Address(Msg))", "[me]"}, {"Option(Address(Msg))", "Some(me)"}],
-    [?assertMatch({fault, <<"message does not match M.Msg">>, _},
+    [?assertMatch({fault, <<"message does not match M.Msg: field 1, is <<\"x\">>">>, _},
                   outcome(Source(Result, "called_junk")))
      || Result <- Results],
     [?assertEqual({ok, <<"2\n">>}, ern_program:run(Source(Result, "called_good")))
@@ -4547,7 +4579,8 @@ function_result_function_checked_test() ->
                  "export fn main() : Unit =\n"
                  "    Io.println(Int.toString(call(fn() = fn(n) = n * 2)))\n"
              end,
-    ?assertMatch({fault, <<"an argument of M.main from foreign code does not match Int">>, _},
+    ?assertMatch({fault, <<"an argument of M.main from foreign code does not match Int"
+                           ": is <<\"bad\">>">>, _},
                  outcome(Source("result_called_bad"))),
     ?assertEqual({ok, <<"-8\n">>}, ern_program:run(Source("result_called_good"))).
 
@@ -4575,7 +4608,8 @@ function_result_recursive_test() ->
               Main,
               "    walk(Node(fn() = Node(fn() = Leaf(me))));\n",
               Received],
-    [?assertMatch({fault, <<"message does not match M.Msg">>, _}, outcome(lists:append(Source)))
+    [?assertMatch({fault, <<"message does not match M.Msg: field 1, is <<\"x\">>">>, _},
+                  outcome(lists:append(Source)))
      || Source <- [Own, Around]].
 
 %% report §8.4: a function sent in a message to a foreign address, or given
@@ -4605,7 +4639,8 @@ function_result_in_message_test() ->
                "    ask(spawn(fn() = serve(me)));\n"
                "    receive { Go(n) -> Io.println(Int.toString(n)) }\n"
                "}\n",
-    [?assertMatch({fault, <<"message does not match M.Msg">>, _}, outcome(Source))
+    [?assertMatch({fault, <<"message does not match M.Msg: field 1, is <<\"x\">>">>, _},
+                  outcome(Source))
      || Source <- [Sent, Answered]].
 
 %% report §8.4: "there is one for each distinct address that has crossed,
@@ -4652,7 +4687,8 @@ function_result_given_back_test() ->
                  "let absolute = made(Foreign.atom(\"erlang\"), Foreign.atom(\"abs\"), 1)\n"
                  "export fn main() : Unit = Io.println(Int.toString(call(fn() = absolute)))\n"
              end,
-    ?assertMatch({fault, <<"an argument of erlang:abs/1 from foreign code does not match Int">>, _},
+    ?assertMatch({fault, <<"an argument of erlang:abs/1 from foreign code does not match Int"
+                           ": is <<\"bad\">>">>, _},
                  outcome(Source("result_called_bad"))),
     ?assertEqual({ok, <<"4\n">>}, ern_program:run(Source("result_called_good"))).
 
@@ -4685,7 +4721,8 @@ reply_handed_on_test() ->
                  "    Io.println(Int.toString(n))\n"
                  "}\n"
              end,
-    ?assertMatch({fault, <<"reply does not match Int">>, _}, outcome(Source("relay_junk"))),
+    ?assertMatch({fault, <<"reply does not match Int: is <<\"x\">>">>, _},
+                 outcome(Source("relay_junk"))),
     ?assertEqual({ok, <<"5\n">>}, ern_program:run(Source("relay_good"))).
 
 %% report §8.4: a Reply foreign code gives back is held as foreign, so an
@@ -4703,7 +4740,7 @@ reply_given_back_test() ->
         "    let n = Address.callForever(spawn(serve), fn(r) = Ask(reply = r));\n"
         "    Io.println(Int.toString(n))\n"
         "}\n"),
-    ?assertMatch({fault, <<"reply does not match Int">>, _}, Result).
+    ?assertMatch({fault, <<"reply does not match Int: is <<\"x\">>">>, _}, Result).
 
 %% report §8.4: an answer given to a Reply foreign code gave crosses into
 %% foreign code, so an address in it reaches foreign code through the
@@ -4725,7 +4762,8 @@ answer_to_foreign_reply_test() ->
                  "    receive { Go(n) -> Io.println(Int.toString(n)) }\n"
                  "}\n"
              end,
-    ?assertMatch({fault, <<"message does not match M.Msg">>, _}, outcome(Source("ask_junk"))),
+    ?assertMatch({fault, <<"message does not match M.Msg: field 1, is <<\"x\">>">>, _},
+                 outcome(Source("ask_junk"))),
     ?assertEqual({ok, <<"1\n">>}, ern_program:run(Source("ask_good"))).
 
 %% report §8.4: the standard library is the runtime's own, so the return of
@@ -5092,7 +5130,7 @@ call_as_value_test() ->
         " Address.callForever;\n"
         "    Io.println(Int.toString(w(server(), fn(r) = Ask(reply = r))))\n"
         "}\n"),
-    ?assertMatch({fault, <<"reply does not match Int">>, _}, Result).
+    ?assertMatch({fault, <<"reply does not match Int: is <<\"x\">>">>, _}, Result).
 
 %% report §5.11, §6.3: a pattern's size names a top-level `let`, which the
 %% `match` or the `receive` reads before it begins. A regression test: the
@@ -5783,7 +5821,8 @@ foreign_casts_and_callbacks_test() ->
     ?assertEqual(ok, ResultOf("foreign type Handle(a)\n"
                               "foreign fn handle() : Handle(a) =\n    \"erlang:make_ref/0\"\n",
                               "handle()")),
-    ?assertMatch({fault, <<"an argument of M.main from foreign code does not match Int">>, _},
+    ?assertMatch({fault, <<"an argument of M.main from foreign code does not match Int"
+                           ": is <<\"x\">>">>, _},
                  ResultOf("foreign fn each(f : (Int) -> Int, xs : List(String)) : List(Int) =\n"
                           "    \"lists:map/2\"\n", "each(fn(n) = n + 1, [\"x\"])")).
 
@@ -5849,13 +5888,13 @@ own_process_at_result_variable_test() ->
                                            "field 1, is <"))),
     ?assertEqual(ok, Run("foreign fn mine() : Address(Never) = \"erlang:self/0\"\n", "Int",
                          "    let _ = mine();\n    Unit\n")),
-    ?assertMatch({fault, <<"message does not match a">>, _},
+    ?assertMatch({fault, <<"message does not match a: is 5">>, _},
                  Run("foreign fn made(m : Foreign.Term, f : Foreign.Term, n : Int)"
                      " : (Address(a), Int) -> Foreign.Term = \"erlang:make_fun/3\"\n", "String",
                      "    let g : (Address(String), Int) -> Foreign.Term ="
                      " made(Foreign.atom(\"erlang\"), Foreign.atom(\"send\"), 2);\n"
                      "    let _ = g(self(), 5);\n    receive { s -> Io.println(s) }\n")),
-    ?assertMatch({fault, <<"message does not match Int">>, _},
+    ?assertMatch({fault, <<"message does not match Int: is <<\"x\">>">>, _},
                  Run("foreign fn back(x : Foreign.Term) : Address(a) = \"erlang:hd/1\"\n",
                      "Int", "    let c : Address(String) = back(Foreign.term([self()]));\n"
                      ++ Sent)).
@@ -5897,7 +5936,7 @@ function_named_in_cause_test() ->
             end,
     Argument = fun(Name) ->
                    iolist_to_binary(["an argument of ", Name,
-                                     " from foreign code does not match Int"])
+                                     " from foreign code does not match Int: is <<\"x\">>"])
                end,
     ?assertEqual(Argument("Main.handler"), Cause("    let _ = each(handler, [\"x\"]);\n")),
     ?assertEqual(Argument("Int.toString"), Cause("    let _ = strings(Int.toString, [\"x\"]);\n")),
@@ -5998,7 +6037,7 @@ retyped_address_test() ->
         "    send(retyped([wronged]), \"x\");\n"
         "    receive { Ended(Down(reason = r)) -> Io.println(Io.show(r)) }\n"
         "}\n"),
-    ?assertEqual(<<"got 5\nFault(\"message does not match Int\")\n">>, Output).
+    ?assertEqual(<<"got 5\nFault(\"message does not match Int: is <<\\\"x\\\">>\")\n">>, Output).
 
 %% report §8.4, §6.4: an address of a recursive type that crosses into
 %% foreign code alone and inside a message of its type is one address with
@@ -6184,8 +6223,8 @@ shared_check_cause_test() ->
                       "}\n"}]),
                   cause_of(Result)
               end,
-    ?assertEqual({<<"message does not match Kept.KeptMsg">>,
-                  <<"message does not match Kept.KeptMsg">>},
+    ?assertEqual({<<"message does not match Kept.KeptMsg: is <<\"no message\">>">>,
+                  <<"message does not match Kept.KeptMsg: is <<\"no message\">>">>},
                  {Faulted("Kept.handedAlone(self())", "listed([self()])"),
                   Faulted("listed([self()])", "Kept.handedAlone(self())")}).
 
@@ -6424,7 +6463,7 @@ foreign_fault_restarts_test() ->
                    "    receive { Ended(Down(reason = r)) -> Io.println(Io.show(r)) }\n"
                    "}\n"
            end,
-    Expected = <<"run\nrun\nrun\nFault(\"message does not match Int\")\n">>,
+    Expected = <<"run\nrun\nrun\nFault(\"message does not match Int: is <<\\\"x\\\">>\")\n">>,
     %% at a receive
     ?assertEqual({ok, Expected},
                  ern_program:run(Common ++
@@ -6434,7 +6473,8 @@ foreign_fault_restarts_test() ->
                                  "    receive { n -> Io.println(Int.toString(n)) }\n"
                                  "}\n" ++ Main("wait(h)"))),
     %% past a call's wait, at the receive after it
-    ?assertEqual({ok, <<"run\n5\nrun\n5\nrun\n5\nFault(\"message does not match Int\")\n">>},
+    ?assertEqual({ok, <<"run\n5\nrun\n5\nrun\n5\n"
+                        "Fault(\"message does not match Int: is <<\\\"x\\\">>\")\n">>},
                  ern_program:run(Common ++
                                  "fn ask(h : Address(Hold)) : Unit receiving Int = {\n"
                                  "    Io.println(\"run\");\n"
@@ -6566,7 +6606,7 @@ check_process_given_back_is_the_target_test() ->
 %% cause of its own, is not applied. A regression test, written after the
 %% code
 checked_before_applied_test() ->
-    ?assertEqual({ok, <<"Fault(\"message does not match Int\")\n">>},
+    ?assertEqual({ok, <<"Fault(\"message does not match Int: is junk\")\n">>},
                  ern_program:run(
                      checked_target("Unit", "fault(\"applied\")", "Foreign.atom(\"junk\")"))).
 
@@ -6747,11 +6787,11 @@ foreign_from_crosses_as_an_argument_test() ->
                 {{fault, Cause, _}, _} = ern_program:run(Source),
                 Cause
             end,
-    ?assertEqual(<<"message does not match Int">>,
+    ?assertEqual(<<"message does not match Int: is <<\"x\">>">>,
                  Fault(Program(Typed, "rawSend(self(), \"x\")"))),
-    ?assertEqual(<<"message does not match Int">>,
+    ?assertEqual(<<"message does not match Int: is <<\"x\">>">>,
                  Fault(Program(Untyped, "rawSend(Foreign.term(self()), \"x\")"))),
-    ?assertEqual(<<"an argument of M.main from foreign code does not match Int">>,
+    ?assertEqual(<<"an argument of M.main from foreign code does not match Int: is <<\"x\">>">>,
                  Fault(Program(Applied, "applied(Foreign.term(fn(n : Int) = n + 1), [\"x\"])"))),
     ?assertEqual({ok, <<"Some(42)\n">>},
                  ern_program:run("export fn main() : Unit =\n"

@@ -314,7 +314,7 @@ The gateway, the exchange, the later sayer and the router are the only registere
 - A call to a system process, a listener, a socket, a running program or an open file is a pending I/O by its `CALL` key (`calling_the_system/2`). A call to a foreign process, one with no row, is a monitor of it (`calling_the_foreign/1`, §6.6). Either call can still be answered.
 - Faults are reported by `report/6` (E.21), from the `#fault{}` the process's row holds. Each goes to the run's `faults` function, and to each subscriber in `ern_faults` through its courier, a source until the courier delivers it.
 - A `callForever` carries its callee's fault with the callee's site beside the cause (`callee_fault/3`, §6.6), and a compute the peer's with the peer's name (`compute/4`, §8.7).
-- `run_main` sets the host's backtrace depth to 64, of which a trace shows twelve (E.21, E.28). A fault the runtime gives a waiting process, a deadlock, carries the process's stack as `found_fault/2` finds it (§7.3).
+- `run_main` sets the host's backtrace depth to 64 (E.21, E.28). A trace of more than twelve lines keeps nine innermost, a count and three outermost, or, where the host kept all 64 frames, twelve innermost and the count (`kept_lines/2`). A fault the runtime gives a waiting process, a deadlock, carries the process's stack as `found_fault/2` finds it (§7.3).
 
 ### The runner
 
@@ -390,7 +390,7 @@ The module's header comment gives each row.
 
 - The exchange (§12.7) is `ern_exchange`, registered on each node from its start, which keeps its exchanges in its own state and no table. It plays both parts, the spawner's node and the node asked, which its header comment gives.
 - Its frames are `reach_request`, `reach`, `lacks` and `code_frame`, passed to it by the gateway as they come. `ern_canonical:verified/2` verifies a code frame's forms.
-- `ern_peer:reach_lacked/2` and `ern_peer:foreign_lacked/1` find what a reach needs that the node lacks; `ern_peer:failed/4` gives every refusal, said through `ern_gateway:outcome/2`.
+- `ern_peer:reach_lacked/2` and `ern_peer:foreign_lacked/1` find what a reach needs that the node lacks; `ern_peer:failed/4` gives every refusal, said through `ern_gateway:outcome/2`. A refusal crosses to the asker as data, the lack, not text (`ern_peer:lack()`); `ern_peer:lacked_text/2` writes it, `here` in the peer's own line and the peer's name in the asker's `NotLoaded`.
 - An arrival (§12.7, §11.2) is `ern_arrival:received/5`: a reach's definitions made one `#unit{}`, compiled by `ern_compile:compiled/2`, loaded off the code path, and put in the code table with what it records.
 - An arrival is named from the pool, `ern$N` (`ern_arrival:name/1`). A binding it names that the node holds is linked to its holder, with its value or not (`ern_code:holder/1`), and a program's foreign type as a foreign type (§12.7). What it names that the node lacks is linked to a lacked function, `'$lacked_K'` (`lacked/2`).
 

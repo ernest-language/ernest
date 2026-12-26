@@ -817,16 +817,18 @@ fn await(state : State,
             endWithLocal(state, down);
             Leave
         }
-      // report §11.2: an input's own fault is its answer; the input catches
-      // what it raises, so a report of its process is a fault a signal
-      // brought, after which no `Done` comes, and its unit is let go at
-      // the next answer, as an interrupted input's is
+      // report §11.2, §6.9: an input's own fault is its answer; the input
+      // catches what it raises, so a report of its process is a restart's
+      // fault or an end the host brought by a signal, after which no `Done`
+      // comes, and its unit is let go at the next answer, as an interrupted
+      // input's is
       | Reported(report) ->
             if report.process == input then {
-                sayFault(state,
-                         screen,
-                         causeLine(report.cause, report.callee, report.peer),
-                         report.trace);
+                let cause = causeLine(report.cause, report.callee, report.peer);
+                if report.restarted then
+                    sayFault(state, screen, cause, report.trace)
+                else
+                    sayEnded(state, screen, cause);
                 sayTime(screen, state.settings, origin, started);
                 Continue(state)
             } else
@@ -844,17 +846,20 @@ fn await(state : State,
 }
 
 // Report §11.2, §12.4: what an input the interrupt ends answers, read
-// before the kill: `Killed`, and where its process waited, its waiting
-// frame, and where it waited in a call, `on` and the callee's spawn site,
-// as a deadlock's line writes them.
+// before the kill: `Killed`, and its waiting frame, after `waiting in`
+// where its process waited and after `in` where it ran, and where it
+// waited in a call, `on` and the callee's spawn site, as a deadlock's line
+// writes them.
 fn killedLine(input : Process) : String =
     match waiting(input) {
-        #(None, None) ->
+        #(_, None, None) ->
             "Killed"
-      | #(frame, callee) ->
+      | #(true, frame, callee) ->
             "Killed, waiting"
                 <> clause(" in ", Option.map(frame, escaped))
                 <> clause(" on ", Option.map(callee, escaped))
+      | #(false, frame, _) ->
+            "Killed" <> clause(", in ", Option.map(frame, escaped))
     }
 
 // Report §11.2: an input that faulted, or that a full table of processes
@@ -878,6 +883,12 @@ fn faulted(state : State,
 // a fault's (§7.3).
 fn sayFault(state : State, screen : Address(ScreenMsg), cause : String, trace : String) : Unit =
     say(screen, Style.fault(placed(state, "fault: \{cause}") <> indentedTrace(trace), state.color))
+
+// Report §11.2, §6.9: an input whose process the host ended answers with
+// `ended by the host:` and its cause, as `causeLine` writes it, and no
+// trace, since it met no fault.
+fn sayEnded(state : State, screen : Address(ScreenMsg), cause : String) : Unit =
+    say(screen, Style.fault(placed(state, "ended by the host: \{cause}"), state.color))
 
 // Report §11.2: what an input declared, a line each in the order it was
 // written, or else its value with its type, an expression's and the `Left`
@@ -1356,8 +1367,9 @@ fn rendered(text : String, width : Int, color : Markdown.Output) : List(String) 
 fn columnsOf(screen : Address(ScreenMsg)) : Int =
     Option.withDefault(Address.call(screen, Columns, screenMs), 80)
 
-// Report §11.2: the live processes by spawn site, each with its activity and
-// memory beside its site, as `Process.status` answers them, and the cycles of
+// Report §11.2: the live processes by spawn site, each with its activity,
+// its waiting frame, its queued messages and its memory beside its site, as
+// `Process.status` and `frame` answer them, and the cycles of
 // calls without limit among them, as `Ernest.Shell.Listing` writes them: what
 // `Process.live()` lists at the prompt, which leaves every session's own out,
 // those its loads evaluated bindings in among them.
@@ -1366,7 +1378,8 @@ fn sessionProcesses() : List(String) = {
     let listed =
         List.filterMap(Process.live(),
                        fn(process) =
-                           Option.map(Process.status(process), fn(status) = #(process, status)));
+                           Option.map(statusFramed(process),
+                                      fn(#(status, frame)) = #(process, status, frame)));
     Listing.lines(listed, calleeName, began, Clock.monotonic())
 }
 
@@ -2802,12 +2815,18 @@ foreign fn going() : List(#(Process, List(String))) =
 foreign fn letGo() : Unit =
     "ern_shell:let_go/0"
 
-// Report §11.2, §12.4: where a process waits, its waiting frame and its
-// callee's spawn site, as a deadlock's line writes them: none for a process
-// that does not wait, and no callee for one that waits in a `receive` or on
-// a callee with no site, a system process or a peer's.
-foreign fn waiting(process : Process) : #(Option(String), Option(String)) =
+// Report §11.2, §12.4: where a process stands, whether it waits, its
+// waiting frame and its callee's spawn site, as a deadlock's line writes
+// them: no callee for a process that runs, or that waits in a `receive` or
+// on a callee with no site, a system process or a peer's.
+foreign fn waiting(process : Process) : #(Bool, Option(String), Option(String)) =
     "ern_shell:waiting/1"
+
+// Report §11.2: a process's status, as `Process.status` answers it, and
+// its waiting frame (Appendix E.21), or none where its stack shows none,
+// read in one ask, as `:processes` writes them.
+foreign fn statusFramed(process : Process) : Option(#(Process.Status, Option(String))) =
+    "ern_rt:status_framed/1"
 
 // Report §11.2, §7.4: the input started in a process of its own, or the
 // fault of a full table that left it no room, beside the session with the

@@ -93,6 +93,15 @@ What changed:
 - `:load` listing the modules it loaded in the order they were evaluated, each after those it depends on: §11.2.
 - `:doc Prelude.Some` showing the page of `Option`, where it answered `no documentation for Prelude.Some`: §11.2, §11.4.
 - `Tab` offering types after the `:`, and patterns after the `{`, in `let #(a, b) : `, `let x <- foo(fn(x : ` and `let x <- match y { `, where it offered values: §11.2.
+- A deadlock's line of the processes it left waiting counting the messages their mailboxes hold, `5 processes of Philosophers.layFork:77 wait in Philosophers.held:90, 5 messages queued`, and so does the faulting process's first line where it waits in a call. A request no clause takes now shows there: §12.4.
+- `:processes` writing each process's waiting frame and the messages its mailbox holds, `Counter.serve receiving in Counter.count:37, 1 message queued, 2904 bytes`: §11.2.
+- A waiting frame, a deadlock's, `:processes`' and an interrupted input's, naming the program's own frame where the wait is in a library's function, `Killed, waiting in Waits.accepting:12 on Tcp.listen`, where it named `Tcp.acceptForever`'s line. An interrupted input that ran names the frame it ran in, `Killed, in Loops.collatz:4`, where it said `Killed` alone: §11.2, Appendix E.21.
+- A fault's trace of more than twelve lines keeping its nine innermost, the count and its three outermost, so that `main` and the calls into a deep recursion show. A trace the host cut at its 64 frames keeps its twelve innermost and the count: Appendix E.21.
+- A process the host ended, by foreign code's exit or the end of a host process it is linked to, said `Shim.b2 ended by the host: boom` by `ern run`, `ern test` and the shell. It read as the program's own fault, `faulted: boom`: §6.9, §11.2.
+- A call whose callee had ended before it, which has no site, naming the callee as `Io.show` writes it, `callee had ended, the callee <process.84>`, where the line named none, or named the site in some runs and not in others: §11.2, Appendix E.21.
+- A message, an argument or a reply from foreign code that does not match its type naming the part that fails, `message does not match Ends.Msg: field 1, is <<"5">>`: §12.3.
+- A node saying a failed dial of a listed peer, `the peer foo was not reached: connection refused`, `: it closed the connection` or `: it did not answer`, once, and again for another reason or after the peer has connected since. The dialer said nothing, and a thousand sends to a peer that was down left no line: §12.5.
+- A line of standard input that is not UTF-8 refused with its bytes, `the standard input is not UTF-8: caf\xE9`, each byte past ASCII as `\xHH`, where it said only that it was not UTF-8: §12.1.
 
 ### The library
 
@@ -107,6 +116,9 @@ What changed:
 - `Peer.spawn`, `Peer.compute` and the functions beside them answering `Left(NotLoaded(text))` where the peer already holds the function, and the module that one of its foreign functions calls lacks that function there, or is a file the peer's host refuses. The process was started, and it faulted at the call, a compute's caller with it: §8.7, Appendix E.27.
 - `Peer.spawn`, `Peer.compute` and the functions beside them given 0 or less sending the peer nothing, where the function could run there though its caller was answered `Left(Timeout)`. `Peer.utilization` given so asks the peer nothing. A name not listed is answered `Left(NotListed)`, as before: Appendix E.0, E.27.
 - `Code.load` of an empty path, and of a path with a `/` after a file's name, `leaf.erc/`, answering `Left(NotFound)`, as `Code.hashes` and `Fs.read` do. The first answered `Left(Invalid)`, and the second loaded the file: Appendix E.28.
+- `Peer.compute` of a process killed or ended with the peer's program answering `Left(Other("the process was killed"))` or `Left(Other("the process ended with its program"))`, where it answered `"Killed"` or `"ProgramEnd"`: Appendix E.27.
+- `NotLoaded(text)` naming the peer that lacked what it names, `the binding M.limit has no value on the peer b`, where it gave the peer's own words, `has no value here`. The peer's line keeps `here`: Appendix E.1, E.27.
+- `FaultReport`'s `callee` of a callee that had ended before the call `Ended("<process.84>")`, as `Io.show` writes the process, where it was `None`: Appendix E.21.
 
 ## 0.16.1, 2026-12-25
 

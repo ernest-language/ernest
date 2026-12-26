@@ -78,7 +78,7 @@ The session drains the screen with `Flush` before each prompt and before it ends
 
 ### Queueing
 
-While an input runs, the session waits in `await`, which takes only the input's outcome, its kill, the interrupt, fault reports, and the ends of the reader, the screen and the local half. An input typed meanwhile, the end of input and a reload by another session wait in the mailbox and are taken after the run. The queue holds text, so a queued input is checked when it runs, after the input before it has bound what it may use.
+While an input runs, the session waits in `await`, which takes only the input's outcome, its kill, the interrupt, fault reports, and the ends of the reader, the screen and the local half. A fault report of the input's own process is a signal's, since the input catches its own faults: one not restarted is an end by the host, said `ended by the host:` without a trace. The interrupt reads the input's frame before the kill (`ern_shell:waiting/1`). An input typed meanwhile, the end of input and a reload by another session wait in the mailbox and are taken after the run. The queue holds text, so a queued input is checked when it runs, after the input before it has bound what it may use.
 
 While `:load` or `:reload` runs, the session waits inside the foreign call, in the runtime's wait on each evaluator. That wait takes the interrupt from the session's mailbox and nothing else of the session's (*Loading and reloading*). So everything else waits there in its order, as during a run, and an input typed meanwhile runs after the command's answer.
 
@@ -501,7 +501,7 @@ Two of the editor's tests hold the table to `edit` both ways, `every key of the 
 
 The settings are an Ernest value in the session's state, not the front end's.
 
-`:processes` lists what `Process.live()` lists at the prompt, each with its activity and memory beside its site as `Process.status` answers them. A call's callee is named by its site, or by the peer `Process.peer` names. The cycles of calls without limit come after the processes. `Ernest.Shell.Listing` writes both.
+`:processes` lists what `Process.live()` lists at the prompt, each with its activity, its queued messages and its memory beside its site as `Process.status` answers them, and its waiting frame, which the runtime chooses in one place for a deadlock, the interrupt and the listing. `ern_rt:status_framed/1` reads a process's status and stack in one ask of the host, since a second ask of each process doubled the listing's time. A call's callee is named by its site, or by the peer `Process.peer` names. The cycles of calls without limit come after the processes. `Ernest.Shell.Listing` writes both.
 
 `Process.live()` leaves out every load's evaluator, the runtime's own, and the processes every session marks as its own. `ern_rt:own/1` marks the session, its screen and its reader, its local half with that half's reader of lines, and the root of an attached session's chain. `ern_rt:own_input/1` marks the inputs that bound names and the input that asks.
 

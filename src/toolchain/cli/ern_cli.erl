@@ -17,7 +17,7 @@
 -include_lib("nodes/include/ern_node.hrl").
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md).
--receives({ernest_wait, [waits/0, run_test/3, returned/2]}).
+-receives({ernest_wait, [waits/0, run_test/3, returned/4]}).
 -receives({own_process, [host_end/0, in_runtime/2, read_input/2, cases_launch/6]}).
 
 %% Report §11.2: what a job holds on one load path, `load_path`: the units
@@ -2150,9 +2150,10 @@ no_main_file(run) ->
 %% deadlock's trace, the processes it left waiting (left_waiting/1).
 report_fault({'FaultReport', Process, Site, Cause, Restarted, Trace, _, Callee, From, Time},
              Peer, Stamped, Suffix) ->
-    Faulted = case Restarted of
-                  true -> <<" faulted, restarted: ">>;
-                  false -> <<" faulted: ">>
+    Faulted = case {Restarted, ending(Process)} of
+                  {true, _} -> <<" faulted, restarted: ">>;
+                  {false, faulted} -> <<" faulted: ">>;
+                  {false, host} -> <<" ended by the host: ">>
               end,
     SpawnedBy = case Peer of
                     none -> [];
@@ -2169,6 +2170,16 @@ report_fault({'FaultReport', Process, Site, Cause, Restarted, Trace, _, Callee, 
                                   SpawnedBy, Suffix, "\n",
                                   ern_show:indented_trace(Trace),
                                   left_waiting(Process)])).
+
+%% Report §11.2, §6.9: how the process a fault's report names ended, read
+%% as the reaper reports it: `host` where the host ended it and it met no
+%% fault, which its line says `ended by the host` for, and `faulted`
+%% otherwise (ern_rt:is_ended_by_host/1).
+ending(Process) ->
+    case ern_rt:is_ended_by_host(Process) of
+        true -> host;
+        false -> faulted
+    end.
 
 %% Report §11.2, §6.6, §8.7: what follows a fault's cause on its line, a
 %% report's and a test's alike: the callee's site where a call carried the
@@ -2753,10 +2764,11 @@ example_launch(#example{test_case = {'Case', Name, _} = Case, initialized = Init
     case cases_launch(example, Entry, Name, init_fun(Initialized), ErrorDevice, Node) of
         {told, _, _} = Told ->
             Told;
-        {ended, Ended, Carried, Outside} ->
+        {ended, Ended, {Ending, Carried}, Outside} ->
             case ended_reason(Ended) of
                 {Reason, Trace} ->
-                    io:put_chars(case_line(Name, [ended(Reason), Carried], Frames(Trace))),
+                    io:put_chars(case_line(Name, [ended(Reason, Ending), Carried],
+                                           Frames(Trace))),
                     {told, false, Outside};
                 none ->
                     {ended, report_outcome(ErrorDevice, Name, Ended)}
@@ -2776,9 +2788,9 @@ ended_reason({gone, _}) -> none.
 %% Report §11.2: a launch whose entry process, Entry(Running), runs cases
 %% by run_test/3 and tells the runner what they came to, Init run before it
 %% (§8.5), the cases being the module's tests or a doc example; what it
-%% told, or the outcome it ended with otherwise, and what follows the
-%% cause on the line of an example's entry process's fault (carried/2),
-%% each with the count of the faults outside a case. A case's own fault is
+%% told, or the outcome it ended with otherwise, and how an example's
+%% entry process ended with what follows the cause on its fault's line
+%% (ending/1, carried/2), each with the count of the faults outside a case. A case's own fault is
 %% its line, and so, in an example's launch, is the entry process's before
 %% it has told what the example came to, an initializer's among them, which
 %% the outcome carries (example_launch/2).
@@ -2800,20 +2812,25 @@ cases_launch(Cases, Entry, Site, Init, ErrorDevice, Node) ->
     %% terms at each change of one
     Running = ets:new(running_test, [public]),
     Report = fault_reporter(),
-    %% report §11.2: a test's own fault is its line, its trace and what
-    %% follows its cause beneath it, which its row keeps until its end is
-    %% here; an example's entry process's is the example's line, which the
-    %% outcome carries, what follows its cause kept under `entry`
+    %% report §11.2: a test's own fault is its line, its trace, how its
+    %% process ended and what follows its cause beneath it, which its row
+    %% keeps until its end is here; an example's entry process's is the
+    %% example's line, which the outcome carries, how it ended and what
+    %% follows its cause kept under `entry`
     Reporter = fun({'FaultReport', Process, _, _, _, Trace, _, Callee, From, _} = FaultReport,
                    Peer) ->
                        case {ets:member(Running, Process), Cases} of
                            {true, _} ->
-                               ets:insert(Running, {Process, Trace, carried(Callee, From)});
+                               ets:insert(Running, {Process, Trace, carried(Callee, From),
+                                                    ending(Process)});
                            {false, example} ->
                                case ern_rt:entry_process() =:= Process
                                     andalso not ets:member(Running, told) of
-                                   true -> ets:insert(Running, {entry, carried(Callee, From)});
-                                   false -> reported(Running, Report, FaultReport, Peer)
+                                   true ->
+                                       ets:insert(Running, {entry, {ending(Process),
+                                                                    carried(Callee, From)}});
+                                   false ->
+                                       reported(Running, Report, FaultReport, Peer)
                                end;
                            {false, tests} ->
                                reported(Running, Report, FaultReport, Peer)
@@ -2833,7 +2850,7 @@ cases_launch(Cases, Entry, Site, Init, ErrorDevice, Node) ->
     Outcome = ern_rt:run_main(Entry(Running), Site, RunOptions#{unasked => Unasked}),
     Carried = case ets:lookup(Running, entry) of
                   [{entry, EntryCarried}] -> EntryCarried;
-                  [] -> []
+                  [] -> {faulted, []}
               end,
     Outside = case ets:lookup(Running, outside) of
                   [{outside, Count}] -> Count;
@@ -2980,12 +2997,14 @@ run_test({'Case', Name, Run}, Running, Frames) ->
     Pid ! {Ref, go},
     {Outcome, IsPassed} =
         receive
-            {Ref, 'Passed'} -> passed(Ref, <<"passed">>);
-            {Ref, 'Compiled'} -> passed(Ref, <<"compiled">>);
-            {Ref, 'Refused'} -> passed(Ref, <<"refused">>);
+            {Ref, 'Passed'} -> passed(Ref, <<"passed">>, Running, Pid);
+            {Ref, 'Compiled'} -> passed(Ref, <<"compiled">>, Running, Pid);
+            {Ref, 'Refused'} -> passed(Ref, <<"refused">>, Running, Pid);
             {Ref, {'Failed', Text}} ->
-                {returned(Ref, <<"failed: ", (ern_show:controls(Text, line))/binary>>), false};
-            {Ref, down, {'Down', _, Reason, _}} -> {ended(Reason), false}
+                {returned(Ref, <<"failed: ", (ern_show:controls(Text, line))/binary>>, Running,
+                          Pid),
+                 false};
+            {Ref, down, {'Down', _, Reason, _}} -> {ended(Reason, case_ending(Running, Pid)), false}
         end,
     %% report §8.6: no deadlock is the ended case's; the kill is a source
     %% until the launch's killer has carried it out, and a killed process's
@@ -2998,7 +3017,7 @@ run_test({'Case', Name, Run}, Running, Frames) ->
                   [] -> <<>>
               end,
     {Trace, Carried} = case {ets:take(Running, Pid), Outcome} of
-                           {[{_, Faulted, FaultCarried}], _} -> {Faulted, FaultCarried};
+                           {[{_, Faulted, FaultCarried, _}], _} -> {Faulted, FaultCarried};
                            {[{_}], <<"failed: ", _/binary>>} -> {Unasked, []};
                            {[{_}], _} -> {<<>>, []}
                        end,
@@ -3009,9 +3028,9 @@ run_test({'Case', Name, Run}, Running, Frames) ->
 
 %% Report §11.2: what a case that answered it passed, Word, came to, and
 %% whether it passed, which it did not where it faulted as it returned
-%% (returned/2).
-passed(Ref, Word) ->
-    Outcome = returned(Ref, Word),
+%% (returned/4).
+passed(Ref, Word, Running, Pid) ->
+    Outcome = returned(Ref, Word, Running, Pid),
     {Outcome, Outcome =:= Word}.
 
 %% Report §11.2: a case's line, its name written as a cause is, its
@@ -3026,22 +3045,38 @@ case_line(Name, Outcome, Trace) ->
 %% says what the case came to where a fault stood as the test returned:
 %% the case faulted, whatever the test returned. The Down is taken so that
 %% it is not left in the runner's mailbox.
-returned(Ref, Outcome) ->
+returned(Ref, Outcome, Running, Pid) ->
     receive
-        {Ref, down, {'Down', _, {'Fault', _} = Reason, _}} -> ended(Reason);
-        {Ref, down, _} -> Outcome
+        {Ref, down, {'Down', _, {'Fault', _} = Reason, _}} ->
+            ended(Reason, case_ending(Running, Pid));
+        {Ref, down, _} ->
+            Outcome
+    end.
+
+%% Report §11.2, §6.9: how the process of the case Pid ended, as the
+%% reporter kept it (cases_launch/6): `host` where the host ended it, and
+%% `faulted` otherwise.
+case_ending(Running, Pid) ->
+    case ets:lookup(Running, Pid) of
+        [{_, _, _, Ending}] -> Ending;
+        _ -> faulted
     end.
 
 %% Report §11.2: what a case whose process ended before it returned, or by
 %% a fault that stood as it returned (§6.3), came to, the Reason (§9.3) its
-%% Down carries: `killed` where it was killed, and `faulted` with the
-%% cause, its controls escaped, where it faulted. A case's process is
+%% Down carries and how it ended, Ending (case_ending/2): `killed` where it
+%% was killed, and `faulted`, or `ended by the host` where the host ended
+%% it (§6.9), with the cause, its controls escaped. A case's process is
 %% monitored on this node from its spawn and by no restart monitor, so its
 %% Down is neither Unknown, Unreachable nor Restarted (§6.9), and the
 %% program's end, which ends its runner with it, delivers no Down
 %% (ern_rt:run_main/3).
-ended('Killed') -> <<"killed">>;
-ended({'Fault', Cause}) -> <<"faulted: ", (ern_show:controls(Cause, line))/binary>>.
+ended('Killed', _Ending) ->
+    <<"killed">>;
+ended({'Fault', Cause}, faulted) ->
+    <<"faulted: ", (ern_show:controls(Cause, line))/binary>>;
+ended({'Fault', Cause}, host) ->
+    <<"ended by the host: ", (ern_show:controls(Cause, line))/binary>>.
 
 run_entry(Options, Namespace, Loaded, Arguments, ErrorDevice, Node) ->
     EntryFunction = entry_point(Options, Namespace),

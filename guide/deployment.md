@@ -271,7 +271,7 @@ The move is a restart at a time the operator chooses. A restarted node holds its
 
 Where a peer asked for a spawn or a compute and this node did not start it, this node says so on its standard error. The line names the peer, the site in the program where the spawn is written, and what was lacking. Section 7's `was not loaded` rows give each line, what happened and the move.
 
-The program on the spawning side sees each of these as a failed result, a `Left`. The `Left` holds `Io.NotLoaded(text)` for a lacking binding or host module, and `Io.Other` for the rest (report Appendix E.1). In `Io.NotLoaded(text)`, `text` holds the words after `was not loaded:`.
+The program on the spawning side sees each of these as a failed result, a `Left`. The `Left` holds `Io.NotLoaded(text)` for a lacking binding or host module, and `Io.Other` for the rest (report Appendix E.1). In `Io.NotLoaded(text)`, `text` holds the words after `was not loaded:`, with the peer named where its line says `here`: `the binding Q has no value on the peer b`.
 
 The rows are a selection. Report §12.5, *What it says*, and §12.7 name every line a spawn or a compute can leave, including a compute's lines and the exchange's time running out.
 
@@ -288,7 +288,7 @@ $ ern shell --config-dir ops --attach b
 the peer b connected
 Ernest 0.17.0, session 1. :help for help.
 > :processes
-Counter.serve receiving, 2904 bytes
+Counter.serve receiving in Counter.count:37, 2904 bytes
 > List.map(Process.live(), Process.status)
 [Some(Process.Status(site = "Counter.serve", queued = 0, activity = Process.Receiving, memory = 2904))] : List(Option(Process.Status))
 > Peer.peers()
@@ -389,6 +389,9 @@ The first column is the line as it is written. A peer is named by its name in `e
 | `the peer b ended` | `b` stopped in order; a process here that monitored one of `b`'s was told `ProgramEnd`, or `Unreachable` where `b`'s end dropped the `Down` (report §8.7). | None; expected at `b`'s stop. |
 | `the peer b was lost: it closed` | The connection broke at once: `b`'s process died or its machine closed the socket, or this node connected while `b` stopped in order. | Look at `b`'s machine and journal. |
 | `the peer b was lost: it fell silent` | `b` was found silent in 45 to 75 seconds and lost when the host closed the connection (section 2.3): network, or a frozen machine. A restart here of a process that `b` monitored or called waited until this line, and so did this node's own end, where it had begun. | Look at the network between them; `b` reconnects at the next operation. |
+| `the peer b was not reached: connection refused`, or `: non-existing domain` | This node dialed `b` and nothing listened at the address it lists for `b`: `b` is not running, or listens at another port. The words after the colon are the host's reason as `Io.errorText` writes it, such as `non-existing domain` for a `network-address` whose name does not resolve. A line comes once, and again for another reason or after `b` has connected since. | Start `b`, or mend `b`'s address under `peers`, then `ern reload`. |
+| `the peer b was not reached: it closed the connection` | `b` ended the connection before it stood, as `b` does where it does not list this node's key, and `b`'s standard error says why. | Read `b`'s standard error; list this node's key in `b`'s `peers`. |
+| `the peer b was not reached: it did not answer` | Something at `b`'s address took the connection and answered nothing within 7 seconds, or nothing answered at all. | Look at the network between them, at the address listed for `b`, and at `b`'s machine. |
 | `the peer b's connection was replaced by another from the same node` | `b` dialed anew while the old connection was believed alive, as after a restart; or two nodes were started from one copied directory, which have one key and are one node to their peers. | None after a restart; where the line repeats, look for a second node started from a copy of `b`'s directory. |
 | `a node with the key ... was refused: no peer has its key` | A node dialed in whose key this node's `peers` does not list, named by its key's digest. | Add its key under `peers`, then `ern reload`; or ignore a stranger. |
 | `a node with the key ... was refused: ...; it answered the dial of the peer b` | This node dialed the address listed for `b`, and the node there holds a key this node's `peers` does not list, as where `b`'s directory was made again. | List `b`'s new key, or check `b`'s address, then `ern reload`. |
@@ -467,7 +470,7 @@ $ ern shell --config-dir ops --attach b
 the peer b connected
 Ernest 0.17.0, session 1. :help for help.
 > :processes
-Counter.serve receiving, 2904 bytes
+Counter.serve receiving in Counter.count:37, 2904 bytes
 ```
 
 `b` says `the peer ops connected` as the shell dials it. `:processes` lists the counter by its site, the entry point that `--main` named. The counter waits for a message. Leave the shell attached.

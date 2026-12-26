@@ -68,7 +68,8 @@ connect(Base) ->
 
 %% report §8.7, §12.5: a node accepts a peer whose public key its configuration
 %% lists, and no other: the dialer is told nothing but that it could not
-%% connect, and the node that refused says so, naming the key's digest
+%% connect, which it says, and the node that refused says so, naming the
+%% key's digest
 unlisted_test_() ->
     ern_harness:nodes_test({waits, 7}, fun unlisted/1).
 
@@ -87,15 +88,113 @@ unlisted(Base) ->
     {OutA, ErrA} = ern_harness:said(A),
     {_, ErrB} = ern_harness:said(B),
     ern_harness:has(OutA, "connect: false"),
-    %% the dialer says only that it listens
-    [Listening] = string:split(string:trim(ErrA, trailing, "\n"), "\n", all),
+    %% the dialer says that it listens and nothing of b but that b, which
+    %% ended the connection before it stood, was not reached, where the
+    %% dialer had not ended first (unreached_test holds that line)
+    [Listening | Unreached] = string:split(string:trim(ErrA, trailing, "\n"), "\n", all),
     ern_harness:has(Listening, "listening on 127.0.0.1:" ++ integer_to_list(PortA)),
+    ?assertEqual([], [Line || Line <- Unreached,
+                              string:find(Line, "the peer b was not reached: it closed the"
+                                                " connection") =:= nomatch]),
     ern_harness:has(ErrB, "a node with the key " ++ digest(A)
                           ++ " was refused: no peer has its key"),
     ?assertEqual(nomatch, string:find(ErrB, "TLS")),
     %% the line as the deployment guide quotes it
     ern_deployment_tests:cataloged(ErrB, "7", "no peer has its key",
                                    [{"b", digest(A)}]).
+
+%% Report §12.5: a program that dials each peer a's configuration lists, the
+%% one that is down a thousand times first, and prints what each dial came
+%% to; or, given `wait`, prints so and waits.
+-define(DIALING,
+        "type Never = Never\n"
+        "fn tried(name : String, times : Int) : Unit =\n"
+        "    if times > 0 then {\n"
+        "        let _ = Peer.compute(name, fn() = 1, 2000);\n"
+        "        tried(name, times - 1)\n"
+        "    } else Unit\n"
+        "fn shown(name : String) : Unit =\n"
+        "    match Peer.compute(name, fn() = 1, 20000) {\n"
+        "        Right(n) -> Io.println(\"\\{name}: \\{n}\")\n"
+        "      | Left(error) -> Io.println(\"\\{name}: \" <> Io.errorText(error))\n"
+        "    }\n"
+        "export fn main() : Unit receiving Never =\n"
+        "    match Os.arguments {\n"
+        "        [\"wait\"] -> { Io.println(\"waiting\"); receive { Never -> Unit } }\n"
+        "      | _ -> {\n"
+        "            tried(\"down\", 1000);\n"
+        "            List.forEach([\"down\", \"moved\", \"nowhere\", \"stranger\", \"silent\"],"
+        " shown)\n"
+        "        }\n"
+        "    }\n").
+
+%% report §12.5: a dial that fails is said by the node that dialed, with the
+%% host's reason in the words of `Io.errorText`: a peer that is not running,
+%% and one whose port is not the one it listens on, `connection refused`; a
+%% peer whose network-address names no host, `non-existing domain`; a peer
+%% that does not list the dialer, `it closed the connection`; and one whose
+%% address takes the connection and answers nothing, `it did not answer`,
+%% once the dial is given up. A thousand dials of a peer that is down say
+%% one line. Written with the code
+unreached_test_() ->
+    ern_harness:nodes_test({waits, 7, ?DIAL_MS}, fun unreached/1).
+
+unreached(Base) ->
+    [PortDown, PortMoved, PortC, PortStranger] =
+        [ern_harness:free_port() || _ <- lists:seq(1, 4)],
+    %% report §8.7: an address that takes the connection and answers
+    %% nothing, until the dial is given up
+    {PortSilent, Holder} = nothing_answered(0),
+    A = ern_harness:made(Base, "a", none),
+    [Down, Nowhere, Silent] = [ern_harness:made(Base, Name, none)
+                               || Name <- ["down", "nowhere", "silent"]],
+    C = ern_harness:made(Base, "c", PortC),
+    Stranger = ern_harness:made(Base, "stranger", PortStranger),
+    ern_harness:lists(C, [{"a", A, none}]),
+    ern_harness:lists(A, [{"down", Down, PortDown}, {"moved", C, PortMoved},
+                          {"nowhere", Nowhere, PortDown}, {"stranger", Stranger, PortStranger},
+                          {"silent", Silent, PortSilent}]),
+    ern_harness:edit(A, fun(#{<<"peers">> := Peers} = Conf) ->
+                            Conf#{<<"peers">> := [nowhere(Peer, PortDown) || Peer <- Peers]}
+                        end),
+    Source = filename:join(Base, "src"),
+    Build = filename:join(Base, "build"),
+    ok = filelib:ensure_path(Source),
+    ok = file:write_file(filename:join(Source, "dial.ern"), ?DIALING),
+    0 = ern_harness:built(["--build-root", Build, Source]),
+    Program = filename:join(Build, "dial.erc"),
+    WaitC = ern_harness:start(C, Program, ["wait"]),
+    WaitStranger = ern_harness:start(Stranger, Program, ["wait"]),
+    ern_harness:prints(C, "waiting"),
+    ern_harness:prints(Stranger, "waiting"),
+    WaitA = ern_harness:start(A, Program, []),
+    ?assertEqual(0, WaitA()),
+    [ern_harness:stop(Node, Wait) || {Node, Wait} <- [{C, WaitC}, {Stranger, WaitStranger}]],
+    stop_holding(Holder),
+    {OutA, ErrA} = ern_harness:said(A),
+    ?assertEqual(["down: unreachable", "moved: unreachable", "nowhere: unreachable",
+                  "stranger: unreachable", "silent: unreachable"],
+                 string:split(string:trim(OutA, trailing, "\n"), "\n", all)),
+    Lines = [Line || Line <- string:split(ErrA, "\n", all),
+                     string:find(Line, "was not reached") =/= nomatch],
+    ?assertEqual(["the peer down was not reached: connection refused",
+                  "the peer moved was not reached: connection refused",
+                  "the peer nowhere was not reached: non-existing domain",
+                  "the peer silent was not reached: it did not answer",
+                  "the peer stranger was not reached: it closed the connection"],
+                 lists:sort([re:replace(Line, ?STAMP, "", [{return, list}]) || Line <- Lines])),
+    %% the lines as the deployment guide quotes them
+    ern_deployment_tests:cataloged(ErrA, "7", "connection refused", [{"b", "down"}]),
+    ern_deployment_tests:cataloged(ErrA, "7", "non-existing domain", []),
+    ern_deployment_tests:cataloged(ErrA, "7", "it closed the connection", [{"b", "stranger"}]),
+    ern_deployment_tests:cataloged(ErrA, "7", "it did not answer", [{"b", "silent"}]).
+
+%% The peer `nowhere` of a's configuration, whose network-address names a
+%% host no name service knows (RFC 6761), at Port.
+nowhere(#{<<"name">> := <<"nowhere">>} = Peer, Port) ->
+    Peer#{<<"network-address">> := iolist_to_binary(["nosuch.invalid:", integer_to_list(Port)])};
+nowhere(Peer, _) ->
+    Peer.
 
 %% report §8.7, §12.5: a node accepts a connection from a peer whose key it lists
 %% only under the name that key gives it: a host that holds the key of the
@@ -493,7 +592,7 @@ faulty_frame(Base) ->
                     "a frame that names no peer's process came to the gateway, and was dropped"),
     ern_harness:has(ErrA, "the peer b was lost: it closed"),
     %% the line as the deployment guide quotes it
-    ern_deployment_tests:cataloged(ErrA, "7", "it closed", [{"b", "b"}]).
+    ern_deployment_tests:cataloged(ErrA, "7", "was lost: it closed", [{"b", "b"}]).
 
 %% Two nodes, a and b, listing each other and running the nodes' program,
 %% a with the arguments Arguments(Program, Name) gives for b's name: a
@@ -2836,7 +2935,8 @@ spawn_on_peer(Base) ->
     {StoreOut, StoreErr} = ern_harness:said(Store),
     [ern_harness:has(Out, Line)
      || Line <- ["spawn: Right", "not listed: Io.NotListed",
-                 "not loaded: Io.NotLoaded(\"the binding Lonely.greeting has no value here\")\n",
+                 "not loaded: Io.NotLoaded(\"the binding Lonely.greeting has no value on the"
+                 " peer store\")\n",
                  "names no binding: Right", "bindings: Right", "monitored: Returned",
                  "late: Io.Timeout", "no upper bound: Right"]],
     Spawned = desk_site("spawns", "spawn(\"store\", Lonely.speak"),
@@ -2972,16 +3072,17 @@ compute_on_peer(Base) ->
     [ern_harness:has(Out, Line)
      || Line <- ["value: Right(42)", "not listed: Left(Io.NotListed)",
                  "not loaded: Left(Io.NotLoaded(\"the binding Lonely.greeting has no value"
-                 " here\"))",
+                 " on the peer store\"))",
                  "divided: Fault(\"division by zero\")",
                  "divided elsewhere: Fault(\"division by zero\")",
                  "reported here: " ++ Faulted ++ " division by zero Some(\"store\") true",
                  "raised: Fault(\"foreign function erlang:binary_to_integer/1 raised"
                  " error:badarg\")",
                  "reported here: " ++ Faulted ++ RaisedCause ++ " Some(\"store\") true",
-                 "killed: Left(Io.Other(\"Killed\"))", "its caller killed from the store: Killed",
+                 "killed: Left(Io.Other(\"the process was killed\"))",
+                 "its caller killed from the store: Killed",
                  "timed out: Left(Io.Timeout)",
-                 "with the store's end: Left(Io.Other(\"ProgramEnd\"))"]],
+                 "with the store's end: Left(Io.Other(\"the process ended with its program\"))"]],
     Divided = "the process <process.N> of " ++ Faulted
               ++ " faulted: division by zero, on the peer store\n",
     ?assertEqual(2, length(binary:matches(ern_helpers:unnumbered(Err),
@@ -3389,7 +3490,7 @@ retyped_address_on_another_node(Base) ->
      || Line <- ["there, the process behind it is P: Right(true)",
                  "the monitor there: true Killed \"\"",
                  "a fault in f there: Fault(\"division by zero\")",
-                 "a bad message there: Fault(\"message does not match Bool\")",
+                 "a bad message there: Fault(\"message does not match Bool: is 1\")",
                  "callForever there, its callee faulted: Right(Left(Fault(\"crashed\")))",
                  "callForever there, its callee killed: Left(Fault(\"callee was killed\"))",
                  "killed there: Killed",
@@ -3428,7 +3529,7 @@ given_back_from_another_node(Base) ->
                  "the address given back through q: true", "answered through it: Some(true)",
                  "given again, the same process: true",
                  "a term of no type through it:"
-                 " Fault(\"message does not match Desk.RecorderMsg\")"]].
+                 " Fault(\"message does not match Desk.RecorderMsg: is 1\")"]].
 
 %% report §6.5, §8.7: the function of an adapted address made on the store,
 %% sent to from the desk, runs on the store in the process the store keeps
@@ -4815,9 +4916,9 @@ two_builds(Base) ->
     ern_harness:stop(Server, WaitServer),
     {Out, _} = ern_harness:said(Asker),
     {ServerOut, ServerErr} = ern_harness:said(Server),
-    Binding = "Io.NotLoaded(\"the binding Aside.note has no value here\")\n",
+    Binding = "Io.NotLoaded(\"the binding Aside.note has no value on the peer server\")\n",
     Module = "Io.NotLoaded(\"the module ern_twins_host, which Twin.absent calls, is not"
-             " here\")\n",
+             " on the peer server\")\n",
     [ern_harness:has(Out, Line)
      || Line <- ["stable: Some(42)", "shape: Io.OtherType", "same: Right",
                  "changed: Right", "binding: " ++ Binding, "module: " ++ Module,
@@ -5062,8 +5163,9 @@ exchange(Base) ->
     ern_harness:stop(Receiver, WaitReceiver),
     {Out, _} = ern_harness:said(Sender),
     {ReceiverOut, ReceiverErr} = ern_harness:said(Receiver),
-    Note = "Io.NotLoaded(\"the binding Lacked.note has no value here\")",
-    Only = "Io.NotLoaded(\"the module ern_sender_host, which Lacked.only calls, is not here\")",
+    Note = "Io.NotLoaded(\"the binding Lacked.note has no value on the peer receiver\")",
+    Only = "Io.NotLoaded(\"the module ern_sender_host, which Lacked.only calls, is not on the"
+           " peer receiver\")",
     [ern_harness:has(Out, Line)
      || Line <- ["plain: Right", "counted: Right(Lacked.Count(2))",
                  "told: " ++ Note ++ "\n", "calls only: " ++ Only ++ "\n",
@@ -5073,7 +5175,7 @@ exchange(Base) ->
                  "raises: Right", "spawner: Right", "yielded: Right", "collected: Right(true)",
                  "only by name: " ++ Only ++ "\n", "counts: Right",
                  "absent function: Io.NotLoaded(\"the module lists, which Lacked.absent calls, has"
-                 " no function ern_absent_function/0 here\")\n"]],
+                 " no function ern_absent_function/0 on the peer receiver\")\n"]],
     ern_harness:has(ReceiverOut, "Count(1)"),
     ?assertEqual(1, length(string:split(ReceiverErr, Served, all)) - 1),
     ?assertEqual(nomatch, string:find(ReceiverErr, "Lacked.spawner:22 faulted: the child,")),
@@ -5368,7 +5470,8 @@ constant_crosses(Base) ->
     [ern_harness:has(Out, Line)
      || Line <- ["limit: Right(11)", "origin: Right(3)",
                  "tags: Right([#(\"a\", 1), #(\"b\", -2)])",
-                 "computed: Left(Io.NotLoaded(\"the binding Main.computed has no value here\"))"]].
+                 "computed: Left(Io.NotLoaded(\"the binding Main.computed has no value on the"
+                 " peer b\"))"]].
 
 %% Two nodes made under Base: b, which lists a, listens on a port of its
 %% choosing and is started bare with the load path LoadPath, and a, which
@@ -5544,7 +5647,7 @@ binding_linked_to_its_holder(Base) ->
     ?assertEqual(143, WaitB()),
     {Out, _} = ern_harness:said(A),
     {_, ErrB} = ern_harness:said(B),
-    Lacked = "Io.NotLoaded(\"the binding Config.greeting has no value here\")",
+    Lacked = "Io.NotLoaded(\"the binding Config.greeting has no value on the peer b\")",
     ?assertEqual(["shouted: Right", "greeted: " ++ Lacked, "computed: Left(" ++ Lacked ++ ")",
                   "loaded: Right(Right(Unit))", "greeted: Right", "computed: Right(\"HELD\")",
                   ""],
@@ -5674,8 +5777,11 @@ attach_not_loaded(Base) ->
     {_, Err} = ern_harness:said(Ops),
     Refused = "ern shell: the node node could not load the shell: the module ern_shell, which"
               " Ernest\\.Shell\\.",
-    ?assertMatch({match, _}, re:run(Err, ["^", Refused, "[A-Za-z.]+ calls, is not here\n$"])),
-    [_, Lacked] = string:split(Err, "could not load the shell: "),
+    ?assertMatch({match, _},
+                 re:run(Err, ["^", Refused, "[A-Za-z.]+ calls, is not on the peer node\n$"])),
+    [_, Asked] = string:split(Err, "could not load the shell: "),
+    %% the node's own line has `here` where the shell's names the node
+    Lacked = lists:flatten(string:replace(Asked, "on the peer node", "here")),
     ern_harness:says(Node, "was not loaded: " ++ Lacked),
     ?assertMatch({0, _}, signaled("stop", Node)),
     ?assertEqual(143, WaitNode()).
@@ -7803,7 +7909,9 @@ refused_module(Base) ->
     ern_harness:stop(B, WaitB),
     {Out, _} = ern_harness:said(A),
     {_, ErrB} = ern_harness:said(B),
-    ?assertEqual("Io.NotLoaded(\"" ++ Refused ++ "\")\n", Out),
+    %% the asker's text names the peer where the peer's own line says `here`
+    ?assertEqual("Io.NotLoaded(\"the module ern_refused_host, which Refused.other calls, is on"
+                 " the peer b and its host refused it\")\n", Out),
     ern_harness:has(ErrB, "Error loading module ern_refused_host"),
     ern_deployment_tests:cataloged(ErrB, "7", "the host refused it",
                                    [{"Site", "Refused.main:4"}, {"M", "ern_refused_host"},
@@ -8318,8 +8426,8 @@ shell_binding_spawned(Base) ->
                                  "{ let n = below; Peer.compute(\"a\", fn() = n + 1, ", Limit,
                                  ") == Right(below + 1) }\n",
                                  "later() == below + 1\n"]),
-    ern_harness:prints(B, "Left(Io.NotLoaded(\"the binding $Session1.below has no value here\")) :"
-                          " Either(Io.Error, Int)", 2, ?WAIT_MS),
+    ern_harness:prints(B, "Left(Io.NotLoaded(\"the binding $Session1.below has no value on the"
+                          " peer a\")) : Either(Io.Error, Int)", 2, ?WAIT_MS),
     ern_harness:prints(B, "true : Bool", 2, ?WAIT_MS),
     ern_harness:prints(A, "the binding $Session1.below has no value here"),
     true = port_command(InputB, ":quit\n"),
@@ -9680,7 +9788,8 @@ mandelbrot_not_loaded(Base) ->
     {OutA, ErrA} = ern_harness:said(A),
     ?assertEqual(ern_integration_tests:shown("mandelbrot.ern", "ern run build/mandelbrot.erc"),
                  lines(OutA)),
-    Said = <<" was not computed on a peer: the binding Mandelbrot.limit has no value here">>,
+    Said = <<" was not computed on a peer: the binding Mandelbrot.limit has no value on the peer"
+             " b">>,
     ?assertEqual([<<"row ", (integer_to_binary(Index))/binary, Said/binary>>
                   || Index <- lists:seq(0, 23)],
                  lists:sort(fun(Left, Right) -> row_index(Left) =< row_index(Right) end,

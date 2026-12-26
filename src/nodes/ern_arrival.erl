@@ -252,8 +252,8 @@ called_foreign(Compiled, Declared, Foreigns) ->
                                     export = true}
                                   | Called],
                                  Lacking, Recorded};
-                            Lacked ->
-                                {Called, Lacking#{Reference => Lacked},
+                            Lack ->
+                                {Called, Lacking#{Reference => ern_peer:lacked_text(Lack, here)},
                                  [Declaration#foreign_function{qualified_name = QualifiedName,
                                                                host_module = held(HostModule),
                                                                host_function = held(HostFunction)}

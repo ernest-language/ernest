@@ -58,8 +58,9 @@ at a commit, by the release the review came before:
   built as the others are. The security lines stand outside the repository, in the session's
   notes, until their fix is pushed. Built, each with its entry in the log from 2026-12-25: the
   canonical form and the emitter, the checker, `ern install` with `ern unpack`, the
-  runtime's processes, sockets, files, programs and the terminal, code, peers and nodes, the
-  builder, the command line, and the shell's Erlang.
+  runtime's processes, sockets, files, programs and the terminal, and code, peers and nodes.
+  Built on 2026-12-26: the builder, the command line, the shell's Erlang, and what the
+  runtime says.
   What is left: the other builds, and the decisions. `make test-full` runs before the commit
   that closes the item.
 

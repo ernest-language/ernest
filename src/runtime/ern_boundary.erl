@@ -214,13 +214,14 @@ check(Descriptor, Value, Cause) ->
         false -> ern_rt:fault(returned_cause(Cause, Descriptor, Value))
     end.
 
-%% The value as the program holds it, or the fault Cause (report §12.3): an
-%% answer to a Reply foreign code gave.
+%% The value as the program holds it, or the fault Cause with the part that
+%% fails (returned_cause/3, report §12.3): an answer to a Reply foreign
+%% code gave.
 -spec value(descriptor(), term(), binary()) -> term().
 value(Descriptor, Value, Cause) ->
     case conformed(Descriptor, Value, #{}) of
         {ok, Checked} -> Checked;
-        error -> ern_rt:fault(Cause)
+        error -> ern_rt:fault(returned_cause(Cause, Descriptor, Value))
     end.
 
 %% A foreign function's return as the program holds it, or the fault Cause
@@ -232,16 +233,21 @@ returned(Descriptor, Value, Cause) ->
         error -> ern_rt:fault(returned_cause(Cause, Descriptor, Value))
     end.
 
-%% Report §12.3: the cause of a return that does not match, Cause, then the
-%% first part of the return that fails, read as the check reads it, and
+%% Report §12.3: the cause of a value from foreign code that does not
+%% match, Cause, a return's, a reply's, an argument's or a message's, then
+%% the first part of the value that fails, read as the check reads it, and
 %% the host's term there, `: element 3, field 2, is three`, or `: is foo`
-%% where the return itself fails; each term written on one line as the
-%% host writes it, its length bounded (ern_rt:host_term/2). Read only once
-%% the check has failed, on the return with each negative zero made the
-%% language's, as the check made it (conformed/3).
+%% where the value itself fails; each term written on one line as the host
+%% writes it, its length bounded (ern_rt:host_term/2). Read only once the
+%% check has failed, on the value with each negative zero made the
+%% language's, as the check made it (conformed/3), inside the mu bindings
+%% Bound around the descriptor.
 -spec returned_cause(binary(), descriptor(), term()) -> binary().
 returned_cause(Cause, Descriptor, Value) ->
-    {Steps, Term} = part(Descriptor, zero(Descriptor, Value, #{}), #{}),
+    returned_cause(Cause, Descriptor, Value, #{}).
+
+returned_cause(Cause, Descriptor, Value, Bound) ->
+    {Steps, Term} = part(Descriptor, zero(Descriptor, Value, Bound), Bound),
     unicode:characters_to_binary([Cause, ": ", [[Step, ", "] || Step <- Steps], "is ",
                                   ern_rt:host_term(Term, 80)]).
 
@@ -332,12 +338,16 @@ result(Descriptor, Value, Function, Cause) ->
 %% program's, with, where the function stood inside what crossed, the
 %% recursive types around it in Bound: the value as the program holds it,
 %% or the fault Cause, which names the function as the program does, or,
-%% where foreign code gave it, as the host names what foreign code gave.
+%% where foreign code gave it, as the host names what foreign code gave,
+%% with the part that fails (returned_cause/4, report §12.3).
 -spec argument(descriptor(), term(), fun(), ern_descriptor:named_cause(), map()) -> term().
 argument(Descriptor, Value, Function, Cause, Bound) ->
     case conformed(Descriptor, Value, Bound) of
-        {ok, Checked} -> Checked;
-        error -> ern_rt:fault(named(Cause, program_name(Function)))
+        {ok, Checked} ->
+            Checked;
+        error ->
+            ern_rt:fault(returned_cause(named(Cause, program_name(Function)), Descriptor, Value,
+                                        Bound))
     end.
 
 %% A cause with the function's name written in.
@@ -723,10 +733,12 @@ checker_loop(Behind, Heard, Descriptor, Bound, Cause) ->
                 %% (ern_rt:faulted/3, ern_rt:fault_ended/1). It is met at
                 %% no wait, and this is the runtime's own code, whose frames
                 %% a trace leaves out (Appendix E.21), so the trace of its
-                %% end is empty.
+                %% end is empty. Report §12.3: the cause names the part of
+                %% the message that fails (returned_cause/4).
                 error ->
-                    ern_rt:faulted(ern_rt:process_of(Behind), {ern, fault, Cause},
-                                   {ern, fault, Cause, <<>>})
+                    Failed = returned_cause(Cause, Descriptor, Message, Bound),
+                    ern_rt:faulted(ern_rt:process_of(Behind), {ern, fault, Failed},
+                                   {ern, fault, Failed, <<>>})
             end,
             checker_loop(Behind, Heard, Descriptor, Bound, Cause)
     end.

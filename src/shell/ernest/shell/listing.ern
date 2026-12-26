@@ -1,33 +1,52 @@
 //! The lines `:processes` writes (report §11.2), designed in
-//! docs/design/shell.md: each live process by its spawn site, its activity
-//! and its memory, and after them a line for each cycle of calls without
-//! limit that stood when the listing began. Pure, and tested by `ern test`;
-//! the session reads the processes and names their callees.
+//! docs/design/shell.md: each live process by its spawn site, its activity,
+//! its waiting frame, the messages its mailbox holds and its memory, and
+//! after them a line for each cycle of calls without limit that stood when
+//! the listing began. Pure, and tested by `ern test`; the session reads the
+//! processes, their frames and names their callees.
 
 // A call: its callee and the moment it began.
 type Call = Call(callee : Process, since : Int)
 
 /// The lines for the processes, each with its status as `Process.status`
-/// answered it, all read after the moment `began` and before `now`, as
-/// `Clock.monotonic` counts them; `named` gives a callee as a line writes
-/// it, by its spawn site or the peer it is on, or `None` where neither is
-/// known.
-export fn lines(listed : List(#(Process, Process.Status)),
+/// answered it and its waiting frame, or `None` where its stack shows none,
+/// all read after the moment `began` and before `now`, as `Clock.monotonic`
+/// counts them; `named` gives a callee as a line writes it, by its spawn
+/// site or the peer it is on, or `None` where neither is known.
+export fn lines(listed : List(#(Process, Process.Status, Option(String))),
                 named : (Process) -> Option(String),
                 began : Int,
                 now : Int) : List(String) = {
     let ordered =
         List.sortBy(listed,
-                    fn(#(_, status)) = #(status.site, word(status.activity), status.memory));
-    List.map(ordered, fn(#(_, status)) = processLine(status, named, now))
-        <> cycleLines(ordered, began, now)
+                    fn(#(_, status, _)) = #(status.site, word(status.activity), status.memory));
+    List.map(ordered, fn(#(_, status, frame)) = processLine(status, named, frame, now))
+        <> cycleLines(List.map(ordered, fn(#(process, status, _)) = #(process, status)), began, now)
 }
 
-fn processLine(status : Process.Status, named : (Process) -> Option(String), now : Int) : String = {
-    let words = String.join([status.site] <> activity(status.activity, named, now), " ");
-    // Report §11.2: the bytes stand after a comma, whatever the activity.
-    "\{words}, \{status.memory} bytes"
+fn processLine(status : Process.Status,
+               named : (Process) -> Option(String),
+               frame : Option(String),
+               now : Int) : String = {
+    let inFrame = match frame {
+        Some(standing) -> ["in", standing]
+      | None -> []
+    };
+    let words = String.join([status.site] <> activity(status.activity, named, now) <> inFrame, " ");
+    // Report §11.2: the messages and the bytes stand after a comma each,
+    // whatever the activity, the messages only where there are any.
+    let messages = queued(status.queued);
+    "\{words}\{messages}, \{status.memory} bytes"
 }
+
+// Report §11.2: the messages a mailbox holds, after a comma, where it holds
+// any.
+fn queued(count : Int) : String =
+    match count {
+        0 -> ""
+      | 1 -> ", 1 message queued"
+      | _ -> ", \{count} messages queued"
+    }
 
 // Report §11.2: the word of an activity, which orders one site's processes.
 fn word(activity : Process.Activity) : String =
@@ -174,6 +193,11 @@ fn sited(listed : List(#(Process, Process.Status))) : (Process) -> Option(String
     fn(process) = Map.get(sites, process)
 }
 
+// The processes listed, no process's stack showing a frame.
+fn unframed(listed : List(#(Process, Process.Status)))
+    : List(#(Process, Process.Status, Option(String))) =
+    List.map(listed, fn(#(process, status)) = #(process, status, None))
+
 let processLines =
     Test.Case(name = "a process's line is its site, its activity and its bytes",
               run = fn() = match processes(7) {
@@ -195,13 +219,49 @@ let processLines =
                                                       since = 40000),
                                       50)),
                            #(f, statusAt("M.f:6", Process.Suspended, 60))];
-                      Test.equal(lines(listed, sited(listed), 0, 42000),
+                      Test.equal(lines(unframed(listed), sited(listed), 0, 42000),
                                  ["M.a:1 running, 10 bytes",
                                   "M.b:2 receiving, 20 bytes",
                                   "M.c:3 calling M.b:2 without limit for 41 s, 30 bytes",
                                   "M.d:4 calling for 0 s, 40 bytes",
                                   "M.e:5 calling without limit for 2 s, 50 bytes",
                                   "M.f:6 suspended, 60 bytes"])
+                  }
+                | _ ->
+                      Test.Failed("processes")
+              })
+
+let framed =
+    Test.Case(name = "a process's line has its frame and the messages its mailbox holds",
+              run = fn() = match processes(4) {
+                  [a, b, c, d] -> {
+                      let listed =
+                          [#(a,
+                             Process.Status(site = "M.a:1",
+                                            queued = 1,
+                                            activity = Process.Receiving,
+                                            memory = 10)),
+                           #(b,
+                             Process.Status(site = "M.b:2",
+                                            queued = 3,
+                                            activity = calling(a, 1000),
+                                            memory = 20)),
+                           #(c, statusAt("M.c:3", Process.Running, 30)),
+                           #(d,
+                             Process.Status(site = "M.d:4",
+                                            queued = 2,
+                                            activity = Process.Suspended,
+                                            memory = 40))];
+                      let frames = [Some("M.count:5"), Some("M.first:9"), Some("M.loop:2"), None];
+                      let withFrames =
+                          List.map(List.zip(listed, frames),
+                                   fn(#(#(process, status), frame)) = #(process, status, frame));
+                      Test.equal(lines(withFrames, sited(listed), 0, 42000),
+                                 ["M.a:1 receiving in M.count:5, 1 message queued, 10 bytes",
+                                  "M.b:2 calling M.a:1 without limit for 41 s in M.first:9, 3 "
+                                      <> "messages queued, 20 bytes",
+                                  "M.c:3 running in M.loop:2, 30 bytes",
+                                  "M.d:4 suspended, 2 messages queued, 40 bytes"])
                   }
                 | _ ->
                       Test.Failed("processes")
@@ -221,7 +281,7 @@ let order =
                                       300)),
                            #(d, statusAt("M.s:1", Process.Receiving, 3)),
                            #(e, statusAt("M.r:9", Process.Running, 1))];
-                      Test.equal(lines(listed, sited(listed), 0, 0),
+                      Test.equal(lines(unframed(listed), sited(listed), 0, 0),
                                  ["M.r:9 running, 1 bytes",
                                   "M.s:1 calling for 0 s, 300 bytes",
                                   "M.s:1 receiving, 3 bytes",
@@ -241,7 +301,7 @@ let cycle =
                           [#(r, statusAt("M.r:3", calling(p, 50), 1)),
                            #(q, statusAt("M.q:2", calling(p, 200), 1)),
                            #(p, statusAt("M.p:1", calling(q, 100), 1))];
-                      Test.equal(lines(listed, sited(listed), 1000, 42000),
+                      Test.equal(lines(unframed(listed), sited(listed), 1000, 42000),
                                  ["M.p:1 calling M.q:2 without limit for 41 s, 1 bytes",
                                   "M.q:2 calling M.p:1 without limit for 41 s, 1 bytes",
                                   "M.r:3 calling M.p:1 without limit for 41 s, 1 bytes",
@@ -263,7 +323,7 @@ let passing =
                                       Process.Calling(callee = Some(t), limited = true, since = 0),
                                       1)),
                            #(t, statusAt("M.t:4", calling(s, 0), 1))];
-                      Test.equal(List.filter(lines(listed, sited(listed), 1000, 2000),
+                      Test.equal(List.filter(lines(unframed(listed), sited(listed), 1000, 2000),
                                              fn(line) = String.startsWith(line, "a cycle")),
                                  [])
                   }
@@ -282,7 +342,7 @@ let cycleOrder =
                            #(d, statusAt("M.d:4", calling(c, 0), 1)),
                            #(c, statusAt("M.c:3", calling(d, 0), 1)),
                            #(a, statusAt("M.a:1", calling(a, 0), 1))];
-                      Test.equal(List.filter(lines(listed, sited(listed), 1, 1000),
+                      Test.equal(List.filter(lines(unframed(listed), sited(listed), 1, 1000),
                                              fn(line) = String.startsWith(line, "a cycle")),
                                  ["a cycle of calls without limit for 1 s: M.a:1",
                                   "a cycle of calls without limit for 1 s: M.c:3, M.d:4",

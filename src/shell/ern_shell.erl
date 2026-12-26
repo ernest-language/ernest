@@ -1861,18 +1861,23 @@ let_go() ->
     'Unit'.
 
 %% Report §11.2, §12.4: where the process of an input the interrupt ends
-%% waits, read before the kill: its waiting frame and its callee's spawn
-%% site, as a deadlock's line writes them (ern_rt:waiting/1); no frame for
-%% a process that does not wait, and no callee for one that waits in a
-%% receive or on a callee with no site, a system process or a peer's.
--spec waiting(pid()) -> {ern_rt:option(binary()), ern_rt:option(binary())}.
+%% stands, read before the kill: whether it waits, its waiting frame
+%% (Appendix E.21) and its callee's spawn site, as a deadlock's line writes
+%% them (ern_rt:waiting/1); no callee for a process that runs, or that
+%% waits in a receive or on a callee with no site, a system process or a
+%% peer's. The host reads a stack of a process that runs as it reads its
+%% status, once the process takes the ask.
+-spec waiting(pid()) -> {boolean(), ern_rt:option(binary()), ern_rt:option(binary())}.
 waiting(Process) ->
     case erlang:process_info(Process, status) of
-        {status, waiting} ->
-            {Frame, Callee} = ern_rt:waiting(Process),
-            {ern_rt:option(Frame), ern_rt:option(Callee)};
-        _ ->
-            {'None', 'None'}
+        {status, Status} ->
+            {Frame, Callee, _} = ern_rt:waiting(Process),
+            case Status of
+                waiting -> {true, ern_rt:option(Frame), ern_rt:option(Callee)};
+                _ -> {false, ern_rt:option(Frame), 'None'}
+            end;
+        undefined ->
+            {false, 'None', 'None'}
     end.
 
 %% Report §11.2: what the input's unit needs of the session's units, kept

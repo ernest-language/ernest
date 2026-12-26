@@ -2002,7 +2002,7 @@ fault_ends_an_exited_program_test() ->
 %% report §8.4, §6.5, Appendix E.23: a bad message foreign code sends
 %% through the check in front of a running program ends the program's
 %% process as a fault in an adapted address's function does, with the
-%% reason `Fault("message does not match Os.ProgramMsg")`: its monitor is
+%% reason `Fault("message does not match Os.ProgramMsg: is 1")`: its monitor is
 %% told so with its site, the fault is reported with an empty trace, since
 %% it was met in no code of the program's, and a later read answers
 %% `Left(Closed)`. Written after the code
@@ -2029,9 +2029,10 @@ bad_message_ends_a_program_test() ->
         "            Io.println(said(Os.read(program, 1000)))\n"
         "        }\n"
         "    }\n", #{faults => ern_helpers:reporter()}),
-    ?assertEqual(<<"Fault(\"message does not match Os.ProgramMsg\") Os.start\n"
+    ?assertEqual(<<"Fault(\"message does not match Os.ProgramMsg: is 1\") Os.start\n"
                    "Left(Io.Closed)\n">>, Output),
-    ?assertMatch([{'FaultReport', _, <<"Os.start">>, <<"message does not match Os.ProgramMsg">>,
+    ?assertMatch([{'FaultReport', _, <<"Os.start">>,
+                   <<"message does not match Os.ProgramMsg: is 1">>,
                    false, <<>>, _, 'None', 'None', _}],
                  ern_helpers:reported()).
 

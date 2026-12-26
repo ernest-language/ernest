@@ -139,10 +139,10 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **What the runtime says**
 
-- **B 4**: the node that asked names the peer in what a peer lacks (the log's *What a Peer Lacks Is Said With the Peer's Name, Decided*).
-- **B 6, 7, 8**: the queued messages, the frame under `:processes`, and an ended callee by its number (the log's *What Is Said of a Process That Waits or Has Ended, Decided*).
-- **B 9, 10**: why a dial was not answered, and the outermost frames of a cut trace (the same entry as B 11's).
-- **B 12, 13, 14, 15**: the program's frame in `Killed`, the part a check refused, and a process the host ended. The words for an ended peer and for a line that is not UTF-8 go with them (the log's *Where a Killed Input Stood, What a Check Refused, and an End by the Host, Decided*).
+- **B 4**: the node that asked names the peer in what a peer lacks (the log's *What a Peer Lacks Is Said With the Peer's Name, Decided*). Done 2026-12-26.
+- **B 6, 7, 8**: the queued messages, the frame under `:processes`, and an ended callee by its number (the log's *What Is Said of a Process That Waits or Has Ended, Decided*). Done 2026-12-26.
+- **B 9, 10**: why a dial was not answered, and the outermost frames of a cut trace (the same entry as B 11's). Done 2026-12-26.
+- **B 12, 13, 14, 15**: the program's frame in `Killed`, the part a check refused, and a process the host ended. The words for an ended peer and for a line that is not UTF-8 go with them (the log's *Where a Killed Input Stood, What a Check Refused, and an End by the Host, Decided*). Done 2026-12-26.
 
 **The shell's Ernest**
 

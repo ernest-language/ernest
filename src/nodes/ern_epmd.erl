@@ -57,20 +57,24 @@ port_please(_Name, Host, _Timeout) ->
 %% peer, which is never dialed. A name that resolves only to the other
 %% family fails as a dial refused does, and the node says why. The host
 %% asks it in the process that dials, which records the host dialed, so
-%% that the certificate that answers is bound to it (ern_carrier:dialing/1).
+%% that the certificate that answers is bound to it (ern_carrier:dialing/1),
+%% and which the gateway watches from here, the dial of a peer with an
+%% address, so that it says a dial that fails (ern_gateway:dialing/1).
 -spec address_please(term(), term(), inet:address_family()) ->
           {ok, inet:ip_address(), inet:port_number(), pos_integer()} | {error, term()}.
 address_please(_Name, Host, Family) ->
     ok = ern_carrier:dialing(text(Host)),
     case ern_carrier:peer(text(Host)) of
         #peer{address = {Address, Port}} when is_tuple(Address) ->
+            ok = ern_gateway:dialing(text(Host)),
             {ok, Address, Port, ?DISTRIBUTION};
         #peer{name = Name, address = {Named, Port}} ->
+            ok = ern_gateway:dialing(text(Host)),
             case inet:getaddr(Named, Family) of
                 {ok, Address} ->
                     {ok, Address, Port, ?DISTRIBUTION};
                 {error, _} = Error ->
-                    other_family(Name, Named, Family),
+                    ok = ern_gateway:dial_failed(self(), other_family(Name, Named, Family, Error)),
                     Error
             end;
         _ ->
@@ -78,17 +82,19 @@ address_please(_Name, Host, Family) ->
     end.
 
 %% Report §12.5: where a peer's name resolves only to the other family, the
-%% node says so; a name that resolves to neither is a dial refused.
-other_family(Name, Named, Family) ->
+%% node says so, and the dial is said; a name that resolves to neither is a
+%% dial refused, Error the host's reason.
+other_family(Name, Named, Family, Error) ->
     Other = case Family of inet -> inet6; inet6 -> inet end,
     case inet:getaddr(Named, Other) of
         {ok, _} ->
             {Own, Its} = case Family of inet -> {"IPv4", "IPv6"}; inet6 -> {"IPv6", "IPv4"} end,
             ern_carrier:say_later(["the peer ", Name, " was not dialed: its network-address"
                                    " names ", Named, ", which resolves only to ", Its,
-                                   ", and this node runs over ", Own]);
+                                   ", and this node runs over ", Own]),
+            said;
         {error, _} ->
-            ok
+            Error
     end.
 
 %% Report §12.5: this node's listener's port, 0 for one the host picks.

@@ -292,7 +292,7 @@ The fault comes once the program is quiet, and its lines name both servers, each
 $ ern run mutual.erc
 Mutual.main faulted: deadlock
     Mutual.main:9 on Mutual.main:6
-    1 process of Mutual.main:6 waits in Mutual.firstLoop:20 on Mutual.main:7
+    1 process of Mutual.main:6 waits in Mutual.firstLoop:20 on Mutual.main:7, 1 message queued
     1 process of Mutual.main:7 waits in Mutual.secondLoop:28 on Mutual.main:6
 ```
 

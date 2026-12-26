@@ -5,7 +5,7 @@
 -module(ern_io).
 
 -export([show/1, show/2, host_error/2, helper_error/1, helper_error/2, helper_reason/1,
-         path_error/2, other/2, folded/1, limited/0]).
+         path_error/2, error_text/1, other/2, folded/1, limited/0]).
 
 %% Report §8.4, §9.4: the function Io.show's declaration names, at the
 %% count of its parameters. The compiler calls show/2, and nothing calls
@@ -80,11 +80,18 @@ is_posix_name(_) ->
 %% answers.
 -spec path_error(unicode:chardata(), atom() | {'Other', unicode:chardata()}) ->
           {'Other', binary()}.
-path_error(Path, {'Other', Text}) ->
-    {'Other', unicode:characters_to_binary([Path, ": ", Text])};
-path_error(Path, Error) when is_atom(Error) ->
+path_error(Path, Error) ->
+    {'Other', unicode:characters_to_binary([Path, ": ", error_text(Error)])}.
+
+%% Report Appendix E.1: an Io.Error's words as Io.errorText writes them: a
+%% constructor's the library's, its compiled Io.errorText's (path_error/2),
+%% and an Other's its text.
+-spec error_text(atom() | {'Other', unicode:chardata()}) -> unicode:chardata().
+error_text({'Other', Text}) ->
+    Text;
+error_text(Error) when is_atom(Error) ->
     {Function, 1} = ern_code:function('ern@io', ['Io', errorText]),
-    {'Other', unicode:characters_to_binary([Path, ": ", 'ern@io':Function(Error)])}.
+    'ern@io':Function(Error).
 
 %% Report Appendix E.1: Io.Error's Other for a reason of the host's that no
 %% constructor names. It is the host's description, which Describe, the

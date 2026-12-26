@@ -186,7 +186,8 @@ export foreign fn find(service : Service(m), ms : Int) : Either(Io.Error, Addres
 /// peer. It runs only where every module called by a foreign declaration it
 /// reaches is on the peer and loads. Otherwise the spawn answers
 /// `NotLoaded(text)`, and the peer says on its standard error what it lacked.
-/// `text` holds the peer's words for what it lacked. A binding that `f` does
+/// `text` says what it lacked and names the peer, `"the binding M.limit has
+/// no value on the peer b"`. A binding that `f` does
 /// not reach never keeps `f` from running on a peer. A process whose answer
 /// came too late is killed as the answer comes. Where the connection was lost
 /// meanwhile, the process runs on. A spawn meets `NotListed`, `Unreachable`,
@@ -221,11 +222,11 @@ export foreign fn spawnMonitored(name : String,
 /// known whole where `compute` is written, and is not bound to its node. The
 /// peer runs `f` only where it would start `f` for a spawn. Otherwise the
 /// compute answers `NotLoaded(text)`, and the peer says on its standard error
-/// what it lacked. `text` holds the peer's words for what it lacked.
+/// what it lacked. `text` says what it lacked and names the peer.
 ///
 /// Where the process is killed or ends with the peer's program before it
-/// answers, the compute answers `Left(Other(text))`. `text` is the `Reason` of
-/// the process as `Io.show` writes it: `"Killed"` or `"ProgramEnd"`. Where the
+/// answers, the compute answers `Left(Other("the process was killed"))` or
+/// `Left(Other("the process ended with its program"))`. Where the
 /// time runs out, or the caller ends or restarts while it waits, the process
 /// is killed if it still runs. Where the connection was lost, the process runs
 /// on. A compute meets `NotListed`, `Unreachable`, `Timeout`, `NotLoaded` and
