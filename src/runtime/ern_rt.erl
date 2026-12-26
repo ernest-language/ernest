@@ -112,7 +112,8 @@
                          delivery_ended/1, fault_courier/0, courier_ended/1,
                          tracer/4, tracing/1, traces_taken/1, routing/1, routed_until/2,
                          waited/4, told_how/3, entry_end/2,
-                         end_program/3, sink_flushed/1, stop/1, stopped_in_order/1]}).
+                         end_program/3, sink_flushed/1, stop/1, stopped_in_order/1,
+                         last_reaper_ended/0]}).
 
 -define(UNIT, 'Unit').
 %% Report §8.6: the look's keys, which a process keeps in its own
@@ -2046,6 +2047,13 @@ reason(Other) -> {'Fault', host_term(Other)}.
 %% processes it holds with it, so that a launch whose runner was killed
 %% before its end, as a test's harness kills one at its time limit, looks
 %% at no later launch's tables.
+%%
+%% Such a runner's tables pass to the reaper as the runner dies, the
+%% reaper their heir (run_main/3). So whatever it is taking then, and what
+%% it takes before the runner's end, reads them as it does while the runner
+%% lives, and they go as it ends, before a later launch makes its own
+%% (last_reaper_ended/0). The host's word of each transfer comes before the
+%% runner's end, and is left in the mailbox.
 %%
 %% Report §8.7: it waits on no peer, the host placing what it sends one, a
 %% monitor, a demonitor, a call's second note (left_call/1) and how a
@@ -5480,6 +5488,7 @@ terminal_gone() ->
 %% the line through stderr (say/2, report §11.2).
 -spec run_main(fun(() -> term()), binary(), map()) -> outcome().
 run_main(EntryPoint, Site, Options) ->
+    last_reaper_ended(),
     make_tables(),
     %% Appendix E.28, E.21, report §10: the host keeps at most the innermost
     %% 64 frames of a stack, which Code.running reads (ern_code:running/1),
@@ -5491,6 +5500,10 @@ run_main(EntryPoint, Site, Options) ->
     Launch = launched(Options),
     Runner = erlang:self(),
     Reaper = erlang:spawn(fun() -> reaper(Runner) end),
+    %% report §8.6: the reaper is the tables' heir, so that where the
+    %% runner is killed before the end they stand until the reaper, which
+    %% reads them, has taken that end and ended with them (reaper/1)
+    lists:foreach(fun(Table) -> true = ets:setopts(Table, {heir, Reaper, none}) end, tables()),
     %% report §8.6, §12.5: what the end uses is there from the run's start,
     %% so that a full table of the host's cannot stop it: the reaper, the
     %% killer of every kill, the sayer of the lines said later
@@ -5963,6 +5976,24 @@ tables() ->
 make_tables() ->
     lists:foreach(fun(Table) -> ets:new(Table, [named_table, public | table_options(Table)]) end,
                   tables()).
+
+%% Report §8.6: the last launch's tables gone before a launch makes its
+%% own. A runner killed before its launch's end leaves them to its reaper,
+%% which ends at that runner's end and takes them along (reaper/1), and the
+%% host gives a process's end once every table it held has gone: so the
+%% launch waits for their owner's end. Tables the launch's runner or the
+%% caller owns are a launch's in progress, which stand, and making this
+%% launch's own fails on them.
+last_reaper_ended() ->
+    Runner = launch_field(#launch.runner, none),
+    case [Owner || Table <- tables(), Owner <- [ets:info(Table, owner)],
+                   is_pid(Owner), Owner =/= Runner, Owner =/= erlang:self()] of
+        [] ->
+            ok;
+        [Owner | _] ->
+            MonitorRef = erlang:monitor(process, Owner),
+            receive {'DOWN', MonitorRef, process, Owner, _} -> ok end
+    end.
 
 %% The callees' and the deliveries' rows are ordered, so that a process
 %% reads its own by their key's prefix. Every call writes a callee's row

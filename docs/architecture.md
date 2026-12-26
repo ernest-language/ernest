@@ -324,7 +324,7 @@ The gateway, the exchange, the later sayer and the router are the only registere
 
 ### The runner
 
-`run_main(EntryPoint, Site, Options)` makes the tables, starts the reaper and the system processes, and runs in the entry process the standard library's initializers, the `init` option and the entry point (§8.5). Its comment lists its outcomes and its options.
+`run_main(EntryPoint, Site, Options)` makes the tables, starts the reaper and the system processes, and runs in the entry process the standard library's initializers, the `init` option and the entry point (§8.5). Its comment lists its outcomes and its options. It makes the tables once the last launch's have gone (`last_reaper_ended/0`), and makes the reaper their heir.
 
 The runner's `init` is `ern_rt:init_modules/1` over the modules it loaded, ordered by each one's `'$deps'/0`, the shell's own among them for `ern shell`.
 

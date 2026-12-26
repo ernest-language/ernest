@@ -40,7 +40,7 @@ The launcher's flags, the schedulers among them, are [`install.md`](install.md)'
 
 ## The process model
 
-A program's processes are the host's, spawned by the runtime, which keeps a row for each (§6.9, §8.5). The reaper, one process, monitors every process the program spawns and every resource a system module opens, delivers each `Down` through a process of its own, and makes the deadlock look (§8.6). It watches its launch's runner and ends with it, its killer with it (the log's *A Reaper That Outlives Its Runner*).
+A program's processes are the host's, spawned by the runtime, which keeps a row for each (§6.9, §8.5). The reaper, one process, monitors every process the program spawns and every resource a system module opens, delivers each `Down` through a process of its own, and makes the deadlock look (§8.6). It watches its launch's runner and ends with it, its killer with it (the log's *A Reaper That Outlives Its Runner*). The reaper is the heir of the launch's tables. A runner killed before the end leaves them to the reaper, which reads them until it takes the runner's end, and they go when the reaper ends. A launch begun meanwhile makes its own tables once that reaper has ended.
 
 The system processes are stdout, stderr, stdin, the clock, the file system, the terminal, TCP and the host (§8.2). They are foreign processes the runtime starts at a launch and stops at its end, and each counts what it holds that can still deliver. The standard streams stop in order, after what was sent them, so that a line of the toolchain's own that a stream did not take is written by its sayer.
 

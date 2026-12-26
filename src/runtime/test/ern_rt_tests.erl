@@ -2633,6 +2633,82 @@ killed_runner_ends_its_reaper_test() ->
     ?assertEqual(ok, ern_waits:ended([Reaper | Held])),
     exit(Entry, kill).
 
+%% report §8.6: a runner killed while its reaper has yet to take an end
+%% leaves the launch's tables to the reaper, which takes that end with the
+%% tables standing, then the runner's, and ends by it, the tables going
+%% with it. A regression test: the tables went with the runner, and the
+%% reaper's take of the end read one that was gone, ended with the host's
+%% `badarg` and wrote the host's error report.
+%%
+%% The host holds the reaper suspended from before the victim's end until
+%% the runner has ended, so that the victim's Down stands ahead of the
+%% runner's in its mailbox. The host takes a monitor's Down into the
+%% mailbox of a process it holds suspended, and its trace of what the
+%% reaper takes in shows the victim's there. The entry, which the end no
+%% longer reaches, is killed last.
+killed_runner_leaves_its_tables_to_its_reaper_test() ->
+    Self = self(),
+    Runner = spawn(fun() ->
+                       ern_rt:run_main(
+                         fun() ->
+                             Victim = ern_rt:spawn(fun() -> receive never -> ok end end,
+                                                   <<"Main.main:3">>),
+                             Self ! {spawned, {erlang:self(), Victim}},
+                             receive kill -> ern_rt:kill(Victim) end,
+                             receive never -> ok end
+                         end, <<"main">>, ern_helpers:quiet())
+                   end),
+    {Entry, Victim} = ern_waits:wait(spawned),
+    Reaper = ern_rt:launch_reaper(),
+    1 = erlang:trace(Reaper, true, ['receive']),
+    true = erlang:suspend_process(Reaper),
+    Entry ! kill,
+    receive {trace, Reaper, 'receive', {'DOWN', _, process, Victim, _}} -> ok end,
+    RunnerRef = monitor(process, Runner),
+    exit(Runner, kill),
+    receive {'DOWN', RunnerRef, process, Runner, _} -> ok end,
+    Tables = ern_rt:tables(),
+    Passed = [Table || Table <- Tables, ets:info(Table, owner) =:= Reaper],
+    ReaperRef = monitor(process, Reaper),
+    true = erlang:resume_process(Reaper),
+    ExitReason = receive {'DOWN', ReaperRef, process, Reaper, Ended} -> Ended end,
+    Left = [Table || Table <- Tables, ets:info(Table) =/= undefined],
+    ok = ern_waits:flushed(Reaper),
+    exit(Entry, kill),
+    ?assertEqual({ern, runner_ended}, ExitReason),
+    ?assertEqual(Tables, Passed),
+    ?assertEqual([], Left).
+
+%% report §8.6: a launch begun while a killed runner's reaper holds that
+%% runner's tables makes its own once the reaper has ended with them, and
+%% runs. The host holds the reaper suspended from before the runner's kill
+%% until the launch waits on it, so that the tables stand as the launch
+%% begins. The first launch's entry is killed last.
+launch_waits_for_a_killed_runners_reaper_test() ->
+    Self = self(),
+    Runner = spawn(fun() ->
+                       ern_rt:run_main(fun() ->
+                                           Self ! {entry, erlang:self()},
+                                           receive never -> ok end
+                                       end, <<"main">>, ern_helpers:quiet())
+                   end),
+    Entry = ern_waits:wait(entry),
+    Reaper = ern_rt:launch_reaper(),
+    true = erlang:suspend_process(Reaper),
+    RunnerRef = monitor(process, Runner),
+    exit(Runner, kill),
+    receive {'DOWN', RunnerRef, process, Runner, _} -> ok end,
+    Next = spawn(fun() ->
+                     Self ! {next, ern_rt:run_main(fun() -> ok end, <<"main">>,
+                                                   ern_helpers:quiet())}
+                 end),
+    Waited = ern_waits:watching(Next, Reaper),
+    true = erlang:resume_process(Reaper),
+    Outcome = ern_waits:wait(next),
+    exit(Entry, kill),
+    ?assertEqual(ok, Waited),
+    ?assertEqual(ok, Outcome).
+
 %% report §8.5, §11.2: a fault after the bindings a running program
 %% initializes have their values is reported under the process's own site,
 %% not the last binding's. A regression test: the measuring machine's
