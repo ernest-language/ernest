@@ -161,12 +161,14 @@ killed(Base) ->
     lists:foreach(fun node_killed/1, filelib:wildcard(filename:join([Base, "*", "ernest.pid"]))).
 
 %% Each named pipe under Base opened for reading and writing at once, which
-%% waits on no other end, and closed. A process that waits in its open of
-%% one, a reader a test's program starts and lets go only on its passing
-%% path, then ends. A node does not kill it, and it would hold what it was
-%% given, a node's standard error among it, and so the run's own output.
+%% waits on no other end, removed, and closed. A process that waits in its
+%% open of one, a reader a test's program starts and lets go only on its
+%% passing path, then ends, and one that comes to open it later finds it
+%% gone. A node does not kill it, and it would hold what it was given, a
+%% node's standard error among it, and so the run's own output.
 pipes_let_go(Base) ->
-    _ = os:cmd("find " ++ Base ++ " -type p -exec sh -c ': <> \"$0\"' {} ';'"),
+    _ = os:cmd("find " ++ Base ++ " -type p -exec sh -c"
+               " 'exec 3<> \"$0\"; rm -f \"$0\"; exec 3>&-' {} ';'"),
     ok.
 
 %% The process a node's ernest.pid names killed, where it is such a node,

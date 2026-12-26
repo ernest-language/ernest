@@ -30,16 +30,26 @@ one_step() ->
     ern_harness:step(first).
 
 %% Report §8.6: a nodes test's cleanup, which kills the nodes a failed test
-%% leaves, first opens each named pipe under the test's directory. A reader
-%% that waits in its open of one, which a test lets go only on its passing
-%% path, then ends, and holds nothing of the run's past it. A regression
-%% test, written after the cleanup; it does not cover a node of its own.
+%% leaves, first lets go each named pipe under the test's directory. A
+%% reader started before it ends: one that waits in its open of the pipe
+%% is let go, with status 0, and one that comes to its open only after the
+%% cleanup finds the pipe gone, with status 1. No signal tells which of
+%% the two the first reader was; a reader started after the cleanup is the
+%% second every time. A regression test, written after the cleanup, which
+%% left a reader that opened late waiting for ever; it does not cover a
+%% node of its own.
 pipe_let_go_test() ->
     {setup, Setup, Cleanup, _} = ern_harness:nodes_test("pipe", {waits, 1}, fun(_) -> ok end),
     Base = Setup(),
     Pipe = filename:join([Base, "node", "held.pipe"]),
     ok = filelib:ensure_dir(Pipe),
     "" = os:cmd("mkfifo " ++ Pipe),
-    Reader = open_port({spawn_executable, "/bin/cat"}, [{args, [Pipe]}, exit_status]),
+    Reader = fun() ->
+                 open_port({spawn_executable, "/bin/cat"},
+                           [{args, [Pipe]}, exit_status, stderr_to_stdout])
+             end,
+    Early = Reader(),
     ok = Cleanup(Base),
-    receive {Reader, {exit_status, Status}} -> ?assertEqual(0, Status) end.
+    receive {Early, {exit_status, EarlyStatus}} -> ?assert(lists:member(EarlyStatus, [0, 1])) end,
+    Late = Reader(),
+    receive {Late, {exit_status, LateStatus}} -> ?assertEqual(1, LateStatus) end.
