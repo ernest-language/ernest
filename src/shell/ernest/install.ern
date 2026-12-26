@@ -69,11 +69,14 @@ type Page = Page(path : Path, newText : Option(String))
 // read-only, which no user mends.
 type Unwritable = Denied(String) | ReadOnly(String)
 
-// A package to enter, judged whole: its name, its version, what it holds,
-// and where its files are read from, its directory or its archive.
+// A package to enter, judged whole: its name, its version, which its entry
+// names, the version as its `VERSION` writes it, `-dev` after it or not,
+// which a line names it by, what it holds, and where its files are read
+// from, its directory or its archive.
 type Entering =
     Entering(name : String,
              version : String,
+             written : String,
              unpacked : List(Rules.Unpacked),
              source : Rules.Source)
 
@@ -271,7 +274,7 @@ fn listedAlone(package : Path, refusals : List(String)) : Either(List(String), U
             if List.isEmpty(entries) then
                 noneInstalled()
             else {
-                say("ern install", installedLine(entries));
+                say("ern install", installedLine(libOf(package), entries));
                 Right(Unit)
             }
       | _ ->
@@ -303,7 +306,7 @@ fn noneInstalled() : Either(List(String), Unit) = {
 // alone with status 0 where there is neither. Where the build refuses, its
 // refusals are the last lines, and no package is named.
 fn rebuilt(place : Place) : Either(List(String), Unit) = {
-    let installed = installedLine(place.entries);
+    let installed = installedLine(place.lib, place.entries);
     match built(None, false) {
         Passed ->
             match manualsWritten(manualPages([], [])) {
@@ -325,13 +328,12 @@ fn rebuilt(place : Place) : Either(List(String), Unit) = {
 }
 
 // Report §11.9: the last line of `ern install` with no argument, each
-// installed package named with its entry's version, which §11.9 has held
-// its `VERSION` to once the build is not refused, in order by name:
-// `epx 0.7.0 and libsodium 0.2.0 are installed`.
-fn installedLine(entries : List(Rules.Entry)) : String = {
+// installed package named with the version its `VERSION` holds under `lib`
+// (`installedAs`), in order by name: `epx 0.7.0 and libsodium 0.2.0 are
+// installed`.
+fn installedLine(lib : Path, entries : List(Rules.Entry)) : String = {
     let names =
-        List.map(List.sortBy(entries, fn(entry) = entry.name),
-                 fn(entry) = "\{entry.name} \{entry.version}");
+        List.map(List.sortBy(entries, fn(entry) = entry.name), fn(entry) = installedAs(lib, entry));
     let verb = match names {
         [_] -> "is"
       | _ -> "are"
@@ -364,12 +366,26 @@ fn unbuilt(place : Place, name : String) : String = {
     "\{package} does not build; ern uninstall \{name}, or ern install a version that does"
 }
 
-// A package of the installation by its name and its entry's version,
-// `epx 0.3.0`, as a line names one.
+// A package of the installation by its name and the version its
+// `VERSION` holds, `epx 0.3.0`, as a line names one (`installedAs`).
 fn named(place : Place, name : String) : String =
     match List.find(place.entries, fn(entry) = entry.name == name) {
-        Some(entry) -> "\{name} \{entry.version}"
+        Some(entry) -> installedAs(place.lib, entry)
       | None -> name
+    }
+
+// Report §11.9: an installed package by its name and its version as the
+// `VERSION` under `lib/<name>` writes it, `-dev` after it or not, `epx
+// 0.3.0-dev`, or its entry's where that `VERSION` holds none of its form.
+fn installedAs(lib : Path, entry : Rules.Entry) : String = {
+    let version = writtenVersion(lib, entry);
+    "\{entry.name} \{version}"
+}
+
+fn writtenVersion(lib : Path, entry : Rules.Entry) : String =
+    match Rules.heldVersion(lib <> Path(entry.name)) {
+        Rules.Version(=written) -> written
+      | _ -> entry.version
     }
 
 //
@@ -392,7 +408,8 @@ fn entered(place : Place, path : String) : Either(List(String), Unit) = {
 // Report §11.9, §11: a package's directory, which holds `package.conf`,
 // `VERSION` and `src`, its `package.conf` no directory, refused as §11
 // refuses a path to read that is no regular file; its version is its
-// `VERSION`'s, its name the one namespace at the top of `src`, which no
+// `VERSION`'s, whose numbers its entry names, its name the one namespace at
+// the top of `src`, which no
 // entry may give where a library of the toolchain's own or §4.2 takes it;
 // what it copies, in the order of the names, passes over a name that
 // begins with a dot and holds directories and regular files alone; and its
@@ -414,11 +431,11 @@ fn fromDirectory(place : Place, path : String) : Either(List(String), Entering) 
         Some(entry) when entry.kind == Fs.Directory -> ["\{path}/package.conf: is no regular file"]
       | _ -> []
     };
-    let #(version, unversioned) = match #(found("VERSION"), Rules.heldVersion(directory)) {
+    let #(held, unversioned) = match #(found("VERSION"), Rules.heldVersion(directory)) {
         #(None, _) ->
             #(None, [])
-      | #(_, Rules.Version(held)) ->
-            #(Some(held), [])
+      | #(_, Rules.Version(=numbers, =written)) ->
+            #(Some(#(numbers, written)), [])
       | #(Some(entry), _) when isRead(entry) ->
             #(None, ["\{path}/VERSION is not one line that holds a version"])
       | _ ->
@@ -457,9 +474,13 @@ fn fromDirectory(place : Place, path : String) : Either(List(String), Entering) 
             <> List.map(List.flatMap(ebin, Rules.ownBeamRefusals),
                         fn(refusal) = "\{path}: \{refusal}")
             <> Rules.sharedBeams(path, ebin, othersEbin(place, name));
-    match #(refusals, name, version) {
-        #([], Some(name), Some(version)) ->
-            Right(Entering(=name, =version, =unpacked, source = Rules.FromDirectory(directory)))
+    match #(refusals, name, held) {
+        #([], Some(name), Some(#(version, written))) ->
+            Right(Entering(=name,
+                           =version,
+                           =written,
+                           =unpacked,
+                           source = Rules.FromDirectory(directory)))
       | _ ->
             Left(refusals)
     }
@@ -612,6 +633,7 @@ fn fromArchive(place : Place, path : String) : Either(List(String), Entering) =
                 #([], Some(archive)) ->
                     Right(Entering(=name,
                                    =version,
+                                   written = version,
                                    unpacked = archive.unpacked,
                                    source = archive.source))
               | #(all, _) ->
@@ -655,17 +677,21 @@ fn othersEbin(place : Place, name : Option(String)) : List(#(String, List(String
 // where its modules are left uncompiled; its line says what stays.
 //
 // Under `--verbose` the package is said by where it stands once the build
-// has passed or the change stands. Where it stands in place of another
-// version, each line that says it is installed names that version, and it is
-// said, last, where every package built too.
+// has passed or the change stands. Each line names it, and the package that
+// stood, by the version its `VERSION` writes, `-dev` after it or not, read
+// before the change. Where it stands in place of another version, each line
+// that says it is installed names that version, and it is said, last, where
+// every package built too.
 fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
     let name = entering.name;
     let version = entering.version;
+    let versionWritten = entering.written;
     let package = place.lib <> Path(name);
     let staging = place.lib <> Path(".\{name}-\{version}");
     let archive = place.lib <> Path("\{name}-\{version}.tar.gz");
     let stagedArchive = place.lib <> Path(".\{name}-\{version}.tar.gz");
     let stood = List.find(place.entries, fn(entry) = entry.name == name);
+    let stoodWritten = Option.map(stood, fn(entry) = writtenVersion(place.lib, entry));
     let archiveBytes = match entering.source {
         Rules.FromArchive(=bytes) -> Some(bytes)
       | Rules.FromDirectory(_) -> None
@@ -697,18 +723,18 @@ fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
         let _ <- List.tryForEach(renames, fn(#(from, to)) = renamed(from, to));
         manifestWritten(replaced(place.entries, entry))
     };
-    let stays = match stood {
-        Some(previous) -> "the installed \{name} \{previous.version} stays"
+    let stays = match stoodWritten {
+        Some(previous) -> "the installed \{name} \{previous} stays"
       | None -> "no \{name} is installed"
     };
     let blocking =
         fn(other, uses) =
             if other == name then
-                Some("\{name} \{version} does not build, and \{stays}")
+                Some("\{name} \{versionWritten} does not build, and \{stays}")
             else if List.contains(reached(uses, other), name) then {
                 let built = named(place, other);
-                Some("\{built} does not build over \{name} \{version}, and \{stays}; ern uninstall "
-                         <> "\{other} first")
+                Some("\{built} does not build over \{name} \{versionWritten}, and \{stays}; ern "
+                         <> "uninstall \{other} first")
             } else
                 None;
     let directory = match entering.source {
@@ -716,19 +742,19 @@ fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
       | Rules.FromArchive() -> None
     };
     let installedAt = Path.toString(package);
-    let replacing = match stood {
-        Some(previous) when previous.version != version -> Some(previous.version)
+    let replacing = match stoodWritten {
+        Some(previous) when previous != versionWritten -> Some(previous)
       | _ -> None
     };
     let done = match replacing {
-        Some(previous) -> "\{name} \{version} is installed in place of \{previous}"
-      | None -> "\{name} \{version} is installed"
+        Some(previous) -> "\{name} \{versionWritten} is installed in place of \{previous}"
+      | None -> "\{name} \{versionWritten} is installed"
     };
     finished(Kept(=place, =name, =stood, =renames),
              changed,
              PutBack(Entered(=name, =stays, =directory)),
              blocking,
-             Lines(verbose = "installed \{name} \{version} as \{installedAt}",
+             Lines(verbose = "installed \{name} \{versionWritten} as \{installedAt}",
                    =done,
                    stands = "\{done}; ern install writes its pages",
                    passed = Option.map(replacing, fn(_) = done)))
@@ -1013,13 +1039,14 @@ fn uninstalled(name : String) : Either(List(String), Unit) = {
     let needing =
         List.filterMap(others,
                        fn(other) =
-                           if List.contains(needs(place.lib <> Path(other.name)), name) then
-                               Some("\{other.name} \{other.version} needs \{name}; ern uninstall "
-                                        <> "\{other.name} first")
-                           else
+                           if List.contains(needs(place.lib <> Path(other.name)), name) then {
+                               let needing = installedAs(place.lib, other);
+                               Some("\{needing} needs \{name}; ern uninstall \{other.name} first")
+                           } else
                                None);
     let _ <- if List.isEmpty(needing) then Right(Unit) else Left(needing);
     let stood = Some(entry);
+    let gone = installedAs(place.lib, entry);
     let _ <- asList(Rules.leftoversRemoved(place.lib, name));
     let changed = {
         let _ <- keptAside(place, name, stood);
@@ -1029,9 +1056,9 @@ fn uninstalled(name : String) : Either(List(String), Unit) = {
              changed,
              LetStand,
              fn(_, _) = None,
-             Lines(verbose = "uninstalled \{name} \{entry.version}",
-                   done = "\{name} \{entry.version} is uninstalled",
-                   stands = "\{name} \{entry.version} is uninstalled; ern install writes the pages",
+             Lines(verbose = "uninstalled \{gone}",
+                   done = "\{gone} is uninstalled",
+                   stands = "\{gone} is uninstalled; ern install writes the pages",
                    passed = None))
 }
 

@@ -1,6 +1,6 @@
 //! The code of a node after the node starts: a compiled module loaded by the
-//! program, a module's definitions by their hashes, and the processes running
-//! a function.
+//! program, a module's definitions by their hashes, its doc blocks, and the
+//! processes running a function.
 //!
 //! A program uses it to move what runs to new code without a restart. The
 //! program loads a module built after the node started. To each process that
@@ -14,6 +14,10 @@
 //!
 //! `running` is called where it is named, as `Peer.spawn` is, and answers the
 //! processes that run a function at the moment of the call (report §3.11).
+//!
+//! `docBlocks` answers a compiled module's doc blocks as the compiler read
+//! them, each line with its number in the source, so that a program that
+//! checks documentation reads them as `ern doc` does (report §2.2).
 //!
 //! ## Examples
 //!
@@ -61,6 +65,23 @@
 //! `Process.live`, every process the runtime runs.
 //!
 //! since 0.4.0
+
+/// A doc block of a module (report §2.2): the `name` of what it documents and
+/// its `lines`, each its number in the source and its text. The name is the
+/// module's namespace for its `//!` lines, the qualified name of a declaration
+/// or a constructor, `Leaf.one`, and for a named field its constructor's name
+/// and its own, `Leaf.Circle.radius`. A line's text is what follows its `///`
+/// or its `//!`, without the one space after it.
+///
+/// ### Examples
+///
+/// ```ernest
+/// Code.DocBlock(name = "Leaf.one", lines = [#(3, "The first.")]).lines
+/// // => [#(3, "The first.")]
+/// ```
+///
+/// since 0.17.0
+export type DocBlock = DocBlock(name : String, lines : List(#(Int, String)))
 
 /// Loads the compiled module at `path`, with the modules it uses, evaluates the
 /// top-level bindings among them that have no value on this node, and answers
@@ -130,6 +151,25 @@ export foreign fn load(path : Path) : Either(Io.Error, Unit) =
 /// ```
 export foreign fn hashes(path : Path) : Either(Io.Error, List(#(String, String))) =
     "ern_code:hashes/1"
+
+/// The doc blocks of the compiled module at `path`, in the order the source
+/// writes them, a private declaration's among them. Blank lines and comments
+/// that stand among a block's lines are no lines of it, and each line keeps
+/// its own number. A file that is no `.erc` of this `ern` answers
+/// `Left(Invalid)`. A path that names no file answers `Left(NotFound)`. A path
+/// that names a named pipe, a device or a socket answers `Left(NotAFile)`, and
+/// is not opened.
+///
+/// ### Examples
+///
+/// ```ernest
+/// Code.docBlocks(Path("nowhere/counter.erc"))
+/// // => Left(Io.NotFound)
+/// ```
+///
+/// since 0.17.0
+export foreign fn docBlocks(path : Path) : Either(Io.Error, List(DocBlock)) =
+    "ern_code:doc_blocks/1"
 
 /// The addresses, in unspecified order, of the processes on this node whose
 /// stack holds a frame of `f` at the moment of the call. A frame of an earlier

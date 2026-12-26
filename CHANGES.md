@@ -82,6 +82,7 @@ What changed:
 - `ern format -` of text that is not UTF-8 writing it back as it came with its diagnostic, where the job ended in an internal error: §11.6.
 - A `--main` that is no function's name refused before the file is read, by `ern run` and `ern shell` alike, where the file's own refusal could come first: §11.2.
 - `ern --help=x` and `ern --version=x` refused as a job's flag given a value is, `--help=x: --help takes no value`: §11.
+- A package's `VERSION` taking `-dev` after its three numbers, `1.3.0-dev`, which compares as `1.3.0` does, so that a linked checkout between two releases stands at its entry's `1.3.0`. A job that names the package by its `VERSION` writes it whole, `leaf 1.3.0-dev is installed`, in `--verbose`, `ern install`'s lines and a manual page's footer. An entry, a manifest's `ernest` and an archive's `VERSION` never hold it. An `ern` of 0.16 refuses such a `VERSION`, `VERSION is not one line that holds a version`: §11.9.
 - The line of an initializer that faults as `ern shell` starts beginning with its time where standard error is a file or a pipe, as `ern run`'s does: §11.2.
 - `ern shell --help` saying where a file's source root is found, and `ern config --help` that the directory may be one that exists, whose public key is printed: §11.2, §11.3.
 - `:reload` loading a module whose source is not under the source root, one of a package or of `--load-path`, as a new version once `ern build` has built it again, `Leaf, from lib/leaf/build/leaf.erc`. It said `no source has changed`, and the session ran the old code until it was quit: §11.2.
@@ -121,6 +122,7 @@ What changed:
 - `Peer.compute` of a process killed or ended with the peer's program answering `Left(Other("the process was killed"))` or `Left(Other("the process ended with its program"))`, where it answered `"Killed"` or `"ProgramEnd"`: Appendix E.27.
 - `NotLoaded(text)` naming the peer that lacked what it names, `the binding M.limit has no value on the peer b`, where it gave the peer's own words, `has no value here`. The peer's line keeps `here`: Appendix E.1, E.27.
 - `FaultReport`'s `callee` of a callee that had ended before the call `Ended("<process.84>")`, as `Io.show` writes the process, where it was `None`: Appendix E.21.
+- `Code.docBlocks(path)` answering the doc blocks of a compiled module, each by what it documents and each line with its number in the source, `DocBlock(name = "Leaf.word", lines = [#(1, "A leaf.")])`. A `.erc` records its doc lines' numbers for it, and one an earlier `ern` wrote answers `Left(Invalid)`: Appendix E.28, §2.2, §11.1.
 
 ## 0.16.1, 2026-12-25
 

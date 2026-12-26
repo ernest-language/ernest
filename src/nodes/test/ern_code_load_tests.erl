@@ -1,11 +1,12 @@
-%% Appendix E.28: the Code module's three primitives, run as `ern run`
+%% Appendix E.28: the Code module's four primitives, run as `ern run`
 %% runs a program in this node: Code.load's loads, its refusals and its
-%% undone evaluation (ern_code_load), Code.hashes (ern_code:hashes/1), and
-%% Code.running over the processes of a run (ern_code:running/1). A
-%% regression test, written after the code; Code.load past a count of the
-%% host's ends the host, which ern_integration_tests holds in a host of its
-%% own, and the loads on nodes, a bare node's among them, are
-%% ern_nodes_tests'.
+%% undone evaluation (ern_code_load), Code.hashes (ern_code:hashes/1),
+%% Code.docBlocks (ern_code:doc_blocks/1), and Code.running over the
+%% processes of a run (ern_code:running/1). A regression test, written
+%% after the code, but for Code.docBlocks's, written before it; Code.load
+%% past a count of the host's ends the host, which ern_integration_tests
+%% holds in a host of its own, and the loads on nodes, a bare node's among
+%% them, are ern_nodes_tests'.
 -module(ern_code_load_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -1322,6 +1323,109 @@ load_unopened_test() ->
 hashes_unopened_test() ->
     ?assertEqual([{'Left', 'NotAFile'}, {'Left', 'NotAFile'}, {'Left', 'Invalid'}],
                  [ern_code:hashes({'Path', list_to_binary(Path)}) || Path <- unopened(tmp())]).
+
+%%
+%% Code.docBlocks, Appendix E.28
+%%
+
+%% A module whose doc blocks stand at known lines: the module's, a type's,
+%% two constructors', a named field's, a function's whose two runs of
+%% `///` lines a block comment parts, a member's, and a private
+%% function's. The type derives its `compare`, whose documentation stands
+%% in no block.
+documented_source() ->
+    "//! Shapes.\n"
+    "//!\n"
+    "//! And more.\n"
+    "\n"
+    "/// A shape.\n"
+    "export type Shape =\n"
+    "    /// A dot.\n"
+    "    Dot\n"
+    "    /// A circle.\n"
+    "  | Circle(\n"
+    "        /// Its radius.\n"
+    "        radius : Int\n"
+    "    )\n"
+    "    derives compare\n"
+    "\n"
+    "/// The size:\n"
+    "/* a block comment\n"
+    "   between the runs */\n"
+    "/// its area.\n"
+    "export fn size(shape : Shape) : Int =\n"
+    "    0\n"
+    "\n"
+    "/// The sum.\n"
+    "export fn Shape.+(left : Shape, right : Shape) : Shape =\n"
+    "    left\n"
+    "\n"
+    "/// Private.\n"
+    "fn hidden() : Int =\n"
+    "    2\n"
+    "\n"
+    "export fn bare() : Int =\n"
+    "    hidden()\n".
+
+%% Appendix E.28, report §2.2, §11.1: each doc block of the compiled
+%% module, in the source's order, a private declaration's among them, by
+%% what it documents and with each line's number: the module's by its
+%% namespace, a declaration and a constructor by their qualified names, a
+%% member by its type's name and its own, and a named field by its
+%% constructor's name and its own. A block comment between two runs of
+%% `///` lines leaves one block, each line its own number. Written before
+%% the code
+doc_blocks_test() ->
+    Dir = tmp(),
+    write(Dir, "plug/shapes.ern", documented_source()),
+    built(Dir, "plug/shapes.ern"),
+    Erc = list_to_binary(filename:join(Dir, "plug/shapes.erc")),
+    ?assertEqual({'Right', [{'DocBlock', <<"Plug.Shapes">>,
+                             [{1, <<"Shapes.">>}, {2, <<>>}, {3, <<"And more.">>}]},
+                            {'DocBlock', <<"Plug.Shapes.Shape">>, [{5, <<"A shape.">>}]},
+                            {'DocBlock', <<"Plug.Shapes.Dot">>, [{7, <<"A dot.">>}]},
+                            {'DocBlock', <<"Plug.Shapes.Circle">>, [{9, <<"A circle.">>}]},
+                            {'DocBlock', <<"Plug.Shapes.Circle.radius">>,
+                             [{11, <<"Its radius.">>}]},
+                            {'DocBlock', <<"Plug.Shapes.size">>,
+                             [{16, <<"The size:">>}, {19, <<"its area.">>}]},
+                            {'DocBlock', <<"Plug.Shapes.Shape.+">>, [{23, <<"The sum.">>}]},
+                            {'DocBlock', <<"Plug.Shapes.hidden">>, [{27, <<"Private.">>}]}]},
+                 ern_code:doc_blocks({'Path', Erc})).
+
+%% Appendix E.28: a program reads a module's doc blocks, which it answers
+%% as `DocBlock` values; NotFound for a path with no file, Invalid for a
+%% file that is no `.erc` and for one whose documentation is of another
+%% shape, an earlier `ern`'s that records no line, and NotAFile for a
+%% named pipe and a device, which it does not open
+doc_blocks_answers_test() ->
+    Dir = tmp(),
+    Source = write(Dir, "plug/leaf.ern", "/// A leaf.\nexport let word : String = \"leaf\"\n"),
+    built(Dir, "plug/leaf.ern"),
+    Erc = filename:rootname(Source) ++ ".erc",
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit =\n"
+                 "    Io.println(Io.show(Code.docBlocks(Path(\"" ++ Erc ++ "\"))))\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual([<<"Right([Code.DocBlock(name = \"Plug.Leaf.word\","
+                    " lines = [#(1, \"A leaf.\")])])">>],
+                 ran(filename:rootname(Main) ++ ".erc")),
+    {ok, Bytes} = file:read_file(Erc),
+    {ok, _, Chunks} = beam_lib:all_chunks(Bytes),
+    {docs_v1, Anno, ernest, Format, ModuleDoc, Meta, Entries} =
+        binary_to_term(proplists:get_value("Docs", Chunks)),
+    Unlined = {docs_v1, Anno, ernest, Format, ModuleDoc, Meta,
+               [{Key, EntryAnno, Signature, Doc, maps:remove(lines, EntryMeta)}
+                || {Key, EntryAnno, Signature, Doc, EntryMeta} <- Entries]},
+    {ok, Earlier} = beam_lib:build_module(lists:keystore("Docs", 1, Chunks,
+                                                         {"Docs", term_to_binary(Unlined)})),
+    Older = filename:join(Dir, "older.erc"),
+    ok = file:write_file(Older, Earlier),
+    ?assertEqual([{'Left', 'NotFound'}, {'Left', 'Invalid'}, {'Left', 'Invalid'}],
+                 [ern_code:doc_blocks({'Path', list_to_binary(Path)})
+                  || Path <- [filename:join(Dir, "none.erc"), Source, Older]]),
+    ?assertEqual([{'Left', 'NotAFile'}, {'Left', 'NotAFile'}, {'Left', 'Invalid'}],
+                 [ern_code:doc_blocks({'Path', list_to_binary(Path)}) || Path <- unopened(tmp())]).
 
 %%
 %% Code.running, Appendix E.28

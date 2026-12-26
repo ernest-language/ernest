@@ -325,8 +325,9 @@ manual_root() ->
 %% directory's, each laid out from the package's build where it is not
 %% current, and none where it is, the comment at the head of its source
 %% naming the module's source from the package's directory, `src/epx.ern`,
-%% and its footer the package and the version installed, `epx 0.7.0`,
-%% which the package's `VERSION` holds. In the manifest's order, each
+%% and its footer the package and the version installed as the package's
+%% `VERSION` writes it, `epx 0.7.0` or `epx 0.7.0-dev`, its entry's where
+%% that `VERSION` holds none of its form. In the manifest's order, each
 %% package's modules in the order of their namespaces. A package whose
 %% directory holds no `src` has no module, as its build reads it
 %% (ern_build:packages_built/4), and so no page.
@@ -342,6 +343,11 @@ manual_pages(Broken, Uncompiled) ->
                      not lists:member(text(Name), Broken), filelib:is_dir(Src)]).
 
 package_pages(#named_package{version = Version, src = Src, build = Build}, Uncompiled, Code) ->
+    Package = filename:dirname(Src),
+    Written = case ern_package:version_held(Package) of
+                  {version, _, Held} -> Held;
+                  _ -> Version
+              end,
     {Found, _} = ern_build:modules_of(ern_job:sources(Src), Src, tree,
                                       ern_build:load_path([])),
     Modules = lists:sort([Module || #build_module{namespace = Namespace} = Module <- Found,
@@ -351,7 +357,7 @@ package_pages(#named_package{version = Version, src = Src, build = Build}, Uncom
                            fun(#build_module{relative = Relative}) ->
                                filename:join("src", Relative)
                            end,
-                           {filename:join(filename:dirname(Src), "VERSION"), Version}),
+                           {filename:join(Package, "VERSION"), Written}),
     Outdated = ern_page:outdated(Pages, Code),
     Compiled = ern_page:read_compiled([Module || #build_module{namespace = Namespace} = Module
                                                      <- Modules,

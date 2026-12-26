@@ -1854,7 +1854,7 @@ Every technical term this report introduces, with a gloss and the section that d
 - **`use`** — `use Libsodium.SecretBox`, before a module's first declaration: the last segment of its target then names the target throughout the module. §4.2.
 - **utilization** — how busy a node is, on one scale: 1.0 every scheduler busy, below it room, above it work waiting; the run queue's measure (§12.8), and answered to a peer by `Peer.utilization`. §8.7, §12.8, Appendix E.27.
 - **value position** — an argument, a result, a tuple component, or a type argument whose parameter occurs in a value position of its type's fields. §3.9.
-- **version** — three numbers joined by `.`: a package's, which its `VERSION` holds and an entry names, or the least release a manifest's `ernest` names. §11.9.
+- **version** — three numbers joined by `.`: a package's, which its `VERSION` holds, with `-dev` after it between two releases, and an entry names, or the least release a manifest's `ernest` names. §11.9.
 - **version text** — the toolchain's version as `ern --version` writes it, `0.11.0`, and `0.11.0-dev` or `0.11.0+1a2b3c4d` for a build that is no release. §11.7.
 - **vocabulary** — the operations a kind of type provides by its structure, named alike in every module that has them. Appendix E.0.
 - **wildcard** — the pattern `_`; matches anything, binds nothing. §2.3, §5.10.

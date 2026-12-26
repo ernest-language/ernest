@@ -11992,6 +11992,22 @@ doc_man_named_package_footer_test() ->
                      Footer("lib/leaf/build/leaf.erc"))
     end).
 
+%% report §11.4, §11.9: a page's footer writes a version with `-dev` whole,
+%% the root package's and a named package's whose entry names its
+%% numbers. Written before the code
+doc_man_dev_version_footer_test() ->
+    in_directory(epx_package("0.7.0-dev\n"), fun() ->
+        whole_package("leaf", "1.2.0-dev", []),
+        write(".", "package.conf", manifest_of([{"leaf", "1.2.0"}])),
+        ?assertEqual({0, <<>>}, said(["build", "src"])),
+        ?assertEqual({0, <<>>}, said(["doc", "--man", "src"])),
+        ?assertEqual(title_line("Epx", ern_helpers:roff_escaped("epx 0.7.0-dev")),
+                     title_of("build/man3/Ernest.Epx.3ern")),
+        {0, Page} = said(["doc", "--man", "lib/leaf/build/leaf.erc"]),
+        ?assertMatch({_, _}, binary:match(Page, title_line("Leaf", ern_helpers:roff_escaped(
+                                                                      "leaf 1.2.0-dev"))))
+    end).
+
 %% report §11.9, §11.4: a `VERSION` longer than 4 KiB is not of its form,
 %% and one of 4 KiB is: a named package's is refused by the build, and the
 %% root package's gives a page's footer no version. A regression test: a
@@ -16474,6 +16490,56 @@ package_build_linked_version_test() ->
                      ?assertEqual(refusal("build", "package.conf: the entry for leaf says 1.2.0,"
                                                    " and lib/leaf holds 1.3.0; change the entry"
                                                    " to 1.3.0 to build the link"),
+                                  said(["build", "main.ern"]))
+                 end).
+
+%% report §11.9: a named package's `VERSION` may add `-dev` to its
+%% version, and it compares as its three numbers do: a link to a checkout
+%% at 1.2.0-dev stands at the entry's 1.2.0, and `--verbose` writes its
+%% version whole; one at 1.3.0-dev is refused, its version written whole
+%% and the entry's way out its numbers; a directory at 1.3.0-dev is refused
+%% so too. No other mark after the numbers is of the form, and an entry
+%% never holds `-dev`. Written before the code
+package_build_dev_version_test_() ->
+    {timeout, 60, fun package_build_dev_version/0}.
+
+package_build_dev_version() ->
+    Elsewhere = tmp(),
+    in_directory(Elsewhere, fun() -> whole_package("leaf", "1.2.0-dev", []) end),
+    Checkout = filename:join(Elsewhere, "lib/leaf"),
+    in_directory(tmp(),
+                 fun() ->
+                     ok = file:make_dir("lib"),
+                     ok = file:make_symlink(Checkout, "lib/leaf"),
+                     write(".", "package.conf", manifest_of([{"leaf", "1.2.0"}])),
+                     write(".", "main.ern",
+                           "export fn main() : Unit =\n    Io.println(Leaf.hello())\n"),
+                     {0, Built} = said(["build", "--verbose", "main.ern"]),
+                     ?assertMatch({_, _}, binary:match(Built, iolist_to_binary(
+                                                                  ["\npackage leaf 1.2.0-dev at ",
+                                                                   Checkout, "\n"]))),
+                     write(Checkout, "VERSION", "1.3.0-dev\n"),
+                     ?assertEqual(refusal("build", "package.conf: the entry for leaf says 1.2.0,"
+                                                   " and lib/leaf holds 1.3.0-dev; change the"
+                                                   " entry to 1.3.0 to build the link"),
+                                  said(["build", "main.ern"])),
+                     [begin
+                          write(Checkout, "VERSION", Text),
+                          ?assertEqual(refusal("build", "package.conf: lib/leaf/VERSION is not"
+                                                        " one line that holds a version"),
+                                       said(["build", "main.ern"]))
+                      end || Text <- ["1.2.0-rc1\n", "1.2.0+dev\n", "1.2.0-dev-dev\n",
+                                      "1.2.0-\n", "1.2-dev\n", "1.2.0-DEV\n"]],
+                     ok = file:delete("lib/leaf"),
+                     whole_package("leaf", "1.3.0-dev", []),
+                     ?assertEqual(refusal("build", "package.conf: the entry for leaf says 1.2.0,"
+                                                   " and lib/leaf holds 1.3.0-dev; remove it, and"
+                                                   " ern unpack puts 1.2.0 there"),
+                                  said(["build", "main.ern"])),
+                     write(".", "package.conf", manifest_of([{"leaf", "1.3.0-dev"}])),
+                     ?assertEqual(refusal("build", "package.conf: the entry for leaf's version"
+                                                   " is not three numbers joined by `.`, none"
+                                                   " written with a leading zero: \"1.3.0-dev\""),
                                   said(["build", "main.ern"]))
                  end).
 

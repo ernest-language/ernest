@@ -92,7 +92,7 @@ A top-level binding whose initializer is a constant (§4.6) is compiled to that 
 
 The compiler makes a unit from its definitions' forms and what the module adds that is no definition's, the source's lines beside them, which give its code its lines and its spawn sites theirs (§6.9); a definition that arrives (§8.7) is compiled so from its code frame (§12.7). A build's units are one per source module. A node reads the units of its build that it takes (§4.2) from its build directory, and one started with `--config-dir` the shell's from `ern`'s (§11.2), at its start and never after; a compiled module reaches it after its start through `Code.load` (Appendix E.28) or a shell's `:load` (§11.2) alone. A node reads a definition's form from its `.erc` when a peer first asks for it (§8.7); where the `.erc` has been written over since the node started, the spawn fails with `Other`.
 
-The `.erc` carries the module's documentation too: every doc block of §2.2, each declaration's signature, and each function's parameter list as the module writes it. On the BEAM that is the EEP 48 `Docs` chunk, which the host's own documentation tools read. It also records the path from `build-root` to its source, the digest of its source, and the module each qualified name in its source resolved to (§4.2), and the namespace each `use`'s target did.
+The `.erc` carries the module's documentation too: every doc block of §2.2, with each of its lines' numbers in the source, each declaration's signature, and each function's parameter list as the module writes it. On the BEAM that is the EEP 48 `Docs` chunk, which the host's own documentation tools read. It also records the path from `build-root` to its source, the digest of its source, and the module each qualified name in its source resolved to (§4.2), and the namespace each `use`'s target did.
 
 Given `src-dir`, `ern build` compiles every `.ern` under it in dependency order, each module after those it depends on and otherwise in the order of their paths, mirroring the source tree into `build-root` and creating directories as needed. A cycle among the modules (§4.1), through the load path's modules as among the sources, is reported with the modules in it, and no build holds one.
 
@@ -693,7 +693,7 @@ A job whose keys the host can no longer read, or whose terminal can no longer be
 
 ### 11.9 Packages
 
-A *package* is a directory that holds a *manifest*, the file `package.conf`. Its Ernest stands under `src` and is built under `build` (§11.1), and its Erlang stands compiled under `ebin`. Its version is its file `VERSION`, one line that holds a version and ends in a line feed. A `VERSION` longer than 4 KiB is not of that form, and a job reads no more of it. A `VERSION` not of that form gives its package no version. So does one the job cannot read. No job reads the root package's `VERSION` but `ern doc --man`, which names it in a page's footer (§11.4).
+A *package* is a directory that holds a *manifest*, the file `package.conf`. Its Ernest stands under `src` and is built under `build` (§11.1), and its Erlang stands compiled under `ebin`. Its version is its file `VERSION`, one line that holds a version, `-dev` after it or not (**The manifest**), and ends in a line feed. A `VERSION` longer than 4 KiB is not of that form, and a job reads no more of it. A `VERSION` not of that form gives its package no version. So does one the job cannot read. No job reads the root package's `VERSION` but `ern doc --man`, which names it in a page's footer (§11.4).
 
 ```json
 {
@@ -713,7 +713,11 @@ A *package* is a directory that holds a *manifest*, the file `package.conf`. Its
 
 An entry has a `name` and a `version`, and may have a `url` and a `sha256`, which `ern unpack` alone uses (**`ern unpack`**). In the root package's manifest, an entry's version is the one the root package is built with. In a named package's, it is the least version of its package that the named package works with (**The build**).
 
-A name is written as a file's name is (§11.1). The package's namespace is the one §4.2 makes of its name: the package `pixel_map` provides `PixelMap`. A version is three numbers joined by `.`, `0.2.1`, none written with a leading zero. Two versions compare number by number, the first number first. A `url` is an RFC 3986 URI whose scheme is `https`, in either case, and whose host is not empty. A `sha256` is 64 hexadecimal digits, their letters lowercase.
+A name is written as a file's name is (§11.1). The package's namespace is the one §4.2 makes of its name: the package `pixel_map` provides `PixelMap`. A version is three numbers joined by `.`, `0.2.1`, none written with a leading zero. Two versions compare number by number, the first number first.
+
+A `VERSION` may add `-dev` to its version, `0.3.0-dev`, for a package built between two releases, its numbers those of the release it works toward. It compares as its three numbers do, and a job writes it whole, `leaf 0.3.0-dev`. An entry's version and a manifest's `ernest` never hold `-dev`.
+
+Of an entry's other fields, a `url` is an RFC 3986 URI whose scheme is `https`, in either case, and whose host is not empty. A `sha256` is 64 hexadecimal digits, their letters lowercase.
 
 A manifest holds neither the name nor the version of its own package: a package's name is its directory's under `lib`.
 
@@ -843,7 +847,7 @@ The job unpacks into `lib/.epx-0.2.1.private`, which no other user may reach, se
 
 The job refuses an entry it must unpack that has no `sha256`, and gives the archive's SHA-256 where the archive is there: `ern unpack: package.conf: the entry for leaf has no sha256; lib/leaf-1.2.0.tar.gz has 71be…`. It refuses a named package whose archive is not there, in one line that says where to put it and, where the entry has a `url`, what to download: `ern unpack: package.conf: epx 0.2.1 is not under lib; download https://example.org/epx/epx-0.2.1.tar.gz to lib/epx-0.2.1.tar.gz`, and `ern unpack: package.conf: leaf 1.2.0 is not under lib; put leaf-1.2.0.tar.gz in lib`.
 
-It refuses an archive whose SHA-256 is not the entry's, `ern unpack: lib/leaf-1.2.0.tar.gz: its sha256 is 71be…, and the entry for leaf says 9f2c…`. It refuses one that holds no manifest or no `VERSION`, `ern unpack: lib/leaf-1.2.0.tar.gz: holds no package.conf`, one whose `VERSION` is not of its form, `ern unpack: lib/leaf-1.2.0.tar.gz: leaf-1.2.0/VERSION is not one line that holds a version`, and one whose `VERSION` says another version, `ern unpack: lib/leaf-1.2.0.tar.gz: holds leaf 1.3.0, and the entry for leaf says 1.2.0`.
+It refuses an archive whose SHA-256 is not the entry's, `ern unpack: lib/leaf-1.2.0.tar.gz: its sha256 is 71be…, and the entry for leaf says 9f2c…`. It refuses one that holds no manifest or no `VERSION`, `ern unpack: lib/leaf-1.2.0.tar.gz: holds no package.conf`, one whose `VERSION` is not of its form, `ern unpack: lib/leaf-1.2.0.tar.gz: leaf-1.2.0/VERSION is not one line that holds a version`, and one whose `VERSION` says another version, `ern unpack: lib/leaf-1.2.0.tar.gz: holds leaf 1.3.0, and the entry for leaf says 1.2.0`. An archive is a release's, so one whose `VERSION` says `1.2.0-dev` is refused the same way.
 
 It refuses an archive the host cannot read with the host's reason, one that holds a name that is not UTF-8 among them: `ern unpack: lib/leaf-1.2.0.tar.gz: Unexpected end of file`. It refuses so an archive with a name longer than 1 MiB, or with pax records longer than that before one member, `file too large`. A path the job cannot write is refused with the host's reason, `ern unpack: lib/.leaf-1.2.0.private: no space left on device`, the directory named where the host does not say which file of it failed.
 
@@ -871,7 +875,7 @@ The job copies each file as the host copies one, holding none whole in memory. T
 
 A directory the job copies that not every user may read and enter, and a file beneath the top that not every user may read, are refused as the job lists them: `ern install: /home/ada/src/epx/priv/key.pem may not be read by every user`, and `ern install: /home/ada/src/epx/priv may not be read and entered by every user`. The directory given is not tested, nor any above it. An entry changed between the listing and the copy is copied as it then stands, a link followed, so whoever may write the directory while the job runs decides what is installed.
 
-A `package.conf` or a `VERSION` that is neither a directory nor a regular file is refused in one line, as such a file beneath the top is: `ern install: /home/ada/src/epx/VERSION is neither a directory nor a regular file`. One the job cannot read is refused with the host's reason alone, `ern install: /home/ada/src/epx/VERSION: permission denied`. A `VERSION` that is a directory is refused as one not of its form. A `package.conf` that is a directory is refused before anything is copied, as §11 refuses a path to read that is no regular file: `ern install: /home/ada/src/epx/package.conf: is no regular file`. The entry it writes names the package and its version, and holds no `url` and no `sha256`.
+A `package.conf` or a `VERSION` that is neither a directory nor a regular file is refused in one line, as such a file beneath the top is: `ern install: /home/ada/src/epx/VERSION is neither a directory nor a regular file`. One the job cannot read is refused with the host's reason alone, `ern install: /home/ada/src/epx/VERSION: permission denied`. A `VERSION` that is a directory is refused as one not of its form. A `package.conf` that is a directory is refused before anything is copied, as §11 refuses a path to read that is no regular file: `ern install: /home/ada/src/epx/package.conf: is no regular file`. The entry it writes names the package and its version, without `-dev`, and holds no `url` and no `sha256`.
 
 `ern install` given any other path takes a package's archive, named as `ern unpack` reads one, `epx-0.3.0.tar.gz` for `epx` at 0.3.0: `ern install: epx.tgz is not named name-version.tar.gz, as a package's archive is`. The job copies the archive into the installation's package's `lib` and unpacks it there by `ern unpack`'s rules but the digest's, each refusal naming the archive given: `ern install: epx-0.3.0.tar.gz: holds no package.conf`, and `ern install: epx-0.3.0.tar.gz: holds epx 0.4.0, and its name says 0.3.0`. The entry it writes holds the archive's SHA-256.
 
@@ -893,7 +897,7 @@ Where a module failed, the job's last lines say what does not build, in the orde
 
 Where the change stands though the build did not pass, the job's status is 1 (§11.8). After those lines its last line is `ern install: epx 0.4.0 is installed`, or, after a refused page, the line given below.
 
-Where `ern install` enters a package in place of another version of it and the change stands, its last line names that version, `ern install: epx 0.3.0 is installed in place of 0.4.0`. After a refused page the line given below names it so too.
+Where `ern install` enters a package in place of another version of it, `0.3.0` and `0.3.0-dev` being two, and the change stands, its last line names that version, `ern install: epx 0.3.0 is installed in place of 0.4.0`. After a refused page the line given below names it so too.
 
 `ern install` with no argument builds the installation's packages, a package whose `build` is not there among them, with nothing to put back. Each line it writes goes to standard error. Where the installation holds none, it does nothing and says so, with status 0: `ern install: no package is installed; ern install dir installs one`.
 

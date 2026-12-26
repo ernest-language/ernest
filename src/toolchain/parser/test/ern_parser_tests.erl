@@ -1334,6 +1334,24 @@ doc_block_across_blank_lines_test() ->
                      constructors = [#constructor{fields = {named, [#field{doc = <<"x.">>}]}}]}],
                  declarations("type T = T(\n    /// x.\n\n    x : Int)")).
 
+%% report §2.2, §11.1: a doc block keeps the line each of its lines stands
+%% on, whatever blank lines and comments, a block comment among them, stand
+%% between its lines: the module's, a declaration's, a constructor's and a
+%% named field's. Written before the code
+doc_block_lines_test() ->
+    ?assertMatch([#module_doc{text = <<"M.\nN.">>, lines = [1, 3]},
+                  #fn_declaration{doc = <<"One.\nTwo.">>, doc_lines = [4, 8]},
+                  #type_declaration{doc = undefined, doc_lines = [],
+                                    constructors = [#constructor{doc = <<"A.">>, doc_lines = [11],
+                                                                 fields = {named, [#field{
+                                                                     doc = <<"x.">>,
+                                                                     doc_lines = [13]}]}},
+                                                    #constructor{doc = <<"B.">>,
+                                                                 doc_lines = [15]}]}],
+                 declarations("//! M.\n\n//! N.\n/// One.\n/* a\n   note */\n\n/// Two.\n"
+                              "fn f() = 1\ntype T =\n    /// A.\n    A(\n        /// x.\n"
+                              "        x : Int)\n    /// B.\n  | B")).
+
 %% report §2.2: a `///` block first in the file, a blank line after it or
 %% none, documents the first declaration, and the module has no doc block
 first_doc_block_documents_the_first_declaration_test() ->

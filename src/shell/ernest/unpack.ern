@@ -19,9 +19,10 @@
 use Shell.Refusal
 
 // What stands at an entry's name under `lib`: its package at the entry's
-// version, nothing, a link the unpacking replaces, or what is refused and
-// left as it is, with its refusal.
-type Standing = Stands | Absent | Linked | Refused(String)
+// version, with that version as its `VERSION` writes it, nothing, a link
+// the unpacking replaces, or what is refused and left as it is, with its
+// refusal.
+type Standing = Stands(String) | Absent | Linked | Refused(String)
 
 // An entry judged: what stands at its name, its archive where it has one
 // that is read, and its refusals so far, in the order they are said.
@@ -105,16 +106,20 @@ fn passes(entries : List(Rules.Entry)) : List(String) = {
 //
 
 // Report §11.9: what stands at the entry's name under `lib`, no link there
-// followed, and its `VERSION` where it is a directory or a link to one. A
-// link stands where its package is at the entry's version, and is replaced
-// otherwise; anything else there is refused and left as it is.
+// followed, and its `VERSION` where it is a directory or a link to one,
+// whose numbers are compared with the entry's version, `-dev` after them or
+// not. A link stands where its package is at the entry's version, and is
+// replaced otherwise; anything else there is refused and left as it is.
 fn standing(entry : Rules.Entry) : Standing = {
     let path = packagePath(entry);
     match Fs.readLink(path, Rules.fileMs) {
         Left(Io.NotFound) ->
             Absent
       | Right(Some(_)) or Left(Io.NotUtf8(_)) ->
-            if Rules.heldVersion(path) == Rules.Version(entry.version) then Stands else Linked
+            match Rules.heldVersion(path) {
+                Rules.Version(=numbers, =written) when numbers == entry.version -> Stands(written)
+              | _ -> Linked
+            }
       | Right(None) ->
             match Fs.stat(path, Rules.fileMs) {
                 Right(found) when found.kind == Fs.Directory -> directoryStanding(entry, path)
@@ -129,10 +134,10 @@ fn standing(entry : Rules.Entry) : Standing = {
 fn directoryStanding(entry : Rules.Entry, path : Path) : Standing = {
     let named = Path.toString(path);
     match Rules.heldVersion(path) {
-        Rules.Version(version) when version == entry.version ->
-            Stands
-      | Rules.Version(version) ->
-            Refused(heldOtherwise(entry, "\{named} holds \{version}"))
+        Rules.Version(=numbers, =written) when numbers == entry.version ->
+            Stands(written)
+      | Rules.Version(=written) ->
+            Refused(heldOtherwise(entry, "\{named} holds \{written}"))
       | Rules.NoVersion ->
             Refused(heldOtherwise(entry, "\{named} holds no VERSION"))
       | Rules.NotOfForm ->
@@ -154,7 +159,7 @@ fn heldOtherwise(entry : Rules.Entry, held : String) : String =
 // which is not unpacked.
 fn judgedEntry(entry : Rules.Entry, standing : Standing) : Judged =
     match standing {
-        Stands ->
+        Stands(_) ->
             Judged(=entry, =standing, archive = None, refusals = [])
       | Refused(refusal) -> {
             let #(refusals, archive) = read(entry);
@@ -257,7 +262,7 @@ fn heldToOthers(one : Judged, judged : List(Judged)) : Judged =
 
 fn ebinHeld(judged : Judged) : List(String) =
     match #(judged.standing, judged.archive) {
-        #(Stands, _) -> Rules.ebinIn(packagePath(judged.entry))
+        #(Stands(_), _) -> Rules.ebinIn(packagePath(judged.entry))
       | #(_, Some(archive)) -> archive.ebin
       | _ -> []
     }
@@ -273,8 +278,8 @@ fn ebinHeld(judged : Judged) : List(String) =
 // fails is refused with its path and the host's reason, and what the job
 // staged is removed. Under `--verbose` each named package unpacked is said
 // by its archive, after its link's line, `unpacked lib/leaf-1.2.0.tar.gz as
-// lib/leaf`, and each that stood at its entry's version so, `lib/epx stands
-// at 0.2.1`.
+// lib/leaf`, and each that stood at its entry's version so, that version
+// as its `VERSION` writes it, `lib/epx stands at 0.2.1`.
 fn unpackedOne(judged : Judged) : List(String) =
     match #(judged.standing, judged.archive, judged.refusals) {
         #(Absent, Some(archive), []) or #(Linked, Some(archive), []) ->
@@ -288,9 +293,9 @@ fn unpackedOne(judged : Judged) : List(String) =
               | Left(refusals) ->
                     refusals
             }
-      | #(Stands, _, []) -> {
+      | #(Stands(written), _, []) -> {
             let package = packagePath(judged.entry);
-            sayVerbose("\{package} stands at \{judged.entry.version}");
+            sayVerbose("\{package} stands at \{written}");
             []
         }
       | _ ->

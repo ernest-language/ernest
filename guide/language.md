@@ -3698,20 +3698,21 @@ to be or not
 
 The entry names the package and the version the checkout's `VERSION` holds, `{"name": "leaf", "version": "1.2.0"}`. It needs no `url` and no `sha256`, since `ern unpack` skips a package that stands at its entry's version. `ern build src` writes the checkout's own `build`, `../leaf/build`, before the program's, so an edit in the checkout is in the program's next build. A shell's session takes it from there at its next `:reload` (§9.3).
 
-When the checkout's `VERSION` moves on, the build refuses the link until the entry follows it:
+Once a release is made, the checkout's `VERSION` names the next release with `-dev` after it, `1.3.0-dev`, until that release is made in turn. The build compares the numbers alone, so it refuses the link until the entry names them, and the entry never holds `-dev`:
 
 ```console
-$ echo 1.3.0 > ../leaf/VERSION
+$ echo 1.3.0-dev > ../leaf/VERSION
 $ ern build src
-ern build: package.conf: the entry for leaf says 1.2.0, and lib/leaf holds 1.3.0; change the entry to 1.3.0 to build the link
+ern build: package.conf: the entry for leaf says 1.2.0, and lib/leaf holds 1.3.0-dev; change the entry to 1.3.0 to build the link
 ```
 
 `ern unpack` run meanwhile takes the link away, since `lib` still holds the entry's archive, and unpacks 1.2.0 in its place. Once 1.3.0 is released, the entry gains the `url` and the `sha256` of the 1.3.0 archive. Removing the link then lets `ern unpack` unpack that archive where the link stood.
 
-**A release.** A release of a package is a commit whose `VERSION` says its version, a tag on that commit, and an archive made from the tag. A package's checkout is already a git repository. The checkout linked above is made one here:
+**A release.** A release of a package is a commit whose `VERSION` says its version without `-dev`, a tag on that commit, and an archive made from the tag. A package's checkout is already a git repository. The checkout linked above is made one here:
 
 ```console
 $ cd ../leaf
+$ echo 1.3.0 > VERSION
 $ git init -q
 $ git add package.conf src VERSION
 $ git commit -q -m "leaf 1.3.0"
@@ -3722,6 +3723,8 @@ b7b07d25…  leaf-1.3.0.tar.gz
 ```
 
 `git archive` packs the files that git holds at the tag, under the directory that `--prefix` names, and leaves out what a build wrote. The archive that GitHub makes of a tag does not serve as the package's archive. Its directory is named after the repository, and the name of the repository often differs from the name of the package. `ern unpack` refuses such an archive, here one of a repository `ernest-leaf`: `ernest-leaf-1.3.0 stands outside leaf-1.3.0`.
+
+The commit after the tag puts `-dev` back, `1.3.1-dev` or `1.4.0-dev`, so that a build of the checkout never says it is 1.3.0. `ern install` of the checkout then says `leaf 1.4.0-dev is installed`. An archive is a release's, and `ern unpack` and `ern install` refuse one whose `VERSION` holds `-dev`.
 
 Publish the archive at the address its `url` will give, on GitHub as a file of the tag's release. Never put another archive in its place: other projects' entries hold its digest, so a changed archive is a new version. The package's README gives the entry, with its `url` and its `sha256`, for a reader to copy.
 

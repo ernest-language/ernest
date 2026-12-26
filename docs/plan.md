@@ -99,10 +99,8 @@ at a commit, by the release the review came before:
   stays out. To decide with the user between a literal of bytes in hexadecimal, a change of the
   grammar, and a guide's word on the form a vector takes.
 
-- **375. A package's version for a build between releases** (issue 140, the log's *A Package's
-  Version Between Two Releases, Decided*). A `VERSION` may end in `-dev`, `0.3.0-dev`, its
-  numbers those of the release the package works toward. It compares by them and is written
-  whole, and no entry and no archive holds the mark. It is built with item 378.
+- **375. A package's version for a build between releases**, built (issue 140, the log's
+  *A Package's `-dev` Version and `Code.docBlocks`, Built*).
 
 - **380. `Char.isFormat`** (the log's *A Format Character Is Escaped, Built*). §11 escapes a
   format character in each notation a job writes. The shell's Ernest has two escapes of its
@@ -114,9 +112,7 @@ at a commit, by the release the review came before:
   decided with the user. To build: `Char.isFormat` (E.6), the shell's two escapes take it, and
   `ern_shell:escaped/1` takes `ern_literal:is_escaped/1`.
 
-- **378. A reader of a module's doc blocks** (issue 144, the log's *`Code.docBlocks`,
-  Decided*). `Code.docBlocks(path)` answers a compiled module's doc blocks, each with what it
-  documents and its lines by their numbers in the source, which the `Docs` chunk gains.
+- **378. A reader of a module's doc blocks**, built (issue 144, the same entry).
 
 - **381. A name too long matched by its type** (issue 146, the log's *A Name Too Long Matched
   by Its Type, Decided*). 0.16.1 answers a name longer than the host holds with

@@ -62,7 +62,8 @@
          holder_with_value/1, holder/1, is_constant/1, grounded/1, forms/1, recorded/2,
          definitions/2, decoded/1, called/1, absent_binding/1, absent_binding/2, foreign/2,
          declared/1, declared/2, present/1, function/2, function_text/2, value_text/1, is_free/1,
-         is_held/2, fresh_unit/1, made_beside/3, placement/4, running/1, hashes/1, is_unopened/1,
+         is_held/2, fresh_unit/1, made_beside/3, placement/4, running/1, hashes/1, doc_blocks/1,
+         is_unopened/1,
          binding_keys/1, nearing/0, nearing/1, limits_reached/2, counts/0]).
 
 -include_lib("checker/include/ern_canonical.hrl").
@@ -1364,9 +1365,38 @@ read_hashes(Path) ->
             {'Left', read_error(Error)}
     end.
 
+%% Appendix E.28, report §2.2: Code.docBlocks, the doc blocks the compiled
+%% module at the path records (§11.1), in the source's order, each a
+%% `DocBlock` of what it documents and its lines, each its number and its
+%% text (ern_docs:blocks/2). It answers as hashes/1 does, `Invalid` for a
+%% file whose interface or documentation is of another format or shape or
+%% none, an earlier `ern`'s that records no line among them.
+-spec doc_blocks({'Path', binary()}) ->
+          {'Right', [{'DocBlock', binary(), [{pos_integer(), binary()}]}]} | {'Left', term()}.
+doc_blocks({'Path', Path}) ->
+    case is_unopened(Path) of
+        true -> {'Left', 'NotAFile'};
+        false -> read_doc_blocks(Path)
+    end.
+
+read_doc_blocks(Path) ->
+    case file:read_file(Path) of
+        {ok, Bytes} ->
+            case {ern_interface:read(Bytes), ern_docs:read(Bytes)} of
+                {{ok, #{interface := #interface{namespace = Namespace}}}, {ok, Docs}} ->
+                    {'Right', [{'DocBlock', unicode:characters_to_binary(Name), Lines}
+                               || {Name, Lines} <- ern_docs:blocks(Namespace, Docs)]};
+                _ ->
+                    {'Left', 'Invalid'}
+            end;
+        {error, Error} ->
+            {'Left', read_error(Error)}
+    end.
+
 %% Appendix E.28: whether a path reaches, a link followed, what is neither
 %% a regular file nor a directory, a named pipe, a device or a socket,
-%% which `load` and `hashes` do not open, since its read may never end.
+%% which `load`, `hashes` and `docBlocks` do not open, since its read may
+%% never end.
 -spec is_unopened(file:name_all()) -> boolean().
 is_unopened(Path) ->
     case file:read_file_info(Path, [raw]) of

@@ -1050,15 +1050,15 @@ page(Options, Beam, Path, ErrorDevice) ->
 
 %% Report §11.4, §11.9: what the footer of the manual page of the file
 %% Path names: where Path is a compiled module under a named package's
-%% build, that package and the version its own `VERSION` holds, and the
-%% toolchain's version text where it holds none of its form; else the
-%% root package's version (root_version/1).
+%% build, that package and the version its own `VERSION` holds, written
+%% whole, `leaf 1.2.0-dev`, and the toolchain's version text where it holds
+%% none of its form; else the root package's version (root_version/1).
 page_footer(Options, Path) ->
     case [Named || {named_package, #named_package{build = Build} = Named} <- Options,
                    ern_job:relative(Path, Build) =/= outside] of
         [#named_package{name = Name, build = Build} | _] ->
             case ern_package:version_held(filename:dirname(Build)) of
-                {version, Version} -> {package, Name, Version};
+                {version, _, Written} -> {package, Name, Written};
                 _ -> none
             end;
         [] ->
@@ -1077,7 +1077,7 @@ root_version(Options) ->
             none;
         Root ->
             case ern_package:version_held(Root) of
-                {version, Version} -> {filename:join(Root, "VERSION"), Version};
+                {version, _, Written} -> {filename:join(Root, "VERSION"), Written};
                 _ -> none
             end
     end.

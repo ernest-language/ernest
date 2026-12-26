@@ -16,6 +16,10 @@
 
 -include_lib("builder/include/ern_build.hrl").
 
+%% Report §11.9: what a package holds of its `VERSION`, as
+%% `Ernest.Unpack.Rules.Held`.
+-type held() :: 'NoVersion' | 'NotOfForm' | {'Version', binary(), binary()}.
+
 %% Report §11.9: an archive as `erl_tar` reads it through read/3's reader:
 %% the stream that inflates it, and none where the archive is read as it
 %% stands; the inflated bytes read and not yet given; where the reader
@@ -382,19 +386,20 @@ is_found_first(File) ->
 
 %% Report §11.9: what the package's directory Package under `lib` holds of
 %% its `VERSION` (ern_package:version_held/1), as `Ernest.Unpack.Rules.Held`.
--spec held_version({'Path', binary()}) -> 'NoVersion' | 'NotOfForm' | {'Version', binary()}.
+-spec held_version({'Path', binary()}) -> held().
 held_version({'Path', Package}) ->
-    case ern_package:version_held(unicode:characters_to_list(Package)) of
-        absent -> 'NoVersion';
-        not_of_form -> 'NotOfForm';
-        {version, Version} -> {'Version', list_to_binary(Version)}
-    end.
+    held(ern_package:version_held(unicode:characters_to_list(Package))).
 
-%% Report §11.9: the version an archive's `VERSION`, Bytes, holds, where it
-%% is of its form (ern_package:version_of/1).
--spec version_of(binary()) -> ern_rt:option(binary()).
+%% Report §11.9: what an archive's `VERSION`, Bytes, holds, as
+%% `Ernest.Unpack.Rules.Held`: one not of its form or the version it holds
+%% (ern_package:version_of/1).
+-spec version_of(binary()) -> held().
 version_of(Bytes) ->
-    case ern_package:version_of(Bytes) of
-        {version, Version} -> {'Some', list_to_binary(Version)};
-        not_of_form -> 'None'
-    end.
+    held(ern_package:version_of(Bytes)).
+
+%% Report §11.9: a `VERSION` read, its version as its numbers and as it is
+%% written, `Version(numbers = "0.3.0", written = "0.3.0-dev")`.
+held(absent) -> 'NoVersion';
+held(not_of_form) -> 'NotOfForm';
+held({version, Numbers, Written}) ->
+    {'Version', list_to_binary(Numbers), list_to_binary(Written)}.

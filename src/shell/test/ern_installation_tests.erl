@@ -233,6 +233,58 @@ replaced_version() ->
                         "leaf 1.0.0 is installed in place of 1.2.0"]),
                  last_lines(Said, 2)).
 
+%% report §11.9, §11.4: a package's `VERSION` may add `-dev` to its
+%% version. Its entry names the numbers alone, and every line that names
+%% the package by what its `VERSION` holds writes it whole: `--verbose`,
+%% the last line, a version replaced, the line of `ern install` with no
+%% argument, a page's footer and `ern uninstall`'s line. A package that
+%% needs it from its numbers builds over it, and an archive that holds
+%% `-dev` is refused. Written before the code
+dev_version_test_() ->
+    {timeout, 120, fun dev_version/0}.
+
+dev_version() ->
+    Tree = installation(),
+    Work = tmp(),
+    Lib = lib(Tree),
+    One = "export fn one() : Int =\n    1\n",
+    package(Work, "leaf", "1.0.0-dev", [], One),
+    {0, "", Said} = ern(Tree, Work, "install --verbose leaf"),
+    Verbose = string:split(Said, "\n", all),
+    ?assert(lists:member("package leaf 1.0.0-dev at " ++ Lib ++ "/leaf", Verbose)),
+    ?assert(lists:member("installed leaf 1.0.0-dev as " ++ Lib ++ "/leaf", Verbose)),
+    ?assertMatch({match, _}, re:run(read(manifest(Tree)), "\"version\": \"1.0.0\"\n")),
+    ?assertEqual(".TH \"Ernest.Leaf\" \"3ern\" \"\" \"leaf 1.0.0\\-dev\" \"Ernest Manual\"",
+                 title_line(man3(Tree) ++ "/Ernest.Leaf.3ern")),
+    ?assertEqual({0, "", lines(["leaf 1.0.0-dev is installed"])}, ern(Tree, Work, "install")),
+    package(Work, "mid", "0.1.0", [{"leaf", "1.0.0"}],
+            "export fn two() : Int =\n    Leaf.one() + 1\n"),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "install mid")),
+    package(Work, "release", "leaf", "1.0.0", [], One),
+    ?assertEqual({0, "", lines(["leaf 1.0.0 is installed in place of 1.0.0-dev"])},
+                 ern(Tree, Work, "install release")),
+    ?assertEqual({0, "", lines(["leaf 1.0.0-dev is installed in place of 1.0.0"])},
+                 ern(Tree, Work, "install leaf")),
+    ?assertEqual({0, "", lines(["leaf 1.0.0-dev and mid 0.1.0 are installed"])},
+                 ern(Tree, Work, "install")),
+    package(Work, "broken", "leaf", "1.1.0", [], "export fn one() : Int =\n    \"one\"\n"),
+    {1, "", Unbuilt} = ern(Tree, Work, "install broken"),
+    ?assertEqual(lines(["leaf 1.1.0 does not build, and the installed leaf 1.0.0-dev stays"]),
+                 last_lines(Unbuilt, 1)),
+    tar(filename:join(Work, "leaf-1.0.0.tar.gz"),
+        [{"leaf-1.0.0/package.conf", manifest_text([])},
+         {"leaf-1.0.0/VERSION", <<"1.0.0-dev\n">>},
+         {"leaf-1.0.0/src/leaf.ern", One}]),
+    ?assertEqual({1, "", lines(["leaf-1.0.0.tar.gz: holds leaf 1.0.0-dev, and its name says"
+                                " 1.0.0"])},
+                 ern(Tree, Work, "install leaf-1.0.0.tar.gz")),
+    package(Work, "rc", "leaf", "1.0.0-rc1", [], One),
+    ?assertEqual({1, "", lines(["rc/VERSION is not one line that holds a version"])},
+                 ern(Tree, Work, "install rc")),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "uninstall mid")),
+    {0, "", Gone} = ern(Tree, Work, "uninstall --verbose leaf"),
+    ?assertEqual("uninstalled leaf 1.0.0-dev\n", last_lines(Gone, 1)).
+
 %% report §11.9: an install removes first what a run left beside the
 %% package's name, a directory, an unpacking's private one and a link, which
 %% is not followed, and nothing beside another name

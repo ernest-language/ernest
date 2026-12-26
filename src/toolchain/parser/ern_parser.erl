@@ -222,7 +222,8 @@ prompt_helped(_, _, Diagnostic) ->
 %% Report §2.2: the `//!` lines before the module's first token and its
 %% first `///` are the module's documentation, whatever token follows them.
 module_doc([{module_doc, Position, DocLines} | Rest]) ->
-    {#module_doc{span = ern_diagnostic:span(Position), text = ern_lexer:doc_text(DocLines)},
+    {#module_doc{span = ern_diagnostic:span(Position), text = ern_lexer:doc_text(DocLines),
+                 lines = doc_lines(DocLines)},
      Rest};
 module_doc(Tokens) ->
     {undefined, Tokens}.
@@ -784,17 +785,17 @@ declaration(Tokens, First, Ended, Within) ->
                 example -> example;
                 _ -> declaration
             end,
-    {Doc, Tokens1} = doc(Tokens),
+    {{Doc, Lines}, Tokens1} = doc(Tokens),
     {Export, Tokens2} = case Tokens1 of
                             [{export, _} | Rest] -> {true, no_doc_after(Rest)};
                             _ -> {false, Tokens1}
                         end,
     case Tokens2 of
-        [{type, _} | _] -> type_declaration(Tokens2, Doc, Export);
-        [{abstract, _} | _] -> abstract_declaration(Tokens2, Doc, Export);
-        [{fn, _} | _] -> fn_declaration(Tokens2, Doc, Export, Place);
-        [{'let', _} | _] -> let_declaration(Tokens2, Doc, Export, Place, Within);
-        [{foreign, _} | _] -> foreign_declaration(Tokens2, Doc, Export);
+        [{type, _} | _] -> lined(type_declaration(Tokens2, Doc, Export), Lines);
+        [{abstract, _} | _] -> lined(abstract_declaration(Tokens2, Doc, Export), Lines);
+        [{fn, _} | _] -> lined(fn_declaration(Tokens2, Doc, Export, Place), Lines);
+        [{'let', _} | _] -> lined(let_declaration(Tokens2, Doc, Export, Place, Within), Lines);
+        [{foreign, _} | _] -> lined(foreign_declaration(Tokens2, Doc, Export), Lines);
         [{'<-', _} = Token | _] ->
             expected_instead("a declaration", Token);
         [Token | _] ->
@@ -922,8 +923,34 @@ attribute_help() ->
 comment_help() ->
     "a comment begins with `//`".
 
-doc([{doc, _, DocLines} | Rest]) -> {ern_lexer:doc_text(DocLines), Rest};
-doc(Tokens) -> {undefined, Tokens}.
+%% Report §2.2: the doc block first in Tokens, its text and the line each
+%% of its lines stands on, and the tokens after it; `undefined` and no line
+%% where none stands there.
+doc([{doc, _, DocLines} | Rest]) -> {{ern_lexer:doc_text(DocLines), doc_lines(DocLines)}, Rest};
+doc(Tokens) -> {{undefined, []}, Tokens}.
+
+doc_lines(DocLines) ->
+    [Line || {Line, _, _} <- DocLines].
+
+%% Report §2.2, §11.1: a declaration, with the rest of the tokens, given the
+%% lines its doc block stands on, which the documentation chunk records.
+lined({Declaration, Rest}, Lines) ->
+    {doc_lined(Declaration, Lines), Rest}.
+
+doc_lined(#type_declaration{} = Declaration, Lines) ->
+    Declaration#type_declaration{doc_lines = Lines};
+doc_lined(#alias_declaration{} = Declaration, Lines) ->
+    Declaration#alias_declaration{doc_lines = Lines};
+doc_lined(#abstract_declaration{} = Declaration, Lines) ->
+    Declaration#abstract_declaration{doc_lines = Lines};
+doc_lined(#fn_declaration{} = Declaration, Lines) ->
+    Declaration#fn_declaration{doc_lines = Lines};
+doc_lined(#let_declaration{} = Declaration, Lines) ->
+    Declaration#let_declaration{doc_lines = Lines};
+doc_lined(#foreign_type_declaration{} = Declaration, Lines) ->
+    Declaration#foreign_type_declaration{doc_lines = Lines};
+doc_lined(#foreign_fn_declaration{} = Declaration, Lines) ->
+    Declaration#foreign_fn_declaration{doc_lines = Lines}.
 
 %% Report §2.2: a doc block after `export`, `abstract` or `foreign`, the
 %% first of Tokens, stands inside its declaration and documents nothing.
@@ -1029,8 +1056,9 @@ constructors(Tokens) ->
     {Constructor, Rest} = constructor(Tokens),
     constructors_rest(Rest, [Constructor]).
 
-constructors_rest([{doc, _, DocLines}, {'|', _} | Rest], Acc) ->
-    {Constructor, Rest1} = constructor(Rest, ern_lexer:doc_text(DocLines)),
+constructors_rest([{doc, _, _} = Doc, {'|', _} | Rest], Acc) ->
+    {Documented, []} = doc([Doc]),
+    {Constructor, Rest1} = constructor(Rest, Documented),
     constructors_rest(Rest1, [Constructor | Acc]);
 constructors_rest([{'|', _} | Rest], Acc) ->
     {Constructor, Rest1} = constructor(Rest),
@@ -1042,7 +1070,11 @@ constructor(Tokens) ->
     {Doc, Tokens1} = doc(Tokens),
     constructor(Tokens1, Doc).
 
-constructor(Tokens, Doc) ->
+constructor(Tokens, {Doc, Lines}) ->
+    {Constructor, Rest} = constructor_named(Tokens, Doc),
+    {Constructor#constructor{doc_lines = Lines}, Rest}.
+
+constructor_named(Tokens, Doc) ->
     {Name, Position, Rest} = expect_typename_position(Tokens),
     Named = case Rest of
                 [{'(', _}, {ident, _, _}, {':', _} | _] -> true;
@@ -1077,10 +1109,11 @@ constructor(Tokens, Doc) ->
     end.
 
 field(Tokens) ->
-    {Doc, Tokens1} = doc(Tokens),
+    {{Doc, Lines}, Tokens1} = doc(Tokens),
     {Name, Position, Rest} = expect_ident_position(Tokens1),
     {Type, Rest1} = field_type(expect(Rest, ':')),
-    spanned({#field{span = Position, doc = Doc, name = Name, annotation = Type}, Rest1}).
+    spanned({#field{span = Position, doc = Doc, name = Name, annotation = Type,
+                    doc_lines = Lines}, Rest1}).
 
 %% Report §4.7: a field's type, named or positional, is an annotation
 %% outside a foreign declaration, so a type variable marked there is

@@ -1475,7 +1475,8 @@ docs_chunk_missing_test() ->
     ?assertEqual({error, "the module has no documentation chunk"}, ern_docs:read(Beam)).
 
 %% report §11.1: the documentation travels in the BEAM chunk Docs, EEP 48's,
-%% and a type's parts are structured in its entry rather than rendered
+%% and a type's parts are structured in its entry rather than rendered,
+%% each doc beside the numbers of its lines
 docs_chunk_test() ->
     Namespace = ['Shapes'],
     Source = <<"//! The module.\n\n"
@@ -1493,14 +1494,15 @@ docs_chunk_test() ->
     {ok, {docs_v1, _, ernest, <<"text/markdown">>, ModuleDoc, Meta, Entries}} =
         ern_docs:read(Beam),
     ?assertEqual(#{<<"en">> => <<"The module.">>}, ModuleDoc),
-    ?assertEqual(<<"shapes.ern">>, maps:get(source, Meta)),
+    ?assertEqual(#{source => <<"shapes.ern">>, lines => [1]}, Meta),
     [{{type, 'Shape', 0}, _, Signature, Doc, TypeMeta},
      {{function, area, 1}, _, _, _, FunctionMeta}] = Entries,
     ?assertEqual([<<"type Shape = Dot | At(x : Int, y : Int)">>], Signature),
     ?assertEqual(#{<<"en">> => <<"A shape.">>}, Doc),
+    ?assertEqual([3], maps:get(lines, TypeMeta)),
     ?assertEqual([#{kind => constructor, name => 'Dot', doc => none, fields => []},
-                  #{kind => constructor, name => 'At', doc => <<"somewhere">>,
-                    fields => [#{name => x, type => <<"Int">>, doc => <<"across">>},
+                  #{kind => constructor, name => 'At', doc => <<"somewhere">>, lines => [5],
+                    fields => [#{name => x, type => <<"Int">>, doc => <<"across">>, lines => [7]},
                                #{name => y, type => <<"Int">>, doc => none}]}],
                  maps:get(items, TypeMeta)),
     ?assertEqual([shape], maps:get(params, FunctionMeta)),

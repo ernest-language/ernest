@@ -436,19 +436,21 @@ placed_at(Lib, Package, Installed) ->
 
 version_said(Package) ->
     case version_held(Package) of
-        {version, Version} -> Version;
+        {version, _, Written} -> Written;
         _ -> "no version"
     end.
 
 %% Report §11.9: a package's version, its `VERSION`'s one line, which holds
-%% a version and ends in a line feed; `absent` where the package holds no
-%% name `VERSION`, and `not_of_form` for any other, which gives it no
-%% version. A file the job cannot read, a name that reaches no regular file
-%% among them (report §11), is one of no form, and so is one longer than
-%% 4 KiB, of which no more is read. `ern unpack` and `ern install` ask it of
-%% what stands under `lib` and of a package's directory
-%% (ern_unpack:held_version/1).
--spec version_held(file:filename()) -> absent | not_of_form | {version, string()}.
+%% a version, `-dev` after it or not, and ends in a line feed, as its three
+%% numbers, which every rule compares, and as it is written, which every
+%% line that names the package by it writes (version_of/1); `absent` where
+%% the package holds no name `VERSION`, and `not_of_form` for any other,
+%% which gives it no version. A file the job cannot read, a name that
+%% reaches no regular file among them (report §11), is one of no form, and
+%% so is one longer than 4 KiB, of which no more is read. `ern unpack` and
+%% `ern install` ask it of what stands under `lib` and of a package's
+%% directory (ern_unpack:held_version/1).
+-spec version_held(file:filename()) -> absent | not_of_form | {version, string(), string()}.
 version_held(Package) ->
     File = filename:join(Package, "VERSION"),
     case file:read_link_info(File, [raw]) of
@@ -462,10 +464,13 @@ version_held(Package) ->
     end.
 
 %% Report §11.9: the version a `VERSION`'s bytes, Text, hold, one line that
-%% holds a version and ends in a line feed, and `not_of_form` for any
-%% other, one longer than 4 KiB among them; the one test, which `ern
-%% unpack` asks of an archive's `VERSION` too (ern_unpack:version_of/1).
--spec version_of(binary()) -> not_of_form | {version, string()}.
+%% holds a version, `-dev` after it or not, and ends in a line feed, as its
+%% numbers and as it is written, `{version, "0.3.0", "0.3.0-dev"}`, and
+%% `not_of_form` for any other, one longer than 4 KiB among them; the one
+%% reader of a `VERSION`, which `ern unpack` asks of an archive's too
+%% (ern_unpack:version_of/1). An entry's version and a manifest's `ernest`
+%% hold no `-dev`, and are held to ern_build:is_version/1 alone.
+-spec version_of(binary()) -> not_of_form | {version, string(), string()}.
 version_of(Text) when byte_size(Text) > ?VERSION_LIMIT ->
     not_of_form;
 version_of(Text) ->
@@ -477,9 +482,13 @@ version_of(Text) ->
 version_limit() ->
     ?VERSION_LIMIT.
 
-version_line([Version, <<>>]) ->
-    case ern_build:is_version(Version) of
-        true -> {version, binary_to_list(Version)};
+version_line([Written, <<>>]) ->
+    Numbers = case binary:split(Written, <<"-dev">>) of
+                  [Before, <<>>] -> Before;
+                  _ -> Written
+              end,
+    case ern_build:is_version(Numbers) of
+        true -> {version, binary_to_list(Numbers), binary_to_list(Written)};
         false -> not_of_form
     end;
 version_line(_) ->
@@ -866,12 +875,13 @@ named_manifest(Words, Package) ->
             {[ern_conf:faulted(ern_job:shown(Manifest), Fault) || Fault <- Faults], Form}
     end.
 
-%% Report §11.9: a named package's `VERSION` of its form, which says its
-%% entry's version. Where the package's directory under `lib` holds another
-%% version, the line asks for a directory to be removed and put there by
-%% the job a refusal of a package not under `lib` names; for a link, which
-%% the job did not put there, it names the version the entry says to build
-%% the link, the one the link holds, in every job's words alike.
+%% Report §11.9: a named package's `VERSION` of its form, whose numbers are
+%% its entry's version. Where the package's directory under `lib` holds
+%% another version, the line names it as it is written and asks for a
+%% directory to be removed and put there by the job a refusal of a package
+%% not under `lib` names; for a link, which the job did not put there, it
+%% names the version the entry says to build the link, the numbers the
+%% link holds, in every job's words alike.
 version_rule(Words, Name, Version, Package) ->
     Said = said_by(Words),
     case version_held(Package) of
@@ -880,12 +890,12 @@ version_rule(Words, Name, Version, Package) ->
         not_of_form ->
             [Said ++ ern_job:shown(filename:join(Package, "VERSION"))
              ++ " is not one line that holds a version"];
-        {version, Version} ->
+        {version, Version, _} ->
             [];
-        {version, Held} ->
+        {version, Numbers, Held} ->
             WayOut = case file:read_link_info(Package, [raw]) of
                          {ok, #file_info{type = symlink}} ->
-                             ["change the entry to ", Held, " to build the link"];
+                             ["change the entry to ", Numbers, " to build the link"];
                          _ ->
                              ["remove it, and ", placer(element(1, Words) =:= installed),
                               " puts ", Version, " there"]

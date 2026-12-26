@@ -944,6 +944,37 @@ standing_link_test() ->
         ?assertEqual({ok, Checkout}, file:read_link("lib/leaf"))
     end).
 
+%% report §11.9: a `VERSION` that adds `-dev` to its version compares as
+%% its numbers do: a link to a checkout at the entry's numbers stands, and
+%% `--verbose` writes its version whole; a directory of other numbers is
+%% refused with its version whole; an archive is a release's, so one whose
+%% `VERSION` says the entry's numbers with `-dev` is refused. Written before
+%% the code
+dev_version_test() ->
+    in_root(fun() ->
+        Archive = package_archive("leaf", "1.2.0", []),
+        put_archive("leaf", "1.2.0", Archive),
+        manifest([{"leaf", "1.2.0", none, digest(Archive)}]),
+        Checkout = linked_checkout("leaf", "1.2.0-dev"),
+        ?assertEqual({0, <<>>}, unpack()),
+        ?assertEqual({0, <<"lib/leaf stands at 1.2.0-dev\n">>}, said(["unpack", "--verbose"])),
+        ?assertEqual({ok, Checkout}, file:read_link("lib/leaf")),
+        ok = file:delete("lib/leaf"),
+        write("lib/leaf/VERSION", "1.3.0-dev\n"),
+        ?assertEqual({1, lines(["package.conf: the entry for leaf says 1.2.0, and lib/leaf holds"
+                                " 1.3.0-dev; remove it, and ern unpack puts 1.2.0 there"])},
+                     unpack()),
+        ok = file:del_dir_r("lib/leaf"),
+        Dev = archive([{<<"leaf-1.2.0/package.conf">>, $0, 8#644, manifest_text([])},
+                       {<<"leaf-1.2.0/VERSION">>, $0, 8#644, <<"1.2.0-dev\n">>}]),
+        put_archive("leaf", "1.2.0", Dev),
+        manifest([{"leaf", "1.2.0", none, digest(Dev)}]),
+        ?assertEqual({1, lines(["lib/leaf-1.2.0.tar.gz: holds leaf 1.2.0-dev, and the entry for"
+                                " leaf says 1.2.0"])},
+                     unpack()),
+        ?assertEqual(["leaf-1.2.0.tar.gz"], names("lib") -- [".unpack"])
+    end).
+
 %% report §11.9: a refused archive, here one whose SHA-256 is not the
 %% entry's, leaves the link at the entry's name, and the job says its
 %% refusal alone, with `--verbose` or without

@@ -27,8 +27,10 @@ type Kind = Directory | Regular | Unknown | Other
 type Member = Member(name : String, kind : Kind, mode : Int, size : Int)
 
 /// What a package's directory holds of its `VERSION`: none, one that is
-/// not one line that holds a version, or the version it holds.
-export type Held = NoVersion | NotOfForm | Version(String)
+/// not one line that holds a version, or the version it holds, as its three
+/// numbers, which every rule compares, and as it is written, `-dev` after
+/// them or not, which a line writes (report §11.9).
+export type Held = NoVersion | NotOfForm | Version(numbers : String, written : String)
 
 /// What a package's directory holds, each by its segments under it: a
 /// directory made, or a file written, which may be run where its owner may
@@ -125,13 +127,8 @@ fn versionRead(bytes : Bytes,
       | Some(#(member, _)) -> {
             let contents <- files(bytes, [member]);
             match List.last(contents) {
-                Some(#(_, held)) ->
-                    Right(match versionOf(held) {
-                        Some(version) -> Version(version)
-                      | None -> NotOfForm
-                    })
-              | None ->
-                    fault("the host extracted no file for the member \{member}")
+                Some(#(_, held)) -> Right(versionOf(held))
+              | None -> fault("the host extracted no file for the member \{member}")
             }
         }
     }
@@ -225,7 +222,9 @@ export fn ebinOf(unpacked : List(Unpacked)) : List(String) =
     }))
 
 // Report §11.9: the archive holds a manifest and a `VERSION` of its form,
-// `held`, that says the version of the package `name` it is held to.
+// `held`, that says the version of the package `name` it is held to. An
+// archive is a release's, so a `VERSION` that adds `-dev` to that version
+// says another.
 fn packageRefusals(name : String,
                    version : String,
                    whose : String,
@@ -242,9 +241,9 @@ fn packageRefusals(name : String,
             ["holds no VERSION"]
       | NotOfForm ->
             ["\{directory}/VERSION is not one line that holds a version"]
-      | Version(other) when other != version ->
-            ["holds \{name} \{other}, and \{whose} says \{version}"]
-      | Version(_) ->
+      | Version(=written) when written != version ->
+            ["holds \{name} \{written}, and \{whose} says \{version}"]
+      | Version() ->
             []
     };
     conf <> versioned
@@ -510,9 +509,8 @@ foreign fn isFoundFirst(beam : String) : Bool =
 export foreign fn heldVersion(package : Path) : Held =
     "ern_unpack:held_version/1"
 
-// Report §11.9: the version an archive's `VERSION` holds, where it is of
-// its form, by the same test.
-foreign fn versionOf(bytes : Bytes) : Option(String) =
+// Report §11.9: what an archive's `VERSION` holds, by the same test.
+foreign fn versionOf(bytes : Bytes) : Held =
     "ern_unpack:version_of/1"
 
 // Report §11.9: the most a job reads of a `VERSION`, 4 KiB, which the same

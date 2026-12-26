@@ -207,7 +207,7 @@ A unit is the module's Erlang name, `ern@` and its path (§11.1), unless `compil
 |---|---|---|
 | `ErnI` | `ern_interface`: `encode/2`, `read/1`, `written/1`, `hash/1` | a format number, the normalized interface, and what §11.1's recompile rule compares, `references` and `builds_functions` among them |
 | `ErnC` | `ern_canonical`: `module/4`, `encode/1`, `recorded_source/1`, `read/1` | `{FormVersion, #recorded{}}`, the records of `ern_canonical.hrl` (§8.7, Appendix H) |
-| `Docs` | `ern_docs`: `ern_docs:build/4`, `read/1`, `doc_key/2` | EEP 48's documentation, an entry per declaration §11.4 renders, an abstract type's constructors marked private, which a page leaves out, a member's signature its form (`member_form/4`) and its metadata its type and name, by which a page orders it, its `BeamLanguage` `ernest` |
+| `Docs` | `ern_docs`: `ern_docs:build/4`, `read/1`, `blocks/2`, `doc_key/2` | EEP 48's documentation, an entry per declaration §11.4 renders, an abstract type's constructors marked private, which a page leaves out, a member's signature its form (`member_form/4`) and its metadata its type and name, by which a page orders it, each doc's metadata `lines`, the numbers of its doc block's lines, its `BeamLanguage` `ernest` |
 
 Each chunk is read through `ern_chunk`. A name a shell session declares is written under its session's namespace (*The shell*) in a form and in `'$code'/0` (`form_name/2` in `ern_canonical` and in `ern_emitter`; Appendix H, §11.2). The session makes the namespace as it starts (`ern_shell:form_namespace/1`), and every printed name leaves out the node's key it carries (`ern_namespace:printed_segment_text/1`, `printed_segments/1`; [`design/code.md`](design/code.md)'s *Hashes and identities*).
 
@@ -380,7 +380,7 @@ The code table's keys are:
 The module's header comment gives each row.
 
 - The table's lookups are `function/2`, `function_text/2`, `value_text/1`, `spawnable/1`, `holders/1`, `linkable/1`, `holder_with_value/1`, `holder/1`, `is_constant/1`, `grounded/1`, `forms/1`, `recorded/2`, `definitions/2`, `decoded/1`, `called/1`, `absent_binding/1,2`, `foreign/2`, `declared/1,2` and `present/1`. Where several units hold an identity, `answering/1` picks one (§8.7, §11.2).
-- `running/1` is `Code.running`, and `hashes/1` is `Code.hashes` (E.28).
+- `running/1` is `Code.running`, `hashes/1` is `Code.hashes`, and `doc_blocks/1` is `Code.docBlocks`, which reads the documentation chunk through `ern_docs:blocks/2` (E.28).
 - `is_free/1`, `is_held/2`, `fresh_unit/1`, `made_beside/3` and `placement/4` name and place a unit for the shell's load and `Code.load`. `binding_keys/1` gives the values a refused load erases.
 - The host's limits (§11.2) are `counts/0`, the sums `ern_code_sums` keeps (`summed/1`), and `nearing/0`. `ern_carrier:say_limits/0` says the lines at a run's start, at each arrival and `Code.load`, and at each load of the shell's.
 
@@ -503,7 +503,7 @@ The shell is an Ernest program over `Terminal`: `src/shell/ernest/shell.ern`, th
 - an archive's members and its regular files' bytes, as `erl_tar` reads them from memory, the regular files alone extracted (`members/1`, `files/2`). `erl_tar` reads through a reader of the module's own (`read/3`), which gives it a sparse file's header as a named pipe's (`sparse_refused/2`) and no read past 1 MiB, and what `erl_tar` raises is the archive's refusal;
 - the lock on `lib/.unpack`, which `ern_os:job_locked/1`'s helper holds for the program's process until that process ends (`hold/1`);
 - whether a `.beam` names a module the host finds first (`is_found_first/1`);
-- a `VERSION`'s form, `ern_package`'s test (`held_version/1`, `version_of/1`).
+- a `VERSION`'s form and its numbers without `-dev`, `ern_package`'s test (`held_version/1`, `version_of/1`).
 
 The rest is Ernest over `Fs`. It reads what stands under `lib`, and judges each archive whole before any is unpacked. It unpacks each into `lib/.<name>-<version>` and renames it, and by a walk over `Fs.list` and `Fs.remove` it removes what a run left. Its tests are `src/shell/test/ern_unpack_tests.erl`, which write each archive header by header.
 

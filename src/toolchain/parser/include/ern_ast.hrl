@@ -5,6 +5,11 @@
 %% type it infers; declarations carry doc and the export flag. The parser
 %% builds these untyped.
 %%
+%% A doc block is its text, `doc`, and beside it `doc_lines`, the line in
+%% the source each of its lines stands on, in order, one a line of the
+%% text, which the documentation chunk records (report §2.2, §11.1); a node
+%% with no doc block has `doc = undefined` and `doc_lines = []`.
+%%
 %% Three rewrites happen in the parser: parentheses produce no node, the
 %% expression, type or pattern inside spanning them (report §11.5),
 %% `x |> f(a)` becomes the call `f(x, a)` (report §5.7), marked as a pipe's,
@@ -21,7 +26,9 @@
 %% Declarations
 %%
 
--record(module_doc, {span, text}). % the module's doc block, first in the list, report §2.2
+-record(module_doc, {span, text, lines = []}).
+%% The module's doc block, first in the list (report §2.2): its text and
+%% the line each of its lines stands on
 -record(use, {span, target, target_span, namespace}).
 %% A `use`, after the module's doc block and before its first declaration
 %% (report §4.2, Appendix A's Use): target, its type names as atoms in the
@@ -30,30 +37,30 @@
 %% namespace, the namespace the target resolves to, which ern_resolve
 %% fills, undefined until then
 -record(type_declaration, {span, doc, export = false, name, params = [], constructors,
-                           derives, param_spans = [], name_span}).
+                           derives, param_spans = [], name_span, doc_lines = []}).
 %% derives: undefined, or {Word, Span}, `compare` or `equality` and the span
 %% of `derives compare`, which gives the type the member compare (report
 %% §3.5), or of `derives equality`, which gives an abstract type its equality
 %% in other modules (§4.4); param_spans: each parameter's span, in
 %% the order of params, for the error of one written twice (§4.3, §11.5);
 %% name_span: where the type's name stands, for an error in the name alone
--record(constructor, {span, doc, name, fields = none}).
+-record(constructor, {span, doc, name, fields = none, doc_lines = []}).
 %% fields: none | {positional, Type} | {named, [#field{}]}, or {positionals,
 %% [Type], Comma}, several positional fields and the span of the first `,`,
 %% which the checker refuses (report §3.1, §3.5)
--record(field, {span, doc, name, annotation}).
+-record(field, {span, doc, name, annotation, doc_lines = []}).
 
 -record(alias_declaration, {span, doc, export = false, name, params = [], body, param_spans = [],
-                            name_span}).
+                            name_span, doc_lines = []}).
 %% A type alias, `type alias Name(a) = Type` (report §3.12): body, the type
 %% its name stands for; param_spans and name_span, as a type declaration's
 
--record(abstract_declaration, {span, doc, export = false, declaration}).
+-record(abstract_declaration, {span, doc, export = false, declaration, doc_lines = []}).
 %% declaration: the #type_declaration{} whose constructors its module keeps
 %% (report §4.4), or the #alias_declaration{} the checker refuses (§11.5)
 
 -record(fn_declaration, {span, doc, export = false, member_of, name, params, result_type, effect,
-                         requirement = [], body, scheme, name_span}).
+                         requirement = [], body, scheme, name_span, doc_lines = []}).
 %% DeclName: name is an ident or a userop atom; member_of is the typename
 %% prefix of a type member (`fn Distance.+`), else undefined; name_span is
 %% where the DeclName stands, `Distance.+`, for an error in the name alone.
@@ -69,15 +76,17 @@
 -record(param, {span, pattern, annotation}).
 %% annotation: the type written, or undefined where there is none
 
--record(let_declaration, {span, doc, export = false, name, annotation, body, scheme}).
+-record(let_declaration, {span, doc, export = false, name, annotation, body, scheme,
+                          doc_lines = []}).
 %% annotation: the type written, or undefined; scheme: set by the checker
 
 -record(foreign_type_declaration, {span, doc, export = false, name, params = [],
-                                   equality = [], param_spans = [], name_span}).
+                                   equality = [], param_spans = [], name_span, doc_lines = []}).
 %% equality: for each parameter, whether it is written `k=` and requires equality
 %% (report §4.7); [] where it has none; param_spans: as a type declaration's
 -record(foreign_fn_declaration, {span, doc, export = false, member_of, name, params, result_type,
-                                 effect, implementation, implementation_span, scheme, name_span}).
+                                 effect, implementation, implementation_span, scheme, name_span,
+                                 doc_lines = []}).
 %% scheme: set by the checker, as on fn_declaration; implementation_span:
 %% where the implementation's string stands, for its diagnostics (report
 %% §11.5); name_span, as a type's or a fn's

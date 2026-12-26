@@ -227,7 +227,7 @@ Eleven *shape rules* give a function its shape. The shape rules hold in every li
 
    `Timeout` is `Io.Error`'s, and a function that answers it answers `Either(Io.Error, a)` or a library's error that wraps it (shape rule 11). A call, whose one failure is no answer, answers `None` (§6.6).
 
-   `Address.callForever`, `Tcp.acceptForever`, `Tcp.readForever`, `Tcp.readLineForever`, `Os.readForever`, `Process.run`, `Process.runEach`, `Test.faults` and `Code.load` are the waits on another party without a limit: a function named `Forever` says so in its name, `Process.run` and `Process.runEach` wait as direct calls of their `f` would (E.21), `Test.faults` waits as `Process.run` does (E.24), and `Code.load` waits for the bindings it evaluates (E.28). A write, a connect and a request of a file have no such form. Without a limit too, `Tcp.listen` and `Tcp.listenTls` look up a name they are given for a host, and `Tcp.listenTls`, `Code.load` and `Code.hashes` read their files.
+   `Address.callForever`, `Tcp.acceptForever`, `Tcp.readForever`, `Tcp.readLineForever`, `Os.readForever`, `Process.run`, `Process.runEach`, `Test.faults` and `Code.load` are the waits on another party without a limit: a function named `Forever` says so in its name, `Process.run` and `Process.runEach` wait as direct calls of their `f` would (E.21), `Test.faults` waits as `Process.run` does (E.24), and `Code.load` waits for the bindings it evaluates (E.28). A write, a connect and a request of a file have no such form. Without a limit too, `Tcp.listen` and `Tcp.listenTls` look up a name they are given for a host, and `Tcp.listenTls`, `Code.load`, `Code.hashes` and `Code.docBlocks` read their files.
 
    One that delivers later takes a function from the message to the caller's mailbox type and delivers to the caller, as `monitor` does (§6.9). A time is as §7.4 says: one below zero is 0, and a wait given 0 has run out as it begins, answering `Left(Timeout)` before any other answer, the host given nothing, or a call `None` (§6.6), but where its section orders its answers otherwise.
 9. An exported function takes no `Bool` that chooses between two behaviors. It takes a type whose constructors name them: `render(doc, Plain)`, not `render(doc, false)`. A `Bool` that is the value operated on, as in `Bool.toString`, is not such a choice.
@@ -1268,7 +1268,7 @@ Peer.setUtilization : (Float) -> Unit // the utilization this node tells and ans
 
 ### Appendix E.28. `code.ern` (namespace `Code`)
 
-A node's code after its start (§8.7, §11.2): a compiled module loaded by the program, a module's definitions by their hashes, and the processes running a function.
+A node's code after its start (§8.7, §11.2): a compiled module loaded by the program, a module's definitions by their hashes, its doc blocks, and the processes running a function.
 
 `load(path)` loads the compiled module at `path` and each module it depends on, found under the module's root and then on the node's load path (§11.2), a named package's namespace as §11.9 says, as `ern run` loads a program (§11.2), each definition verified against its hash and made a unit of the node's, counted as every unit is (§10), and answers `Right(Unit)`. A module loaded again, unchanged, makes no unit (§11.2).
 
@@ -1281,7 +1281,7 @@ A node's code after its start (§8.7, §11.2): a compiled module loaded by the p
 - that holds a module at the namespace of a library's module on which a module of a library or of a named package that the run takes, a job, a session or a node as §4.2 says, depends, its source outside that library's source root (§11.1);
 - that is a directory or a file at a module's path that holds another module (§11.2).
 
-`load` and `hashes` answer `Left(NotAFile)` for a path that names a named pipe, a device or a socket, as `Fs.read` does (Appendix E.1), and do not open it. `load` answers `Left(NotFound)` for a path with no file or a module it depends on that the load path lacks, and the host's error for a file the host cannot read (Appendix E.1).
+`load`, `hashes` and `docBlocks` answer `Left(NotAFile)` for a path that names a named pipe, a device or a socket, as `Fs.read` does (Appendix E.1), and do not open it. `load` answers `Left(NotFound)` for a path with no file or a module it depends on that the load path lacks, and the host's error for a file the host cannot read (Appendix E.1).
 
 A module it depends on whose file is such a file answers `Left(Invalid)` as the file given does.
 
@@ -1306,6 +1306,8 @@ The calling process is inside foreign code (§8.6) only while the load reads and
 
 `hashes(path)` answers the definitions the compiled module at `path` holds, each as its qualified name and its hash, a `String` of the digest in lower-case hexadecimal, in the module's order, `Left(Invalid)` for a file that is no `.erc` of this `ern`, or `Left(NotFound)` for a path with no file. A file whose code alone the host will not load answers its definitions all the same, which its forms give (§11).
 
+`docBlocks(path)` answers the doc blocks (§2.2) of the compiled module at `path`, in the source's order, a private declaration's among them. A `DocBlock` holds the `name` of what the block documents and its `lines`, each its number in the source and its text as §2.2 reads it. The name is the module's namespace for its `//!` lines, the qualified name of a declaration or a constructor, `Leaf.one`, and for a named field its constructor's name and its own, `Leaf.Circle.radius`. It answers `Left(Invalid)` and `Left(NotFound)` as `hashes` does.
+
 `running(f)` is a primitive, called where it is named (§3.11):
 
 - `f` names a top-level `fn` declaration of any arity whose result type is `Unit` or a type variable that stands nowhere else in its type, `receiving m` or without;
@@ -1315,11 +1317,14 @@ A fix in `f`'s body or in a function it calls leaves the processes of its earlie
 
 `m` is the mailbox type `f` names, known whole where `running` is written, and one that holds a type variable is refused; for an `f` that receives nothing, or that is process-only (§3.9), `m` is `Never`, and the definitions of its name that count are those whose mailbox type is `Never` too, receiving nothing or process-only, whichever each is. A lambda written in `f` and spawned is a process of its own, and is not listed. The host keeps at most the innermost 64 frames of a stack, a count the runtime sets at its start, and keeps consecutive frames that return to one call as one, so a process whose such frame lies beneath the 64 kept is not listed (§10).
 
-All three are primitives: `load` and `hashes` read the toolchain's files through the runtime, and `running` reads the host's stacks through the node's code table (E.0 rule 1).
+All four are primitives: `load`, `hashes` and `docBlocks` read the toolchain's files through the runtime, and `running` reads the host's stacks through the node's code table (E.0 rule 1).
 
 ```
+type DocBlock = DocBlock(name : String, lines : List(#(Int, String)))
+
 Code.load : (Path) -> Either(Io.Error, Unit) // the compiled module and each module it depends on loaded, their bindings without a value evaluated
 Code.hashes : (Path) -> Either(Io.Error, List(#(String, String))) // each definition's qualified name and hash, in the module's order
+Code.docBlocks : (Path) -> Either(Io.Error, List(DocBlock)) // each doc block of the module, in the source's order
 Code.running : (a) -> List(Address(m)) // a primitive, called where it is named (§3.11): the addresses of the processes on the definition f reaches or on one of f's name and mailbox type, its argument the name of a top-level `fn` of any arity whose result is Unit or a variable that stands nowhere else in its type, receiving m, or without, m its mailbox type, Never where it receives nothing or is process-only
 ```
 

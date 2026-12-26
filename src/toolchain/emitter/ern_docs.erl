@@ -3,7 +3,8 @@
 %% read: how it is built from a checked module, and how it is read back.
 -module(ern_docs).
 
--export([chunk_name/0, read/1, build/4, member_form/4, member_heading/3, written_params/1]).
+-export([chunk_name/0, read/1, blocks/2, build/4, member_form/4, member_heading/3,
+         written_params/1]).
 
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("checker/include/ern_types.hrl").
@@ -30,8 +31,10 @@ read(Beam) ->
 
 %% Report §11.1: the documentation Docs where each part a job reads is as
 %% build/4 writes it, since a `.erc` may come from anywhere: of its kind,
-%% and each text and each name in it one a source can hold (§2.1), since
-%% `ern doc` and `:doc` write them to a terminal as they are.
+%% each text and each name in it one a source can hold (§2.1), since `ern
+%% doc` and `:doc` write them to a terminal as they are, and each doc block
+%% with its lines' numbers, one for each line of its text, which
+%% `Code.docBlocks` pairs (E.28).
 of_shape(Docs) ->
     case is_documentation(Docs) of
         true -> {ok, Docs};
@@ -41,14 +44,16 @@ of_shape(Docs) ->
 another_version() ->
     {error, "the documentation chunk is of another compiler version"}.
 
-is_documentation({docs_v1, _, ernest, _, ModuleDoc, _, Entries}) ->
-    is_doc(ModuleDoc) andalso is_list_of(fun is_entry/1, Entries);
+is_documentation({docs_v1, _, ernest, _, ModuleDoc, #{} = ModuleMeta, Entries}) ->
+    is_doc(ModuleDoc) andalso is_lined(ModuleDoc, ModuleMeta)
+        andalso is_list_of(fun is_entry/1, Entries);
 is_documentation(_) ->
     false.
 
 is_entry({{Kind, Name, Arity}, _, Signature, Doc, Meta}) ->
     lists:member(Kind, [type, function]) andalso is_name(Name) andalso is_integer(Arity)
-        andalso is_list_of(fun is_text/1, Signature) andalso is_doc(Doc) andalso is_meta(Meta);
+        andalso is_list_of(fun is_text/1, Signature) andalso is_doc(Doc) andalso is_meta(Meta)
+        andalso is_lined(Doc, Meta);
 is_entry(_) ->
     false.
 
@@ -59,20 +64,43 @@ is_meta(#{} = Meta) ->
 is_meta(_) ->
     false.
 
+%% Report §2.2, §11.1: a doc's lines' numbers, in the metadata beside it,
+%% one for each line of its text, or none for documentation that stands in
+%% no doc block, a derived member's (§3.5); no numbers where there is no
+%% doc.
+is_lined(#{<<"en">> := Text}, #{lines := Lines}) ->
+    is_list_of(fun(Line) -> is_integer(Line) andalso Line > 0 end, Lines)
+        andalso (Lines =:= [] orelse length(Lines) =:= length(text_lines(Text)));
+is_lined(#{<<"en">> := _}, _) ->
+    false;
+is_lined(_, Meta) ->
+    not is_map_key(lines, Meta).
+
+%% Report §2.2: a doc block's lines, its text parted at its line feeds.
+text_lines(Text) ->
+    binary:split(Text, <<"\n">>, [global]).
+
 is_member(#{type := Type, name := Name, heading := Heading}) ->
     is_name(Type) andalso is_name(Name) andalso is_text(Heading);
 is_member(Member) ->
     Member =:= none.
 
-is_item(#{kind := constructor, name := Name, doc := Doc, fields := Fields}) ->
-    is_name(Name) andalso is_text_or_none(Doc) andalso is_list_of(fun is_field/1, Fields);
+is_item(#{kind := constructor, name := Name, doc := Doc, fields := Fields} = Item) ->
+    is_name(Name) andalso is_text_or_none(Doc) andalso is_item_lined(Doc, Item)
+        andalso is_list_of(fun is_field/1, Fields);
 is_item(_) ->
     false.
 
-is_field(#{name := Name, type := Type, doc := Doc}) ->
-    is_name(Name) andalso is_text(Type) andalso is_text_or_none(Doc);
+is_field(#{name := Name, type := Type, doc := Doc} = Field) ->
+    is_name(Name) andalso is_text(Type) andalso is_text_or_none(Doc)
+        andalso is_item_lined(Doc, Field);
 is_field(_) ->
     false.
+
+%% A constructor's or a field's doc, its text or none, with its lines'
+%% numbers as is_lined/2 holds a declaration's.
+is_item_lined(none, Item) -> is_lined(none, Item);
+is_item_lined(Text, Item) -> is_lined(#{<<"en">> => Text}, Item).
 
 is_doc(#{<<"en">> := Text}) -> is_text(Text);
 is_doc(Doc) -> Doc =:= none.
@@ -89,6 +117,45 @@ is_text(Text) when is_binary(Text) ->
 is_text(_) ->
     false.
 
+%% Report §2.2, Appendix E.28: the doc blocks that Docs, a module's
+%% documentation as read/1 gives it, records of the module at Namespace,
+%% in the source's order: each by what it documents, the module's block by
+%% its namespace, a declaration's and a constructor's by their qualified
+%% names, a member's its type's name and its own, and a named field's by
+%% its constructor's qualified name and its own; and each line by its
+%% number and its text. Documentation that stands in no doc block, a
+%% derived member's, is none.
+-spec blocks([atom()], tuple()) -> [{string(), [{pos_integer(), binary()}]}].
+blocks(Namespace, {docs_v1, _, ernest, _, ModuleDoc, ModuleMeta, Entries}) ->
+    Prefix = ern_namespace:text(Namespace),
+    block(Prefix, ModuleDoc, ModuleMeta)
+        ++ lists:append([entry_blocks(Prefix, Entry) || Entry <- Entries]).
+
+entry_blocks(Prefix, {{_, Name, _}, _, _, Doc, Meta}) ->
+    block(Prefix ++ "." ++ entry_name(Name), Doc, Meta)
+        ++ lists:append([item_blocks(Prefix, Item) || Item <- maps:get(items, Meta, [])]).
+
+item_blocks(Prefix, #{name := Name, doc := Doc, fields := Fields} = Item) ->
+    Constructor = Prefix ++ "." ++ atom_to_list(Name),
+    block(Constructor, item_text(Doc), Item)
+        ++ lists:append([block(Constructor ++ "." ++ atom_to_list(FieldName),
+                               item_text(FieldDoc), Field)
+                         || #{name := FieldName, doc := FieldDoc} = Field <- Fields]).
+
+block(Name, #{<<"en">> := Text}, #{lines := [_ | _] = Lines}) ->
+    [{Name, lists:zip(Lines, text_lines(Text))}];
+block(_Name, _Doc, _Meta) ->
+    [].
+
+item_text(none) -> none;
+item_text(Text) -> #{<<"en">> => Text}.
+
+%% An entry's name as the program writes it, the host's names that
+%% function_atom/1 marks without their `$`.
+entry_name('module_info$') -> "module_info";
+entry_name('record_info$') -> "record_info";
+entry_name(Name) -> atom_to_list(Name).
+
 %% Whether List is a proper list, each element of which Is holds of.
 is_list_of(Is, [Element | Rest]) -> Is(Element) andalso is_list_of(Is, Rest);
 is_list_of(_, Rest) -> Rest =:= [].
@@ -102,29 +169,38 @@ is_list_of(_, Rest) -> Rest =:= [].
 %% member its type as its first operand has it, its name and its heading
 %% (member_heading/3), so a reader of the chunk needs no markdown.
 %% SourceName is the source file's name.
+%%
+%% Beside each doc, the module's, an entry's, a constructor's and a
+%% field's, its metadata holds `lines`, the line in the source each line of
+%% its text stands on (§2.2, Appendix E.28). EEP 48 leaves the metadata to
+%% the chunk's writer, so the host's tools read the chunk as before. A
+%% derived member's documentation stands in no doc block, and its `lines`
+%% are none.
 -spec build([atom()], [tuple()], ern_typecheck:env(), binary()) -> tuple().
 build(Namespace, Declarations, Env, SourceName) ->
-    ModuleDoc = case [Text || #module_doc{text = Text} <- Declarations] of
-                    [Text | _] -> #{<<"en">> => Text};
-                    [] -> none
-                end,
-    {docs_v1, erl_anno:new(0), ernest, <<"text/markdown">>, ModuleDoc, #{source => SourceName},
+    {ModuleDoc, ModuleMeta} =
+        case [{Text, Lines} || #module_doc{text = Text, lines = Lines} <- Declarations] of
+            [{Text, Lines} | _] -> {#{<<"en">> => Text}, #{source => SourceName, lines => Lines}};
+            [] -> {none, #{source => SourceName}}
+        end,
+    {docs_v1, erl_anno:new(0), ernest, <<"text/markdown">>, ModuleDoc, ModuleMeta,
      [doc_entry(Declaration, Namespace, Env)
       || Declaration <- Declarations, documented(Declaration)]}.
 
 doc_entry(Declaration, Namespace, Env) ->
     {Line, _, _} = ern_diagnostic:span(ern_ast:span(Declaration)),
     {Key, Declared} = doc_key(Declaration, Env),
+    Meta = case doc_exported(Declaration) of
+               true -> doc_meta(Declaration, Declared, Env);
+               false -> (doc_meta(Declaration, Declared, Env))#{private => true}
+           end,
+    {Doc, Lined} = case doc_of(Declaration) of
+                       {undefined, _} -> {none, Meta};
+                       {Text, Lines} -> {#{<<"en">> => Text}, Meta#{lines => Lines}}
+                   end,
     {Key, erl_anno:new(Line),
-     doc_signature(Declaration, Declared, ern_namespace:text(Namespace) ++ ".", Env),
-     case doc_of(Declaration) of
-         undefined -> none;
-         Doc -> #{<<"en">> => Doc}
-     end,
-     case doc_exported(Declaration) of
-         true -> doc_meta(Declaration, Declared, Env);
-         false -> (doc_meta(Declaration, Declared, Env))#{private => true}
-     end}.
+     doc_signature(Declaration, Declared, ern_namespace:text(Namespace) ++ ".", Env), Doc,
+     Lined}.
 
 %% A type declaration is a type entry; everything else is a function entry,
 %% under its Ernest name, its qualified name as the checker keys it past
@@ -252,15 +328,20 @@ member_meta(Names, {TypeQualifiedName, Member}, Scheme, Env) ->
       member => #{type => lists:last(TypeQualifiedName), name => Member,
                   heading => unicode:characters_to_binary(Heading)}}.
 
-constructor_item(#constructor{doc = Doc, name = Name, fields = Fields}, Env) ->
-    #{kind => constructor, name => Name, doc => doc_or_none(Doc),
-      fields => [#{name => FieldName, type => text(annotation_text(Annotation, Env)),
-                   doc => doc_or_none(FieldDoc)}
-                 || #field{doc = FieldDoc, name = FieldName,
-                           annotation = Annotation} <- named_fields(Fields)]}.
+constructor_item(#constructor{doc = Doc, doc_lines = Lines, name = Name, fields = Fields},
+                 Env) ->
+    item_doc(Doc, Lines,
+             #{kind => constructor, name => Name,
+               fields => [item_doc(FieldDoc, FieldLines,
+                                   #{name => FieldName,
+                                     type => text(annotation_text(Annotation, Env))})
+                          || #field{doc = FieldDoc, doc_lines = FieldLines, name = FieldName,
+                                    annotation = Annotation} <- named_fields(Fields)]}).
 
-doc_or_none(undefined) -> none;
-doc_or_none(Doc) -> Doc.
+%% A constructor's or a field's item with its doc, or none, and its lines'
+%% numbers beside a doc.
+item_doc(undefined, _, Item) -> Item#{doc => none};
+item_doc(Doc, Lines, Item) -> Item#{doc => Doc, lines => Lines}.
 
 named_fields({named, Fields}) -> Fields;
 named_fields(_) -> [].
@@ -271,7 +352,9 @@ text(IoList) -> unicode:characters_to_binary(IoList).
 %% doc block; a `use` is none (§4.2).
 documented(#module_doc{}) -> false;
 documented(#use{}) -> false;
-documented(Declaration) -> doc_exported(Declaration) orelse doc_of(Declaration) =/= undefined.
+documented(Declaration) ->
+    {Doc, _} = doc_of(Declaration),
+    doc_exported(Declaration) orelse Doc =/= undefined.
 
 doc_exported(#type_declaration{export = Export}) -> Export;
 doc_exported(#abstract_declaration{export = Export}) -> Export;
@@ -281,13 +364,15 @@ doc_exported(#foreign_type_declaration{export = Export}) -> Export;
 doc_exported(#alias_declaration{export = Export}) -> Export;
 doc_exported(#foreign_fn_declaration{export = Export}) -> Export.
 
-doc_of(#type_declaration{doc = Doc}) -> Doc;
-doc_of(#abstract_declaration{doc = Doc}) -> Doc;
-doc_of(#fn_declaration{doc = Doc}) -> Doc;
-doc_of(#let_declaration{doc = Doc}) -> Doc;
-doc_of(#foreign_type_declaration{doc = Doc}) -> Doc;
-doc_of(#alias_declaration{doc = Doc}) -> Doc;
-doc_of(#foreign_fn_declaration{doc = Doc}) -> Doc.
+%% A declaration's doc block, its text or undefined, and its lines'
+%% numbers.
+doc_of(#type_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc_of(#abstract_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc_of(#fn_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc_of(#let_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc_of(#foreign_type_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc_of(#alias_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc_of(#foreign_fn_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines}.
 
 %% The declaration as its page shows it (report §11.4): a function's head,
 %% each parameter named beside its type, and a `let`'s type, from their
