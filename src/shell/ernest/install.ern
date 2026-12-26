@@ -133,9 +133,9 @@ export fn main() : Unit = {
     }
 }
 
-// A line of the job on standard error after its name, a control
-// character in it written as `\xHH` (`Refusal.controlFree`), as every line
-// the job says after its name is.
+// A line of the job on standard error after its name, a character in it
+// that every escape escapes written as `\xHH` (`Refusal.controlFree`), as
+// every line the job says after its name is.
 fn say(job : String, line : String) : Unit = {
     let written = Refusal.controlFree(line);
     Io.printlnError("\{job}: \{written}")

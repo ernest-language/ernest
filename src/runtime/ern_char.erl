@@ -8,8 +8,8 @@
 -module(ern_char).
 
 -export([is_digit/1, is_alpha/1, is_space/1, is_upper/1, is_lower/1, is_mark/1, is_number/1,
-         is_punctuation/1, is_symbol/1, is_separator/1, is_control/1, to_upper/1, to_lower/1,
-         to_string/1, to_code_point/1, from_code_point/1]).
+         is_punctuation/1, is_symbol/1, is_separator/1, is_control/1, is_format/1, to_upper/1,
+         to_lower/1, to_string/1, to_code_point/1, from_code_point/1]).
 
 -spec is_digit(char()) -> boolean().
 is_digit(Char) when Char < 16#80 -> Char >= $0 andalso Char =< $9;
@@ -58,6 +58,10 @@ is_separator(Char) -> major(Char) =:= separator.
 %% the set report §2.1 names.
 -spec is_control(char()) -> boolean().
 is_control(Char) -> Char < 16#20 orelse (Char >= 16#7F andalso Char =< 16#9F).
+
+%% Cf, the host's `other` of kind `format`.
+-spec is_format(char()) -> boolean().
+is_format(Char) -> unicode_util:category(Char) =:= {other, format}.
 
 %% The major class of the character's general category, the first letter of
 %% Unicode's two: `letter` for L, `mark` for M, `number` for N

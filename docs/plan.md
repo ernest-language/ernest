@@ -60,7 +60,7 @@ at a commit, by the release the review came before:
   canonical form and the emitter, the checker, `ern install` with `ern unpack`, the
   runtime's processes, sockets, files, programs and the terminal, and code, peers and nodes.
   Built on 2026-12-26: the builder, the command line, the shell, what the runtime
-  says, and a false guard on an or-pattern.
+  says, an or-pattern's guard, and the standard library.
   What is left: the other builds, and the decisions. `make test-full` runs before the commit
   that closes the item.
 
@@ -77,11 +77,8 @@ at a commit, by the release the review came before:
   stands, and read cold once. Its build reads the type's module, which closes the known issue
   of item 362's help.
 
-- **366. A fault's cause tested, not matched whole** (issue 133, the log's *`Test.faultsWith`
-  Tests a Cause by a Function, Decided*). A foreign function's fault carries the host's term, a
-  C file and line the binding's next pin moves, and `Test.faults` compares the whole cause.
-  `Test.faultsWith(run, check)` gives the cause to a function. It is built with the standard
-  library's findings.
+- **366. A fault's cause tested, not matched whole**, built (issue 133, the log's *The
+  Standard Library's Findings, Built*).
 
 - **367. A test vector in hexadecimal** (issue 134, the log's *The Issues of ernest-libsodium's
   0.2.0 Review, Planned*). A vector printed in hexadecimal goes through `Bytes.fromHex` and a
@@ -92,15 +89,7 @@ at a commit, by the release the review came before:
 - **375. A package's version for a build between releases**, built (issue 140, the log's
   *A Package's `-dev` Version and `Code.docBlocks`, Built*).
 
-- **380. `Char.isFormat`** (the log's *A Format Character Is Escaped, Built*). §11 escapes a
-  format character in each notation a job writes. The shell's Ernest has two escapes of its
-  own, `Refusal.controlFree`'s `\xHH` and `shell.ern`'s escape of a fault's cause and of what is
-  typed, and decides both by `Char.isControl` and §2.1's bidirectional controls. The session's
-  Erlang holds `shell.ern`'s rule in `ern_shell:escaped/1` for the refusals it writes. So the
-  shell, `ern unpack`, `ern install` and `ern uninstall` write a format character as itself.
-  `Char` has a test for each major category but Other, and none for Cf: a gap in the library,
-  decided with the user. To build: `Char.isFormat` (E.6), the shell's two escapes take it, and
-  `ern_shell:escaped/1` takes `ern_literal:is_escaped/1`.
+- **380. `Char.isFormat`**, built (the same entry).
 
 - **378. A reader of a module's doc blocks**, built (issue 144, the same entry).
 

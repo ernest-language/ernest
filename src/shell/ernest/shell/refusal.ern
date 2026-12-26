@@ -1,10 +1,9 @@
 //! The words a job of the toolchain's own writes a refusal in (report §11),
 //! which the shell, `ern unpack`, `ern install` and `ern uninstall` write: a
-//! path as §11.5 names one, a control character as its bytes, and the
-//! characters every escape escapes beside the control characters; and how
-//! long each waits for the file whose refusal it names. Pure but
-//! for the working directory a path is named from, and tested by
-//! `ern test`.
+//! path as §11.5 names one, and each character every escape escapes as its
+//! bytes; and how long each waits for the file whose refusal it names. Pure
+//! but for the working directory a path is named from, and tested by `ern
+//! test`.
 
 /// How long the shell and the toolchain's jobs wait for a call of the file
 /// system, on a local file.
@@ -33,10 +32,9 @@ export fn textFromWorkingDirectory(path : Path) : String =
     controlFree(fromWorkingDirectory(path))
 
 /// Report §11, §2.1: a path, a word of the command line or a text read from
-/// a file as a job names it, each control character, bidirectional control
-/// and line or paragraph separator written as its bytes in UTF-8, each
-/// `\xHH`, as every job writes one, and every other character, a backslash
-/// among them, as itself.
+/// a file as a job names it, each character `isEscaped` holds for written as
+/// its bytes in UTF-8, each `\xHH`, as every job writes one, and every other
+/// character, a backslash among them, as itself.
 export fn controlFree(text : String) : String =
     String.join(List.map(String.toList(text), controlFreeChar), "")
 
@@ -45,19 +43,25 @@ export fn pathText(path : Path) : String =
     controlFree(Path.toString(path))
 
 fn controlFreeChar(char : Char) : String =
-    if Char.isControl(char) || isBidirectionalOrSeparator(char) then
+    if isEscaped(char) then
         String.join(List.map(Bytes.toList(String.toUtf8(Char.toString(char))), hexByte), "")
     else
         Char.toString(char)
 
+/// Report §11, §2.1, Appendix E.1: a character every escape a job writes
+/// escapes, as `Io.show` escapes it: a control character, a format
+/// character, a bidirectional control among them, and a line or a paragraph
+/// separator, U+2028 and U+2029. `controlFree` writes one as its bytes, and
+/// the shell's line of a fault's cause or of what was typed as Ernest's
+/// `\u{202E}`.
+export fn isEscaped(char : Char) : Bool =
+    Char.isControl(char) || Char.isFormat(char) || char == '\u{2028}' || char == '\u{2029}'
+
 /// Report §2.1: a bidirectional control, U+061C, U+200E, U+200F, U+202A to
 /// U+202E and U+2066 to U+2069, or a line or a paragraph separator, U+2028
-/// and U+2029, which no source holds, and which every escape a job writes
-/// in escapes as it escapes a control character (§11): `controlFree` as its
-/// bytes, and the shell's line of a fault's cause or of what was typed as
-/// Ernest's `\u{202E}`; the live region draws one typed as U+FFFD
-/// (§11.2). No class of the character's: `Char.isControl` keeps the
-/// control characters alone.
+/// and U+2029, which no source holds, and which the live region draws as
+/// U+FFFD where one is typed (§11.2). Any other format character is drawn,
+/// so that an emoji joined by U+200D stays one picture.
 export fn isBidirectionalOrSeparator(char : Char) : Bool =
     char == '\u{61C}'
         || char == '\u{200E}'
@@ -124,12 +128,40 @@ let bidirectional =
                               "\\xE2\\x80\\xA8",
                               "\\xE2\\x80\\xA9"]))
 
-// Report §11: a character beside them, U+200D among them, is written as itself.
-let besideThem =
-    Test.Case(name = "a character beside the bidirectional controls is written as itself",
+// Report §11, Appendix E.1: any other format character is written as its
+// bytes too, U+200D, U+200B and U+FEFF among them, and a character beside
+// them, U+00E9 and a no-break space, as itself.
+let format =
+    Test.Case(name = "a format character is written as its bytes, each \\xHH",
               run = fn() =
-                  Test.equal(#(controlFree("a\u{200D}b"), controlFree("\u{E9}")),
-                             #("a\u{200D}b", "\u{E9}")))
+                  Test.equal(#(controlFree("a\u{200D}b"),
+                               controlFree("\u{200B}\u{FEFF}"),
+                               controlFree("\u{E9}\u{A0}")),
+                             #("a\\xE2\\x80\\x8Db",
+                               "\\xE2\\x80\\x8B\\xEF\\xBB\\xBF",
+                               "\u{E9}\u{A0}")))
+
+// Report §11, Appendix E.1: the shell escapes the characters the toolchain's
+// own escapes do, which `Io.show` escapes, the one set over every code point.
+let oneSet =
+    Test.Case(name = "the shell escapes what every escape of the toolchain escapes",
+              run = fn() = Test.equal(differing(0, []), []))
+
+// The code points from `code` on that `isEscaped` and the toolchain's escape
+// judge apart, the last first.
+fn differing(code : Int, acc : List(Int)) : List(Int) =
+    if code > 0x10FFFF then
+        acc
+    else match Char.fromCodePoint(code) {
+        Some(char) when isEscaped(char) != escapedByTheToolchain(char) ->
+            differing(code + 1, code :: acc)
+      | _ ->
+            differing(code + 1, acc)
+    }
+
+// Report Appendix E.1: the toolchain's set, which `Io.show` escapes.
+foreign fn escapedByTheToolchain(char : Char) : Bool =
+    "ern_literal:is_escaped/1"
 
 let kept =
     Test.Case(name = "a backslash and every other character are written as themselves",

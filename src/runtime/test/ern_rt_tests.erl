@@ -1628,15 +1628,15 @@ flush() ->
     receive Message -> [Message | flush()] after 0 -> [] end.
 
 %% report Appendix E.24, E.21, §11.2: a process whose function `Test.faults`
-%% gives it, ern_rt:expected/2's, is marked in its row as it begins, with
-%% the cause asked for, and its fault, a restart's among them, reaches
-%% neither a subscriber nor the runtime's reporter, whatever its site says,
-%% while a fault of a process beside it reaches both. One marked asking for
-%% another cause gives its fault's trace to the launch's `unasked` alone,
-%% before its end reaches the process that monitors it, and one that met
-%% the cause asked for gives none. Written with the mark, which took the
-%% place of a match on the site's text; the trace given was written with
-%% the request
+%% or `Test.faultsWith` gives it, ern_rt:expected/1's, is marked in its row
+%% as it begins, as expected by the caller, and its fault, a restart's among
+%% them, reaches neither a subscriber nor the runtime's reporter, whatever
+%% its site says, while a fault of a process beside it reaches both. Its
+%% trace waits in the caller's row before its end reaches the caller, given
+%% to no one, until the verdict takes it, once; a cause refused gives it to
+%% the launch's `unasked` with the caller. Written with the mark, which
+%% took the place of a match on the site's text; the trace's wait for the
+%% verdict was written with `Test.faultsWith`
 expected_fault_told_to_no_one_test() ->
     Self = self(),
     Given = ets:new(given, [public, bag]),
@@ -1650,18 +1650,19 @@ expected_fault_told_to_no_one_test() ->
                                                Self ! {row, ets:lookup(ern_processes,
                                                                        erlang:self())},
                                                Twice()
-                                           end, <<"division by zero">>),
+                                           end),
                _ = ern_rt:spawn_monitored(Expected, fun(Down) -> {expected, Down} end,
                                           <<"M.main:4">>),
                _ = ern_rt:spawn_monitored(Twice, fun(Down) -> {plain, Down} end,
                                           <<"M.main:5">>),
-               Other = ern_rt:spawn_monitored(ern_rt:expected(fun() -> 1 div zero() end,
-                                                              <<"bad argument">>),
-                                              fun(Down) -> {other, Down} end, <<"M.main:6">>),
                ern_rt:timed(),
                receive {expected, _} -> ok end,
                receive {plain, _} -> ok end,
-               receive {other, _} -> Self ! {given, ets:lookup(Given, Other)} end,
+               Waiting = ets:info(Given, size),
+               Kept = ern_rt:expected_trace(),
+               Self ! {verdict, {erlang:self(), Waiting, Kept, ern_rt:expected_trace()}},
+               'Unit' = ern_rt:cause_refused(Kept),
+               Self ! {given, ets:tab2list(Given)},
                %% every report given the subscription's courier delivered
                ern_rt:wait_for_deliveries(),
                ern_rt:untimed(),
@@ -1670,12 +1671,17 @@ expected_fault_told_to_no_one_test() ->
                                                        _, _, _, _}} <- flush()])}
            end, <<"M.main">>,
            ern_helpers:quiet(#{faults => ern_helpers:reporter(), unasked => Unasked})),
+    {Caller, Waiting, Kept, Again} = ern_waits:wait(verdict),
     ?assertMatch([#process_row{site = <<"M.main:4">>, peer = none,
-                               expected = {asked, <<"division by zero">>}}],
+                               expected = {expected_by, Caller}}],
                  ern_waits:wait(row)),
-    %% its trace empty, the frames here no program's (Appendix E.21)
-    ?assertMatch([{_, Trace}] when is_binary(Trace), ern_waits:wait(given)),
-    ?assertEqual(1, ets:info(Given, size)),
+    %% the trace waits for the verdict, its frames here no program's
+    %% (Appendix E.21), and a second verdict finds none
+    ?assertEqual(0, Waiting),
+    ?assertMatch({'FaultTrace', Trace} when is_binary(Trace), Kept),
+    ?assertEqual({'FaultTrace', none}, Again),
+    {'FaultTrace', Trace} = Kept,
+    ?assertEqual([{Caller, Trace}], ern_waits:wait(given)),
     ets:delete(Given),
     ?assertEqual([{<<"M.main:5">>, false}, {<<"M.main:5">>, true}], ern_waits:wait(heard)),
     ?assertEqual([<<"M.main:5">>, <<"M.main:5">>],

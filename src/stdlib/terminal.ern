@@ -78,7 +78,7 @@ export type Event =
   | Resized(Size)
 
 // What the terminal takes.
-type Msg = Subscribe(address : Address(Event), reply : Reply(Either(Io.Error, Unit)))
+type TerminalMsg = Subscribe(address : Address(Event), reply : Reply(Either(Io.Error, Unit)))
 
 // How a code point counts, where the table lists it.
 type Width = Zero | Wide | Pictographic
@@ -88,9 +88,9 @@ type Ranges = Empty | Branch(low : Int, high : Int, width : Width, below : Range
 
 // Report §8.2: the system reference, the runtime's address of the terminal,
 // bound at each start.
-let reference : Address(Msg) = system(Foreign.atom("terminal"))
+let reference : Address(TerminalMsg) = system(Foreign.atom("terminal"))
 
-foreign fn system(name : Foreign.Term) : Address(Msg) =
+foreign fn system(name : Foreign.Term) : Address(TerminalMsg) =
     "ern_rt:system_process/1"
 
 /// Sends the caller every key pressed from now on, and every change of the

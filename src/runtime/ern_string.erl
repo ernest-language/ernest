@@ -1,20 +1,21 @@
 %% The primitives of String (report Appendix E.5, E.0 rule 1): Erlang's
 %% Unicode operations, each returning what the declared type says; the rest
-%% of String is Ernest over them, so every search matches whole graphemes.
-%% Two stand on a host function whose answer no Ernest value is, the raises
-%% of `binary_to_integer/2` and `binary_to_float/1`, one on a decoder whose
-%% answer no Ernest type describes, and one on `binary:split/3` with an
-%% option no Ernest value writes. And `words` closes in Erlang its difference from
-%% `string:lexemes/2`, which splits at a grapheme equal to a separator,
-%% where E.5 splits at a grapheme whose first code point is White_Space.
+%% of String is Ernest over them, so every search matches whole graphemes,
+%% but for a match that begins at the line feed of a carriage return and
+%% line feed. Two stand on a host function whose answer no Ernest value is,
+%% the raises of `binary_to_integer/2` and `binary_to_float/1`, and one on
+%% a decoder whose answer no Ernest type describes. And `words` closes in
+%% Erlang its difference from `string:lexemes/2`, which splits at a
+%% grapheme equal to a separator, where E.5 splits at a grapheme whose
+%% first code point is White_Space.
 %%
 %% A String is a UTF-8 binary (report §12.2), so toUtf8 is the value itself
 %% and comparison is Erlang's on binaries, which is by code point.
 -module(ern_string).
 
 -export([graphemes/1, index_of/2, last_index_of/2, around/2, slice/3, drop/2, last_grapheme/1,
-         before_grapheme/2, line_parts/1, words/1, to_lower/1, to_upper/1, to_integer/2,
-         to_float/1, to_list/1, from_list/1, from_utf8/1, decoded/1, to_utf8/1]).
+         before_grapheme/2, words/1, to_lower/1, to_upper/1, to_integer/2,
+         to_float/1, to_list/1, from_list/1, decoded/1, to_utf8/1]).
 
 %% Appendix E.5: the graphemes in order, as `string:to_graphemes/1` splits
 %% them, extended grapheme clusters by the host's Unicode data, the same
@@ -26,10 +27,10 @@ graphemes(Text) ->
 %% Appendix E.5: where the part begins as whole graphemes, beginning and
 %% ending where the string's own graphemes do, counted in graphemes as
 %% `slice` takes them, so that the answer indexes the same string `slice`
-%% does. `string:find/2` matches code points, and a match that began inside
-%% a grapheme, a line feed of a carriage return's, split it. The host's
-%% byte search finds each candidate, and the graphemes are walked only as
-%% far as it, so that a search costs what it reads.
+%% does. A match may also begin at the line feed of a carriage return and
+%% line feed, as `string:find/2`'s may, and is then at the pair's index.
+%% The host's byte search finds each candidate, and the graphemes are
+%% walked only as far as it, so that a search costs what it reads.
 -spec index_of(binary(), binary()) -> 'None' | {'Some', integer()}.
 index_of(_, <<>>) ->
     {'Some', 0};
@@ -70,7 +71,10 @@ around(Text, Part) ->
     end.
 
 %% The first match at or after the grapheme boundary Boundary, which Index
-%% graphemes precede: the graphemes before it and its byte offset, or none.
+%% graphemes precede: the index of the grapheme it begins in and its byte
+%% offset, or none. A candidate that begins inside a grapheme is a match
+%% only at the line feed of a carriage return and line feed, the one place
+%% E.5 lets a match begin inside one.
 next_match(Text, Part, Boundary, Index) ->
     case binary:match(Text, Part, [{scope, {Boundary, byte_size(Text) - Boundary}}]) of
         nomatch ->
@@ -78,19 +82,34 @@ next_match(Text, Part, Boundary, Index) ->
         {Offset, Length} ->
             case walk(Text, Boundary, Index, Offset) of
                 {Offset, MatchIndex} ->
-                    case walk(Text, Offset, MatchIndex, Offset + Length) of
-                        {End, _} when End =:= Offset + Length ->
-                            {MatchIndex, Offset};
-                        _ ->
-                            {Boundary1, Index1} = step(Text, Offset, MatchIndex),
-                            next_match(Text, Part, Boundary1, Index1)
-                    end;
+                    match_at(Text, Part, Offset, Length, MatchIndex);
                 {Boundary1, Index1} ->
-                    %% the candidate began inside a grapheme, which ends at
-                    %% Boundary1
-                    next_match(Text, Part, Boundary1, Index1)
+                    case in_pair(Text, Offset) of
+                        true ->
+                            match_at(Text, Part, Offset, Length, Index1 - 1);
+                        false ->
+                            %% the candidate began inside a grapheme, which
+                            %% ends at Boundary1
+                            next_match(Text, Part, Boundary1, Index1)
+                    end
             end
     end.
+
+%% The candidate at Offset, of Length bytes, in the grapheme MatchIndex: a
+%% match where it ends where a grapheme does, and otherwise the next match
+%% after that grapheme.
+match_at(Text, Part, Offset, Length, MatchIndex) ->
+    {Next, NextIndex} = step(Text, Offset, MatchIndex),
+    case walk(Text, Next, NextIndex, Offset + Length) of
+        {End, _} when End =:= Offset + Length -> {MatchIndex, Offset};
+        _ -> next_match(Text, Part, Next, NextIndex)
+    end.
+
+%% Whether the byte at Offset is the line feed of a carriage return and
+%% line feed, which are always one grapheme of their own: a carriage
+%% return joins nothing before it, and a line feed nothing after it.
+in_pair(Text, Offset) ->
+    Offset > 0 andalso binary:at(Text, Offset) =:= $\n andalso binary:at(Text, Offset - 1) =:= $\r.
 
 %% From the grapheme boundary Boundary, which Index graphemes precede, to
 %% the first boundary at or past Offset, which is at most the string's end:
@@ -171,9 +190,10 @@ split_off(Text, Last) ->
     {'Some', {binary:part(Text, 0, Size), binary:part(Text, Size, byte_size(Text) - Size)}}.
 
 %% Appendix E.5: the string before the byte offset Offset, where a grapheme
-%% of the string begins there, beneath `stripSuffix`, whose suffix's bytes
-%% are the string's from Offset on; at the string's end, the empty
-%% suffix's offset, the whole string.
+%% of the string begins there or Offset is the line feed of a carriage
+%% return and line feed, beneath `stripSuffix`, whose suffix's bytes are
+%% the string's from Offset on; at the string's end, the empty suffix's
+%% offset, the whole string.
 %%
 %% A rule of Unicode's segmentation that reads more than the code point on
 %% each side of a boundary reads back across no ASCII code point, and stops
@@ -189,18 +209,13 @@ split_off(Text, Last) ->
 before_grapheme(Text, Offset) when Offset =:= byte_size(Text) ->
     {'Some', Text};
 before_grapheme(Text, Offset) ->
-    case walk(Text, ascii_byte(Text, Offset - 1), 0, Offset) of
-        {Offset, _} -> {'Some', binary:part(Text, 0, Offset)};
-        _ -> 'None'
+    case in_pair(Text, Offset) orelse begins_grapheme(Text, Offset) of
+        true -> {'Some', binary:part(Text, 0, Offset)};
+        false -> 'None'
     end.
 
-%% Appendix E.5: the parts between the line ends, beneath `lines`, split by
-%% the bytes. A line feed is a grapheme of its own but after a carriage
-%% return, with which it is one, so the host's split, which takes the
-%% longer pattern where both begin at one byte, ends a part where a whole
-%% grapheme does, as a split of the graphemes would.
--spec line_parts(binary()) -> [binary()].
-line_parts(Text) -> binary:split(Text, [<<"\r\n">>, <<"\n">>], [global]).
+begins_grapheme(Text, Offset) ->
+    element(1, walk(Text, ascii_byte(Text, Offset - 1), 0, Offset)) =:= Offset.
 
 %% Appendix E.5: the parts between runs of whitespace, none empty, where
 %% whitespace is a grapheme whose first code point `Char.isSpace` is true
@@ -318,13 +333,6 @@ to_list(Text) -> unicode:characters_to_list(Text).
 
 -spec from_list([char()]) -> binary().
 from_list(Chars) -> unicode:characters_to_binary(Chars).
-
--spec from_utf8(binary()) -> {'Some', binary()} | 'None'.
-from_utf8(Bytes) ->
-    case ern_fs:is_utf8(Bytes) of
-        true -> {'Some', Bytes};
-        false -> 'None'
-    end.
 
 %% Appendix E.5: the decoder's answer as string.ern's `Decoded`. A lead byte
 %% with fewer continuation bytes than it asks for is `incomplete` by the

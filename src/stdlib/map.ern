@@ -166,7 +166,7 @@ foreign fn filtered(keep : (k, v) -> Bool receiving e, map : Map(k, v)) : Map(k,
 /// // => [#("a", 1)]
 /// ```
 export fn filterMap(map : Map(k, v), f : (k, v) -> Option(w) receiving e) : Map(k, w) receiving e =
-    List.foldLeft(toList(map), empty, fn(acc, #(key, value)) = match f(key, value) {
+    fold(map, empty, fn(acc, key, value) = match f(key, value) {
         Some(mapped) -> put(acc, key, mapped)
       | None -> acc
     })
@@ -227,38 +227,12 @@ foreign fn calledForEach(f : (k, v) -> Unit receiving e, map : Map(k, v)) : Unit
 /// // => #(true, false)
 /// ```
 export fn any(map : Map(k, v), test : (k, v) -> Bool receiving e) : Bool receiving e =
-    anyFrom(iterator(map), test)
-
-// `any` of the entries from the one `entries` is at, which stops at the
-// first that `test` holds for.
-fn anyFrom(entries : Iterator(k, v), test : (k, v) -> Bool receiving e) : Bool receiving e =
-    match next(entries) {
-        Some(#(key, value, rest)) -> if test(key, value) then true else anyFrom(rest, test)
-      | None -> false
-    }
-
-// Report Appendix E.3, E.0 rule 1: the host's iterator at the first entry
-// of the map, and the entry it is at with the iterator past it, which
-// `any`, `all` and `find` walk, in an order the host's page leaves
-// unspecified, as E.3 leaves theirs.
-foreign fn iterator(map : Map(k, v)) : Iterator(k, v) =
-    "maps:iterator/1"
-
-foreign fn next(entries : Iterator(k, v)) : Option(#(k, v, Iterator(k, v))) =
-    "ern_map:next/1"
+    Option.isSome(find(map, test))
 
 /// `true` when `test(key, value)` holds for every entry, and for the map
 /// with no entries.
 export fn all(map : Map(k, v), test : (k, v) -> Bool receiving e) : Bool receiving e =
-    allFrom(iterator(map), test)
-
-// `all` of the entries from the one `entries` is at, which stops at the
-// first that `test` fails for.
-fn allFrom(entries : Iterator(k, v), test : (k, v) -> Bool receiving e) : Bool receiving e =
-    match next(entries) {
-        Some(#(key, value, rest)) -> if test(key, value) then allFrom(rest, test) else false
-      | None -> true
-    }
+    !any(map, fn(key, value) = !test(key, value))
 
 /// An entry `test(key, value)` holds for, or `None` where there is none.
 /// Where it holds for several, which one is answered is unspecified.
@@ -271,6 +245,16 @@ fn allFrom(entries : Iterator(k, v), test : (k, v) -> Bool receiving e) : Bool r
 /// ```
 export fn find(map : Map(k, v), test : (k, v) -> Bool receiving e) : Option(#(k, v)) receiving e =
     findFrom(iterator(map), test)
+
+// Report Appendix E.3, E.0 rule 1: the host's iterator at the first entry
+// of the map, and the entry it is at with the iterator past it, which
+// `find` walks, and `any` and `all` through it, in an order the host's page
+// leaves unspecified, as E.3 leaves theirs.
+foreign fn iterator(map : Map(k, v)) : Iterator(k, v) =
+    "maps:iterator/1"
+
+foreign fn next(entries : Iterator(k, v)) : Option(#(k, v, Iterator(k, v))) =
+    "ern_map:next/1"
 
 // `find` among the entries from the one `entries` is at, which stops at
 // the first that `test` holds for.

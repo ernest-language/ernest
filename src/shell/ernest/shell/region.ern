@@ -506,11 +506,11 @@ fn styled(style : String, escape : String) : String =
     if escape == "\u{1b}[0m" || escape == "\u{1b}[m" then "" else style <> escape
 
 // Report §11.2 *Printing*: the text up to each line feed, and what is
-// left without one. A carriage return and a line feed are one grapheme,
-// which a search for a line feed alone does not find (Appendix E.5), so
-// the text is split at the pair first, and each part at a line feed.
+// left without one. A search finds the line feed of a carriage return and
+// line feed too, and leaves the carriage return on the part before
+// (Appendix E.5), which `shown` draws as nothing.
 fn split(text : String) : #(List(String), String) = {
-    let parts = List.flatMap(String.split(text, "\r\n"), fn(part) = String.split(part, "\n"));
+    let parts = String.split(text, "\n");
     match List.last(parts) {
         Some(rest) -> #(List.dropLast(parts, 1), rest)
       | None -> fault("a split gives one part at least")

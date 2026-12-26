@@ -2150,8 +2150,8 @@ no_main_file(run) ->
 %% `spawnedBy` is `None`. Where standard error is neither a terminal nor a
 %% service manager's journal, each line begins with the moment the fault was
 %% met, the report's `time`, in UTC as RFC 3339 writes it. A fault of a
-%% process Test.faults started never comes here, the runtime telling no one
-%% of it (Appendix E.24, ern_rt:expected/2). Report §12.4: beneath a
+%% process Test.faults or Test.faultsWith started never comes here, the
+%% runtime telling no one of it (Appendix E.24, ern_rt:expected/1). Report §12.4: beneath a
 %% deadlock's trace, the processes it left waiting (left_waiting/1).
 report_fault({'FaultReport', Process, Site, Cause, Restarted, Trace, _, Callee, From, Time},
              Peer, Stamped, Suffix) ->
@@ -2804,9 +2804,9 @@ ended_reason({gone, _}) -> none.
 %% fault outside a case, since §11.8 has `ern test` exit with status 1
 %% where any process faulted during the run, but one a case started,
 %% directly or through one it started, which is killed as the case's
-%% process ends (run_test/3), and those `Test.faults` started, which reach
-%% no report (Appendix E.24); the trace of a fault one of those met that
-%% was not the one asked for is kept for the case's line. The line of a
+%% process ends (run_test/3), and those `Test.faults` and `Test.faultsWith`
+%% started, which reach no report (Appendix E.24); the trace of a fault one
+%% of those met whose cause was refused is kept for the case's line. The line of a
 %% process a case started ends by naming the case (reported/4).
 %%
 %% A signal the job took during the launch makes its outcome the signal's,
@@ -2844,9 +2844,9 @@ cases_launch(Cases, Entry, Site, Init, ErrorDevice, Node) ->
     %% report §11.2: Os.exit faults the test that calls it
     RunOptions = reporting_options(maps:merge(#{init => Init, exit => fault}, Node), Reporter,
                                    ErrorDevice),
-    %% Appendix E.24: the first fault of a case's `Test.faults` that met
-    %% another cause than the one asked for, its trace kept under the case
-    %% for its line
+    %% Appendix E.24: the first fault whose cause a case's `Test.faults` or
+    %% `Test.faultsWith` refused, its trace kept under the case for its
+    %% line
     Unasked = fun(Process, Trace) ->
                       Root = ern_rt:root_of(Process),
                       ets:member(Running, Root)
@@ -2981,8 +2981,8 @@ tests_entry(ErlangModule, HasExamples, Caller, Running, Began) ->
 %% test wrote there, a fault's cause followed by the callee or the peer it
 %% was carried from, and the trace of its fault beneath it, both of which
 %% the reporter kept in its row; Appendix E.24: a case that failed carries
-%% beneath its line the trace of the first fault its `Test.faults` met that
-%% was not the one asked for. A trace is written by Frames, which names a
+%% beneath its line the trace of the first fault whose cause its
+%% `Test.faults` or `Test.faultsWith` refused. A trace is written by Frames, which names a
 %% doc example's frames as its case is (ern_examples); whether it passed,
 %% its line saying `passed`, `compiled` or `refused` (report §11.2), is
 %% returned.

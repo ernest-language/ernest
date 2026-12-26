@@ -22,11 +22,12 @@
 //! not passed, and the run goes on with the next.
 //!
 //! Most tests compare a value with the value expected, and `equal` makes that
-//! comparison. `faults` tests that a call faults with the cause expected. A
-//! test waits with `reaches` until the statuses of other processes show what it
-//! waits for. It waits with `ends` until a process has ended and each `Down` of
-//! its end has been placed or dropped. A test that wants a failure text of its
-//! own answers `Failed` with that text.
+//! comparison. `faults` tests that a call faults with the cause expected, and
+//! `faultsWith` that the cause passes a check. A test waits with `reaches`
+//! until the statuses of other processes show what it waits for. It waits
+//! with `ends` until a process has ended and each `Down` of its end has been
+//! placed or dropped. A test that wants a failure text of its own answers
+//! `Failed` with that text.
 //!
 //! ## Examples
 //!
@@ -86,6 +87,10 @@ type Writes = Writes(Foreign.Term)
 
 // A wait of `reaches` on its processes, its tracer the runtime's.
 type Tracing = Tracing(Foreign.Term)
+
+// The trace of a fault of a process `faultsWith` ran, the runtime's, kept
+// for the caller's verdict.
+type FaultTrace = FaultTrace(Foreign.Term)
 
 // The tracer's answer: the statuses it read, that a process has no status,
 // or that the milliseconds have passed.
@@ -218,29 +223,76 @@ fn partsAt(expected : List(String), actual : List(String), at : Int) : Option(In
 ///
 /// since 0.5.0
 export fn faults(run : () -> a receiving m, cause : String) : Result =
-    verdict(Process.run(marked(run, cause)), cause)
+    match faultsWith(run, fn(faulted) = faulted == cause) {
+        Failed(got) -> Failed("expected the fault \{cause}, \{got}")
+      | Passed -> Passed
+    }
 
-// Report Appendix E.24, §11.2: the function a process `faults` starts,
-// which marks the process in its row as it begins, with the cause asked
-// for, and then runs `f`, so that the process's fault reaches no job's
-// report and no subscriber of `Process.subscribeFaults`, and a fault of
-// another cause gives its trace to the case's line.
-foreign fn marked(f : () -> a receiving m, cause : String) : () -> a receiving m =
-    "ern_rt:expected/2"
-
-// The verdict on a call that was to fault with `cause` and whose process
-// answered `ran`.
-fn verdict(ran : Either(Reason, a), cause : String) : Result = {
-    let prefix = "expected the fault \{cause}, got ";
+/// `Passed` where a call of `run` faults with a cause that `check` passes,
+/// and otherwise `Failed` naming what came: `got the fault division by zero`,
+/// `got a return`, or the reason the process ended with as `Io.show` writes
+/// it, `got Killed`. It is for a cause that holds what a test cannot know,
+/// such as the host's own words in the fault of a foreign function, whose
+/// whole text `faults` would compare.
+///
+/// `run` runs as `faults` runs it, in a process of its own whose end gives
+/// the answer, and no job reports a fault of that process. `check` runs in
+/// the caller's process, once the process of `run` has ended. Where `check`
+/// refuses a cause, the case's line under `ern test` carries the trace of the
+/// first such fault beneath it (report §11.2).
+///
+/// ### Examples
+///
+/// ```ernest
+/// Test.faultsWith(fn() = fault("no route to 10.0.0.7"),
+///                 fn(cause) = String.startsWith(cause, "no route to "))
+/// // => Test.Passed
+/// ```
+///
+/// ```ernest
+/// #(Test.faultsWith(fn() = 1 / 0, fn(cause) = String.startsWith(cause, "no route")),
+///   Test.faultsWith(fn() = 1 + 1, fn(_) = true))
+/// // => #(Test.Failed("got the fault division by zero"), Test.Failed("got a return"))
+/// ```
+///
+/// since 0.17.0
+export fn faultsWith(run : () -> a receiving m, check : (String) -> Bool) : Result = {
+    let ran = Process.run(marked(run));
+    let trace = expectedTrace();
     match ran {
-        Left(Fault(faulted)) ->
-            if faulted == cause then Passed else Failed("\{prefix}the fault \{faulted}")
-      | Left(reason) ->
-            Failed(prefix <> Io.show(reason))
+        Left(Fault(cause)) ->
+            if check(cause) then
+                Passed
+            else {
+                refused(trace);
+                Failed("got the fault \{cause}")
+            }
+      | Left(reason) -> {
+            let shown = Io.show(reason);
+            Failed("got \{shown}")
+        }
       | Right(_) ->
-            Failed("\{prefix}a return")
+            Failed("got a return")
     }
 }
+
+// Report Appendix E.24, §11.2: the function a process `faultsWith` starts,
+// which marks the process in its row as it begins, as one whose fault its
+// caller expects, and then runs `f`, so that the process's fault reaches no
+// job's report and no subscriber of `Process.subscribeFaults`, and its trace
+// waits for the verdict.
+foreign fn marked(f : () -> a receiving m) : () -> a receiving m =
+    "ern_rt:expected/1"
+
+// Report Appendix E.24: the trace of the fault the last process the caller's
+// `faultsWith` ran met, taken before `check` runs, or none where it met none.
+foreign fn expectedTrace() : FaultTrace =
+    "ern_rt:expected_trace/0"
+
+// Report Appendix E.24, §11.2: a refused cause's trace, given to the case's
+// line.
+foreign fn refused(trace : FaultTrace) : Unit =
+    "ern_rt:cause_refused/1"
 
 /// `Passed` once `check`, given the statuses of `processes`, passes: one
 /// status for each element, in the list's order, as `Process.status`

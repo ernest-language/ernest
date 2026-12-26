@@ -186,9 +186,13 @@ export foreign fn toString(int : Int) : String =
 export fn pow(base : Int, exponent : Int) : Option(Int) =
     if exponent < 0 then None else Some(power(base, exponent, 1))
 
+// Report Appendix E.8: squaring by halves, which stops at an exponent of 1,
+// so that the base is squared no more than the result needs.
 fn power(base : Int, exponent : Int, acc : Int) : Int =
     if exponent == 0 then
         acc
+    else if exponent == 1 then
+        acc * base
     else if exponent % 2 == 1 then
         power(base * base, exponent / 2, acc * base)
     else

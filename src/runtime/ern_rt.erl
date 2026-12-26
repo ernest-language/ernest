@@ -59,8 +59,8 @@
          screen/2, drop_screens/1, root_screen/1, root_of/1, is_ended_by_host/1,
          tracing_begun/2, next_answer/1, tracing_ended/1, end_settled/2, status/1, status_framed/1,
          writes_through/1, faults/1, termination/1, option/1,
-         expected/2, is_ernest/1, checker_for/3, source_begin/0, source_begin/1, source_end/0,
-         source_dropped/1, end_source/2,
+         expected/1, expected_trace/0, cause_refused/1, is_ernest/1, checker_for/3, source_begin/0,
+         source_begin/1, source_end/0, source_dropped/1, end_source/2,
          opened/3, opened_file/2, opened_listener/3, opened_now/1, given_owner/1,
          forget_opened/1, spent/1, timed/0, untimed/0,
          at_receive/0, wait_forever/0, peer_wait/1,
@@ -4263,12 +4263,12 @@ answered_compute({faulted, Fault}, Alias) ->
 
 %% Report §6.9, §11.2: a process that ended faulting is reported, and a
 %% subscription to faults or to the program's end it held ends with it.
-%% Report Appendix E.24: a process `Test.faults` started, whose fault is
-%% expected, is reported to no job and told no subscriber, since the
-%% test's answer carries it; a fault of another cause than the one asked
-%% for gives its trace to the launch's `unasked`, for the case's line.
-%% Appendix E.21: a session's own process, its row's Own, is told no
-%% subscriber (report/6).
+%% Report Appendix E.24: a process `Test.faults` or `Test.faultsWith`
+%% started, whose fault its caller expects, is reported to no job and told
+%% no subscriber, since the test's answer carries it; its trace is kept in
+%% the caller's row for the verdict (expected_trace/0), before its end
+%% reaches the caller. Appendix E.21: a session's own process, its row's
+%% Own, is told no subscriber (report/6).
 died(#process_row{pid = Pid, site = Site, peer = Peer, expected = Expected, fault = Fault,
                   own = Own}, ExitReason) ->
     faults_ended(Pid),
@@ -4279,19 +4279,11 @@ died(#process_row{pid = Pid, site = Site, peer = Peer, expected = Expected, faul
         {carried, _, _} -> ok;
         {_, {'Fault', Cause}, false} ->
             report(Pid, Site, Peer, ended_fault(Fault, Cause), false, Own);
-        {_, {'Fault', Cause}, {asked, Asked}} when Cause =/= Asked ->
-            unasked(Pid, ended_fault(Fault, Cause));
+        {_, {'Fault', Cause}, {expected_by, Caller}} ->
+            #fault{trace = Trace} = ended_fault(Fault, Cause),
+            _ = ets:update_element(?PROCESSES, Caller, {#process_row.expected_trace, Trace}),
+            ok;
         _ -> ok
-    end.
-
-%% Report Appendix E.24, §11.2: the trace of a fault that met a
-%% `Test.faults` asking for another, given to the launch's `unasked`
-%% with the process that met it, before its end reaches the process
-%% that waits on it, so that the test's answer finds it.
-unasked(Pid, #fault{trace = Trace}) ->
-    case launch_field(#launch.unasked, none) of
-        none -> ok;
-        Unasked -> Unasked(Pid, Trace)
     end.
 
 %% The fault a process ended with, its row's, written as it ended
@@ -4300,19 +4292,45 @@ unasked(Pid, #fault{trace = Trace}) ->
 ended_fault(#fault{} = Fault, _) -> Fault;
 ended_fault(none, Cause) -> #fault{cause = Cause, trace = <<>>, time = now()}.
 
-%% Report Appendix E.24: the function `Test.faults` hands `Process.run`,
-%% which marks the row of the process it runs in expected, with the cause
-%% asked for, before it runs Function, so that its fault reaches no job's
-%% report and no subscriber, and one of another cause gives its trace to
-%% the case's line (died/2): the mark the runtime's, set as the process
-%% begins, and no text of its site.
--spec expected(fun(() -> term()), binary()) -> fun(() -> term()).
-expected(Function, Cause) ->
+%% Report Appendix E.24: the function `Test.faults` and `Test.faultsWith`
+%% hand `Process.run`, which marks the row of the process it runs in as
+%% expected by their caller, before it runs Function, so that its fault
+%% reaches no job's report and no subscriber, and its trace waits in the
+%% caller's row for the verdict (died/2): the mark the runtime's, set as
+%% the process begins, and no text of its site.
+-spec expected(fun(() -> term())) -> fun(() -> term()).
+expected(Function) ->
+    Caller = erlang:self(),
     fun() ->
         true = ets:update_element(?PROCESSES, erlang:self(),
-                                  {#process_row.expected, {asked, Cause}}),
+                                  {#process_row.expected, {expected_by, Caller}}),
         Function()
     end.
+
+%% Report Appendix E.24: the trace of the fault of the last process the
+%% caller's `Test.faults` or `Test.faultsWith` ran, taken from the caller's
+%% row, or none where that process met no fault. Taken before the check
+%% runs, so that a check that tests a fault of its own finds its own.
+-spec expected_trace() -> {'FaultTrace', binary() | none}.
+expected_trace() ->
+    Self = erlang:self(),
+    Trace = try ets:lookup_element(?PROCESSES, Self, #process_row.expected_trace, none)
+            catch error:badarg -> none
+            end,
+    _ = ets:update_element(?PROCESSES, Self, {#process_row.expected_trace, none}),
+    {'FaultTrace', Trace}.
+
+%% Report Appendix E.24, §11.2: a cause the check refused, its trace given
+%% to the launch's `unasked` with the caller, for the case's line.
+-spec cause_refused({'FaultTrace', binary() | none}) -> 'Unit'.
+cause_refused({'FaultTrace', none}) ->
+    'Unit';
+cause_refused({'FaultTrace', Trace}) ->
+    _ = case launch_field(#launch.unasked, none) of
+            none -> ok;
+            Unasked -> Unasked(erlang:self(), Trace)
+        end,
+    'Unit'.
 
 %% Report §8.6. Two reads of the status and reduction count of every live
 %% process and every checker, equal, with every status waiting, prove that
@@ -5394,8 +5412,8 @@ terminal_gone() ->
 %% faults => fun((FaultReport, Peer) -> any()), given every fault as it
 %% happens with the node of the peer whose spawn started the process, or
 %% none (report §11.2, §8.7). unasked => fun((Pid, Trace) -> any()),
-%% given the trace of each fault that met a `Test.faults` asking for
-%% another cause, with its process, before its end is delivered (Appendix
+%% given the trace of each fault whose cause a `Test.faults` or a
+%% `Test.faultsWith` refused, with the process that called it (Appendix
 %% E.24).
 %%
 %% carrier => fun(() -> ok), run in the entry process after `init`, which

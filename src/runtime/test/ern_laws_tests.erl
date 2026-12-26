@@ -386,9 +386,10 @@ members(Members) ->
 %%
 
 %% report Appendix E.5: text, every search matching whole graphemes of the
-%% string searched, `split` then `join` giving the string back, `replace` as
-%% `split` and `join`, the slices and the pads counted in graphemes, the
-%% ASCII case
+%% string searched, or beginning at the line feed of a carriage return and
+%% line feed, as the host's searches do, `split` then `join` giving the
+%% string back, `replace` as `split` and `join`, the slices and the pads
+%% counted in graphemes, the ASCII case
 string_laws_test_() ->
     laws([{"fromList of toList", fun text/1, fun string_chars/1},
           {"the graphemes make the string, size counts them", fun text/1,
@@ -397,6 +398,8 @@ string_laws_test_() ->
            fun string_index_of/1},
           {"startsWith, endsWith and stripSuffix as whole graphemes", fun text_and_part/1,
            fun string_starts_ends/1},
+          {"the searches as the host's at a line end, as whole graphemes at a combining mark",
+           fun line_end_text_and_part/1, fun string_searches_at_line_ends/1},
           {"split at each occurrence, join gives the string back", fun text_and_part/1,
            fun string_split/1},
           {"join puts the second between the parts", fun texts_and_text/1, fun string_join/1},
@@ -461,13 +464,58 @@ string_starts_ends({Whole, Part}) ->
     Starts = binary:longest_common_prefix([Whole, Part]) =:= byte_size(Part)
         andalso lists:member(byte_size(Part), Bounds),
     Ends = binary:longest_common_suffix([Whole, Part]) =:= byte_size(Part)
-        andalso lists:member(byte_size(Whole) - byte_size(Part), Bounds),
+        andalso lists:member(byte_size(Whole) - byte_size(Part), starts(Whole)),
     Stripped = case Ends of
                    true -> {'Some', binary:part(Whole, 0, byte_size(Whole) - byte_size(Part))};
                    false -> 'None'
                end,
     String(startsWith)(Whole, Part) =:= Starts andalso String(endsWith)(Whole, Part) =:= Ends
         andalso String(stripSuffix)(Whole, Part) =:= Stripped.
+
+%% A text of `a`, carriage returns, line feeds and combining marks. A part
+%% that begins with a combining mark is held to the graphemes' rule, which
+%% finds it only where the mark begins a grapheme, after a line end, and so
+%% is an empty part, which E.5 gives its own answers; any other is held to
+%% the host's, string:find/3, string:split/3 and string:replace/4, which
+%% let a match begin at any code point and end where a grapheme does.
+string_searches_at_line_ends({Whole, Part}) when Part =:= <<>>;
+                                                 binary_part(Part, 0, 2) =:= <<16#301/utf8>> ->
+    string_index_of({Whole, Part}) andalso string_starts_ends({Whole, Part})
+        andalso string_split({Whole, Part}) andalso string_replace({Whole, Part, <<"x">>});
+string_searches_at_line_ends({Whole, Part}) ->
+    String = ern_named:functions('ern@string'),
+    Index = fun(nomatch) -> 'None';
+               (Rest) -> {'Some', grapheme_index(Whole, byte_size(Whole) - byte_size(Rest))}
+            end,
+    First = string:find(Whole, Part),
+    Last = string:find(Whole, Part, trailing),
+    Ends = Last =:= Part,
+    Once = case string:split(Whole, Part) of
+               [Before, After] -> {'Some', {Before, After}};
+               [_] -> 'None'
+           end,
+    String(indexOf)(Whole, Part) =:= Index(First)
+        andalso String(lastIndexOf)(Whole, Part) =:= Index(Last)
+        andalso String(contains)(Whole, Part) =:= (First =/= nomatch)
+        andalso String(split)(Whole, Part) =:= string:split(Whole, Part, all)
+        andalso String(splitOnce)(Whole, Part) =:= Once
+        andalso String(replace)(Whole, Part, <<"x">>)
+                    =:= unicode:characters_to_binary(string:replace(Whole, Part, <<"x">>, all))
+        andalso String(endsWith)(Whole, Part) =:= Ends
+        andalso String(stripSuffix)(Whole, Part) =:= stripped(Ends, Whole, Part).
+
+stripped(true, Whole, Part) -> {'Some', binary:part(Whole, 0, byte_size(Whole) - byte_size(Part))};
+stripped(false, _, _) -> 'None'.
+
+%% The index of the grapheme the byte at Offset stands in: the graphemes
+%% before it, but the pair's own where it is the line feed of a carriage
+%% return and line feed.
+grapheme_index(Whole, Offset) ->
+    Before = length(string:to_graphemes(binary:part(Whole, 0, Offset))),
+    case is_paired_line_feed(Whole, Offset) of
+        true -> Before - 1;
+        false -> Before
+    end.
 
 string_split({Whole, Separator}) ->
     String = ern_named:functions('ern@string'),
@@ -621,7 +669,7 @@ char_laws_test_() ->
           {"digitValue: 0 to 9, then a letter of either case, under a base of 2 to 36",
            fun char_and_base/1, fun char_digit_value/1},
           {"the classes: a letter of a case a letter, a digit a number and a separator a space,"
-           " and at most one of the seven categories", fun one_char/1, fun char_classes/1},
+           " and at most one of the eight categories", fun one_char/1, fun char_classes/1},
           {"toUpper and toLower: itself where there is no single form", fun one_char/1,
            fun char_cases/1},
           {"toAsciiLower and toAsciiUpper: A to Z and a to z alone, itself otherwise",
@@ -665,7 +713,7 @@ char_classes(CodePoint) ->
     Alpha = Char(isAlpha)(CodePoint),
     Categories = [Char(Predicate)(CodePoint)
                   || Predicate <- [isAlpha, isMark, isNumber, isPunctuation, isSymbol,
-                                   isSeparator, isControl]],
+                                   isSeparator, isControl, isFormat]],
     (not Char(isUpper)(CodePoint) orelse Alpha)
         andalso (not Char(isLower)(CodePoint) orelse Alpha)
         andalso (not Char(isDigit)(CodePoint) orelse Char(isNumber)(CodePoint))
@@ -1482,6 +1530,11 @@ text_and_two(Size) -> {text(Size), small(Size), small(Size)}.
 text_count_pad(Size) -> {text(Size), small(Size) + 3, text(2)}.
 texts_and_text(Size) -> {list(Size, fun text/1), text(Size)}.
 text_and_part(Size) -> Whole = text(Size), {Whole, part_of(Whole, Size)}.
+line_end_text_and_part(Size) ->
+    Draw = fun(_) -> pick([$a, $\r, $\n, 16#301]) end,
+    Whole = unicode:characters_to_binary(list(Size, Draw)),
+    Part = unicode:characters_to_binary([Draw(Size) | list(2, Draw)]),
+    {Whole, pick([Part, part_of(Whole, Size)])}.
 text_part_text(Size) -> Whole = text(Size), {Whole, part_of(Whole, Size), text(Size)}.
 numeral_and_base(Size) -> {numeral(Size), small(Size) + 18}.
 boolean_text(Size) -> pick([<<"true">>, <<"false">>, <<"True">>, <<" true">>, text(Size)]).
@@ -1687,14 +1740,29 @@ boundaries(Whole) ->
     {Offsets, _} = lists:mapfoldl(Step, 0, String(graphemes)(Whole)),
     Offsets ++ [byte_size(Whole)].
 
-%% Where the part stands in the string as whole graphemes, beginning and
-%% ending where the string's graphemes do: each the graphemes before it and
-%% its offset, first to last.
+%% The byte offsets at which a match may begin, each with the index of the
+%% grapheme it stands in: where a grapheme does, and at the line feed of a
+%% carriage return and line feed, at the pair's index; first to last.
+match_starts(Whole) ->
+    lists:append([[{Index, Offset}
+                   | [{Index, Offset + 1} || is_paired_line_feed(Whole, Offset + 1)]]
+                  || {Index, Offset} <- lists:enumerate(0, boundaries(Whole))]).
+
+starts(Whole) ->
+    [Offset || {_, Offset} <- match_starts(Whole)].
+
+is_paired_line_feed(Whole, Offset) ->
+    Offset > 0 andalso Offset < byte_size(Whole)
+        andalso binary:part(Whole, Offset - 1, 2) =:= <<"\r\n">>.
+
+%% Where the part stands in the string, beginning where a match may and
+%% ending where a grapheme does: each the index of the grapheme it begins
+%% in and its offset, first to last.
 occurrences(_, <<>>) ->
     [];
 occurrences(Whole, Part) ->
     Bounds = boundaries(Whole),
-    [{Index, Offset} || {Index, Offset} <- lists:enumerate(0, Bounds),
+    [{Index, Offset} || {Index, Offset} <- match_starts(Whole),
                         Offset + byte_size(Part) =< byte_size(Whole),
                         binary:part(Whole, Offset, byte_size(Part)) =:= Part,
                         lists:member(Offset + byte_size(Part), Bounds)].

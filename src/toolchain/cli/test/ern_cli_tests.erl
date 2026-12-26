@@ -7826,12 +7826,12 @@ test_faults_test() ->
 %% ends before the call's process, here faulted by the deadlock its wait
 %% makes, the call's process is killed and the process that judged it ends,
 %% so that the next test finds each process `Test.faults` started ending:
-%% the call's at the site where `Test.faults` calls `Process.run`, and the
-%% judge's at `Process.run`'s own. The second test monitors each it finds
-%% and waits for their ends, which a process left waiting would turn into
-%% that test's own deadlock. A regression test, written after the code: both
-%% processes outlived the caller. It does not cover a caller the interrupt
-%% ends in the shell.
+%% the call's at the site where `Test.faultsWith`, beneath `Test.faults`,
+%% calls `Process.run`, and the judge's at `Process.run`'s own. The second
+%% test monitors each it finds and waits for their ends, which a process
+%% left waiting would turn into that test's own deadlock. A regression test,
+%% written after the code: both processes outlived the caller. It does not
+%% cover a caller the interrupt ends in the shell.
 test_faults_caller_ends_first_test() ->
     {_Errors, Status} =
         cases_run("outlived",
@@ -7856,6 +7856,66 @@ test_faults_caller_ends_first_test() ->
     ?assertEqual(1, Status),
     ?assertEqual(<<"first: faulted: deadlock\nsecond: passed\n2 cases, 1 failed\n">>,
                  untraced(captured())).
+
+%% report Appendix E.24, §11.2: `Test.faultsWith` passes where the call
+%% faults with a cause its check passes, and otherwise fails naming what
+%% came, a refused cause, a return or the reason; where the check refused
+%% a cause, the case's line carries that fault's trace beneath it, its
+%% frame the call's, and no other case's does; `ern test` writes nothing on
+%% standard error of a fault of a process it started. Written with the
+%% function
+test_faults_with_test() ->
+    {Errors, Status} =
+        cases_run("checks",
+                 "let passes = Test.Case(name = \"passes\", run = fn() =\n"
+                 "    Test.faultsWith(fn() = fault(\"timed out after 37 ms\"),\n"
+                 "                    fn(cause) = String.startsWith(cause, \"timed out\")))\n"
+                 "let refused = Test.Case(name = \"refused\", run = fn() =\n"
+                 "    Test.faultsWith(fn() = 1 / 0, fn(cause) = cause == \"timed out\"))\n"
+                 "let returns = Test.Case(name = \"returns\", run = fn() =\n"
+                 "    Test.faultsWith(fn() = 1 + 1, fn(_) = true))\n"
+                 "let killed = Test.Case(name = \"killed\", run = fn() =\n"
+                 "    Test.faultsWith(fn() = kill(Process.fromAddress(self())), fn(_) = true))\n"),
+    ?assertEqual({"", 1}, {Errors, Status}),
+    Output = captured(),
+    ?assertEqual(<<"passes: passed\n"
+                   "refused: failed: got the fault division by zero\n"
+                   "returns: failed: got a return\n"
+                   "killed: failed: got Killed\n"
+                   "4 cases, 3 failed\n">>,
+                 untraced(Output)),
+    [<<"passes: passed">>, <<"refused: ", _/binary>> | Rest] =
+        binary:split(Output, <<"\n">>, [global]),
+    {Frames, [<<"returns: ", _/binary>>, <<"killed: ", _/binary>>, <<"4 cases, 3 failed">>, <<>>]} =
+        lists:splitwith(fun is_frame/1, Rest),
+    ?assert(lists:member(<<"    Checks.refused:5">>, Frames)).
+
+%% report Appendix E.24, E.21, §11.2: the fault of a process
+%% `Test.faultsWith` started reaches no subscriber of
+%% `Process.subscribeFaults` and no report of `ern run`, whether the check
+%% passed its cause or refused it, while a fault beside it reaches both:
+%% the subscriber's first report is the later fault's. Written with the
+%% function
+run_reports_no_fault_faults_with_started_test() ->
+    Dir = tmp(),
+    File = write(Dir, "checked.ern",
+                 "type Heard = Heard(Process.FaultReport)\n"
+                 "export fn main() : Unit receiving Heard = {\n"
+                 "    Process.subscribeFaults(Heard);\n"
+                 "    let passed = Test.faultsWith(fn() = fault(\"timed out\"), fn(_) = true);\n"
+                 "    let refused = Test.faultsWith(fn() = fault(\"timed out\"), fn(_) = false);\n"
+                 "    Io.println(Io.show(#(passed, refused)));\n"
+                 "    let _ = spawn(fn() = fault(\"beside\"));\n"
+                 "    receive { Heard(report) -> Io.println(report.cause) }\n"
+                 "}\n"),
+    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
+    {Errors, Status} = standard_error_of(["run", filename:join(Dir, "checked.erc")]),
+    ?assertEqual(0, Status),
+    ?assertEqual(<<"#(Test.Passed, Test.Failed(\"got the fault timed out\"))\nbeside\n">>,
+                 captured()),
+    ?assertMatch([<<"the process <process.N> of Checked.main:7 faulted: beside">> | _],
+                 binary:split(ern_helpers:unnumbered(Errors), <<"\n">>, [global])),
+    ?assertEqual(nomatch, binary:match(unicode:characters_to_binary(Errors), <<"timed out">>)).
 
 %% The cases of a module of the text Source, its file Name.ern in a
 %% directory of its own, built and run by `ern test`: what the job wrote on

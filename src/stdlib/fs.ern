@@ -168,7 +168,7 @@ export abstract type FileMsg =
   | StatOpen(IoReply(Entry))
 
 // What the file system takes.
-type Msg =
+type FsMsg =
     Read(path : Path, reply : IoReply(Bytes))
   | Open(path : Path, ms : Int, owner : Process, reply : IoReply(Address(FileMsg)))
   | Write(path : Path, bytes : Bytes, reply : IoReply(Unit))
@@ -190,9 +190,9 @@ type Msg =
 
 // Report §8.2: the system reference, the runtime's address of the file system,
 // bound at each start.
-let reference : Address(Msg) = system(Foreign.atom("fs"))
+let reference : Address(FsMsg) = system(Foreign.atom("fs"))
 
-foreign fn system(name : Foreign.Term) : Address(Msg) =
+foreign fn system(name : Foreign.Term) : Address(FsMsg) =
     "ern_rt:system_process/1"
 
 /// The whole file, as its bytes. A file that is not there is
@@ -657,7 +657,7 @@ export fn sync(path : Path, ms : Int) : Either(Io.Error, Unit) =
 // caller holds the time, by `Address.call`: the file system's process never
 // ends, and for a request whose host operation it makes itself, which
 // cannot be stopped from inside it, it could hold no time of its own.
-fn asked(request : (IoReply(a)) -> Msg, ms : Int) : Either(Io.Error, a) =
+fn asked(request : (IoReply(a)) -> FsMsg, ms : Int) : Either(Io.Error, a) =
     timed(ms, fn() = Option.withDefault(Address.call(reference, request, ms), Left(Io.Timeout)))
 
 // Report Appendix E.0 shape rule 8, E.17: a wait given 0, or less, has run

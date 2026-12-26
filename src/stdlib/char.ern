@@ -212,6 +212,22 @@ export foreign fn isSeparator(char : Char) : Bool =
 export foreign fn isControl(char : Char) : Bool =
     "ern_char:is_control/1"
 
+/// `true` for a format character, Unicode's category Cf: a character that
+/// draws nothing and changes how the text around it is shown, such as a
+/// bidirectional control, the zero-width joiner of an emoji, U+200D, and
+/// the byte-order mark, U+FEFF.
+///
+/// ### Examples
+///
+/// ```ernest
+/// #(Char.isFormat('\u{200D}'), Char.isFormat('\u{202E}'), Char.isFormat('\n'))
+/// // => #(true, true, false)
+/// ```
+///
+/// since 0.17.0
+export foreign fn isFormat(char : Char) : Bool =
+    "ern_char:is_format/1"
+
 /// The upper-case form, or `char` itself where it has no single upper-case
 /// `Char`: `'ß'` stays `'ß'`, since its upper case is two letters, which
 /// `String.toUpper` gives.

@@ -180,39 +180,11 @@ export fn forEach(set : Set(a), f : (a) -> Unit receiving e) : Unit receiving e 
 /// // => #(true, false)
 /// ```
 export fn any(set : Set(a), test : (a) -> Bool receiving e) : Bool receiving e =
-    anyFrom(iterator(set), test)
-
-// `any` of the elements from the one `elements` is at, which stops at the
-// first that `test` holds for.
-fn anyFrom(elements : Iterator(a), test : (a) -> Bool receiving e) : Bool receiving e =
-    match next(elements) {
-        Some(#(element, _, rest)) -> if test(element) then true else anyFrom(rest, test)
-      | None -> false
-    }
-
-// Report Appendix E.4, E.0 rule 1: the host's map iterator at the set's
-// first element, and the element it is at with the iterator past it, which
-// `any`, `all` and `find` walk, in an order the host's page leaves
-// unspecified, as E.4 leaves theirs. Report §12.2: a set is a map from
-// each element to `[]`, the value each entry gives beside its element, an
-// empty `List(Unit)`.
-foreign fn iterator(set : Set(a)) : Iterator(a) =
-    "maps:iterator/1"
-
-foreign fn next(elements : Iterator(a)) : Option(#(a, List(Unit), Iterator(a))) =
-    "ern_map:next/1"
+    Option.isSome(find(set, test))
 
 /// `true` when `test` holds for every element, and for the empty set.
 export fn all(set : Set(a), test : (a) -> Bool receiving e) : Bool receiving e =
-    allFrom(iterator(set), test)
-
-// `all` of the elements from the one `elements` is at, which stops at the
-// first that `test` fails for.
-fn allFrom(elements : Iterator(a), test : (a) -> Bool receiving e) : Bool receiving e =
-    match next(elements) {
-        Some(#(element, _, rest)) -> if test(element) then allFrom(rest, test) else false
-      | None -> true
-    }
+    !any(set, fn(element) = !test(element))
 
 /// An element `test` holds for, or `None` where there is none. Where it holds
 /// for several, which one is answered is unspecified.
@@ -225,6 +197,18 @@ fn allFrom(elements : Iterator(a), test : (a) -> Bool receiving e) : Bool receiv
 /// ```
 export fn find(set : Set(a), test : (a) -> Bool receiving e) : Option(a) receiving e =
     findFrom(iterator(set), test)
+
+// Report Appendix E.4, E.0 rule 1: the host's map iterator at the set's
+// first element, and the element it is at with the iterator past it, which
+// `find` walks, and `any` and `all` through it, in an order the host's page
+// leaves unspecified, as E.4 leaves theirs. Report §12.2: a set is a map
+// from each element to `[]`, the value each entry gives beside its element,
+// an empty `List(Unit)`.
+foreign fn iterator(set : Set(a)) : Iterator(a) =
+    "maps:iterator/1"
+
+foreign fn next(elements : Iterator(a)) : Option(#(a, List(Unit), Iterator(a))) =
+    "ern_map:next/1"
 
 // `find` among the elements from the one `elements` is at, which stops at
 // the first that `test` holds for.

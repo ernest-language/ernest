@@ -38,7 +38,7 @@
 // sent to its `address`. An alarm is answered once the clock holds it, so that
 // the caller goes on only when it is counted as pending (report §8.6), with
 // the clock's reference for it, which a cancel names.
-type Msg =
+type ClockMsg =
     AlarmAfter(ms : Int, address : Address(Int), reply : Reply(Foreign.Term))
   | AlarmAt(time : Int, address : Address(Int), reply : Reply(Foreign.Term))
   | Cancel(alarm : Foreign.Term, reply : Reply(Bool))
@@ -63,9 +63,9 @@ export abstract type Alarm = Alarm(Foreign.Term) derives equality
 
 // Report §8.2: the system reference, the runtime's address of the clock,
 // bound at each start.
-let reference : Address(Msg) = system(Foreign.atom("clock"))
+let reference : Address(ClockMsg) = system(Foreign.atom("clock"))
 
-foreign fn system(name : Foreign.Term) : Address(Msg) =
+foreign fn system(name : Foreign.Term) : Address(ClockMsg) =
     "ern_rt:system_process/1"
 
 /// The time now, in milliseconds since the epoch, 1970-01-01 UTC. It moves when

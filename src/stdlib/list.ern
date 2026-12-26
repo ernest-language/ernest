@@ -474,16 +474,16 @@ export fn partition(list : List(a),
 // element.
 fn partitionOnto(list : List(a),
                  test : (a) -> Bool receiving e,
-                 yes : List(a),
-                 no : List(a)) : #(List(a), List(a)) receiving e =
+                 kept : List(a),
+                 rest : List(a)) : #(List(a), List(a)) receiving e =
     match list {
         [] ->
-            #(reverse(yes), reverse(no))
-      | head :: rest ->
+            #(reverse(kept), reverse(rest))
+      | head :: tail ->
             if test(head) then
-                partitionOnto(rest, test, head :: yes, no)
+                partitionOnto(tail, test, head :: kept, rest)
             else
-                partitionOnto(rest, test, yes, head :: no)
+                partitionOnto(tail, test, kept, head :: rest)
     }
 
 /// The list without repeats: the first occurrence of each element is kept,

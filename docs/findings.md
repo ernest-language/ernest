@@ -167,12 +167,12 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The standard library**
 
-- **E2 28**: a search finds the line feed of a CR LF (the log's *A Line Feed Is Found After a Carriage Return, Decided*).
+- **E2 28**: a search finds the line feed of a CR LF (the log's *A Line Feed Is Found After a Carriage Return, Decided*). Done 2026-12-26.
 - **E1 3**: `Fs.remove` of a directory that is not empty answers `NotEmpty`, with the other errors of `Io.Error` (the log's *`Io.Error` Gains `NotEmpty`, Decided*). Done 2026-12-26.
-- **C4c 3; E1 4**: `Int.pow` stops at exponent 1.
-- **E1 12, 22**: `String.lines` is Ernest over `binary:split/3`, and the adapter goes with its comment.
-- **E1 13**: `String.fromUtf8` is Ernest over `decoded` where a measure on invalid text shows no loss. Otherwise it stays, and its comment gives the figure.
-- **E1 14, 17, 20**: four private walks go, five mailbox types are named for their process, and `Map.filterMap` folds over the map.
+- **C4c 3; E1 4**: `Int.pow` stops at exponent 1. Done 2026-12-26.
+- **E1 12, 22**: `String.lines` is Ernest over `binary:split/3`, and the adapter goes with its comment. Done 2026-12-26.
+- **E1 13**: `String.fromUtf8` is Ernest over `decoded` where a measure on invalid text shows no loss. Otherwise it stays, and its comment gives the figure. Done 2026-12-26.
+- **E1 14, 17, 20**: four private walks go, five mailbox types are named for their process, and `Map.filterMap` folds over the map. Done 2026-12-26.
 
 **The libraries and the examples**
 
@@ -245,7 +245,7 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 - **C4c 23**: `ern_rt_tests` calls `ern_waits:called/3` since the runtime's build, so its export stands.
 - **C6a 5**: §11 refuses a job whose path the host will not say anything of. §11.6's sentence is of a file that is there and cannot be read.
 - **E1 11**: *Map.forEach* stands over `maps:foreach/2` by the decision of 2026-12-14.
-- **E1 19**: `List.tryMap` is a loop by item 303. Its two names in `partitionOnto` become `kept` and `rest` with the library's build.
+- **E1 19**: `List.tryMap` is a loop by item 303. Its two names in `partitionOnto` become `kept` and `rest` with the library's build. Done 2026-12-26.
 - **T 16**: item 382 decided when the line is written.
 - **T 21, 23**: what a rename leaves, and `--libs-dir`, both stay (the log's *What a Rename Leaves, and `--libs-dir`, Stay*).
 - **T 17**: §11.2 says that `ern run` reads no source, decided on 2026-11-24.

@@ -2904,21 +2904,19 @@ not_module(Text) ->
               " beginning with a capital letter, as in Http.Parser or OrderedSet">>}.
 
 %% Report §11, §11.2: what was typed at the prompt as the shell writes it
-%% in a refusal, in Ernest's escape: each control character, bidirectional
-%% control and line or paragraph separator (§2.1) as the escape a literal
-%% writes for it, `\u{1B}`, `\n`, `\u{202E}`, so that the line is one line
-%% and none of them reaches the terminal as itself, and every other
-%% character, a backslash and any other format character among them, as
-%% itself. It holds the same rule as `escaped` in `shell.ern`, for the
-%% lines the session's Erlang writes.
+%% in a refusal, in Ernest's escape: each character every escape escapes
+%% (ern_literal:is_escaped/1), a control character, a format character and
+%% a line or a paragraph separator, as the escape a literal writes for it,
+%% `\u{1B}`, `\n`, `\u{202E}`, so that the line is one line and none of
+%% them reaches the terminal as itself, and every other character, a
+%% backslash among them, as itself. It holds the same rule as `escaped` in
+%% `shell.ern`, for the lines the session's Erlang writes.
 -spec escaped(unicode:unicode_binary()) -> unicode:unicode_binary().
 escaped(Text) ->
     ern_literal:escaped(Text, fun escaped_char/1, <<>>).
 
-escaped_char(Char) when Char < 16#20; Char >= 16#7F, Char =< 16#9F ->
-    ern_literal:escape(Char, none);
 escaped_char(Char) ->
-    case ern_literal:is_bidirectional_or_separator(Char) of
+    case ern_literal:is_escaped(Char) of
         true -> ern_literal:escape(Char, none);
         false -> [Char]
     end.

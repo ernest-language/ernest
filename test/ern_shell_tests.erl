@@ -2007,12 +2007,13 @@ fault_line_escaped() ->
     has(Output, <<"fault: c\\u{1B}d">>),
     lacks(Output, <<27>>).
 
-%% report §11, §11.2: the shell writes what was typed in a command's
-%% refusal, and a fault's cause, in Ernest's escape, a bidirectional
-%% control, U+061C, U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069,
-%% and a line or a paragraph separator, U+2028 and U+2029, as `\u{...}`, as
-%% it writes a control character: U+202E is written `\u{202E}`. U+200D and
-%% U+00E9, beside them, are written as themselves
+%% report §11, §11.2, Appendix E.1: the shell writes what was typed in a
+%% command's refusal, and a fault's cause, in Ernest's escape, a
+%% bidirectional control, U+061C, U+200E, U+200F, U+202A to U+202E and
+%% U+2066 to U+2069, any other format character, U+200D among them, and a
+%% line or a paragraph separator, U+2028 and U+2029, as `\u{...}`, as it
+%% writes a control character: U+202E is written `\u{202E}`. U+00E9,
+%% beside them, is written as itself
 bidirectional_escaped_test_() ->
     ern_harness:counted_test({waits, 1}, fun bidirectional_escaped/0).
 
@@ -2022,7 +2023,7 @@ bidirectional_escaped() ->
                {16#202D, "\\u{202D}"}, {16#202E, "\\u{202E}"}, {16#2066, "\\u{2066}"},
                {16#2067, "\\u{2067}"}, {16#2068, "\\u{2068}"}, {16#2069, "\\u{2069}"},
                {16#2028, "\\u{2028}"}, {16#2029, "\\u{2029}"},
-               {16#200D, [16#200D]}, {16#00E9, [16#00E9]}],
+               {16#200D, "\\u{200D}"}, {16#00E9, [16#00E9]}],
     {0, Output} = line_session(unicode:characters_to_binary(
                                    [[":help", Char, "me\n"] || {Char, _} <- Escaped]
                                    ++ "fault(\"a\\u{202e}b\")\n")),
@@ -2035,16 +2036,16 @@ bidirectional_escaped() ->
 
 %% report §11, §11.2: `:load`, `:browse`, `:doc` and `:forget` write the
 %% name typed in their refusal in Ernest's escape, a control character and
-%% a bidirectional control as `\u{...}`, as `no command` writes what was
-%% typed; a format character that is no bidirectional control, U+200B, is
-%% written as itself. A regression test: each wrote the name as it stood,
-%% so that an escape sequence typed reached the terminal
+%% a format character, a bidirectional control or U+200B, as `\u{...}`, as
+%% `no command` writes what was typed. A regression test: each wrote the
+%% name as it stood, so that an escape sequence typed reached the
+%% terminal, and U+200B was written as itself
 typed_name_escaped_test_() ->
     ern_harness:counted_test({waits, 1}, fun typed_name_escaped/0).
 
 typed_name_escaped() ->
     Names = [{"a\eb", "a\\u{1B}b"}, {[$a, 16#202E, $b], "a\\u{202E}b"},
-             {[$a, 16#200B, $b], [$a, 16#200B, $b]}],
+             {[$a, 16#200B, $b], "a\\u{200B}b"}],
     {0, Output} = line_session(unicode:characters_to_binary(
                                    [[[Command, " ", Name, "\n"]
                                      || Command <- [":load", ":browse", ":doc", ":forget"]]

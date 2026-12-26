@@ -436,19 +436,49 @@ string_graphemes_test() ->
 %% `split` and `replace` keep every grapheme whole; `lines` ends a line at
 %% a carriage return with a line feed, one grapheme, as at a line feed. A
 %% regression test: a part that began inside a grapheme, a lone combining
-%% mark, the line feed of a carriage return's, one person of a joined emoji,
-%% was found there, and splitting at it lost the grapheme's first part
+%% mark, one person of a joined emoji, was found there, and splitting at it
+%% lost the grapheme's first part
 string_searches_begin_at_a_grapheme_test() ->
     String = ern_named:functions('ern@string'),
     Mark = <<"\x{301}"/utf8>>,
     Family = <<"x\x{1F468}\x{200D}\x{1F469}y"/utf8>>,
     ?assertEqual('None', String(indexOf)(<<"e\x{301}x"/utf8>>, Mark)),
     ?assertEqual([<<"e\x{301}x"/utf8>>], String(split)(<<"e\x{301}x"/utf8>>, Mark)),
-    ?assertEqual([<<"a\r\nb">>], String(split)(<<"a\r\nb">>, <<"\n">>)),
     ?assertEqual(Family, String(replace)(Family, <<"\x{1F469}"/utf8>>, <<"X">>)),
     ?assertEqual({'Some', 2}, String(lastIndexOf)(<<"aa\x{301}a"/utf8>>, <<"a">>)),
     ?assertEqual([<<"a">>, <<"b">>], String(lines)(<<"a\r\nb\r\n">>)),
     ?assertEqual([<<"a">>, <<"b">>], String(lines)(<<"a\nb">>)).
+
+%% report Appendix E.5: a match may begin at the line feed of a carriage
+%% return and line feed, which are one grapheme, and the search answers the
+%% pair's index; it still ends where a grapheme does, so the carriage
+%% return is not found in the pair, nor two line feeds across two pairs. A
+%% regression test: a text from Windows had no line feed to find, and its
+%% split at one was the whole text
+string_searches_find_a_paired_line_feed_test() ->
+    String = ern_named:functions('ern@string'),
+    Text = <<"a\r\nb\r\n">>,
+    ?assertEqual({'Some', 1}, String(indexOf)(<<"a\r\nb">>, <<"\n">>)),
+    ?assertEqual({'Some', 3}, String(lastIndexOf)(Text, <<"\n">>)),
+    ?assertEqual(true, String(contains)(<<"\r\n">>, <<"\n">>)),
+    ?assertEqual([<<"a\r">>, <<"b">>], String(split)(<<"a\r\nb">>, <<"\n">>)),
+    ?assertEqual([<<"a\r">>, <<"b\r">>, <<>>], String(split)(Text, <<"\n">>)),
+    ?assertEqual({'Some', {<<"a\r">>, <<"b\r\n">>}}, String(splitOnce)(Text, <<"\n">>)),
+    ?assertEqual(<<"a\r;b\r;">>, String(replace)(Text, <<"\n">>, <<";">>)),
+    ?assertEqual(true, String(endsWith)(Text, <<"\n">>)),
+    ?assertEqual({'Some', <<"a\r\nb\r">>}, String(stripSuffix)(Text, <<"\n">>)),
+    ?assertEqual({'Some', 0}, String(indexOf)(<<"\r\n\x{301}"/utf8>>, <<"\n\x{301}"/utf8>>)),
+    ?assertEqual('None', String(indexOf)(<<"a\r\nb">>, <<"\r">>)),
+    ?assertEqual('None', String(indexOf)(<<"a\r\nb">>, <<"a\r">>)),
+    ?assertEqual('None', String(indexOf)(<<"\r\n\r\n">>, <<"\n\n">>)),
+    ?assertEqual('None', String(indexOf)(<<"\r\n\r\n">>, <<"\n\r">>)),
+    ?assertEqual({'Some', 0}, String(indexOf)(<<"\r\n\r\n">>, <<"\n\r\n">>)),
+    ?assertEqual(false, String(startsWith)(<<"\r\n">>, <<"\r">>)),
+    ?assertEqual('None', String(stripPrefix)(<<"\r\n">>, <<"\r">>)),
+    %% the text before the pair's index and the text after the pair are
+    %% the two sides without the carriage return
+    ?assertEqual(<<"a">>, String(slice)(<<"a\r\nb">>, 0, 1)),
+    ?assertEqual(<<"b">>, String(drop)(<<"a\r\nb">>, 2)).
 
 %% report Appendix E.5: `words` splits at runs of White_Space, the Unicode
 %% property, a no-break space and a line separator among them, and gives
@@ -617,7 +647,7 @@ string_split_once_test() ->
     ?assertEqual('None', String(splitOnce)(<<"abc">>, <<"=">>)),
     ?assertEqual('None', String(splitOnce)(<<>>, <<"=">>)),
     ?assertEqual('None', String(splitOnce)(<<"abc">>, <<>>)),
-    ?assertEqual('None', String(splitOnce)(<<"a\r\nb">>, <<"\n">>)),
+    ?assertEqual({'Some', {<<"a\r">>, <<"b">>}}, String(splitOnce)(<<"a\r\nb">>, <<"\n">>)),
     ?assertEqual('None', String(splitOnce)(<<"e\x{301}x"/utf8>>, <<"\x{301}"/utf8>>)),
     ?assertEqual({'Some', {<<"e\x{301}"/utf8>>, <<"x">>}}, String(splitOnce)(Composed, <<",">>)),
     [?assertEqual(String(split)(Text, Separator),
@@ -675,7 +705,8 @@ string_strip_test() ->
     ?assertEqual({'Some', <<"key">>}, Suffix(<<"key">>, <<>>)),
     ?assertEqual('None', Suffix(<<"ey">>, <<"key">>)),
     ?assertEqual('None', Suffix(<<"xe\x{301}"/utf8>>, <<"\x{301}"/utf8>>)),
-    ?assertEqual('None', Suffix(<<"a\r\n">>, <<"\n">>)).
+    ?assertEqual({'Some', <<"a\r">>}, Suffix(<<"a\r\n">>, <<"\n">>)),
+    ?assertEqual('None', Suffix(<<"a\r\n">>, <<"a\r">>)).
 
 %% report Appendix E.5, and CLAUDE.md's *What the user wants of Ernest*:
 %% `stripSuffix` compares the bytes and finds once whether a grapheme
@@ -968,8 +999,8 @@ char_test() ->
     ?assertEqual(false, Char(isUpper)($a)),
     ?assertEqual(true, Char(isLower)(16#E9)),
     ?assertEqual(false, Char(isLower)(16#C9)),
-    %% the six classes beside a letter and a digit, each read from the
-    %% host's table: M, N, P, S, Z and Cc
+    %% the seven classes beside a letter and a digit, each read from the
+    %% host's table: M, N, P, S, Z, Cc and Cf
     ?assertEqual(true, Char(isMark)(16#301)),
     ?assertEqual(true, Char(isMark)(16#903)),
     ?assertEqual(false, Char(isMark)(16#E9)),
@@ -996,6 +1027,15 @@ char_test() ->
     ?assertEqual(true, Char(isControl)(16#85)),
     ?assertEqual(false, Char(isControl)(16#200E)),
     ?assertEqual(false, Char(isControl)($a)),
+    ?assertEqual(true, Char(isFormat)(16#200D)),
+    ?assertEqual(true, Char(isFormat)(16#200E)),
+    ?assertEqual(true, Char(isFormat)(16#FEFF)),
+    ?assertEqual(true, Char(isFormat)(16#AD)),
+    ?assertEqual(true, Char(isFormat)(16#E0001)),
+    ?assertEqual(false, Char(isFormat)($\n)),
+    ?assertEqual(false, Char(isFormat)(16#2028)),
+    ?assertEqual(false, Char(isFormat)(16#A0)),
+    ?assertEqual(false, Char(isFormat)($a)),
     ?assertEqual($A, Char(toUpper)($a)),
     ?assertEqual(16#C9, Char(toUpper)(16#E9)),
     ?assertEqual(16#DF, Char(toUpper)(16#DF)),
@@ -1204,6 +1244,11 @@ int_edges_test() ->
     ?assertThrow({ern, fault, <<"Int out of Float range">>}, Int(toFloat)(Max + (1 bsl 970))),
     ?assertThrow({ern, fault, <<"Int out of Float range">>}, Int(toFloat)(-(Max + (1 bsl 970)))),
     ?assertEqual({'Some', 1}, Int(pow)(0, 0)),
+    %% report Appendix E.8, §7.4: a power is exact wherever the host holds
+    %% it, the base squared no more than the result needs; a regression
+    %% test, before which both faulted with error:system_limit
+    ?assertEqual({'Some', 1 bsl 2097152}, Int(pow)(2, 2097152)),
+    ?assertEqual({'Some', 1 bsl 2100000}, Int(pow)(1 bsl 2100000, 1)),
     %% report §7.4, E.8: a count below 0 is none; a regression test of the rule,
     %% before which it shifted the other way
     ?assertEqual(8, Int(shiftLeft)(8, -2)),

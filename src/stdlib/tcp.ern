@@ -175,7 +175,7 @@ export type Endpoint = Endpoint(host : String, port : Int)
 export type Verification = Verified(Path) | Unverified
 
 // What TCP's system process takes.
-type Msg =
+type TcpMsg =
     Listen(host : String, port : Int, owner : Process, reply : IoReply(Address(ListenerMsg)))
   | ListenTls(host : String,
               port : Int,
@@ -197,9 +197,9 @@ type Msg =
 
 // Report §8.2: the system reference, the runtime's address of the TCP process,
 // bound at each start.
-let reference : Address(Msg) = system(Foreign.atom("tcp"))
+let reference : Address(TcpMsg) = system(Foreign.atom("tcp"))
 
-foreign fn system(name : Foreign.Term) : Address(Msg) =
+foreign fn system(name : Foreign.Term) : Address(TcpMsg) =
     "ern_rt:system_process/1"
 
 // Report Appendix E.18, E.21: a call without a time of its own, whose

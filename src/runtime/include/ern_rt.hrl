@@ -34,16 +34,16 @@
 -define(COLLECTORS, ern_collectors).
 
 -record(process_row, {pid, site, spawn_order, root, peer = none, expected = false,
-                      fault = none, own = none}).
+                      fault = none, own = none, expected_trace = none}).
 %% pid: the process, the table's key; site: its spawn site (§6.9), which
 %% an initializer's evaluation names (ern_rt:initializing/1); spawn_order:
 %% its place in the order of spawns; root: the process at the head of its
 %% spawn chain (ern_rt:started_by/1); peer: the node of the peer whose
 %% spawn started it, which its fault's line names (§11.2), or none;
 %% expected: whether its fault is expected, which no job reports and no
-%% subscriber is told of: {asked, Cause} for a process `Test.faults`
-%% started, asking for the fault of Cause, whose fault of another cause
-%% gives its trace to the case's line (ern_rt:expected/2, Appendix E.24),
+%% subscriber is told of: {expected_by, Caller} for a process `Test.faults`
+%% or `Test.faultsWith` started, whose fault the process Caller expects
+%% (ern_rt:expected/1, Appendix E.24),
 %% true for a load's evaluator until the load answers, which answers its
 %% fault (ern_rt:evaluate/3, Appendix E.28), or false; fault: the #fault{} it ended
 %% with, written as it ends (ern_rt:ended_with/2), which the reaper reports
@@ -55,7 +55,9 @@
 %% itself, `evaluator` for a load's evaluator, the runtime's own,
 %% marked as it is spawned, which Process.status knows not, or none; and
 %% Process.live() leaves out each (ern_rt:own/1, ern_rt:evaluate/3,
-%% Appendix E.21, E.28, §11.2).
+%% Appendix E.21, E.28, §11.2); expected_trace: the trace of the fault of
+%% the last process this one's `Test.faults` or `Test.faultsWith` ran, kept
+%% until its verdict takes it (ern_rt:expected_trace/0), or none.
 
 -record(fault, {cause, trace = none, callee = none, peer = none, time = none}).
 %% cause: the cause's text (§7.3), which a Down carries (§6.9); trace: the fault's

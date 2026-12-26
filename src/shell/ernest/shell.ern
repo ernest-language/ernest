@@ -1157,7 +1157,7 @@ fn downLine(down : Down) : String =
 
 // Report §11.2, §11: a cause as `ern run` writes it, in Ernest's escape,
 // each control character as the escape a literal writes for it and each
-// bidirectional control and line or paragraph separator as `\u{...}`,
+// other character every escape escapes (`Refusal.isEscaped`) as `\u{...}`,
 // `\u{202E}`, so that a fault's line, and each frame of its trace, is one
 // line, and none of a program's reaches the terminal as itself.
 fn escaped(text : String) : String =
@@ -1172,7 +1172,7 @@ fn escapedChar(char : Char) : String =
       | 13 ->
             "\\r"
       | code ->
-            if Char.isControl(char) || Refusal.isBidirectionalOrSeparator(char) then {
+            if Refusal.isEscaped(char) then {
                 let hex = Int.toStringBase(code, 16);
                 "\\u{\{hex}}"
             } else
