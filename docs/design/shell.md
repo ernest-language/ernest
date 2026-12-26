@@ -2,7 +2,7 @@
 
 Status: the shell's design note, which changes when the shell does. It is not a proposal, and not authoritative: the report states what the shell does.
 
-How `ern shell` is built. What the shell does is report §11.2, cited here by the names of its paragraphs, *Inputs*, *Scope*, *Editing* and the rest. How its code reads is [`src/shell/README.md`](../../src/shell/README.md). Why it is built so, and how it came to be, is the decisions log's; when each part was built is the plan's.
+How `ern shell` is built. What the shell does is report §11.2, cited here by the names of its subsections, *Inputs*, *Scope*, *Editing* and the rest. How its code reads is [`src/shell/README.md`](../../src/shell/README.md). Why it is built so, and how it came to be, is the decisions log's; when each part was built is the plan's.
 
 ## Shape
 

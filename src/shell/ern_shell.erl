@@ -61,7 +61,7 @@
 -define(REST, '$rest').
 
 %% How long a session waits for its file system, as the shell does
-%% (`Ernest.Shell.fileMs`), which asked/2 adds a dial to.
+%% (`Ernest.Shell.Refusal.fileMs`), which asked/2 adds a dial to.
 -define(FILE_MS, 5000).
 
 %% The session so far: its number on the node, the load path, the source
@@ -6585,10 +6585,10 @@ file_error(Error) when is_atom(Error) -> {text, atom_to_list(Error)}.
 version() ->
     list_to_binary(ern_release:version_text()).
 
-%% The screen writes to the job's own standard output, ern_out's, whose
-%% stream that can no longer be written ends the shell through its run
-%% (report §12.1): the program's standard output is the screen's, so a
-%% screen that printed through it would print to itself.
+%% The local half writes what the screen draws to the job's own standard
+%% output, ern_out's, whose stream that can no longer be written ends the
+%% shell through its run (report §12.1): the program's standard output is
+%% the screen's, so a screen that printed through it would print to itself.
 -spec write(binary()) -> 'Unit'.
 write(Text) ->
     file:write(standard_io, unicode:characters_to_binary(Text)),

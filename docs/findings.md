@@ -223,7 +223,7 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 - **E1 15**: the comments alone. The helpers stay in each module, as E1 23 has it. Done 2026-12-26.
 - **E3a 9, 10, 13**: pages, and G.13's sentences. Done 2026-12-26.
 - **S2 11, 12, 16**: a line of the known issues, three rules of the site's policy, and the runbook's steps for versions long gone. Done 2026-12-26.
-- **H 1 to 15, 19**: `src/shell/README.md`.
+- **H 1 to 15, 19**: `src/shell/README.md`. Done 2026-12-26.
 
 ### Planned
 

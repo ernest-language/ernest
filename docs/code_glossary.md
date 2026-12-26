@@ -181,7 +181,7 @@ An entry gives the name, what it names and where the code holds it. The mechanis
 
 **Ernest**
 
-The names are [`guide/style.md`](../guide/style.md)'s, with the spellings its glossary refuses; one met in the repository's Ernest is corrected to the guide's name. Beside them, the names that recur across the shell's modules:
+The names are [`guide/style.md`](../guide/style.md)'s, with the spellings its glossary refuses; one met in the repository's Ernest is corrected to the guide's name. Beside them, the shell's own names:
 
 - **cursor**: the place in the input being typed, in `Ernest.Shell`, `Ernest.Shell.Editor`, `Ernest.Shell.Region` and `Ernest.Shell.Complete`. Not `at`.
 - **serial**: the number the shell gives an input, which its outcome carries, in `Ernest.Shell` and in its front end, `ern_shell`'s `Serial`. Not `run`, `n`.
