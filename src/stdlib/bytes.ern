@@ -321,6 +321,9 @@ foreign fn hex(bytes : Bytes, letters : Foreign.Term) : String =
 /// call is not in tail position, the raise costs time in proportion to the
 /// depth of the recursion (report §10).
 ///
+/// Bytes known as the program is written need no `fromHex`. A bitstring
+/// writes them, four bits to a digit: `<<0x00abff:size(24)>>` (report §5.11).
+///
 /// ### Examples
 ///
 /// ```ernest

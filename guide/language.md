@@ -3330,6 +3330,8 @@ In a pattern, `size(bodySize)` may name a variable bound by an earlier segment. 
 
 A bitstring's total width is a whole number of bytes. A value that does not fit the width of its segment fails to match in a pattern, and faults when it is built. Report §5.11 has the rest of the rules.
 
+Bytes known as the program is written, a test's vector or a key printed in hexadecimal, are one `int` segment, four bits to a digit: `<<0xa546e36b_f0527c9d:size(64)>>` is those eight bytes. `_` groups the digits, and a long value goes in several segments. A size too small for the number is refused when the program is compiled. A size too large puts zero bytes in front, so the digits are counted. `Bytes.fromHex` is for text that a program is given as it runs.
+
 A `Bytes` value is read with the `Bytes` module: `Bytes.size`, `Bytes.get` for one octet, `Bytes.slice` for a run of them, and `Bytes.toList` for all of them. `Bytes.slice(bytes, index, end)` answers the octets from `index` up to `end`, which it leaves out. Its third argument is an end index and not a length, so `Bytes.slice(<<1, 2, 3, 4, 5>>, 2, 4)` is `<<3, 4>>`. Text crosses with `String.toUtf8` and `String.fromUtf8`. A frame is taken apart with a pattern, as `parseFrame` does, and not octet by octet with `Bytes.get`.
 
 ### 8.8 Sockets

@@ -79,11 +79,8 @@ at a commit, by the release the review came before:
 - **366. A fault's cause tested, not matched whole**, built (issue 133, the log's *The
   Standard Library's Findings, Built*).
 
-- **367. A test vector in hexadecimal** (issue 134, the log's *The Issues of ernest-libsodium's
-  0.2.0 Review, Planned*). A vector printed in hexadecimal goes through `Bytes.fromHex` and a
-  helper that faults on `None`, since no literal of bytes is written so and `Option.expect`
-  stays out. To decide with the user between a literal of bytes in hexadecimal, a change of the
-  grammar, and a guide's word on the form a vector takes.
+- **367. A test vector in hexadecimal**, built (issue 134, the log's *A Test Vector Is Written in
+  the Bit Syntax, Decided*).
 
 - **375. A package's version for a build between releases**, built (issue 140, the log's
   *A Package's `-dev` Version and `Code.docBlocks`, Built*).
