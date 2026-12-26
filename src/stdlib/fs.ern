@@ -40,19 +40,20 @@
 //! So is a regular file's path that a separator ends, `index.html/`, but to
 //! a function that makes an entry. `makeDir`, `makeSymlink` and
 //! `makeHardLink` answer `Left(Io.Exists)` for it, and `makeFile` answers
-//! `Left(Io.Other("illegal operation on a directory"))`. `write`, `append`,
-//! `makeFile` and `copy` answer the last where nothing has the name.
+//! `Left(Io.NotAFile)`. `write`, `append`, `makeFile` and `copy` answer the
+//! last where nothing has the name.
 //!
 //! A function follows symbolic links, but not in a path's last name when the
 //! function is about the link itself: `list` describes a link as a `Link`, and
 //! `remove`, `rename` and `readLink` act on it.
 //!
-//! Three answers are seldom met. A path that holds U+0000 names no file,
+//! Some answers are seldom met. A path that holds U+0000 names no file,
 //! and is `Left(Io.Invalid)`. A name that is not UTF-8 makes `list` answer
 //! `Left(Io.NotUtf8(name))`. `Io.Other(text)` holds the host's own words
 //! for a reason that has no constructor, `"read-only file system"`. A path
 //! with a name longer than the host holds, or longer as a whole than the
-//! host holds, is `Left(Io.Other("file name too long"))`.
+//! host holds, is `Left(Io.NameTooLong)`. At the limit of open files a
+//! function answers `Left(Io.AtLimit("too many open files"))`.
 //!
 //! ## Examples
 //!
@@ -411,7 +412,7 @@ export fn makeDir(path : Path, ms : Int) : Either(Io.Error, Unit) =
     asked(fn(reply) = MakeDir(=path, =reply), ms)
 
 /// Removes a file, a link, or an empty directory; a link is removed, not
-/// what it leads to. A directory that is not empty answers `Left(Exists)`,
+/// what it leads to. A directory that is not empty answers `Left(NotEmpty)`,
 /// and nothing of it is removed.
 ///
 /// ### Examples
@@ -434,7 +435,8 @@ export fn remove(path : Path, ms : Int) : Either(Io.Error, Unit) =
 /// beside the path and then renames the new file to the path. A link is renamed
 /// itself, not what it leads to.
 ///
-/// A directory renamed onto a file answers `Left(Other("not a directory"))`.
+/// A directory renamed onto anything but a directory, or anything else renamed
+/// onto a directory, answers `Left(NotAFile)`.
 ///
 /// ### Examples
 ///
@@ -452,8 +454,10 @@ export fn rename(source : Path, destination : Path, ms : Int) : Either(Io.Error,
 /// Copies the regular file at the first path to the second. A file already at
 /// the second path is written over and keeps its permission bits. A new file
 /// takes the permission bits of the first file below `0o1000`, less the bits
-/// that the file mode mask of the program takes away. A file copied onto
-/// itself, by the same path or by another, keeps its content.
+/// that the file mode mask of the program takes away. They are set before a
+/// byte is written, and no other user can open the file before they are set
+/// where they refuse it. A file copied onto itself, by the same path or by another, keeps
+/// its content.
 ///
 /// ### Examples
 ///

@@ -228,11 +228,11 @@ disowned(_) -> ok.
 %% What a subscription needs, made. Report §7.4, §12.5: where the host's
 %% table of processes is full, so that a new subscriber's courier or the
 %% first subscription's reader cannot be made, it is refused with
-%% `Left(Other("error:system_limit"))`, and where the host's table of ports
-%% is full, so that the holder's port or the reader's first input cannot be
-%% opened, with the host's refusal, `Left(Other(text))`; and where the mode
-%% cannot be set, with `Left(Other(text))` naming why (§12.1). What was made
-%% before the refusal is ended.
+%% `Left(AtLimit("error:system_limit"))`, and so where the host's table of
+%% ports is full, so that the holder's port or the reader's first input
+%% cannot be opened (Appendix E.1); and where the mode cannot be set, with
+%% `Left(Other(text))` naming why (§12.1). What was made before the refusal
+%% is ended.
 made(Address, Subscribers, Reader) ->
     case couriered(Address, Subscribers) of
         {ok, Courier} ->
@@ -509,10 +509,11 @@ held(Holder, Said) ->
 mode_unset(Reason) ->
     {'Left', {'Other', <<"the terminal's mode could not be set: ", Reason/binary>>}}.
 
-%% Report §7.4, §12.5: a subscription a full table of ports leaves no room
-%% to serve answers the host's refusal of the port, `Left(Other(text))`.
+%% Report §7.4, §12.5, Appendix E.1: a subscription a full table of ports
+%% leaves no room to serve answers as at a full table of processes,
+%% `Left(AtLimit("error:system_limit"))`.
 ports_full() ->
-    {refused, {'Left', ern_io:host_error(system_limit, fun file:format_error/1)}}.
+    {refused, {'Left', ern_io:limited()}}.
 
 %% Report §11.2, §12.1: a subscriber the terminal is kept from, while a
 %% shell holds it or as a session's process (ern_rt:is_kept_from_terminal/1).
@@ -623,9 +624,9 @@ hold() ->
 
 %% Report §12.1, §12.5: a terminal with no stty of the system's answers
 %% that its mode cannot be set, and where the host's table of ports is
-%% full the subscription answers the host's refusal, `Left(Other(text))`.
+%% full the subscription answers as at a full table (ports_full/0).
 -spec holder(boolean(), string() | false) ->
-          {ok, port() | none} | {refused, {'Left', {'Other', binary()}}}.
+          {ok, port() | none} | {refused, {'Left', {'Other' | 'AtLimit', binary()}}}.
 holder(false, _) ->
     {ok, none};
 holder(true, false) ->

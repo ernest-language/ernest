@@ -111,7 +111,9 @@ export type DocBlock = DocBlock(name : String, lines : List(#(Int, String)))
 /// module. A path with no file, and a module the load path lacks, answer
 /// `Left(NotFound)`. A path that names a named pipe, a device or a socket
 /// answers `Left(NotAFile)`, and is not opened. A file the host cannot read
-/// answers the host's error, such as `Left(Denied)`.
+/// answers the host's error, such as `Left(Denied)`, `Left(NameTooLong)` for a
+/// name longer than the host holds, and `Left(AtLimit("too many open files"))`
+/// at the limit of open files.
 ///
 /// Where a binding faults, the load answers `Left(Other(text))`, and `text` is
 /// the fault as `ern run` reports it, such as

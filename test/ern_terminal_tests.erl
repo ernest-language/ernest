@@ -287,18 +287,18 @@ stalled_terminal_ends_at_once() ->
     ?assertEqual(nomatch, binary:match(Screen, ern_pty:paste_off())),
     ?assert(ern_pty:count(Screen, <<"x">>) < 1048576).
 
-%% report §12.1, §12.5: at a full table of ports, which a node's `limits`
-%% makes small, a subscription answers the host's refusal,
-%% `Left(Other(text))`, and claims nothing; once a port is given back the
-%% next is refused too, its holder taking the port and the keys' first
-%% input finding none to open; once a second is, the next is granted, and
-%% the program ends with the terminal given back. A regression test,
+%% report §12.1, §12.5, Appendix E.1: at a full table of ports, which a
+%% node's `limits` makes small, a subscription answers
+%% `Left(AtLimit("error:system_limit"))`, and claims nothing; once a port
+%% is given back the next is refused too, its holder taking the port and
+%% the keys' first input finding none to open; once a second is, the next
+%% is granted, and the program ends with the terminal given back. A regression test,
 %% written after the code: the terminal's process died of the host's
 %% `system_limit` as it opened `stty`, and so did the keys' reader as it
 %% opened its input; and then the second subscription was granted, and the
 %% keys' first read faulted the entry process. A key the table leaves no
 %% room to read after the first is ern_tty_tests' to hold, since the first
-%% read gives its port back as it ends
+%% read gives its port back as it ends. It answered `Other` before `AtLimit`
 full_port_table_test_() ->
     ern_harness:counted_test({waits, 3}, fun full_port_table/0).
 
@@ -311,7 +311,7 @@ full_port_table() ->
                       ++ " " ++ Program ++ "; echo status $?; stty -a",
                       [{expect, "Right(Unit)"}]),
     [Refused, RefusedAgain, Granted | _] = lines(Screen),
-    Refusal = <<"Left(Io.Other(\"a system limit was hit, probably not enough ports\"))">>,
+    Refusal = <<"Left(Io.AtLimit(\"error:system_limit\"))">>,
     ?assertEqual(Refusal, Refused),
     ?assertEqual(Refusal, RefusedAgain),
     ?assertEqual(<<"Right(Unit)">>, Granted),

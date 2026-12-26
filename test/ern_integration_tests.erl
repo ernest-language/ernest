@@ -565,7 +565,7 @@ out_of_memory() ->
 
 %% report §12, Appendix E.17, E.18, E.23, G.6, G.8: at the operating
 %% system's limit of open files, which `ulimit -n` makes small, each request
-%% that would open a file answers the host's refusal, `Left(Other("too many
+%% that would open a file answers the host's limit, `Left(AtLimit("too many
 %% open files"))`: `Tcp.listen`, `Tcp.connect`, `Tcp.accept` with a
 %% connection waiting, `Fs.read`, `Fs.list`, `Fs.open`, `Os.start`,
 %% `Os.startTerminal` and `Os.run`, the open's written with the code; a
@@ -663,7 +663,7 @@ export fn main() : Unit receiving Down =
     {Status, Output} = sh("sh -c 'cd " ++ Dir ++ " && ulimit -n 64"
                           " && ../../../bin/ern run limit.erc 2> stderr.txt'"),
     ?assertEqual(0, Status),
-    Refused = "Io.Other(\"too many open files\")",
+    Refused = "Io.AtLimit(\"too many open files\")",
     ?assertEqual(["client: Right(Unit)", "listen: " ++ Refused,
                   "connect: Left(" ++ Refused ++ ")", "accept: Left(" ++ Refused ++ ")",
                   "read: Left(" ++ Refused ++ ")", "list: Left(" ++ Refused ++ ")",
@@ -745,7 +745,7 @@ export fn main() : Unit receiving Down =
     0 = build("--source-root " ++ Dir ++ " " ++ Dir ++ "/window.ern"),
     {Status, Output} = sh("sh -c 'cd " ++ Dir ++ " && ulimit -n 64"
                           " && ../../../bin/ern run window.erc 2> stderr.txt'"),
-    ?assertEqual({0, ["listen: Io.Other(\"too many open files\")",
+    ?assertEqual({0, ["listen: Io.AtLimit(\"too many open files\")",
                       "connectTls: Io.Other(\"undef\")", ""]},
                  {Status, string:split(unicode:characters_to_list(Output), "\n", all)}),
     {ok, Said} = file:read_file(Dir ++ "/stderr.txt"),
@@ -828,42 +828,62 @@ shout() ->
         try port_close(Server) catch _:_ -> true end
     end.
 
-%% report Appendix E.18, E.23, §8.6: shout ends with status 1 where it
-%% cannot accept, so that a service manager restarts it. Run under a limit
-%% of 64 open files, it is held connections until its accept answers the
-%% host's refusal, which it logs before it ends. A regression test: the
-%% server returned from `main`, with status 0. Its steps: the build, the
-%% wait for the server's line, the connections and the server's end.
-shout_cannot_accept_test_() ->
-    ern_harness:counted_test({waits, 4}, fun shout_cannot_accept/0).
+%% report Appendix E.18, E.1, §12: shout at the limit of open files logs
+%% it, waits a second and accepts again. Run under a limit of 64 open
+%% files, it is held connections, each answered a line, until its accept
+%% answers `AtLimit("too many open files")`, which it logs; once they are
+%% closed, a new connection is answered, and the server has not ended.
+%% A regression test: the server ended at the limit with status 1. Its
+%% steps: the build, the wait for the server's line, the connections to the
+%% limit, and the new connection and its answer. It does not cover an
+%% accept that fails for another reason, at which the server ends with
+%% status 1
+shout_at_the_limit_test_() ->
+    ern_harness:counted_test({waits, 5}, fun shout_at_the_limit/0).
 
-shout_cannot_accept() ->
+shout_at_the_limit() ->
     0 = build(?BUILD ++ "../examples/shout.ern"),
     Server = open_port({spawn, "sh -c 'ulimit -n 64 && exec ../bin/ern run build/shout.erc'"},
                        [exit_status, stderr_to_stdout, binary]),
-    {os_pid, OsPid} = erlang:port_info(Server, os_pid),
     try
         Port = listening_port(Server),
         ern_harness:step({held, Port}),
-        Sockets = held(Port, erlang:monotonic_time(millisecond) + ern_harness:wait_ms(), []),
-        {Status, Said} = ern_harness:collected(Server, 1),
+        Sockets = held(Server, Port, erlang:monotonic_time(millisecond) + ern_harness:wait_ms(),
+                       [], <<>>),
         [gen_tcp:close(Socket) || Socket <- Sockets],
-        ?assertEqual({1, match},
-                     {Status, re:run(Said, "shout: cannot accept: too many open files\n",
-                                     [{capture, none}])})
+        Socket = ern_harness:connected(Port, [{packet, line}]),
+        ok = gen_tcp:send(Socket, <<"after\n">>),
+        ?assertEqual({ok, <<"AFTER\n">>}, ern_harness:received(Socket, 0)),
+        gen_tcp:close(Socket),
+        ?assertEqual(running, receive {Server, {exit_status, Status}} -> Status
+                              after 0 -> running
+                              end)
     after
-        os:cmd("kill " ++ integer_to_list(OsPid)),
-        try port_close(Server) catch _:_ -> true end
+        ern_harness:closed(Server)
     end.
 
-%% Connections to Port, opened and held until one is refused, as it is
-%% once the server that listens there has ended, or until Deadline.
-held(Port, Deadline, Sockets) ->
-    Remaining = Deadline - erlang:monotonic_time(millisecond),
-    case Remaining > 0
-         andalso gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}], Remaining) of
-        {ok, Socket} -> held(Port, Deadline, [Socket | Sockets]);
-        _ -> Sockets
+%% Connections to the server the port Server runs at Port, each opened and
+%% answered a line, held until the server says it cannot accept at the
+%% limit, or until Deadline, which fails the test.
+held(Server, Port, Deadline, Sockets, Said) ->
+    Remaining = max(Deadline - erlang:monotonic_time(millisecond), 0),
+    {ok, Socket} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, true}, {packet, line}],
+                                   Remaining),
+    ok = gen_tcp:send(Socket, <<"x\n">>),
+    answered(Server, Port, Deadline, Socket, [Socket | Sockets], Said).
+
+answered(Server, Port, Deadline, Socket, Sockets, Said) ->
+    receive
+        {tcp, Socket, <<"X\n">>} ->
+            held(Server, Port, Deadline, Sockets, Said);
+        {Server, {data, Bytes}} ->
+            More = <<Said/binary, Bytes/binary>>,
+            case binary:match(More, <<"shout: cannot accept now: too many open files\n">>) of
+                nomatch -> answered(Server, Port, Deadline, Socket, Sockets, More);
+                _ -> Sockets
+            end
+    after max(Deadline - erlang:monotonic_time(millisecond), 0) ->
+        erlang:error({not_at_the_limit, length(Sockets), Said})
     end.
 
 %% The port a server the port runs says it listens on, once its line has

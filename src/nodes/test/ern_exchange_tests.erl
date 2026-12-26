@@ -1037,7 +1037,7 @@ reach_without_its_function_test() ->
 reach_at_a_full_table_test_() ->
     {timeout, 60,
      fun() ->
-         ?assertEqual({{failed, {'Other', <<"error:system_limit">>}}, true, []},
+         ?assertEqual({{failed, {'AtLimit', <<"error:system_limit">>}}, true, []},
                       ern_helpers:in_a_small_host(?MODULE, reach_at_a_full_table, []))
      end}.
 

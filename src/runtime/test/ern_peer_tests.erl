@@ -296,9 +296,10 @@ set_utilization_test() ->
     ?assertEqual(none, ern_rt:program_utilization()).
 
 %% report §12.6: a frame whose fields are not those of its kind is one the
-%% gateway cannot read: an answer that names no spawn's outcome, a
-%% `NotLoaded` without what the peer lacked, with text in its place, or
-%% with a lack of no kind or whose name is not UTF-8 (§8.7, Appendix E.1),
+%% gateway cannot read: an answer that names no spawn's outcome, an
+%% `AtLimit` whose text is not UTF-8, a `NotLoaded` without what the peer
+%% lacked, with text in its place, or with a lack of no kind or whose name
+%% is not UTF-8 (§8.7, Appendix E.1),
 %% or a process of another node than the peer's, a find
 %% whose name is no text,
 %% a message to an adapted address another node made, and a telling whose
@@ -316,6 +317,8 @@ faulty_fields_test() ->
         Wrap = fun(Message) -> Message end,
         [?assertEqual(unreadable, ern_peer:frame(self(), Body))
          || Body <- [{answer, make_ref(), garbage}, {answer, make_ref(), {failed, 'Other'}},
+                     {answer, make_ref(), {failed, 'AtLimit'}},
+                     {answer, make_ref(), {failed, {'AtLimit', <<255>>}}},
                      {answer, make_ref(), {failed, 'NotLoaded'}},
                      {answer, make_ref(), {failed, {'NotLoaded', <<255>>}}},
                      {answer, make_ref(), {failed, {'NotLoaded', {binding, <<255>>}}}},

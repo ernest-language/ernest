@@ -7,8 +7,8 @@ Complete Ernest programs, each read in one sitting. *Bread and butter* is work y
 | Program | What it is | What it shows | Lines |
 |---|---|---|---|
 | [`hello.ern`](hello.ern) | the smallest program | `main`, and a mailbox that receives nothing | 2 |
-| [`shout.ern`](shout.ern) | a TCP server that answers each line in capitals; it serves until stopped | a socket as a process, a process for each connection, a line read at a time with a limit | 58 |
 | [`wc.ern`](wc.ern) | lines, words and bytes of the files named, as `wc` counts them | the command line, files, errors as values, `<-`, a record with an operator of its own, an exit status | 62 |
+| [`shout.ern`](shout.ern) | a TCP server that answers each line in capitals; it serves until stopped | a socket as a process, a process for each connection, a line read at a time with a limit | 63 |
 | [`word_frequency.ern`](word_frequency.ern) | the words of the file named, counted by one function over two kinds of map | an operations record filled from a module, a requirement the fill supplies, a sort by a key | 69 |
 | [`file_sync.ern`](file_sync.ern) | each new or changed file of two directories copied to the other; it runs until stopped | two processes that learn each other's address from a message, the file system, a program's own tests | 184 |
 | [`snake.ern`](snake.ern) | a snake game at a terminal | a world that is one value, ticks kept to a deadline, keys as messages, randomness passed as a seed | 327 |

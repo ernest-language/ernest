@@ -67,11 +67,8 @@ at a commit, by the release the review came before:
 - **354. A shown constructor's whole name**, built (issue 121, the log's *A Shown Constructor's
   Whole Name, Decided* and *How Far a Whole Name Is Accepted, Decided*).
 
-- **356. The errors of `Io.Error`** (issue 123, the log's *A Broken Certificate Is `BadFile`,
-  Decided*, *`Io.Error` Gains `NotEmpty`, Decided*, *A Host's Limit Is `AtLimit`, Decided* and
-  *A Path of the Wrong Kind Is `NotAFile`, Decided*, all of 2026-12-26). `Io.Error` gains
-  `BadFile(text)`, `NotEmpty` and `AtLimit(text)`, and `Fs` answers `NotAFile` where E.17 named
-  two of the host's texts. It is one build with item 381, so that the listing changes once.
+- **356. The errors of `Io.Error`**, built (issue 123, the log's *The Errors of `Io.Error`,
+  Built*).
 
 - **363. A `use` reaches the type of its target's name** (issue 126, the log's *A `use` Reaches
   the Type of Its Target's Name, Decided*). A `use` whose target shares its namespace with a
@@ -107,13 +104,7 @@ at a commit, by the release the review came before:
 
 - **378. A reader of a module's doc blocks**, built (issue 144, the same entry).
 
-- **381. A name too long matched by its type** (issue 146, the log's *A Name Too Long Matched
-  by Its Type, Decided*). 0.16.1 answers a name longer than the host holds with
-  `Other("file name too long")`, so a program that tells it apart matches the host's words,
-  and ernest-httpd 0.7.0 answers 500 where it answered 404. E.1's `Io.Error` gains
-  `NameTooLong`, whose `Io.errorText` is `file name too long`, and E.17 says `Fs` answers it;
-  `Code.load` and `Os.start` answer it through the same mapping. The report's sentences are
-  written first.
+- **381. A name too long matched by its type**, built (issue 146, the same entry).
 
 - **382. A failed build's release line across a minor** (the log's *A Failed Build's Release
   Line Across a Minor, Decided*). §11.9 writes a line where a module does not compile and its

@@ -3523,7 +3523,8 @@ compiler_modules() ->
     [ern_ast, ern_bitspec, ern_bound, ern_canonical, ern_char, ern_chunk, ern_compile,
      ern_descriptor, ern_diagnostic, ern_docs, ern_emitter, ern_exhaust, ern_format,
      ern_interface, ern_job, ern_lexer, ern_literal, ern_namespace, ern_parser, ern_prelude,
-     ern_pretty, ern_resolve, ern_scope, ern_tree, ern_typecheck, ern_types, ern_build].
+     ern_pretty, ern_private_dir, ern_resolve, ern_scope, ern_tree, ern_typecheck, ern_types,
+     ern_build].
 
 %% Report §11.1, §11.2: the build of ern, its version and a hash of the
 %% modules that compile, so that a compiler changed under one version is

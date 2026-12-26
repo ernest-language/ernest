@@ -6560,13 +6560,16 @@ path(File) ->
     {'Path', unicode:characters_to_binary(File)}.
 
 %% An Io.Error as the build gives a file's reason, the host's where it has
-%% one.
+%% one, and the text of one that holds it, a limit's among them (report
+%% Appendix E.1).
 file_error('NotFound') -> enoent;
 file_error('Denied') -> eacces;
 file_error('NotAFile') -> unopened;
 file_error('Invalid') -> einval;
+file_error('NameTooLong') -> enametoolong;
 file_error('Timeout') -> {text, "the shell's own node did not answer"};
-file_error({'Other', Text}) -> {text, unicode:characters_to_list(Text)};
+file_error({Tag, Text}) when Tag =:= 'Other'; Tag =:= 'AtLimit' ->
+    {text, unicode:characters_to_list(Text)};
 file_error(Error) when is_atom(Error) -> {text, atom_to_list(Error)}.
 
 %% The toolchain's version text (ern_release), which the start line names

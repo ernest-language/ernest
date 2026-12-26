@@ -664,9 +664,10 @@ frame(From, {answer, Ref, {spawned, Pid} = Answer})
     answered(From, Ref, Answer);
 frame(From, {answer, Ref, {failed, 'Unreachable'} = Answer}) when is_reference(Ref) ->
     answered(From, Ref, Answer);
-%% report §12.6: a peer's reason, its words, and what it lacked, the names
-%% of a lack/0, read as UTF-8 as a site is
-frame(From, {answer, Ref, {failed, {'Other', Text}} = Answer}) when is_reference(Ref) ->
+%% report §12.6: a peer's reason, its words, a limit's words, and what it
+%% lacked, the names of a lack/0, read as UTF-8 as a site is
+frame(From, {answer, Ref, {failed, {Tag, Text}} = Answer})
+  when is_reference(Ref), Tag =:= 'Other' orelse Tag =:= 'AtLimit' ->
     case is_text(Text) of
         true -> answered(From, Ref, Answer);
         false -> unreadable
@@ -772,7 +773,7 @@ watchers_told({Alias, MonitorRef}) ->
 %% code of the unit that runs it reads it (ern_code:called/1), its row
 %% keeping the peer's node, which its fault's line names (§11.2); else
 %% `NotLoaded(text)`, `text` what this node lacked, the first met,
-%% `Unreachable` where no run is in progress to start it, or `Other` with
+%% `Unreachable` where no run is in progress to start it, or `AtLimit` with
 %% the host's class and reason where its table of processes is full
 %% (ern_io:limited/0), answered as a spawn of its own faults, since the
 %% peer's spawn faults for nothing the peer does (§7.4, §12.5, Appendix
@@ -791,7 +792,7 @@ spawned_here({found, Function, Unit, {Bindings, Foreigns}}, Ref, From, Monitored
 %% with what this node lacked, or `Unreachable` where no run is in progress
 %% to start it, or where the compute's note has gone before its process could
 %% start, its caller no longer waiting, or never was written, the compute
-%% having come between two runs (ern_rt:asked_of_run/1), or `Other` where
+%% having come between two runs (ern_rt:asked_of_run/1), or `AtLimit` where
 %% its table of processes is full (ern_io:limited/0).
 computed_here({found, Function, Unit, {Bindings, Foreigns}}, Alias, From, Site) ->
     case started_here(compute, Unit, Foreigns, Site,
@@ -884,10 +885,11 @@ is_text(Text) ->
 
 %% Report §8.7, §12.5: a spawn or a compute frame, read by frame/2 and handed to
 %% the exchange, that this node starts no process for, answered with Error,
-%% `NotLoaded(text)` or `Other(text)`, as frame/2 answers one; and what the
-%% node says of it, Lacked being what it lacked or why it did not start it.
--spec failed(pid(), #spawn{} | #compute{}, {'NotLoaded', lack()} | {'Other', binary()},
-             iodata()) ->
+%% `NotLoaded(text)`, `AtLimit(text)` or `Other(text)`, as frame/2 answers
+%% one; and what the node says of it, Lacked being what it lacked or why it
+%% did not start it.
+-spec failed(pid(), #spawn{} | #compute{},
+             {'NotLoaded', lack()} | {'AtLimit' | 'Other', binary()}, iodata()) ->
           {not_loaded, spawn | compute, binary(), iodata()}.
 failed(From, #spawn{ref = Ref} = Body, Error, Lacked) ->
     erlang:send({ern_gateway, node(From)},

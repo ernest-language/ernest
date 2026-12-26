@@ -53,9 +53,21 @@
 ///   `Os.resize` runs under no terminal.
 /// - `NotAFile`: a path names something other than what the function works on:
 ///   a regular file; for `Fs.append`, a regular file or a device; for
-///   `Fs.list`, a directory.
+///   `Fs.list`, a directory. Or it ends in a separator where a file is to be
+///   made, or `Fs.rename` may not replace what it names with what its first
+///   path names, a directory with anything else or anything else with a
+///   directory.
 /// - `Exists`: the path already names something, where the operation needs the
 ///   path free, as when a directory to be made is already there.
+/// - `NotEmpty`: a directory that `Fs.remove` may remove only empty holds an
+///   entry.
+/// - `NameTooLong`: a path has a name longer than the host holds, or is longer
+///   as a whole than the host holds.
+/// - `BadFile(text)`: a file or a directory given beside what the function works
+///   on, which the host cannot use: a socket's file of certificates or of a
+///   key (`Tcp.listenTls`, `Tcp.connectTls`), or the directory a program is to
+///   run in (`Os.start`). `text` is its name and what is wrong, on one line,
+///   `"key.pem: not a key"`.
 /// - `NotUtf8(bytes)`: text that is not UTF-8, such as a name or the target of
 ///   a link, with its bytes.
 /// - `Invalid`: an argument the host cannot take, such as one that holds
@@ -74,9 +86,12 @@
 ///   and the peer lacks the module or the function in it, or the peer's host
 ///   refused to load the module. `text` says what the peer lacked and names
 ///   the peer, `"the binding M.limit has no value on the peer b"`.
+/// - `AtLimit(text)`: one of the host's limits leaves no room for the request,
+///   which may succeed once something is given back. `text` is the limit in
+///   the host's words, `"too many open files"`, or `"error:system_limit"` for
+///   a full table of processes or of ports.
 /// - `Other(text)`: another reason, in the host's words, `"address already in
-///   use"`. For a file the host refuses, the file's name and what is wrong on
-///   one line, `"key.pem: not a key"` (`Tcp.listenTls`).
+///   use"`.
 ///
 /// ### Examples
 ///
@@ -97,6 +112,9 @@ export type Error =
   | NotATerminal
   | NotAFile
   | Exists
+  | NotEmpty
+  | NameTooLong
+  | BadFile(String)
   | NotUtf8(Bytes)
   | Invalid
   | NotListed
@@ -104,6 +122,7 @@ export type Error =
   | NotOffered
   | OtherType
   | NotLoaded(String)
+  | AtLimit(String)
   | Other(String)
 
 // What standard input takes.
@@ -342,8 +361,8 @@ export fn debug(value : a) : a needs a.show = {
 
 /// The error in words, to stand after a program's own words:
 /// `no such file or directory` for `NotFound`, `timed out` for `Timeout`, and
-/// `not UTF-8` for `NotUtf8`, without its bytes. `NotLoaded(text)` and
-/// `Other(text)` are their `text`.
+/// `not UTF-8` for `NotUtf8`, without its bytes. `BadFile(text)`,
+/// `NotLoaded(text)`, `AtLimit(text)` and `Other(text)` are their `text`.
 ///
 /// A program words the cases it cares about by its own `match` and leaves
 /// the rest to `errorText`.
@@ -384,6 +403,9 @@ export fn errorText(error : Error) : String =
       | NotATerminal -> "not a terminal"
       | NotAFile -> "the wrong kind of file"
       | Exists -> "already exists"
+      | NotEmpty -> "directory not empty"
+      | NameTooLong -> "file name too long"
+      | BadFile(text) -> text
       | NotUtf8(_) -> "not UTF-8"
       | Invalid -> "invalid argument"
       | NotListed -> "not listed"
@@ -391,5 +413,6 @@ export fn errorText(error : Error) : String =
       | NotOffered -> "not offered"
       | OtherType -> "offered at another type"
       | NotLoaded(text) -> text
+      | AtLimit(text) -> text
       | Other(text) -> text
     }

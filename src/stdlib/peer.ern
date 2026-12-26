@@ -191,9 +191,9 @@ export foreign fn find(service : Service(m), ms : Int) : Either(Io.Error, Addres
 /// not reach never keeps `f` from running on a peer. A process whose answer
 /// came too late is killed as the answer comes. Where the connection was lost
 /// meanwhile, the process runs on. A spawn meets `NotListed`, `Unreachable`,
-/// `Timeout`, `NotLoaded` and `Other`. It meets `Other` where the peer cannot
-/// take the code it was sent. `spawn` is called only by its name, and is not a
-/// value.
+/// `Timeout`, `NotLoaded`, `AtLimit` where the peer's table of processes is
+/// full, and `Other` where the peer cannot take the code it was sent. `spawn`
+/// is called only by its name, and is not a value.
 export foreign fn spawn(name : String,
                         f : () -> Unit receiving m,
                         ms : Int) : Either(Io.Error, Address(m)) =
@@ -229,9 +229,9 @@ export foreign fn spawnMonitored(name : String,
 /// `Left(Other("the process ended with its program"))`. Where the
 /// time runs out, or the caller ends or restarts while it waits, the process
 /// is killed if it still runs. Where the connection was lost, the process runs
-/// on. A compute meets `NotListed`, `Unreachable`, `Timeout`, `NotLoaded` and
-/// `Other`. `compute` is called only by its name, and is not a value. Work on
-/// the running node is `f()`.
+/// on. A compute meets `NotListed`, `Unreachable`, `Timeout`, `NotLoaded`,
+/// `AtLimit` and `Other`, as a spawn does. `compute` is called only by its name,
+/// and is not a value. Work on the running node is `f()`.
 ///
 /// ### Errors
 ///

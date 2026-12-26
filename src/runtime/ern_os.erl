@@ -85,7 +85,7 @@ serve(Os) ->
 %% Report §6.9, Appendix E.23: the program's process, its site the function
 %% that started it, known to the runtime before it starts the program.
 %% Report §7.4, §12.5: where the host's table of processes is full, it
-%% cannot be made, and the start answers `Left(Other("error:system_limit"))`,
+%% cannot be made, and the start answers `Left(AtLimit("error:system_limit"))`,
 %% this process living on.
 %%
 %% Report §7.4, Appendix E.23: the process traps exits, so that its
@@ -122,10 +122,11 @@ site({terminal, _}) -> <<"Os.startTerminal">>.
 %% `pipes`, or `{terminal, Size}` with Size `Terminal.Size(rows,
 %% columns)`. Report Appendix E.23: what the host cannot take, and a count
 %% of rows or columns it cannot take, are `Left(Invalid)`. Report §12.5,
-%% §12, Appendix E.23: a host that holds as many ports as its limit, or as
+%% §12, Appendix E.1: a host that holds as many ports as its limit, or as
 %% many files as the operating system's, refuses the helper's, and the
-%% start answers that refusal in the host's words, as Tcp answers its own;
-%% any other failure to open the helper is the helper's. Report §7.4,
+%% start answers `Left(AtLimit(text))`, as Tcp answers its own
+%% (ern_io:host_error/2); any other failure to open the helper is the
+%% helper's. Report §7.4,
 %% §12.5: the program's writer is made with the helper's port, and where
 %% the host's table of processes is full, the start answers as one whose
 %% process cannot be made, the port closed.
@@ -1029,13 +1030,19 @@ die_with(Program, ExitReason) ->
 %% Report Appendix E.23: why the program's terminal could not be opened, by
 %% the error's name the helper sends, a reason of the host's for which the
 %% program is neither missing nor denied, or the host's words on one line
-%% (ern_io:helper_error/2).
+%% (ern_io:helper_error/2); report Appendix E.1, §12: `AtLimit` at the
+%% limit of open files.
 no_terminal(Name) ->
-    ern_io:helper_error(Name, fun ern_io:other/2).
+    ern_io:helper_error(Name, fun terminal_error/2).
+
+terminal_error(Limit, Describe) when Limit =:= emfile; Limit =:= enfile ->
+    ern_io:host_error(Limit, Describe);
+terminal_error(Error, Describe) ->
+    ern_io:other(Error, Describe).
 
 %% Report Appendix E.23, E.17: a working directory the helper could not
-%% enter, the directory and Io.errorText of the answer Fs gives for its
-%% path on one line (ern_io:path_error/2), `build: no such file or
+%% enter, BadFile(text), the directory and Io.errorText of the answer Fs
+%% gives for its path on one line (ern_io:path_error/2), `build: no such file or
 %% directory`, by the error's name the helper sends; a path that names
 %% something other than a directory answers NotAFile, as Fs.list answers
 %% it, where the host says enotdir of it and of a path through a file

@@ -64,12 +64,15 @@ refusal(File, Error) when is_list(File) ->
 refusal(File, Error) ->
     undecoded_text(File) ++ ": " ++ reason(Error).
 
-%% Report §11: the words for why a file was not read, as a refusal says
-%% them after its name: `is no regular file` where its name reaches none
-%% (regular_bytes/1), a text of the job's own, or the host's reason.
+%% Report §11: the words for why a file was not read or written, as a
+%% refusal says them after its name: `is no regular file` where its name
+%% reaches none (regular_bytes/1), a text of the job's own, the words of
+%% `Io.errorText` for `NotAFile` where a directory stands where a file is
+%% to be (Appendix E.1, E.17), or the host's reason.
 -spec reason(term()) -> string().
 reason(unopened) -> "is no regular file";
 reason({text, Text}) -> Text;
+reason(eisdir) -> "the wrong kind of file";
 reason(Error) -> file:format_error(Error).
 
 %% Report §11: what a path a job is given reaches, a link followed, read
@@ -534,7 +537,7 @@ renamed(File, Place, Beside, Data, Mode) ->
         {error, Error} ->
             _ = file:close(Device),
             _ = file:delete(New),
-            fail(shown(File) ++ ": " ++ file:format_error(Error))
+            fail(shown(File) ++ ": " ++ reason(Error))
     end.
 
 %% Whether a file written with Mode, as write_output/3 takes one, is one
@@ -616,33 +619,15 @@ make_dirs(File) ->
     end.
 
 %% Report §8.3, §11.2: a directory made here or not at all, and its
-%% owner's alone before anything is written in it, so that no one else can
-%% open a file there or put a link where a job writes; what another put in
-%% it before it was its owner's alone would be written through, a link
-%% among them, so it must hold nothing then, as ern_fs:private/1 checks
-%% for the runtime, which the compiler's modules do not call
-%% (ern_build:compiler_modules/0). It keeps the set-group-ID bit that a
-%% directory with one gives it, by which a file made in it has the group a
-%% file beside it has. `exists` where something stands at its path, and
-%% otherwise why it was not made.
+%% owner's alone before anything is written in it, holding nothing then
+%% (ern_private_dir:made/1). `exists` where something stands at its path,
+%% and otherwise why it was not made, in words.
 -spec make_private_dir(file:filename()) -> ok | exists | {error, string()}.
 make_private_dir(Dir) ->
-    case file:make_dir(Dir) of
-        ok ->
-            GroupBit = case file:read_file_info(Dir, [raw]) of
-                           {ok, #file_info{mode = Made}} -> Made band 8#2000;
-                           {error, _} -> 0
-                       end,
-            case {file:change_mode(Dir, 8#700 bor GroupBit), file:list_dir_all(Dir)} of
-                {ok, {ok, []}} -> ok;
-                {ok, {ok, _}} -> {error, "it was written to by another as it was made"};
-                {ok, {error, Error}} -> {error, file:format_error(Error)};
-                {{error, Error}, _} -> {error, file:format_error(Error)}
-            end;
-        {error, eexist} ->
-            exists;
-        {error, Error} ->
-            {error, file:format_error(Error)}
+    case ern_private_dir:made(Dir) of
+        held -> {error, "it was written to by another as it was made"};
+        {error, Error} -> {error, file:format_error(Error)};
+        Made -> Made
     end.
 
 %% A file removed, where it is there, and else refused with the host's

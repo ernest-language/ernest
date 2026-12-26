@@ -1615,9 +1615,9 @@ computed_trace(Trace, Site) ->
 %% fault crosses as the peer's #fault{}, of which the caller takes the
 %% cause, the trace and the callee, each text, and only where each is
 %% UTF-8, since the caller's fault is reported as text (§11.2); `Other`'s
-%% text so too, and the names of what `NotLoaded` says the peer lacked, of
-%% which compute/4 makes its text, as a spawn's answer is read
-%% (ern_peer:frame/2); an answer of another shape, or a fault or a failure
+%% and `AtLimit`'s text so too, and the names of what `NotLoaded` says the
+%% peer lacked, of which compute/4 makes its text, as a spawn's answer is
+%% read (ern_peer:frame/2); an answer of another shape, or a fault or a failure
 %% that is not text, is none a peer's runtime writes, and answers `Other`
 %% with this node's reason. The answer comes through the caller's alias and
 %% not through the gateway, which ends the connection of a peer whose frame
@@ -1629,9 +1629,9 @@ answer_taken(Message) ->
             {'Right', Value};
         {_, failed, 'Unreachable'} ->
             {'Left', 'Unreachable'};
-        {_, failed, {'Other', Text}} ->
+        {_, failed, {Tag, Text}} when Tag =:= 'Other'; Tag =:= 'AtLimit' ->
             case is_text(Text) of
-                true -> {'Left', {'Other', Text}};
+                true -> {'Left', {Tag, Text}};
                 false -> unreadable_answer()
             end;
         {_, failed, {'NotLoaded', Lack}} ->
@@ -7559,9 +7559,11 @@ note_compute(Caller, Alias) ->
 %% answered, its note let go as an answer given here lets it go:
 %% `NotLoaded(text)` with what this node lacked, `Other(text)` with this
 %% node's reason where the exchange brought its function and it did not run
-%% it, or `Unreachable` where no run is in progress to start it
-%% (asked_of_run/1). Between two launches there is no table, and no note.
--spec computed(reference(), {'NotLoaded', ern_peer:lack()} | 'Unreachable' | {'Other', binary()}) ->
+%% it, `AtLimit(text)` where its table of processes is full, or
+%% `Unreachable` where no run is in progress to start it (asked_of_run/1).
+%% Between two launches there is no table, and no note.
+-spec computed(reference(),
+               {'NotLoaded', ern_peer:lack()} | 'Unreachable' | {'AtLimit' | 'Other', binary()}) ->
           ok.
 computed(Alias, Error) ->
     try dropped_note(Alias) catch error:badarg -> false end,

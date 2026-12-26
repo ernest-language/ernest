@@ -1012,11 +1012,12 @@ export fn main() : Unit =
                  finished([?ERN, " run --config-dir ", Node, " ", Program, " 2>&1"])).
 
 %% report §12.5, Appendix E.23, E.18: at a full table of ports, which a
-%% node's `limits` makes small, `Tcp.listen` answers the host's refusal,
+%% node's `limits` makes small, `Tcp.listen` answers the host's limit,
 %% and `Tcp.connect`, `Tcp.accept`, `Os.start`, `Os.startTerminal` and
-%% `Os.run` answer it in the same words, `Left(Other("a system limit was
-%% hit, probably not enough ports"))`; listeners closed and ended give
-%% their ports back, and the next connect, accept and run open theirs.
+%% `Os.run` answer it in the same words, `Left(AtLimit("error:system_limit"))`
+%% (Appendix E.1), where they answered `Other` in the host's words of a
+%% full table of ports; listeners closed and ended give their ports back,
+%% and the next connect, accept and run open theirs.
 %% A regression test, written after the fix: `Os.start` took the host's
 %% refusal for its helper's failure, and faulted; `Tcp.connect` and
 %% `Tcp.accept` written after the code. It does not cover a read of
@@ -1100,7 +1101,7 @@ export fn main() : Unit receiving Down =
     ern_harness:prints(Node, "after a close: Right(0)\n"),
     ?assertEqual(0, Wait()),
     {Out, _} = ern_harness:said(Node),
-    Refused = "Io.Other(\"a system limit was hit, probably not enough ports\")",
+    Refused = "Io.AtLimit(\"error:system_limit\")",
     ?assertEqual(["client: Right(Unit)", "listen: " ++ Refused,
                   "connect: Left(" ++ Refused ++ ")", "accept: Left(" ++ Refused ++ ")",
                   "start: Left(" ++ Refused ++ ")", "startTerminal: Left(" ++ Refused ++ ")",
@@ -1172,7 +1173,7 @@ export fn main() : Unit receiving Down = {
 %% reaper's spawn, and the clock's delivery of an alarm, whose recipient
 %% faults at its `receive`, fault with `Fault("error:system_limit")`, and
 %% the per-request processes of `Fs`, `Tcp` and `Os` answer
-%% `Left(Other("error:system_limit"))`. A probe takes each step at the full
+%% `Left(AtLimit("error:system_limit"))`. A probe takes each step at the full
 %% table, asking the entry process for it, and where it faults `restarting`
 %% runs it again in the same process, so that the table stays full; each
 %% kind is asked twice, the process that took it answering again. Report
@@ -1337,7 +1338,7 @@ export fn main() : Unit = {
     0 = ern_harness:built(["--build-root", filename:join(Base, "build"), Source]),
     ?assertEqual(0, (ern_harness:start(Node, filename:join([Base, "build", "full.erc"]), []))()),
     {Out, Err} = ern_harness:said(Node),
-    Limited = "Left(Io.Other(\"error:system_limit\"))",
+    Limited = "Left(Io.AtLimit(\"error:system_limit\"))",
     ?assertEqual(lists:append([["step " ++ integer_to_list(Step)]
                                ++ [Limited || Step >= 2, Step =< 9]
                                || Step <- lists:seq(0, 12)])
@@ -1452,7 +1453,7 @@ export fn main() : Unit receiving Down =
 
 %% report §7.4, §12.5, Appendix E.18: a request over TLS at a full table of
 %% processes, which leaves room for its own worker but not for the host's
-%% TLS, answers `Left(Other("error:system_limit"))`, the host's own
+%% TLS, answers `Left(AtLimit("error:system_limit"))`, the host's own
 %% reports not written: a `connectTls`, whose connection's processes
 %% the host's TLS cannot start, an `accept` on a listener over TLS, which
 %% starts them as it takes the connection, and a `listenTls` after the
@@ -1539,7 +1540,7 @@ fn requested(door : Address(Tcp.ListenerMsg), port : Int) : Unit = {
                         Certificate, " ", Key, " 2>&1"])}
             end || {Request, Free} <- Cases],
     try
-        [?assertEqual({Request, Free, {0, ["Left(Io.Other(\"error:system_limit\"))"]}},
+        [?assertEqual({Request, Free, {0, ["Left(Io.AtLimit(\"error:system_limit\"))"]}},
                       {Request, Free, lines_said(Run())})
          || {Request, Free, Run} <- Runs]
     after
@@ -1548,7 +1549,7 @@ fn requested(door : Address(Tcp.ListenerMsg), port : Int) : Unit = {
 
 %% report §7.4, §12.5, Appendix E.23: a start at a table of processes with
 %% room for the program's process but not for its writer answers
-%% `Left(Other("error:system_limit"))`, as a start whose process cannot be
+%% `Left(AtLimit("error:system_limit"))`, as a start whose process cannot be
 %% made does (full_process_table_test_), and with room for both it starts.
 %% A regression test, written with the code: the code before made no
 %% writer, and a start with room for one process started
@@ -1556,7 +1557,7 @@ start_at_a_full_table_test_() ->
     ern_harness:nodes_test({waits, 3}, fun start_at_a_full_table/1).
 
 start_at_a_full_table(Base) ->
-    ?assertEqual([{1, {0, ["Io.Other(\"error:system_limit\")"]}}, {2, {0, ["started"]}}],
+    ?assertEqual([{1, {0, ["Io.AtLimit(\"error:system_limit\")"]}}, {2, {0, ["started"]}}],
                  full_table_said(Base, "full_start", <<"a start">>, <<"
     match Os.start(Os.command(\"true\", [])) {
         Right(_) -> Io.println(\"started\")
@@ -1566,13 +1567,13 @@ start_at_a_full_table(Base) ->
 %% report §12.5, Appendix E.17: an open at a table of processes with no
 %% room for the file system's own process for the request, or with room
 %% for it but not for the open file's, answers
-%% `Left(Other("error:system_limit"))`, and with room for both it opens.
+%% `Left(AtLimit("error:system_limit"))`, and with room for both it opens.
 %% Written with the code
 open_at_a_full_table_test_() ->
     ern_harness:nodes_test({waits, 4}, fun open_at_a_full_table/1).
 
 open_at_a_full_table(Base) ->
-    Limited = {0, ["Io.Other(\"error:system_limit\")"]},
+    Limited = {0, ["Io.AtLimit(\"error:system_limit\")"]},
     ?assertEqual([{0, Limited}, {1, Limited}, {2, {0, ["opened"]}}],
                  full_table_said(Base, "full_open", <<"an open">>, <<"
     match Fs.open(Path(\"/proc/cpuinfo\"), 5000) {
@@ -1794,7 +1795,7 @@ served(Listener) ->
 %% full serves the peer connected before it filled: a spawn of a function
 %% the node holds, which its reaper cannot start, and one of a function it
 %% lacks, whose arrival the host's compiler cannot be started for, each
-%% answers `Left(Other("error:system_limit"))`, and once room is made each
+%% answers `Left(AtLimit("error:system_limit"))`, and once room is made each
 %% starts, the gateway, its worker for the peer and the exchange living
 %% on. The host's own reports of the refused spawns are not written.
 %%
@@ -1887,8 +1888,8 @@ export fn main() : Unit =
     ern_harness:stop(Store, WaitStore),
     {Out, _} = ern_harness:said(Desk),
     {_, StoreErr} = ern_harness:said(Store),
-    ?assertEqual(["held: Io.Other(\"error:system_limit\")",
-                  "lacked: Io.Other(\"error:system_limit\")",
+    ?assertEqual(["held: Io.AtLimit(\"error:system_limit\")",
+                  "lacked: Io.AtLimit(\"error:system_limit\")",
                   "held after: Right", "lacked after: Right", ""],
                  string:split(Out, "\n", all)),
     ?assertEqual(nomatch, string:find(StoreErr, "Too many processes")),

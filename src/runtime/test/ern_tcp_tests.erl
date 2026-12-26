@@ -190,13 +190,13 @@ connect_bounds_the_look_up_test() ->
     ?assertEqual([{'Right', false}, {Timeout, true}, {Timeout, true}], ern_waits:wait(asked)).
 
 %% report Appendix E.18, §12.5: a connect whose name's look-up the full table
-%% of processes leaves no room for answers `Left(Other("error:system_limit"))`,
+%% of processes leaves no room for answers `Left(AtLimit("error:system_limit"))`,
 %% as one it leaves no room for at all does. The table has room for one
 %% process at the first connect, and for none at the second
 connect_at_a_full_table_test_() ->
     {timeout, 60,
      fun() ->
-         Limited = {'Left', {'Other', <<"error:system_limit">>}},
+         Limited = {'Left', {'AtLimit', <<"error:system_limit">>}},
          ?assertEqual([Limited, Limited],
                       ern_helpers:in_a_small_host(?MODULE, connected_at_a_full_table, []))
      end}.
@@ -948,8 +948,8 @@ spawned(Pid) ->
     Worker.
 
 %% Appendix E.18, report §12: at the operating system's limit of open
-%% files an accept with no connection waiting answers the host's refusal,
-%% `Left(Other("too many open files"))`, at once, since the host takes the
+%% files an accept with no connection waiting answers the host's limit,
+%% `Left(AtLimit("too many open files"))`, at once, since the host takes the
 %% descriptor before it waits for a connection, and so does an
 %% `acceptForever`, which waits without a limit; and a connection that comes
 %% meanwhile waits in the listener's backlog for a later accept, which
@@ -957,7 +957,8 @@ spawned(Pid) ->
 %% host of its own under `ulimit -n`, at_the_file_limit/0, and this host is
 %% its client. A regression test, written after the sentence, whose probe
 %% found the host answering so, its `acceptForever` written with the
-%% function; it does not cover a listener over TLS, nor the system's own
+%% function, and its answer `Other` in the same words before `AtLimit`; it
+%% does not cover a listener over TLS, nor the system's own
 %% limit of files, `enfile`
 accept_at_the_file_limit_test_() ->
     {timeout, 60, fun accept_at_the_file_limit/0}.
@@ -977,8 +978,8 @@ accept_at_the_file_limit() ->
                                    [binary, {active, false}], 5000),
     ok = gen_tcp:send(Socket, <<"x">>),
     true = port_command(Erl, "connected\n"),
-    _ = next_line(Erl, <<"accept: {'Left',{'Other',<<\"too many open files\">>}}">>),
-    _ = next_line(Erl, <<"forever: {'Left',{'Other',<<\"too many open files\">>}}">>),
+    _ = next_line(Erl, <<"accept: {'Left',{'AtLimit',<<\"too many open files\">>}}">>),
+    _ = next_line(Erl, <<"forever: {'Left',{'AtLimit',<<\"too many open files\">>}}">>),
     <<"took: ", Took/binary>> = next_line(Erl, <<"took: ">>),
     _ = next_line(Erl, <<"later: {'Right',<<\"x\">>}">>),
     Status = receive {Erl, {exit_status, Exit}} -> Exit after 20000 -> none end,
@@ -1045,7 +1046,7 @@ at_the_file_limit() ->
 filled(Listeners) ->
     case listen(0) of
         {'Right', Listener} -> filled([Listener | Listeners]);
-        {'Left', {'Other', <<"too many open files">>}} -> Listeners
+        {'Left', {'AtLimit', <<"too many open files">>}} -> Listeners
     end.
 
 %% A listener closed and ended, its file given back.
@@ -4249,8 +4250,9 @@ tls_read_forever_waits_for_the_handshake_test() ->
 %% was the host's words; and, written after the code, a file it could not
 %% read answered `Fs`'s answer bare, as a port refused answers, naming no
 %% file; and, written before the code, the text wrote the answer's
-%% constructor, `missing.key: NotFound`. It does not cover a key of a kind
-%% the host does not take, `not a key`
+%% constructor, `missing.key: NotFound`; and each answer that is now
+%% `BadFile` was `Other`. It does not cover a key of a kind the host does
+%% not take, `not a key`
 listen_tls_refused_test() ->
     #{dir := Dir, server := {Certificate, Key}} = pki(),
     Unreadable = filename:join(Dir, "unreadable.key"),
@@ -4272,7 +4274,7 @@ listen_tls_refused_test() ->
                            listen_tls(0, {Dir, Key}),
                            listen_tls(0, {Certificate, Dir})]}
            end),
-    Refused = fun(File, What) -> {'Left', {'Other', list_to_binary([File, ": ", What])}} end,
+    Refused = fun(File, What) -> {'Left', {'BadFile', list_to_binary([File, ": ", What])}} end,
     ?assertEqual([Refused(filename:join(Dir, "missing.key"), "no such file or directory"),
                   Refused(Unreadable, "permission denied"),
                   Refused(Garbage, "not one key"),
@@ -4284,7 +4286,7 @@ listen_tls_refused_test() ->
                  ern_waits:wait(listened)).
 
 %% report Appendix E.18: where `listenTls` cannot read or refuses both of
-%% its files, its answer is `Left(Other(text))` naming one of them: two
+%% its files, its answer is `Left(BadFile(text))` naming one of them: two
 %% missing, each `no such file or directory`, two the host refuses, and one
 %% missing beside one refused
 listen_tls_both_refused_test() ->
@@ -4304,12 +4306,12 @@ listen_tls_both_refused_test() ->
                      Self ! {listened, [listen_tls(0, {Certificate, Key})
                                         || {{Certificate, _}, {Key, _}} <- Pairs]}
                  end),
-    Refused = fun({File, What}) -> {'Left', {'Other', list_to_binary([File, ": ", What])}} end,
+    Refused = fun({File, What}) -> {'Left', {'BadFile', list_to_binary([File, ": ", What])}} end,
     [?assert(lists:member(Answer, [Refused(CertificateRefused), Refused(KeyRefused)]))
      || {{CertificateRefused, KeyRefused}, Answer} <- lists:zip(Pairs, ern_waits:wait(listened))].
 
 %% report Appendix E.18: `listenTls` refuses a key that is not the
-%% certificate's, `Left(Other(text))`, the key's file named, `key.pem: not
+%% certificate's, `Left(BadFile(text))`, the key's file named, `key.pem: not
 %% the certificate's key`: an EC, an RSA and an Ed25519 certificate, each
 %% with the key of another certificate of its kind and with the key of each
 %% other kind. Written before the code, a regression test: the listener
@@ -4322,7 +4324,7 @@ listen_tls_refuses_another_key_test() ->
                                                 Other =/= Kind]]],
     Self = self(),
     ok = quietly(fun() -> Self ! {listened, [listen_tls(0, Pair) || Pair <- Mismatched]} end),
-    ?assertEqual([{'Left', {'Other', list_to_binary([Key, ": not the certificate's key"])}}
+    ?assertEqual([{'Left', {'BadFile', list_to_binary([Key, ": not the certificate's key"])}}
                   || {_, Key} <- Mismatched],
                  ern_waits:wait(listened)).
 
@@ -4443,7 +4445,7 @@ tls_fails_each_handshake_over_a_file_it_refuses_test() ->
                   || #refused{file = Name, connected = Connected, first = First, next = Next,
                               lives = Lives} <- Refused]),
     Named = fun(Name, Word) ->
-                {'Left', {'Other', unicode:characters_to_binary([Name, ": ", Word])}}
+                {'Left', {'BadFile', unicode:characters_to_binary([Name, ": ", Word])}}
             end,
     Words = ["no such file or directory", "permission denied", "the wrong kind of file",
              "no certificate", "not one key", "not a key"],
@@ -4490,7 +4492,7 @@ tls_fails_each_handshake_over_a_key_it_cannot_decode_test() ->
     Refused = ern_waits:wait(refused),
     Closed = {'Left', 'Closed'},
     NotAKey = fun(File) ->
-                  {'Left', {'Other', unicode:characters_to_binary([File, ": not a key"])}}
+                  {'Left', {'BadFile', unicode:characters_to_binary([File, ": not a key"])}}
               end,
     ?assertEqual([{NotAKey(File), Closed, NotAKey(File), 'Right'}
                   || #refused{file = File} <- Refused],
@@ -4581,7 +4583,7 @@ tls_fails_a_handshake_the_host_cannot_begin() ->
                                              " >'", Output, "' 2>'", Errors, "'; echo $?"])),
               {ok, Written} = file:read_file(Output),
               {ok, Said} = file:read_file(Errors),
-              {{"0\n", iolist_to_binary(["Left(Io.Other(\"", Over, ": ", Word, "\"))\n"]), <<>>},
+              {{"0\n", iolist_to_binary(["Left(Io.BadFile(\"", Over, ": ", Word, "\"))\n"]), <<>>},
                {Status, Written, Said}}
           end,
     [?assertEqual(Expected, Got)
@@ -4751,14 +4753,14 @@ listen_tls_refuses_a_file_first_test() ->
                                   || Key <- [Unreadable, OtherCertificate, Two]]
                                  ++ [listen_tls(0, {Empty, OtherKey})]}
            end),
-    Refused = fun(File, What) -> {'Left', {'Other', list_to_binary([File, ": ", What])}} end,
+    Refused = fun(File, What) -> {'Left', {'BadFile', list_to_binary([File, ": ", What])}} end,
     ?assertEqual([Refused(Unreadable, "permission denied"),
                   Refused(OtherCertificate, "not one key"),
                   Refused(Two, "not one key"), Refused(Empty, "no certificate")],
                  ern_waits:wait(listened)).
 
 %% report Appendix E.18: `listenTls` answers a key's file whose one key does
-%% not decode `Left(Other(text))`, the file's name and `not a key`, and
+%% not decode `Left(BadFile(text))`, the file's name and `not a key`, and
 %% never the host's reason, which may hold the key: a key's DER cut short.
 %% Written before the code, a regression test: the answer was the host's
 %% word, `garbled.key: wrong_password`
@@ -4769,7 +4771,7 @@ listen_tls_refuses_a_garbled_key_test() ->
     ok = file:write_file(Garbled, garbled(KeyPem)),
     Self = self(),
     ok = quietly(fun() -> Self ! {listened, listen_tls(0, {Certificate, Garbled})} end),
-    ?assertEqual({'Left', {'Other', list_to_binary([Garbled, ": not a key"])}},
+    ?assertEqual({'Left', {'BadFile', list_to_binary([Garbled, ": not a key"])}},
                  ern_waits:wait(listened)).
 
 %% report Appendix E.18: `listenTls` answers a file whose text the host
@@ -4810,7 +4812,7 @@ listen_tls_refuses_a_file_it_cannot_decode_test() ->
                                                ++ [{Certificate, Block} || Block <- Blocks]
                                                ++ [{CombinedBlock, Key}]]}
                  end),
-    Refused = fun(File, What) -> {'Left', {'Other', list_to_binary([File, ": ", What])}} end,
+    Refused = fun(File, What) -> {'Left', {'BadFile', list_to_binary([File, ": ", What])}} end,
     ?assertEqual([Refused(StrayKey, "not a key"), Refused(NoBase64, "not a key"),
                   Refused(StrayCertificate, "no certificate"),
                   Refused(Combined, "no certificate")]
@@ -4836,7 +4838,7 @@ listen_tls_takes_the_first_certificates_key_test() ->
            end),
     ?assertEqual({'Right', <<"paired">>}, ern_waits:wait(greeted)),
     ?assertEqual('Right', ern_waits:wait(alone)),
-    ?assertEqual({'Left', {'Other', list_to_binary([IntermediateKey,
+    ?assertEqual({'Left', {'BadFile', list_to_binary([IntermediateKey,
                                                     ": not the certificate's key"])}},
                  ern_waits:wait(refused)).
 
@@ -4866,7 +4868,7 @@ listen_tls_passes_a_key_it_cannot_sign_with_test() ->
 %% shake hands within its milliseconds `Left(Timeout)`; a file of
 %% certificates whose path holds U+0000 `Left(Invalid)`; and one that is
 %% missing, a directory and one that holds no certificate
-%% `Left(Other(text))`, as `listenTls`'s files answer, `no such file or
+%% `Left(BadFile(text))`, as `listenTls`'s files answer, `no such file or
 %% directory`, `the wrong kind of file` and `no certificate` after the
 %% file's name, read before the dial, so that each answers so towards the
 %% port where nothing listens too.
@@ -4900,7 +4902,7 @@ connect_tls_refused_test() ->
     ?assertEqual({'Left', 'Refused'}, ern_waits:wait(refused)),
     ?assertEqual({'Left', 'Timeout'}, ern_waits:wait(timeout)),
     ?assertEqual({'Left', 'Invalid'}, ern_waits:wait(invalid)),
-    Refused = [{'Left', {'Other', list_to_binary([File, ": ", What])}}
+    Refused = [{'Left', {'BadFile', list_to_binary([File, ": ", What])}}
                || {File, What} <- [{Missing, "no such file or directory"},
                                    {Dir, "the wrong kind of file"},
                                    {NoCertificate, "no certificate"}]],
@@ -4941,7 +4943,7 @@ connect_tls_refuses_a_file_it_cannot_decode_test() ->
                                || Port <- [SilentPort, Closed], File <- Files]}
            end),
     gen_tcp:close(Silent),
-    Refused = [{'Left', {'Other', list_to_binary([File, ": no certificate"])}} || File <- Files],
+    Refused = [{'Left', {'BadFile', list_to_binary([File, ": no certificate"])}} || File <- Files],
     ?assertEqual(Refused ++ Refused, ern_waits:wait(files)).
 
 %% report Appendix E.18: the host reads a file of certificates again after
@@ -4977,7 +4979,7 @@ connect_tls_refuses_a_file_rewritten_during_the_dial_test() ->
                Self ! {rewritten, connect_tls(<<"127.0.0.1">>, SilentPort, verified(File), 2000)}
            end),
     gen_tcp:close(Silent),
-    ?assertEqual({'Left', {'Other', list_to_binary([File, ": no certificate"])}},
+    ?assertEqual({'Left', {'BadFile', list_to_binary([File, ": no certificate"])}},
                  ern_waits:wait(rewritten)).
 
 %% The host's ssl_manager suspended, Main told so, and once the request of

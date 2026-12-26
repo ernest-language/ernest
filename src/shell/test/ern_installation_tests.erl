@@ -1676,14 +1676,16 @@ failed_use_pages() ->
     ?assertEqual([], pages(Tree)).
 
 %% report §11.9: a page the job cannot write once its build has passed is
-%% refused with its path and the host's reason, and the package it entered
-%% stays, which the job says after the refusal, with status 1, naming the
-%% version it replaced: a directory stands at the page's place. The job
+%% refused with its path and the reason, and the package it entered stays,
+%% which the job says after the refusal, with status 1, naming the version
+%% it replaced: a directory stands at the page's place, `the wrong kind of
+%% file` as `Io.errorText` says of `NotAFile` (Appendix E.1). The job
 %% writes the pages before it, removes the page of a module the new version
 %% no longer holds and, under `--verbose`, says each and the package's line,
 %% all before the refusal; once the directory is gone, `ern install` writes
 %% the page. Written before the code, which said the refusal alone and
-%% removed no page
+%% removed no page, and then the host's words, `illegal operation on a
+%% directory`
 unwritten_page_test_() ->
     {timeout, 120, fun unwritten_page/0}.
 
@@ -1701,7 +1703,7 @@ unwritten_page() ->
     Page = Man3 ++ "/Ernest.Leaf.Extra.3ern",
     ok = filelib:ensure_path(Page),
     Refused = fun(Installed) ->
-                  lines([Page ++ ": illegal operation on a directory",
+                  lines([Page ++ ": the wrong kind of file",
                          Installed ++ "; ern install writes its pages"])
               end,
     {1, "", Said} = ern(Tree, Work, "install --verbose leaf"),
@@ -1733,7 +1735,7 @@ no_argument_unwritten_page() ->
     Page = man3(Tree) ++ "/Ernest.Leaf.Inner.3ern",
     ok = file:delete(Page),
     ok = filelib:ensure_path(Page),
-    ?assertEqual({1, "", lines([Page ++ ": illegal operation on a directory",
+    ?assertEqual({1, "", lines([Page ++ ": the wrong kind of file",
                                 "leaf 1.0.0 is installed"])},
                  ern(Tree, Work, "install")).
 
@@ -1758,7 +1760,7 @@ uninstall_unwritten_page() ->
     ?assert(lists:suffix(said_lines(["removed " ++ Man3 ++ "/Ernest.Mid.3ern",
                                      "uninstalled mid 0.1.0"])
                          ++ lines_of("uninstall",
-                                     [Page ++ ": illegal operation on a directory",
+                                     [Page ++ ": the wrong kind of file",
                                       "mid 0.1.0 is uninstalled; ern install writes the pages"]),
                          Said)),
     ?assertEqual([".unpack", "leaf", "tip"], names(lib(Tree))),

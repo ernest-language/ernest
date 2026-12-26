@@ -21,14 +21,25 @@ show(Value, Descriptor) -> ern_show:show(Descriptor, Value).
 -spec host_error(term(), fun((atom()) -> string())) -> term().
 host_error(enoent, _) -> 'NotFound';
 %% Report Appendix E.17, E.23: a path through what is no directory, or
-%% through a loop of links, leads to nothing. A name longer than the host
-%% holds has no clause: it is Other, `file name too long`, the host's words.
+%% through a loop of links, leads to nothing.
 host_error(enotdir, _) -> 'NotFound';
 host_error(eloop, _) -> 'NotFound';
 host_error(eacces, _) -> 'Denied';
 host_error(eperm, _) -> 'Denied';
 host_error(econnrefused, _) -> 'Refused';
 host_error(eexist, _) -> 'Exists';
+%% Report Appendix E.17: the host says eisdir where a path names a
+%% directory, or ends in a separator, where a file is to be made or
+%% written, which names something other than what the function works on.
+host_error(eisdir, _) -> 'NotAFile';
+host_error(enametoolong, _) -> 'NameTooLong';
+%% Report Appendix E.1, §12: the operating system's limit of open files, the
+%% process's or the system's, in the host's words; and the host's full
+%% table of processes or of ports (limited/0).
+host_error(Limit, Describe) when Limit =:= emfile; Limit =:= enfile ->
+    {'Other', Text} = other(Limit, Describe),
+    {'AtLimit', Text};
+host_error(system_limit, _) -> limited();
 %% an argument the host cannot take, a time it cannot hold among them, by
 %% Erlang's word or the kernel's
 host_error(badarg, _) -> 'Invalid';
@@ -69,27 +80,27 @@ is_posix_name(<<$e, Rest/binary>>) when Rest =/= <<>> ->
 is_posix_name(_) ->
     false.
 
-%% Report Appendix E.1, E.18, E.23: a file or a directory a primitive could
-%% not use beside its own work, Other(text), the path and what is wrong on
-%% one line, Io.errorText of the Io.Error, `cert.pem: permission denied`,
-%% so that it is told from the primitive's own answer. A constructor's
-%% words are the library's, its compiled Io.errorText's
+%% Report Appendix E.1, E.18, E.23: a file or a directory a primitive was
+%% given beside its subject and could not use, BadFile(text), the path and
+%% what is wrong on one line, Io.errorText of the Io.Error, `cert.pem:
+%% permission denied`, so that it is told from the primitive's own answer.
+%% A constructor's words are the library's, its compiled Io.errorText's
 %% (ern_code:function/2), whose unit a run loads at its start
 %% (ern_rt:stdlib_modules/0), so that the call opens no file at the limit
 %% of open files (report §12); an Other's are its text, as Io.errorText
 %% answers.
--spec path_error(unicode:chardata(), atom() | {'Other', unicode:chardata()}) ->
-          {'Other', binary()}.
+-spec path_error(unicode:chardata(), atom() | {atom(), unicode:chardata()}) ->
+          {'BadFile', binary()}.
 path_error(Path, Error) ->
-    {'Other', unicode:characters_to_binary([Path, ": ", error_text(Error)])}.
+    {'BadFile', unicode:characters_to_binary([Path, ": ", error_text(Error)])}.
 
-%% Report Appendix E.1: an Io.Error's words as Io.errorText writes them: a
-%% constructor's the library's, its compiled Io.errorText's (path_error/2),
-%% and an Other's its text.
--spec error_text(atom() | {'Other', unicode:chardata()}) -> unicode:chardata().
+%% Report Appendix E.1: an Io.Error's words as Io.errorText writes them: an
+%% Other's its text, and every other's the library's, its compiled
+%% Io.errorText's (path_error/2).
+-spec error_text(atom() | {atom(), unicode:chardata()}) -> unicode:chardata().
 error_text({'Other', Text}) ->
     Text;
-error_text(Error) when is_atom(Error) ->
+error_text(Error) ->
     {Function, 1} = ern_code:function('ern@io', ['Io', errorText]),
     'ern@io':Function(Error).
 
@@ -146,12 +157,12 @@ trailing(Line) ->
 is_space(Byte) ->
     lists:member(Byte, " \t\r\v\f").
 
-%% Report §12.5, Appendix E.1: Io.Error for a request of Fs, Tcp, Os or
-%% Terminal that the host's table of processes leaves no room to serve,
-%% `Other("error:system_limit")`, the host's class and reason.
--spec limited() -> {'Other', binary()}.
+%% Report §12.5, Appendix E.1: Io.Error for a request that the host's table
+%% of processes or of ports leaves no room to serve,
+%% `AtLimit("error:system_limit")`, the host's class and reason.
+-spec limited() -> {'AtLimit', binary()}.
 limited() ->
-    {'Other', ern_rt:host_cause(error, system_limit)}.
+    {'AtLimit', ern_rt:host_cause(error, system_limit)}.
 
 printed(Error) ->
     {'Other', ern_rt:host_term(Error)}.

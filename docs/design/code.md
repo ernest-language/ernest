@@ -97,7 +97,7 @@ As the spawner's node the exchange keeps nothing between a peer's frames.
 
 The definitions one exchange brings become one unit on the node they arrive at, an *arrival*. It is named from the node's pool, `ern$1`, `ern$2`, by the first name the host holds no unit of, and the pool's count is kept for the node's life. The build's own back end makes it from the same forms as a build's. So a received definition is compiled as its build was, its frames and its foreign declarations' at the sender's lines. The host compiles the arrival and loads it whole before any process runs it (§12.7; the log's *The Report for Code with a Spawn*).
 
-An arrival the full table leaves the host's compiler no room for is not made. Each spawn or compute that waited on it answers `Other("error:system_limit")`, as one the node cannot start does (E.27; the log's *A Node's Own Processes at a Full Table*).
+An arrival the full table leaves the host's compiler no room for is not made. Each spawn or compute that waited on it answers `AtLimit("error:system_limit")`, as one the node cannot start does (E.27; the log's *A Node's Own Processes at a Full Table*).
 
 A binding that crosses, for a lambda written in it or as a member of its group, is the arrival's for its lambdas' entries alone. Its initializer is compiled for them and never evaluated (§12.7, *The exchange*). A constant that crosses is the arrival's whole, its value read from its form.
 

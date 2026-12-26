@@ -49,7 +49,7 @@ serve(Fs) ->
     end.
 
 %% Report §7.4, §12.5: a request whose process the host's full table of
-%% processes keeps from being made answers `Left(Other("error:system_limit"))`,
+%% processes keeps from being made answers `Left(AtLimit("error:system_limit"))`,
 %% this process living on.
 answered_limited(Message) ->
     ern_rt:answer(reply_of(Message), {'Left', ern_io:limited()}).
@@ -112,11 +112,13 @@ handle({'SetMode', _Path, Mode, Reply}) when Mode < 0; Mode > 8#7777; Mode band 
     ern_rt:answer(Reply, {'Left', 'Invalid'});
 handle({'SetMode', Path, Mode, Reply}) ->
     answer(Reply, unit(file:change_mode(text(Path), Mode)));
-%% Report Appendix E.17: a link is removed, not what it leads to.
+%% Report Appendix E.17: a link is removed, not what it leads to. The host
+%% says eexist of a directory that is not empty, which is `NotEmpty` here
+%% alone.
 handle({'Remove', Path, Reply}) ->
     Text = text(Path),
     answer(Reply, unit(case file:read_link_info(Text, [raw]) of
-                           {ok, #file_info{type = directory}} -> file:del_dir(Text);
+                           {ok, #file_info{type = directory}} -> emptied(file:del_dir(Text));
                            _ -> file:delete(Text, [raw])
                        end));
 handle({'Rename', Source, Destination, Reply}) ->
@@ -192,7 +194,7 @@ handle({'Copy', SourcePath, DestinationPath, Reply}) ->
                                   end)).
 
 %% Report Appendix E.17, §7.4, §12.5: the open file's process started, and
-%% its answer, or `Left(Other("error:system_limit"))` where the host's full
+%% its answer, or `Left(AtLimit("error:system_limit"))` where the host's full
 %% table of processes refuses it.
 opened(Text, Deadline, Owner, Fs) ->
     Worker = erlang:self(),
@@ -361,7 +363,7 @@ joined(Read) -> iolist_to_binary(lists:reverse(Read)).
 %% first, so that one that cannot be read leaves the destination as it was.
 %% A destination the stat found missing is made with the source's
 %% permission bits less the program's mask, as cp(1) makes it, set before a
-%% byte is written; one it found keeps its own.
+%% byte is written (created/3); one it found keeps its own.
 %%
 %% The destination is not emptied before the copy: it is opened for
 %% reading and writing, which cuts nothing (written_over/1), copied into
@@ -373,19 +375,122 @@ joined(Read) -> iolist_to_binary(lists:reverse(Read)).
 copy(Source, #file_info{mode = Mode}, Destination, Found) ->
     case file:open(Source, [read, raw, binary]) of
         {ok, From} ->
-            Copied = case written_over(Destination) of
+            Copied = case destination_opened(Destination, Mode, Found) of
                          {ok, To} ->
-                             Written = case made_mode(Destination, Mode, Found) of
-                                           ok -> cut(file:copy(From, To), To);
-                                           Refused -> Refused
-                                       end,
-                             closed(Written, file:close(To));
+                             closed(cut(file:copy(From, To), To), file:close(To));
                          Error ->
                              Error
                      end,
             ok = file:close(From),
             Copied;
         Error ->
+            Error
+    end.
+
+%% The destination open to be written over (written_over/1): one the stat
+%% found as it is, and one it found missing made with the source's
+%% permission bits less the program's mask.
+destination_opened(Destination, _, #file_info{}) ->
+    written_over(Destination);
+destination_opened(Destination, Mode, none) ->
+    Mask = ern_os:umask(),
+    created(Destination, Mode band 8#777 band bnot Mask,
+            8#066 band bnot Mask band bnot Mode =/= 0).
+
+%% Report Appendix E.17: a file the copy makes, given Bits before a byte is
+%% written. Where the source's bits refuse other users what the mask would
+%% leave them, IsPrivate, no other user can open it before its bits are
+%% set: it is made where no other user can enter (made_privately/2). The
+%% host opens a path that ends in a separator as a directory, and the empty
+%% path as none, so such a path, or a link to one, is opened as it is, and
+%% refused there.
+created(Destination, Bits, true) ->
+    Place = linked_place(Destination, 0),
+    case Place =:= <<>> orelse binary:last(Place) =:= $/ of
+        true -> created(Destination, Bits, false);
+        false -> made_privately(Place, Bits)
+    end;
+created(Destination, Bits, false) ->
+    case written_over(Destination) of
+        {ok, To} ->
+            case file:change_mode(Destination, Bits) of
+                ok ->
+                    {ok, To};
+                Refused ->
+                    _ = file:close(To),
+                    Refused
+            end;
+        Error ->
+            Error
+    end.
+
+%% Report Appendix E.17: the place a path names, where it names a link to
+%% nothing the place the link leads to, its links followed as the host
+%% follows them, so that the file made there is the one an open through the
+%% link would make and the link stays. Past the host's depth of links the
+%% path is its own place, which the host then refuses.
+linked_place(Path, Depth) when Depth < 40 ->
+    case file:read_link_all(Path) of
+        {ok, Target} ->
+            Bytes = name_bytes(Target),
+            linked_place(case filename:pathtype(Bytes) of
+                             absolute -> Bytes;
+                             _ -> <<(filename:dirname(Path))/binary, "/", Bytes/binary>>
+                         end, Depth + 1);
+        {error, _} ->
+            Path
+    end;
+linked_place(Path, _) ->
+    Path.
+
+%% Report Appendix E.17: the file made empty in a directory of the
+%% runtime's own beside its place, which no other user can enter, opened as
+%% written_over/1 opens one, given its Bits and renamed into its place: a
+%% file another made there meanwhile is replaced, and a directory there
+%% refuses it, `NotAFile` (ern_io:host_error/2). The directory is removed,
+%% and a failure removes the file too.
+made_privately(Place, Bits) ->
+    case own_directory(filename:dirname(Place)) of
+        {ok, Directory} ->
+            New = filename:join(Directory, filename:basename(Place)),
+            Made = case written_over(New) of
+                       {ok, To} ->
+                           case moved(New, Bits, Place) of
+                               ok ->
+                                   {ok, To};
+                               Error ->
+                                   _ = file:close(To),
+                                   gone(New, Error)
+                           end;
+                       Error ->
+                           Error
+                   end,
+            _ = file:del_dir(Directory),
+            Made;
+        Error ->
+            Error
+    end.
+
+moved(New, Bits, Place) ->
+    case file:change_mode(New, Bits) of
+        ok -> file:rename(New, Place);
+        Error -> Error
+    end.
+
+%% A directory of the runtime's own in Parent, its owner's alone
+%% (ern_private_dir:made/1), named `.ern-` and sixteen hexadecimal digits
+%% drawn at random, drawn again where an entry has the name or another
+%% wrote into it as it was made, as temp_dir/1 draws one.
+own_directory(Parent) ->
+    Name = <<".ern-", (binary:encode_hex(rand:bytes(8), lowercase))/binary>>,
+    Directory = filename:join(Parent, Name),
+    case ern_private_dir:made(Directory) of
+        ok ->
+            {ok, Directory};
+        Taken when Taken =:= exists; Taken =:= held ->
+            own_directory(Parent);
+        {error, _} = Error ->
+            _ = file:del_dir(Directory),
             Error
     end.
 
@@ -411,11 +516,6 @@ cut({ok, _} = Copied, To) ->
     end;
 cut(Error, _) ->
     Error.
-
-made_mode(Destination, Mode, none) ->
-    file:change_mode(Destination, Mode band 8#777 band bnot ern_os:umask());
-made_mode(_, _, #file_info{}) ->
-    ok.
 
 %% Report Appendix E.17: the host's sync of the path opened for reading, a
 %% directory in its own mode, and the close's answer where the sync's was
@@ -485,13 +585,19 @@ not_directory(Directory) ->
     end.
 
 %% Report Appendix E.17: the host says the same of a rename of a directory
-%% onto what is no directory, which stands at the second path, and of one
-%% whose path leads through a file.
+%% onto what is no directory, which stands at the second path and is
+%% `NotAFile`, and of one whose path leads through a file. It says eisdir of
+%% a rename of anything else onto a directory (ern_io:host_error/2).
 not_renamed(From, To) ->
     case {file:read_link_info(From, [raw]), file:read_link_info(To, [raw])} of
-        {{ok, #file_info{type = directory}}, {ok, _}} -> {error, onto_no_directory};
+        {{ok, #file_info{type = directory}}, {ok, _}} -> {error, not_regular};
         _ -> {error, enotdir}
     end.
+
+%% Report Appendix E.17: a directory's removal, `NotEmpty` where it holds
+%% an entry, which the host says eexist of.
+emptied({error, eexist}) -> {error, not_empty};
+emptied(Removed) -> Removed.
 
 %% Every answer is Right(v) or Left(Io.Error).
 answer(Reply, {ok, Value}) ->
@@ -594,7 +700,7 @@ temp_dir(Parent) ->
     end.
 
 %% Report Appendix E.17: Directory's mode set to 0o700, its owner's alone,
-%% and `ok` where it holds nothing then, as ern_job:make_private_dir/1
+%% and `ok` where it holds nothing then, as ern_private_dir:made/1
 %% checks; `held` where another put an entry in it while its mode let them,
 %% a link a later write would follow among them, the entry left where it
 %% stands; or the host's reason where its mode could not be set or it could
@@ -622,9 +728,9 @@ floor_div(Dividend, Divisor) when Dividend >= 0 -> Dividend div Divisor;
 floor_div(Dividend, Divisor) -> -((-Dividend + Divisor - 1) div Divisor).
 
 %% Report Appendix E.1: Io.Error for what the file module answers, the
-%% runtime's own words for a file that is not regular, a rename onto what
-%% is no directory and a name that is not UTF-8 among them.
+%% runtime's own words for a file that is not regular, a directory that is
+%% not empty and a name that is not UTF-8 among them.
 io_error(not_regular) -> 'NotAFile';
-io_error(onto_no_directory) -> {'Other', list_to_binary(file:format_error(enotdir))};
+io_error(not_empty) -> 'NotEmpty';
 io_error({not_utf8, Bytes}) -> {'NotUtf8', Bytes};
 io_error(Error) -> ern_io:host_error(Error, fun file:format_error/1).

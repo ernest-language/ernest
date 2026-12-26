@@ -226,6 +226,7 @@ missing_parent_test() ->
 listing_failed_test() ->
     Dir = filename:join(tmp(), "node"),
     Eval = "{module, _} = code:ensure_loaded(ern_job),"
+           " {module, _} = code:ensure_loaded(ern_private_dir),"
            " {module, _} = code:ensure_loaded(erl_posix_msg),"
            " [Made] = init:get_plain_arguments(),"
            " Open = fun Open(Fds) ->"
@@ -236,10 +237,11 @@ listing_failed_test() ->
            " [file:close(Fd) || Fd <- Fds],"
            " io:format(\"~p~n\", [Answer]),"
            " halt().",
-    Script = "ulimit -n 256 && exec erl -noshell -pa \"$1\" -eval \"$2\" -extra \"$3\"",
+    Script = "ulimit -n 256 && exec erl -noshell -pa \"$1\" -pa \"$4\" -eval \"$2\""
+             " -extra \"$3\"",
     Port = open_port({spawn_executable, "/bin/sh"},
                      [{args, ["-c", Script, "sh", filename:dirname(code:which(ern_job)), Eval,
-                              Dir]},
+                              Dir, filename:dirname(code:which(ern_private_dir))]},
                       {env, [{"ERL_CRASH_DUMP_SECONDS", "0"}]}, exit_status, stderr_to_stdout,
                       binary]),
     ?assertEqual({0, <<"{error,\"too many open files\"}\n">>}, port_output(Port, <<>>)),

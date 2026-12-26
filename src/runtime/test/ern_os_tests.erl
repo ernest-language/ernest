@@ -2194,7 +2194,7 @@ run_leaves_no_process_test() ->
 
 %% Report §12.5, Appendix E.23, E.1: a run that the host's full table of
 %% processes leaves no room to serve answers
-%% `Left(Other("error:system_limit"))`, as a start does, and its caller
+%% `Left(AtLimit("error:system_limit"))`, as a start does, and its caller
 %% lives on. It runs in a host of its own, whose table of 1024 processes
 %% the program fills before it runs `true`, which Os's system process cannot
 %% make the program's process for. A regression test: a process the run once
@@ -2202,7 +2202,7 @@ run_leaves_no_process_test() ->
 run_at_a_full_table_test_() ->
     {timeout, 60,
      fun() ->
-         ?assertEqual({'Left', {'Other', <<"error:system_limit">>}},
+         ?assertEqual({'Left', {'AtLimit', <<"error:system_limit">>}},
                       ern_helpers:in_a_small_host(?MODULE, run_at_a_full_table, []))
      end}.
 

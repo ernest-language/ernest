@@ -562,7 +562,7 @@ os_command_working_directory_test() ->
     ?assertEqual(iolist_to_binary(["0 ", Physical, "\n0 ", Physical, "\n"]), Output).
 
 %% Appendix E.23: a working directory the program cannot be started in
-%% answers Other, the directory and Io.errorText of the answer Fs gives for
+%% answers BadFile, the directory and Io.errorText of the answer Fs gives for
 %% its path on one line, before the program is looked for: `no such file or
 %% directory` for no directory and for a path through a file, `the wrong
 %% kind of file` for a file. A variable whose name is empty or holds `=` or
@@ -570,7 +570,7 @@ os_command_working_directory_test() ->
 %% directory that holds U+0000 answer Invalid. A directory the program may
 %% not enter is not covered, since the superuser enters any. Written before
 %% the code, a regression test: the text wrote the answer's constructor,
-%% `build: NotFound`
+%% `build: NotFound`, and the answer was Other
 os_command_refusals_test() ->
     Dir = ern_program:scratch(),
     ok = file:write_file(filename:join(Dir, "file"), <<>>),
@@ -590,9 +590,9 @@ os_command_refusals_test() ->
          "    Io.println(ran(\"true\", [], Os.Inherited([]), Path(\"a\\u{0}b\")))\n"
          "}\n"]),
     ok = file:del_dir_r(Dir),
-    ?assertEqual(iolist_to_binary(["Io.Other(\"", Dir, "/none: no such file or directory\")\n"
-                                   "Io.Other(\"", Dir, "/file: the wrong kind of file\")\n"
-                                   "Io.Other(\"", Dir, "/file/x: no such file or directory\")\n"
+    ?assertEqual(iolist_to_binary(["Io.BadFile(\"", Dir, "/none: no such file or directory\")\n"
+                                   "Io.BadFile(\"", Dir, "/file: the wrong kind of file\")\n"
+                                   "Io.BadFile(\"", Dir, "/file/x: no such file or directory\")\n"
                                    "Io.Invalid\nIo.Invalid\nIo.Invalid\nIo.Invalid\n"
                                    "Io.Invalid\n"]),
                  Output).
@@ -788,15 +788,16 @@ fs_path_with_nul_test() ->
 
 %% Appendix E.17, E.1: a path with a name longer than the host holds, 256
 %% bytes where Linux holds 255, or longer as a whole than the host holds,
-%% past Linux's 4096 bytes, is Other in the host's words. A regression
-%% test: both were Invalid, which Io.errorText writes `invalid argument`
+%% past Linux's 4096 bytes, is NameTooLong. A regression test: both were
+%% Invalid, which Io.errorText writes `invalid argument`, and then Other in
+%% the host's words
 fs_path_too_long_test() ->
     {ok, Output} = ern_program:run(
         "export fn main() : Unit = {\n"
         "    Io.println(Io.show(Fs.read(Path(String.repeat(\"a\", 256)), 1000)));\n"
         "    Io.println(Io.show(Fs.read(Path(String.repeat(\"a/\", 2100) <> \"a\"), 1000)))\n"
         "}\n"),
-    TooLong = <<"Left(Io.Other(\"file name too long\"))\n">>,
+    TooLong = <<"Left(Io.NameTooLong)\n">>,
     ?assertEqual(<<TooLong/binary, TooLong/binary>>, Output).
 
 %% Appendix E.17, §12.1: a name in a directory that is not UTF-8 makes
@@ -893,7 +894,7 @@ last_act_closes_the_listener_test() ->
 %% report Appendix E.18: over TLS from Ernest, `listenTls` and `connectTls`
 %% answer the addresses `listen` and `connect` answer, which `accept`,
 %% `port`, `read`, `write` and `close` take, each opened at its function's
-%% site; a missing key answers `Left(Other(text))`, the file's name and
+%% site; a missing key answers `Left(BadFile(text))`, the file's name and
 %% `no such file or directory`, `Io.errorText` of what `Fs` answers for the
 %% path, and a `connectTls` where nothing listens `Left(Refused)`. Written
 %% after the code, a regression test of the requests the module sends TCP's
@@ -929,7 +930,7 @@ tcp_tls_test() ->
          "    Right(#(received, sites))\n"
          "}\n"
          "fn refused(answer : Either(Io.Error, a)) : String = match answer {\n"
-         "    Left(Io.Other(text)) -> text\n"
+         "    Left(Io.BadFile(text)) -> text\n"
          "  | Left(error) -> Io.show(error)\n"
          "  | Right(_) -> \"right\"\n"
          "}\n"
@@ -1058,7 +1059,7 @@ tcp_host_read_as_ip_address_test() ->
           ?assertEqual(iolist_to_binary([[[Form, Invalid] || Form <- Forms],
                                          "Io.Timeout Io.Timeout\n",
                                          "127.0.0.1 Right\n::1 Right\nlocalhost Right\n",
-                                         [[Host, " Io.Other(\"", Missing,
+                                         [[Host, " Io.BadFile(\"", Missing,
                                            ": no such file or directory\")\n"]
                                           || Host <- Onward]]),
                        Output)

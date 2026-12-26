@@ -398,7 +398,7 @@ arrived(Ref, #exchange{lacked = Lacked, arrived = Arrived} = Exchange, Members, 
 %% could not take the reach, each answered `Other` with its reason, which
 %% the node says. Report §7.4, Appendix E.27: where its full table of
 %% processes kept the host's compiler from starting, each is answered as a
-%% spawn it cannot start, `Other("error:system_limit")`, and nothing is
+%% spawn it cannot start, `AtLimit("error:system_limit")`, and nothing is
 %% said, as the gateway's worker says nothing of one.
 completed(Ref, #exchange{identity = Identity, waiting = Waiting, arrived = Arrived,
                          reach = {_, Bindings, Foreigns}}, State) ->

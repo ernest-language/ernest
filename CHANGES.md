@@ -117,13 +117,14 @@ What changed:
 - A command with spaces before it completed and documented as a command, ` :ty` to ` :type `, as it runs: §11.2.
 - `Tab` reaching a name by more than one first letter of a word, `List.fiMa` to `List.filterMap`: §11.2.
 - `Tab` after `:load` offering every module `:load` takes, a named package's from its build and the toolchain's libraries, `Json`, among them, where it offered only the source root's, a source at a package's namespace among them, which `:load` refuses: §11.2, §11.9.
+- A job's line for a directory where it writes a file, `ern install`'s, `ern uninstall`'s and `ern unpack`'s among them, saying `the wrong kind of file`, as `Io.errorText` writes `NotAFile`. It said the host's `illegal operation on a directory`: §11, §11.9, Appendix E.1.
 
 ### The library
 
 - `Tcp.connect` and `connectTls` answering `Left(Timeout)` at their time while the host still looks the name up, where a connect given a second waited 16 seconds for a name server that did not answer: Appendix E.0, E.18.
 - `Tcp.connectTls` given `Verified(caFile)` taking a chain that leads to an authority's certificate in the file, one whose basic constraints say that it is, and refusing a chain that leads to any other. A far end whose own certificate the file holds is taken as before: Appendix E.18.
 - A socket on which many reads or writes wait taking each at the same cost, 40,000 writes in 0.2 s, where they took 6.9 s: §10, Appendix E.18.
-- `Fs.rename` of a directory onto a file answering `Left(Other("not a directory"))`, where it answered `Left(NotFound)`: Appendix E.17.
+- `Fs.rename` of a directory onto anything but a directory answering `Left(NotAFile)`, where it answered `Left(NotFound)`, and of anything else onto a directory, where it answered `Left(Other("illegal operation on a directory"))`: Appendix E.17.
 - `Os.read` answering what a program writes to standard error while its standard output is always ready, as `yes` makes it, where the error was not read for as long as output came: Appendix E.23.
 - `Os.start` at a limit of processes answering `Left(Other("resource temporarily unavailable"))`, as every other function writes that error, where it wrote the host's `Resource temporarily unavailable`. So too for each other error that Erlang names: Appendix E.1, E.23.
 - A change of the terminal's size told every subscriber where a process subscribes just after it, where those subscribed before were not told: §12.1, Appendix E.16.
@@ -135,6 +136,18 @@ What changed:
 - `NotLoaded(text)` naming the peer that lacked what it names, `the binding M.limit has no value on the peer b`, where it gave the peer's own words, `has no value here`. The peer's line keeps `here`: Appendix E.1, E.27.
 - `FaultReport`'s `callee` of a callee that had ended before the call `Ended("<process.84>")`, as `Io.show` writes the process, where it was `None`: Appendix E.21.
 - `Code.docBlocks(path)` answering the doc blocks of a compiled module, each by what it documents and each line with its number in the source, `DocBlock(name = "Leaf.word", lines = [#(1, "A leaf.")])`. A `.erc` records its doc lines' numbers for it, and one an earlier `ern` wrote answers `Left(Invalid)`: Appendix E.28, §2.2, §11.1.
+- `Io.Error` gaining `NotEmpty`, `NameTooLong`, `BadFile(text)` and `AtLimit(text)`, which `Io.errorText` writes `directory not empty`, `file name too long` and the text. A match on `Io.Error` that names each constructor names these four too: Appendix E.1.
+- `Fs.remove` of a directory that is not empty answering `Left(NotEmpty)`, where it answered `Left(Exists)`. A rename onto one still answers `Left(Exists)`: Appendix E.17.
+- A path with a name longer than the host holds, or longer as a whole, answered by `Fs`, `Code.load` and `Os.start` with `Left(NameTooLong)`, where it was `Left(Other("file name too long"))`: Appendix E.1, E.17, E.23, E.28.
+- `Fs.write`, `append`, `makeFile` and `copy` of a path that ends in a separator and that nothing has the name of, and `makeFile` of one whose name a file has, answering `Left(NotAFile)`, where they answered `Left(Other("illegal operation on a directory"))`: Appendix E.17.
+- `Tcp.listenTls` and `Tcp.connectTls` answering `Left(BadFile(text))` for a file they cannot read or refuse, and so the first read or write of an accepted socket whose handshake fails over the listener's own file, where each answered `Left(Other(text))` with the same text. Every other failed handshake answers `Left(Other(text))` as before: Appendix E.18.
+- `Os.start`, `Os.run` and `Os.startTerminal` answering `Left(BadFile(text))` for a working directory the program cannot be started in, where they answered `Left(Other(text))` with the same text: Appendix E.23.
+- A request at the limit of open files answering `Left(AtLimit("too many open files"))`, and one at a full table of processes or of ports `Left(AtLimit("error:system_limit"))`, in `Fs`, `Tcp`, `Os`, `Terminal`, `Peer` and `Code`, where each answered `Left(Other(text))` with the same text. At a full table of ports the text was the host's, `a system limit was hit, probably not enough ports`: §12, §12.5, Appendix E.1.
+- `Fs.copy` of a file that not every user may read making the copy where no other user can open it before its permission bits are set, where it was made with the mask's bits for a moment: Appendix E.17.
+
+### The guides
+
+- `examples/shout.ern` logging the limit of open files, `Io.AtLimit`, waiting a second and accepting again, where it ended with status 1. It ends so for any other error of its accept: Appendix E.18, `examples/shout.ern`.
 
 ## 0.16.1, 2026-12-25
 

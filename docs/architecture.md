@@ -21,6 +21,7 @@ One Ernest module goes through these stages, each row's modules under `src/toolc
 | literals | `ern_literal`, in `shared`, a value as Ernest writes its literal, which `ern_show`, `Float.toString` and the parser's helps write through (§2.5, E.9) | a float, a string or a character | its literal |
 | tree | `ern_tree`, in `shared`, the toolchain's tree, the builds of its own under it and its own Erlang (§11.1, §11.2) | a build's path | its directory |
 | job's lines | `ern_job_line`, in `shared`, a line of the toolchain's own on the job's standard error, its device and whether it begins with its time (§11.2, §12.5) | a line | the line on the job's standard error |
+| private directories | `ern_private_dir`, in `shared`, a directory of its owner's alone, which a job writes a file in that not every user may read (§11), a node's configuration is (§8.3), and `Fs.copy` makes a private file in (E.17) | a path | the directory, or why it was not made |
 | builder | the build's modules below | sources, compiled modules, manifests | `.erc` files, pages, load paths |
 | cli | the command line's modules below | command lines | `ern`'s jobs |
 

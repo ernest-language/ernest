@@ -189,8 +189,9 @@ with_ssl(unstarted, Reply, Request) ->
 
 %% A worker of its own for a request, which Work carries out and answers.
 %% Report §7.4, §12.5: where the host's table of processes is full, it
-%% cannot be made, and the request answers `Left(Other("error:system_limit"))`,
-%% the process that took the request living on.
+%% cannot be made, and the request answers
+%% `Left(AtLimit("error:system_limit"))`, the process that took the request
+%% living on.
 requested(Work, Reply) ->
     try erlang:spawn(Work)
     catch error:system_limit -> ern_rt:answer(Reply, {'Left', ern_io:limited()})
@@ -2201,7 +2202,7 @@ readable(File) ->
     end.
 
 %% Report Appendix E.1, E.18: a certificate's, a key's or a CA file's
-%% failure, Other(text), the file's name and what is wrong on one line: for
+%% failure, BadFile(text), the file's name and what is wrong on one line: for
 %% a file the host cannot read, Io.errorText of the answer Fs gives for the
 %% path, by the host's code, `cert.pem: permission denied`, so that it is
 %% told from the port's (ern_io:path_error/2); for a key that is not the

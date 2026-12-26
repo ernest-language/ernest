@@ -24,8 +24,10 @@
 //!   accepts for as long as it runs. Every other wait has a limit in
 //!   milliseconds, and an error is a value. The server closes a connection
 //!   that was silent for a minute, and one that the client has closed.
-//! - The server ends where it cannot accept, with status 1, so that a
-//!   service manager restarts it.
+//! - At the limit of open files, `Io.AtLimit`, the server logs it, waits a
+//!   second for connections to close and accepts again. It ends where it
+//!   cannot accept for any other reason, with status 1, so that a service
+//!   manager restarts it.
 //!
 //! Run it from `examples/`. It says the port the system gave it, `PORT`
 //! here:
@@ -65,12 +67,17 @@ export fn main() : Unit =
     }
 
 // Accepts connections for as long as the program runs, each served by a
-// process of its own.
+// process of its own. At a limit it waits a second and accepts again.
 fn accepting(listener : Address(Tcp.ListenerMsg)) : Unit =
     match Tcp.acceptForever(listener) {
         Right(socket) -> {
             let server = spawn(fn() = serve(socket));
             Tcp.give(socket, Process.fromAddress(server));
+            accepting(listener)
+        }
+      | Left(Io.AtLimit(text)) -> {
+            Io.log("shout: cannot accept now: \{text}");
+            Clock.sleep(1000);
             accepting(listener)
         }
       | Left(error) -> {

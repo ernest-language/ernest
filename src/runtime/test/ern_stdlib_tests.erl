@@ -1389,22 +1389,26 @@ io_read_line_test() ->
     ?assertEqual(ok, Result),
     ?assertEqual([{'Some', <<"one">>}, {'Some', <<"two">>}, 'None'], ern_helpers:taken(read)).
 
-%% report Appendix E.1: errorText is each error in its words, the fourteen
-%% constructors that hold no text in their order, and the text of
-%% NotLoaded and of Other
+%% report Appendix E.1: errorText is each error in its words, the sixteen
+%% constructors that hold no text in their order, and the text of BadFile,
+%% NotLoaded, AtLimit and Other
 io_error_text_test() ->
     ErrorText = ern_named:function('ern@io', errorText),
     ?assertEqual([<<"no such file or directory">>, <<"permission denied">>,
                   <<"connection refused">>, <<"closed">>, <<"timed out">>, <<"not a terminal">>,
-                  <<"the wrong kind of file">>, <<"already exists">>, <<"not UTF-8">>,
+                  <<"the wrong kind of file">>, <<"already exists">>, <<"directory not empty">>,
+                  <<"file name too long">>, <<"key.pem: not a key">>, <<"not UTF-8">>,
                   <<"invalid argument">>, <<"not listed">>, <<"unreachable">>,
                   <<"not offered">>, <<"offered at another type">>,
-                  <<"the binding M.limit has no value here">>, <<"address already in use">>],
+                  <<"the binding M.limit has no value here">>, <<"too many open files">>,
+                  <<"address already in use">>],
                  lists:map(ErrorText,
                            ['NotFound', 'Denied', 'Refused', 'Closed', 'Timeout', 'NotATerminal',
-                            'NotAFile', 'Exists', {'NotUtf8', <<104, 105, 255>>}, 'Invalid',
-                            'NotListed', 'Unreachable', 'NotOffered', 'OtherType',
+                            'NotAFile', 'Exists', 'NotEmpty', 'NameTooLong',
+                            {'BadFile', <<"key.pem: not a key">>}, {'NotUtf8', <<104, 105, 255>>},
+                            'Invalid', 'NotListed', 'Unreachable', 'NotOffered', 'OtherType',
                             {'NotLoaded', <<"the binding M.limit has no value here">>},
+                            {'AtLimit', <<"too many open files">>},
                             {'Other', <<"address already in use">>}])).
 
 %% report Appendix E.1: NotUtf8's words hold none of its bytes
@@ -1879,10 +1883,11 @@ fs_path_through_file_test() ->
     end).
 
 %% report Appendix E.17: a rename of a directory onto a file, or onto a link,
-%% where both paths name something, is refused in the host's words, and a
-%% rename of one to or from a path that leads through a file answers
-%% `NotFound`, as every function does. A regression test: the first answered
-%% `NotFound` too
+%% and of a file or a link onto a directory, where both paths name
+%% something, is `NotAFile`, and a rename of one to or from a path that
+%% leads through a file answers `NotFound`, as every function does. A regression test: the
+%% first answered `NotFound`, then the host's words, `not a directory` or
+%% `illegal operation on a directory`
 fs_rename_of_a_directory_onto_a_file_test() ->
     Self = self(),
     ern_helpers:tmp("ern_onto_", fun(Dir) ->
@@ -1891,25 +1896,28 @@ fs_rename_of_a_directory_onto_a_file_test() ->
         ok = file:make_symlink("full", filename:join(Dir, "link")),
         Named = fun(Name) -> {'Path', unicode:characters_to_binary([Dir, "/", Name])} end,
         Rename = ern_named:function('ern@fs', rename),
-        Renames = [{"full", "plain"}, {"full", "link"}, {"full", "plain/x"}, {"full", "plain/"},
-                   {"plain/x", "full"}],
+        Renames = [{"full", "plain"}, {"full", "link"}, {"plain", "full"}, {"link", "full"},
+                   {"full", "plain/x"}, {"full", "plain/"}, {"plain/x", "full"}],
         ?assertEqual(ok, ern_rt:run_main(
                            fun() ->
                                _ = [Self ! {fs, Rename(Named(From), Named(To), 1000)}
                                     || {From, To} <- Renames]
                            end, <<"fs_rename_of_a_directory_onto_a_file_test">>, #{})),
-        Refused = {'Left', {'Other', <<"not a directory">>}},
+        Refused = {'Left', 'NotAFile'},
         NotFound = {'Left', 'NotFound'},
-        ?assertEqual([Refused, Refused, NotFound, NotFound, NotFound], ern_helpers:taken(fs)),
-        ?assertEqual({ok, <<"hi">>}, file:read_file(filename:join(Dir, "plain")))
+        ?assertEqual([Refused, Refused, Refused, Refused, NotFound, NotFound, NotFound],
+                     ern_helpers:taken(fs)),
+        ?assertEqual({ok, <<"hi">>}, file:read_file(filename:join(Dir, "plain"))),
+        ?assertEqual({ok, "full"}, file:read_link(filename:join(Dir, "link")))
     end).
 
 %% report Appendix E.17: a path that a separator ends and whose name is a
 %% regular file's leads to nothing, and is `NotFound`, but to the functions
 %% that make an entry: `makeDir`, `makeSymlink` and `makeHardLink` answer
-%% `Exists`, and `makeFile` the host's words of a directory. `write`,
-%% `append`, `makeFile` and `copy` answer those words where nothing has the
-%% name, and nothing is made. Written after the code
+%% `Exists`, and `makeFile` `NotAFile`. `write`, `append`, `makeFile` and
+%% `copy` answer `NotAFile` where nothing has the name, and nothing is made.
+%% Written after the code, a regression test of the host's words, `illegal
+%% operation on a directory`, which they answered
 fs_path_a_separator_ends_test() ->
     Self = self(),
     ern_helpers:tmp("ern_separator_", fun(Dir) ->
@@ -1931,10 +1939,9 @@ fs_path_a_separator_ends_test() ->
                                _ = [Self ! {fs, apply(Fs(Name), Arguments ++ [1000])}
                                     || {Name, Arguments} <- Reaching ++ Entries ++ Words]
                            end, <<"fs_path_a_separator_ends_test">>, #{})),
-        Directory = {'Other', <<"illegal operation on a directory">>},
         ?assertEqual([{Name, {'Left', Error}}
                       || {Calls, Error} <- [{Reaching, 'NotFound'}, {Entries, 'Exists'},
-                                            {Words, Directory}],
+                                            {Words, 'NotAFile'}],
                          {Name, _} <- Calls],
                      lists:zip([Name || {Name, _} <- Reaching ++ Entries ++ Words],
                                ern_helpers:taken(fs))),
@@ -1944,8 +1951,9 @@ fs_path_a_separator_ends_test() ->
 
 %% report Appendix E.17, E.1: a path through a loop of links leads to
 %% nothing and is NotFound, as a link that leads nowhere is; a name longer
-%% than the host holds is Other in the host's words. A regression test:
-%% the server's build read a loop as Other with the host's words
+%% than the host holds is NameTooLong. A regression test: the server's build
+%% read a loop as Other with the host's words, and a name too long was
+%% Other with the host's words
 fs_loop_and_long_name_test() ->
     Self = self(),
     ern_helpers:tmp("ern_loop_", fun(Dir) ->
@@ -1960,7 +1968,7 @@ fs_loop_and_long_name_test() ->
                                Self ! {fs, Fs(stat)(Long, 1000)},
                                Self ! {fs, Fs(write)(Long, <<"x">>, 1000)}
                            end, <<"fs_loop_and_long_name_test">>, #{})),
-        TooLong = {'Left', {'Other', <<"file name too long">>}},
+        TooLong = {'Left', 'NameTooLong'},
         ?assertEqual([{'Left', 'NotFound'}, {'Left', 'NotFound'}, TooLong, TooLong],
                      ern_helpers:taken(fs))
     end).
@@ -2248,9 +2256,12 @@ fs_modified_within_the_hosts_bounds_test() ->
                      lists:zip(Times, ern_helpers:taken(fs)))
     end).
 
-%% report Appendix E.17: `remove` answers `Left(Exists)` for a directory
-%% that is not empty, and removes nothing of it; an empty one it removes.
-%% Written after the code
+%% report Appendix E.17, E.1: `remove` answers `Left(NotEmpty)` for a
+%% directory that is not empty, and removes nothing of it; an empty one it
+%% removes. A rename of a directory onto one that is not empty answers
+%% `Left(Exists)`, since something stands where nothing may. Written after
+%% the code, which answered `Left(Exists)` for the remove too, whose words
+%% said that the directory already exists
 fs_remove_a_directory_not_empty_test() ->
     Self = self(),
     Fs = ern_named:functions('ern@fs'),
@@ -2259,16 +2270,20 @@ fs_remove_a_directory_not_empty_test() ->
         ok = file:make_dir(filename:join(Dir, "full")),
         ok = file:write_file(filename:join(Dir, "full/kept"), <<"k">>),
         ok = file:make_dir(filename:join(Dir, "empty")),
+        ok = file:make_dir(filename:join(Dir, "moved")),
         ?assertEqual(ok, ern_rt:run_main(
                            fun() ->
                                Self ! {fs, Fs(remove)(InDir("full"), 1000)},
                                Self ! {fs, Fs(read)(InDir("full/kept"), 1000)},
+                               Self ! {fs, Fs(rename)(InDir("moved"), InDir("full"), 1000)},
                                Self ! {fs, Fs(remove)(InDir("empty"), 1000)},
                                Self ! {fs, Fs(stat)(InDir("empty"), 1000)}
                            end, <<"fs_remove_a_directory_not_empty_test">>, #{})),
-        ?assertEqual([{'Left', 'Exists'}, {'Right', <<"k">>}, {'Right', 'Unit'},
-                      {'Left', 'NotFound'}],
-                     ern_helpers:taken(fs))
+        ?assertEqual([{'Left', 'NotEmpty'}, {'Right', <<"k">>}, {'Left', 'Exists'},
+                      {'Right', 'Unit'}, {'Left', 'NotFound'}],
+                     ern_helpers:taken(fs)),
+        ?assertMatch({ok, #file_info{type = directory}},
+                     file:read_file_info(filename:join(Dir, "moved")))
     end).
 
 %% report Appendix E.18, §8.2: a listener and a socket are processes, a

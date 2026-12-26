@@ -176,12 +176,14 @@ keys_at_end_of_input_test() ->
                                  #{stdout => fun(_) -> ok end,
                                    keys => fun() -> {error, eio} end})).
 
-%% report §12.1, §12.5: a first subscription whose input a full table of
-%% ports leaves no room to open answers the host's refusal, and claims
-%% nothing, so a line can still be read. The terminal's process is one of
-%% the test's, whose input the host always refuses. A regression test,
-%% written after the code, which the old code failed: the subscription was
-%% granted, and its first read faulted the entry process
+%% report §12.1, §12.5, Appendix E.1: a first subscription whose input a
+%% full table of ports leaves no room to open answers
+%% `Left(AtLimit("error:system_limit"))`, and claims nothing, so a line can
+%% still be read. The terminal's process is one of the test's, whose input
+%% the host always refuses. A regression test, written after the code,
+%% which the old code failed: the subscription was granted, and its first
+%% read faulted the entry process; then it answered `Other` in the host's
+%% words of a full table of ports
 first_input_refused_test() ->
     Self = self(),
     ok = ern_rt:run_main(
@@ -194,7 +196,7 @@ first_input_refused_test() ->
                Self ! {line, ern_rt:call_forever(ern_rt:system_process(stdin), ReadLine)},
                exit(Tty, kill)
            end, <<"main">>, #{stdout => fun(_) -> ok end, stdin => fun() -> "line\n" end}),
-    Refused = {'Left', {'Other', <<"a system limit was hit, probably not enough ports">>}},
+    Refused = {'Left', {'AtLimit', <<"error:system_limit">>}},
     ?assertEqual({'Some', Refused}, wait(answer)),
     ?assertEqual({'Some', <<"line">>}, wait(line)).
 

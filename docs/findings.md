@@ -168,7 +168,7 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 **The standard library**
 
 - **E2 28**: a search finds the line feed of a CR LF (the log's *A Line Feed Is Found After a Carriage Return, Decided*).
-- **E1 3**: `Fs.remove` of a directory that is not empty answers `NotEmpty`, with the other errors of `Io.Error` (the log's *`Io.Error` Gains `NotEmpty`, Decided*).
+- **E1 3**: `Fs.remove` of a directory that is not empty answers `NotEmpty`, with the other errors of `Io.Error` (the log's *`Io.Error` Gains `NotEmpty`, Decided*). Done 2026-12-26.
 - **C4c 3; E1 4**: `Int.pow` stops at exponent 1.
 - **E1 12, 22**: `String.lines` is Ernest over `binary:split/3`, and the adapter goes with its comment.
 - **E1 13**: `String.fromUtf8` is Ernest over `decoded` where a measure on invalid text shows no loss. Otherwise it stays, and its comment gives the figure.

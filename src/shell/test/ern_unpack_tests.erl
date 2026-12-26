@@ -689,7 +689,10 @@ unreadable_records() ->
 %% a file whose member's mode keeps its owner from writing it before another
 %% of its name. Each stops no other package, one that holds a member of a
 %% kind the host does not know, passed over whatever its name, among them,
-%% and nothing of a refused one is left
+%% and nothing of a refused one is left. A directory where a file is to be
+%% written is `the wrong kind of file`, as `Io.errorText` says of
+%% `NotAFile` (Appendix E.1), where it was the host's words, `illegal
+%% operation on a directory`
 write_refusals_test() ->
     in_root(fun() ->
         Archives = [{Name, package_archive(Name, "1.0.0", Members)}
@@ -704,7 +707,7 @@ write_refusals_test() ->
                             {"unknown", [{<<"other-1.0/../x">>, $Z, 8#644, <<"z">>}]}]],
         [put_archive(Name, "1.0.0", Archive) || {Name, Archive} <- Archives],
         manifest([{Name, "1.0.0", none, digest(Archive)} || {Name, Archive} <- Archives]),
-        ?assertEqual({1, lines(["lib/.dirfile-1.0.0.private: illegal operation on a directory",
+        ?assertEqual({1, lines(["lib/.dirfile-1.0.0.private: the wrong kind of file",
                                 "lib/.under-1.0.0.private: no such file or directory",
                                 "lib/.shut-1.0.0.private: permission denied"])},
                      unpack()),
