@@ -29,6 +29,15 @@
 %% ships them (§8.7); a unit, once loaded, is held for the node's life
 %% (§11.2).
 %%
+%% The node makes one load at a time, held from the placing to the
+%% settling: a load waits for its turn (ern_rt:in_load_turn/1), but one
+%% that a binding asks for, which is made at once within the load or the
+%% start that evaluates the binding (ern_rt:is_evaluating/0), and settles
+%% with it (ern_rt:evaluate_load/2). Such a load of a module whose bindings
+%% are being evaluated, or of one that depends on such a module, is refused
+%% before it loads anything (not_being_evaluated/1). A unit a load within
+%% this one evaluated is passed over at its turn.
+%%
 %% The bindings of the units without values, the units the node held and
 %% had not evaluated among them, are evaluated in §8.5's order, each in a
 %% body of mailbox type `Never` (§4.6), in an evaluator, a process of the
@@ -64,11 +73,16 @@
 %% records, kept beside its code (made/2).
 -record(made_unit, {unit, file_name, beam, recorded}).
 
-%% Appendix E.28: `Right(Unit)`, or `Left` with the load's Io.Error.
+%% Appendix E.28: `Right(Unit)`, or `Left` with the load's Io.Error; made
+%% in the load's turn, or at once where a binding asks for it.
 -spec load({'Path', binary()}) -> {'Right', 'Unit'} | {'Left', term()}.
 load({'Path', Path}) ->
+    Load = fun() -> evaluated(placed_and_loaded(Path, ern_build:load_path())) end,
     try
-        evaluated(placed_and_loaded(Path, ern_build:load_path()))
+        case ern_rt:is_evaluating() of
+            true -> Load();
+            false -> ern_rt:in_load_turn(Load)
+        end
     catch
         throw:{refused, Error} -> {'Left', Error}
     end.
@@ -84,6 +98,7 @@ placed_and_loaded(Path, LoadPath) ->
     ern_rt:entered_foreign(),
     try
         Placed = placed(reach(Path, LoadPath)),
+        not_being_evaluated(Placed),
         loaded(Placed),
         Placed
     after
@@ -244,6 +259,23 @@ same_interfaces(#found{chunk = #{deps := Dependencies}}, Reach) ->
 %% The units, report §11.2
 %%
 
+%% Appendix E.28: a load a binding asks for, of a module that depends on
+%% one whose bindings are being evaluated, or of that module itself, is
+%% `NotLoaded`, the first such module of the reach named, and loads
+%% nothing, since its evaluation would evaluate that module's bindings
+%% again. No unit of a load made in its own turn is being evaluated.
+not_being_evaluated(Placed) ->
+    case ern_rt:being_evaluated([Unit || #placed{unit = Unit} <- Placed]) of
+        none ->
+            ok;
+        Unit ->
+            #placed{found = #found{namespace = Namespace}} =
+                lists:keyfind(Unit, #placed.unit, Placed),
+            refuse({'NotLoaded', unicode:characters_to_binary(
+                                   ["the bindings of ", ern_namespace:text(Namespace),
+                                    " are being evaluated"])})
+    end.
+
 %% Each module of the reach placed as a unit of the node's, in the reach's
 %% order, a module's dependencies placed before it.
 placed(Reach) ->
@@ -323,7 +355,8 @@ made(#placed{found = #found{namespace = Namespace, beam = Beam, chunk = Chunk,
 
 %% Report §8.5, Appendix E.28: the bindings of each unit of the load whose
 %% bindings have no value, those of the units it uses first, evaluated in
-%% one evaluator, at Code.load's site until a binding names its own;
+%% one evaluator, each at its turn (ern_rt:has_values/1), at Code.load's
+%% site until a binding names its own;
 %% `Right(Unit)`, or the end of one, the load undone: every process the
 %% evaluation started killed, and the values of the units it evaluated gone
 %% (§8.5), so that a unit the node held and had not evaluated is without
@@ -336,7 +369,7 @@ evaluated(Placed) ->
     Units = [Unit || #placed{unit = Unit} <- Placed],
     evaluated_by([Unit || Unit <- ern_rt:ordered(Units),
                           erlang:function_exported(Unit, '$init', 0),
-                          not ern_rt:is_initialized(Unit)]).
+                          not ern_rt:has_values(Unit)]).
 
 evaluated_by([]) ->
     {'Right', 'Unit'};

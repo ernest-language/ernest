@@ -227,6 +227,8 @@ Before the spawn, the session makes what it binds the value by: the names with t
 
 The modules a session has beside its own are the node's. They are a row of the node's, which a load or a reload by any session writes, one at a time, and which each session reads at its next check, `:browse` and `:doc`.
 
+A load or a reload takes the node's turn of loads first, as a program's `Code.load` does, and then the node's lock. So a session's load and a `Code.load` are made one at a time. A `Code.load` that a binding asks for settles with the session's load, and a module it evaluated is passed over at its turn (Appendix E.28; `ern_shell:node_load/2`, `ern_rt:in_load_turn/1`, `made_whole/1`; [`code.md`](code.md)). A session that waits for its turn takes no interrupt until it has it.
+
 At a node's first session the row is made from the interfaces of the code the node runs, as its runner read each module's compiled form and loaded it. Each module's chunk is kept beside the unit's other rows of the code table. The row is never made from the files, which a build may have written again under the node (`ern_code:load/4`, `chunks/0`). Where another session reloaded a module, a type the session's own inputs named moves to the previous version as the session's own reload moves it (*Loading and reloading*).
 
 ### What the session lets go

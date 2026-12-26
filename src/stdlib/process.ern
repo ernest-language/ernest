@@ -64,13 +64,13 @@ export type Status = Status(site : String, queued : Int, activity : Activity, me
 
 /// What a live process is doing: running, waiting in a `receive` or in
 /// `Clock.sleep`, held by the host, waiting for an answer, or in a wait of
-/// `Test`. The answer waited for is the answer of a call, of the evaluator of
-/// a load, of a peer, or of the watchers of the process as it restarts.
+/// `Test`. It waits for the answer of a call, for a load's turn or evaluator,
+/// for a peer, or for the watchers of the process as it restarts.
 ///
 /// A process that waits for an answer is `Calling`. `callee` is the process
 /// behind the address called, as `fromAddress` gives it. It is `None` for a
-/// system process, the evaluator of a load, the answer of a peer and the wait
-/// of a restart.
+/// system process, the turn and the evaluator of a load, the answer of a peer
+/// and the wait of a restart.
 ///
 /// `limited` says whether a time ends the wait. It is `true` for
 /// `Address.call`, a wait on a peer, each request of the library that takes a
@@ -78,11 +78,11 @@ export type Status = Status(site : String, queued : Int, activity : Activity, me
 /// wait of a restart for a wrap that does not finish. It is `false` for
 /// `Address.callForever`, `Process.run`, `Process.runEach`, a load, and a
 /// request that takes none, such as `Io.readLine`. `since` is the moment the
-/// call was made, or the moment the wait began for the evaluator of a load, the
-/// answer of a peer or the watchers of a restart, as `Clock.monotonic` counts
-/// it. A process that waits in `Test.reaches` or `Test.ends` is `Calling`: its
-/// `callee` is `None`, its `limited` is `true`, and its `since` is the moment
-/// of its call.
+/// call was made, or the moment the wait began for the turn or the evaluator
+/// of a load, the answer of a peer or the watchers of a restart, as
+/// `Clock.monotonic` counts it. A process that waits in `Test.reaches` or
+/// `Test.ends` is `Calling`: its `callee` is `None`, its `limited` is `true`,
+/// and its `since` is the moment of its call.
 ///
 /// A process that waits is `Running` while the host works in it. When code is
 /// let go on a node, the host works in every process of that node for a moment.

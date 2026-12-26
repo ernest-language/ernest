@@ -9249,7 +9249,8 @@ front_end_test_() ->
                {"browse an effect parameter", fun browse_effect_parameter/0},
                {"not a name", fun not_a_name/0},
                {"load words segment", fun load_words_segment/0},
-               {"load a module's file", fun load_module_file/0}]}.
+               {"load a module's file", fun load_module_file/0},
+               {"load beside a Code.load", fun load_beside_code_load/0}]}.
 
 %% report §11.2, Appendix E.0 shape rule 6: `Shift-Tab`'s two answers from the
 %% front end. Inside a call, the callee's signature with its parameters as
@@ -10759,6 +10760,55 @@ load_module_file() ->
                                           {<<"net/../counter.ern">>, <<>>},
                                           {<<"./.ern">>, <<>>},
                                           {<<"net.http_client">>, <<>>}]]
+                end).
+
+%% Report §11.2, Appendix E.28, E.21: the node makes one load at a time, a
+%% program's `Code.load` among them: a session's `:load` asked for while a
+%% `Code.load` evaluates waits for its turn, Calling with no callee and no
+%% limit, and both answer once the binding the `Code.load` evaluates has
+%% its value, which waits for the latch to end. Written before the fix:
+%% the `:load` was made at once, beside the `Code.load`
+load_beside_code_load() ->
+    Dir = ern_helpers:tmp("ern_load_beside_"),
+    ok = file:write_file(filename:join(Dir, "slow.ern"),
+                         "fn isLatch(process : Process) : Bool =\n"
+                         "    match Process.status(process) {\n"
+                         "        Some(status) -> status.site == \"Latch.held:1\"\n"
+                         "      | None -> false\n"
+                         "    }\n\n"
+                         "let started : Unit =\n"
+                         "    List.forEach(List.filter(Process.live(), isLatch), fn(latch) = {\n"
+                         "        let _ = Test.ends(latch, 60000);\n"
+                         "        Unit\n"
+                         "    })\n"),
+    ok = file:write_file(filename:join(Dir, "other.ern"), "export fn one() : Int = 1\n"),
+    Slow = filename:join(Dir, "slow.ern"),
+    ?assertEqual(0, ern_cli:ern(["build", "--source-root", Dir, Slow])),
+    Reaches = ern_named:functions('ern@test')(reaches),
+    Waiting = fun(Statuses) ->
+                      lists:all(fun({'Status', _, _, {'Calling', 'None', false, _}, _}) -> true;
+                                   (_) -> false
+                                end, Statuses)
+              end,
+    with_loaded(Dir, [],
+                fun(Session) ->
+                    Self = self(),
+                    Latch = ern_rt:spawn(fun() -> receive _ -> ok end end, <<"Latch.held:1">>),
+                    Loaded = {'Path', list_to_binary(filename:rootname(Slow) ++ ".erc")},
+                    Loader = ern_rt:spawn(fun() ->
+                                                  Self ! {code_load, ern_code_load:load(Loaded)}
+                                          end, <<"Loader.load:1">>),
+                    ?assertEqual('Passed', Reaches([Loader], Waiting, 60000)),
+                    Shell = ern_rt:spawn(fun() ->
+                                                 Self ! {shell_load,
+                                                         element(1, ern_shell:load(
+                                                                      Session, <<"Other">>,
+                                                                      'Interrupted'))}
+                                         end, <<"Shell.load:1">>),
+                    ?assertEqual('Passed', Reaches([Loader, Shell], Waiting, 60000)),
+                    exit(Latch, kill),
+                    ?assertEqual({'Right', 'Unit'}, receive {code_load, Code} -> Code end),
+                    ?assertEqual('Right', receive {shell_load, Answer} -> Answer end)
                 end).
 
 %% Report §11.2: Work given a session begun with the modules of Dir loaded

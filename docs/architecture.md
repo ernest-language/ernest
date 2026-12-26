@@ -233,6 +233,7 @@ Each chunk is read through `ern_chunk`. A name a shell session declares is writt
 | `ern_offers` | `ern_rt` | `{{Name, Hash}, Address, Process}`, ordered | the node's offers (E.27) |
 | `ern_offered` | `ern_rt` | `{Process, Service}`, a bag | each process's own services (E.27) |
 | `ern_initialized` | `ern_rt` | `{ErlangModule}` | the modules whose initializers have run (§8.7) |
+| `ern_unsettled` | `ern_rt` | `{ErlangModule, being}`, `{ErlangModule, evaluated}` or `{{within, Asker, Settler}, Evaluator, Units}` | the modules whose bindings the load in progress, or a load within it, is evaluating or has evaluated and not settled, and each load within it (E.28) |
 | `ern_notes` | `ern_rt` | `{{CallerNode, Reply}, Callee, Caller}`, ordered | the notes of calls from other nodes, a compute's among them (§8.7) |
 | `ern_screens` | `ern_rt` | `{Root, Sink}` | each root of a session's on a node a shell is attached to, with the sink of its screen (§12.1, §11.2) |
 | `ern_captures` | `ern_rt`, read and written by `ern_streams` | `{{Head, Order}, Collector, Caller}` | each `Test.capture` that runs, by the head of the chain whose writes it takes and the order it began in, with its collector and its caller (Appendix E.24) |
@@ -243,7 +244,7 @@ Each chunk is read through `ern_chunk`. A name a shell session declares is writt
 | `ern_code_sums` | `ern_code`, beside it | a row for each count | the sums of the host's counts (§11.2) |
 | `ern_shell` | `ern_shell`, held by a holder of its own for the host's life | `{{Root, Key}, Value}`, and the node's `{Key, Value}` | each session's state under the root of its processes, each of its units a row of its own, and the node's: the next session's number, the modules the sessions loaded and their version, each session's address by its root, which a reload is said at, each input unit's name, what a detached session left (§11.2) |
 
-`run_main` makes `ern_rt`'s fifteen (`tables/0`), each described where its name is defined, in `ern_rt` or, for the two of `ern_streams`, in `ern_rt.hrl`; `make load` counts their rows ([`memory_checks.md`](memory_checks.md)). `ern test`'s `run_tests/5` keeps the running test in a table of its own.
+`run_main` makes `ern_rt`'s sixteen (`tables/0`), each described where its name is defined, in `ern_rt` or, for the two of `ern_streams`, in `ern_rt.hrl`; `make load` counts their rows ([`memory_checks.md`](memory_checks.md)). `ern test`'s `run_tests/5` keeps the running test in a table of its own.
 
 ### The processes
 
@@ -257,6 +258,7 @@ Each chunk is read through `ern_chunk`. A name a shell session declares is writt
 | an end's teller | the runner (`told/3`) | the reaper (`reaper_held/2`) | tells one subscriber of `Os.subscribeTermination` (§8.6, E.23) |
 | a kept process | a gateway's worker (`kept/1`) | the reaper (`reaper_held/2`) | applies an adapted address's function to a peer's messages (§6.5, §12.6) |
 | the launch's killer | the runner (`killer/0`) | the reaper (`reaper_held/2`) | carries out every kill, one after another (§6.9, §8.6, §12.9) |
+| the launch's turns | the runner (`turns/2`) | the reaper (`reaper_held/2`) | gives the node's loads their turns, one at a time, in the order asked (§11.2, E.28) |
 | the later sayer, registered `ern_say_later` | the job's start or the first line said later (`later_sayer/0`) | | says each line said later, in order |
 | a checker | `ern_rt:checker_for/3` | `ern_checkers` | checks each message foreign code sends (§8.4) |
 | a courier | the terminal | a link to the terminal | applies one subscriber's wrap to its keys (E.16) |
@@ -327,7 +329,7 @@ The runner's `init` is `ern_rt:init_modules/1` over the modules it loaded, order
 
 At the end the runner tells the subscribers of `Os.subscribeTermination` (`told/3`, §8.6), ends every process with `ProgramEnd`, and flushes `stdout` and `stderr` (`sink_flushed/1`). `ern_cli:report_outcome/3` makes the outcome §11.8's status.
 
-A reference tags each launch. The launch's row of `ern_launch`, `#launch{}`, holds the reference with the launch's runner, its reaper, its killer, its standard error process and what its options give. The row goes with the table at the end (`launch/0`). Each adapted address the launch's processes make holds the reference (§8.7, §11.2).
+A reference tags each launch. The launch's row of `ern_launch`, `#launch{}`, holds the reference with the launch's runner, its reaper, its killer, its turns, its standard error process and what its options give. The row goes with the table at the end (`launch/0`). Each adapted address the launch's processes make holds the reference (§8.7, §11.2).
 
 ### The system processes
 

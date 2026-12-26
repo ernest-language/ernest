@@ -602,10 +602,12 @@ published(#session{interfaces = Interfaces, beams = Beams, source_hashes = Sourc
     Session.
 
 %% Report §11.2: a load or a reload of the node's, one at a time on the
-%% node, so that two sessions' loads do not each publish what the other
-%% did not see (node_locked/1).
+%% node, a program's Code.load among them, in the node's turn of loads
+%% (ern_rt:in_load_turn/1, Appendix E.28), and under the node's lock, so
+%% that two sessions' loads do not each publish what the other did not see
+%% (node_locked/1).
 node_load(Session, Load) ->
-    node_locked(fun() -> Load(synced(Session)) end).
+    ern_rt:in_load_turn(fun() -> node_locked(fun() -> Load(synced(Session)) end) end).
 
 %% Report §11.2: what is done to the node's rows that every session writes,
 %% one at a time on the node, under the node's lock, which the holder of
@@ -4434,7 +4436,8 @@ of_namespaces(Namespaces, CompiledModules) ->
 %% them, and then each of Evaluators that lives on, which nothing names;
 %% and the values the bindings of every unit it evaluated stored go, so
 %% that a unit the node held, which the session had not evaluated, is
-%% without them as before (ern_rt:withdraw_load/2).
+%% without them as before (ern_rt:withdraw_load/2). A load a binding asked
+%% for is undone with it (Appendix E.28).
 %%
 %% The units the load brought stay loaded and in the code table, as any
 %% unit does, out of the session's scope, since a process running before
@@ -4491,13 +4494,17 @@ unit_bindings(Unit) ->
 %% takes none.
 %% The killed evaluator's end is this answer's, and no evaluator starts
 %% after it.
+%%
+%% Appendix E.28: each module is evaluated at its turn, and passed over
+%% where a load a binding asked for has given its bindings values by then
+%% (ern_rt:is_unsettled/1).
 initialize(Interrupt, CompiledModules) ->
     initialize(Interrupt, CompiledModules, []).
 
 initialize(_Interrupt, [], Evaluators) ->
     {ok, lists:reverse(Evaluators)};
 initialize(Interrupt, [#compiled{unit = Unit} = Compiled | Rest], Evaluators) ->
-    case erlang:function_exported(Unit, '$init', 0) of
+    case erlang:function_exported(Unit, '$init', 0) andalso not ern_rt:is_unsettled(Unit) of
         true -> evaluate(Interrupt, Compiled, Rest, Evaluators);
         false -> initialize(Interrupt, Rest, Evaluators)
     end.
@@ -4511,9 +4518,11 @@ evaluate(Interrupt, #compiled{unit = Unit} = Compiled, Rest, Evaluators) ->
     end.
 
 %% Report §8.7: the units whose bindings a load evaluated, so that a peer's
-%% spawn finds their values, as it finds a run's.
+%% spawn finds their values, as it finds a run's, and Appendix E.28: those
+%% of each load a binding asked for, which settles with this one
+%% (ern_rt:made_whole/1).
 initialized(CompiledModules) ->
-    lists:foreach(fun(#compiled{unit = Unit}) -> ern_rt:initialized(Unit) end, CompiledModules).
+    ern_rt:made_whole([Unit || #compiled{unit = Unit} <- CompiledModules]).
 
 %% Report §11.2: a binding that faulted, with its cause, or whose process
 %% was killed, by its site.

@@ -1227,6 +1227,63 @@ refused_load_ends_a_relay_test() ->
     end,
     ?assertEqual(lists:duplicate(10, 0), ern_waits:wait(left)).
 
+%% Appendix E.28, report §11.2, §6.9: a node's loads take their turns in
+%% the order they were asked, the next once the turn is given back or its
+%% taker has ended, and a taker killed while it waits for its turn leaves
+%% the queue and holds nothing. The order the turns received the asks in
+%% is read from a trace of them. Written with the fix
+load_turns_taken_in_order_test() ->
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               A = turn_taker(none, a),
+               {taken, a, A, Turns} = next_turn(),
+               Session = trace:session_create(?MODULE, self(), []),
+               1 = trace:process(Session, Turns, true, ['receive']),
+               try
+                   B = turn_taker(Turns, b),
+                   W = turn_taker(Turns, w),
+                   C = turn_taker(Turns, c),
+                   exit(W, kill),
+                   A ! go,
+                   Second = next_turn(),
+                   exit(B, kill),
+                   Third = next_turn(),
+                   MonitorRef = erlang:monitor(process, C),
+                   C ! go,
+                   receive {'DOWN', MonitorRef, process, C, normal} -> ok end,
+                   Self ! {turns, {[{taken, b, B, Turns}, {taken, c, C, Turns}],
+                                   [Second, Third]}}
+               after
+                   trace:session_destroy(Session)
+               end
+           end, <<"main">>, ern_helpers:quiet()),
+    {Expected, Taken} = ern_waits:wait(turns),
+    ?assertEqual(Expected, Taken).
+
+%% A process that takes a load's turn, says it took it, with the process
+%% that gave it, and gives it back when told; given once Turns, where they
+%% are known, have received its ask.
+turn_taker(Turns, Name) ->
+    Self = self(),
+    Taker = spawn(fun() ->
+                          ern_rt:in_load_turn(
+                            fun() ->
+                                    {monitors, [{process, Given}]} =
+                                        erlang:process_info(self(), monitors),
+                                    Self ! {taken, Name, self(), Given},
+                                    receive go -> ok end
+                            end)
+                  end),
+    case Turns of
+        none -> ok;
+        _ -> receive {trace, Turns, 'receive', {turn, Taker, _}} -> ok end
+    end,
+    Taker.
+
+next_turn() ->
+    receive {taken, _, _, _} = Taken -> Taken end.
+
 %% report Appendix E.28, E.18, E.23: a load's evaluator that owns a listener
 %% a binding opened lives on until each process it owns has ended: a running
 %% program given to it meanwhile is found once the listener is closed, and
@@ -2544,16 +2601,17 @@ failed_start_test() ->
 
 %% report §8.6: a runner killed inside run_main, as a test's harness kills
 %% one at its time limit, leaves neither its launch's reaper nor the killer
-%% the reaper holds. A regression test: the reaper lived on and looked
-%% every second for the host's life, and its look read a later launch's
-%% tables and ended that launch's main with a deadlock that was none. It
-%% does not cover the launch's other processes, its system processes and
-%% its entry, which live on, nor a look already under way as the runner
-%% dies.
+%% and the turns the reaper holds. A regression test: the reaper lived on
+%% and looked every second for the host's life, and its look read a later
+%% launch's tables and ended that launch's main with a deadlock that was
+%% none. It does not cover the launch's other processes, its system
+%% processes and its entry, which live on, nor a look already under way as
+%% the runner dies.
 %%
-%% The killer links to the reaper as it starts, and has started once it has
-%% carried out the entry's kill, so that the reaper's one link names it
-%% then. The entry, which the end no longer reaches, is killed last.
+%% The killer and the turns link to the reaper as they start. The killer
+%% has started once it has carried out the entry's kill, and the turns once
+%% they have given the start its turn, so that the reaper's two links name
+%% them then. The entry, which the end no longer reaches, is killed last.
 killed_runner_ends_its_reaper_test() ->
     Self = self(),
     Runner = spawn(fun() ->
@@ -2565,14 +2623,14 @@ killed_runner_ends_its_reaper_test() ->
                              ern_rt:kill(Victim),
                              receive {'DOWN', _, process, Victim, _} -> ok end,
                              Reaper = ern_rt:launch_reaper(),
-                             {links, [Killer]} = erlang:process_info(Reaper, links),
-                             Self ! {held, {erlang:self(), Reaper, Killer}},
+                             {links, [_, _] = Held} = erlang:process_info(Reaper, links),
+                             Self ! {held, {erlang:self(), Reaper, Held}},
                              receive never -> ok end
                          end, <<"main">>, ern_helpers:quiet())
                    end),
-    {Entry, Reaper, Killer} = ern_waits:wait(held),
+    {Entry, Reaper, Held} = ern_waits:wait(held),
     exit(Runner, kill),
-    ?assertEqual(ok, ern_waits:ended([Reaper, Killer])),
+    ?assertEqual(ok, ern_waits:ended([Reaper | Held])),
     exit(Entry, kill).
 
 %% report §8.5, §11.2: a fault after the bindings a running program

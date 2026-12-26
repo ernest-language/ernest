@@ -76,12 +76,13 @@
          say_later/2, later_sayer/0, wait_for_later/0, tables/0, arguments/0,
          exit_program/1, refused/1, deadlock_victim/1, entry_process/0, signal/1, ended_at_once/0,
          stream_gone/1, taking_stream/2, told_runner/2, initializing/1,
+         in_load_turn/1, is_evaluating/0, being_evaluated/1, is_unsettled/1,
          evaluate/3, evaluate_load/2, made_table/1, ends_with_caller/1, owned/1, owned_tables/1,
-         withdraw_load/2,
-         binding/1, binding_value/2, is_initialized/1,
+         withdraw_load/2, made_whole/1,
+         binding/1, binding_value/2, is_initialized/1, has_values/1,
          restarting/2, restart_now/0, ask_before/0, ask_restart/1,
          start_cause/0, is_restarting/0, on_this_node/1, spawn_order/1, run_kept/2, gateways/0,
-         stdlib_modules/0, init_modules/1, initialized/1, uninitialized/1, offer/2, offered/2,
+         stdlib_modules/0, init_modules/1, uninitialized/1, offer/2, offered/2,
          set_utilization/1, program_utilization/0, asked_of_run/1, note_call/3, drop_note/1,
          note_compute/2, computed/2, is_program_live/0, drop_notes/1, ordered/1, stop/1,
          let_go/1]).
@@ -99,12 +100,14 @@
                           waited_reports/0, tell_restart_monitors/0,
                           say/2, waited_settler/2]}).
 -receives({ernest_wait, [waited_answer/3, forever_answer/2, until_ended/2, finisher_ended/1,
-                         waited_end/4, evaluated_lives/1, slept/1, sleep_until/2,
+                         turn_waited/2, waited_end/4, evaluated_lives/1, slept/1, sleep_until/2,
                          tracer_answer/2, waited_down/3, reaper_deliveries/1, wait_forever/0]}).
 -receives({answered_at_once, [spawn_with_monitors/4, faults/1, termination/1, ask_monitor/2,
                               demonitor/1, spawned/7, kill_all/1, opened/3, asked_of_run/1,
-                              unwatched/2, evaluator_ended/2, checker_for/3, ask_before/0]}).
--receives({own_process, [said_later/0, wait_for_later/0, kept_loop/2, reaper_loop/2, settler/4,
+                              unwatched/2, evaluator_ended/2, settlers_ended/1, checker_for/3,
+                              ask_before/0]}).
+-receives({own_process, [said_later/0, wait_for_later/0, kept_loop/2, reaper_loop/2, turns/2,
+                         settler/4, settling/5,
                          killer_loop/1, wait_for_ends/1, ended_program/0, counted_link/3,
                          delivery_ended/1, fault_courier/0, courier_ended/1,
                          tracer/4, tracing/1, traces_taken/1, routing/1, routed_until/2,
@@ -120,8 +123,8 @@
 %% end (entered_foreign/0); TIMED while it waits in a receive with a
 %% deadline (timed/0); CALL while it makes a call, its #call{} (pending/1);
 %% LOAD while it waits for a load's evaluator, the evaluator, which a
-%% deadlock then faults in its place (evaluate/3, deadlock/0), and the
-%% moment the wait began.
+%% deadlock then faults in its place (evaluate/3, deadlock/0), or for a
+%% load's turn, `turn` (turn_taken/1), and the moment the wait began.
 %%
 %% Report §6.6, §6.9, §8.7: CALL is the call's record in the caller too,
 %% which its end of the call reads (uncalled/0), Process.status reads
@@ -178,6 +181,11 @@
 %% evaluator tells it begins then, or `interrupted`, where an interrupt came
 %% before it was spawned, which kills it then (initializing/1, evaluate/3).
 -define(BEGINNING, '$ern_beginning').
+%% Appendix E.28: in the entry process at a program's start and in a
+%% load's evaluator, the unit whose bindings it evaluates now, so that a
+%% load a binding asks for is made within the one in progress
+%% (is_evaluating/0, bindings_evaluated/1).
+-define(EVALUATES, '$ern_evaluates').
 
 %% A socket's process and a running program's keep their writer, the
 %% process that does their writes, under this key, which Process.status
@@ -287,6 +295,15 @@
 %% report §8.7: the modules whose initializers have run, {ErlangModule},
 %% whose bindings a spawn from a peer asks for
 -define(INITIALIZED, ern_initialized).
+%% Appendix E.28: the units whose bindings the load in progress, or a load
+%% within it, is evaluating, {Unit, being}, or has evaluated and not yet
+%% settled, {Unit, evaluated}; and each load within it, by the process
+%% whose binding asked for it and its settler, {{within, Asker, Settler},
+%% Evaluator, Units}, its evaluator none until spawned. A node makes one
+%% load at a time, so these are the one load's. A row goes as its unit is
+%% marked initialized or its load is withdrawn (made_whole/1,
+%% withdraw_load/2).
+-define(UNSETTLED, ern_unsettled).
 %% Report §8.7, §12.6: the notes of calls from other nodes on this node's
 %% processes, {{CallerNode, Reply}, Callee, Caller}, by the caller's node,
 %% so that a loss drops a peer's together; each beside its row of CALLEES,
@@ -395,9 +412,10 @@
 %% table, made as it begins and gone with the table at its end
 %% (launched/1, end_program/3): its runner; the reference that tags it,
 %% which the runner's messages carry; its reaper, none until it is started;
-%% its killer, which carries out every kill (killing/3), none
-%% until it is started; its standard error process while it takes the
-%% toolchain's own lines, none before it starts and once the end has
+%% its killer, which carries out every kill (killing/3), none until it is
+%% started; its turns, which give the node's loads their turns (turns/2),
+%% none until they are started; its standard error process while it takes
+%% the toolchain's own lines, none before it starts and once the end has
 %% written the program's output (say/2, §12.5); and what the options give
 %% the run.
 %%
@@ -406,8 +424,15 @@
 %% more than a word sets every process scanning its heap, which the next
 %% launch's updates wait for (the log's *The Sitting on §8.6's
 %% Bookkeeping*, its *Measured* paragraphs on the launch's start).
--record(launch, {runner, tag, reaper = none, killer = none, stderr = none, reporter = none,
-                 unasked = none, arguments = [], exit = program, carrier = false}).
+-record(launch, {runner, tag, reaper = none, killer = none, turns = none, stderr = none,
+                 reporter = none, unasked = none, arguments = [], exit = program,
+                 carrier = false}).
+%% Appendix E.28: the turn a load holds, given by the launch's turns
+%% (turns/2): the alias its taker asked by; the monitor of its taker, none
+%% once the taker has given it back or ended; the settlers the load named,
+%% by their monitors (settled_by/1); and whether the turns hold a source
+%% while they wait for those settlers alone (§8.6).
+-record(turn, {alias, taker_ref, settlers = #{}, source = false}).
 
 %% Report Appendix E.24, §6.9: a tracer a caller of Test.reaches began,
 %% noted in the caller's own dictionary (?TRACERS): the order it began in,
@@ -2652,13 +2677,14 @@ deadlock() ->
 %% Report §8.6, Appendix E.28: the evaluator of a load whose caller waits
 %% for it, under its LOAD key (evaluate/3), the one spawned last where
 %% several wait, so that a load called in a load's evaluation is refused
-%% before the load it is called in; or none. Read once a deadlock is found,
-%% from the live processes' dictionaries, so that no load writes a row for
-%% it.
+%% before the load it is called in; or none. A wait for a load's turn names
+%% no evaluator (turn_taken/1). Read once a deadlock is found, from the
+%% live processes' dictionaries, so that no load writes a row for it.
 loading() ->
     Rows = live_rows(),
     Waited = [Evaluator || #process_row{pid = Pid} <- Rows,
-                           {_, {Evaluator, _}} <- [erlang:process_info(Pid, {dictionary, ?LOAD})]],
+                           {_, {Evaluator, _}} <- [erlang:process_info(Pid, {dictionary, ?LOAD})],
+                           is_pid(Evaluator)],
     case lists:sort([{Order, Pid} || #process_row{pid = Pid, spawn_order = Order} <- Rows,
                                      lists:member(Pid, Waited)]) of
         [] -> none;
@@ -3947,9 +3973,9 @@ status_of(Pid, Info) ->
     end.
 
 %% Appendix E.21: what a process does, which the host's status does not
-%% tell of a wait: one that waits with a call's key, a load's or that of a
-%% wait on a peer or a restart's is Calling, read from the key, and one that
-%% waits with none is Receiving.
+%% tell of a wait: one that waits with a call's key, a load's, for its turn
+%% or its evaluator, or that of a wait on a peer or a restart's is Calling,
+%% read from the key, and one that waits with none is Receiving.
 %%
 %% One the host holds, its status suspended, is Suspended whatever key it
 %% carries: in a send to another node, while a kill of it is under way, or
@@ -4477,7 +4503,16 @@ calling_the_foreign(#call{callee = Callee}) ->
 
 quiet_system() ->
     erlang:process_info(erlang:self(), message_queue_len) =:= {message_queue_len, 0}
-        andalso lists:all(fun quiet/1, system_pids() ++ opened()).
+        andalso lists:all(fun quiet/1, system_pids() ++ opened() ++ launch_turns()).
+
+%% Appendix E.28: the launch's turns, read as a system process is, since a
+%% load's end or an ask that leaves its queue reaches them as a message,
+%% which a turn may then be granted for (turns/2).
+launch_turns() ->
+    case launch_field(#launch.turns, none) of
+        none -> [];
+        Turns -> [Turns]
+    end.
 
 %% Report §8.2: the run's system processes that have been started.
 system_pids() ->
@@ -5459,8 +5494,11 @@ run_main(EntryPoint, Site, Options) ->
     %% killer of every kill, the sayer of the lines said later
     %% and the system processes (the log's *A Node's Limits*)
     Killer = reaper_held(Reaper, fun killer/0),
+    %% Appendix E.28: the turns of the node's loads, the start's first
+    Turns = reaper_held(Reaper, fun() -> turns(none, queue:new()) end),
     true = ets:update_element(?LAUNCH, launch, [{#launch.reaper, Reaper},
-                                                {#launch.killer, Killer}]),
+                                                {#launch.killer, Killer},
+                                                {#launch.turns, Turns}]),
     _ = later_sayer(),
     System = started_system(Options),
     Encodings = bytes_out(),
@@ -5918,7 +5956,7 @@ outcome_flushed({ended, _}, [Stream | _]) -> {gone, Stream}.
 -spec tables() -> [atom()].
 tables() ->
     [?PROCESSES, ?CALLEES, ?FAULTS, ?TERMINATING, ?HELD, ?DELIVERIES, ?CHECKERS, ?LAUNCH,
-     ?OFFERS, ?OFFERED, ?INITIALIZED, ?NOTES, ?SCREENS, ?CAPTURES, ?COLLECTORS].
+     ?OFFERS, ?OFFERED, ?INITIALIZED, ?UNSETTLED, ?NOTES, ?SCREENS, ?CAPTURES, ?COLLECTORS].
 
 make_tables() ->
     lists:foreach(fun(Table) -> ets:new(Table, [named_table, public | table_options(Table)]) end,
@@ -5997,8 +6035,13 @@ entry_outcome(EntryPoint, Site, Options, Launch) ->
     Entry = fun() ->
                 %% report §8.6: the reaper asks whether it has died
                 ets:insert(?LAUNCH, {entry_process, erlang:self()}),
-                run_inits(Stdlib),
-                Init(),
+                %% Appendix E.28: the start is a load of the node's, from
+                %% its first binding to its last, which a load asked for
+                %% meanwhile waits for
+                in_load_turn(fun() ->
+                                 run_inits(Stdlib),
+                                 Init()
+                             end),
                 %% report §8.7, §12.5: a node listens once its bindings
                 %% have their values, a carrier that cannot start ending
                 %% the run as a job that cannot start (refused/1), under
@@ -6292,6 +6335,197 @@ site() ->
         [] -> <<>>
     end.
 
+%%
+%% Appendix E.28, report §11.2: a node's loads, one at a time
+%%
+
+%% Appendix E.28, report §11.2: Work run in a load's turn, so that the node
+%% makes one load at a time: a `Code.load`, a session's `:load` or
+%% `:reload`, and a program's start until its last binding has its value.
+%% The turn is asked of the launch's turns and given back however Work
+%% ends; a caller that ends gives it back by its end. A load that a
+%% binding asks for takes none, since it is made within the load in
+%% progress (is_evaluating/0). Outside a run there are no turns, and Work
+%% runs at once.
+-spec in_load_turn(fun(() -> T)) -> T.
+in_load_turn(Work) ->
+    case launch_field(#launch.turns, none) of
+        none ->
+            Work();
+        Turns ->
+            Alias = turn_taken(Turns),
+            try Work() after turn_given(Turns, Alias) end
+    end.
+
+%% Appendix E.28, E.21, report §8.6, §6.9: the calling process's wait for
+%% its turn, a wait as its wait for its evaluator is (waited_evaluation/4):
+%% under the LOAD key with the moment it began, so that Process.status
+%% reads it as Calling, with no callee and no limit, and the look reads it
+%% as a wait, the turns read as a system process is (quiet_system/0). A
+%% restart asked for at it withdraws the ask, and restarts. The alias the
+%% turn is known by, which the turns grant it by.
+turn_taken(Turns) ->
+    Alias = erlang:monitor(process, Turns, [{alias, demonitor}]),
+    Turns ! {turn, erlang:self(), Alias},
+    _ = erlang:put(?LOAD, {turn, monotonic()}),
+    try
+        turn_waited(Turns, Alias)
+    after
+        erlang:erase(?LOAD)
+    end,
+    Alias.
+
+%% The turn granted; or the turns gone with the run's end, after which no
+%% load is made but this one, which the end kills.
+turn_waited(Turns, Alias) ->
+    receive
+        {Alias, granted} ->
+            ok;
+        {'DOWN', Alias, process, _, _} ->
+            ok;
+        '$ern_restart' ->
+            turn_given(Turns, Alias),
+            restart_now()
+    end.
+
+%% The turn known by Alias given back, or its ask withdrawn, and a grant
+%% that came meanwhile taken, the alias then answering no more.
+turn_given(Turns, Alias) ->
+    Turns ! {Alias, given},
+    erlang:demonitor(Alias, [flush]),
+    receive {Alias, granted} -> ok after 0 -> ok end.
+
+%% Appendix E.28, report §6.9: the settler of a load in progress named to
+%% the launch's turns, so that the turn ends only once the settler has
+%% ended, the load whole or undone however its caller ends
+%% (evaluate_load/2).
+settled_by(Settler) ->
+    case launch_field(#launch.turns, none) of
+        none -> ok;
+        Turns -> Turns ! {settled_by, Settler}, ok
+    end.
+
+%% Appendix E.28, report §11.2: the launch's turns, a process of the
+%% runtime's own that gives the node's loads their turns, one at a time,
+%% Turn the turn given, or none, and Waiting the asks for one, each its
+%% alias and the monitor of its asker, in the order they came. The next is
+%% granted once the load given the turn has given it back or its taker has
+%% ended, and each settler the load named has ended (settled_by/1). An ask
+%% whose asker ends or withdraws it leaves the queue at once, so that a
+%% mailbox the look reads holds no end of an asker (quiet_system/0).
+turns(Turn, Waiting) ->
+    receive
+        {turn, Taker, Alias} ->
+            Asked = {Alias, erlang:monitor(process, Taker)},
+            case Turn of
+                none -> turns(granted(Asked), Waiting);
+                _ -> turns(Turn, queue:in(Asked, Waiting))
+            end;
+        {Alias, given} ->
+            case Turn of
+                #turn{alias = Alias, taker_ref = TakerRef} ->
+                    erlang:demonitor(TakerRef, [flush]),
+                    turn_ended(Turn#turn{taker_ref = none}, Waiting);
+                _ ->
+                    turns(Turn, asks_without(Alias, Waiting))
+            end;
+        {settled_by, Settler} when Turn =/= none ->
+            Settlers = Turn#turn.settlers,
+            turns(Turn#turn{settlers = Settlers#{erlang:monitor(process, Settler) => Settler}},
+                  Waiting);
+        {settled_by, _} ->
+            turns(Turn, Waiting);
+        {'DOWN', MonitorRef, process, _, _} ->
+            case Turn of
+                #turn{taker_ref = MonitorRef} ->
+                    turn_ended(Turn#turn{taker_ref = none}, Waiting);
+                #turn{settlers = #{MonitorRef := _} = Settlers} ->
+                    turn_ended(Turn#turn{settlers = maps:remove(MonitorRef, Settlers)}, Waiting);
+                _ ->
+                    turns(Turn, queue:filter(fun({_, AskRef}) -> AskRef =/= MonitorRef end,
+                                             Waiting))
+            end
+    end.
+
+%% The turn granted to the asker of Asked.
+granted({Alias, TakerRef}) ->
+    Alias ! {Alias, granted},
+    #turn{alias = Alias, taker_ref = TakerRef}.
+
+%% Waiting without the ask of Alias, withdrawn, its asker no more watched.
+asks_without(Alias, Waiting) ->
+    queue:filter(fun({Asked, AskRef}) when Asked =:= Alias ->
+                         erlang:demonitor(AskRef, [flush]),
+                         false;
+                    (_) ->
+                         true
+                 end, Waiting).
+
+%% Report §8.6: a turn whose taker has gone ends once its last settler has
+%% ended, and the next is granted; until then the turns hold a source,
+%% since the settler's work will end the wait of the next load without a
+%% process of the program's (source_begin/1).
+turn_ended(#turn{taker_ref = none, settlers = Settlers, source = Source}, Waiting)
+  when map_size(Settlers) =:= 0 ->
+    Source andalso source_end(),
+    case queue:out(Waiting) of
+        {{value, Asked}, Rest} -> turns(granted(Asked), Rest);
+        {empty, Rest} -> turns(none, Rest)
+    end;
+turn_ended(#turn{taker_ref = none, source = false} = Turn, Waiting) ->
+    source_begin(),
+    turns(Turn#turn{source = true}, Waiting);
+turn_ended(Turn, Waiting) ->
+    turns(Turn, Waiting).
+
+%% Appendix E.28: whether the calling process evaluates a binding now, of
+%% the load in progress or of a program's start, so that a load the
+%% binding asks for is made within it, takes no turn, and settles with it
+%% (evaluate_load/2).
+-spec is_evaluating() -> boolean().
+is_evaluating() ->
+    erlang:get(?EVALUATES) =/= undefined.
+
+%% Appendix E.28: the first of Units whose bindings are being evaluated,
+%% by the load in progress or by a load within it, or none.
+-spec being_evaluated([module()]) -> module() | none.
+being_evaluated(Units) ->
+    case [Unit || Unit <- Units, unsettled(Unit) =:= being] of
+        [Unit | _] -> Unit;
+        [] -> none
+    end.
+
+%% Unit's row of the units the load in progress has not settled, being or
+%% evaluated, or none; none outside a run.
+unsettled(Unit) ->
+    try ets:lookup(?UNSETTLED, Unit) of
+        [{_, How}] -> How;
+        [] -> none
+    catch error:badarg ->
+        none
+    end.
+
+%% Appendix E.28: whether the load in progress, or a load within it, has
+%% evaluated Unit's bindings, which have their values until it settles, so
+%% that a load passes over Unit at its turn.
+-spec is_unsettled(module()) -> boolean().
+is_unsettled(Unit) ->
+    unsettled(Unit) =:= evaluated.
+
+%% Report §8.5, Appendix E.28: Unit's bindings evaluated in the calling
+%% process, the entry process at a program's start or a load's evaluator,
+%% while its row says they are being evaluated and the process says which
+%% unit's it evaluates.
+bindings_evaluated(Unit) ->
+    unsettled_row(Unit, being),
+    _ = erlang:put(?EVALUATES, Unit),
+    Unit:'$init'(),
+    _ = erlang:erase(?EVALUATES),
+    ok.
+
+unsettled_row(Unit, How) ->
+    try ets:insert(?UNSETTLED, {Unit, How}) catch error:badarg -> true end.
+
 %% Report §8.5, §11.2, Appendix E.28: the bindings of Units evaluated, each
 %% unit's in its turn, in an evaluator spawned at Site, a process of the
 %% runtime's own that heads a spawn chain of its own, so that what the
@@ -6389,6 +6623,14 @@ words_flushed(Ref) ->
 %% look cannot see deliver (entered_foreign/0); its wait for the evaluator
 %% is the look's as evaluate/3's is. `evaluated`, or the binding's site and
 %% how it ended.
+%%
+%% Appendix E.28: a load that a binding asks for, its caller evaluating
+%% the binding, settles with the load around it. The caller names the
+%% settler in a row of its own before the settler begins, and the settler
+%% names the evaluator there, so that the load around it finds both
+%% however it ends (handed/1). Made whole, its units keep their values
+%% unmarked until that load is made whole (made_whole/1); undone by its own
+%% fault or its caller's end, it undoes itself, its row gone.
 -spec evaluate_load([module()], binary()) ->
           evaluated | {ended, binary(), {faulted, binary(), binary()} | killed}.
 evaluate_load(Units, Site) ->
@@ -6397,9 +6639,16 @@ evaluate_load(Units, Site) ->
     Word = make_ref(),
     Sink = screen_of(current()),
     Spawn = fun(Watchers) -> evaluator(Units, Site, Caller, Ref, Sink, Watchers, none) end,
+    Within = is_evaluating(),
     Settler = reaper_held(launch_reaper(),
-                          fun() -> settler(Caller, {Word, Ref}, Spawn, Units) end),
+                          fun() -> settler(Caller, {Word, Ref}, Spawn, {Within, Units}) end),
     MonitorRef = erlang:monitor(process, Settler),
+    %% the settler named to the turns before it begins, so that the turn
+    %% lasts until it has settled the load, however the caller ends, and a
+    %% load within named to the load around it
+    settled_by(Settler),
+    Within andalso within_row(Caller, Settler, Units),
+    Settler ! {Word, go},
     entered_foreign(),
     Evaluator = try waited_settler(Word, MonitorRef) after left_foreign() end,
     %% report §7.4, §12.5: an evaluator the host's full table of processes
@@ -6426,41 +6675,71 @@ waited_settler(Word, MonitorRef) ->
         {'DOWN', MonitorRef, process, _, ExitReason} -> erlang:error({settler, ExitReason})
     end.
 
-%% The settler: the caller watched, the evaluator spawned, watched by both,
-%% and named to the caller, and the load settled as the caller's wait came
-%% to, or undone where the caller ends first; or, where the host's table of
-%% processes is full, `system_limit` named to the caller in the
-%% evaluator's place, nothing loaded.
-settler(Caller, {Word, Ref}, Spawn, Units) ->
+%% The settler of Load, whether it is within another and its units: the
+%% caller watched; once the caller has named it to the turns, the
+%% evaluator spawned, watched by both, and named to the caller, and to the
+%% load around a load within, and the load settled as the caller's wait
+%% came to, or undone where the caller ends first; or, where the host's
+%% table of processes is full, `system_limit` named to the caller in the
+%% evaluator's place, nothing loaded. A caller that ends before it has
+%% named the settler leaves nothing to settle.
+settler(Caller, {Word, Ref}, Spawn, Load) ->
     MonitorRef = erlang:monitor(process, Caller),
+    receive
+        {Word, go} -> settling(Caller, {Word, Ref}, Spawn, Load, MonitorRef);
+        {'DOWN', MonitorRef, process, Caller, _} -> ok
+    end.
+
+settling(Caller, {Word, Ref}, Spawn, {Within, _} = Load, MonitorRef) ->
     Tag = make_ref(),
     try Spawn([{Caller, Ref}, {erlang:self(), Tag}]) of
         Evaluator ->
+            Within andalso within_evaluator(Caller, Evaluator),
             Caller ! {Word, Evaluator},
             Settled = receive
                           {Word, Waited} ->
                               erlang:demonitor(MonitorRef, [flush]),
-                              load_settled(Waited, Evaluator, Tag, Units);
+                              load_settled(Waited, {Evaluator, Tag}, Load, Caller);
                           {'DOWN', MonitorRef, process, Caller, _} ->
-                              load_settled({interrupted, ended}, Evaluator, Tag, Units)
+                              load_settled({interrupted, ended}, {Evaluator, Tag}, Load, Caller)
                       end,
             Caller ! {Word, Settled}
     catch
         error:system_limit -> Caller ! {Word, system_limit}
     end.
 
-%% A load made whole, its units marked initialized, the settler's monitor of
-%% an evaluator that lives on ended; or undone, as where a binding faults
-%% (withdraw_load/2), once the evaluator has ended, killed where it
-%% evaluates still (evaluator_ended/2).
-load_settled(evaluated, Evaluator, Tag, Units) ->
+%% A load made whole, the settler's monitor of an evaluator that lives on
+%% ended, and its units marked initialized with those of the loads within
+%% it, or left to the load around a load within; or undone, as where a
+%% binding faults (withdraw_load/2), once the evaluator has ended, killed
+%% where it evaluates still (evaluator_ended/2), and a load within no more
+%% named to the load around it.
+load_settled(evaluated, {Evaluator, Tag}, {Within, Units}, _) ->
     unwatched(Evaluator, Tag),
-    lists:foreach(fun initialized/1, Units),
+    Within orelse made_whole(Units),
     evaluated;
-load_settled(Undone, Evaluator, Tag, Units) ->
+load_settled(Undone, {Evaluator, Tag}, {Within, Units}, Caller) ->
     evaluator_ended(Evaluator, Tag),
     _ = withdraw_load([Evaluator], Units),
+    Within andalso within_gone(Caller),
     Undone.
+
+%% Appendix E.28: the row of a load within the one in progress, which
+%% Asker's binding asked for and Settler settles, its evaluator none until
+%% the settler names it; and the row gone once the settler has undone the
+%% load. Outside a run there is no table.
+within_row(Asker, Settler, Units) ->
+    try ets:insert(?UNSETTLED, {{within, Asker, Settler}, none, Units})
+    catch error:badarg -> true
+    end.
+
+within_evaluator(Asker, Evaluator) ->
+    try ets:update_element(?UNSETTLED, {within, Asker, erlang:self()}, {2, Evaluator})
+    catch error:badarg -> false
+    end.
+
+within_gone(Asker) ->
+    try ets:delete(?UNSETTLED, {within, Asker, erlang:self()}) catch error:badarg -> true end.
 
 %% Report §6.9, §11.2: the evaluator ended, killed where it runs still, and
 %% its end taken from the reaper's notice under Tag, which the reaper gives
@@ -6478,7 +6757,10 @@ resumed(Settled) -> Settled.
 %% The evaluator of Units at Site, which tells Caller its outcome under Ref,
 %% and whose end the reaper tells each of Watchers under its tag, as a raw
 %% monitor tells it; Beginning, what it does as it begins its first
-%% binding, or none (initializing/1).
+%% binding, or none (initializing/1). Appendix E.28: each unit is evaluated
+%% at its turn, and passed over where its bindings have values by then,
+%% which a load a binding asked for may have given them
+%% (evaluated_in_turn/1).
 %%
 %% Appendix E.28, report §6.3: once every binding has its value, a fault
 %% that stands in its mailbox, an initializer's wrap's among them, is met
@@ -6493,7 +6775,7 @@ evaluator(Units, Site, Caller, Ref, Sink, Watchers, Beginning) ->
                      Sink =:= none orelse screen(erlang:self(), Sink),
                      Beginning =:= none orelse erlang:put(?BEGINNING, Beginning),
                      Outcome = try
-                                   lists:foreach(fun(Unit) -> Unit:'$init'() end, Units),
+                                   lists:foreach(fun evaluated_in_turn/1, Units),
                                    met_at_return()
                                of
                                    ok -> {evaluated, is_owner()}
@@ -6513,6 +6795,19 @@ evaluator(Units, Site, Caller, Ref, Sink, Watchers, Beginning) ->
     spawn_with_monitors(Evaluation, Site,
                         [{Watcher, #monitor{wrap = {raw, Tag}}} || {Watcher, Tag} <- Watchers],
                         evaluator).
+
+%% Appendix E.28: a unit's bindings evaluated by a load's evaluator at the
+%% unit's turn, where they have no value yet, and then its row saying they
+%% are evaluated, so that a load within the one in progress passes over
+%% them until the load settles (has_values/1).
+evaluated_in_turn(Unit) ->
+    case has_values(Unit) of
+        true ->
+            ok;
+        false ->
+            bindings_evaluated(Unit),
+            unsettled_row(Unit, evaluated)
+    end.
 
 %% Report §6.9, Appendix E.28: the evaluator's row no longer expected once
 %% its load has answered, so that the reaper reports a later fault of it as
@@ -6745,22 +7040,79 @@ owned_tables(_) ->
 kept_items({Items, _, _}) -> Items;
 kept_items(undefined) -> [].
 
-%% Report §11.2, Appendix E.28: a refused load undone: every process its
+%% Report §11.2, Appendix E.28: a refused load undone, with every load
+%% within it, which settles with it (handed/1): every process their
 %% evaluators started, directly or through one they started, killed
 %% (kill_started/1), and then each evaluator that lives on, an earlier
-%% module's of a shell's load, and waited for, the row of each evaluator's
-%% screen dropped; and the values the bindings of Units stored gone, so
-%% that a unit the node held and had not evaluated is without them as
-%% before. The units a load brought stay loaded, out of reach (§11.2). The
-%% spawn sites of the processes killed.
+%% module's of a shell's load or a load's within, and waited for, the row
+%% of each evaluator's screen dropped; and the values the bindings of
+%% Units and of the units of the loads within stored gone, so that a unit
+%% the node held and had not evaluated is without them as before. The
+%% units a load brought stay loaded, out of reach (§11.2). The spawn sites
+%% of the processes killed.
 -spec withdraw_load([pid()], [module()]) -> [binary()].
 withdraw_load(Evaluators, Units) ->
-    Keys = lists:append([ern_code:binding_keys(Unit) || Unit <- Units]),
-    Sites = kill_started(Evaluators),
-    kill_all([Evaluator || Evaluator <- Evaluators, erlang:is_process_alive(Evaluator)]),
-    lists:foreach(fun drop_screen/1, Evaluators),
+    {Within, WithinUnits} = handed(Evaluators),
+    Withdrawn = Units ++ WithinUnits,
+    Keys = lists:append([ern_code:binding_keys(Unit) || Unit <- Withdrawn]),
+    All = Evaluators ++ Within,
+    Sites = kill_started(All),
+    kill_all([Evaluator || Evaluator <- All, erlang:is_process_alive(Evaluator)]),
+    lists:foreach(fun drop_screen/1, All),
     lists:foreach(fun persistent_term:erase/1, Keys),
+    _ = try [ets:delete(?UNSETTLED, Unit) || Unit <- Withdrawn] catch error:badarg -> [] end,
     Sites.
+
+%% Appendix E.28: the loads within a load that Askers, its evaluators, have
+%% asked for, which no longer evaluate: each settler waited for, so that
+%% one that undoes its load, its caller ended, has undone it and its row
+%% is gone (load_settled/4); and then the evaluators and the units of
+%% those left, whose loads were made whole or never began, and of the
+%% loads within them, their rows gone.
+handed([]) ->
+    {[], []};
+handed(Askers) ->
+    settlers_ended([Settler || {{within, _, Settler}, _, _} <- within_rows(Askers)]),
+    Left = within_rows(Askers),
+    _ = try [ets:delete(?UNSETTLED, Key) || {Key, _, _} <- Left] catch error:badarg -> [] end,
+    Evaluators = [Evaluator || {_, Evaluator, _} <- Left, is_pid(Evaluator)],
+    {Deeper, DeeperUnits} = handed(Evaluators),
+    {Evaluators ++ Deeper, lists:append([Units || {_, _, Units} <- Left]) ++ DeeperUnits}.
+
+%% The rows of the loads within that Askers asked for, every one where
+%% Askers is `all`.
+within_rows(all) ->
+    within_rows(['_']);
+within_rows(Askers) ->
+    try ets:select(?UNSETTLED, [{{{within, Asker, '_'}, '_', '_'}, [], ['$_']} || Asker <- Askers])
+    catch error:badarg -> []
+    end.
+
+%% Each of Settlers ended, waited for; the ends come in no order.
+settlers_ended(Settlers) ->
+    Ended = make_ref(),
+    lists:foreach(fun(Settler) -> erlang:monitor(process, Settler, [{tag, Ended}]) end, Settlers),
+    lists:foreach(fun(_) -> receive {Ended, _, process, _, _} -> ok end end, Settlers).
+
+%% Appendix E.28, report §8.7: the load in progress made whole: Units
+%% marked initialized (initialized/1), and the units of every load within
+%% it too, which settle with it, once each settler has ended, those loads'
+%% rows gone. A node makes one load at a time, so every load within one is
+%% this one's; a load within that is undone, its caller ended, is gone by
+%% then.
+-spec made_whole([module()]) -> ok.
+made_whole(Units) ->
+    lists:foreach(fun initialized/1, Units),
+    case within_rows(all) of
+        [] ->
+            ok;
+        Rows ->
+            settlers_ended([Settler || {{within, _, Settler}, _, _} <- Rows]),
+            lists:foreach(fun({Key, _, WithinUnits}) ->
+                                  lists:foreach(fun initialized/1, WithinUnits),
+                                  try ets:delete(?UNSETTLED, Key) catch error:badarg -> true end
+                          end, within_rows(all))
+    end.
 
 %% Report §8.5, §11.2: a top-level binding's value, which '$init'/0 put.
 %% One that has none, since its load did not finish, a faulting reload's
@@ -6796,6 +7148,14 @@ binding_value(Unit, Key) ->
 -spec is_initialized(module()) -> boolean().
 is_initialized(Unit) ->
     try ets:member(?INITIALIZED, Unit) catch error:badarg -> false end.
+
+%% Appendix E.28: whether a unit's bindings have their values: its
+%% initializers have run (is_initialized/1), or the load in progress, or a
+%% load within it, has evaluated them and has not yet settled
+%% (is_unsettled/1). A load passes over such a unit at its turn.
+-spec has_values(module()) -> boolean().
+has_values(Unit) ->
+    is_initialized(Unit) orelse is_unsettled(Unit).
 
 %% Report §6.9: a function that runs F, and on a fault runs it again in the
 %% same process, until the limit's restarts within its milliseconds have
@@ -7391,21 +7751,35 @@ init_modules(ErlangModules) ->
     _ = initializing(Site),
     ok.
 
+%% Report §8.5, Appendix E.28: each module's bindings at its turn, and
+%% the module passed over where they have values by then, which a load a
+%% binding asked for may have given them. Each module is marked initialized
+%% once its bindings have their values, with the units of each load its
+%% bindings asked for, which settle with the start (made_whole/1).
 run_inits(ErlangModules) ->
     lists:foreach(fun(ErlangModule) ->
-                      case erlang:function_exported(ErlangModule, '$init', 0) of
-                          true -> ErlangModule:'$init'();
-                          false -> ok
-                      end,
-                      initialized(ErlangModule)
+                      case has_values(ErlangModule) of
+                          true ->
+                              ok;
+                          false ->
+                              erlang:function_exported(ErlangModule, '$init', 0)
+                                  andalso bindings_evaluated(ErlangModule),
+                              made_whole([ErlangModule])
+                      end
                   end, ErlangModules).
 
 %% Report §8.7, §11.2: a unit whose top-level bindings have been
 %% evaluated, by a run's start or the shell's load, so that a peer's spawn
-%% finds their values. A caller outside a run, a test's, has no table.
+%% finds their values, and Appendix E.28, its load settled. A caller
+%% outside a run, a test's, has no table.
 -spec initialized(module()) -> ok.
 initialized(Unit) ->
-    try ets:insert(?INITIALIZED, {Unit}) catch error:badarg -> true end,
+    try
+        ets:insert(?INITIALIZED, {Unit}),
+        ets:delete(?UNSETTLED, Unit)
+    catch error:badarg ->
+        true
+    end,
     ok.
 
 %% Report §8.7, §11.2: a unit unloaded, its bindings without their values,

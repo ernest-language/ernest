@@ -41,7 +41,7 @@ In a fresh clone at `45f23c36`, OTP 29: `make`, `make test-full`, `make cover` a
 
 One question at a time, after Christmas. Each stands with what is recommended.
 
-- **C6b 2**: two `Code.load`s at once race. One is refused, or a binding is evaluated twice. One load at a time mends it, as the shell has it (§11.2). The report does not say what a load asked for within a load does, by a binding that calls `Code.load` or by a process it starts, which works today. Recommended: such a load runs at once, as part of the one in progress, and every other waits, the shell's among them. What it costs: a binding that never ends then holds every later load on the node. E.28's sentence is written first.
+- **C6b 2**: a node makes one load at a time. A load that a binding asks for is made within the load that evaluates it, and settles with it. A load of a module whose bindings are being evaluated is refused (the log's *A Node Makes One Load at a Time, Decided*). Done 2026-12-26.
 
 ### To fix, by build
 

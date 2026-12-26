@@ -103,6 +103,24 @@ export type DocBlock = DocBlock(name : String, lines : List(#(Int, String)))
 /// it gave away once that one has ended. Where it owns a table, it lives until
 /// the program ends. A kill ends it at any time (report Appendix E.28).
 ///
+/// A node makes one load at a time, a shell session's `:load` and `:reload`
+/// among them, and a program's start is one until its last binding has its
+/// value. A load asked for meanwhile waits for it to end, the caller
+/// `Calling` as it is while it waits for the evaluator, and loads take their
+/// turns in the order they were asked.
+///
+/// A load that a binding asks for while it is evaluated is made at once,
+/// within the load or the start that evaluates the binding, and the load
+/// around it passes over a module whose bindings it evaluated. It settles with
+/// the load around it: where that load fails, what it loaded is undone too,
+/// and every process its evaluation started is killed. A process that a
+/// binding started waits for its turn as any other process does, so a binding
+/// that waits for such a process's load waits for itself, a deadlock (report
+/// §8.6). A load that a binding asks for answers `Left(NotLoaded(text))` for
+/// a module whose bindings are being evaluated, or one that depends on such a
+/// module, and loads nothing. `text` names that module,
+/// `"the bindings of Base are being evaluated"`.
+///
 /// A file that is no `.erc` of this `ern`, such as one whose code the host will
 /// not load, answers `Left(Invalid)`. A file compiled against another interface
 /// than the node holds answers `Left(Invalid)` too, and so does a module of a

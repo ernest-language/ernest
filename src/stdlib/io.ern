@@ -85,7 +85,10 @@
 ///   peer. Or a foreign declaration that the function reaches calls a module,
 ///   and the peer lacks the module or the function in it, or the peer's host
 ///   refused to load the module. `text` says what the peer lacked and names
-///   the peer, `"the binding M.limit has no value on the peer b"`.
+///   the peer, `"the binding M.limit has no value on the peer b"`. Or
+///   `Code.load`, asked for by a binding, would load a module whose bindings
+///   are being evaluated, or one that depends on such a module, which `text`
+///   names, `"the bindings of Base are being evaluated"`.
 /// - `AtLimit(text)`: one of the host's limits leaves no room for the request,
 ///   which may succeed once something is given back. `text` is the limit in
 ///   the host's words, `"too many open files"`, or `"error:system_limit"` for

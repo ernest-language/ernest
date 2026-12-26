@@ -3200,7 +3200,7 @@ loaded: Right(Unit)
 total: Some(8)
 ```
 
-`counter.ern` names nothing of `Twice`, so the run holds that module only once `Code.load` has read it. Its binding is evaluated while `main` waits in the load, and the `Inc(3)` after it adds 6.
+`counter.ern` names nothing of `Twice`, so the run holds that module only once `Code.load` has read it. Its binding is evaluated while `main` waits in the load, and the `Inc(3)` after it adds 6. A node makes one load at a time, and a load that a binding asks for is part of the load that evaluates the binding, undone with it where that load fails (report Appendix E.28).
 
 The example `examples/upgrade` is the whole move: a counter's two builds, [`v1/counter.ern`](../examples/upgrade/v1/counter.ern) and [`v2/counter.ern`](../examples/upgrade/v2/counter.ern). The second build has `moved`, called at a node's prompt, and a tool that moves the first build's counters here and spawns the move on every peer.
 

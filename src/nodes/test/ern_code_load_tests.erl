@@ -425,6 +425,582 @@ load_caller_calling_test() ->
     built(Dir, "main.ern"),
     ?assertEqual([<<"#(None, false, true)">>], ran(filename:rootname(Main) ++ ".erc")).
 
+%%
+%% One load at a time, Appendix E.28
+%%
+
+%% A module's source whose binding waits for the end of the latch, a
+%% process main spawned at Site, and then prints Said. A binding that runs
+%% once the latch has ended prints at once.
+latched(Site, Said) ->
+    "fn isLatch(process : Process) : Bool =\n"
+    "    match Process.status(process) {\n"
+    "        Some(status) -> status.site == \"" ++ Site ++ "\"\n"
+    "      | None -> false\n"
+    "    }\n\n"
+    "let started : Unit = {\n"
+    "    List.forEach(List.filter(Process.live(), isLatch), fn(latch) = {\n"
+    "        let _ = Test.ends(latch, 60000);\n"
+    "        Unit\n"
+    "    });\n"
+    "    Io.println(\"" ++ Said ++ "\")\n"
+    "}\n".
+
+%% The first lines of a main that spawns loads: `loading`, a load whose
+%% answer it prints, and `waiting`, whether each process waits for a load,
+%% for its turn or its evaluator. Main's latch is spawned on line 11.
+loads_head() ->
+    "fn loading(path : String) : Unit =\n"
+    "    Io.println(Io.show(Code.load(Path(path))))\n\n"
+    "fn waiting(statuses : List(Process.Status)) : Bool =\n"
+    "    List.all(statuses, fn(status) = match status.activity {\n"
+    "        Process.Calling(callee = None, limited = false) -> true\n"
+    "      | _ -> false\n"
+    "    })\n\n"
+    "export fn main() : Unit = {\n"
+    "    let latch = Process.fromAddress(spawn(fn() : Unit receiving Unit ="
+    " receive { _ -> Unit }));\n".
+
+%% Appendix E.28, E.21: two loads of one module asked for at once are made
+%% one after the other: the second waits for the first to end, Calling
+%% with no callee and no limit as the first waits for its evaluator, then
+%% finds the bindings with their values, which are evaluated once, and both
+%% answer `Right(Unit)`. The binding holds the first load until both wait.
+%% Written before the fix: the bindings were evaluated twice, or a load
+%% answered that the host did not load the module
+two_loads_at_once_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "turn/slow.ern", latched("Main.main:11", "Slow's bindings evaluated")),
+    built(Lib, "turn/slow.ern"),
+    Main = write(Dir, "main.ern",
+                 loads_head() ++
+                 "    let loaders = List.map([1, 2], fn(_) =\n"
+                 "        Process.fromAddress(spawn(fn() = loading(\""
+                 ++ Lib ++ "/turn/slow.erc\"))));\n"
+                 "    Io.println(Io.show(Test.reaches(loaders, waiting, 60000)));\n"
+                 "    kill(latch);\n"
+                 "    List.forEach(loaders, fn(loader) = {\n"
+                 "        let _ = Test.ends(loader, 60000);\n"
+                 "        Unit\n"
+                 "    })\n"
+                 "}\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual([<<"Test.Passed">>,
+                  <<"Slow's bindings evaluated">>,
+                  <<"Right(Unit)">>,
+                  <<"Right(Unit)">>],
+                 ran(filename:rootname(Main) ++ ".erc")).
+
+%% Appendix E.28: four modules that each use a fifth, loaded at once by
+%% `Process.runEach`, evaluate the fifth's bindings once, and no load is
+%% refused, in each of 20 runs. Written before the fix: in every run one
+%% or two loads answered that the host did not load the fifth, not purged,
+%% and its bindings were evaluated twice or three times
+loads_from_each_process_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "turn/util.ern",
+          "let counted : Unit = Io.println(\"Util's bindings evaluated\")\n\n"
+          "export fn shout(text : String) : String = text <> \"!\"\n"),
+    Plugs = ["a", "b", "c", "d"],
+    [write(Lib, "turn/plug_" ++ Plug ++ ".ern",
+           "let started : Unit = Io.println(Util.shout(\"plug " ++ Plug ++ " started\"))\n")
+     || Plug <- Plugs],
+    built(Lib, "turn/util.ern"),
+    [built(Lib, "turn/plug_" ++ Plug ++ ".ern") || Plug <- Plugs],
+    Paths = lists:join(", ", ["\"" ++ Lib ++ "/turn/plug_" ++ Plug ++ ".erc\"" || Plug <- Plugs]),
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit =\n"
+                 "    Io.println(Io.show(Process.runEach([" ++ Paths ++ "],\n"
+                 "        fn(path) = Code.load(Path(path)))))\n"),
+    built(Dir, "main.ern"),
+    Expected = [<<"Util's bindings evaluated">>]
+        ++ [<<"plug ", (list_to_binary(Plug))/binary, " started!">> || Plug <- Plugs]
+        ++ [<<"[Right(Right(Unit)), Right(Right(Unit)), Right(Right(Unit)),"
+              " Right(Right(Unit))]">>],
+    Runs = [ran(filename:rootname(Main) ++ ".erc") || _ <- lists:seq(1, 20)],
+    ?assertEqual(lists:duplicate(20, {hd(Expected), lists:sort(Expected)}),
+                 [{hd(Lines), lists:sort(Lines)} || Lines <- Runs]).
+
+%% Appendix E.28, report §6.9: a load whose caller is killed while it waits
+%% for its turn leaves the queue and loads nothing, and the load before it
+%% goes on: the module the killed caller asked for is evaluated once, by a
+%% later load. Written before the fix: the killed caller's load evaluated
+%% the bindings at once, and the later load again
+load_caller_killed_waiting_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "turn/first.ern", latched("Main.main:11", "First's bindings evaluated")),
+    write(Lib, "turn/second.ern",
+          "let started : Unit = Io.println(\"Second's bindings evaluated\")\n"),
+    built(Lib, "turn/first.ern"),
+    built(Lib, "turn/second.ern"),
+    Second = "\"" ++ Lib ++ "/turn/second.erc\"",
+    Main = write(Dir, "main.ern",
+                 loads_head() ++
+                 "    let first = Process.fromAddress(spawn(fn() = loading(\""
+                 ++ Lib ++ "/turn/first.erc\")));\n"
+                 "    Io.println(Io.show(Test.reaches([first], waiting, 60000)));\n"
+                 "    let second = Process.fromAddress(spawn(fn() = loading(" ++ Second ++ ")));\n"
+                 "    Io.println(Io.show(Test.reaches([second], waiting, 60000)));\n"
+                 "    kill(second);\n"
+                 "    Io.println(Io.show(Test.ends(second, 60000)));\n"
+                 "    kill(latch);\n"
+                 "    Io.println(Io.show(Test.ends(first, 60000)));\n"
+                 "    loading(" ++ Second ++ ")\n"
+                 "}\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual([<<"Test.Passed">>,
+                  <<"Test.Passed">>,
+                  <<"Test.Passed">>,
+                  <<"First's bindings evaluated">>,
+                  <<"Right(Unit)">>,
+                  <<"Test.Passed">>,
+                  <<"Second's bindings evaluated">>,
+                  <<"Right(Unit)">>],
+                 ran(filename:rootname(Main) ++ ".erc")).
+
+%% Appendix E.28, report §6.9, Appendix E.22: a load whose caller is asked
+%% to restart while it waits for its turn withdraws its ask, and the
+%% caller runs its function again, whose load waits for its turn anew and
+%% is made once the load before it ends. The caller is a child of a
+%% OneForAll group, whose other child main asks to fault once the caller
+%% waits. Written with the fix
+load_caller_restarts_waiting_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "turn/held.ern", latched("Main.main:23", "Held's bindings evaluated")),
+    write(Lib, "turn/asked.ern", "export let value : Int = 7\n"),
+    built(Lib, "turn/held.ern"),
+    built(Lib, "turn/asked.ern"),
+    Main = write(Dir, "main.ern",
+                 "type Msg = Asking | Loaded\n\n"
+                 "type FailMsg = Fail\n\n"
+                 "fn faulting() : Unit receiving FailMsg =\n"
+                 "    receive {\n"
+                 "        Fail -> fault(\"asked to fault\")\n"
+                 "    }\n\n"
+                 "fn waiting(statuses : List(Process.Status)) : Bool =\n"
+                 "    List.all(statuses, fn(status) = match status.activity {\n"
+                 "        Process.Calling(callee = None, limited = false) -> true\n"
+                 "      | _ -> false\n"
+                 "    })\n\n"
+                 "fn loading(entry : Address(Msg)) : Unit = {\n"
+                 "    send(entry, Asking);\n"
+                 "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/asked.erc\"))));\n"
+                 "    send(entry, Loaded)\n"
+                 "}\n\n"
+                 "export fn main() : Unit receiving Msg = {\n"
+                 "    let latch = Process.fromAddress(spawn(fn() : Unit receiving Unit ="
+                 " receive { _ -> Unit }));\n"
+                 "    let first = Process.fromAddress(spawn(fn() =\n"
+                 "        Io.println(Io.show(Code.load(Path(\""
+                 ++ Lib ++ "/turn/held.erc\"))))));\n"
+                 "    Io.println(Io.show(Test.reaches([first], waiting, 60000)));\n"
+                 "    let entry = self();\n"
+                 "    let limit = RestartLimit(restarts = 3, within = 10000);\n"
+                 "    let group = spawn(Supervisor.group(Supervisor.OneForAll, limit));\n"
+                 "    let faulter = spawn(Supervisor.child(group, faulting));\n"
+                 "    let child =\n"
+                 "        Process.fromAddress(spawn(Supervisor.child(group,"
+                 " fn() = loading(entry))));\n"
+                 "    receive { Asking -> Unit };\n"
+                 "    Io.println(Io.show(Test.reaches([child], waiting, 60000)));\n"
+                 "    send(faulter, Fail);\n"
+                 "    receive { Asking -> Unit };\n"
+                 "    Io.println(Io.show(Test.reaches([child], waiting, 60000)));\n"
+                 "    kill(latch);\n"
+                 "    receive { Loaded -> Unit };\n"
+                 "    Io.println(Io.show(Test.ends(first, 60000)))\n"
+                 "}\n"),
+    built(Dir, "main.ern"),
+    {Output, _} = ran_said(filename:rootname(Main) ++ ".erc"),
+    ?assertEqual([<<"Test.Passed">>,
+                  <<"Test.Passed">>,
+                  <<"Test.Passed">>,
+                  <<"Held's bindings evaluated">>,
+                  <<"Right(Unit)">>,
+                  <<"Right(Unit)">>,
+                  <<"Test.Passed">>],
+                 binary:split(Output, <<"\n">>, [global, trim])).
+
+%% Appendix E.28: a load whose binding faults ends, and the load that
+%% waited for its turn is made. Written with the fix
+load_fault_frees_the_next_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "turn/broken.ern",
+          latched("Main.main:10", "Broken's bindings begin")
+          ++ "\nlet broken : Int = 1 / List.size([])\n"),
+    write(Lib, "turn/after.ern", "export let value : Int = 7\n"),
+    built(Lib, "turn/broken.ern"),
+    built(Lib, "turn/after.ern"),
+    Loaded = fun(Tag, Module) ->
+                     "spawn(fn() = send(entry, " ++ Tag ++ "(Code.load(Path(\""
+                         ++ Lib ++ "/turn/" ++ Module ++ ".erc\")))))"
+             end,
+    Main = write(Dir, "main.ern",
+                 "type Msg = First(Either(Io.Error, Unit)) | Second(Either(Io.Error, Unit))\n\n"
+                 "fn waiting(statuses : List(Process.Status)) : Bool =\n"
+                 "    List.all(statuses, fn(status) = match status.activity {\n"
+                 "        Process.Calling(callee = None, limited = false) -> true\n"
+                 "      | _ -> false\n"
+                 "    })\n\n"
+                 "export fn main() : Unit receiving Msg = {\n"
+                 "    let latch = Process.fromAddress(spawn(fn() : Unit receiving Unit ="
+                 " receive { _ -> Unit }));\n"
+                 "    let entry = self();\n"
+                 "    let first = Process.fromAddress(" ++ Loaded("First", "broken") ++ ");\n"
+                 "    Io.println(Io.show(Test.reaches([first], waiting, 60000)));\n"
+                 "    let second = Process.fromAddress(" ++ Loaded("Second", "after") ++ ");\n"
+                 "    Io.println(Io.show(Test.reaches([second], waiting, 60000)));\n"
+                 "    kill(latch);\n"
+                 "    receive { First(answer) -> Io.println(Io.show(answer)) };\n"
+                 "    receive { Second(answer) -> Io.println(Io.show(answer)) }\n"
+                 "}\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual([<<"Test.Passed">>,
+                  <<"Test.Passed">>,
+                  <<"Broken's bindings begin">>,
+                  <<"Left(Io.Other(\"Turn.Broken.broken:15 faulted: division by zero\"))">>,
+                  <<"Right(Unit)">>],
+                 ran(filename:rootname(Main) ++ ".erc")).
+
+%% Appendix E.28: a load that a binding asks for is made at once, within
+%% the load that evaluates the binding, and the load around it passes over
+%% the module whose bindings it evaluated: Top uses Early and Late, and
+%% Early's binding loads Late. The load within settles with the load
+%% around it, which is made whole, so Late loaded again evaluates nothing.
+%% Written before the fix: Late's bindings were evaluated twice, within
+%% and at Late's turn
+load_within_a_binding_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "turn/late.ern",
+          "export let mark : Int = {\n"
+          "    Io.println(\"Late's bindings evaluated\");\n"
+          "    7\n"
+          "}\n"),
+    write(Lib, "turn/early.ern",
+          "export let loaded : String = {\n"
+          "    Io.println(\"Early's binding begins\");\n"
+          "    let answer = Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/late.erc\")));\n"
+          "    Io.println(\"Early's binding: \\{answer}\");\n"
+          "    answer\n"
+          "}\n"),
+    write(Lib, "turn/top.ern",
+          "let said : Unit = {\n"
+          "    let mark = Int.toString(Late.mark);\n"
+          "    Io.println(\"Top: \\{Early.loaded} \\{mark}\")\n"
+          "}\n"),
+    built(Lib, "turn/late.ern"),
+    built(Lib, "turn/early.ern"),
+    built(Lib, "turn/top.ern"),
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit = {\n"
+                 "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/top.erc\"))));\n"
+                 "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/late.erc\"))))\n"
+                 "}\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual([<<"Early's binding begins">>,
+                  <<"Late's bindings evaluated">>,
+                  <<"Early's binding: Right(Unit)">>,
+                  <<"Top: Right(Unit) 7">>,
+                  <<"Right(Unit)">>,
+                  <<"Right(Unit)">>],
+                 ran(filename:rootname(Main) ++ ".erc")).
+
+%% The modules of a load whose binding faults after a load within it was
+%% made, under Lib: Box, which main uses, holds the last function handed
+%% to it and counts the loads that ask it; Top uses Early and Box, and its
+%% binding faults where Box counts no load before; Early uses Low, and its
+%% binding loads Mid, which uses Low, and says how many processes Mid's and
+%% Deep's bindings started live; Mid's binding starts a process, loads Deep,
+%% whose binding starts one too, and hands Box a function that reads Mid's
+%% binding.
+within_undone_modules(Lib) ->
+    write(Lib, "turn/box.ern",
+          "export type Msg = Keep(() -> Int) | Kept(Reply(() -> Int)) | Loads(Reply(Int))\n\n"
+          "fn hold(kept : () -> Int, loads : Int) : Unit receiving Msg =\n"
+          "    receive {\n"
+          "        Keep(given) -> hold(given, loads)\n"
+          "      | Kept(reply) -> {\n"
+          "            answer(reply, kept);\n"
+          "            hold(kept, loads)\n"
+          "        }\n"
+          "      | Loads(reply) -> {\n"
+          "            answer(reply, loads);\n"
+          "            hold(kept, loads + 1)\n"
+          "        }\n"
+          "    }\n\n"
+          "export let holder : Address(Msg) =\n"
+          "    spawn(fn() : Unit receiving Msg = hold(fn() = 0, 0))\n"),
+    write(Lib, "turn/low.ern",
+          "export let base : Int = {\n"
+          "    Io.println(\"Low's bindings evaluated\");\n"
+          "    7\n"
+          "}\n"),
+    write(Lib, "turn/deep.ern",
+          "export let depth : Int = {\n"
+          "    let _ = spawn(fn() : Unit receiving Unit = receive { _ -> Unit });\n"
+          "    Io.println(\"Deep's bindings evaluated\");\n"
+          "    3\n"
+          "}\n"),
+    write(Lib, "turn/mid.ern",
+          "export let value : Int = Low.base + 1\n\n"
+          "let started : Unit = {\n"
+          "    let _ = spawn(fn() : Unit receiving Unit = receive { _ -> Unit });\n"
+          "    let deep = Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/deep.erc\")));\n"
+          "    send(Box.holder, Box.Keep(fn() = value));\n"
+          "    Io.println(\"Mid's bindings evaluated, Deep: \\{deep}\")\n"
+          "}\n"),
+    write(Lib, "turn/early.ern",
+          "fn isStarted(process : Process) : Bool =\n"
+          "    match Process.status(process) {\n"
+          "        Some(status) -> String.startsWith(status.site, \"Turn.Mid.\")\n"
+          "            || String.startsWith(status.site, \"Turn.Deep.\")\n"
+          "      | None -> false\n"
+          "    }\n\n"
+          "export let loaded : Unit = {\n"
+          "    let base = Int.toString(Low.base);\n"
+          "    let answer = Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/mid.erc\")));\n"
+          "    let started = Int.toString(List.size(List.filter(Process.live(), isStarted)));\n"
+          "    Io.println(\"Early: \\{base} \\{answer} \\{started}\")\n"
+          "}\n"),
+    write(Lib, "turn/top.ern",
+          "let said : Unit = Early.loaded\n\n"
+          "let broken : Int =\n"
+          "    if Address.callForever(Box.holder, Box.Loads) == 0 then 1 / List.size([]) else 1\n"),
+    [built(Lib, Module) || Module <- ["turn/box.ern", "turn/low.ern", "turn/deep.ern",
+                                      "turn/mid.ern", "turn/early.ern", "turn/top.ern"]],
+    ok.
+
+%% The lines of a load of within_undone_modules/1's Top whose binding
+%% faults, the load within it and the one within that made.
+within_undone_lines() ->
+    [<<"Low's bindings evaluated">>,
+     <<"Deep's bindings evaluated">>,
+     <<"Mid's bindings evaluated, Deep: Right(Unit)">>,
+     <<"Early: 7 Right(Unit) 2">>,
+     <<"Left(Io.Other(\"Turn.Top.broken:3 faulted: division by zero\"))">>].
+
+%% Appendix E.28: a load within a load settles with it, and so does a load
+%% within that one: where the load around them faults, each binding they
+%% evaluated is without a value again, and every process their evaluation
+%% started has ended before the load answers, though each answered its
+%% binding `Right(Unit)` and Early saw both processes live. Main then finds
+%% neither process, and the function Mid's binding handed Box faults as it
+%% reads Mid's binding. Written before the fix: each load within settled
+%% on its own, Mid's evaluating Low again, and Mid and Deep kept their
+%% values, and their processes ran on
+load_within_undone_with_the_load_around_it_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    within_undone_modules(Lib),
+    Main = write(Dir, "main.ern",
+                 "fn isStarted(process : Process) : Bool =\n"
+                 "    match Process.status(process) {\n"
+                 "        Some(status) -> String.startsWith(status.site, \"Turn.Mid.\")\n"
+                 "            || String.startsWith(status.site, \"Turn.Deep.\")\n"
+                 "      | None -> false\n"
+                 "    }\n\n"
+                 "export fn main() : Unit = {\n"
+                 "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/top.erc\"))));\n"
+                 "    let started = Int.toString(List.size(List.filter(Process.live(),"
+                 " isStarted)));\n"
+                 "    Io.println(\"live: \\{started}\");\n"
+                 "    let read = Address.callForever(Turn.Box.holder, Turn.Box.Kept);\n"
+                 "    Io.println(Io.show(Process.run(read)))\n"
+                 "}\n"),
+    ?assertEqual(0, ern_cli:ern(["build", "--source-root", Dir, "--load-path", Lib, Main])),
+    {Output, Said} = ran_said(filename:rootname(Main) ++ ".erc", ["--load-path", Lib]),
+    NoValue = <<"the binding has no value, since its load did not finish">>,
+    ?assertEqual(within_undone_lines()
+                 ++ [<<"live: 0">>, <<"Left(Fault(\"", NoValue/binary, "\"))">>],
+                 binary:split(Output, <<"\n">>, [global, trim])),
+    %% report §6.9: the fault of the process Process.run started is reported
+    [Reported | _] = binary:split(ern_helpers:unnumbered(Said), <<"\n">>),
+    ?assertEqual(<<"the process <process.N> of Main.main:13 faulted: ", NoValue/binary>>,
+                 Reported).
+
+%% Appendix E.28: the load whose binding faulted, made again, evaluates
+%% the bindings of the loads within it once more, each once, and is made
+%% whole, so the function Mid's binding handed Box reads Mid's binding.
+%% Written before the fix: Mid's load had marked Low initialized, which
+%% the first load's fault left without values, so the second passed over
+%% Low and Early's binding faulted as it read it
+load_within_made_again_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    within_undone_modules(Lib),
+    Top = "Code.load(Path(\"" ++ Lib ++ "/turn/top.erc\"))",
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit = {\n"
+                 "    Io.println(Io.show(" ++ Top ++ "));\n"
+                 "    Io.println(Io.show(" ++ Top ++ "));\n"
+                 "    let read = Address.callForever(Turn.Box.holder, Turn.Box.Kept);\n"
+                 "    Io.println(Io.show(Process.run(read)))\n"
+                 "}\n"),
+    ?assertEqual(0, ern_cli:ern(["build", "--source-root", Dir, "--load-path", Lib, Main])),
+    ?assertEqual(within_undone_lines()
+                 ++ [<<"Low's bindings evaluated">>,
+                     <<"Deep's bindings evaluated">>,
+                     <<"Mid's bindings evaluated, Deep: Right(Unit)">>,
+                     <<"Early: 7 Right(Unit) 2">>,
+                     <<"Right(Unit)">>,
+                     <<"Right(8)">>],
+                 ran(filename:rootname(Main) ++ ".erc", ["--load-path", Lib])).
+
+%% Appendix E.28: a binding that loads its own module's file is refused
+%% `NotLoaded`, since the module's bindings are being evaluated, and the
+%% load around it goes on. Written before the fix: each load within
+%% evaluated the bindings again, without end
+load_of_its_own_module_refused_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "turn/again.ern",
+          "export let loaded : Unit =\n"
+          "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/again.erc\"))))\n"),
+    built(Lib, "turn/again.ern"),
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit =\n"
+                 "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/again.erc\"))))\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual([<<"Left(Io.NotLoaded(\"the bindings of Turn.Again are being evaluated\"))">>,
+                  <<"Right(Unit)">>],
+                 ran(filename:rootname(Main) ++ ".erc")).
+
+%% Appendix E.28, E.21, report §8.6: a load that a process a binding
+%% started asks for waits for its turn as any other process's does,
+%% Calling with no callee and no limit, until the load that evaluates the
+%% binding ends; the binding here kills the process and ends. A binding
+%% that waits for such a load waits for itself, a deadlock, which `ern run`
+%% finds, faulting the evaluator and refusing the load around it.
+%% Written before the fix: each process's load was made at once
+load_by_a_process_a_binding_started_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "turn/inner.ern",
+          "let started : Unit = Io.println(\"Inner's bindings evaluated\")\n"),
+    Inner = "Code.load(Path(\"" ++ Lib ++ "/turn/inner.erc\"))",
+    write(Lib, "turn/spawner.ern",
+          "fn waiting(statuses : List(Process.Status)) : Bool =\n"
+          "    List.all(statuses, fn(status) = match status.activity {\n"
+          "        Process.Calling(callee = None, limited = false) -> true\n"
+          "      | _ -> false\n"
+          "    })\n\n"
+          "let started : Unit = {\n"
+          "    let loader = Process.fromAddress(spawn(fn() = Io.println(Io.show(" ++ Inner
+          ++ "))));\n"
+          "    Io.println(Io.show(Test.reaches([loader], waiting, 60000)));\n"
+          "    kill(loader)\n"
+          "}\n"),
+    write(Lib, "turn/waiter.ern",
+          "let started : Unit = Io.println(Io.show(Process.run(fn() = " ++ Inner ++ ")))\n"),
+    built(Lib, "turn/inner.ern"),
+    built(Lib, "turn/spawner.ern"),
+    built(Lib, "turn/waiter.ern"),
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit = {\n"
+                 "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/spawner.erc\"))));\n"
+                 "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/waiter.erc\"))));\n"
+                 "    Io.println(Io.show(" ++ Inner ++ "))\n"
+                 "}\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual([<<"Test.Passed">>,
+                  <<"Right(Unit)">>,
+                  <<"Left(Io.Other(\"Turn.Waiter.started:1 faulted: deadlock\"))">>,
+                  <<"Inner's bindings evaluated">>,
+                  <<"Right(Unit)">>],
+                 ran(filename:rootname(Main) ++ ".erc")).
+
+%% Appendix E.28, E.1: a load that a binding asks for, of a module that
+%% depends on one whose bindings are being evaluated, answers
+%% `Left(NotLoaded(text))` naming that module, and `Io.errorText` gives the
+%% text; the binding goes on, the load around it answers `Right(Unit)`, and
+%% the refused load loaded nothing. Written before the fix: the load within
+%% evaluated Base's bindings again, without end
+load_within_refused_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "turn/base.ern",
+          "export let seven : Int = 7\n\n"
+          "export let loaded : Unit =\n"
+          "    match Code.load(Path(\"" ++ Lib ++ "/turn/user.erc\")) {\n"
+          "        Left(error) -> {\n"
+          "            let shown = Io.show(error);\n"
+          "            let text = Io.errorText(error);\n"
+          "            Io.println(\"\\{shown}: \\{text}\")\n"
+          "        }\n"
+          "      | Right(_) -> Io.println(\"loaded\")\n"
+          "    }\n"),
+    write(Lib, "turn/user.ern", "export let eight : Int = Base.seven + 1\n"),
+    built(Lib, "turn/base.ern"),
+    built(Lib, "turn/user.ern"),
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit =\n"
+                 "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/base.erc\"))))\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual([<<"Io.NotLoaded(\"the bindings of Turn.Base are being evaluated\"):"
+                    " the bindings of Turn.Base are being evaluated">>,
+                  <<"Right(Unit)">>],
+                 ran(filename:rootname(Main) ++ ".erc")),
+    ?assertNot(erlang:module_loaded('ern@turn@user')).
+
+%% Appendix E.28, report §8.5: a program's start is a load until its last
+%% binding has its value. A load that a binding asks for is made at once,
+%% and one that a process a binding started asks for waits for the start's
+%% end, Calling with no callee and no limit; a load that a binding asks for
+%% of a module that depends on one being evaluated is refused. Written
+%% before the fix: the process's load was made at once, and the refused
+%% load evaluated Base's bindings again, without end
+start_is_a_load_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "turn/later.ern",
+          "let started : Unit = Io.println(\"Later's bindings evaluated\")\n"),
+    built(Lib, "turn/later.ern"),
+    Later = "Code.load(Path(\"" ++ Lib ++ "/turn/later.erc\"))",
+    write(Dir, "base.ern",
+          "export let seven : Int = 7\n\n"
+          "export let refused : String = Io.show(Code.load(Path(\"" ++ Dir
+          ++ "/user.erc\")))\n"),
+    write(Dir, "user.ern", "export let eight : Int = Base.seven + 1\n"),
+    built(Dir, "base.ern"),
+    built(Dir, "user.ern"),
+    write(Dir, "starts.ern",
+          "fn waiting(statuses : List(Process.Status)) : Bool =\n"
+          "    List.all(statuses, fn(status) = match status.activity {\n"
+          "        Process.Calling(callee = None, limited = false) -> true\n"
+          "      | _ -> false\n"
+          "    })\n\n"
+          "fn loading() : Unit = {\n"
+          "    let answer = Io.show(" ++ Later ++ ");\n"
+          "    Io.println(\"the process: \\{answer}\")\n"
+          "}\n\n"
+          "export let within : String = Io.show(" ++ Later ++ ")\n\n"
+          "export let loader : Process = Process.fromAddress(spawn(loading))\n\n"
+          "export let last : Unit = {\n"
+          "    Io.println(Io.show(Test.reaches([loader], waiting, 60000)));\n"
+          "    Io.println(\"the last binding\")\n"
+          "}\n"),
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit = {\n"
+                 "    Io.println(Io.show(Test.ends(Starts.loader, 60000)));\n"
+                 "    Io.println(\"main: \\{Starts.within} \\{Base.refused}\")\n"
+                 "}\n"),
+    built(Dir, "starts.ern"),
+    built(Dir, "main.ern"),
+    ?assertEqual([<<"Later's bindings evaluated">>,
+                  <<"Test.Passed">>,
+                  <<"the last binding">>,
+                  <<"the process: Right(Unit)">>,
+                  <<"Test.Passed">>,
+                  <<"main: Right(Unit) Left(Io.NotLoaded(\"the bindings of Base are being"
+                    " evaluated\"))">>],
+                 ran(filename:rootname(Main) ++ ".erc")).
+
 %% Appendix E.28, E.18, E.21: the evaluator lives on after the load and
 %% owns what a binding opened, a listener here, which stays open after the
 %% load has answered and closes when the evaluator is killed; `self()` in
