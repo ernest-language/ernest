@@ -108,6 +108,13 @@ at a commit, by the release the review came before:
   so the session cuts it into parts before the briefs are written, and says how many agents
   run. A sentence is cut where G marks it, and not by its length alone.
 
+- **385. The language feedback decided** (the log's *The Language Feedback Is Decided Before a
+  Minor's Review*). Entries 376 to 381 of [`language_feedback.md`](language_feedback.md) are
+  decided before the release review starts, one at a time with the user: a report change, an
+  item, a line of the known issues or a drop. What a decision builds in this release is built
+  before the review too, and item 384's reading waits for it. An entry that the review adds is
+  decided with its findings, before the tag.
+
 ---
 
 ## Milestone 0.18.0 (the map's square)

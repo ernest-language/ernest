@@ -14,6 +14,8 @@ What a release runs to be ready, and nothing else. Between releases an item clos
 
 **A minor** runs step 3's reader of the known issues whatever else its review runs, the patch rule's steps among them (the log's *The Known Issues Read at Each Minor*).
 
+**A minor's review starts with [`language_feedback.md`](../language_feedback.md) empty.** Each entry is decided before it, one at a time with the user: a report change, an item, a line of the known issues or a drop. What a decision builds in the release is built before the review too, which reads it. An entry that the review adds is decided with its findings, before the tag. A patch decides none (the log's *The Language Feedback Is Decided Before a Minor's Review*).
+
 Where no bench runs, neither does `make bench-release`: the minor's release run stays the reference, and the figure in `guide/why.md` stands.
 
 1. **A fresh clone builds and passes:** `git clone`, then `make` and `make test-full`, in a directory of its own, on a machine running nothing else, before the readers start. `make test-full` installs into a scratch prefix and from the release archive, and runs from there (`installation_test_`, [`design/install.md`](../design/install.md)).
