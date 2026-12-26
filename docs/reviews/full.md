@@ -26,13 +26,14 @@ It does not run while the findings of the last one are open.
 
 Once the lists are in, the round:
 
-- The findings are sorted and the `fix` lines made at once, as *The findings* says. An agent owns its files and no other's, the checker's, the runtime's among them.
-- No agent runs `make`. Each compiles what it changed into a scratch directory of its own and tests there.
+- The findings are sorted and the `fix` lines made at once, as *The findings* says. The lines are sorted by build, an area of the code, and each build is an agent's, from a brief that names its lines and what is decided for each.
+- One build runs at a time in the checkout. Nothing else is edited there and no `make` runs while it works. The agent runs `make`, `make test` and `make test-full`.
+- A build hands back what its brief does not decide. That is a question, and it is put to the user at once (CLAUDE.md, *Who decides*).
 - An agent runs the program or the command a finding gives before it makes the fix, and hands back a line whose program does not show the defect.
 - What crosses between agents, a cause text, a frame's form, a glossary word, goes through the session as sentences, the report's sentence first.
 - The `decide` lines are a second round, taken with the user one at a time, the argument before the verdict, as CLAUDE.md's *Who decides* says. Before a line is taken up, the log is searched and the program is run. What is decided is then built by agents as the `fix` lines were.
 - The order of the `decide` round and the fixes is the plan's to change for a run.
-- The session integrates: it builds the tree, runs `make test-full`, closes the seams between the agents' files, and reads every diff back before the commit.
+- The session closes each build. It reads the report and the diff back, runs `make test-full` itself, and `make test-browser` where the change reaches the site's client, and commits the build alone. `make test` runs a part of the suite, and builds closed on it left failing tests behind (the log's *The Full Review's Code Half, Closed*).
 - `git status --short` is read before the readers start and compared after them and after a round, as [`agents.md`](../agents.md)'s *Before and after* says.
 
 ## The readers
