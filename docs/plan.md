@@ -29,8 +29,8 @@ shell, its server ernest-httpd 0.7.0 on Ernest 0.16.0, as a patch's deploy leave
 stays at 0.x, with no promise of stability, and 1.0 has no date (the log's *Ernest Stays at
 0.x*).
 
-The code half of a full review ran over `45f23c36` on 2026-12-25, and its findings are open in
-[`findings.md`](findings.md). They come before the milestone's other items (item 383).
+The code half of a full review ran over `45f23c36` on 2026-12-25, and its findings are built
+(item 383).
 
 A finding that an item names as a release review's is a line of `docs/findings.md` as it stood
 at a commit, by the release the review came before:
@@ -43,6 +43,7 @@ at a commit, by the release the review came before:
 | 0.15.0 | `4c10fbde` |
 | 0.16.0 | `dd77f6de` |
 | 0.16.1 | `09233b93` |
+| 0.17.0, the code half of the full review | `3db4dbec` |
 
 ---
 
@@ -51,17 +52,8 @@ at a commit, by the release the review came before:
 - **373. The developer documents' sentences**, built (the log's *The Developer Documents'
   Sentences, Built*).
 
-- **383. The full review's findings** ([`findings.md`](findings.md), the log's *The Full Review's
-  Code Half, Sorted*). Its lines stand by build. Each build is an agent's, from a brief that
-  names its lines.
-  Its decisions are taken and built. The security lines stand outside the repository, in the session's
-  notes, until their fix is pushed. Built, each with its entry in the log from 2026-12-25: the
-  canonical form and the emitter, the checker, `ern install` with `ern unpack`, the
-  runtime's processes, sockets, files, programs and the terminal, and code, peers and nodes.
-  Built on 2026-12-26: the builder, the command line, the shell, what the runtime
-  says, an or-pattern's guard, the standard library, the libraries, the front end, the site, the tools and the tests.
-  What is left: the decisions' builds and the other builds. `make test-full` runs before the commit
-  that closes the item.
+- **383. The full review's findings**, built (the log's *The Full Review's Code Half, Sorted*
+  and *The Full Review's Code Half, Closed*).
 
 - **354. A shown constructor's whole name**, built (issue 121, the log's *A Shown Constructor's
   Whole Name, Decided* and *How Far a Whole Name Is Accepted, Decided*).
