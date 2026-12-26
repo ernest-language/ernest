@@ -11,18 +11,14 @@
 /// the file.
 export let kept = 1000
 
-// How long the shell waits for the history file, which is a local file.
-let fileMs = 5000
-
-/// Its user's directory, `.ernest` in the home directory, which holds
-/// the history and its user's startup file, and none where the
-/// environment names no home or one that is no absolute path, which would
-/// put them under whatever directory the shell starts in (report §11.2).
-export let directory : Option(Path) =
-    Option.andThen(Os.getEnv("HOME"), fn(home) = match Path(home) {
-        path when Path.isAbsolute(path) -> Some(path <> Path(".ernest"))
-      | _ -> None
-    })
+// Its user's directory, `.ernest` in the home directory, which holds
+// the history and its user's startup file, and none where the
+// environment names no home or one that is no absolute path, which would
+// put them under whatever directory the shell starts in (report §11.2).
+let directory : Option(Path) = Option.andThen(Os.getEnv("HOME"), fn(home) = match Path(home) {
+    path when Path.isAbsolute(path) -> Some(path <> Path(".ernest"))
+  | _ -> None
+})
 
 /// The history's file in its user's directory.
 export let file : Option(Path) = Option.map(directory, fn(path) = path <> Path("history"))
@@ -36,7 +32,7 @@ export let startup : Option(Path) = Option.map(directory, fn(path) = path <> Pat
 /// is left as it stands.
 export fn keepOwn() : Unit =
     Option.forEach(directory, fn(path) = {
-        let _ = Fs.setMode(path, 0o700, fileMs);
+        let _ = Fs.setMode(path, 0o700, Refusal.fileMs);
         Unit
     })
 
@@ -71,7 +67,7 @@ export fn read() : Either(Unkept, List(String)) =
 // goes nowhere but the directory made its owner's alone. No file yet is a
 // first session's, and a link whose target is not UTF-8 is a link.
 fn inspect(path : Path) : Either(Unkept, Bool) =
-    match Fs.readLink(path, fileMs) {
+    match Fs.readLink(path, Refusal.fileMs) {
         Left(Io.NotFound) ->
             Right(false)
       | Left(Io.NotUtf8(_)) ->
@@ -81,14 +77,14 @@ fn inspect(path : Path) : Either(Unkept, Bool) =
       | Right(Some(_)) ->
             Left(Linked)
       | Right(None) ->
-            match Fs.stat(path, fileMs) {
+            match Fs.stat(path, Refusal.fileMs) {
                 Left(error) -> Left(Unreadable(error))
               | Right(entry) -> if entry.kind == Fs.File then Right(true) else Left(OtherKind)
             }
     }
 
 fn readFile(path : Path) : Either(Unkept, List(String)) = {
-    let bytes <- Either.mapLeft(Fs.read(path, fileMs), Unreadable);
+    let bytes <- Either.mapLeft(Fs.read(path, Refusal.fileMs), Unreadable);
     let decoded <- Either.mapLeft(inputs(bytes), Unreadable);
     trim(path, decoded)
 }
@@ -103,8 +99,8 @@ fn makeDirectory(path : Path) : Either(Unkept, Unit) =
             fault("the history's file is in its user's directory")
       | Some(directory) -> {
             let unmade = fn(error) = Unmade(=directory, =error);
-            let _ <- Either.mapLeft(Fs.makeDir(directory, fileMs), unmade);
-            Either.mapLeft(Fs.setMode(directory, 0o700, fileMs), unmade)
+            let _ <- Either.mapLeft(Fs.makeDir(directory, Refusal.fileMs), unmade);
+            Either.mapLeft(Fs.setMode(directory, 0o700, Refusal.fileMs), unmade)
         }
     }
 
@@ -139,15 +135,15 @@ fn trim(path : Path, inputs : List(String)) : Either(Unkept, List(String)) = {
 // on that `makeFile` makes, since it refuses one that exists.
 fn replace(path : Path, bytes : Bytes, attempt : Int) : Either(Io.Error, Unit) = {
     let beside = Path.withExtension(path, "new\{attempt}");
-    match Fs.makeFile(beside, bytes, fileMs) {
+    match Fs.makeFile(beside, bytes, Refusal.fileMs) {
         Left(Io.Exists) ->
             replace(path, bytes, attempt + 1)
       | Left(error) ->
             Left(error)
       | Right(_) ->
-            match Fs.rename(beside, path, fileMs) {
+            match Fs.rename(beside, path, Refusal.fileMs) {
                 Left(error) -> {
-                    let _ = Fs.remove(beside, fileMs);
+                    let _ = Fs.remove(beside, Refusal.fileMs);
                     Left(error)
                 }
               | Right(_) ->
@@ -164,7 +160,7 @@ fn text(inputs : List(String)) : String =
 export fn add(input : String) : Either(Io.Error, Unit) =
     match file {
         None -> Right(Unit)
-      | Some(path) -> Fs.append(path, String.toUtf8(encode(input) <> "\n"), fileMs)
+      | Some(path) -> Fs.append(path, String.toUtf8(encode(input) <> "\n"), Refusal.fileMs)
     }
 
 //

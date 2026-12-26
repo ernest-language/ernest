@@ -146,13 +146,13 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The shell's Ernest**
 
-- **T 10**: `:set rows` and the kept rows go, first in the build (the log's *`:set rows` and the Kept Rows Go, Decided*).
-- **T 13**: `Tab` offers every module `:load` takes, the toolchain's libraries among them, which are not in scope unloaded (the log's *`Tab` Offers What `:load` Takes, Decided*).
-- **E2 2, 3, 4, 5, 9, 10**: a program's CR LF drawn again at every key, a history search left in the transcript, `Shift-Tab`'s brief, a name in bold, a command behind a space, and `failed`.
-- **E2 8**: a `\r` that no `\n` follows starts the unfinished line again, as a terminal does. shell.md says so.
-- **E2 11**: shell.md says that an abbreviation takes the first letters of a name's words, and a listing's `module` and `namespace` names stand in bold.
-- **E2 12**: `session` alone is divided, into its three steps. The other ten are each one `receive` or `match` over its cases, which a split would scatter.
-- **E2 13, 14, 15, 16, 17, 18, 19, 20, 21, 22; H 16, 17, 20, 21**: names, comments, exports and clauses nothing reaches.
+- **T 10**: `:set rows` and the kept rows go, first in the build (the log's *`:set rows` and the Kept Rows Go, Decided*). Done 2026-12-26.
+- **T 13**: `Tab` offers every module `:load` takes, the toolchain's libraries among them, which are not in scope unloaded (the log's *`Tab` Offers What `:load` Takes, Decided*). Done 2026-12-26.
+- **E2 2, 3, 4, 5, 9, 10**: a program's CR LF drawn again at every key, a history search left in the transcript, `Shift-Tab`'s brief, a name in bold, a command behind a space, and `failed`. Done 2026-12-26.
+- **E2 8**: a `\r` that no `\n` follows starts the unfinished line again, as a terminal does. shell.md says so. Done 2026-12-26.
+- **E2 11**: shell.md says that an abbreviation takes the first letters of a name's words, and a listing's `module` and `namespace` names stand in bold. Done 2026-12-26.
+- **E2 12**: `session` alone is divided, into its three steps. The other ten are each one `receive` or `match` over its cases, which a split would scatter. Done 2026-12-26.
+- **E2 13, 14, 15, 16, 17, 18, 19, 20, 21, 22; H 16, 17, 20, 21**: names, comments, exports and clauses nothing reaches. Done 2026-12-26.
 
 **Install and unpack**
 

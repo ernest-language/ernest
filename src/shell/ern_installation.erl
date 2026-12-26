@@ -15,7 +15,7 @@
 %% (ern_page).
 -module(ern_installation).
 
--export([given/3, command/0, is_verbose/0, package/0, may_write/1, read_manifest/0, needs/1,
+-export([given/2, command/0, package/0, may_write/1, read_manifest/0, needs/1,
          top_namespace/1, taken/1, manifest_written/1, built/2, manual_directory/0,
          manual_pages/2, page_written/2, namespace_of/1]).
 
@@ -30,14 +30,14 @@
                   ern_rt:option(binary())}.
 
 %% Report §11.9: the job's command, `{install, Path}` with the path it was
-%% given, resolved (§11), or `none`, or `{uninstall, Name}`; whether it was
-%% given `--verbose`; and the device the build writes its errors and its
-%% lines on, `ern build`'s. Set once a job, as every persistent term is set
+%% given, resolved (§11), or `none`, or `{uninstall, Name}`; and the device
+%% the build writes its errors and its lines on, `ern build`'s. Whether it
+%% was given `--verbose` the rules the jobs share hold
+%% (ern_unpack:verbose/1). Set once a job, as every persistent term is set
 %% at a launch (docs/design/runtime.md).
--spec given({install, file:filename() | none} | {uninstall, string()}, boolean(),
-            io:device()) -> ok.
-given(Command, IsVerbose, ErrorDevice) ->
-    persistent_term:put({?MODULE, given}, {Command, IsVerbose, ErrorDevice}).
+-spec given({install, file:filename() | none} | {uninstall, string()}, io:device()) -> ok.
+given(Command, ErrorDevice) ->
+    persistent_term:put({?MODULE, given}, {Command, ErrorDevice}).
 
 given() ->
     persistent_term:get({?MODULE, given}).
@@ -48,17 +48,11 @@ given() ->
 -spec command() -> {'Install', ern_rt:option(binary())} | {'Uninstall', binary()}.
 command() ->
     case given() of
-        {{install, none}, _, _} -> {'Install', 'None'};
-        {{install, ""}, _, _} -> {'Install', {'Some', <<>>}};
-        {{install, Path}, _, _} -> {'Install', {'Some', text(ern_job:shown(Path))}};
-        {{uninstall, Name}, _, _} -> {'Uninstall', text(Name)}
+        {{install, none}, _} -> {'Install', 'None'};
+        {{install, ""}, _} -> {'Install', {'Some', <<>>}};
+        {{install, Path}, _} -> {'Install', {'Some', text(ern_job:shown(Path))}};
+        {{uninstall, Name}, _} -> {'Uninstall', text(Name)}
     end.
-
-%% Report §11.9: whether the job says what its build writes under
-%% `--verbose`, and the package it installed or uninstalled.
--spec is_verbose() -> boolean().
-is_verbose() ->
-    element(2, given()).
 
 %% Report §11.9: the installation's package, `build/package` under the
 %% tree, as a job names a path, where the tree is an installation's; none
@@ -221,7 +215,8 @@ manifest_written(Entries) ->
           'Passed' | {'Refused', [binary()]}
           | {'Failed', [binary()], [{binary(), [binary()]}], [binary()]}.
 built(Entered, IsSilent) ->
-    {{Job, _}, IsVerbose, JobDevice} = given(),
+    {{Job, _}, JobDevice} = given(),
+    IsVerbose = ern_unpack:is_verbose(),
     Given = [{entered, {unicode:characters_to_list(Name), unicode:characters_to_list(Stays)}}
              || {'Some', {'Entered', Name, Stays, _}} <- [Entered]],
     Built = fun(ErrorDevice) -> built(atom_to_list(Job), Given, IsVerbose, ErrorDevice) end,
@@ -334,7 +329,7 @@ manual_root() ->
 -spec manual_pages([binary()], [binary()]) ->
           [{'Page', {'Path', binary()}, ern_rt:option(binary())}].
 manual_pages(Broken, Uncompiled) ->
-    {{Job, _}, _, _} = given(),
+    {{Job, _}, _} = given(),
     Package = ern_package:read(ern_tree:build("package"), installation, atom_to_list(Job), []),
     Code = ern_page:code_modified(man),
     lists:append([package_pages(Named, Uncompiled, Code)

@@ -65,7 +65,6 @@ zero : () -> Int
 > Io.show : (a) -> String needs a.show
 > depth 10
 length 100
-rows 5
 timing off
 > > > [[..., ...], [...]] : List(List(List(Int)))
 > > > [1, 2, ...] : List(Int)
@@ -134,7 +133,7 @@ zero : () -> Int
   :processes      the live processes by spawn site, the shell's own left out
   :quit           the shell left, as by C-d on an empty input; an attached node runs on
   :reload         bring in what changed of the loaded modules, their sources and their compiled forms, and compile again what uses it
-  :set            depth n, length n, rows n, timing on or off; :set alone shows them
+  :set            depth n, length n, timing on or off; :set alone shows them
   :type e         the type of e, which is not run
 The value of the last expression is `it`.
 The manual is man ern, the shell in its section 11.2.

@@ -3,12 +3,12 @@
 //! An input is checked against the session, compiled as a module of its own
 //! and run in a process of its own; its value is printed with its type, or
 //! what it declared is. The session holds the state, the reader edits the
-//! keys, and the screen is the only writer, which the sinks are bound to;
-//! the local half holds the terminal and the files on the shell's own node,
-//! beside the session in a plain shell, and on the operator's machine in a
-//! shell attached to a node, which runs the session, the reader and the
-//! screen. Where standard input is not a terminal, or standard output has
-//! no size, the shell reads lines instead.
+//! keys, and the screen is the only one that draws, which the sinks are
+//! bound to; the local half holds the terminal and the files on the shell's
+//! own node, beside the session in a plain shell, and on the operator's
+//! machine in a shell attached to a node, which runs the session, the
+//! reader and the screen. Where standard input is not a terminal, or
+//! standard output has no size, the shell reads lines instead.
 
 // The front end's values, handles the shell never looks inside (report
 // §3.8); the front end's functions are at the foot of the file.
@@ -88,7 +88,7 @@ type State =
 // word where it is a command's argument (report §11.2).
 type Origin = Prompt(Int) | Startup(file : String, line : Int, column : Int)
 
-type Settings = Settings(depth : Int, length : Int, timing : Bool, rows : Int)
+type Settings = Settings(depth : Int, length : Int, timing : Bool)
 
 type Next = Continue(State) | Leave
 
@@ -106,12 +106,15 @@ type Next = Continue(State) | Leave
 // ahead.
 //
 // The reader sends `Resized` with the terminal's new size and `Clear`,
-// `C-l`'s clean screen; the session sends `SetRows`, `:set rows n` and `0`
-// at the end, `Redirect`, where `:output` sends what programs write, `None`
-// the screen's own place for it, `Locate`, answered with where it goes as
-// `:output` says it, `Columns`, answered with the width documentation is
-// rendered to, and `Flush`, answered once everything sent before it is
-// written.
+// `C-l`'s clean screen; the session sends `Redirect`, where `:output`
+// sends what programs write, `None` the screen's own place for it,
+// `Locate`, answered with where it goes as `:output` says it, `Columns`,
+// answered with the width documentation is rendered to, and `Flush`,
+// answered once everything sent before it is written.
+//
+// `Noted`, `ShowInput`, `Entered`, `Abandoned`, `Taken`, `Resized` and
+// `Clear` come only at a terminal, where a reader runs and the session's
+// loop is `keyLoop`.
 type ScreenMsg =
     Said(String)
   | Noted(String)
@@ -122,7 +125,6 @@ type ScreenMsg =
   | Taken
   | Resized(Terminal.Size)
   | Clear
-  | SetRows(Int)
   | Redirect(Option(Path))
   | Locate(Reply(String))
   | Columns(Reply(Int))
@@ -258,7 +260,7 @@ type Serving =
 // value that would scroll the session away. A function of no parameters,
 // as `src/shell/README.md`'s *Idioms to notice* says.
 fn defaults() : Settings =
-    Settings(depth = 10, length = 100, timing = false, rows = Region.defaultRows)
+    Settings(depth = 10, length = 100, timing = false)
 
 /// The shell: a session beside its local half on this node, at a terminal
 /// or reading lines where standard input is not a terminal or standard
@@ -310,6 +312,16 @@ fn attached(desk : Desk) : Unit receiving EntryMsg = {
 // and what the local half has to say; and then the inputs of the startup
 // files, and those typed at the prompt or read as lines.
 fn session(desk : Desk) : Unit receiving ShellMsg = {
+    let #(state, screen, reader) = spawned(desk);
+    greet(state, screen, desk);
+    runInputs(state, screen, reader, desk.startup)
+}
+
+// Report §11.2: the session's screen, and at a terminal its reader, each
+// watched, and the session begun, with the local half told where its
+// events and what its node writes go.
+fn spawned(desk : Desk)
+    : #(State, Address(ScreenMsg), Option(Address(ReaderMsg))) receiving ShellMsg = {
     let shell = self();
     let Desk(=local, =size, =color, =attached) = desk;
     // report §11.2: the session and its local half monitor each other, and
@@ -364,6 +376,13 @@ fn session(desk : Desk) : Unit receiving ShellMsg = {
                                   screen = screenProcess,
                                   =reply),
                      screenMs);
+    #(state, screen, reader)
+}
+
+// Report §11.2: the start line, the modules of a given file's program
+// whose sources have changed, its entry point spawned, and the local
+// half's notes.
+fn greet(state : State, screen : Address(ScreenMsg), desk : Desk) : Unit receiving ShellMsg = {
     // report §11.2: the start line names the shell's version, and the
     // node's where the node runs another release
     let nodeVersion = version();
@@ -377,19 +396,27 @@ fn session(desk : Desk) : Unit receiving ShellMsg = {
     // report §11.2: a shell given a file says each module of its program
     // whose source has changed since it was compiled, and compiles none;
     // the file's entry point is spawned beside the prompt
-    if attached then
+    if state.attached then
         Unit
     else {
         List.forEach(changedAtStart(state.session), fn(line) = say(screen, line));
         spawnProgram()
     };
-    List.forEach(desk.notes, fn(note) = say(screen, note));
+    List.forEach(desk.notes, fn(note) = say(screen, note))
+}
+
+// Report §11.2: the inputs of the startup files, and then those typed at
+// the prompt where a reader runs, or read as lines where none does.
+fn runInputs(state : State,
+             screen : Address(ScreenMsg),
+             reader : Option(Address(ReaderMsg)),
+             startup : List(StartupInput)) : Unit receiving ShellMsg =
     match reader {
         Some(given) -> {
             // report §11.2: an editor that cannot read keys is no shell,
             // so the reader's death is said and the session ends with it
             monitor(Process.fromAddress(given), ReaderDied);
-            match fromFiles(state, screen, desk.startup) {
+            match fromFiles(state, screen, startup) {
                 Continue(state) -> {
                     prompt(screen);
                     // report §11.2: the reader passes on the interrupt before
@@ -405,12 +432,11 @@ fn session(desk : Desk) : Unit receiving ShellMsg = {
             }
         }
       | None ->
-            match fromFiles(state, screen, desk.startup) {
+            match fromFiles(state, screen, startup) {
                 Continue(state) -> lineLoop(state, screen)
               | Leave -> leftLines(state, screen)
             }
     }
-}
 
 // Report §11.2: at a terminal, the reader the local half's events go to,
 // which edits the line and sends the session what is entered.
@@ -608,7 +634,7 @@ fn readStartup(file : StartupFile) : #(List(StartupInput), List(String)) =
 // followed; a file that is not there, that cannot be asked or that is no
 // regular file, readFileInputs reads as any other.
 fn isWrittenByOthers(path : String) : Bool =
-    match Fs.stat(Path(path), fileMs) {
+    match Fs.stat(Path(path), Refusal.fileMs) {
         Right(entry) -> entry.kind == Fs.File && Int.bitAnd(entry.mode, 0o022) != 0
       | Left(_) -> false
     }
@@ -621,7 +647,7 @@ fn isWrittenByOthers(path : String) : Bool =
 fn readFileInputs(file : String) : #(List(StartupInput), List(String)) = {
     let path = Path(file);
     let shown = Refusal.textFromWorkingDirectory(path);
-    match Fs.read(path, fileMs) {
+    match Fs.read(path, Refusal.fileMs) {
         Left(Io.NotFound) ->
             #([], [])
       | Left(Io.NotAFile) ->
@@ -671,10 +697,6 @@ fn gathered(input : String, lines : List(#(Int, String))) : #(String, List(#(Int
 // before the call to make first; past it the shell goes on without.
 let screenMs = 5000
 
-// How long the shell waits for the file system, which is a local file,
-// for every file it reads but the history, which its module times.
-let fileMs = 5000
-
 // Report §11.2: a startup input runs as a typed one, a command among them,
 // and a `:quit` there ends the session; a diagnostic names its file and
 // line.
@@ -688,10 +710,10 @@ fn fromFiles(state : State,
             let state = State(..state, startupLine = Some(#(file, line)));
             // report §11.2: a file's inputs are taken as line mode takes
             // them, trimmed, so an indented command is a command
-            let next = if String.startsWith(String.trim(input), ":") then
+            let next = if Command.isCommand(input) then
                 perform(state, screen, input)
             else
-                executeQuietly(state, screen, file, line, input);
+                execute(state, screen, origin(state, 1), input);
             match next {
                 Continue(state) -> fromFiles(State(..state, startupLine = None), screen, rest)
               | Leave -> Leave
@@ -699,16 +721,10 @@ fn fromFiles(state : State,
         }
     }
 
-// Report §11.2: an input from a startup file is checked and run as a typed
-// one, and its value is not printed; what fails is reported with the file
-// it came from.
-fn executeQuietly(state : State,
-                  screen : Address(ScreenMsg),
-                  file : String,
-                  line : Int,
-                  input : String) : Next receiving ShellMsg =
-    execute(state, screen, Startup(=file, =line, column = 1), input)
-
+// Report §11.2: one input, typed or from a startup file: checked, run in a
+// process of its own, and its value printed with its type, an expression
+// of type Unit printing nothing. A startup file's input prints no value
+// (`await`), and what fails is reported with the file it came from.
 fn execute(state : State,
            screen : Address(ScreenMsg),
            origin : Origin,
@@ -1011,16 +1027,11 @@ fn taking(state : State, screen : Address(ScreenMsg), line : String) : Unit rece
 // count.
 fn submit(state : State, screen : Address(ScreenMsg), input : String) : Next receiving ShellMsg = {
     let counted = State(..state, entered = state.entered + 1);
-    if String.startsWith(input, ":") then
+    if Command.isCommand(input) then
         perform(counted, screen, input)
     else
-        evaluate(counted, screen, input)
+        execute(counted, screen, origin(counted, 1), input)
 }
-
-// One input, from the reader or a line: checked, run in a process of its own, its
-// value printed with its type. An expression of type Unit prints nothing.
-fn evaluate(state : State, screen : Address(ScreenMsg), input : String) : Next receiving ShellMsg =
-    execute(state, screen, Prompt(state.entered), input)
 
 // Report §11.2: what the session says as the reader's end ends it: nothing
 // where it returned, and its fault where it did not.
@@ -1391,9 +1402,8 @@ fn calleeName(callee : Process) : Option(String) =
       | None -> Option.map(Process.peer(callee), fn(peer) = "a process of the peer \{peer}")
     }
 
-// Report §11.2: the depth and the length a value is printed to, the rows
-// of the live region, and whether a result is followed by the time its run
-// took.
+// Report §11.2: the depth and the length a value is printed to, and
+// whether a result is followed by the time its run took.
 fn set(state : State, screen : Address(ScreenMsg), argument : String) : Settings = {
     let settings = state.settings;
     if String.isEmpty(argument) then {
@@ -1408,10 +1418,6 @@ fn set(state : State, screen : Address(ScreenMsg), argument : String) : Settings
             Settings(..settings, =depth)
       | Right(Command.Length(length)) ->
             Settings(..settings, =length)
-      | Right(Command.Rows(rows)) -> {
-            send(screen, SetRows(rows));
-            Settings(..settings, =rows)
-        }
       | Right(Command.Timing(timing)) ->
             Settings(..settings, =timing)
     }
@@ -1420,7 +1426,6 @@ fn set(state : State, screen : Address(ScreenMsg), argument : String) : Settings
 fn settingLines(settings : Settings) : List(String) =
     ["depth \{settings.depth}",
      "length \{settings.length}",
-     "rows \{settings.rows}",
      "timing " <> (if settings.timing then "on" else "off")]
 
 // Report §11.2: where a program's output goes. A path is a terminal or a
@@ -1459,15 +1464,15 @@ fn locate(screen : Address(ScreenMsg)) : Either(String, String) =
     }
 
 //
-// The screen: the only process that writes to the terminal
+// The screen: the only process that draws on the terminal
 //
 
 // Report §11.2: a line the shell has finished with is committed, written
 // into the terminal and never touched again, so that the scrollback, the
 // search and the selection stay the terminal's own. The last rows are
-// live: the tail of what programs have written, and the line being typed
-// under it. Nothing is ever written below the live region, which is what
-// makes `erase` correct.
+// live: the last row of a line programs have begun and not ended, and the
+// line being typed under it. Nothing is ever written below the live
+// region, which is what makes `erase` correct.
 //
 // The shell never addresses a row. It did not clear the screen and does
 // not know where on it the region sits: it moves up from the line being
@@ -1535,8 +1540,6 @@ fn showMessage(region : Region.Region,
             paint(Region.resized(region, size), showing)
       | Clear ->
             paint(Region.cleared(region), showing)
-      | SetRows(rows) ->
-            paint(Region.rowsSized(region, rows), showing)
       | Redirect(destination) ->
             screenLoop(region, Showing(..showing, =destination))
       | Locate(reply) -> {
@@ -1583,8 +1586,8 @@ fn paint(drawn : #(Region.Region, String), showing : Showing) : Unit receiving S
 // What the region answered written, by the local half, with what ends the
 // region where it stands, and the region it became.
 fn writeDrawn(drawn : #(Region.Region, String), showing : Showing) : Region.Region = {
-    let #(region, bytes) = drawn;
-    send(showing.local, Write(text = bytes, ending = Region.ending(region)));
+    let #(region, text) = drawn;
+    send(showing.local, Write(=text, ending = Region.ending(region)));
     region
 }
 
@@ -1603,7 +1606,9 @@ fn drainLocal(local : Address(LocalMsg)) : Unit = {
 }
 
 // Report §11.2: without a terminal there is no region, and what the screen
-// is sent is written as it comes, a note on a line of its own.
+// is sent is written as it comes. No reader runs there, and the session's
+// loop is `lineLoop`, so nothing sends the messages of the line being
+// typed.
 fn plainLoop(showing : Showing) : Unit receiving ScreenMsg = {
     let showing = receive {
         Said(text) -> {
@@ -1628,10 +1633,6 @@ fn plainLoop(showing : Showing) : Unit receiving ScreenMsg = {
                     }
             }
         }
-      | Noted(text) -> {
-            writeLine(showing.local, "\{text}\n");
-            showing
-        }
       | Redirect(destination) ->
             Showing(..showing, =destination)
       | Locate(reply) -> {
@@ -1649,22 +1650,6 @@ fn plainLoop(showing : Showing) : Unit receiving ScreenMsg = {
             answer(reply, Unit);
             showing
         }
-      | ShowInput() ->
-            showing
-      | Entered ->
-            showing
-      | Abandoned(reply) -> {
-            answer(reply, Unit);
-            showing
-        }
-      | Taken ->
-            showing
-      | Resized(_) ->
-            showing
-      | Clear ->
-            showing
-      | SetRows(_) ->
-            showing
     };
     plainLoop(showing)
 }
@@ -1739,7 +1724,6 @@ fn reportRemaining(state : State,
 // fresh line, so the terminal is as the shell found it.
 fn finish(screen : Address(ScreenMsg), text : String) : Unit = {
     send(screen, Said(text));
-    send(screen, SetRows(0));
     send(screen, ShowInput(text = "", cursor = 0, offered = []));
     send(screen, Said("\n"));
     drain(screen)
@@ -1760,8 +1744,8 @@ fn drain(screen : Address(ScreenMsg)) : Unit = {
 }
 
 //
-// The reader, on a terminal: it owns the keys and the line being edited,
-// and draws nothing itself. What a key does is `edit`, a pure function;
+// The reader, on a terminal: it is sent the keys and owns the line being
+// edited, and draws nothing itself. What a key does is `edit`, a pure function;
 // the reader sends the screen the line and the session what was entered.
 //
 
@@ -1850,6 +1834,7 @@ fn act(shell : Address(ShellMsg),
                 showing(shell, screen, reading, Editor.newline(edited))
             else {
                 let historyFile = remember(screen, reading.local, edited, historyFile);
+                searchEnded(screen, editing, edited);
                 send(screen, Entered);
                 send(shell, Typed(Editor.text(edited)));
                 readLoop(shell,
@@ -1859,20 +1844,21 @@ fn act(shell : Address(ShellMsg),
                                  =historyFile,
                                  last = Ordinary))
             }
-      | Editor.Cancel -> {
+      | Editor.Cancel(canceled) -> {
             // report §11.2, §6.4: what was typed stays in the
             // transcript, abandoned, and in the history to recall and
             // mend; the screen has committed it before the session is
             // told, so that what the session says comes after it, and
             // the keys typed after it, which this process sends too,
             // are drawn on the fresh line
-            let historyFile = remember(screen, reading.local, editing, historyFile);
+            let historyFile = remember(screen, reading.local, canceled, historyFile);
+            searchEnded(screen, editing, canceled);
             let _ = Address.call(screen, Abandoned, screenMs);
             send(shell, Interrupted);
             readLoop(shell,
                      screen,
                      Reading(..reading,
-                             editing = Editor.next(editing),
+                             editing = Editor.next(canceled),
                              =historyFile,
                              last = Ordinary))
         }
@@ -1893,6 +1879,14 @@ fn act(shell : Address(ShellMsg),
         }
     }
 }
+
+// Report §11.2: an input `Enter` or `C-c` takes stands in the transcript
+// as it was typed, so where a search showed its prompt the screen is
+// shown the input, the search ended, before it commits it.
+fn searchEnded(screen : Address(ScreenMsg),
+               before : Editor.Editing,
+               ended : Editor.Editing) : Unit =
+    if Editor.shown(before) == Editor.shown(ended) then Unit else send(screen, shownInput(ended))
 
 // Report §11.2: the bracket a closing one just typed closes is shown by
 // the cursor, which stands on it until the next key or for half a second.
@@ -1972,7 +1966,7 @@ fn under(editing : Editor.Editing, rows : List(String)) : ScreenMsg =
 // line, which `Enter` runs whatever its argument.
 fn continues(input : String) : Bool =
     !String.isEmpty(String.trim(input))
-        && !String.startsWith(String.trimStart(input), ":")
+        && !Command.isCommand(input)
         && !lastLineBlank(input)
         && needsMore(input)
 
@@ -2023,7 +2017,7 @@ fn completing(shell : Address(ShellMsg),
               editing : Editor.Editing) : Unit receiving ReaderMsg = {
     let line = Editor.text(editing);
     let cursor = Editor.cursor(editing);
-    if !String.startsWith(line, ":") && String.isEmpty(String.trim(rowBefore(line, cursor))) then
+    if !Command.isCommand(line) && String.isEmpty(String.trim(rowBefore(line, cursor))) then
         // report §11.2: only spaces before the cursor on its row, so `Tab`
         // indents. Four spaces and no tab: the style guide's rule, and
         // a tab in the line is invisible where spaces are what they
@@ -2089,10 +2083,7 @@ fn documenting(shell : Address(ShellMsg),
     // looked for in a command's argument as in any input
     let name = Complete.wordAt(line, cursor);
     let page = if String.isEmpty(name) then None else documentation(name);
-    let skipped = if String.startsWith(line, ":") then
-        Int.min(Command.wordEnd(line), cursor)
-    else
-        0;
+    let skipped = if Command.isCommand(line) then Int.min(Command.wordEnd(line), cursor) else 0;
     let rows = match page {
         Some(#(text, version)) ->
             if last == Documented then
@@ -2109,23 +2100,23 @@ fn documenting(shell : Address(ShellMsg),
     readLoop(shell, screen, Reading(..reading, =editing, last = Documented))
 }
 
-// The declaration, the first sentence, and the version a page's
-// declaration appeared in: the first line of its first code block, the
-// first sentence of its first paragraph past its `Since` line (report
-// §11.4), and the version, the name bold.
+// Report §11.2 *Documentation*: the declaration, the first sentence, and
+// the version a page's declaration appeared in: the first line of a code
+// block before the page's first paragraph, which a module's page has none
+// of, the first sentence of its first paragraph past its `Since` line
+// (§11.4), and the version, the name bold. A module's version is its
+// page's own `Since` line, which the front end gives no other.
 fn brief(text : String,
          version : Option(String),
          width : Int,
          color : Markdown.Output) : List(String) = {
     let blocks = Markdown.parse(text);
-    let declarations = List.flatMap(blocks, fn(block) = match block {
+    let #(head, _) = List.splitWhile(blocks, fn(block) = !isParagraph(block));
+    let declarations = List.flatMap(head, fn(block) = match block {
         Markdown.Code(=lines) -> List.take(lines, 1)
       | _ -> []
     });
-    let paragraphs = List.filter(blocks, fn(block) = match block {
-        Markdown.Paragraph(_) -> true
-      | _ -> false
-    });
+    let paragraphs = List.filter(blocks, isParagraph);
     let prose = List.filter(paragraphs, fn(block) = !isVersion(block));
     let sentence = match Markdown.firstSentence(prose) {
         [] -> []
@@ -2137,12 +2128,18 @@ fn brief(text : String,
             [Markdown.Paragraph([Markdown.Emphasis([line])])]
         }
       | None ->
-            []
+            List.take(List.filter(paragraphs, isVersion), 1)
     };
     List.map(List.take(declarations, 1), fn(declaration) = Style.named(declaration, color))
         <> Markdown.render(sentence, width, color)
         <> Markdown.render(since, width, color)
 }
+
+fn isParagraph(block : Markdown.Block) : Bool =
+    match block {
+        Markdown.Paragraph(_) -> true
+      | _ -> false
+    }
 
 // The line §11.4 writes for the version a declaration appeared in.
 fn isVersion(block : Markdown.Block) : Bool =
@@ -2154,8 +2151,9 @@ fn isVersion(block : Markdown.Block) : Bool =
     }
 
 //
-// Line mode: where standard output has no size or the reader's
-// subscription is refused, the session reads lines itself, with no editing
+// Line mode: where standard output has no size or the local half's
+// subscription is refused, the local half reads lines (`holdKeys`,
+// `readLines`), with no editing
 //
 
 fn lineLoop(state : State, screen : Address(ScreenMsg)) : Unit receiving ShellMsg = {
@@ -2302,7 +2300,7 @@ fn localHalf(attachment : Attachment) : Unit receiving LocalMsg = {
              historyFile = history.historyFile,
              notes = List.flatMap(read, fn(#(_, notes)) = notes) <> history.notes,
              startup = List.flatMap(read, fn(#(inputs, _)) = inputs),
-             sourceRoot = Path(givenSourceRoot()),
+             sourceRoot = givenSourceRoot(),
              workingDirectory = Os.workingDirectory,
              attached = isAttaching(attachment),
              version = version());
@@ -2462,7 +2460,7 @@ fn served(serving : Serving) : Unit receiving LocalMsg =
       // which creates a file that is not there, and appended to from then
       // on, and no other
       | Output(=path, =reply) -> {
-            let tried = Fs.append(path, <<>>, fileMs);
+            let tried = Fs.append(path, <<>>, Refusal.fileMs);
             answer(reply, tried);
             match tried {
                 Right(_) -> served(Serving(..serving, output = Some(path)))
@@ -2472,7 +2470,7 @@ fn served(serving : Serving) : Unit receiving LocalMsg =
       | Append(=path, =bytes, =reply) -> {
             answer(reply,
                    if serving.output == Some(path) then
-                       Fs.append(path, bytes, fileMs)
+                       Fs.append(path, bytes, Refusal.fileMs)
                    else
                        Left(Io.Denied));
             served(serving)
@@ -2482,17 +2480,25 @@ fn served(serving : Serving) : Unit receiving LocalMsg =
             served(serving)
         }
       | Read(=path, =reply) -> {
-            answer(reply, if isRead(serving, path) then Fs.read(path, fileMs) else Left(Io.Denied));
+            answer(reply,
+                   if isRead(serving, path) then
+                       Fs.read(path, Refusal.fileMs)
+                   else
+                       Left(Io.Denied));
             served(serving)
         }
       | Stat(=path, =reply) -> {
-            answer(reply, if isRead(serving, path) then Fs.stat(path, fileMs) else Left(Io.Denied));
+            answer(reply,
+                   if isRead(serving, path) then
+                       Fs.stat(path, Refusal.fileMs)
+                   else
+                       Left(Io.Denied));
             served(serving)
         }
       | ListEntries(=path, =reply) -> {
             answer(reply,
                    if isUnder(serving.sourceRoot, path) then
-                       Fs.list(path, fileMs)
+                       Fs.list(path, Refusal.fileMs)
                    else
                        Left(Io.Denied));
             served(serving)
@@ -2612,7 +2618,7 @@ fn askLocal(local : Address(LocalMsg), request : (IoReply(a)) -> LocalMsg) : Eit
 // wait to reach the shell's own node (§8.7). A function of no parameters,
 // as `src/shell/README.md`'s *Idioms to notice* says.
 fn localMs() : Int =
-    fileMs + dialMs()
+    Refusal.fileMs + dialMs()
 
 // Report §11.2: a path that names no terminal, other device or file, a
 // named pipe among them, is refused, as the file system refuses it (Appendix E.17);
@@ -2667,7 +2673,7 @@ foreign fn detach() : Unit =
     "ern_shell:detach/0"
 
 // The host's alone: the source root the runner was given, absolute.
-foreign fn givenSourceRoot() : String =
+foreign fn givenSourceRoot() : Path =
     "ern_shell:given_source_root/0"
 
 // The host's alone: the listed peer `--attach` names, which the runner was

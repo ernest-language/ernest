@@ -1821,15 +1821,17 @@ stop(Options, [], _ErrorDevice) ->
     0.
 
 %% Report §11.9: `ern unpack`, started in its root package, the working
-%% directory, whose manifest's entries the job's Erlang half holds
-%% (ern_unpack:given/2) for its Ernest, `Ernest.Unpack`, which the shell's
-%% build holds and is loaded as the shell's is, and runs as `ern run` runs an
-%% entry point; started where there is no manifest it is refused. Its
-%% status is 1 where it refused anything (§11.8), which its `Os.exit` gives.
+%% directory, whose manifest's entries and `--verbose` the job's Erlang
+%% half holds (ern_unpack:given/1, ern_unpack:verbose/1) for its Ernest,
+%% `Ernest.Unpack`, which the shell's build holds and is loaded as the
+%% shell's is, and runs as `ern run` runs an entry point; started where
+%% there is no manifest it is refused. Its status is 1 where it refused
+%% anything (§11.8), which its `Os.exit` gives.
 unpack(Options, [], ErrorDevice) ->
     lists:keymember(root_package, 1, Options)
         orelse ern_job:refused("package.conf", enoent),
-    ern_unpack:given([Entry || {package_entry, Entry} <- Options], lists:member(verbose, Options)),
+    ern_unpack:given([Entry || {package_entry, Entry} <- Options]),
+    ern_unpack:verbose(lists:member(verbose, Options)),
     run_toolchain(['Ernest', 'Unpack'], [], ErrorDevice).
 
 %% Report §11.9: a job's Ernest of the toolchain's own, the module
@@ -1853,8 +1855,9 @@ run_toolchain(Namespace, Also, ErrorDevice) ->
                    ern_rt:run_main(fun() -> ErlangModule:Main() end, Site, RunOptions)).
 
 %% Report §11.9: `ern install` and `ern uninstall`, whose command the job's
-%% Erlang half holds (ern_installation:given/3) with the device the build
-%% writes on, for their Ernest, `Ernest.Install`, which the shell's build
+%% Erlang half holds (ern_installation:given/2) with the device the build
+%% writes on, and whose `--verbose` the rules they share with `ern unpack`
+%% hold (ern_unpack:verbose/1), for their Ernest, `Ernest.Install`, which the shell's build
 %% holds and is loaded and run as `ern unpack`'s is (run_toolchain/3). The
 %% status is 1 where the job refused anything or its build failed (§11.8),
 %% which its `Os.exit` gives. Report §11.4: the host half lays out the
@@ -1866,11 +1869,13 @@ install(Options, Arguments, ErrorDevice) ->
                [Given] -> Given;
                [] -> none
            end,
-    ern_installation:given({install, Path}, lists:member(verbose, Options), ErrorDevice),
+    ern_unpack:verbose(lists:member(verbose, Options)),
+    ern_installation:given({install, Path}, ErrorDevice),
     run_toolchain(['Ernest', 'Install'], ['ern@markdown'], ErrorDevice).
 
 uninstall(Options, [Name], ErrorDevice) ->
-    ern_installation:given({uninstall, Name}, lists:member(verbose, Options), ErrorDevice),
+    ern_unpack:verbose(lists:member(verbose, Options)),
+    ern_installation:given({uninstall, Name}, ErrorDevice),
     run_toolchain(['Ernest', 'Install'], ['ern@markdown'], ErrorDevice).
 
 %% Report §11.2, §11.3: `ern config`, `ern reload` and `ern stop` name the

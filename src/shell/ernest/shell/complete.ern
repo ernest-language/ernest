@@ -2,10 +2,11 @@
 //! `Tab` puts in the line, and what a second `Tab` lists.
 //!
 //! The matching and the ranking are pure functions from what is typed and
-//! the names in scope. `completion` gathers the names: from the compiled interfaces and the
-//! session, which only the front end can read, and from the source root,
-//! which the caller lists, the shell's own node holding the operator's
-//! files (report §11.2).
+//! the names in scope. `completion` gathers the names: from the compiled
+//! interfaces and the session, which only the front end can read, from the
+//! source root, which the caller lists, the shell's own node holding the
+//! operator's files, and from the roots of the load path, which are the
+//! node's the session runs on (report §11.2).
 
 /// What a name is: a value, a type, a constructor, a module, or a
 /// namespace that holds names without being a module, a directory of
@@ -39,7 +40,7 @@ export type Name = Name(text : String, kind : Kind, shown : String)
 /// `List.filterMap`. A completion whose word is empty changes nothing.
 export type Completion = Completion(word : String, candidates : List(Name))
 
-// What lists a directory of the source root.
+// What lists a directory.
 type alias Lister = (Path) -> Either(Io.Error, List(Fs.Entry))
 
 /// The completion that changes nothing.
@@ -58,13 +59,12 @@ export fn completion(line : String,
                      sourceRoot : Path,
                      listDirectory : Lister) : #(Completion, String) = {
     let typedWord = word(String.slice(line, 0, cursor));
-    if String.startsWith(line, ":") && cursor <= Command.wordEnd(line) then {
-        // the command's word as far as the cursor, as a name's is: what
-        // follows the cursor stays where it is
-        let command = String.slice(line, 0, cursor);
-        #(commandWord(command, line), command)
-    } else if String.startsWith(line, ":") then
-        #(argument(line, cursor, typedWord, sourceRoot, listDirectory), typedWord)
+    // report §11.2: a command may have spaces before it, which the session
+    // trims, and the command is read without them
+    let command = String.trimStart(line);
+    let spaces = String.size(line) - String.size(command);
+    if Command.isCommand(line) && cursor >= spaces then
+        commandCompletion(command, cursor - spaces, typedWord, sourceRoot, listDirectory)
     else {
         let before = String.slice(line, 0, cursor - String.size(typedWord));
         match #(slot(before), String.lastIndexOf(typedWord, ".")) {
@@ -81,6 +81,21 @@ export fn completion(line : String,
         }
     }
 }
+
+// Report §11.2: what completes in a command line: a command at its word,
+// and after it what the command takes.
+fn commandCompletion(line : String,
+                     cursor : Int,
+                     typedWord : String,
+                     sourceRoot : Path,
+                     listDirectory : Lister) : #(Completion, String) =
+    if cursor <= Command.wordEnd(line) then {
+        // the command's word as far as the cursor, as a name's is: what
+        // follows the cursor stays where it is
+        let command = String.slice(line, 0, cursor);
+        #(commandWord(command, line), command)
+    } else
+        #(argument(line, cursor, typedWord, sourceRoot, listDirectory), typedWord)
 
 // Report §11.2: the names a word completes against, every one once
 // something is typed, with the fields a value before a `.` selects; with
@@ -177,7 +192,7 @@ fn argument(line : String,
 fn argumentSlot(completes : Command.Completes) : Slot =
     match completes {
         Command.Modules -> Modules
-      | Command.SourceModules -> Modules
+      | Command.LoadableModules -> Modules
       | Command.SessionNames -> Modules
       | _ -> Anything
     }
@@ -193,8 +208,8 @@ fn argumentNames(completes : Command.Completes,
         // `Http.Parser`, complete with their dots, a segment at a time
         Command.Modules ->
             withNamespaces(browseNames())
-      | Command.SourceModules ->
-            sourceModules(typedWord, sourceRoot, listDirectory)
+      | Command.LoadableModules ->
+            loadableModules(typedWord, sourceRoot, listDirectory)
       | Command.Expressions ->
             fault("argument completes an expression's names in a clause of its own")
       | Command.Names ->
@@ -209,16 +224,40 @@ fn argumentNames(completes : Command.Completes,
             []
     }
 
-// Report §11.2: the modules `:load` may compile, read from the source
-// root a directory at a time: the one the typed word's finished segments
-// name, so that a large root is never walked whole. A directory is a
-// namespace and a `.ern` file a module, each named by §11.1's path shape.
-fn sourceModules(typedWord : String, sourceRoot : Path, listDirectory : Lister) : List(Name) = {
+// Report §11.2: the modules `:load` takes, read a directory at a time:
+// the one the typed word's finished segments name, under the source root
+// and under each root of the load path, so that no root is walked whole.
+// A directory is a namespace, and a source under the source root and a
+// compiled form under a root of the load path a module, each named by
+// §11.1's path shape; a name found twice is offered once. At a named
+// package's namespace the package's build alone answers (§11.9).
+fn loadableModules(typedWord : String, sourceRoot : Path, listDirectory : Lister) : List(Name) = {
     let finished = List.dropLast(String.split(typedWord, "."), 1);
+    let roots = loadRoots();
+    let packages = List.filterMap(roots, fn(#(_, package)) = package);
+    let unpackaged = fn(name : Name) = !List.contains(packages, firstSegment(name.text));
+    let sources = List.filter(namesUnder(sourceRoot, finished, "ern", listDirectory), unpackaged);
+    let compiled = List.flatMap(roots, fn(#(root, package)) = {
+        let names = namesUnder(root, finished, "erc", fn(path) = Fs.list(path, Refusal.fileMs));
+        match package {
+            Some(namespace) -> List.filter(names, fn(name) = firstSegment(name.text) == namespace)
+          | None -> List.filter(names, unpackaged)
+        }
+    });
+    List.unique(sources <> compiled)
+}
+
+// The names a root holds at the finished segments, read from the one
+// directory they name: each directory a namespace, and each file of the
+// extension a module.
+fn namesUnder(root : Path,
+              finished : List(String),
+              extension : String,
+              listDirectory : Lister) : List(Name) = {
     // a finished segment that is no namespace's names no directory
     let directory =
         List.foldLeft(finished,
-                      Some(sourceRoot),
+                      Some(root),
                       fn(found, part) =
                           Option.andThen(found,
                                          fn(path) =
@@ -226,12 +265,14 @@ fn sourceModules(typedWord : String, sourceRoot : Path, listDirectory : Lister) 
                                                         fn(name) = path <> Path(name))));
     let prefix = String.join(List.map(finished, fn(part) = "\{part}."), "");
     match Option.map(directory, listDirectory) {
-        Some(Right(entries)) -> List.filterMap(entries, fn(entry) = sourceModule(prefix, entry))
-      | _ -> []
+        Some(Right(entries)) ->
+            List.filterMap(entries, fn(entry) = entryName(prefix, extension, entry))
+      | _ ->
+            []
     }
 }
 
-fn sourceModule(prefix : String, entry : Fs.Entry) : Option(Name) =
+fn entryName(prefix : String, extension : String, entry : Fs.Entry) : Option(Name) =
     match entry {
         Fs.Entry(=path, kind = Fs.Directory) ->
             Option.map(Option.andThen(Path.name(path), segment), fn(namespace) = {
@@ -239,7 +280,7 @@ fn sourceModule(prefix : String, entry : Fs.Entry) : Option(Name) =
                 Name(=text, kind = Namespace, shown = "\{text}.")
             })
       | Fs.Entry(=path) ->
-            if Path.extension(path) != Some("ern") then
+            if Path.extension(path) != Some(extension) then
                 None
             else {
                 let named = Option.andThen(Path.name(Path.withoutExtension(path)), segment);
@@ -249,6 +290,20 @@ fn sourceModule(prefix : String, entry : Fs.Entry) : Option(Name) =
                 })
             }
     }
+
+// The first segment of a name, or the whole name where it has one.
+fn firstSegment(text : String) : String =
+    match String.splitOnce(text, ".") {
+        Some(#(first, _)) -> first
+      | None -> text
+    }
+
+// Report §11.2, §11.9: the roots of the load path whose compiled modules
+// `:load` takes, in order, each with the namespace of the named package
+// whose build it is, which that build alone provides, or none. The source
+// root is not among them, and an attached session's are its node's.
+foreign fn loadRoots() : List(#(Path, Option(String))) =
+    "ern_shell:load_roots/0"
 
 // Report §11.2: every name completion may reach, as the session stands.
 // Reading the compiled interfaces is the host's; the matching is
@@ -372,12 +427,12 @@ fn whole(name : Name, slot : Slot) : String =
       | _ -> name.text
     }
 
-/// Report §11.2: every namespace the names are in, offered as a module is,
-/// completing with its dot: a type with members, `Address` for
-/// `Address.call` (§4.8), and a directory of modules, `Net` for
-/// `Net.Http`, are namespaces though they are no modules, and a listing
-/// says so, as it says `module List`.
-export fn withNamespaces(names : List(Name)) : List(Name) = {
+// Report §11.2: every namespace the names are in, offered as a module is,
+// completing with its dot: a type with members, `Address` for
+// `Address.call` (§4.8), and a directory of modules, `Net` for
+// `Net.Http`, are namespaces though they are no modules, and a listing
+// says so, as it says `module List`.
+fn withNamespaces(names : List(Name)) : List(Name) = {
     let texts = List.map(names, fn(name) = name.text);
     let prefixes = List.flatMap(texts, fn(text) = {
         let segments = String.split(text, ".");
@@ -408,10 +463,10 @@ fn inName(grapheme : String) : Bool =
       | _ -> false
     }
 
-/// The word being completed: the qualified name the cursor stands at the
-/// end of. A name is ASCII letters and digits, `_`, and the `.` between
-/// segments.
-export fn word(before : String) : String = {
+// The word being completed: the qualified name the cursor stands at the
+// end of. A name is ASCII letters and digits, `_`, and the `.` between
+// segments.
+fn word(before : String) : String = {
     let size = String.size(before);
     let wordIndex = wordStart(before, size);
     String.slice(before, wordIndex, size)
@@ -450,8 +505,8 @@ export fn applied(text : String,
 //
 
 // How a segment typed reaches a segment of a name: by its prefix, or by
-// the starts of the words inside the name.
-type Matching = ByPrefix | ByAbbreviation
+// the first letters of the words inside the name.
+type Reach = ByPrefix | ByAbbreviation
 
 // The names reached by prefix, and those reached by abbreviation alone,
 // each alphabetical.
@@ -473,28 +528,29 @@ fn alphabetical(names : List(Name)) : List(Name) =
 // Report §11.2: a name is reached a segment at a time, so what is typed
 // reaches the names of as many segments as it has; a namespace's members
 // come after its dot.
-fn reaches(parts : List(String), name : Name, matching : Matching) : Bool = {
+fn reaches(parts : List(String), name : Name, reach : Reach) : Bool = {
     let segments = String.split(name.text, ".");
-    List.size(parts) == List.size(segments) && every(parts, segments, matching)
+    List.size(parts) == List.size(segments) && every(parts, segments, reach)
 }
 
 // Each segment of what is typed against the segment of the name in the
 // same place, every one matched as the last is, whole, by its prefix or by
-// the starts of its words: `L.fM` reaches `List.filterMap`.
-fn every(parts : List(String), segments : List(String), matching : Matching) : Bool =
+// the first letters of its words: `L.fM` reaches `List.filterMap`.
+fn every(parts : List(String), segments : List(String), reach : Reach) : Bool =
     match #(parts, segments) {
         #([], _) ->
             true
       | #(part :: rest, segment :: more) ->
-            (segment == part || begins(segment, part, matching)) && every(rest, more, matching)
+            (segment == part || begins(segment, part, reach)) && every(rest, more, reach)
       | #(_, []) ->
             fault("reaches gives every as many parts as segments")
     }
 
 // Report §11.2: a segment's first letter is matched as typed, since its
-// case says what a name is (§2.3); the rest by prefix or by word starts.
-fn begins(segment : String, part : String, matching : Matching) : Bool =
-    match matching {
+// case says what a name is (§2.3); the rest by prefix or by the first
+// letters of its words.
+fn begins(segment : String, part : String, reach : Reach) : Bool =
+    match reach {
         ByPrefix ->
             String.startsWith(segment, part)
       | ByAbbreviation ->
@@ -502,8 +558,11 @@ fn begins(segment : String, part : String, matching : Matching) : Bool =
                 && abbreviates(String.toList(part), String.toList(segment), true)
     }
 
-// An abbreviation matches the starts of the words inside a name:
-// `fM` and `fm` both reach `filterMap`, `m` alone does not.
+// Report §11.2: an abbreviation matches the first letters of the words
+// inside a name, one letter or more of each: `fM`, `fm` and `fiMa` all
+// reach `filterMap`, `m` alone does not. A letter typed begins a word where
+// it matches the word's first letter, in either case, and goes on the word
+// begun where it is the word's next letter as typed.
 fn abbreviates(part : List(Char), segment : List(Char), atStart : Bool) : Bool =
     match #(part, segment) {
         #([], _) ->
@@ -512,9 +571,20 @@ fn abbreviates(part : List(Char), segment : List(Char), atStart : Bool) : Bool =
             false
       | #(wanted :: moreWanted, char :: rest) ->
             if (atStart || Char.isUpper(char)) && Char.toLower(wanted) == Char.toLower(char) then
-                abbreviates(moreWanted, rest, false)
+                continues(moreWanted, rest)
             else
                 abbreviates(part, rest, false)
+    }
+
+// The rest of an abbreviation after a letter it matched: the word goes on
+// where the next letter typed is the word's next, and a later word begins
+// otherwise.
+fn continues(part : List(Char), segment : List(Char)) : Bool =
+    match #(part, segment) {
+        #(wanted :: moreWanted, char :: rest) when wanted == char && !Char.isUpper(char) ->
+            continues(moreWanted, rest) || abbreviates(part, segment, false)
+      | _ ->
+            abbreviates(part, segment, false)
     }
 
 // Report §11.2: names reached by abbreviation alone share no text that
@@ -576,9 +646,20 @@ let sharing =
               run = fn() = becomes(complete(word("List.f"), library(), Expression), "List.filter"))
 
 let abbreviation =
-    Test.Case(name = "an abbreviation reaches a name by its word starts",
+    Test.Case(name = "an abbreviation reaches a name by the first letters of its words",
               run = fn() =
                   becomes(complete(word("List.fM"), library(), Expression), "List.filterMap"))
+
+// Report §11.2: an abbreviation takes one letter or more of each word. A
+// regression test: `List.fiMa` reached nothing, a word taking one letter
+let longerAbbreviation =
+    Test.Case(name = "an abbreviation takes more than one letter of a word",
+              run = fn() =
+                  Test.equal(#(complete(word("List.fiMa"), library(), Expression).word,
+                               complete(word("Li.filMa"), library(), Expression).word,
+                               complete(word("List.fiM"), library(), Expression).word,
+                               complete(word("List.mp"), library(), Expression).word),
+                             #("List.filterMap", "List.filterMap", "List.filterMap", "")))
 
 let shortModule =
     Test.Case(name = "a segment is abbreviated too",
@@ -615,6 +696,15 @@ let commandInWord =
     Test.Case(name = "a command's word completes as far as the cursor", run = fn() = {
         let #(completed, typedWord) = completion(":browse", 3, Path("."), fn(_) = Right([]));
         Test.equal(applied(":browse", 3, typedWord, completed), #(":browse owse", 8))
+    })
+
+// Report §11.2: a command with spaces before it is a command, and its word
+// completes as one without them does. A regression test: ` :ty` completed
+// nothing
+let commandAfterSpaces =
+    Test.Case(name = "a command with spaces before it completes", run = fn() = {
+        let #(completed, typedWord) = completion("  :ty", 5, Path("."), fn(_) = Right([]));
+        Test.equal(applied("  :ty", 5, typedWord, completed), #("  :type ", 8))
     })
 
 let ordered = Test.Case(name = "candidates are alphabetical", run = fn() = {

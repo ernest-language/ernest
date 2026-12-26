@@ -185,7 +185,6 @@ The names are [`guide/style.md`](../guide/style.md)'s, with the spellings its gl
 - **serial**: the number the shell gives an input, which its outcome carries, in `Ernest.Shell` and in its front end, `ern_shell`'s `Serial`. Not `run`, `n`.
 - **color**: whether the shell colors what it says, a `Markdown.Output`, in `Ernest.Shell` and `Ernest.Shell.Style`.
 - **ending**: the bytes that end what the screen drew where its last write left it, in `Ernest.Shell` and `Ernest.Shell.Region`: the region's `ending`, and the field of `Write` and of `Serving`. Not `finish`, which is the session's end with its screen.
-- **rows**: the rows the live region's tail is given, which `:set rows n` sets, in `Ernest.Shell` and `Ernest.Shell.Region`: the setting, the region's field, `SetRows` and `rowsSized`. Not `height`, `outputRows`.
 - **window**: the input's screen rows the live region draws, all of an input that fits and the cursor's part of one that does not, in `Ernest.Shell.Region`: `windowStart` and `windowRows`. Not the terminal's, which is the `screen`.
 - **typedWord**: the word typed before the cursor, which completion completes, in `Ernest.Shell` and `Ernest.Shell.Complete`.
 

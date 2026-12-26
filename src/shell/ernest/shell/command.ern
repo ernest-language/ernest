@@ -26,7 +26,7 @@ export type Action =
 export type Completes =
     Expressions
   | Modules
-  | SourceModules
+  | LoadableModules
   | Names
   | SessionNames
   | SettingWords
@@ -46,7 +46,7 @@ export type Command =
 type Selection = Picked(Command) | Unknown | Ambiguous(List(String))
 
 /// What one `:set` sets.
-export type Setting = Depth(Int) | Length(Int) | Rows(Int) | Timing(Bool)
+export type Setting = Depth(Int) | Length(Int) | Timing(Bool)
 
 // A function of no parameters, as `settingsAbout` below is, since the
 // table is no constant: `src/shell/README.md`'s *Idioms to notice* says why.
@@ -87,7 +87,7 @@ export fn commands() : List(Command) =
      Command(name = "load",
              action = Load,
              placeholder = "Module",
-             takes = Needs(what = "a module", completes = SourceModules),
+             takes = Needs(what = "a module", completes = LoadableModules),
              about = "the module by its namespace, from its source or its compiled form"),
      Command(name = "output",
              action = Output,
@@ -185,10 +185,18 @@ fn split(line : String) : #(String, String) = {
     #(String.slice(line, 0, end), String.trim(String.drop(line, end)))
 }
 
-/// Report §11.2: a command's own word is everything up to the first space,
-/// which is where its argument begins.
-export fn wordEnd(line : String) : Int =
-    Option.withDefault(String.indexOf(line, " "), String.size(line))
+/// Report §11.2: whether a line is a command, a `:` after any spaces, as
+/// the session takes an input trimmed.
+export fn isCommand(line : String) : Bool =
+    String.startsWith(String.trimStart(line), ":")
+
+/// Report §11.2: a command's own word is everything from its `:` up to the
+/// first space after it, which is where its argument begins.
+export fn wordEnd(line : String) : Int = {
+    let command = String.trimStart(line);
+    let spaces = String.size(line) - String.size(command);
+    spaces + Option.withDefault(String.indexOf(command, " "), String.size(command))
+}
 
 /// Report §11.2: what completes after a command's word, written with its
 /// `:`, `":load"`, where the command takes anything after it.
@@ -241,7 +249,7 @@ let column = 16
 //
 
 /// Report §11.2: what `:set` sets, each with the word its value is.
-export let settings = [#("depth", "n"), #("length", "n"), #("rows", "n"), #("timing", "on or off")]
+export let settings = [#("depth", "n"), #("length", "n"), #("timing", "on or off")]
 
 fn settingsAbout() : String =
     String.join(List.map(settings, fn(#(setting, value)) = "\{setting} \{value}"), ", ")
@@ -253,7 +261,6 @@ export fn setting(argument : String) : Either(String, Setting) =
     match split(argument) {
         #("depth", rest) -> counted("depth", rest, Depth)
       | #("length", rest) -> counted("length", rest, Length)
-      | #("rows", rest) -> counted("rows", rest, Rows)
       | #("timing", "on") -> Right(Timing(true))
       | #("timing", "off") -> Right(Timing(false))
       | #("timing", _) -> Left(":set timing takes on or off")
@@ -347,7 +354,7 @@ let completing =
                                completes(":browse"),
                                completes(":help"),
                                completes(":zz")),
-                             #(Some(SourceModules), Some(Paths), Some(Modules), None, None)))
+                             #(Some(LoadableModules), Some(Paths), Some(Modules), None, None)))
 
 let helpLines =
     Test.Case(name = "a help line's prose starts in one column", run = fn() = match pick("browse") {
@@ -359,17 +366,37 @@ let helpLines =
             Test.Failed("browse")
     })
 
+// Report §11.2: a line is a command where a `:` begins it after any
+// spaces, and the command's word ends at the first space after the `:`.
+let commandsAfterSpaces =
+    Test.Case(name = "a command may have spaces before it",
+              run = fn() =
+                  Test.equal(#(isCommand("  :type 1"),
+                               isCommand(":t"),
+                               isCommand("a :b"),
+                               wordEnd("  :type 1"),
+                               wordEnd(":load")),
+                             #(true, true, false, 7, 5)))
+
+// Report §11.2: `:set` sets the depth, the length and timing, and refuses
+// any other word as it refuses one it never had, `rows` among them.
 let settingsRead =
     Test.Case(name = "a setting reads its value, and refuses what is not one",
               run = fn() =
                   match #(setting("depth 3"),
                           setting("timing on"),
                           setting("depth -1"),
-                          setting("width 2")) {
-                      #(Right(Depth(3)), Right(Timing(true)), Left(negative), Left(unknown)) ->
-                          Test.equal(#(negative, unknown),
+                          setting("width 2"),
+                          setting("rows 3")) {
+                      #(Right(Depth(3)),
+                        Right(Timing(true)),
+                        Left(negative),
+                        Left(unknown),
+                        Left(rows)) ->
+                          Test.equal(#(negative, unknown, rows),
                                      #(":set depth takes 0 or more",
-                                       ":set takes depth, length, rows or timing"))
+                                       ":set takes depth, length or timing",
+                                       ":set takes depth, length or timing"))
                     | _ ->
                           Test.Failed("setting")
                   })

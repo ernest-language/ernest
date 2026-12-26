@@ -55,9 +55,9 @@ At a terminal:
 
 1. A key reaches the local half as `Pressed(event)`, which forwards it to the reader as `Key(event)`, and `Ernest.Shell.Editor.edit` answers `Submit`.
 2. `continues` asks the parser (`needsMore`) whether the input takes another line. It does not, so the reader has the local half append the input to the history (`remember`), sends the screen `Entered` and the session `Typed(text)`, and starts the next line.
-3. `keyLoop` receives `Typed`, sends the screen `Taken`, and calls `taking`. `taking` passes a line that is not blank to `submit`, which sends a `:` line to `perform` and any other to `evaluate`.
+3. `keyLoop` receives `Typed`, sends the screen `Taken`, and calls `taking`. `taking` passes a line that is not blank to `submit`, which sends a `:` line to `perform` and any other to `execute`.
 4. A command: `Ernest.Shell.Command.parse` answers the action and its argument, or a refusal. `obey` carries out the action.
-5. Ernest: `evaluate` calls `execute`, which checks the input (`check`) and starts it (`spawnInput`). `await` waits for the input's `Done`. It has the front end bind what the input bound and let go what nothing reaches (`collectBound`, or `collect` for an input that faulted), and says what the input came to. The collection may set to go the processes of inputs (`going`). `await` says, for each, what it owned that ends with it, and only then lets them go (`sayAndLetGo`, `letGo`). A fault report of the input's own process is its answer too: such a fault is one a signal brought, and no `Done` follows it. So is `InputKilled`, which the runtime sends where the process was killed.
+5. Ernest: `execute` checks the input (`check`) and starts it (`spawnInput`). `await` waits for the input's `Done`. It has the front end bind what the input bound and let go what nothing reaches (`collectBound`, or `collect` for an input that faulted), and says what the input came to. The collection may set to go the processes of inputs (`going`). `await` says, for each, what it owned that ends with it, and only then lets them go (`sayAndLetGo`, `letGo`). A fault report of the input's own process is its answer too: such a fault is one a signal brought, and no `Done` follows it. So is `InputKilled`, which the runtime sends where the process was killed.
 6. `say` sends the screen `Said`, and the screen writes the bytes `Ernest.Shell.Region.said` gives back.
 7. `taking` calls `prompt`, which drains the screen with a `Flush` call and writes the next `> ` (the design note's *Ordering*).
 
@@ -74,7 +74,7 @@ In line mode `lineLoop` takes the place of steps 1 to 3. It says the fault repor
 | `Ernest.Shell` | [`ernest/shell.ern`](ernest/shell.ern) | The processes and the front end's declarations: all that sends, receives, or reaches the host, the local half among them, but the person's directory and the history file in it, and the questions `Ernest.Shell.Complete` asks of the front end. |
 | `Ernest.Shell.Command` | [`ernest/shell/command.ern`](ernest/shell/command.ern) | The table of commands, and the parsing of a command line and of `:set`'s argument. |
 | `Ernest.Shell.Editor` | [`ernest/shell/editor.ern`](ernest/shell/editor.ern) | The editor: Readline's Emacs keys and the table of them `:keys` lists, the moves between an input's lines, the walk through the history, which keeps each input as it was left, and the incremental search. |
-| `Ernest.Shell.Complete` | [`ernest/shell/complete.ern`](ernest/shell/complete.ern) | Completion: what may stand at the cursor, the names that may, gathered from the session and the source root, and matching a word against them. |
+| `Ernest.Shell.Complete` | [`ernest/shell/complete.ern`](ernest/shell/complete.ern) | Completion: what may stand at the cursor, the names that may, gathered from the session, the source root and the roots of the load path, and matching a word against them. |
 | `Ernest.Shell.Region` | [`ernest/shell/region.ern`](ernest/shell/region.ern) | The live region at the foot of the terminal, and the bytes each event writes. |
 | `Ernest.Shell.History` | [`ernest/shell/history.ern`](ernest/shell/history.ern) | The person's directory and the history file in it, over `Os` and `Fs`. |
 | `Ernest.Shell.Listing` | [`ernest/shell/listing.ern`](ernest/shell/listing.ern) | The lines `:processes` writes: each process by its site, what it does and the bytes it holds, and each cycle of calls without limit. |
@@ -103,7 +103,7 @@ Each module under `ernest/shell/` but `Ernest.Shell.History`, `Ernest.Shell.Comp
 
 ## The front end
 
-The shell reaches the host as any program does: through the system modules `Terminal`, `Io`, `Fs`, `Os` and `Clock` (§8.2), and through the standard library's `Process` and `Peer` (E.21, E.27). Beyond them it declares `foreign fn`s (§4.7). Each declaration's string names the Erlang function that answers it, whose name may differ: `markOwn` is `ern_shell:own/1`. [`ern_shell.erl`](ern_shell.erl) answers every one but `holdTerminal` and `waitForDeliveries`, which the runtime answers, and `dialMs`, which the carrier answers. `Ernest.Shell.Complete` declares its own questions of the front end, `names` among them, after `sourceModules` in `complete.ern`. The design note's *The foreign interface* groups them by what they are for.
+The shell reaches the host as any program does: through the system modules `Terminal`, `Io`, `Fs`, `Os` and `Clock` (§8.2), and through the standard library's `Process` and `Peer` (E.21, E.27). Beyond them it declares `foreign fn`s (§4.7). Each declaration's string names the Erlang function that answers it, whose name may differ: `markOwn` is `ern_shell:own/1`. [`ern_shell.erl`](ern_shell.erl) answers every one but `statusFramed`, `holdTerminal` and `waitForDeliveries`, which the runtime answers, and `dialMs`, which the carrier answers. `Ernest.Shell.Complete` declares its own questions of the front end, `names` among them, after `loadableModules` in `complete.ern`. The design note's *The foreign interface* groups them by what they are for.
 
 `ern_shell.erl` has no banners, and its exports stand in the file's order, which is the session's work. The records and the front end's table come first, then the session's start, `start`, `number` and `reloadedBy`, and the host's alone that the local half asks, `isEntry` to `isSameFile`. Then an input: its check, `needsMore`, `opening`, `check` and `checkType`, what a result reads, `isUnit` and `typeText`, its run, `spawnInput`, `going`, `letGo` and `waiting`, and its value, `show`.
 
@@ -139,7 +139,7 @@ Five exports are no foreign function's:
 
 ## The shell's own names
 
-The names that recur across the shell's modules beyond those [`guide/style.md`](../../guide/style.md) gives every program, `cursor`, `serial`, `color`, `ending`, `rows`, `window` and `typedWord`, are the code glossary's, [`docs/code_glossary.md`](../../docs/code_glossary.md)'s *Ernest*.
+The names that recur across the shell's modules beyond those [`guide/style.md`](../../guide/style.md) gives every program, `cursor`, `serial`, `color`, `ending`, `window` and `typedWord`, are the code glossary's, [`docs/code_glossary.md`](../../docs/code_glossary.md)'s *Ernest*.
 
 ## Building and trying it
 

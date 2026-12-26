@@ -24,7 +24,8 @@
          is_unit/1, type_text/1, spawn_input/5, going/0, let_go/0, waiting/1, show/3,
          bindings/1, slot/1,
          names/0,
-         session_names/0, browse_names/0, session_texts/0, segment/1, component/1, forget/2,
+         session_names/0, browse_names/0, load_roots/0, session_texts/0, segment/1, component/1,
+         forget/2,
          browse/2, doc/2,
          documentation/1, fields/1, signature/1, declared_type/2, load/3, reload/2,
          changed_at_start/1, version/0, write/1, node_screen/1, to_screen/1, flush_screen/0,
@@ -714,10 +715,10 @@ config_startup() ->
 %% Report §11.2: the source root the runner gave the shell, `--source-root`
 %% or the working directory, absolute, which the local half gives its
 %% session.
--spec given_source_root() -> binary().
+-spec given_source_root() -> {'Path', binary()}.
 given_source_root() ->
     #loaded{source_root = SourceRoot} = persistent_term:get({?MODULE, loaded}, #loaded{}),
-    unicode:characters_to_binary(ern_job:absolute(SourceRoot)).
+    {'Path', unicode:characters_to_binary(ern_job:absolute(SourceRoot))}.
 
 %% Report §11.2: the listed peer `--attach` names, which the local half
 %% attaches its shell to, or none for a plain shell.
@@ -2309,6 +2310,26 @@ session_names() ->
 browse_names() ->
     Session = kept_session(),
     [name('Module', Text, Text) || Text <- browsable(Session)] ++ use_names(Session).
+
+%% Report §11.2, §11.9: the roots of the load path whose compiled modules
+%% `:load` takes, for `Tab` after it, in order: each directory, and the
+%% namespace segment of the named package whose build it is, which that
+%% build alone provides, or none. The session's source root is not among
+%% them, since the reader lists it through the local half; an attached
+%% session's roots are its node's.
+-spec load_roots() -> [{{'Path', binary()}, {'Some', binary()} | 'None'}].
+load_roots() ->
+    #session{load_path = LoadPath} = kept_session(),
+    Builds = ern_build:package_builds(LoadPath),
+    [{{'Path', unicode:characters_to_binary(Root)}, package_segment(Root, Builds)}
+     || Root <- ern_build:directories(LoadPath)].
+
+%% The namespace segment of the package whose build Root is, or none.
+package_segment(Root, Builds) ->
+    case lists:keyfind(Root, 1, Builds) of
+        {_, Name} -> segment(unicode:characters_to_binary(Name));
+        false -> 'None'
+    end.
 
 %% The last segment of each `use` of the session's, as a command takes it,
 %% whole, and listed as the `use` prints (report §11.2).

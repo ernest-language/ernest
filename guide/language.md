@@ -3496,7 +3496,7 @@ The tools are one command, `ern`, and a mode for Emacs. `ern --help` lists the j
 
 ### 9.3 The shell
 
-§1.2 teaches inputs and the first commands, `:type`, `:doc` and `:help`. Of the others, `:browse` lists a module's exports, `:load` puts a module in scope and `:reload` brings in what changed. `:bindings` and `:forget` manage what the session has declared and its `use`s. `:processes` shows what runs, and `:faults` what has faulted, a line for each fault without its trace. `:set` sets timing, the rows that show what programs write (`:set rows`), and the depth and the length to which values are printed. `:output` sends what programs write to a terminal or a file, and `:keys` lists the keys the shell binds at a terminal.
+§1.2 teaches inputs and the first commands, `:type`, `:doc` and `:help`. Of the others, `:browse` lists a module's exports, `:load` puts a module in scope and `:reload` brings in what changed. `:bindings` and `:forget` manage what the session has declared and its `use`s. `:processes` shows what runs, and `:faults` what has faulted, a line for each fault without its trace. `:set` sets timing, and the depth and the length to which values are printed. `:output` sends what programs write to a terminal or a file, and `:keys` lists the keys the shell binds at a terminal.
 
 An input runs in a process of its own. At a terminal `C-c` abandons the input being typed. It also ends an input that runs, and that input answers `Killed`, the reason a `Down` gives for a process ended from outside (§5.3). Where the input was waiting, `Killed` is followed by the frame it waited in and its callee, as a deadlock's line names them (§5.4). The session and its bindings are kept.
 
@@ -3506,7 +3506,7 @@ A `use` at the prompt is the session's. After `:load Shop.Order` and `use Shop.O
 
 A command may be shortened to a prefix of its name that begins no other command's name, such as `:br` for `:browse`. `:b` begins `:bindings` too, and the shell says so.
 
-**Completion.** `Tab` completes a word by its prefix or by its word starts, `S.pS` to `String.padStart`. After a value the session knows and a `.`, it completes the fields the value's type selects: `it.co` to `it.count`. It offers only what may stand there: a type or an alias where a type stands, a constructor in a pattern, and a field inside a named constructor's parentheses. After a leading `:` it offers a command, and then what the command takes.
+**Completion.** `Tab` completes a word by its prefix or by the first letters of its words, `S.pS` or `S.paSt` to `String.padStart`. After a value the session knows and a `.`, it completes the fields the value's type selects: `it.co` to `it.count`. It offers only what may stand there: a type or an alias where a type stands, a constructor in a pattern, and a field inside a named constructor's parentheses. After a leading `:` it offers a command, and then what the command takes.
 
 A name that is the only candidate is completed and shown under the line with its type. A second `Tab`, or a `Tab` with nothing to add, lists the candidates under the line alphabetically, until the next key. With no word begun, as after `f(`, the candidates are the session's names, the last segments of its `use`s, the modules in scope, and the prelude's names other than its constructors. `Tab` offers every other name once its first letters are typed. At the start of a row `Tab` indents instead.
 
@@ -3526,7 +3526,7 @@ Processes running the old version go on running it, and a binding that holds one
 
 **The terminal.** At a terminal the shell edits the input with Readline's Emacs keys, which `:keys` lists. It stands the cursor for a moment on the bracket that a typed `)`, `]` or `}` closes. It keeps a history across sessions, and `C-r` searches it. An input the parser cannot finish takes another line, and `M-Enter` adds one whatever the parser says. In an input of several lines the up and down arrows move between its lines. From the first line the up arrow walks the history, and from the last line the down arrow does.
 
-What programs write appears in a region at the foot of the screen, apart from the inputs. Unless the environment sets `NO_COLOR`, the shell shows a fault, an error and a refused command in red, dims a result's type and styles documentation. A line wider than the screen wraps as it is typed.
+What programs write goes above the input as each line ends, and a line not yet ended stands just above the input. Unless the environment sets `NO_COLOR`, the shell shows a fault, an error and a refused command in red, dims a result's type and styles documentation. A line wider than the screen wraps as it is typed.
 
 The history is kept in `$HOME/.ernest/history`. When the shell starts it runs the inputs in `$HOME/.ernest/startup`, and then, if `--config-dir` names a configuration directory, those in its `startup`. The shell runs nothing from a directory it only starts in. A startup line may be a command, and one that fails is reported with its file and line.
 

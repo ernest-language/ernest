@@ -1,9 +1,14 @@
 //! The words a job of the toolchain's own writes a refusal in (report §11),
 //! which the shell, `ern unpack`, `ern install` and `ern uninstall` write: a
 //! path as §11.5 names one, a control character as its bytes, and the
-//! characters every escape escapes beside the control characters. Pure but
+//! characters every escape escapes beside the control characters; and how
+//! long each waits for the file whose refusal it names. Pure but
 //! for the working directory a path is named from, and tested by
 //! `ern test`.
+
+/// How long the shell and the toolchain's jobs wait for a call of the file
+/// system, on a local file.
+export let fileMs = 5000
 
 /// Report §11.5: a file is named from the working directory where it lies
 /// under it, and as it was given where it does not, the working directory

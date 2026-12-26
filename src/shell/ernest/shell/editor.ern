@@ -43,18 +43,20 @@ type Pending = Plain | Meta | Sequence(String)
 
 // An incremental search: what has been typed to search for, where in the
 // history the match is, where the walk stood when the search began and
-// where the cursor stood then, and its direction.
-type Search = Search(query : String, back : Int, origin : Int, cursor : Int, forward : Bool)
+// where the cursor stood then, its direction, and whether its last look
+// found no input that holds the query.
+type Search =
+    Search(query : String, back : Int, origin : Int, cursor : Int, forward : Bool, failed : Bool)
 
 /// What the reader does after a key: go on with what is being edited,
 /// show the bracket a closing one just typed closes, submit the line,
 /// cancel it, clear the screen, complete, show documentation, or leave the
-/// session.
+/// session. A line submitted or canceled has its search ended.
 export type Edit =
     Edited(Editing)
   | Matching(Editing)
   | Submit(Editing)
-  | Cancel
+  | Cancel(Editing)
   | ClearScreen(Editing)
   | Completing(Editing)
   | Documenting(Editing)
@@ -138,24 +140,23 @@ export fn isMidSequence(editing : Editing) : Bool =
 export fn shown(editing : Editing) : String =
     match editing {
         Editing(search = None, =text) -> text
-      | Editing(search = Some(search), =text) -> asked(search, text) <> text
+      | Editing(search = Some(search), =text) -> asked(search) <> text
     }
 
 /// Where the cursor stands in what `shown` answers.
 export fn shownCursor(editing : Editing) : Int =
     match editing {
         Editing(search = None, =cursor) -> cursor
-      | Editing(search = Some(search), =text, =cursor) -> String.size(asked(search, text)) + cursor
+      | Editing(search = Some(search), =cursor) -> String.size(asked(search)) + cursor
     }
 
-fn asked(search : Search, text : String) : String = {
-    let failed = failedMark(search.query, text);
+// Report §11.2: the search's prompt, `failed` where its last look found
+// no input that holds the query.
+fn asked(search : Search) : String = {
+    let failed = if search.failed then "failed " else "";
     let heading = direction(search.forward);
     "(\{failed}\{heading})`\{search.query}': "
 }
-
-fn failedMark(query : String, text : String) : String =
-    if String.isEmpty(query) || String.indexOf(text, query) != None then "" else "failed "
 
 fn direction(forward : Bool) : String =
     if forward then "i-search" else "reverse-i-search"
@@ -303,7 +304,7 @@ fn keyNamed(editing : Editing, sequence : String) : Edit = {
 // A key with no `Escape` before it, `before` what the key before it did.
 fn plain(editing : Editing, before : Previous, event : Terminal.Event) : Edit =
     match event {
-        Terminal.Interrupt -> Cancel
+        Terminal.Interrupt -> Cancel(editing)
       | Terminal.Escape -> Edited(Editing(..editing, pending = Meta, previous = before))
       | Terminal.ArrowLeft -> Edited(backwardChar(editing))
       | Terminal.ArrowRight -> Edited(forwardChar(editing))
@@ -495,9 +496,14 @@ fn textAt(editing : Editing, back : Int) : String =
       | None -> entry(editing.history, back)
     }
 
-// The input `back` places back, 1 being the one before this input.
+// The input `back` places back, 1 being the one before this input. A walk
+// and a search reach no place past the history's end, and the place the
+// input being typed stands at is kept as the walk leaves it.
 fn entry(history : List(String), back : Int) : String =
-    Option.withDefault(List.get(history, back - 1), "")
+    match List.get(history, back - 1) {
+        Some(input) -> input
+      | None -> fault("a place the walk reaches holds an input of the history")
+    }
 
 //
 // Searching the history: `C-r` back and `C-s` forward, each character
@@ -514,20 +520,21 @@ fn search(editing : Editing, forward : Bool) : Editing =
                                  back = editing.back,
                                  origin = editing.back,
                                  cursor = editing.cursor,
-                                 =forward)))
+                                 =forward,
+                                 failed = false)))
 
 fn searching(editing : Editing, search : Search, event : Terminal.Event) : Edit =
     match event {
         Terminal.Key('\r') or Terminal.Key('\n') ->
             Submit(stop(editing))
       | Terminal.Interrupt ->
-            Cancel
+            Cancel(stop(editing))
       | Terminal.Resized(_) ->
             Edited(editing)
       | Terminal.Key('\u{12}') ->
-            Edited(seek(editing, Search(..search, forward = false), 1)) // C-r
+            Edited(seek(editing, Search(..search, forward = false))) // C-r
       | Terminal.Key('\u{13}') ->
-            Edited(seek(editing, Search(..search, forward = true), -1)) // C-s
+            Edited(seek(editing, Search(..search, forward = true))) // C-s
       | Terminal.Key('\u{7}') ->
             Edited(abandon(editing, search)) // C-g
       // Backspace
@@ -541,22 +548,15 @@ fn searching(editing : Editing, search : Search, event : Terminal.Event) : Edit 
 
 // The next match in the direction, the search standing where it was when
 // there is none.
-fn seek(editing : Editing, search : Search, stride : Int) : Editing =
-    match find(editing, search.query, search.back + stride, stride) {
-        Some(found) -> matched(editing, search, found)
-      | None -> Editing(..editing, search = Some(search))
-    }
+fn seek(editing : Editing, search : Search) : Editing =
+    looked(editing, search, search.back + stride(search))
 
 // A character typed: the search narrows and looks again from where it
 // stands, since the match it has may match the longer query too.
 fn narrow(editing : Editing, search : Search, char : Char) : Editing = {
-    let Search(=query, =back) = search;
-    let narrower = Search(..search, query = query <> Char.toString(char));
-    let first = if back == 0 then back + stride(search) else back;
-    match find(editing, query <> Char.toString(char), first, stride(search)) {
-        Some(found) -> matched(editing, narrower, found)
-      | None -> Editing(..editing, search = Some(narrower))
-    }
+    let narrower = Search(..search, query = search.query <> Char.toString(char));
+    let first = if search.back == 0 then stride(search) else search.back;
+    looked(editing, narrower, first)
 }
 
 // Backspace: the query loses its last character and the search begins
@@ -565,13 +565,11 @@ fn narrow(editing : Editing, search : Search, char : Char) : Editing = {
 fn shorten(editing : Editing, search : Search) : Editing = {
     let Search(=query, =origin) = search;
     let shorter = String.slice(query, 0, Int.max(0, String.size(query) - 1));
-    let shortened = Search(..search, query = shorter, back = origin);
+    let shortened = Search(..search, query = shorter, back = origin, failed = false);
     if String.isEmpty(shorter) then
         Editing(..returned(editing, origin), search = Some(shortened))
-    else match find(editing, shorter, origin + stride(search), stride(search)) {
-        Some(found) -> matched(editing, shortened, found)
-      | None -> Editing(..editing, search = Some(shortened))
-    }
+    else
+        looked(editing, shortened, origin + stride(search))
 }
 
 // Report §11.2: `C-g` leaves a search for the input it began from, the
@@ -592,11 +590,19 @@ fn returned(editing : Editing, origin : Int) : Editing = {
 fn stop(editing : Editing) : Editing =
     Editing(..editing, search = None)
 
+// The search looks from `first` in its direction: at the input it finds,
+// or standing where it was, `failed`, where it finds none.
+fn looked(editing : Editing, search : Search, first : Int) : Editing =
+    match find(editing, search, first) {
+        Some(found) -> matched(editing, search, found)
+      | None -> Editing(..editing, search = Some(Search(..search, failed = true)))
+    }
+
 fn matched(editing : Editing, search : Search, back : Int) : Editing = {
     let walked = standAt(editing, back);
     Editing(..walked,
             cursor = matchAt(walked.text, search.query),
-            search = Some(Search(..search, =back)))
+            search = Some(Search(..search, =back, failed = false)))
 }
 
 fn matchAt(text : String, query : String) : Int =
@@ -605,13 +611,15 @@ fn matchAt(text : String, query : String) : Int =
       | None -> fault("a search stands at an input that contains its query")
     }
 
-fn find(editing : Editing, query : String, back : Int, stride : Int) : Option(Int) =
+// The first place from `back` in the search's direction whose input holds
+// its query.
+fn find(editing : Editing, search : Search, back : Int) : Option(Int) =
     if back < 1 || back > List.size(editing.history) then
         None
-    else if String.contains(textAt(editing, back), query) then
+    else if String.contains(textAt(editing, back), search.query) then
         Some(back)
     else
-        find(editing, query, back + stride, stride)
+        find(editing, search, back + stride(search))
 
 fn stride(search : Search) : Int =
     if search.forward then -1 else 1
@@ -959,7 +967,7 @@ let closesPasted =
 let cancels =
     Test.Case(name = "C-c abandons the line",
               run = fn() = match play(keys("hi") <> [Terminal.Interrupt]) {
-                  Cancel -> Test.Passed
+                  Cancel(Editing(text = "hi")) -> Test.Passed
                 | other -> Test.Failed(said(other))
               })
 
@@ -1571,6 +1579,29 @@ let searchFails =
                   else
                       Test.Failed(shows(plays(start(["print two"]), [ctrl('r')] <> keys("zz")))))
 
+// Report §11.2 *Editing*: a search is marked `failed` where its last look
+// found no input that holds the query, whatever the line typed holds, and
+// not once a look finds one again. A regression test: the mark read the
+// line shown, which held the query
+let searchFailsOverTheLine =
+    Test.Case(name = "a search that finds no input is marked failed", run = fn() = {
+        let history = start(["40 + 2", "1 + 1"]);
+        Test.equal(#(shows(plays(history, keys("List.") <> [ctrl('r')] <> keys("List"))),
+                     shows(plays(history, [ctrl('r')] <> keys("4x") <> [Terminal.Key('\u{7f}')]))),
+                   #("(failed reverse-i-search)`List': List.", "(reverse-i-search)`4': 40 + 2"))
+    })
+
+// Report §11.2 *Editing*: `C-c` in a search abandons the input it shows,
+// the search ended, so that the input stands in the transcript as typed
+let searchCanceled =
+    Test.Case(name = "C-c in a search abandons the input found, the search ended",
+              run = fn() =
+                  match plays(start(["print two"]),
+                              [ctrl('r')] <> keys("two") <> [Terminal.Interrupt]) {
+                      Cancel(Editing(text = "print two", search = None)) -> Test.Passed
+                    | other -> Test.Failed(said(other))
+                  })
+
 let searchAbandoned =
     Test.Case(name = "C-g puts back the line the search began from",
               run = fn() =
@@ -1790,7 +1821,7 @@ fn said(edited : Edit) : String =
       | Completing(_) -> "completing"
       | Documenting(_) -> "documenting"
       | Submit(Editing(=text)) -> "submitted \"\{text}\""
-      | Cancel -> "canceled"
+      | Cancel(Editing(=text)) -> "canceled \"\{text}\""
       | ClearScreen(_) -> "cleared"
       | Quit -> "left"
     }

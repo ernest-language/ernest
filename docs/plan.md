@@ -59,8 +59,8 @@ at a commit, by the release the review came before:
   notes, until their fix is pushed. Built, each with its entry in the log from 2026-12-25: the
   canonical form and the emitter, the checker, `ern install` with `ern unpack`, the
   runtime's processes, sockets, files, programs and the terminal, and code, peers and nodes.
-  Built on 2026-12-26: the builder, the command line, the shell's Erlang, what the
-  runtime says, and a false guard on an or-pattern.
+  Built on 2026-12-26: the builder, the command line, the shell, what the runtime
+  says, and a false guard on an or-pattern.
   What is left: the other builds, and the decisions. `make test-full` runs before the commit
   that closes the item.
 

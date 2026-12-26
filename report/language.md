@@ -1745,7 +1745,7 @@ Every technical term this report introduces, with a gloss and the section that d
 - **line mode** — the shell reading lines and editing none, when its input or output is not a terminal. §11.2.
 - **line read** — a call of `Tcp.readLine` or `Tcp.readLineForever`, which answers a socket's bytes through the next line feed. Appendix E.18.
 - **literal** — a token that stands for an `Int`, `Float`, `Char`, `String`, or `Bool` value. §2.5.
-- **live region** — the rows at the foot of the screen that the shell draws again: what programs have written, the input, and what `Tab` shows. §11.2.
+- **live region** — the rows at the foot of the screen that the shell draws again: the line programs have not ended, the input, and what `Tab` shows. §11.2.
 - **load path** — the directories, in order, under which a program's modules are found by their namespaces and in which a `foreign fn`'s `.beam` is found. §11.1, §11.2, §11.9.
 - **loss** — a connection closed by the network, by the host for its silence or at a faulty frame, and not by a node's end in order. §8.7.
 - **mailbox** — the queue of values a process receives. §6.

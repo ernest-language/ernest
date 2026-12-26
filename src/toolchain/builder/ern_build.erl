@@ -22,6 +22,7 @@
          ending_in/3, module_taken/3, at_root/3, dependency_interfaces/6, changed_since/3,
          compiles_again/1, changed_cause/2, gone_since/2, recorded_source/3, load_path/1,
          load_path_of/1, set_load_path/1, load_path/0, with_root/2, directories/1,
+         package_builds/1,
          gives_up_application/1, looked_in/3, compiled_on/1, is_compiled_against/4,
          compiler_modules/0, compiler_build/0, another_build/2, is_version/1,
          interface_chunk/1, sweep_documents/5, compile_source/6]).
@@ -3312,6 +3313,12 @@ with_root(Root, #load_path{roots = Roots, given_alone = Alone, own = Own} = Load
 -spec directories(load_path()) -> [file:filename()].
 directories(#load_path{roots = Roots}) ->
     Roots.
+
+%% Report §11.9: the build of each named package of the load path, with the
+%% package's name: the one root that provides the package's namespaces.
+-spec package_builds(load_path()) -> [{file:filename(), string()}].
+package_builds(#load_path{named = Named}) ->
+    [{Build, Name} || #named_package{name = Name, build = Build} <- Named].
 
 %% Report §11.2, §11.9: whether a root of the load path gives up the
 %% application of its name: one not named `ebin` to any `ebin` of the load

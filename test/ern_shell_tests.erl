@@ -696,6 +696,25 @@ brief_module_version() ->
     has(Page, <<"in its text.">>),
     lacks(Page, <<"Since shape 0.4.0.">>).
 
+%% report §11.2's **Documentation**: the brief of a module shows no line of
+%% its example, its page's only code, and the version its page's *Since*
+%% line writes. A regression test: `Clock`'s brief showed `Clock.now() > 0`
+%% above its sentence, and no version
+brief_of_a_module_test_() ->
+    ern_harness:counted_test({waits, 3}, fun brief_of_a_module/0).
+
+brief_of_a_module() ->
+    ShiftTab = "1b5b5a",
+    Bytes = pty(alone("../bin/ern shell"),
+                [{expect, "> "},
+                 {send, hex("Clock") ++ ShiftTab},
+                 {expect, "Since 0.1.0."},
+                 {send, "03"},
+                 {send, "04"}],
+                {60, 90}),
+    has(Bytes, <<"The time, alarms, and the wait for a time.\r\nSince 0.1.0.">>),
+    lacks(Bytes, <<"Clock.now() > 0">>).
+
 %% report §11.2: `:doc` shows a module's value with the type `:type`
 %% prints, its module's types qualified, and a type with its declaration as
 %% written. A regression test: `:doc Fs.stat` printed the page's `Entry`
@@ -1001,8 +1020,9 @@ an_input_ends_with_its_line() ->
     has(Output, <<"\n    type T\n">>).
 
 %% report §11.2: a startup input's refusal and fault are named by its file
-%% and line, as its diagnostic is, and so is the spawn site of a process it
-%% starts, under the session's namespace (*Faults*); a file that is not
+%% and line, as its diagnostic is, and so are the spawn site and the
+%% waiting frame of a process it starts, under the session's namespace
+%% (*Faults*); a file that is not
 %% UTF-8 is said and not run. A regression test: each was printed bare, and
 %% the file was read as empty; `:type`'s diagnostic was named as though
 %% typed at the prompt, and `:load`'s refusal bare, and `:type`'s excerpt
@@ -1031,7 +1051,8 @@ startup_failures_named() ->
                  ":6: no module Nope under the source root . or on the load path"]],
     has(Output, <<"5 | :type  1 + \"a\"\n  |        -">>),
     has(Output, <<"2 : Int">>),
-    listed(Output, list_to_binary(["$Session1.", Startup, ":7 receiving\n"])),
+    listed(Output, list_to_binary(["$Session1.", Startup, ":7 receiving in $Session1.",
+                                   Startup, ":7\n"])),
     ok = file:write_file(Startup, <<255, 254, "\n">>),
     {0, Bad} = Session(),
     has(Bad, list_to_binary(Startup ++ " is not UTF-8, and is not run")).
@@ -2234,9 +2255,9 @@ process_live_at_the_prompt() ->
     listed(Output, <<"> [] : List(Process)\n"
                      "> p : Address(Int)\n"
                      "> true : Bool\n"
-                     "> $Session1.input 2:1 receiving\n">>),
+                     "> $Session1.input 2:1 receiving in $Session1.input 2:1\n">>),
     ?assertMatch({match, _}, re:run(Output, <<"> \\$Session1\\.input 2:1 (receiving|running)"
-                                              ", [0-9]+ bytes\n">>)).
+                                              " in \\$Session1\\.input 2:1, [0-9]+ bytes\n">>)).
 
 %% report §11.2, Appendix E.21: in a running shell, two processes that each
 %% wait in a call without limit on the other are listed as calling each
@@ -2246,9 +2267,11 @@ process_live_at_the_prompt() ->
 %% more, since the wait asks nothing again as time passes, so that the
 %% listing, which reads its moment later, finds the cycle standing since
 %% before it; it is asked twice, since the first may meet the host's work
-%% in each process (listed/3). A regression test,
-%% written after the code, whose lines the listing's own tests hold over
-%% statuses made by hand
+%% in each process (listed/3). Each is listed in `linked`, the program's
+%% frame; the first holds the second's `Ask`, and the second took the
+%% first's before its `Peer` came. A regression test, written after the
+%% code, whose lines the listing's own tests hold over statuses made by
+%% hand
 cycle_listed_test_() ->
     ern_harness:counted_test({waits, 1}, fun cycle_listed/0).
 
@@ -2276,17 +2299,19 @@ cycle_listed() ->
                       "begun, " ++ ern_harness:wait_ms_text() ++ ")\n",
                       "Clock.sleep(1)\n",
                       ":processes\n:processes\n"]),
-    listed(Output, <<"$Session1.input 4:1 calling $Session1.input 5:1 without limit\n"
-                     "$Session1.input 5:1 calling $Session1.input 4:1 without limit\n">>),
+    listed(Output, <<"$Session1.input 4:1 calling $Session1.input 5:1 without limit"
+                     " in $Session1.linked:3, 1 message queued\n"
+                     "$Session1.input 5:1 calling $Session1.input 4:1 without limit"
+                     " in $Session1.linked:3\n">>),
     ?assertMatch({match, _}, re:run(Output, <<"\na cycle of calls without limit for [0-9]+ s: "
                                               "\\$Session1\\.input 4:1, "
                                               "\\$Session1\\.input 5:1\n">>)).
 
-%% report §11.2, Appendix E.21: `:processes` writes each process's memory after
-%% its activity, and orders one site's processes by activity and then by
-%% memory as a number, the process that holds a binary after the one that
-%% holds none though its count begins with a lower digit, where the host
-%% gives both one activity
+%% report §11.2, Appendix E.21: `:processes` writes each process's memory
+%% after its activity and its waiting frame, and orders one site's processes
+%% by activity and then by memory as a number, the process that holds a
+%% binary after the one that holds none though its count begins with a lower
+%% digit, where the host gives both one activity
 listed_by_memory_test_() ->
     ern_harness:counted_test({waits, 1}, fun listed_by_memory/0).
 
@@ -2296,7 +2321,8 @@ listed_by_memory() ->
     {0, Output} = line_session([Holder, "let big = holder()\n", "let small = holder()\n",
                                 "send(big, String.toUtf8(String.repeat(\"x\", 1048576)))\n",
                                 ":processes\n"]),
-    Listed = case re:run(Output, "\\$Session1\\.holder:1 (receiving|running), ([0-9]+) bytes\n",
+    Listed = case re:run(Output, "\\$Session1\\.holder:1 (receiving|running)"
+                                 " in \\$Session1\\.holder:1, ([0-9]+) bytes\n",
                          [global, {capture, all_but_first, binary}]) of
                  {match, Lines} ->
                      [{Activity, binary_to_integer(Memory)} || [Activity, Memory] <- Lines];
@@ -2789,7 +2815,7 @@ reader_and_screen_ends() ->
                                      {expect, "stop : "},
                                      {send, hex(Processes)},
                                      {expect, "processes : "},
-                                     {send, hex(Ending("Ernest.Shell.session:"))},
+                                     {send, hex(Ending("Ernest.Shell.spawned:"))},
                                      {expect, "screen ended"}],
                                     [{size, 30, 120}]),
     has(ScreenEnded, <<"fault: the shell's screen ended">>).
@@ -2962,6 +2988,32 @@ history() ->
     %% a session that is not a terminal neither reads the file nor writes it
     {0, _} = ern_pty:sh("HOME=" ++ Home ++ " ../bin/ern shell < fixtures/session/basic.in"),
     ?assertEqual([<<"11 + 11">>, <<"33 + 33">>, <<"11 + 11">>], history_lines(File)).
+
+%% report §11.2: an input `Enter` runs or `C-c` abandons while `C-r`
+%% searches stays in the transcript as the input shown, its search ended,
+%% after its prompt. A regression test: the search's prompt stood there
+search_committed_test_() ->
+    ern_harness:counted_test({waits, 7}, fun search_committed/0).
+
+search_committed() ->
+    Screen = screen(alone("../bin/ern shell"),
+                    [{expect, "> "},
+                     {send, hex("11 + 11\r")},
+                     {expect, "22 : Int"},
+                     {send, "12"},                      % C-r
+                     {send, hex("11")},
+                     {expect, "`11': 11 + 11"},
+                     {send, hex("\r")},
+                     {expect, "22 : Int"},
+                     {send, "12"},                      % C-r
+                     {send, hex("11")},
+                     {expect, "`11': 11 + 11"},
+                     {send, "03"},                      % C-c
+                     {expect, "> "},
+                     {send, "04"}],
+                    {24, 80}),
+    ?assertEqual(3, ern_pty:count(Screen, <<"> 11 + 11\n">>)),
+    lacks(Screen, <<"i-search">>).
 
 %% report §11.2, §11: the history file is trimmed at start to the last
 %% thousand inputs, written whole under a name of the session's own and
@@ -3165,7 +3217,7 @@ keys_at_once() ->
          "fn work(process : Process) : Int = { let #(_, count) ="
          " info(process, Foreign.atom(\"reductions\")); count }",
          "fn burst(count : Int) : #(Int, Int) = { let reader = own(\"Ernest.Shell.startReader\");"
-         " let screen = own(\"Ernest.Shell.session:\"); atRest([reader, screen]);"
+         " let screen = own(\"Ernest.Shell.spawned:\"); atRest([reader, screen]);"
          " let before = work(reader) + work(screen); let _ = hold(reader);"
          " List.forEach(List.range(1, count), fn(_) = {"
          " let _ = post(reader, Foreign.term(Key(Terminal.Key('a')))); Unit });"
@@ -3467,11 +3519,60 @@ load_completion_of_two_words() ->
                 {30, 80}),
     has(Bytes, <<"> :load KvParser.Lexer">>).
 
+%% report §11.2, §11.9: `Tab` after `:load` offers every module `:load`
+%% takes, under the source root and under each root of the load path, a
+%% name found twice once: a named package's module and namespace from its
+%% build, a namespace beside it under the source root, and a library of
+%% the toolchain's. At the package's namespace its build alone answers, so
+%% a source there and a compiled module elsewhere add nothing. A
+%% regression test: only the source root was read, and the package's
+%% source offered
+load_completion_of_the_load_path_test_() ->
+    ern_harness:counted_test({waits, 6}, fun load_completion_of_the_load_path/0).
+
+load_completion_of_the_load_path() ->
+    Dir = ern_helpers:tmp("ern_load_tab_"),
+    Package = filename:join(Dir, "lib/sc_leaf"),
+    [Src, Build] = [filename:join(Package, Sub) || Sub <- ["src", "build"]],
+    Write = fun(Root, File, Text) ->
+                Path = filename:join(Root, File),
+                ok = filelib:ensure_dir(Path),
+                ok = file:write_file(Path, Text)
+            end,
+    Write(Src, "sc_leaf.ern", "export fn hello() : String = \"package\"\n"),
+    Write(Src, "sc_leaf/inner.ern", "export fn one() : Int = 1\n"),
+    {0, _} = ern_pty:sh("../bin/ern build --source-root " ++ Src ++ " --build-root " ++ Build
+                        ++ " " ++ Src),
+    Write(Dir, "package.conf",
+          "{\"ernest\": \"0.11.0\",\n"
+          " \"packages\": [{\"name\": \"sc_leaf\", \"version\": \"1.0.0\"}]}\n"),
+    Write(Dir, "src/sc_leaf/extra.ern", "export fn two() : Int = 2\n"),
+    Write(Dir, "src/sc_leaf2/other.ern", "export fn three() : Int = 3\n"),
+    Write(Dir, "src/sc_main.ern", "export fn main() : Unit = Unit\n"),
+    Bytes = pty(alone("../bin/ern shell --package-dir " ++ Dir ++ " --source-root "
+                      ++ filename:join(Dir, "src")),
+                [{expect, "> "},
+                 {send, hex(":load Sc") ++ "09" ++ "09"},
+                 {expect, "ScMain"},
+                 {send, "03"},
+                 {send, hex(":load ScLeaf.") ++ "09"},
+                 {expect, "> :load ScLeaf.Inner"},
+                 {send, "03"},
+                 {send, hex(":load Js") ++ "09"},
+                 {expect, "> :load Json"},
+                 {send, "03"},
+                 {send, "04"}],
+                {30, 80}),
+    has(Bytes, <<"\r\nScLeaf\r\nScLeaf.\r\nScLeaf2.\r\nScMain">>),
+    lacks(Bytes, <<"Extra">>),
+    has(Bytes, <<"> :load ScLeaf.Inner">>),
+    has(Bytes, <<"> :load Json">>).
+
 %% report §11.2: a command that takes an argument, completed whole, is
 %% followed by a space, and what completes after it is what it takes: what
 %% `:browse` alone lists for `:browse`, `Address` among it, each listed by
 %% its name alone; a setting for `:set`; a
-%% module under the source root for `:load`, a directory at a time; and
+%% module `:load` takes for `:load`, a directory at a time; and
 %% nothing after `:output`, where `Tab` neither lists nor indents. A
 %% lone candidate is completed as far as it goes, a setting with the space
 %% before its value as a command with its argument, and is listed with its
@@ -5662,8 +5763,8 @@ holders_freed() ->
 %% its own and unloads nothing, so a process of a previous version runs on
 %% through two further reloads of its module, reachable through the
 %% addresses of its version, and nothing faults; `:processes` tells the
-%% three versions' processes apart, a site of a reload's version carrying
-%% its number. A regression test: the second reload once ended the first
+%% three versions' processes apart, a site and a waiting frame of a
+%% reload's version carrying its number. A regression test: the second reload once ended the first
 %% version's process with `its code was unloaded`; and the sites, written
 %% after the fix (the log's *MVP 3.1 Read*): the three shared one site
 reload_keeps_previous_versions_test_() ->
@@ -5688,9 +5789,9 @@ reload_keeps_previous_versions() ->
                                   Get("first"), Get("Counter.service"), ":processes\n",
                                   ":faults\n"]),
     has(Output, <<"> 1 : Int\n> 3 : Int\n">>),
-    listed(Output, <<"Counter$2.service:5 receiving\n"
-                     "Counter$3.service:5 receiving\n"
-                     "Counter.service:5 receiving\n">>),
+    listed(Output, <<"Counter$2.service:5 receiving in Counter$2.serve:3\n"
+                     "Counter$3.service:5 receiving in Counter$3.serve:3\n"
+                     "Counter.service:5 receiving in Counter.serve:3\n">>),
     has(Output, <<"no process has faulted">>),
     lacks(Output, <<"previous version is">>).
 
@@ -5887,11 +5988,12 @@ reload_reads_names_in_holes() ->
 %% report §11.2, §6.9, §8.6: a spawn site of a reload's version carries the
 %% version's number, as its unit is named, so that `:processes` and the
 %% end's lines tell two versions' processes apart; the first version's
-%% site is the module's. A regression test, written after the fix
-%% (the log's *MVP 3.1 Read*): the two shared one site. Each version's
-%% service is called before the end, since a spawned process subscribes
-%% after its spawn returns and the end counts the subscribers it finds
-%% (under load the second was once found not yet subscribed).
+%% site is the module's, and a waiting frame is named so too. A regression
+%% test, written after the fix (the log's *MVP 3.1 Read*): the two shared
+%% one site. Each version's service is called before the end, since a
+%% spawned process subscribes after its spawn returns and the end counts
+%% the subscribers it finds (under load the second was once found not yet
+%% subscribed).
 reload_version_sites_test_() ->
     ern_harness:counted_test({waits, 1}, fun reload_version_sites/0).
 
@@ -5912,8 +6014,8 @@ reload_version_sites() ->
     {0, Output} = source_root_session(Dir, [":load Counter\n", Asked,
                                             write_source(Dir, "counter.ern", Counter(2)),
                                             ":reload\n:processes\n", Asked, ":quit\n"]),
-    listed(Output, <<"> Counter$2.service:5 receiving\n"
-                     "Counter.service:5 receiving\n">>),
+    listed(Output, <<"> Counter$2.service:5 receiving in Counter$2.serve:3\n"
+                     "Counter.service:5 receiving in Counter.serve:3\n">>),
     [has(Output, Line)
      || Line <- [<<"the end waits for 2 subscribers: Counter.service:5,"
                    " Counter$2.service:5\n">>,
@@ -5923,17 +6025,17 @@ reload_version_sites() ->
 %% Report §11.2, Appendix E.21: that the listing `:processes` wrote in Output
 %% holds Lines, in their order, Count times or at least once, the age and the
 %% memory taken off each line (listing/1). A process Lines lists `receiving`
-%% or `calling`, with what follows `calling`, may be listed `running`, as the
-%% host says of a process that waits while it works in it, which it does when
-%% the session has let an input's code go. A failure carries Output whole, as
-%% has/2's does.
+%% or `calling`, with what follows `calling` up to its waiting frame, may be
+%% listed `running` in that frame, as the host says of a process that waits
+%% while it works in it, which it does when the session has let an input's
+%% code go. A failure carries Output whole, as has/2's does.
 listed(Output, Lines) ->
     listed(Output, Lines, any).
 
 listed(Output, Lines, Count) ->
-    Waits = re:replace(Lines, <<" (receiving|calling[^\n]*)\n">>,
-                       fun(_, [Activity]) ->
-                           [<<"\\E (?:\\Q">>, Activity, <<"\\E|running)\n\\Q">>]
+    Waits = re:replace(Lines, <<" (receiving|calling[^\n]*?)((?: in [^\n,]*)?(?:, [^\n]*)?)\n">>,
+                       fun(_, [Activity, Rest]) ->
+                           [<<"\\E (?:\\Q">>, Activity, <<"\\E|running)\\Q">>, Rest, <<"\n">>]
                        end,
                        [global, {return, binary}]),
     case re:run(listing(Output), <<"\\Q", Waits/binary, "\\E">>, [global]) of
@@ -5942,10 +6044,11 @@ listed(Output, Lines, Count) ->
     end.
 
 %% The session's Output with the age of a wait and the memory taken off each
-%% line `:processes` wrote, counts that differ from run to run (report
-%% §11.2).
+%% line `:processes` wrote, counts that differ from run to run, the waiting
+%% frame and the messages queued kept between them (report §11.2).
 listing(Output) ->
-    re:replace(Output, "( for [0-9]+ s)?, [0-9]+ bytes\n", "\n", [global, {return, binary}]).
+    re:replace(Output, "( for [0-9]+ s)?((?: in [^\n,]*)?(?:, [0-9]+ messages? queued)?)"
+                       ", [0-9]+ bytes\n", "\\2\n", [global, {return, binary}]).
 
 %% report §11.2, §8.7: a type in the session is its hash, so a binding made
 %% before a reload that changed `Counter.Msg` keeps the type it was checked
@@ -6556,7 +6659,8 @@ package_reload() ->
 %% and comes with it. The session then answers as a new one does, and the
 %% next `:reload` finds nothing changed. Before the build the changed source
 %% alone is said, in the words of `ern test`. A process of the previous
-%% version runs on, the new one's site naming its version; and the form the
+%% version runs on, the new one's site and waiting frame naming its
+%% version; and the form the
 %% session began with, built again, is a version of its own. A form taken
 %% whose source has changed again is said to be so beneath. Written before
 %% the code and run against the code before it, where it failed.
@@ -6590,8 +6694,8 @@ package_form_reload() ->
     has(Output, <<Taken/binary, Changed/binary, Second/binary>>),
     ?assertEqual(2, ern_pty:count(Output, Changed)),
     has(Output, <<Taken/binary, Second/binary, "> no source has changed\n> 1 : Int\n">>),
-    listed(Output, <<"SlLeaf$2.service:7 receiving\n"
-                     "SlLeaf.service:7 receiving\n">>),
+    listed(Output, <<"SlLeaf$2.service:7 receiving in SlLeaf$2.serve:5\n"
+                     "SlLeaf.service:7 receiving in SlLeaf.serve:5\n">>),
     has(Output, <<Taken/binary, First/binary>>),
     ?assertEqual(1, ern_pty:count(Output, <<"no source has changed">>)),
     {0, New} = line_session_in(Dir, "", [":load SlTwig\n", Asked]),
@@ -7993,19 +8097,18 @@ site_escaped() ->
     has(Output, <<"a\\nb faulted: boom">>),
     lacks(Output, <<"a\nb faulted">>).
 
-%% report §11.2: `:set rows n` gives the live region n rows, which `:set`
-%% shows among the settings, and `output` names no setting, `:output`
-%% being where programs write. A regression test, written after the code:
-%% the setting was `:set output n`. It covers line mode, where the rows
-%% are shown and not used; the region's rows at a terminal are
-%% `Ernest.Shell.Region`'s tests'
-set_rows_test_() ->
-    ern_harness:counted_test({waits, 1}, fun set_rows/0).
+%% report §11.2: `:set` alone shows the depth, the length and timing, and
+%% `rows` and `output` name no setting, as any other word names none,
+%% `:output` being where programs write. A regression test, written after
+%% the code: the setting was `:set output n`
+set_settings_test_() ->
+    ern_harness:counted_test({waits, 1}, fun set_settings/0).
 
-set_rows() ->
+set_settings() ->
     {0, Output} = line_session(":set rows 3\n:set\n:set output 3\n"),
-    has(Output, <<"length 100\nrows 3\ntiming off\n">>),
-    has(Output, <<":set takes depth, length, rows or timing">>).
+    has(Output, <<"depth 10\nlength 100\ntiming off\n">>),
+    ?assertEqual(2, ern_pty:count(Output, <<":set takes depth, length or timing">>)),
+    lacks(Output, <<"rows">>).
 
 %% report §4.2, §11.2: at the prompt a qualified name unknown under the
 %% namespace of a loaded module that hides a library's has the help that
@@ -8331,8 +8434,8 @@ doc_every_name() ->
 %% report §11.2, §6.9: a spawn site in the session is written as the
 %% session writes names, under its namespace, `$Session1.input 5:1` in an
 %% input's own expression and `$Session1.start:1` in a function an input
-%% declares (§11.2 *Faults*), and the input's own wrapper
-%% shadows no name the session declares. A regression test for findings
+%% declares (§11.2 *Faults*), as a waiting frame is, and the input's own
+%% wrapper shadows no name the session declares. A regression test for findings
 %% of the session of real use: `:processes` showed `Input2.main:1`, a name
 %% the session shows only for a shadowed type, and `main()` after `fn main` called the
 %% wrapper, which was named `main`, forever
@@ -8346,8 +8449,8 @@ session_names() ->
                                 ")\n", "start()\n", "spawn(fn() = ", Wait, ")\n",
                                 ":processes\n"]),
     has(Output, <<"> 1 : Int\n">>),
-    listed(Output, <<"$Session1.input 5:1 receiving\n"
-                     "$Session1.start:1 receiving\n">>),
+    listed(Output, <<"$Session1.input 5:1 receiving in $Session1.input 5:1\n"
+                     "$Session1.start:1 receiving in $Session1.start:1\n">>),
     lacks(Output, <<"Input">>).
 
 %% report §11.2: text that is typed and not run makes no name the host
@@ -9225,8 +9328,9 @@ reload() ->
     %% taken from: the new answer, then the old one, after each reload
     has(Output, <<"Demo, compiled again\n> 2 : Int\n> 1 : Int">>),
     has(Output, <<"Demo, compiled again\n> 3 : Int\n> 1 : Int">>),
-    %% the process of the first version runs on
-    listed(Output, <<"> $Session1.input 4:1 receiving\n">>),
+    %% the process of the first version runs on, waiting in that version's
+    %% `tick`
+    listed(Output, <<"> $Session1.input 4:1 receiving in Demo.tick:3\n">>),
     lacks(Output, <<"previous version">>).
 
 %% report §11.2: `:reload` of a module that has come to use one the session
@@ -9553,8 +9657,9 @@ killed_binding() ->
 %% in a process of the shell's own that lives while the session runs, as
 %% the entry process lives through a program, so that a listener a binding
 %% opens stays open: a later input connects to it and the acceptor a
-%% binding spawned answers; the process is the shell's, which `:processes`
-%% leaves out. A regression test, written after the fix (the feedback's
+%% binding spawned answers, listed waiting in its own frame around the
+%% library's accept; the process is the shell's, which `:processes` leaves
+%% out. A regression test, written after the fix (the feedback's
 %% entry 91): the process ended once the bindings had their values, and
 %% the listener with it, before the first input
 load_keeps_what_bindings_open_test_() ->
@@ -9593,7 +9698,7 @@ load_keeps_what_bindings_open() ->
                              "}\n",
                              ":processes\n"]),
     has(Output, <<"Right(Some(\"hello\"))">>),
-    listed(Output, <<"Greeter.acceptor:21 calling Tcp.listen\n">>),
+    listed(Output, <<"Greeter.acceptor:21 calling Tcp.listen in Greeter.serve:12\n">>),
     lacks(Output, <<"Ernest.Shell.load">>).
 
 %% report §11.2, §6.9: a `:load` whose binding faults loads nothing: the
@@ -9677,8 +9782,8 @@ refused_load_kills_holder() ->
                      " was loaded, and the process spawned at"
                      " Runner.start:19 was killed\n"
                      "    erlang:'div'/2\n    Bad.broken:5\n"
-                     "> Runner.hub:7 receiving\n">>),
-    listed(Output, <<"> Runner.hub:7 receiving\n">>, 2),
+                     "> Runner.hub:7 receiving in Runner.hubbed:10\n">>),
+    listed(Output, <<"> Runner.hub:7 receiving in Runner.hubbed:10\n">>, 2),
     [lacks(Output, Text)
      || Text <- [<<"stepped">>, <<"badfun">>, <<"undef">>, <<"Runner.start:19 faulted">>]].
 
@@ -10332,7 +10437,7 @@ load_loaded() ->
                                             ":load Demo\n", ":load Demo\n", ":processes\n"]),
     ?assertEqual(2, ern_pty:count(Output, <<"> Demo is loaded already; :reload brings in"
                                             " what has changed\n">>)),
-    listed(Output, <<"$Session1.input 2:1 receiving\n">>),
+    listed(Output, <<"$Session1.input 2:1 receiving in Demo.tick:3\n">>),
     lacks(Output, <<"no process of the session's is running">>).
 
 %% report §8.5, §11.2: `:reload` evaluates the changed modules' bindings in
@@ -10642,7 +10747,7 @@ with_loaded(Dir, Modules, Work) ->
     Main = fun() ->
                Local = ern_rt:spawn(fun local_files/0, <<"local half">>),
                {ok, Cwd} = file:get_cwd(),
-               Started = ern_shell:start(Local, Local, {'Path', ern_shell:given_source_root()},
+               Started = ern_shell:start(Local, Local, ern_shell:given_source_root(),
                                          {'Path', list_to_binary(Cwd)}, false, erlang:self()),
                Session = lists:foldl(fun(Module, Session) ->
                                          {'Right', {Session1, _}} =
@@ -10725,7 +10830,7 @@ terminal() ->
     %% report §11.2, Appendix E.21: the input ran and did not wait, so its
     %% line names the frame it ran in, its own, since the library's
     %% `List.foldLeft` is not the program's, and no wait
-    has(Screen, <<"Killed, in $Session1.input 2:1\n">>),
+    has(Screen, <<"Killed, in $Session1.input 2:1\r\n">>),
     lacks(Screen, <<"Killed, waiting">>).
 
 %% report §11.2: an input whose process is killed, by itself or by a process
@@ -10749,7 +10854,7 @@ killed_input() ->
     {0, Output} = line_session(Home, "", Inputs),
     has(Output, unicode:characters_to_binary([Startup, ":1: Killed\n> "])),
     has(Output, <<"> type Msg\n> Killed\n> Killed\n> Killed\n">>),
-    listed(Output, <<"input 4:1 receiving\n">>),
+    listed(Output, <<"input 4:1 receiving in $Session1.input 4:1\n">>),
     has(Output, <<"> the session holds nothing under the name held\n> 2 : Int\n">>),
     lacks(Output, <<"Killed,">>),
     Screen = screen(alone("../bin/ern shell"),
@@ -10766,7 +10871,7 @@ killed_input() ->
 %% foreign code's exit signal, answers `ended by the host:` and the host's
 %% term, with no trace, and the session goes on. Written with the code
 ended_by_the_host_test_() ->
-    ern_harness:counted_test({waits, 2}, fun ended_by_the_host/0).
+    ern_harness:counted_test({waits, 1}, fun ended_by_the_host/0).
 
 ended_by_the_host() ->
     Inputs = ["foreign fn stop(process : Process, reason : Foreign.Term) : Bool ="
@@ -10785,9 +10890,10 @@ ended_by_the_host() ->
 %% them, a frame where the stack shows one: a call in tail position leaves
 %% its caller's frame off the stack, and the program's own frame where the
 %% wait is in a library's function (Appendix E.21), `Tcp.acceptForever`'s
-%% here. Each input says when it is about to wait, and the interrupt is
-%% sent then. A regression test: the interrupt answered `Killed` alone;
-%% and the accept's line named the library's frame, written after the code
+%% here. Each input says when it is about to wait, in words its echo does
+%% not hold, and the interrupt is sent then. A regression test: the
+%% interrupt answered `Killed` alone; and the accept's line named the
+%% library's frame, written after the code
 interrupt_names_the_wait_test_() ->
     ern_harness:counted_test({waits, 11}, fun interrupt_names_the_wait/0).
 
@@ -10811,7 +10917,7 @@ interrupt_names_the_wait() ->
                   {send, "03"},
                   {expect, "Killed, waiting on Stuck.start:6"},
                   {send, hex("Stuck.accepting()\r")},
-                  {expect, "accepting"},
+                  {expect, "about to accept"},
                   {send, "03"},
                   {expect, "Killed, waiting in Stuck.accepting:36 on Tcp.listen"},
                   {send, "04"}]),
@@ -10859,7 +10965,7 @@ stuck_module(Dir) ->
                           "export fn accepting() : Unit = {\n",
                           "    match Tcp.listen(\"127.0.0.1\", 0) {\n",
                           "        Right(listener) -> {\n",
-                          "            Io.println(\"accepting\");\n",
+                          "            Io.println(\"about to accept\");\n",
                           "            let _ = Tcp.acceptForever(listener);\n",
                           "            Unit\n",
                           "        }\n",

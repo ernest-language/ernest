@@ -86,7 +86,7 @@ A command begins with `:` and is not an Ernest function. A command that takes no
   After the processes a line follows for each cycle of calls without limit whose calls all began before the listing read its first process, each call's callee the next call's process and the last's the first's: `a cycle of calls without limit for 41 s: Stuck.main:14, Stuck.main:15`. It names the cycle's processes by their sites, in the calls' order from the process listed first, after the age of the cycle's youngest call, as its line gives it. The lines are in the order of the processes they begin with.
 - `:quit` leaves the shell, as `C-d` on an empty input does; an attached shell's node runs on (**The attached shell**).
 - `:reload` brings in what has changed of the loaded modules, their sources and their compiled forms, as **Loading and reloading** below says.
-- `:set depth n`, `:set length n`, `:set rows n`, and `:set timing on` or `off` set the depth and the length a value is printed to, the rows that show what programs write, and timing; `:set` alone shows them.
+- `:set depth n`, `:set length n`, and `:set timing on` or `off` set the depth and the length a value is printed to, and timing; `:set` alone shows them.
 - `:type e` shows the type of the expression `e`, which is not run, and refuses a `let`, a declaration and a `use`. Of one of §3.11's five primitives it prints `a primitive: called where it is named` on a second line, and of `Code.running` that `a` is the name of a top-level `fn` and `m` its mailbox type.
 
 #### 11.2.4 Printing
@@ -95,7 +95,9 @@ An expression's value is printed with its type (§11.5), the value as `Io.show` 
 
 A value is printed to a depth and a length, 10 and 100 at start, and what they leave out prints as `...`; `:set depth n` and `:set length n` change them, and 0 sets no limit. A value of a foreign type is cut by the host instead: it is written as `~0tP` of the host's `io_lib:format/2` writes it at the depth `length`, and whole where `length` is 0. With timing on, a result is followed by the time its run took.
 
-The live region is the rows at the foot of the screen that the shell draws again: what programs have written, the input under it, and under that what `Tab` and `Shift-Tab` show. It is drawn again when the terminal's size changes. What a program writes to standard output and standard error is shown there in as many rows as `:set rows` gives it, five at start and none at 0. A byte that is not UTF-8 is shown as U+FFFD, and the writes are read as `String.fromUtf8Piece` reads a stream (Appendix E.5): the bytes of a character a write ends inside wait for the next write to either stream, and go with the session where none comes. What the shell itself says is written above the region and scrolls with the terminal, except what `Tab` and `Shift-Tab` show.
+The live region is the rows at the foot of the screen that the shell draws again: the last row of a line programs have begun and not ended, the input under it, and under that what `Tab` and `Shift-Tab` show. It is drawn again when the terminal's size changes. What a program writes to standard output and standard error is written above the region as each line ends, and of a line not ended, each row it has filled. A carriage return before a line feed shows nothing, and the text after any other carriage return stands in place of what its line held before.
+
+A byte that is not UTF-8 is shown as U+FFFD, and the writes are read as `String.fromUtf8Piece` reads a stream (Appendix E.5): the bytes of a character a write ends inside wait for the next write to either stream, and go with the session where none comes. What the shell itself says is written above the region and scrolls with the terminal, except what `Tab` and `Shift-Tab` show.
 
 #### 11.2.5 Color
 
@@ -227,12 +229,12 @@ When input or output is not a terminal, the shell is in *line mode*: it reads li
 
 At a terminal `Tab` completes the name before the cursor a segment at a time: what is typed before the last `.` names a namespace, and the last segment reaches the names directly in it, a namespace completing with its dot; a member (§4.5) completes nowhere, and `:type` on its name refuses it as an expression does. Where what is typed before the last `.` is a name the session binds or a module exports, or a selection from one, the last segment reaches the fields its type selects (§3.5), and so along a chain: `it.co` reaches `it.count`. After the `.` of a path in a record update (§5.6), the last segment reaches the fields of the type the path has reached, none where the path may not reach it. A name the unfinished input binds, a parameter or a local `let`, is not completed there.
 
-A segment matches by its prefix or by the starts of its words, `L.fM` reaching `List.filterMap`, and its first letter as typed (§2.3). A namespace is offered only where it holds a name that may stand there. The names come from what may stand there: a type or an alias where a type stands, a constructor in a pattern, a field inside a named constructor, a command at an input's start, and a value, constructor, or module anywhere else.
+A segment matches by its prefix or by the first letters of its words, `L.fM` reaching `List.filterMap`, and its first letter as typed (§2.3). A namespace is offered only where it holds a name that may stand there. The names come from what may stand there: a type or an alias where a type stands, a constructor in a pattern, a field inside a named constructor, a command at an input's start, and a value, constructor, or module anywhere else.
 
 After a command, what completes is what the command takes:
 
 - what `:browse` alone lists, and the last segments of the session's `use`s, for `:browse`;
-- a module whose source is under the source root, or a directory there whose name §11.1's path shape makes a namespace, offered whether or not it holds a module, for `:load`;
+- a module whose source is under the source root or whose compiled form is on the load path, or a directory in either whose name §11.1's path shape makes a namespace, offered whether or not it holds a module, for `:load`;
 - any name for `:doc`;
 - a name the session declares, or the last segment of one of its `use`s, for `:forget`;
 - a setting for `:set` and, after `timing`, `on` or `off`;
@@ -240,9 +242,9 @@ After a command, what completes is what the command takes:
 
 Nothing completes after another command.
 
-What the candidates reached by prefix share is completed, and never less than was typed. Where the candidates are reached by the starts of their words alone, the namespace they are all in is completed and the last segment is kept as typed: `L.fM` gives `List.fM`. A lone candidate is completed as far as it goes: a module with the dot after it, and a command or a setting that takes a value with a space after it.
+What the candidates reached by prefix share is completed, and never less than was typed. Where the candidates are reached by the first letters of their words alone, the namespace they are all in is completed and the last segment is kept as typed: `L.fM` gives `List.fM`. A lone candidate is completed as far as it goes: a module with the dot after it, and a command or a setting that takes a value with a space after it.
 
-A lone candidate is listed whenever `Tab` reaches it, a name with its type, a type with its keyword, `type Shape`, an alias with `type alias`, and a command or a setting with its help line. Several candidates are listed by a second `Tab`, and by a `Tab` that adds nothing to the line. They are listed alphabetically, those reached by prefix before those reached by the starts of their words.
+A lone candidate is listed whenever `Tab` reaches it, a name with its type, a type with its keyword, `type Shape`, an alias with `type alias`, and a command or a setting with its help line. Several candidates are listed by a second `Tab`, and by a `Tab` that adds nothing to the line. They are listed alphabetically, those reached by prefix before those reached by the first letters of their words.
 
 Where nothing is typed, the candidates are the names the session declares, the last segments of its `use`s, the modules in scope, and the prelude's names other than its constructors; every other name is reached by typing its first letters. `Tab` with only spaces before the cursor on its line indents four spaces. Elsewhere, with nothing before the cursor to complete, it lists what may stand there, after a command as anywhere.
 

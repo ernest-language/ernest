@@ -13995,7 +13995,7 @@ shell_given_paths_test() ->
                                 said(["shell", "--source-root", "link/../src", "--config-dir",
                                       "link/../cfg"])),
                    ?assertEqual({'Some', <<"cfg/startup">>}, ern_shell:config_startup()),
-                   ?assertEqual(list_to_binary(ern_job:absolute("src")),
+                   ?assertEqual({'Path', list_to_binary(ern_job:absolute("src"))},
                                 ern_shell:given_source_root())
            end),
     linked(fun() ->

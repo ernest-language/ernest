@@ -105,6 +105,15 @@ What changed:
 - A message, an argument or a reply from foreign code that does not match its type naming the part that fails, `message does not match Ends.Msg: field 1, is <<"5">>`: §12.3.
 - A node saying a failed dial of a listed peer, `the peer foo was not reached: connection refused`, `: it closed the connection` or `: it did not answer`, once, and again for another reason or after the peer has connected since. The dialer said nothing, and a thousand sends to a peer that was down left no line: §12.5.
 - A line of standard input that is not UTF-8 refused with its bytes, `the standard input is not UTF-8: caf\xE9`, each byte past ASCII as `\xHH`, where it said only that it was not UTF-8: §12.1.
+- The shell writing each line a program ends above the input as the line ends, and the last row of a line not yet ended just above the input, where it kept the last lines in five rows. A program that wrote six lines and then text with no line feed showed its second line nowhere. `:set rows` is gone, since nothing is left for it to set: §11.2.
+- The shell showing nothing of a carriage return before a line feed, and the text after any other carriage return in place of what its line held, so that a progress line drawn with `\r` stands on one row. Lines ended by `\r\n` were written again at each key, and a progress line filled a row at each width it passed: §11.2.
+- The input a history search ends on, at `Enter` and at `C-c`, written as it was typed with its prompt, `> 2+2`, where the search's own prompt was written, ``> (reverse-i-search)`2+': 2+2``: §11.2.
+- A history search marked `failed` where no input holds its text, though the line being typed holds it: §11.2.
+- `Shift-Tab` on a module showing its first sentence and its version, `Since 0.1.0.`, where it showed a line of its example above the sentence and no version: §11.2.
+- The brief of a type declared over several lines with its name bold, `type Error =`, where its `=` was, and a listing's `module` and `namespace` lines with their names bold: §11.2.
+- A command with spaces before it completed and documented as a command, ` :ty` to ` :type `, as it runs: §11.2.
+- `Tab` reaching a name by more than one first letter of a word, `List.fiMa` to `List.filterMap`: §11.2.
+- `Tab` after `:load` offering every module `:load` takes, a named package's from its build and the toolchain's libraries, `Json`, among them, where it offered only the source root's, a source at a package's namespace among them, which `:load` refuses: §11.2, §11.9.
 
 ### The library
 

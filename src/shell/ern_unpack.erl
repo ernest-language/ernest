@@ -11,7 +11,7 @@
 %% package to (ern_package).
 -module(ern_unpack).
 
--export([given/2, entries/0, is_verbose/0, members/1, files/2, extracted/3, hold/1,
+-export([given/1, verbose/1, entries/0, is_verbose/0, members/1, files/2, extracted/3, hold/1,
          is_found_first/1, held_version/1, version_of/1]).
 
 -include_lib("builder/include/ern_build.hrl").
@@ -47,29 +47,34 @@
 -define(READ_LIMIT, (1 bsl 20)).
 
 %% Report §11.9: the root package's entries, each of its form and the first
-%% of its name, in the manifest's order, and whether the job was given
-%% `--verbose`, which the job reads once its run has begun. Set once a job,
-%% as every persistent term is set at a launch (docs/design/runtime.md).
--spec given([ern_package:entry()], boolean()) -> ok.
-given(Entries, IsVerbose) ->
-    persistent_term:put({?MODULE, given}, {Entries, IsVerbose}).
+%% of its name, in the manifest's order, which the job reads once its run
+%% has begun. Set once a job, as every persistent term is set at a launch
+%% (docs/design/runtime.md).
+-spec given([ern_package:entry()]) -> ok.
+given(Entries) ->
+    persistent_term:put({?MODULE, given}, Entries).
+
+%% Report §11.9: whether the job, `ern unpack`, `ern install` or `ern
+%% uninstall`, was given `--verbose`, which the rules the jobs share read
+%% (`Ernest.Unpack.Rules.sayVerbose`). Set once a job, as given/1.
+-spec verbose(boolean()) -> ok.
+verbose(IsVerbose) ->
+    persistent_term:put({?MODULE, verbose}, IsVerbose).
 
 %% Report §11.9: the entries as `Ernest.Unpack.Rules.Entry` values, each its name,
 %% its version, and its `url` and its `sha256` where it has them.
 -spec entries() -> [{'Entry', binary(), binary(), ern_rt:option(binary()),
                      ern_rt:option(binary())}].
 entries() ->
-    {Entries, _} = persistent_term:get({?MODULE, given}, {[], false}),
+    Entries = persistent_term:get({?MODULE, given}, []),
     [{'Entry', list_to_binary(Name), list_to_binary(Version), ern_rt:option(Url),
       ern_rt:option(Sha256)}
      || #package_entry{name = Name, version = Version, url = Url, sha256 = Sha256} <- Entries].
 
-%% Report §11.9: whether the job says each named package unpacked or that
-%% stood at its entry's version, `--verbose`.
+%% Report §11.9: whether the job writes `--verbose`'s lines (verbose/1).
 -spec is_verbose() -> boolean().
 is_verbose() ->
-    {_, IsVerbose} = persistent_term:get({?MODULE, given}, {[], false}),
-    IsVerbose.
+    persistent_term:get({?MODULE, verbose}, false).
 
 %% Report §11.9: the members of the archive Bytes, a tar archive compressed
 %% by gzip, as `erl_tar` lists them, in the archive's order, each its name,

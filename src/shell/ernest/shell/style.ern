@@ -52,23 +52,29 @@ fn isSource(line : String) : Bool =
 export fn quiet(text : String, color : Markdown.Output) : String =
     paint(text, Ansi.Dim, color)
 
-/// A name in a listing or a brief, the name bold: `name : type`, a
-/// function's declaration `List.map(list : List(a), ...) : List(b)`, or a
-/// type's `type Down = ...` or an alias's `type alias Pair`. The name is
-/// the last word before the first `(`, ` : ` or ` = `, or before a type
-/// declaration's end; any other line, a command's, has no name.
+/// Report §11.2: a name in a listing or a brief, the name bold: `name :
+/// type`, a function's declaration `List.map(list : List(a), ...) :
+/// List(b)`, a type's `type Down = ...` or `type Error =`, an alias's `type
+/// alias Pair`, or `module List` and `namespace Net`. The name is the last
+/// word before the first `(`, ` : ` or ` = `, before an ` =` that ends the
+/// line, or before the line's end after a keyword; any other line, a
+/// command's, has no name.
 export fn named(text : String, color : Markdown.Output) : String = {
     let found = List.filterMap(["(", " : ", " = "], fn(mark) = String.indexOf(text, mark));
+    let ending = if String.endsWith(text, " =") then [String.size(text) - 2] else [];
     let declared =
-        List.any(["type ", "abstract type ", "foreign type "],
+        List.any(["type ", "abstract type ", "foreign type ", "module ", "namespace "],
                  fn(keyword) = String.startsWith(text, keyword));
-    let marks = if declared then String.size(text) :: found else found;
+    let marks = (if declared then String.size(text) :: found else found) <> ending;
     match List.sort(marks) {
         [] ->
             text
       | end :: _ -> {
             let before = String.slice(text, 0, end);
-            let name = Option.withDefault(List.last(String.words(before)), "");
+            let name = match List.last(String.words(before)) {
+                Some(word) -> word
+              | None -> Prelude.fault("a listing's line holds a name before its first mark")
+            };
             let start = end - String.size(name);
             String.slice(text, 0, start) <> paint(name, Ansi.Bold, color) <> String.drop(text, end)
         }
@@ -159,6 +165,20 @@ let aliasNames =
                                named("type alias Geo.Pair(a) = #(a, a)", Markdown.Styled)),
                              #("type alias \u{1b}[1mPair\u{1b}[22m",
                                "type alias \u{1b}[1mGeo.Pair\u{1b}[22m(a) = #(a, a)")))
+
+// Report §11.2: a type declared over several lines is listed by its first
+// line, which ends in ` =`, and its name is bold, and so is a module's and a
+// namespace's in a listing. A regression test: the `=` was bold, and a
+// module's name was not
+let declaredNames =
+    Test.Case(name = "a type's, a module's and a namespace's name is bold",
+              run = fn() =
+                  Test.equal(#(named("type Error =", Markdown.Styled),
+                               named("module List", Markdown.Styled),
+                               named("namespace Net", Markdown.Styled)),
+                             #("type \u{1b}[1mError\u{1b}[22m =",
+                               "module \u{1b}[1mList\u{1b}[22m",
+                               "namespace \u{1b}[1mNet\u{1b}[22m")))
 
 let marksWithout =
     Test.Case(name = "without color the marked parameter is between asterisks",

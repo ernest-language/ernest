@@ -121,7 +121,7 @@ The front end's values reach the shell as handles of four foreign types, `Sessio
   - `going` answers the processes of inputs a collection set to go, and `letGo` lets them go.
 - **A result**: `typeText`, `isUnit`, `isExpression`, `declared` and `leavesItUnchanged` read a `Checked` for what is printed and what `:type` and `it` do. `declared` reads the input's `Value` too, since a `let` with `<-` binds by its value's side. `declaredType` reads the `Session` and an input's text, for `:type` of one name. `show` prints a `Value` to a depth and a length.
 - **The commands** that reach past the shell: `bindings`, `browse` and `doc`.
-- **The questions the reader and `Ernest.Shell.Complete` ask**: `names`, `sessionNames`, `sessionTexts`, `browseNames`, `slot`, `needsMore`, `opening`, `fields`, `documentation`, `signature`, `segment` and `component`. None takes a `Session`; those that read the session read the front end's copy.
+- **The questions the reader and `Ernest.Shell.Complete` ask**: `names`, `sessionNames`, `sessionTexts`, `browseNames`, `loadRoots`, `slot`, `needsMore`, `opening`, `fields`, `documentation`, `signature`, `segment` and `component`. None takes a `Session`; those that read the session read the front end's copy.
 - **The host's alone**: `version`, `configStartup`, `isSameFile`, `commandWord`, `givenSourceRoot`, `attachTo`, `sayEnd`, `spawnProgram`, `write`, `setNodeScreen`, `dialMs`, `holdTerminal`, `waitForDeliveries`, `isEntry` and `waiting`.
 
 `check` is told where the input came from: the count of what was entered at the prompt, or a startup file's line and the column the input begins in.
@@ -348,17 +348,17 @@ The node's row of what detached sessions left is written under the node's lock, 
 
 The screen has gone with the session, or with its node, so the shell's own node writes to its own standard output from then on. The end's drain asks nothing of a screen on a node that may be lost, which the host would dial again (`ern_shell:node_screen/1`).
 
-With each write the screen sends the bytes that end what it drew where that write leaves it. At a terminal they are the region's `ending`. They take away what was typed after the prompt and the rows under it, and leave the cursor on a fresh line under the tail and the prompt. In line mode they are a line feed after a line left unended.
+With each write the screen sends the bytes that end what it drew where that write leaves it. At a terminal they are the region's `ending`. They take away what was typed after the prompt and the rows under it, and leave the cursor on a fresh line under the prompt, the row of a line programs have not ended staying above it. In line mode they are a line feed after a line left unended.
 
 A detach has taken its region away. At any other end the screen has gone with the session, and the local half writes the last ending it was sent before it says the line. So the line stands on a row of its own (the log's *The Attached Shell's Last Row*).
 
 ## The screen and the region
 
-A line the shell has finished with is committed: written into the terminal, scrolled by it, and never touched again. So the scrollback, the search and the selection stay the terminal's (the log's *The Panes Become a Live Region*). The last rows are the live region, which the shell repaints: the tail of what programs wrote, the input being typed, and the rows `Tab` and `Shift-Tab` show under it.
+A line the shell has finished with is committed: written into the terminal, scrolled by it, and never touched again. So the scrollback, the search and the selection stay the terminal's (the log's *The Panes Become a Live Region*). The last rows are the live region, which the shell repaints: the last row of a line programs have begun and not ended, the input being typed, and the rows `Tab` and `Shift-Tab` show under it.
 
 Nothing is ever written below the region, which is what makes the erase correct. The region never addresses a row: it does not know where on the screen it sits, and never asks.
 
-`Ernest.Shell.Region` is pure (the log's *The Region Is a Pure Function*). Each event takes the region and answers the region after it and the bytes to write, which the screen writes. The region is abstract (§4.4), so its module alone keeps the tail within its rows and the cursor within the input. Beside what it shows, it holds where its window onto the input begins, the row the cursor rests on, the terminal's size, and the rows the tail may take.
+`Ernest.Shell.Region` is pure (the log's *The Region Is a Pure Function*). Each event takes the region and answers the region after it and the bytes to write, which the screen writes. The region is abstract (§4.4), so its module alone keeps the line not ended within a row and the cursor within the input. Beside what it shows, it holds where its window onto the input begins, the row the cursor rests on, and the terminal's size.
 
 ### Drawing
 
@@ -368,7 +368,7 @@ Each event's bytes are one write, so a redraw is never seen half done. The write
 - *commit*: each line that leaves the region, with its line feed;
 - *paint*: the region's rows joined by line feeds, then up from the last row painted to the row the cursor rests on, `\r`, and right to its column.
 
-The row the cursor rests on is counted from the region's first: the tail's rows, and the rows of the input's window before the cursor's. The next erase climbs by it. Between messages the cursor rests where the caret belongs (the log's *What the Live Region Cost to Build*).
+The row the cursor rests on is counted from the region's first: the row of the line not ended, and the rows of the input's window before the cursor's. The next erase climbs by it. Between messages the cursor rests where the caret belongs (the log's *What the Live Region Cost to Build*).
 
 Only `C-l` clears the screen, and paints the region at the top. After it, and under a window, the region's first row is the screen's top. tmux, by its default `scroll-on-clear`, saves the screen to its scrollback at a clear from that corner, a row at each key. So the erase clears the first row by itself and the rest from one column in, which is no clear from the corner (the log's *The Live Region Named Once*). No test runs tmux, so a unit test of the region holds the erase's bytes.
 
@@ -376,25 +376,28 @@ Only `C-l` clears the screen, and paints the region at the top. After it, and un
 
 ### What is committed
 
-- `Said` commits the tail and then the session's complete lines, so the scrollback reads in the order the lines were written. What is left without a line feed is the prompt the next input is typed after.
-- `Noted` commits the tail and the line, and keeps the prompt.
-- `Wrote` commits a line the tail has no room for, as it leaves.
+- `Said` commits the session's complete lines. What is left without a line feed is the prompt the next input is typed after.
+- `Noted` commits the line, and keeps the prompt.
+- `Wrote` commits each line as it ends, and each row a line not ended has filled.
 - `Entered` commits the input, a row a line with the prompt each was typed after, and takes away what was under it; with no prompt and nothing typed, it commits no row.
 - `Abandoned` commits the input as `Entered` does, and keeps the prompt for the line typed next.
 - `Taken`, which the session sends as it takes an input, drops a prompt no input was typed after, as when the input was typed ahead.
-- A change of the size or of the tail's height commits what no longer fits.
 
 ### Rows
 
-The tail takes at most the rows `:set rows` gives it, and at most half the screen less a row, so that the input has room. A line takes the rows it fills at the screen's width, each a line of the tail. A line not yet ended keeps its last row back, so the region holds one row of it at most. The scrollback holds the rest, as the rows the terminal would have wrapped it into (the log's *An Unfinished Line Leaves the Region a Row at a Time*).
+A line a program writes is committed as the rows it fills at the screen's width. A line not yet ended keeps its last row back, so the region holds one row of it at most, drawn where the screen has a row for it beside the input's. The scrollback holds the rest, as the rows the terminal would have wrapped it into (the log's *An Unfinished Line Leaves the Region a Row at a Time*, *`:set rows` and the Kept Rows Go, Decided*).
+
+A line ends at a line feed, and a carriage return before it shows nothing. The text after any other carriage return takes the place of what its line held, so a progress line redrawn with `\r` stays one row. One that ends a write is kept with the row, since a line feed may follow it in the next. A carriage return and a line feed are one grapheme (E.5). A search for a line feed does not find it yet, so a write is split at the pair first and then at a line feed (the log's *A Line Feed Is Found After a Carriage Return, Decided*).
 
 Each of the input's lines is its prompt and its text, wrapped at the screen's width. A line whose width is a multiple of the screen's takes an empty row after it, where the cursor goes on.
 
-The input and the rows under it share the screen's rows less the tail's. The input is drawn through a window of them, which the region holds as the first of the input's screen rows it draws (§11.2 *Editing*). With nothing under the input the window is every shared row. With something under it the window is what those rows leave, and at least half the shared rows, rounded up. A redraw moves the window only as far as brings the cursor's row inside, and back where the input no longer reaches its end, so an input that fits is drawn whole. The rows under the input take the shared rows the input leaves, and the last counts the lines that did not fit (§11.2). An entered input is committed whole, the rows its window did not draw among them (the log's *A Window onto the Input*).
+The input and the rows under it share the screen's rows less the row of a line not ended.
+
+The input is drawn through a window of them, which the region holds as the first of the input's screen rows it draws (§11.2 *Editing*). With nothing under the input the window is every shared row. With something under it the window is what those rows leave, and at least half the shared rows, rounded up. A redraw moves the window only as far as brings the cursor's row inside, and back where the input no longer reaches its end, so an input that fits is drawn whole. The rows under the input take the shared rows the input leaves, and the last counts the lines that did not fit (§11.2). An entered input is committed whole, the rows its window did not draw among them (the log's *A Window onto the Input*).
 
 ### Width
 
-A row is measured with `Terminal.width` (E.16), a grapheme at a time, so a wide glyph takes two columns and is never split across rows. An escape sequence takes no column. A clipped row keeps its sequences whole and ends with the reset where one was cut short. One cutter wraps every line, the tail's, the input's and what is shown under it. Each row a line wraps onto begins with the escape sequences since the last reset, the style in force. So the line's color carries on as it would unbroken, in the fewest bytes.
+A row is measured with `Terminal.width` (E.16), a grapheme at a time, so a wide glyph takes two columns and is never split across rows. An escape sequence takes no column. A clipped row keeps its sequences whole and ends with the reset where one was cut short. One cutter wraps every line, a program's, the input's and what is shown under it. Each row a line wraps onto begins with the escape sequences since the last reset, the style in force. So the line's color carries on as it would unbroken, in the fewest bytes.
 
 A tab is painted by the row it falls on (§11.2 *Editing*), and what is committed keeps it.
 
@@ -477,13 +480,13 @@ For the text before a `.`, the front end checks it as an input in `$Fields`, whi
 
 A check of the reader's takes the checker's environment over the session's interfaces, which is kept in the reader's own process and goes with the reader (`reader_session/0`). It is made again only where the interfaces changed since the reader's last question, so that a `Tab` adds no interface again. The session's row holds none (*The front end's copy*).
 
-For `:load`, only the one directory of the source root the typed segments name is listed, by the local half, which holds the operator's files, so a large root is never walked. Each entry is named by the compiler's path-shape rule (§11.1).
+For `:load`, only the one directory the typed segments name is listed under each root, so a large root is never walked. The source root's is listed by the local half, which holds the operator's files, and each root of the load path's by the reader, on the node whose load path it is (`load_roots/0`). Each entry is named by the compiler's path-shape rule (§11.1), a source under the source root and a compiled form under a root of the load path, and a name found twice is offered once. At a named package's namespace its build alone answers, as a lookup finds the package there (§11.9). About fifteen small directories are read at each `Tab` (the log's *`Tab` Offers What `:load` Takes, Decided*).
 
 Matching a word is pure (`Ernest.Shell.Complete.complete`). It answers the word to stand in place of the one typed, and the candidates. The word replaces rather than extends, since an abbreviation is no prefix of what it reaches. The candidates are listed as the rows under the line, which the next key's `ShowInput` takes away.
 
 ### Documentation
 
-`Shift-Tab` asks the front end for the page `:doc` shows of the whole name the cursor stands in, with its module's *Since* line added where the page has none of its own. A module the runner loaded is documented as it was loaded, its documentation kept in the code table with its interface chunk, never read from its file again (§11.2 *Commands*; `ern_code:documented/1`). The first press shows a brief read from the parsed page, its first sentence by `Markdown.firstSentence`, and the second press the whole page.
+`Shift-Tab` asks the front end for the page `:doc` shows of the whole name the cursor stands in, with its module's *Since* line added where the page has none of its own. A module's page has its own, which the brief takes, and no declaration: the brief's first line is a code block's only where one stands before the page's first paragraph. A module the runner loaded is documented as it was loaded, its documentation kept in the code table with its interface chunk, never read from its file again (§11.2 *Commands*; `ern_code:documented/1`). The first press shows a brief read from the parsed page, its first sentence by `Markdown.firstSentence`, and the second press the whole page.
 
 Where the name has no page, the front end answers the call or constructor the input stops inside, in three parts: before the parameter at the cursor, the parameter, and after it. The parser records the innermost call on its diagnostic. The text is tried as an expression, a statement and declarations, so a `let` and a `fn` body find it, and a command's word is cut off before, so a command's argument finds it too.
 

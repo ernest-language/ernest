@@ -90,7 +90,7 @@ fn age(since : Int, now : Int) : String =
 fn cycleLines(ordered : List(#(Process, Process.Status)), began : Int, now : Int) : List(String) = {
     let calls =
         Map.fromList(List.filterMap(ordered,
-                                    fn(#(process, status)) = standing(process, status, began)));
+                                    fn(#(process, status)) = waitingCall(process, status, began)));
     let places =
         Map.fromList(List.map(List.indexed(ordered),
                               fn(#(index, #(process, _))) = #(process, index)));
@@ -103,7 +103,7 @@ fn cycleLines(ordered : List(#(Process, Process.Status)), began : Int, now : Int
 
 // A call without limit that began before the listing did, by its process:
 // its callee and the moment it began.
-fn standing(process : Process, status : Process.Status, began : Int) : Option(#(Process, Call)) =
+fn waitingCall(process : Process, status : Process.Status, began : Int) : Option(#(Process, Call)) =
     match status.activity {
         Process.Calling(callee = Some(callee), limited = false, =since) when since < began ->
             Some(#(process, Call(=callee, =since)))

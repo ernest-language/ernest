@@ -10,6 +10,8 @@
 //! a time, holds the lock and knows its own modules; the rest is Ernest
 //! over `Fs`.
 
+use Shell.Refusal
+
 /// An entry of a manifest, of its form and the first of its name, as the
 /// toolchain's reader read it, with its `url` and its `sha256` where it has
 /// them (report §11.9).
@@ -55,9 +57,6 @@ export type Archive = Archive(unpacked : List(Unpacked), ebin : List(String), so
 /// write, whatever the mask, as `ern install` writes one (report §11.9).
 export type Modes = Masked | Open
 
-/// How long to wait for the file system, which is a local file.
-export let fileMs = 5000
-
 //
 // An archive judged
 //
@@ -80,7 +79,7 @@ export fn judged(named : String,
                  whose : String) : #(List(String), Option(Archive)) = {
     let directory = "\{name}-\{version}";
     let read = {
-        let listed <- listed(bytes);
+        let listed <- members(bytes);
         let standing =
             lastOfEach(List.filterMap(listed,
                                       fn(member) =
@@ -279,7 +278,7 @@ export fn sharedBeams(named : String,
 /// Report §11.9: the `.beam` files directly under the `ebin` of a package
 /// that stands at `package`, none where it has no `ebin`.
 export fn ebinIn(package : Path) : List(String) =
-    match Fs.list(package <> Path("ebin"), fileMs) {
+    match Fs.list(package <> Path("ebin"), Refusal.fileMs) {
         Right(entries) ->
             List.filter(List.filterMap(entries, fn(entry) = Path.name(entry.path)),
                         fn(name) = String.endsWith(name, ".beam"))
@@ -295,7 +294,7 @@ export fn ebinIn(package : Path) : List(String) =
 /// left beside the package's name, removed, a link removed and not
 /// followed.
 export fn leftoversRemoved(lib : Path, name : String) : Either(String, Unit) = {
-    let left <- refusedAt(lib, Fs.list(lib, fileMs));
+    let left <- refusedAt(lib, Fs.list(lib, Refusal.fileMs));
     let begun = ".\{name}-";
     List.tryForEach(List.filter(left, fn(found) = match Path.name(found.path) {
         Some(given) -> String.startsWith(given, begun)
@@ -308,13 +307,13 @@ export fn leftoversRemoved(lib : Path, name : String) : Either(String, Unit) = {
 export fn removed(found : Fs.Entry) : Either(String, Unit) = {
     let _ <- match found.kind {
         Fs.Directory -> {
-            let held <- refusedAt(found.path, Fs.list(found.path, fileMs));
+            let held <- refusedAt(found.path, Fs.list(found.path, Refusal.fileMs));
             List.tryForEach(held, removed)
         }
       | _ ->
             Right(Unit)
     };
-    refusedAt(found.path, Fs.remove(found.path, fileMs))
+    refusedAt(found.path, Fs.remove(found.path, Refusal.fileMs))
 }
 
 /// Report §11.9: a package's directory, `unpacked`, its files read from
@@ -330,19 +329,20 @@ export fn staged(staging : Path,
                  modes : Modes) : Either(List(String), Unit) = {
     let private = Path("\{staging}.private");
     let _ <-
-        Either.mapLeft(refusedAt(private, Fs.makeDir(private, fileMs)), fn(refusal) = [refusal]);
+        Either.mapLeft(refusedAt(private, Fs.makeDir(private, Refusal.fileMs)),
+                       fn(refusal) = [refusal]);
     let _ <- withdrawnUnless(private, {
         // The bits the mask leaves a new file are those it leaves a new
         // directory but the bits to run it, and a directory closed to
         // others while it holds nothing keeps from them what is written in
         // it (`Fs.setMode`), so a host that refuses to close it is refused.
-        let made <- refusedAt(private, Fs.stat(private, fileMs));
-        let _ <- refusedAt(private, Fs.setMode(private, 0o700, fileMs));
+        let made <- refusedAt(private, Fs.stat(private, Refusal.fileMs));
+        let _ <- refusedAt(private, Fs.setMode(private, 0o700, Refusal.fileMs));
         let root = match source {
             FromArchive(=directory) -> private <> Path(directory)
           | FromDirectory(_) -> private <> Path("package")
         };
-        let _ <- refusedAt(root, Fs.makeDir(root, fileMs));
+        let _ <- refusedAt(root, Fs.makeDir(root, Refusal.fileMs));
         let _ <- match source {
             FromArchive(=bytes, =names) ->
                 refusedAt(private, extracted(bytes, names, private))
@@ -355,9 +355,9 @@ export fn staged(staging : Path,
             Masked -> Unit
           | Open -> opened(root)
         };
-        refusedAt(staging, Fs.rename(root, staging, fileMs))
+        refusedAt(staging, Fs.rename(root, staging, Refusal.fileMs))
     });
-    withdrawnUnless(staging, refusedAt(private, Fs.remove(private, fileMs)))
+    withdrawnUnless(staging, refusedAt(private, Fs.remove(private, Refusal.fileMs)))
 }
 
 /// A step's result, and where it failed, what it staged at `staging`
@@ -368,7 +368,7 @@ export fn withdrawnUnless(staging : Path,
         Right(_) ->
             Right(Unit)
       | Left(refusal) ->
-            match Either.andThen(refusedAt(staging, Fs.stat(staging, fileMs)), removed) {
+            match Either.andThen(refusedAt(staging, Fs.stat(staging, Refusal.fileMs)), removed) {
                 Right(_) -> Left([refusal])
               | Left(withdrawal) -> Left([refusal, withdrawal])
             }
@@ -388,7 +388,7 @@ fn copied(directory : Path, root : Path, unpacked : Unpacked) : Either(String, U
                 Some(parent) -> parent
               | None -> fault("a path under a package's directory has a parent")
             };
-            let _ <- refusedAt(parent, Fs.makeDir(parent, fileMs));
+            let _ <- refusedAt(parent, Fs.makeDir(parent, Refusal.fileMs));
             refusedAt(path, contentCopied(under(directory, segments), path))
         }
     }
@@ -398,14 +398,14 @@ fn copied(directory : Path, root : Path, unpacked : Unpacked) : Either(String, U
 /// mode, which the host may refuse: the job sets the mode itself
 /// (`modeSet`).
 export fn contentCopied(source : Path, destination : Path) : Either(Io.Error, Unit) = {
-    let _ <- Fs.write(destination, <<>>, fileMs);
-    Fs.copy(source, destination, fileMs)
+    let _ <- Fs.write(destination, <<>>, Refusal.fileMs);
+    Fs.copy(source, destination, Refusal.fileMs)
 }
 
 /// Report §11.9: a file or a directory given its mode, or left with the one
 /// it has where the host refuses to change it, saying nothing.
 export fn modeSet(path : Path, mode : Int) : Unit = {
-    let _ = Fs.setMode(path, mode, fileMs);
+    let _ = Fs.setMode(path, mode, Refusal.fileMs);
     Unit
 }
 
@@ -418,7 +418,7 @@ fn given(root : Path, unpacked : Unpacked, modes : Modes, plain : Int) : Either(
     match unpacked {
         Made(=segments) -> {
             let path = under(root, segments);
-            refusedAt(path, Fs.makeDir(path, fileMs))
+            refusedAt(path, Fs.makeDir(path, Refusal.fileMs))
         }
       | Written(=segments, =runs) -> {
             let path = under(root, segments);
@@ -439,7 +439,7 @@ fn given(root : Path, unpacked : Unpacked, modes : Modes, plain : Int) : Either(
 // keep their modes.
 fn opened(directory : Path) : Unit = {
     modeSet(directory, 0o755);
-    match Fs.list(directory, fileMs) {
+    match Fs.list(directory, Refusal.fileMs) {
         Right(held) ->
             List.forEach(List.filter(held, fn(found) = found.kind == Fs.Directory),
                          fn(found) = opened(found.path))
@@ -470,13 +470,22 @@ export fn refusal(path : Path, error : Io.Error) : String = {
 export fn locked(lock : Path) : Either(String, Unit) =
     Either.mapLeft(hold(lock), fn(error) = "\{lock}: \{error}")
 
+/// Report §11.9: a line `--verbose` writes on standard error, as a job
+/// writes a text, and nothing without it.
+export fn sayVerbose(line : String) : Unit =
+    if isVerbose() then Io.printlnError(Refusal.controlFree(line)) else Unit
+
 //
 // The host
 //
 
+// Report §11.9: whether the job was given `--verbose`.
+foreign fn isVerbose() : Bool =
+    "ern_unpack:is_verbose/0"
+
 // Report §11.9: the archive's members as the host's `erl_tar` lists them,
 // or the host's reason for an archive it cannot read.
-foreign fn listed(bytes : Bytes) : Either(String, List(Member)) =
+foreign fn members(bytes : Bytes) : Either(String, List(Member)) =
     "ern_unpack:members/1"
 
 // Report §11.9: the names and the bytes of the archive's regular files,

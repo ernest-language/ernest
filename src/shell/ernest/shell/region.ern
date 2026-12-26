@@ -1,8 +1,8 @@
 //! The shell's live region (report §11.2), designed in
-//! docs/design/shell.md: the bottom rows of the terminal, a tail of what
-//! programs have written, the input being typed under it, and under that
-//! what `Tab` or `Shift-Tab` showed. Everything above it is the
-//! transcript, written into the terminal and scrolled by it.
+//! docs/design/shell.md: the bottom rows of the terminal, the last row of
+//! a line programs have begun and not ended, the input being typed under
+//! it, and under that what `Tab` or `Shift-Tab` showed. Everything above
+//! it is the transcript, written into the terminal and scrolled by it.
 //!
 //! Pure: each event takes the region and what happened, and gives the
 //! region after it and the bytes to write. The screen process in `shell.ern` writes
@@ -20,29 +20,22 @@
 //! room for all its rows it draws a window, the rows the screen has room
 //! for, the cursor's among them (report §11.2 *Editing*).
 
-/// What the region shows: the tail of what programs wrote, the part of a
-/// line that has arrived without its line feed, the prompt and the input
-/// being typed after it with the cursor in it, the first of the input's
-/// screen rows its window draws, the rows shown under the input, the row
-/// the cursor was left on, how many rows the tail may take, and the
-/// terminal's size. Abstract (report §4.4): the region alone keeps the tail
-/// within its rows, the cursor within what is typed and the cursor's row
-/// within the window.
+/// What the region shows: the last row of the line programs have begun
+/// and not ended, with a carriage return that came last, the prompt and
+/// the input being typed after it with the cursor in it, the first of the
+/// input's screen rows its window draws, the rows shown under the input,
+/// the row the cursor was left on, and the terminal's size. Abstract
+/// (report §4.4): the region alone keeps the line not ended within a row,
+/// the cursor within what is typed and the cursor's row within the window.
 export abstract type Region =
-    Region(tail : List(String),
-           writing : String,
+    Region(writing : String,
            prompt : String,
            typed : String,
            cursor : Int,
            windowStart : Int,
            offered : List(String),
            resting : Int,
-           rows : Int,
            size : Terminal.Size)
-
-/// Report §11.2: the tail's rows to begin with, which `:set rows n`
-/// changes and `0` takes away.
-export let defaultRows = 5
 
 // Report §11.2: the rows of an input after its first.
 let continuation = "... "
@@ -53,25 +46,20 @@ let tabStop = 8
 
 /// A region at the foot of a terminal of that size.
 export fn new(size : Terminal.Size) : Region =
-    Region(tail = [],
-           writing = "",
+    Region(writing = "",
            prompt = "",
            typed = "",
            cursor = 0,
            windowStart = 0,
            offered = [],
            resting = 0,
-           rows = defaultRows,
            =size)
 
 /// What the session says is committed as it is produced; what it leaves
 /// without a line feed is the prompt, which the input is typed after.
 export fn said(region : Region, text : String) : #(Region, String) = {
     let #(lines, rest) = split(region.prompt <> text);
-    // report §11.2: what the tail holds is committed before what the
-    // session says, so that the scrollback reads in the order the lines
-    // were written
-    painted(Region(..region, prompt = rest, tail = []), region.tail <> lines)
+    painted(Region(..region, prompt = rest), lines)
 }
 
 /// Report §11.2: a line the shell writes while an input is being typed.
@@ -79,22 +67,24 @@ export fn said(region : Region, text : String) : #(Region, String) = {
 /// the input that prompt belongs to is still being typed; what the
 /// session says takes the prompt with it, an input having finished.
 export fn noted(region : Region, text : String) : #(Region, String) =
-    painted(Region(..region, tail = []), region.tail <> [text])
+    painted(region, [text])
 
-/// What a program writes goes to the tail. A line the tail no longer has
-/// room for is committed as it leaves, so the terminal's scrollback holds
-/// every line in the order it was written. A line adds to the tail each
-/// row it fills at the screen's width, as the terminal would wrap it, and
-/// one not yet ended keeps its last row back, since only that row can
-/// still change; so the region holds a row of it at most.
+/// Report §11.2 *Printing*: what a program writes is committed as each line
+/// ends, so the terminal's scrollback holds every line in the order it was
+/// written. A line is committed as the rows it fills at the screen's width,
+/// as the terminal would wrap it, and one not yet ended keeps its last row
+/// back, since only that row can still change; so the region holds a row
+/// of it at most. A carriage return that came last is kept with that row,
+/// since a line feed may follow it in the next write.
 export fn wrote(region : Region, text : String) : #(Region, String) = {
     let #(lines, rest) = split(region.writing <> text);
     let ended = List.flatMap(lines, fn(line) = {
-        let #(rows, last) = filled(line, region.size.columns);
+        let #(rows, last) = filled(shown(line), region.size.columns);
         rows <> [last]
     });
-    let #(rows, left) = filled(rest, region.size.columns);
-    aged(Region(..region, tail = region.tail <> ended <> rows, writing = left), [])
+    let #(rows, left) = filled(shown(rest), region.size.columns);
+    let returned = if String.endsWith(rest, "\r") then "\r" else "";
+    painted(Region(..region, writing = left <> returned), ended <> rows)
 }
 
 /// The line being typed, where the cursor is in it, and the rows shown
@@ -125,11 +115,11 @@ fn committed(region : Region, prompt : String) : #(Region, String) =
     match region {
         // nothing typed and no prompt, an empty line entered or abandoned
         // while an input runs, leaves no row
-        Region(=tail, prompt = "", typed = "") ->
-            painted(Region(..region, cursor = 0, offered = [], tail = []), tail)
-      | Region(=tail) ->
-            painted(Region(..region, =prompt, typed = "", cursor = 0, offered = [], tail = []),
-                    tail <> inputRows(region))
+        Region(prompt = "", typed = "") ->
+            painted(Region(..region, cursor = 0, offered = []), [])
+      | _ ->
+            painted(Region(..region, =prompt, typed = "", cursor = 0, offered = []),
+                    inputRows(region))
     }
 
 /// Report §11.2: the session has taken an input, so the prompt it said is
@@ -142,19 +132,14 @@ export fn taken(region : Region) : #(Region, String) =
     else
         painted(Region(..region, prompt = ""), [])
 
-/// The screen's size has changed; the tail and the input may no longer fit.
+/// The screen's size has changed; the input may no longer fit.
 export fn resized(region : Region, size : Terminal.Size) : #(Region, String) =
-    aged(Region(..region, =size), [])
+    painted(Region(..region, =size), [])
 
 /// Report §11.2: the columns of the terminal the region is painted on,
 /// which documentation is rendered to the width of.
 export fn columns(region : Region) : Int =
     region.size.columns
-
-/// Report §11.2: `:set rows n` gives the tail n rows, and 0 takes the
-/// tail away, which interleaves what programs write with the transcript.
-export fn rowsSized(region : Region, rows : Int) : #(Region, String) =
-    aged(Region(..region, rows = Int.max(0, rows)), [])
 
 /// Report §11.2: `C-l` gives a clean screen. What is committed stays in
 /// the terminal's scrollback; the region is painted again at the top.
@@ -165,8 +150,8 @@ export fn cleared(region : Region) : #(Region, String) = {
 
 /// Report §11.2: the bytes that take the region away where its last paint
 /// left it, for a session that ends without its screen: what was typed
-/// after the prompt and the rows shown under it go, and the tail stays
-/// where it stands. Where the input's first row is drawn and a prompt
+/// after the prompt and the rows shown under it go, and the row of a line
+/// not ended stays where it stands. Where the input's first row is drawn and a prompt
 /// stands on it, the prompt stays and the cursor goes to a fresh line
 /// under it. Otherwise the first row of the input that is drawn is erased
 /// as the region erases, and the cursor stays at its start.
@@ -177,22 +162,11 @@ export fn ending(region : Region) : String =
         let rightward = Ansi.right(column(kept) - 1);
         "\r\{upward}\{rightward}\{Ansi.clearBelow}\n"
     } else
-        erase(region.resting - List.size(tailRowsOf(region)))
+        erase(region.resting - List.size(writingRows(region)))
 
 //
 // Committing and drawing
 //
-
-// A line the tail no longer has room for is committed as it leaves, so
-// that a tail made shorter, or a screen made smaller, loses nothing.
-fn aged(region : Region, commits : List(String)) : #(Region, String) = {
-    let Region(=tail) = region;
-    let over = List.size(tail) - rowsGiven(region);
-    if over <= 0 then
-        painted(region, commits)
-    else
-        painted(Region(..region, tail = List.drop(tail, over)), commits <> List.take(tail, over))
-}
 
 // Erase the region, commit what has left it, paint it again: one write,
 // so that a redraw is never seen half done. The window is moved first,
@@ -224,14 +198,12 @@ fn written(lines : List(String)) : String =
 fn paint(rows : List(String), row : Int, column : Int) : String =
     String.join(rows, "\n") <> Ansi.up(List.size(rows) - 1 - row) <> "\r" <> Ansi.right(column - 1)
 
-// The region's rows: the tail, the input's rows its window draws, and
-// what is shown under them. Each is painted with its tabs already spaces,
+// The region's rows: the row of the line not ended, the input's rows its
+// window draws, and what is shown under them. Each is painted with its tabs already spaces,
 // since a row is placed by its columns and a tab's width depends on
 // where it falls.
 fn rowsOf(region : Region) : List(String) =
-    List.map(tailRowsOf(region), fn(line) = clip(expand(line), region.size.columns))
-        <> drawnInput(region)
-        <> offeredRows(region)
+    writingRows(region) <> drawnInput(region) <> offeredRows(region)
 
 // Report §11.2 *Editing*: the input's screen rows the region draws, its
 // window's.
@@ -239,9 +211,9 @@ fn drawnInput(region : Region) : List(String) =
     List.take(List.drop(screenInput(region), region.windowStart), windowRows(region))
 
 // Report §11.2: the rows the input and what is shown under it share, the
-// screen's less the tail's.
+// screen's less the row of the line not ended.
 fn sharedRows(region : Region) : Int =
-    region.size.rows - List.size(tailRowsOf(region))
+    region.size.rows - List.size(writingRows(region))
 
 // Report §11.2: the rows of the input's window. With nothing shown under
 // the input it is every shared row. With something shown it is what the
@@ -312,8 +284,8 @@ fn fitting(lines : List(List(String)), room : Int) : List(List(String)) =
             if List.size(rows) > room then [] else rows :: fitting(rest, room - List.size(rows))
     }
 
-// A line cut into rows of the screen's width, as `filled` cuts a line
-// the tail is given, each tab drawn to the next stop of its own row, as
+// A line cut into rows of the screen's width, as `filled` cuts a line a
+// program writes, each tab drawn to the next stop of its own row, as
 // the terminal draws it, and each row clipped at the edge (`clip`).
 fn wrapped(line : String, width : Int) : List(String) =
     if width < 1 then
@@ -355,12 +327,15 @@ fn isFinal(grapheme : String) : Bool =
       | _ -> false
     }
 
-fn tailRowsOf(region : Region) : List(String) = {
-    let all = if String.isEmpty(region.writing) then
-        region.tail
+// Report §11.2: the row of the line programs have begun and not ended,
+// none where it shows nothing, and drawn only where the screen has a row
+// for it beside the input's.
+fn writingRows(region : Region) : List(String) = {
+    let row = shown(region.writing);
+    if String.isEmpty(row) || region.size.rows < 2 then
+        []
     else
-        region.tail <> [region.writing];
-    List.drop(all, Int.max(0, List.size(all) - rowsGiven(region)))
+        [clip(expand(row), region.size.columns)]
 }
 
 // Report §11.2: an input may span lines, the first typed after the
@@ -402,16 +377,11 @@ fn controlPicture(code : Int) : String =
       | None -> fault("the control pictures U+2400 to U+241F are characters")
     }
 
-// The rows the tail is given: what `:set rows` asks for, and never more
-// than the screen has room for, the input having the last word.
-fn rowsGiven(region : Region) : Int =
-    Int.min(region.rows, Int.max(0, region.size.rows / 2 - 1))
-
 // The row of the region the cursor rests on, counted from the region's
-// first: the tail's rows, and the rows of the input's window before the
-// cursor's.
+// first: the row of the line not ended, and the rows of the input's window
+// before the cursor's.
 fn resting(region : Region) : Int =
-    List.size(tailRowsOf(region)) + cursorRow(region) - region.windowStart
+    List.size(writingRows(region)) + cursorRow(region) - region.windowStart
 
 // The input's screen row the cursor is on: the screen rows of the input's
 // lines before the cursor's, and the rows the cursor's own line wraps onto
@@ -489,8 +459,8 @@ fn clipping(graphemes : List(String),
     }
 
 // The rows a line fills at the screen's width, as the terminal wraps it,
-// and what is left of it: the one row cutter, of the tail's lines, the
-// input's and what is shown under it. A grapheme wider than what is left
+// and what is left of it: the one row cutter, of the lines programs write,
+// the input's and what is shown under it. A grapheme wider than what is left
 // of a row begins the next, but for the first, which a row always takes,
 // so a narrow screen moves on, and a tab takes the columns to its stop and
 // never passes the edge. A row after the first begins with the escape
@@ -535,13 +505,25 @@ fn filling(graphemes : List(String),
 fn styled(style : String, escape : String) : String =
     if escape == "\u{1b}[0m" || escape == "\u{1b}[m" then "" else style <> escape
 
-// The text up to each line feed, and what is left without one.
-fn split(text : String) : #(List(String), String) =
-    match String.lastIndexOf(text, "\n") {
-        None ->
-            #([], text)
-      | Some(index) ->
-            #(String.split(String.slice(text, 0, index), "\n"), String.drop(text, index + 1))
+// Report §11.2 *Printing*: the text up to each line feed, and what is
+// left without one. A carriage return and a line feed are one grapheme,
+// which a search for a line feed alone does not find (Appendix E.5), so
+// the text is split at the pair first, and each part at a line feed.
+fn split(text : String) : #(List(String), String) = {
+    let parts = List.flatMap(String.split(text, "\r\n"), fn(part) = String.split(part, "\n"));
+    match List.last(parts) {
+        Some(rest) -> #(List.dropLast(parts, 1), rest)
+      | None -> fault("a split gives one part at least")
+    }
+}
+
+// Report §11.2 *Printing*: what a line shows, the text after its last
+// carriage return that text follows, which takes the place of what the
+// line held before. A carriage return that ends the line shows nothing.
+fn shown(line : String) : String =
+    match List.reverse(List.filter(String.split(line, "\r"), fn(part) = !String.isEmpty(part))) {
+        last :: _ -> last
+      | [] -> ""
     }
 
 //
@@ -679,7 +661,7 @@ let enteredTakesItAway =
     })
 
 // docs/design/shell.md *Width*: a row shown under the input wraps at the
-// edge as a line of the tail does, and one it wraps onto after a reset
+// edge as a line a program writes does, and one it wraps onto after a reset
 // begins with no style.
 let offerWraps = Test.Case(name = "a row shown under the input wraps at the edge", run = fn() = {
     let #(region, _) = said(new(Terminal.Size(rows = 24, columns = 6)), "> ");
@@ -691,7 +673,7 @@ let offerWraps = Test.Case(name = "a row shown under the input wraps at the edge
 
 // docs/design/shell.md *Width*: a row the input or what is shown under it
 // wraps onto begins with the escape sequences since the last reset, as a
-// row of the tail does: the style in force for a row cut inside a styled
+// row a program writes does: the style in force for a row cut inside a styled
 // run, and nothing for one cut after a reset.
 let wrapKeepsColor = Test.Case(name = "a wrapped row begins with the style in force", run = fn() = {
     let styled = wrapped("\u{1b}[1mab\u{1b}[32mcdefgh\u{1b}[0m", 6);
@@ -752,15 +734,19 @@ let fillsTheWidth =
         Test.equal(#(rowsOf(region), resting(region), column(region)), #(["> abcdefgh", ""], 1, 1))
     })
 
-let unendedRows =
-    Test.Case(name = "a line not yet ended gives the tail each row it fills", run = fn() = {
-        let region = new(Terminal.Size(rows = 24, columns = 10));
-        let #(region, _) = wrote(region, "abcdefghijklmnopqrstuvwxy");
-        let #(begun, _) = wrote(new(Terminal.Size(rows = 24, columns = 10)), "abcdefg");
-        let #(continued, _) = wrote(begun, "hijklm");
-        Test.equal(#(tailRowsOf(region), tailRowsOf(continued)),
-                   #(["abcdefghij", "klmnopqrst", "uvwxy"], ["abcdefghij", "klm"]))
-    })
+// Report §11.2 *Printing*: of a line not ended, each row it has filled is
+// committed, and the region keeps its last.
+let unendedRows = Test.Case(name = "a line not yet ended commits each row it fills", run = fn() = {
+    let region = new(Terminal.Size(rows = 24, columns = 10));
+    let #(region, bytes) = wrote(region, "abcdefghijklmnopqrstuvwxy");
+    let #(begun, _) = wrote(new(Terminal.Size(rows = 24, columns = 10)), "abcdefg");
+    let #(continued, more) = wrote(begun, "hijklm");
+    Test.equal(#(String.contains(bytes, "\rabcdefghij\nklmnopqrst\nuvwxy"),
+                 rowsOf(region),
+                 String.contains(more, "\rabcdefghij\nklm"),
+                 rowsOf(continued)),
+               #(true, ["uvwxy", ""], true, ["klm", ""]))
+})
 
 // A regression test: a tab on a row the input wrapped onto was counted
 // from the start of the line, where the terminal counts from the row's.
@@ -772,11 +758,73 @@ let wrappedTab =
                    #(["> abcdefgh", "ij      x"], 1, 10))
     })
 
+// Report §11.2 *Printing*: each line a program ends is written above the
+// region as it ends, and the region keeps the last row of the line not
+// ended. A regression test: of six lines and a seventh not ended, the
+// second was drawn nowhere until the next input.
+let endedAtOnce =
+    Test.Case(name = "a line a program ends is written above the region at once", run = fn() = {
+        let #(region, bytes) = wrote(prompted(), "one\ntwo\nthree\nfour\nfive\nsix\nname? ");
+        Test.equal(#(bytes, rowsOf(region)),
+                   #("\r\u{1b}[2K\u{1b}[1C\u{1b}[J\rone\n"
+                         <> "two\n"
+                         <> "three\n"
+                         <> "four\n"
+                         <> "five\n"
+                         <> "six\n"
+                         <> "name? \n"
+                         <> "> \r\u{1b}[2C",
+                     ["name? ", "> "]))
+    })
+
+// Report §11.2 *Printing*: a carriage return before a line feed shows
+// nothing, in one write and apart in two. A regression test: a text whose
+// lines ended so was taken for a line not ended, and written again at each
+// key.
+let carriageReturnLineFeed =
+    Test.Case(name = "a carriage return before a line feed shows nothing", run = fn() = {
+        let #(region, once) = wrote(prompted(), "hello\r\nthird\r\n");
+        let #(_, key) = edited(region, "1", 1, []);
+        let #(begun, _) = wrote(prompted(), "hello\r");
+        let #(ended, apart) = wrote(begun, "\nthird\r\n");
+        Test.equal(#(once, key, rowsOf(begun), rowsOf(ended), apart),
+                   #("\r\u{1b}[2K\u{1b}[1C\u{1b}[J\rhello\nthird\n> \r\u{1b}[2C",
+                     "\r\u{1b}[2K\u{1b}[1C\u{1b}[J\r> 1\r\u{1b}[3C",
+                     ["hello", "> "],
+                     ["> "],
+                     "\r\u{1b}[1A\u{1b}[2K\u{1b}[1C\u{1b}[J\rhello\nthird\n> \r\u{1b}[2C"))
+    })
+
+// Report §11.2 *Printing*: the text after any other carriage return takes
+// the place of what its line held, in a line ended and in one not ended. A
+// regression test: a progress line drawn with carriage returns was cut into
+// rows at the screen's width, as if the return moved nothing.
+let carriageReturn =
+    Test.Case(name = "the text after a carriage return takes the place of its line", run = fn() = {
+        let #(region, bytes) =
+            List.foldLeft(List.range(1, 10),
+                          #(promptedOn(24, 30), ""),
+                          fn(#(acc, written), step) = {
+                              let bar = String.repeat("#", step) <> String.repeat(" ", 10 - step);
+                              let percent = step * 10;
+                              let #(next, more) = wrote(acc, "\r[\{bar}] \{percent} percent done");
+                              #(next, written <> more)
+                          });
+        let #(_, ended) = wrote(prompted(), "loading\rdone\nabc\r\r\n");
+        // each write paints two rows, a line feed between them, and commits
+        // none
+        Test.equal(#(rowsOf(region), List.size(String.split(bytes, "\n")), ended),
+                   #(["[##########] 100 percent done", "> "],
+                     11,
+                     "\r\u{1b}[2K\u{1b}[1C\u{1b}[J\rdone\nabc\n> \r\u{1b}[2C"))
+    })
+
 // A regression test: an ended line was cut off at the screen's edge.
-let endedRows = Test.Case(name = "an ended line gives the tail each row it fills", run = fn() = {
-    let #(region, _) =
+let endedRows = Test.Case(name = "an ended line is committed as each row it fills", run = fn() = {
+    let #(region, bytes) =
         wrote(new(Terminal.Size(rows = 24, columns = 10)), "abcdefghijklmnopqrstuvwxy\nz\n");
-    Test.equal(tailRowsOf(region), ["abcdefghij", "klmnopqrst", "uvwxy", "z"])
+    Test.equal(#(String.contains(bytes, "\rabcdefghij\nklmnopqrst\nuvwxy\nz\n"), rowsOf(region)),
+               #(true, [""]))
 })
 
 let unendedStyle =
@@ -864,14 +912,14 @@ let shorterInput = Test.Case(name = "an input made shorter moves the window back
                #(2, 1, 2, 0, ["> 1", "... 2", "... 3", "... 4", "... 5"]))
 })
 
-// Report §11.2 *Editing*, *Printing*: the window takes the rows under what
-// programs have written.
-let keepsTheTail =
-    Test.Case(name = "what programs wrote keeps its rows above the window", run = fn() = {
-        let #(region, _) = edited(tailed(), numbered(10), 20, []);
+// Report §11.2 *Editing*, *Printing*: the window takes the rows under the
+// row of a line programs have not ended.
+let keepsTheUnended =
+    Test.Case(name = "a line not ended keeps its row above the window", run = fn() = {
+        let #(region, _) = edited(begun(), numbered(14), String.size(numbered(14)), []);
         Test.equal(#(rowsOf(region), resting(region)),
-                   #(["t1", "t2", "t3", "t4", "t5"]
-                         <> ["... 4", "... 5", "... 6", "... 7", "... 8", "... 9", "... 10"],
+                   #(["t5", "... 4", "... 5", "... 6", "... 7", "... 8", "... 9"]
+                         <> ["... 10", "... 11", "... 12", "... 13", "... 14"],
                      11))
     })
 
@@ -948,11 +996,11 @@ let erasesFromOneColumnIn =
 
 // Report §11.2: under a window the input's first row is not drawn, so the
 // region ends at the start of the first row of the input that is, which it
-// erases as it erases itself, and the tail stays.
+// erases as it erases itself, and the row of a line not ended stays.
 let endsUnderAWindow =
     Test.Case(name = "under a window the region ends at its first row of the input", run = fn() = {
-        let #(region, _) = edited(tailed(), numbered(10), 20, []);
-        Test.equal(ending(region), "\r\u{1b}[6A\u{1b}[2K\u{1b}[1C\u{1b}[J\r")
+        let #(region, _) = edited(begun(), numbered(14), String.size(numbered(14)), []);
+        Test.equal(ending(region), "\r\u{1b}[10A\u{1b}[2K\u{1b}[1C\u{1b}[J\r")
     })
 
 // Report §11.2 *Editing*: whatever the screen's size, the input and what
@@ -984,15 +1032,15 @@ fn overInput(rows : Int, columns : Int, text : String) : List(String) =
                      List.filterMap([[], listed(2), listed(40)],
                                     fn(shown) = paintedOver(rows, columns, text, cursor, shown)))
 
-// The case, where the redraws of that input under what programs wrote,
-// the cursor at its end and then where given, do not each paint within
+// The case, where the redraws of that input under a line programs have not
+// ended, the cursor at its end and then where given, do not each paint within
 // the screen.
 fn paintedOver(rows : Int,
                columns : Int,
                text : String,
                cursor : Int,
                shown : List(String)) : Option(String) = {
-    let #(region, _) = wrote(promptedOn(rows, columns), "t1\nt2\nt3\n");
+    let #(region, _) = wrote(promptedOn(rows, columns), "t1\nt2\nt3");
     let #(atEnd, _) = edited(region, text, String.size(text), shown);
     let #(moved, _) = edited(atEnd, text, cursor, shown);
     let within = List.all([atEnd, moved], fn(drawn) = {
@@ -1012,10 +1060,10 @@ fn promptedOn(rows : Int, columns : Int) : Region = {
     region
 }
 
-// A region of twelve rows with a prompt written and five rows of what
-// programs wrote, all the tail is given there.
-fn tailed() : Region = {
-    let #(region, _) = wrote(promptedOn(12, 80), "t1\nt2\nt3\nt4\nt5\n");
+// A region of twelve rows with a prompt written and four lines a program
+// wrote above it, and a fifth it has not ended.
+fn begun() : Region = {
+    let #(region, _) = wrote(promptedOn(12, 80), "t1\nt2\nt3\nt4\nt5");
     region
 }
 
