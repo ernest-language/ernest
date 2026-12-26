@@ -150,7 +150,7 @@ The `ErnI` and `Docs` chunks are the build's and no unit's. `ern_compile:interfa
 Three makers give the emitter a `#unit{}`:
 
 - the build, `ern_compile:compile/5`;
-- the shell's load and `Code.load`, from what a `.erc` records, `ern_compile:from_compiled/7`;
+- the shell's load and `Code.load`, from what a `.erc` records, `ern_compile:from_compiled/8`;
 - a node's arrival, `ern_arrival`, linked through the code table.
 
 All three compile through `ern_compile:compiled/2`.
@@ -384,7 +384,7 @@ The module's header comment gives each row.
 - `is_free/1`, `is_held/2`, `fresh_unit/1`, `made_beside/3` and `placement/4` name and place a unit for the shell's load and `Code.load`. `binding_keys/1` gives the values a refused load erases.
 - The host's limits (§11.2) are `counts/0`, the sums `ern_code_sums` keeps (`summed/1`), and `nearing/0`. `ern_carrier:say_limits/0` says the lines at a run's start, at each arrival and `Code.load`, and at each load of the shell's.
 
-`Code.load` (E.28, §11.2) is `ern_code_load:load/1`, run in the calling process; its header comment gives its steps. It finds each module on the run's load path, `ern_build:load_path/0`, places it through `ern_code:placement/4`, and makes a unit from forms through `ern_compile:from_compiled/7`. Its units load in one `code:atomic_load/1`, and their bindings are evaluated in an evaluator while the caller waits (`ern_rt:evaluate_load/2`), a refused load undone by `ern_rt:withdraw_load/2`.
+`Code.load` (E.28, §11.2) is `ern_code_load:load/1`, run in the calling process; its header comment gives its steps. It finds each module on the run's load path, `ern_build:load_path/0`, places it through `ern_code:placement/4`, and makes a unit from forms through `ern_compile:from_compiled/8`. Its units load in one `code:atomic_load/1`, and their bindings are evaluated in an evaluator while the caller waits (`ern_rt:evaluate_load/2`), a refused load undone by `ern_rt:withdraw_load/2`.
 
 ### The exchange and arrivals
 
@@ -478,13 +478,13 @@ The shell is an Ernest program over `Terminal`: `src/shell/ernest/shell.ern`, th
 `ern_shell` is the front end the shell reaches through `foreign fn`. It holds the session and checks an input with `ern_typecheck:check/5`, the input a module of its own (§11.2). A session's rows stand under the root of its processes (`kept/2`, `session_root/0`), and the node's modules, which every session's next input is checked against, are a row of the node's (`synced/1`, `published/1`, `node_load/2`).
 
 - `:load` places each module after the modules it uses (`#placing{}`, `needed_placed/3`, `dependency_placed/3`, `in_dependency_order/1`). A module is compiled (`compile_unit/5`), taken from its current compiled form (`current_form/4`, `compiled_unit/5`, `install_one/2`), or taken as a unit the node holds of the same code.
-- `:reload` brings each version beside the previous one and compiles again what `ern build` would (`stale_users/3`). A changed type moves to the previous version's namespace, `Counter$1` (`versioned/3`, `returned/3`), whose interface `#session.previous` holds and whose unit `#session.units` names.
+- `:reload` brings each version beside the previous one and compiles again what `ern build` would (`stale_users/2`). A loaded module with no source under the source root is its compiled form's: where its file holds another one, that form is the version (`held_form/2`). A changed type moves to the previous version's namespace, `Counter$1` (`versioned/3`, `returned/3`), whose interface `#session.previous` holds and whose unit `#session.units` names.
 - `:reload` compiles again each declaring input of three kinds (`reached_inputs/3`, `changed_aliases/3`, `compiled_again/2`, `input_text/2`, `out_of_scope/3`, §3.12):
   - one whose forms reference a changed hash;
   - one whose alias's expansion names a type that moved;
   - one that names an alias whose body changed, or an alias that `:reload` compiled again.
 - A version names its sites under its own namespace (`site_namespace/2`).
-- A load evaluates each module's bindings in an evaluator (`evaluate/4`, `ern_rt:evaluate/3`), and a reload tells every other session of the node what it compiled again (`reload_said/2`, `reloaded_by/3`). An input runs in a process chained to the session, and the file's entry point in one that heads a spawn chain of its own (`ern_rt:spawn_root/2`); the session marks its own processes (`ern_rt:own/1`, §11.2). A refused load is undone by `withdraw/2`, and a module refused again makes no unit (`kept_or_fresh/5`).
+- A load evaluates each module's bindings in an evaluator (`evaluate/4`, `ern_rt:evaluate/3`), and a reload tells every other session of the node what it loaded again (`reload_said/2`, `reloaded_by/3`). An input runs in a process chained to the session, which is sent a message where that process is killed (`ern_rt:spawn_told/3`), and the file's entry point in one that heads a spawn chain of its own (`ern_rt:spawn_root/2`); the session marks its own processes (`ern_rt:own/1`, §11.2). A refused load is undone by `withdraw/2`, and a module refused again makes no unit (`kept_or_fresh/2`).
 - A load reads the operator's sources through the session's local half, by the access the build reads in the load's extent (`source_access/1`, `ern_job:read_through/2`).
 - A session's declarations are named under its namespace, `$Session<s>`, and its inputs and holders are `$Input<s>_<n>` and `$Bindings<s>_<n>` (`session_namespace/1`, `input_namespace/2`, `redeclared/2`). A type declared again with its hash unchanged takes the later declaration's `abstract` and `derives` (`redeclared/2`, `retyped/2`, §11.2). 
 - Which of an input's units the session keeps is `is_kept/2`, and the collection that follows an input's answer `collected/1` ([`design/shell.md`](design/shell.md)'s *What the session lets go*). The input's process answers its value and what it bound, which the session binds and joins in its own process (`bound_value/3`, `collect/3`). The session keeps the checker's environment between inputs, as the reader keeps its own (`session_env/1`, `reader_session/0`). The process of an input that binds a name lives while the scope holds one (`binders/0`, `let_go/0`).

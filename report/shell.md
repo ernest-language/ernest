@@ -53,7 +53,7 @@ The process of an input that binds a name lives while a name it bound is in scop
 
 A listener, a socket, a running program, an open file or a table that an input opens, or a process it starts to end with the input's own, is owned by the input's process (Appendix D, E.17, E.18, E.21, E.23), and ends with it, but for a socket or a running program given to a process that lives on. Where a later input or `:forget` ends the process, the session says each it owned, by its site and every name the input bound: `Tcp.listen ended with l`, and `Tcp.listen ended with a, b` for an input that bound `a` and `b`.
 
-An input that faults answers with `fault: ` and the cause, its trace beneath as `ern run` writes a fault's (Appendix E.21), and one the interrupt ends with `Killed`, followed, where its process waited, by its waiting frame where the stack shows one (Appendix E.21) and, where it waited in a call, by `on` and the callee's spawn site, as a deadlock's line writes them (§12.4):
+An input that faults answers with `fault: ` and the cause, its trace beneath as `ern run` writes a fault's (Appendix E.21), and one whose process is killed with `Killed`, followed, where the interrupt killed it and its process waited, by its waiting frame where the stack shows one (Appendix E.21) and, where it waited in a call, by `on` and the callee's spawn site, as a deadlock's line writes them (§12.4):
 
 - `Killed, waiting in Deadlock.awaitDone:51`;
 - `Killed, waiting in Stuck.ask:12 on Stuck.start:9`;
@@ -84,7 +84,7 @@ A command begins with `:` and is not an Ernest function. A command that takes no
 
   After the processes a line follows for each cycle of calls without limit whose calls all began before the listing read its first process, each call's callee the next call's process and the last's the first's: `a cycle of calls without limit for 41 s: Stuck.main:14, Stuck.main:15`. It names the cycle's processes by their sites, in the calls' order from the process listed first, after the age of the cycle's youngest call, as its line gives it. The lines are in the order of the processes they begin with.
 - `:quit` leaves the shell, as `C-d` on an empty input does; an attached shell's node runs on (**The attached shell**).
-- `:reload` compiles again the loaded modules `ern build` would recompile, as **Loading and reloading** below says.
+- `:reload` brings in what has changed of the loaded modules, their sources and their compiled forms, as **Loading and reloading** below says.
 - `:set depth n`, `:set length n`, `:set rows n`, and `:set timing on` or `off` set the depth and the length a value is printed to, the rows that show what programs write, and timing; `:set` alone shows them.
 - `:type e` shows the type of the expression `e`, which is not run, and refuses a `let`, a declaration and a `use`. Of one of §3.11's five primitives it prints `a primitive: called where it is named` on a second line, and of `Code.running` that `a` is the name of a top-level `fn` and `m` its mailbox type.
 
@@ -130,7 +130,7 @@ A spawn site in the session carries the session's namespace (Appendix H) whereve
 
 It compiles the module's source under the source root, a named package's namespace aside (§11.9), or, where there is none, loads its compiled form, found under the source root first and then on the load path (§4.2). Where a compiled form of the module stands beside its source or on the load path, compiled from that source, whose digest it records, by this build of `ern`, against the interfaces the session holds, and calling no module the session holds at a unit other than its own, a reload's version among them, `:load` takes it and compiles nothing. Candidates are tried under the source root first and then in the load path's order, and the first that qualifies is taken.
 
-A compiled form of a module without a source is refused as `ern run` refuses one: one another build of `ern` wrote (§11.2), one compiled against another interface of a module it depends on, or of the standard library, than the session holds, and a file at a module's path that holds another module; and nothing is loaded. Each module it depends on that the session has not loaded is loaded the same way, and a module is compiled against the modules the session has loaded.
+A compiled form of a module without a source is refused as `ern run` refuses one: one another build of `ern` wrote (§11.2), one compiled against another interface of a module it depends on, or of the standard library, than the session holds, and a file at a module's path that holds another module; and nothing is loaded. Where a module it was compiled against another interface of is loaded, and `:reload` would bring in a change of that one, the refusal ends with `:reload`, `Twig was compiled against another Leaf; :reload brings in what has changed`. Each module it depends on that the session has not loaded is loaded the same way, and a module is compiled against the modules the session has loaded.
 
 `:load` answers with a line for the module it names and for each module it took whose source the source root holds, a module after those it depends on. A source it compiled is `Greet, compiled from greet.ern`, and a compiled form it took is `Greet, from greet.erc`, the file named from the working directory as §11.5 names one. No other module it took has a line.
 
@@ -164,7 +164,11 @@ A module the session compiled from its source, or one of the program the shell w
 
 A loaded module's source is the file at its namespace under the source root. Where one appears there for a module the session loaded from its compiled form under a later root, a library's of the toolchain's own among them, it is that module's source from then on. `:reload` compiles it where it is not the source the loaded form records, and the module then hides the later root's (§4.2), as `:load` in a new session finds it; a module §11.1 refuses is refused. A file at a taken namespace (§4.2), or at a named package's namespace or under it (§11.9), is no module's source, and `:reload` passes it over.
 
-A loaded module that depends on what a reload changes, and has no source under the source root to be compiled again from, refuses the reload: `X names what the reload changes, and the source root holds no source of it`, and nothing is reloaded.
+A loaded module with no source under the source root is its compiled form's, a named package's among them (§11.9). Where the file it was loaded from now holds another compiled form of it, `:reload` loads that one as a new version, refused as `:load` refuses one, and says so in `:load`'s words, `Leaf, from lib/leaf/build/leaf.erc`. The modules of the standard library and of the toolchain's own libraries are left as they are.
+
+Where the source such a compiled form records has changed since, as `ern test` finds it (§11.2), `:load` and `:reload` end their answer with a line that says so, `lib/leaf/build/leaf.erc was compiled from lib/leaf/src/leaf.ern, which has changed since; ern build compiles Leaf again`. Each says it of a form it took, and `:reload` of one it leaves too, in place of `no source has changed`.
+
+A loaded module that depends on what a reload changes, and has neither a source under the source root to be compiled again from nor a compiled form that has changed with it, refuses the reload: `X names what the reload changes, and the source root holds no source of it`, and nothing is reloaded.
 
 A module reloaded has two versions in the session, each its own by its hashes (§8.7): what a reload brings becomes a unit of its own, and nothing a load or a reload gave the session is unloaded while it runs. A process still running the previous version keeps it, as §6.10 requires, and so does a binding that holds a function of it.
 
@@ -261,7 +265,7 @@ What `Tab` and `Shift-Tab` show stands in the region under the input, and the ne
 
 At start the shell says `Ernest v, session n. :help for help.`, `v` the shell's version text (§11.7) and `n` the session's number on its node (**The attached shell**); an attached shell whose node runs another release of `ern` says `Ernest v, session n on ern w. :help for help.`, `w` the node's version text. Keys and a paste that arrive before the first prompt are kept, but the interrupt, and are read after it as if typed there.
 
-A shell given a file says once, at start, each module of its program whose source `:reload` would find changed (**Loading and reloading**), a line each, and compiles nothing: `greet.erc was compiled from greet.ern, which has changed since; :reload compiles it again`. The entry point runs from the compiled form given. Of a module whose source is no longer there it says nothing.
+A shell given a file says once, at start, each module of its program whose source `:reload` would find changed (**Loading and reloading**), a line each, and compiles nothing: `greet.erc was compiled from greet.ern, which has changed since; :reload compiles it again`. It says so too of a module of its program with no source under the source root, in the line `:reload` has for it. The entry point runs from the compiled form given. Of a module whose source is no longer there it says nothing.
 
 After the file's entry point is spawned, the shell runs the inputs in `$HOME/.ernest/startup`, and then, where `--config-dir` names the configuration directory, those in its `startup`, neither file required. A file's inputs are taken from its lines as line mode takes them. A file both paths name is run once. Such an input is checked and run as a typed one, a command among them, and its value is not printed; one that fails is reported with the file and the line it came from, and the session goes on. The interrupt ends a running startup input as it ends a typed one.
 
@@ -301,7 +305,7 @@ Each session says every fault of the node at its prompt (**Faults**), the node's
 
 `:load` compiles the module's source, which the shell's own node reads under the source root and ships as text, against the node's interfaces, and takes a compiled form from the node's load path alone, never one beside the source; `:reload` finds a changed source the same way, by the digest its compiled form records (§11.1).
 
-A reload by another session is said at this session's prompt as a fault is, `Counter compiled again by session 3`, a line for each module reloaded, and each binding of this session whose type the reload moved to a previous version is named as the session's own reload names it (**Loading and reloading**). The type moves at the next input, as under the session's own reload, and the session's declarations are not compiled again.
+A reload by another session is said at this session's prompt as a fault is, `Counter reloaded by session 3`, a line for each module reloaded, and each binding of this session whose type the reload moved to a previous version is named as the session's own reload names it (**Loading and reloading**). The type moves at the next input, as under the session's own reload, and the session's declarations are not compiled again.
 
 `Process.live()` on the node leaves out every *session's own process*, one the shell runs to serve the session, the session's, its reader's, its screen's, its local half's or an input's (Appendix E.21), and every evaluator, as everywhere (Appendix E.28), so `:processes` in any session lists the node's program's processes and what any session's inputs and loads spawned.
 

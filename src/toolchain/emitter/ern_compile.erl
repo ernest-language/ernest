@@ -17,7 +17,7 @@
 %% the host's compile of any unit (compiled/2).
 -module(ern_compile).
 
--export([compile/4, compile/5, interface/5, from_compiled/7, compiled/2, forms/3, forms/4,
+-export([compile/4, compile/5, interface/5, from_compiled/8, compiled/2, forms/3, forms/4,
          erl_source/3, erl_source/4, unit/5, references/1, named/2]).
 
 -include_lib("parser/include/ern_ast.hrl").
@@ -163,9 +163,11 @@ held(#interface{back_end = BackEnd} = Interface,
 %% (ern_interface:read/1, ern_canonical:read/1); linked
 %% through the interfaces Interfaces, of the modules its code names, over
 %% the prelude's environment, each module's code calling the unit Units
-%% names for its namespace, as the session links a version; and compiled
-%% with the chunks of the compiled form, its interface, its documentation
-%% and its forms, so that it is that module whatever its unit's name.
+%% names for its namespace, as the session links a version; its spawn sites
+%% named under SiteNamespace, the module's own or a reload's version's; and
+%% compiled with the chunks of the compiled form, its interface, its
+%% documentation and its forms, so that it is that module whatever its
+%% unit's name.
 %%
 %% The shell, and a node's load (ern_code_load), load so a compiled module
 %% beside another unit of its name, which no source makes again. What the
@@ -173,11 +175,12 @@ held(#interface{back_end = BackEnd} = Interface,
 %% interface the session or the node holds, so a failure here is the
 %% toolchain's.
 -spec from_compiled(binary(), ern_interface:chunk(), #recorded{}, atom(), [#interface{}],
-                    ern_typecheck:env(), #{[atom()] => atom()}) -> {ok, binary()}.
+                    ern_typecheck:env(), #{[atom()] => atom()}, [atom()]) -> {ok, binary()}.
 from_compiled(Beam, #{interface := #interface{namespace = Namespace, values = Values},
                       deps := Dependencies},
               #recorded{definitions = Definitions, foreign = Foreign,
-                        binding_order = BindingOrder}, Unit, Interfaces, Prelude, Units) ->
+                        binding_order = BindingOrder}, Unit, Interfaces, Prelude, Units,
+              SiteNamespace) ->
     Env = ern_typecheck:with_interfaces(Interfaces, Prelude),
     Scoped = ern_types:set_scope(Namespace, [], [], #{}, ern_typecheck:type_state(Env)),
     ForeignFunctions = [recorded_foreign(Declaration, Values) || Declaration <- Foreign],
@@ -201,7 +204,7 @@ from_compiled(Beam, #{interface := #interface{namespace = Namespace, values = Va
                  binding_order = BindingOrder,
                  dependencies = [unit_of(Dependency, Units) || {Dependency, _} <- Dependencies],
                  reaches = ern_canonical:unit_reaches(Definitions, Others), link = Link,
-                 code = true, form_namespace = Namespace, site_namespace = Namespace},
+                 code = true, form_namespace = Namespace, site_namespace = SiteNamespace},
     {Emitted, _} = ern_emitter:unit(Made),
     Names = [ern_interface:chunk_name(), ern_docs:chunk_name(), ern_canonical:chunk_name()],
     {ok, {_, Chunks}} = beam_lib:chunks(Beam, [binary_to_list(Name) || Name <- Names]),

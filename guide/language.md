@@ -3516,6 +3516,8 @@ A name that is the only candidate is completed and shown under the line with its
 
 `:reload` compiles and loads again each loaded module whose source has changed. It also compiles and loads again each loaded module that depends on a changed interface, or whose code references a changed definition. Where one of them does not compile, `:reload` loads none of them. A declaration made in the session that references what changed is compiled again too. If it no longer compiles, it leaves scope, and the reload goes on (report §11.2).
 
+A module with no source under the source root, one of a package or of `--load-path`, is its compiled form's. Once `ern build` has built it again, `:reload` loads the new form, and says `Leaf, from lib/leaf/build/leaf.erc`. Where its source has changed and is not built, `:load` and `:reload` say so, and `ern build` is what compiles it.
+
 `:load` and `:reload` both evaluate a module's top-level bindings, so a service the module declares starts. After a reload, a service of the new version runs beside the old one. Where the process of the new version offers a service, as the counter does in §8.2, *The program's end*, it finds the service held by the process of the old version. It waits for that process to end, and then takes the service.
 
 `kill(Process.fromAddress(old))` ends the old process, where `old` is its address, held by a binding made before the reload. The old process also ends at a request of its protocol that makes it first write what it keeps. The service moves to the new process at the old process's `Down`. A `kill` loses what the old process counted since it last wrote, so a service that must lose nothing writes at each change, or on request.
@@ -3694,7 +3696,7 @@ $ ern run build/main.erc
 to be or not
 ```
 
-The entry names the package and the version the checkout's `VERSION` holds, `{"name": "leaf", "version": "1.2.0"}`. It needs no `url` and no `sha256`, since `ern unpack` skips a package that stands at its entry's version. `ern build src` writes the checkout's own `build`, `../leaf/build`, before the program's, so an edit in the checkout is in the program's next build.
+The entry names the package and the version the checkout's `VERSION` holds, `{"name": "leaf", "version": "1.2.0"}`. It needs no `url` and no `sha256`, since `ern unpack` skips a package that stands at its entry's version. `ern build src` writes the checkout's own `build`, `../leaf/build`, before the program's, so an edit in the checkout is in the program's next build. A shell's session takes it from there at its next `:reload` (§9.3).
 
 When the checkout's `VERSION` moves on, the build refuses the link until the entry follows it:
 

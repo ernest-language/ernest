@@ -21,7 +21,7 @@
          given_source_root/0, attach_to/0, say_end/1, is_same_file/2, command_word/1,
          needs_more/1,
          opening/1, check/3, check_type/3,
-         is_unit/1, type_text/1, spawn_input/4, going/0, let_go/0, waiting/1, show/3,
+         is_unit/1, type_text/1, spawn_input/5, going/0, let_go/0, waiting/1, show/3,
          bindings/1, slot/1,
          names/0,
          session_names/0, browse_names/0, session_texts/0, segment/1, component/1, forget/2,
@@ -468,16 +468,16 @@ number(#session{number = Number}) ->
     Number.
 
 %% Report §11.2 *The attached shell*: what the session says of a reload by
-%% the session numbered By, which compiled Modules again: a line for each,
-%% `Counter compiled again by session 3`, and each of the session's
-%% bindings whose type the reload moved to a previous version named as the
-%% session's own reload names it, once the session has taken the node's
-%% modules as they stand, the moves of an input checked meanwhile among
-%% what it names (synced/1).
+%% the session numbered By, which loaded Modules again, each compiled or its
+%% other compiled form taken: a line for each, `Counter reloaded by session
+%% 3`, and each of the session's bindings whose type the reload moved to a
+%% previous version named as the session's own reload names it, once the
+%% session has taken the node's modules as they stand, the moves of an input
+%% checked meanwhile among what it names (synced/1).
 -spec reloaded_by(#session{}, pos_integer(), [binary()]) -> {#session{}, [binary()]}.
 reloaded_by(Session, By, Modules) ->
     #session{moved = Moved} = Synced = synced(Session),
-    Lines = [<<Module/binary, " compiled again by session ", (integer_to_binary(By))/binary>>
+    Lines = [<<Module/binary, " reloaded by session ", (integer_to_binary(By))/binary>>
              || Module <- Modules] ++ Moved,
     {keep_session(Synced#session{moved = []}), Lines}.
 
@@ -759,7 +759,7 @@ command_word(Path) ->
 
 %% Report §11.2: at a terminal the shell takes another line where the
 %% parser cannot finish the input. Every reading is tried, the expression,
-%% the declarations and a `let` with a pattern, as `input/1` tries them: an
+%% the declarations and a `let` with a pattern, as input/2 tries them: an
 %% input that could still become any of them is unfinished, one whose last
 %% token is a `.` among them. Report
 %% §11.2's **Inputs**: one that begins with `use` and is read as an
@@ -1171,7 +1171,7 @@ named_let(#let_declaration{span = Span, name = Name, annotation = Annotation, bo
 
 %% `export fn '$input'() = <the input>`, the entry point of §8.1; for a
 %% `let` with `<-`, `export fn '$input'('$rest') = <the input>`, the rest
-%% the session stands for (pattern_let/2).
+%% the session stands for (pattern_let/3).
 input_entry({arrow, _}, Expr) ->
     Span = {1, 1, {1, 1}},
     [#fn_declaration{span = Span, export = true, name = ?ENTRY,
@@ -1298,8 +1298,7 @@ checked_interfaces(#session{interfaces = Interfaces, previous = Previous}) ->
 %% and those come added; and where any other interface changed, a load's,
 %% a reload's or another session's, it is made again. It holds what those
 %% interfaces fix, and goes with them, or with the session; the session's
-%% row holds none (keep_session/1). The reader's sessions are its row's,
-%% and make one for each check.
+%% row holds none (keep_session/1).
 session_env(#session{interfaces = Interfaces, previous = Previous, env = Kept} = Session) ->
     Env = case Kept of
               {Interfaces, Previous, Same} ->
@@ -1550,7 +1549,8 @@ entry_body(Typed) ->
 %% session, so that what it starts writes to the session's screen through
 %% the session's row (start/6) and is the node's once the session detaches;
 %% the outcome goes to `Address`, so the shell's reader stays live and the
-%% address is what an interruption kills.
+%% address is what an interruption kills. A process that is killed sends no
+%% outcome, and the session is sent Killed then, once it has ended.
 %%
 %% The unit is compiled, loaded and recorded here, in the session's
 %% process, and the input's process is given what it needs to compute its
@@ -1567,10 +1567,10 @@ entry_body(Typed) ->
 %% has then made nothing, and the session it answers beside the fault has
 %% its number to give again, as a collection gives an unloaded input's
 %% (collected/1, report §2.3), so that a full table costs no atoms.
--spec spawn_input(#session{}, #checked{}, integer(), term()) ->
+-spec spawn_input(#session{}, #checked{}, integer(), term(), term()) ->
           {'Right', ern_rt:address()} | {'Left', {#session{}, binary()}}.
-spawn_input(Session, #checked{namespace = Namespace} = Checked, Serial, Address) ->
-    try {'Right', input_spawned(Session, Checked, Serial, Address)}
+spawn_input(Session, #checked{namespace = Namespace} = Checked, Serial, Address, Killed) ->
+    try {'Right', input_spawned(Session, Checked, Serial, Address, Killed)}
     catch
         error:system_limit ->
             {'Left', {Session#session{free = Session#session.free ++ [Namespace]},
@@ -1580,7 +1580,7 @@ spawn_input(Session, #checked{namespace = Namespace} = Checked, Serial, Address)
 input_spawned(Session, #checked{namespace = Namespace, typed = Typed, interface = Interface,
                               env = Env, type = Type, binds = Binds,
                               site = {InputName, Offset}} = Checked,
-            Serial, Address) ->
+            Serial, Address, Killed) ->
     Descriptor = ern_descriptor:describe(Type, Env, []),
     Plan = binding_plan(Binds, Type, Env),
     Build = (build_holding(Plan, Namespace))#{source_hash => <<>>, deps => [],
@@ -1632,7 +1632,7 @@ input_spawned(Session, #checked{namespace = Namespace, typed = Typed, interface 
                Binder =:= none orelse bound_lives(ern_rt:process_of(Address))
            end,
     Site = <<InputName/binary, ":", (integer_to_binary(1 + Offset))/binary>>,
-    Input = try ern_rt:spawn(Body, Site)
+    Input = try ern_rt:spawn_told(Body, Killed, Site)
             catch
                 error:system_limit:Stack ->
                     unspawned(ErlangModule, Namespace, KeptNeeds),
@@ -1648,7 +1648,7 @@ input_spawned(Session, #checked{namespace = Namespace, typed = Typed, interface 
 %% the needs the session keeps are as they were before it was recorded,
 %% and its unit is deleted, out of the code table, and forgotten, as a
 %% collection lets an input's go (collected/1); its number goes back with
-%% the session spawn_input/4 answers.
+%% the session spawn_input/5 answers.
 unspawned(ErlangModule, Namespace, KeptNeeds) ->
     forgotten({input_text, Namespace}),
     keep(kept_needs, KeptNeeds),
@@ -2066,18 +2066,18 @@ bindings(#session{scope = Scope} = Session) ->
 
 %% Report §11.2: what may stand where the cursor is, which the parser
 %% knows and nothing else does: it says what it wanted where it stopped
-%% (§11.5's diagnostic carries the tag). Both readings are tried, as
-%% `input/2` tries them, declarations as an input's. Completion decides
-%% for itself which kinds of name a slot admits; this only answers the
-%% slot, an
-%% `Ernest.Shell.Complete.Slot`.
+%% (§11.5's diagnostic carries the tag). Every reading is tried, the
+%% expression, the declarations and a `let` with a pattern or a `<-`, as
+%% input/2 tries them. Completion decides for itself which kinds of name a
+%% slot admits; this only answers the slot, an `Ernest.Shell.Complete.Slot`.
 -spec slot(binary()) -> atom() | {'Fields', [{'Name', binary(), atom(), binary()}]}.
 slot(Before) ->
     %% a line being typed is read and not run, so reading it makes no name:
     %% the host keeps a name for ever, and a `Tab` is pressed at every word
     Read = [no_new_names],
     case [What || {true, What} <- [wanted(ern_parser:parse_expr(Before, Read)),
-                                   wanted(ern_parser:parse_string(Before, [input | Read]))],
+                                   wanted(ern_parser:parse_string(Before, [input | Read])),
+                                   wanted(ern_parser:parse_statement(Before, Read))],
                   What =/= undefined] of
         [What | _] -> slot_for(What);
         [] -> 'Expression'
@@ -2365,7 +2365,7 @@ module_names(#interface{namespace = Namespace, types = Types, values = Values,
                length(QualifiedName) =:= length(Namespace) + 1,
                ern_canonical:member_of(QualifiedName) =:= none,
                Text <- [ern_namespace:text(QualifiedName)]]
-        ++ lists:append([type_names(QualifiedName, TypeInfo, TypeState)
+        ++ lists:append([names_of_type(QualifiedName, TypeInfo, TypeState)
                          || {QualifiedName, TypeInfo} <- maps:to_list(Types)])
         %% report §11.2: an alias is listed with `type alias`
         ++ [name('Type', Text, "type alias " ++ Text)
@@ -2374,7 +2374,7 @@ module_names(#interface{namespace = Namespace, types = Types, values = Values,
 
 %% A type in scope and, unless it is abstract, its constructors, each named
 %% in the type's namespace.
-type_names(QualifiedName, #type_info{constructors = Constructors} = TypeInfo, TypeState) ->
+names_of_type(QualifiedName, #type_info{constructors = Constructors} = TypeInfo, TypeState) ->
     Text = ern_namespace:text(QualifiedName),
     Namespace = lists:droplast(QualifiedName),
     [name('Type', Text, type_keyword(TypeInfo) ++ "type " ++ Text)
@@ -2394,21 +2394,21 @@ scheme_line(Text, QualifiedName, Session, TypeState) ->
     end.
 
 type_info(QualifiedName, #session{interfaces = Interfaces}) ->
-    case [TypeInfo || #interface{types = Types} <- Interfaces,
-                      #{QualifiedName := TypeInfo} <- [Types]] of
-        [] -> none;
-        TypeInfos -> lists:last(TypeInfos)
-    end.
+    latest([TypeInfo || #interface{types = #{QualifiedName := TypeInfo}} <- Interfaces]).
+
+%% What the latest of the interfaces that hold a name says of it, Found
+%% being what each of them says, in their order; none where none does.
+latest([]) -> none;
+latest(Found) -> lists:last(Found).
 
 name_text({MemberOf, Name}) -> atom_to_list(MemberOf) ++ "." ++ atom_to_list(Name);
 name_text(Name) -> atom_to_list(Name).
 
 scheme(QualifiedName, #session{interfaces = Interfaces}) ->
-    case [Scheme || #interface{values = Values} <- Interfaces,
-                    #{QualifiedName := Scheme} <- [Values]] of
-        [] -> none;
-        Schemes -> {ok, lists:last(Schemes)}
-    end.
+    scheme_among(QualifiedName, Interfaces).
+
+scheme_among(QualifiedName, Interfaces) ->
+    latest([{ok, Scheme} || #interface{values = #{QualifiedName := Scheme}} <- Interfaces]).
 
 %% The state a session name's type is printed under: the session's types
 %% print unqualified, as they do in an input (report §11.2), and a prelude
@@ -2494,7 +2494,7 @@ constructors(QualifiedName, ScopeConstructors, #session{interfaces = Interfaces}
              maps:get(Name, ScopeConstructors, none) =:= ConstructorQualifiedName].
 
 %% Report §11.2, §4.2: the exports of a module in scope, its types, each
-%% as its page's code block writes it (page_lines/3), and then its values,
+%% as its page's code block writes it (page_lines/4), and then its values,
 %% each with its type as §11.5 prints it; the prelude's, and
 %% the prelude's functions under a namespace that is no module's, `Address`
 %% (§9).
@@ -2601,13 +2601,17 @@ member_lines([{Type, Form} | Rest], _) ->
 
 value_line(QualifiedName, #scheme{type = {tfn, _, _, _}} = Scheme, Params, TypeState)
   when is_list(Params) ->
-    %% report §11.4: a parameter written as a pattern with no `as` is
-    %% `_ : Plan`
-    Written = ern_docs:written_params(Params),
-    {Head, Marked, Rest} = ern_types:format_call(Scheme, Written, length(Written), TypeState),
-    [browsed_name(QualifiedName, TypeState), Head, Marked, Rest];
+    call_line(browsed_name(QualifiedName, TypeState), Scheme, Params, TypeState);
 value_line(QualifiedName, Scheme, _, TypeState) ->
     [browsed_name(QualifiedName, TypeState), " : ", ern_types:format_scheme(Scheme, TypeState)].
+
+%% Report §11.4: a function's line, as its page writes its declaration:
+%% Text, which names it, and each parameter's name beside its type, one
+%% written as a pattern with no `as` `_ : Plan`.
+call_line(Text, Scheme, Params, TypeState) ->
+    Written = ern_docs:written_params(Params),
+    {Head, Marked, Rest} = ern_types:format_call(Scheme, Written, length(Written), TypeState),
+    [Text, Head, Marked, Rest].
 
 %% Report §11.2's **Printing**: a module's name as the state prints a type
 %% of its module, in the session's names under session_printing/2's.
@@ -2766,13 +2770,9 @@ type_line(Name, QualifiedName, Session) ->
         _ -> "type alias " ++ atom_to_list(Name)
     end.
 
-%% An alias by its qualified name, as the latest interface that holds it
-%% has it, or none.
+%% An alias by its qualified name, or none.
 alias_info(QualifiedName, #session{interfaces = Interfaces}) ->
-    case [AliasInfo || #interface{aliases = #{QualifiedName := AliasInfo}} <- Interfaces] of
-        [] -> none;
-        AliasInfos -> lists:last(AliasInfos)
-    end.
+    latest([AliasInfo || #interface{aliases = #{QualifiedName := AliasInfo}} <- Interfaces]).
 
 %% Report §11.2: the word a type's declaration begins with before `type`,
 %% as its declaration writes it; a built-in type, which the checker holds
@@ -2884,8 +2884,7 @@ not_module(Text) ->
 %% and none of them reaches the terminal as itself, and every other
 %% character, a backslash and any other format character among them, as
 %% itself. It holds the same rule as `escaped` in `shell.ern`, for the
-%% lines the session's Erlang writes, both until the shell's escape takes
-%% every format character.
+%% lines the session's Erlang writes.
 -spec escaped(unicode:unicode_binary()) -> unicode:unicode_binary().
 escaped(Text) ->
     ern_literal:escaped(Text, fun escaped_char/1, <<>>).
@@ -2900,7 +2899,8 @@ escaped_char(Char) ->
 
 %% Report §11.2, §11.4: the documentation of one declaration, as
 %% `ern doc` renders it, read from the module that declares it: an input
-%% of this session, or a module on the load path.
+%% of this session, or a module as the node loaded it, whatever its file
+%% holds since.
 -spec doc(#session{}, binary()) -> {'Left', binary()} | {'Right', binary()}.
 doc(Given, Text) ->
     Session = synced(Given),
@@ -3008,13 +3008,16 @@ read_name(Session, Segments) ->
 
 %% Whether the session declares the name, a member `T.f` among them.
 is_session_name(#session{scope = Scope}, Segments) ->
-    Key = case Segments of
-              [Name] -> Name;
-              [MemberOf, Name] -> {MemberOf, Name};
-              _ -> none
-          end,
+    Key = scope_key(Segments),
     lists:any(fun(Which) -> is_map_key(Key, maps:get(Which, Scope, #{})) end,
               [values, types, constructors]).
+
+%% What the session's scope holds a name under, as its segments write it: a
+%% name of its own, or a member of a type of its own; none for a longer
+%% one, which the scope never holds.
+scope_key([Name]) -> Name;
+scope_key([MemberOf, Name]) -> {MemberOf, Name};
+scope_key(_) -> none.
 
 load_help(Session, Segments) ->
     Modules = [lists:sublist(Segments, Length) || Length <- lists:seq(length(Segments), 1, -1)],
@@ -3419,12 +3422,7 @@ entry_parameters(Beam, EntryName) ->
 %% one no input holds, what a `let` binds, and not_session for a name the
 %% session does not declare.
 session_beam(#session{scope = Scope, beams = Beams}, Namespace, Name) ->
-    Key = case Namespace of
-              [] -> Name;
-              [MemberOf] -> {MemberOf, Name};
-              _ -> none
-          end,
-    case maps:get(Key, maps:get(values, Scope, #{}), none) of
+    case maps:get(scope_key(Namespace ++ [Name]), maps:get(values, Scope, #{}), none) of
         none -> not_session;
         QualifiedName -> declaring_beam(QualifiedName, Beams)
     end.
@@ -3445,10 +3443,12 @@ doc_of(_Session, ['Prelude', _, _ | _] = Segments) ->
     {Message, Help} = ern_typecheck:prelude_one_text(lists:droplast(Segments),
                                                      lists:last(Segments)),
     {refused, Message ++ "; " ++ Help};
-doc_of(Session, ['Prelude' | Segments]) ->
+doc_of(Session, ['Prelude', Name]) ->
     %% the prelude's name, past one the session declares; an operation of a
-    %% built-in type is documented by its type's module (§9.6)
-    first([fun() -> prelude_doc(Segments) end, fun() -> module_doc(Session, Segments) end]);
+    %% built-in type is documented by its type's module (§9.6), and a
+    %% constructor by its type (§11.4)
+    first([fun() -> prelude_doc([Name]) end, fun() -> module_doc(Session, [Name]) end,
+           fun() -> prelude_constructor_doc(Name) end]);
 doc_of(Session, Segments) ->
     case first([fun() -> session_doc(Session, Segments) end,
                 fun() -> module_doc(Session, Segments) end,
@@ -3508,11 +3508,7 @@ first([Find | Rest]) ->
 constructor_doc(#session{scope = Scope, beams = Beams} = Session, [Name]) ->
     case maps:get(Name, maps:get(constructors, Scope, #{}), none) of
         none ->
-            case ern_typecheck:prelude_constructor(Name, prelude()) of
-                {ok, #constructor_info{type_qualified_name = TypeQualifiedName}} ->
-                    prelude_doc(TypeQualifiedName);
-                none -> none
-            end;
+            prelude_constructor_doc(Name);
         QualifiedName ->
             case constructor_type(QualifiedName, Session) of
                 {ok, TypeQualifiedName} ->
@@ -3526,6 +3522,13 @@ constructor_doc(#session{scope = Scope, beams = Beams} = Session, [Name]) ->
 constructor_doc(Session, Segments) ->
     case constructor_type(Segments, Session) of
         {ok, TypeQualifiedName} -> module_doc(Session, TypeQualifiedName);
+        none -> none
+    end.
+
+prelude_constructor_doc(Name) ->
+    case ern_typecheck:prelude_constructor(Name, prelude()) of
+        {ok, #constructor_info{type_qualified_name = TypeQualifiedName}} ->
+            prelude_doc(TypeQualifiedName);
         none -> none
     end.
 
@@ -3560,11 +3563,7 @@ prelude_doc(Segments) ->
 %% under the name as the session writes it and with the type the shell
 %% prints (report §11.2).
 session_doc(#session{scope = Scope, beams = Beams} = Session, Segments) ->
-    Key = case Segments of
-              [Name] -> Name;
-              [MemberOf, Name] -> {MemberOf, Name};
-              _ -> none
-          end,
+    Key = scope_key(Segments),
     Values = maps:get(values, Scope, #{}),
     Types = maps:get(types, Scope, #{}),
     case {maps:get(Key, Values, none), maps:get(Key, Types, none)} of
@@ -3597,12 +3596,7 @@ session_shown(Key, QualifiedName, Session) ->
             {_, Form} = member_form(Name, Params, Scheme, TypeState),
             {ern_docs:member_heading(Name, Scheme, TypeState), [Form]};
         {{ok, Scheme}, Params} when is_list(Params) ->
-            %% report §11.4: a parameter written as a pattern with no `as`
-            %% is `_ : Plan`, as the page writes it
-            Written = ern_docs:written_params(Params),
-            {Head, Marked, Rest} = ern_types:format_call(Scheme, Written, length(Written),
-                                                         TypeState),
-            [unicode:characters_to_list([name_text(Key), Head, Marked, Rest])];
+            [unicode:characters_to_list(call_line(name_text(Key), Scheme, Params, TypeState))];
         _ ->
             [scheme_line(name_text(Key), QualifiedName, Session, TypeState)]
     end.
@@ -3650,16 +3644,8 @@ module_signature(Session, QualifiedName, value) ->
             TypeState = ern_typecheck:type_state(Env),
             Params = parameters(Session, lists:droplast(QualifiedName), lists:last(QualifiedName)),
             Line = case is_list(Params) of
-                       true ->
-                           %% report §11.4: a parameter written as a pattern
-                           %% with no `as` is `_ : Plan`, as the page writes it
-                           Written = ern_docs:written_params(Params),
-                           {Head, Marked, Rest} =
-                               ern_types:format_call(Scheme, Written, length(Written),
-                                                     TypeState),
-                           [Text, Head, Marked, Rest];
-                       false ->
-                           [Text, " : ", ern_types:format_scheme(Scheme, TypeState)]
+                       true -> call_line(Text, Scheme, Params, TypeState);
+                       false -> [Text, " : ", ern_types:format_scheme(Scheme, TypeState)]
                    end,
             [unicode:characters_to_list(Line)];
         none ->
@@ -3667,7 +3653,7 @@ module_signature(Session, QualifiedName, value) ->
     end;
 module_signature(Session, QualifiedName, {member, Member}) ->
     MemberQualifiedName = ern_canonical:member_qualified(lists:droplast(QualifiedName), Member),
-    case member_scheme(MemberQualifiedName, Session) of
+    case scheme_among(MemberQualifiedName, in_scope(Session)) of
         {ok, Scheme} ->
             TypeState = session_type_state(Session),
             Params = member_parameters(Session, MemberQualifiedName),
@@ -3675,15 +3661,6 @@ module_signature(Session, QualifiedName, {member, Member}) ->
             {ern_docs:member_heading(Member, Scheme, TypeState), [Form]};
         none ->
             entry
-    end.
-
-%% The scheme of a member by its qualified name, from the interfaces in
-%% scope, the latest of a module's.
-member_scheme(QualifiedName, Session) ->
-    case [Scheme || #interface{values = Values} <- in_scope(Session),
-                    #{QualifiedName := Scheme} <- [Values]] of
-        [] -> none;
-        Schemes -> {ok, lists:last(Schemes)}
     end.
 
 %% The interfaces in scope in the session, in one order: the session's
@@ -3904,19 +3881,17 @@ beginnings(#session{interfaces = Interfaces, source_root = SourceRoot} = Session
 %% library's build, or where that form records another source's hash than
 %% the one the session loaded, a form written earlier on the load path
 %% since, which the help would name in place of the one it loaded.
-took(#session{interfaces = Interfaces, source_expected = Expected, source_hashes = SourceHashes,
-              source_root = SourceRoot} = Session, Root) ->
+took(#session{interfaces = Interfaces, source_expected = Expected,
+              source_hashes = SourceHashes} = Session, Root) ->
     case {lists:keymember(Root, #interface.namespace, Interfaces), is_map_key(Root, Expected)} of
         {false, _} ->
             none;
         {true, true} ->
-            {ok, filename:join(SourceRoot, ern_namespace:module_path(Root) ++ ".ern")};
+            {ok, source_file(Session, Root)};
         {true, false} ->
             case compiled_of(Session, Root) of
                 {ok, File, _, #{source_hash := Hash}} ->
-                    Libraries = ern_tree:libraries(),
-                    case lists:any(fun(Library) -> ern_job:relative(File, Library) =/= outside
-                                   end, Libraries)
+                    case is_toolchains(File)
                         orelse Hash =/= maps:get(Root, SourceHashes, none) of
                         true -> none;
                         false -> {ok, File}
@@ -3926,12 +3901,12 @@ took(#session{interfaces = Interfaces, source_expected = Expected, source_hashes
             end
     end.
 
-%% Report §11.2: a typed input is the file `input`; an input from a startup
-%% file is named by the file, its positions moved to the line it stands on
-%% there and, on its first line, to the column it begins in, and its lines
-%% quoted from the file, which the shell's own node holds and its local
-%% half reads, as it read the inputs (§11.2 *The attached shell*); the
-%% input alone where the file can no longer be read.
+%% Report §11.2: a typed input is the file `input 3`, by the prompt's count;
+%% an input from a startup file is named by the file, its positions moved to
+%% the line it stands on there and, on its first line, to the column it
+%% begins in, and its lines quoted from the file, which the shell's own node
+%% holds and its local half reads, as it read the inputs (§11.2 *The
+%% attached shell*); the input alone where the file can no longer be read.
 diagnostic(_Session, {typed, Name}, Input, Diagnostics) ->
     Lined = ern_diagnostic:lined(Input),
     errors_text([ern_diagnostic:format(binary_to_list(Name), Lined, Diagnostic)
@@ -4042,8 +4017,8 @@ load_named(#session{source_hashes = SourceHashes} = Session, Text) ->
                     {'Left', <<Name/binary, " is the standard library's, in scope from the"
                                " start\n">>};
                 false when is_map_key(Namespace, SourceHashes) ->
-                    {'Left', <<Name/binary, " is loaded already; :reload compiles it again"
-                               " when its source has changed\n">>};
+                    {'Left', <<Name/binary, " is loaded already; :reload brings in"
+                               " what has changed\n">>};
                 false ->
                     refusal_kept(Name, module_loaded(Session, Name, Namespace))
             end;
@@ -4225,16 +4200,12 @@ would_find(#session{source_root = SourceRoot} = Session, Text) ->
 
 %% Report §11.2: the modules a `:load` found, compiled and placed, the
 %% sources in the order they use one another and then Roots, the compiled
-%% forms it names; its answer a line for each source, those it uses first,
-%% and then each root's.
+%% forms it names; its answer a line for each source and each root.
 found_loaded(Session, {Sources, _} = Found, Roots) ->
     case compile_in_order(Session, Found, Roots) of
         {ok, Needed, CompiledModules} ->
-            All = Needed ++ CompiledModules,
-            Lines = [loaded_line(Session, Compiled)
-                     || Loaded <- [Loaded || {Loaded, _, _} <- lists:reverse(Sources)] ++ Roots,
-                        Compiled <- [lists:keyfind(Loaded, #compiled.namespace, All)]],
-            installed(Session, All, unicode:characters_to_binary(lists:join("\n", Lines)));
+            installed(Session, Needed ++ CompiledModules,
+                      [Namespace || {Namespace, _, _} <- Sources] ++ Roots);
         {error, Failed} ->
             {'Left', failures_text(Failed)}
     end.
@@ -4325,24 +4296,46 @@ dependency_source(Session, Dependency) ->
 refused_form(Session, Compiled, #placing{interfaces = Interfaces, placed = Placed}) ->
     Held = [Interface || Namespace := Interface <- Interfaces, is_map_key(Namespace, Placed)]
         ++ Session#session.interfaces ++ ern_prelude:stdlib_interfaces(),
-    case compiled_refusals(Compiled, Held, ern_prelude:stdlib_hash()) of
+    case compiled_refusals(Session, Compiled, Placed, Held, ern_prelude:stdlib_hash()) of
         [] -> none;
         [First | _] -> unicode:characters_to_binary([First, "\n"])
     end.
 
 %% Report §11.2: a module compiled against another interface of a module
-%% it uses than the session holds is told to build it again. Where that
-%% module hides a library's, the load has refused it before it placed any
-%% module (load_refusals/2), as `ern run` refuses it in place of this.
-compiled_refusals(#compiled{namespace = Namespace, chunk = #{deps := DependencyHashes} = Chunk},
-                  Interfaces, StdlibHash) ->
+%% it uses than the session holds is told what mends it (mends_against/4).
+%% Where that module hides a library's, the load has refused it before it
+%% placed any module (load_refusals/2), as `ern run` refuses it in place of
+%% this.
+compiled_refusals(Session,
+                  #compiled{namespace = Namespace, chunk = #{deps := DependencyHashes} = Chunk},
+                  Placed, Interfaces, StdlibHash) ->
     Against = ern_namespace:text(Namespace) ++ " was compiled against another ",
     [Against ++ "standard library" ++ ern_build:compiles_again(Namespace)
      || not lists:member(maps:get(stdlib, Chunk, none), [none, StdlibHash])]
-        ++ [Against ++ ern_namespace:text(Dependency) ++ ern_build:compiles_again(Namespace)
+        ++ [Against ++ ern_namespace:text(Dependency)
+            ++ mends_against(Session, Namespace, Dependency, Placed)
             || {Dependency, Hash} <- DependencyHashes,
                [Interface | _] <- [held_interfaces(Dependency, Interfaces)],
                ern_interface:hash(Interface) =/= Hash].
+
+%% Report §11.2: what mends a module, Namespace, compiled against another
+%% interface of Dependency: `:reload`, where Dependency is loaded and a
+%% reload would bring in a change of it, its source or its compiled form,
+%% as the reload itself finds one (reload_finds/3); and `ern build` else, as
+%% where the load at hand has placed Dependency itself, and where what the
+%% reload finds cannot be read.
+mends_against(#session{source_hashes = Loaded} = Session, Namespace, Dependency, Placed) ->
+    Found = case Loaded of
+                #{Dependency := LoadedHash} when not is_map_key(Dependency, Placed) ->
+                    reload_finds(Session, Dependency, LoadedHash);
+                #{} ->
+                    none
+            end,
+    case Found of
+        {changed, _File} -> "; :reload brings in what has changed";
+        {_Sourceless, {changed, {ok, _, _, _}}} -> "; :reload brings in what has changed";
+        _ -> ern_build:compiles_again(Namespace)
+    end.
 
 %% The file of the module of Namespace the session holds: a form an
 %% earlier load took, by the file the session kept of it; one the runner
@@ -4351,8 +4344,7 @@ compiled_refusals(#compiled{namespace = Namespace, chunk = #{deps := DependencyH
 %% earlier load compiled, by its source under the source root, which the
 %% refusal of a module that hides a library's names as the file found.
 %% None for any other, a unit the session loaded under its own name.
-held_file(#session{source_root = SourceRoot, source_expected = Expected,
-                   form_files = FormFiles} = Session, Namespace) ->
+held_file(#session{source_expected = Expected, form_files = FormFiles} = Session, Namespace) ->
     case FormFiles of
         #{Namespace := Erc} ->
             Erc;
@@ -4363,9 +4355,7 @@ held_file(#session{source_root = SourceRoot, source_expected = Expected,
                         {".erc", _} ->
                             File;
                         {_, #{Namespace := true}} ->
-                            ern_job:absolute(filename:join(SourceRoot,
-                                                           ern_namespace:module_path(Namespace)
-                                                               ++ ".ern"));
+                            ern_job:absolute(source_file(Session, Namespace));
                         _ ->
                             none
                     end;
@@ -4378,15 +4368,21 @@ held_interfaces(Namespace, Interfaces) ->
     [Interface || #interface{namespace = Found} = Interface <- Interfaces, Found =:= Namespace].
 
 %% Report §11.2: the modules installed and their bindings evaluated, and
-%% `:load`'s answer; a binding that faults leaves nothing loaded, and its
-%% trace stands beneath the refusal's line, as `ern run` writes a fault's
-%% (Appendix E.21).
-installed(#session{interrupt = Interrupt} = Session, All, Answer) ->
+%% `:load`'s answer: a line for each module of Said, in the order they were
+%% evaluated, a module after those it depends on, and one for each compiled
+%% form it took whose source has changed since (taken_source_lines/1). A
+%% binding that faults leaves nothing loaded, and its trace stands beneath
+%% the refusal's line, as `ern run` writes a fault's (Appendix E.21).
+installed(#session{interrupt = Interrupt} = Session, All, Said) ->
     Session1 = install(Session, All),
-    case initialize(Interrupt, in_order(All)) of
+    Ordered = in_order(All),
+    case initialize(Interrupt, Ordered) of
         {ok, _} ->
             initialized(All),
-            {'Right', {keep_session(Session1), Answer}};
+            Lines = [unicode:characters_to_binary(loaded_line(Session, Compiled))
+                     || Compiled <- of_namespaces(Said, Ordered)]
+                ++ taken_source_lines(Ordered),
+            {'Right', {keep_session(Session1), iolist_to_binary(lists:join("\n", Lines))}};
         {fault, _, Site, End, _, Evaluators} ->
             Killed = withdraw(All, Evaluators),
             {'Left', iolist_to_binary([binding_end(Site, End), "; nothing was loaded",
@@ -4400,6 +4396,12 @@ in_order(CompiledModules) ->
                              || #compiled{unit = Unit} = Compiled <- CompiledModules]),
     [maps:get(Unit, ByUnit)
      || Unit <- ern_rt:ordered([Unit || #compiled{unit = Unit} <- CompiledModules])].
+
+%% The modules of a load whose namespaces are among Namespaces, in the
+%% load's order.
+of_namespaces(Namespaces, CompiledModules) ->
+    [Compiled || #compiled{namespace = Namespace} = Compiled <- CompiledModules,
+                 lists:member(Namespace, Namespaces)].
 
 %% Report §11.2: a refused `:load` or `:reload` undone, so that the session
 %% is as it was: every process its evaluation started, directly or
@@ -4517,11 +4519,11 @@ needed_placed(Session, Dependencies, Placing) ->
 %% so that its failure is reported once; one whose placing waits on it is
 %% a cycle, refused as `ern build` refuses one (report §11.1, §11.2), the
 %% failure of every module in it; one of the source set compiled now, where
-%% the set's order has not reached it; one the session has loaded, or the
-%% load has placed, as it is; and any other from its compiled form
-%% (needed_one/3).
+%% the set's order has not reached it; one the load has placed, or the
+%% session has loaded and the load brings no other compiled form of, as it
+%% is; and any other from its compiled form (needed_one/3).
 dependency_placed(#session{source_hashes = Loaded} = Session, Dependency,
-                  #placing{sources = Sources, placed = Placed, failed = Failed,
+                  #placing{sources = Sources, forms = Forms, placed = Placed, failed = Failed,
                            waiting = Waiting} = Placing) ->
     case {lists:member(Dependency, Failed), lists:member(Dependency, Waiting), Sources} of
         {true, _, _} ->
@@ -4534,7 +4536,9 @@ dependency_placed(#session{source_hashes = Loaded} = Session, Dependency,
             Placing1#placing{failed = Cycle ++ Failed1};
         {false, false, #{Dependency := Module}} ->
             compiled_in_order(Session, Module, Placing);
-        _ when is_map_key(Dependency, Loaded); is_map_key(Dependency, Placed) ->
+        _ when is_map_key(Dependency, Placed) ->
+            Placing;
+        _ when is_map_key(Dependency, Loaded), not is_map_key(Dependency, Forms) ->
             Placing;
         _ ->
             needed_one(Session, Dependency, Placing)
@@ -4542,7 +4546,8 @@ dependency_placed(#session{source_hashes = Loaded} = Session, Dependency,
 
 %% A module the load found no source of placed from its compiled form, as
 %% found/3 took it, which found every module a placing reaches that the
-%% session has not loaded and the source set does not hold; or failed,
+%% session has not loaded and the source set does not hold, or one the
+%% session has loaded that a reload brings another form of; or failed,
 %% where its form was refused. A module found nowhere is the failure of
 %% the module that uses it (used_placed/3).
 needed_one(Session, Namespace, #placing{forms = Forms} = Placing) ->
@@ -4687,6 +4692,26 @@ placed_unit(#session{source_hashes = Loaded} = Session, Namespace, #placing{plac
 %% The form's interface chunk, Chunk, goes with it to its install, and
 %% what its forms record is read where the placement needs it and at the
 %% install (install_one/2).
+%%
+%% A module the session has loaded, which a reload brings another compiled
+%% form of, is a unit of its own beside the version that runs, made from
+%% the form's forms, as the version compiled from a source is
+%% (compile_unit/5), its spawn sites carrying the version's number.
+compiled_unit(#session{source_hashes = Loaded} = Session, Namespace, Beam, Chunk,
+              #placing{interfaces = Interfaces, units = Units})
+  when is_map_key(Namespace, Loaded) ->
+    {ok, Recorded} = ern_canonical:read(Beam),
+    Others = maps:values(maps:remove(Namespace, Interfaces)),
+    SiteNamespace = site_namespace(Session, Namespace),
+    fresh_unit_made(Namespace,
+                    fun(Unit) ->
+                        {ok, Made} = ern_compile:from_compiled(Beam, Chunk, Recorded, Unit, Others,
+                                                               prelude(),
+                                                               with_unit(Namespace, Unit, Units),
+                                                               SiteNamespace),
+                        {ok, #compiled{namespace = Namespace, unit = Unit, beam = Made,
+                                       chunk = Chunk}}
+                    end);
 compiled_unit(Session, Namespace, Beam, #{deps := DependencyHashes} = Chunk, Placing) ->
     Dependencies = [{Dependency, placed_unit(Session, Dependency, Placing)}
                     || {Dependency, _} <- DependencyHashes],
@@ -4709,55 +4734,59 @@ compiled_unit(Session, Namespace, Beam, #{deps := DependencyHashes} = Chunk, Pla
 compile_unit(#session{source_hashes = Loaded} = Session, Namespace, Module, Interfaces,
              Units) ->
     Plain = ern_namespace:erlang_module(Namespace),
-    case {is_map_key(Namespace, Loaded), ern_code:is_free(Plain)} of
+    IsLoaded = is_map_key(Namespace, Loaded),
+    SiteNamespace = case IsLoaded of
+                        true -> site_namespace(Session, Namespace);
+                        false -> own
+                    end,
+    Make = fun(Unit) ->
+               compiled_as(Session, Namespace, Unit, Module, {Interfaces, Units}, SiteNamespace)
+           end,
+    case {IsLoaded, ern_code:is_free(Plain)} of
         {true, _} ->
-            fresh_compiled(Session, Namespace, Module, {Interfaces, Units},
-                           site_namespace(Session, Namespace));
+            fresh_unit_made(Namespace, Make);
         {false, true} ->
-            compiled_as(Session, Namespace, Plain, Module, {Interfaces, Units}, own);
+            Make(Plain);
         {false, false} ->
-            case compiled_as(Session, Namespace, Plain, Module, {Interfaces, Units}, own) of
+            case Make(Plain) of
                 {ok, #compiled{beam = Beam}} = Compiled ->
                     case ern_code:is_held(Plain, Beam) of
                         true -> Compiled;
-                        false ->
-                            fresh_compiled(Session, Namespace, Module, {Interfaces, Units}, own)
+                        false -> fresh_unit_made(Namespace, Make)
                     end;
                 Error ->
                     Error
             end
     end.
 
-%% Report §11.2, Appendix E.28: a module compiled as a unit of a name of
-%% its own beside its Erlang name: the first name the host holds no code
-%% of, or a unit beside it that an earlier load of the session made of
-%% this very code and kept when the load was refused (withdraw/2), whose
-%% bindings have no value, so that a module loaded again, unchanged, makes
-%% no unit. A unit beside it that holds the module's forms is compiled
-%% again as that unit, and taken where the host holds this very code there,
-%% as the unit of its Erlang name is (compile_unit/5). Whether it holds
-%% them is asked of its row, which keeps each definition's forms encoded,
-%% against the fresh unit's record encoded so, and decodes none
-%% (ern_code:made_beside/3).
-fresh_compiled(Session, Namespace, Module, Against, SiteNamespace) ->
+%% Report §11.2, Appendix E.28: a module made a unit of a name of its own
+%% beside its Erlang name, Make making it the unit it is given: the first
+%% name the host holds no code of, or a unit beside it that an earlier load
+%% of the session made of this very code and kept when the load was refused
+%% (withdraw/2), whose bindings have no value, so that a module loaded
+%% again, unchanged, makes no unit. A unit beside it that holds the
+%% module's forms is made again as that unit, and taken where the host
+%% holds this very code there, as the unit of its Erlang name is
+%% (compile_unit/5). Whether it holds them is asked of its row, which keeps
+%% each definition's forms encoded, against the fresh unit's record encoded
+%% so, and decodes none (ern_code:made_beside/3).
+fresh_unit_made(Namespace, Make) ->
     case fresh_unit(Namespace) of
         {ok, Unit} ->
-            case compiled_as(Session, Namespace, Unit, Module, Against, SiteNamespace) of
-                {ok, Fresh} ->
-                    {ok, kept_or_fresh(Session, Fresh, Module, Against, SiteNamespace)};
+            case Make(Unit) of
+                {ok, Fresh} -> {ok, kept_or_fresh(Fresh, Make)};
                 Error -> Error
             end;
         {error, _} = Error ->
             Error
     end.
 
-kept_or_fresh(Session, #compiled{namespace = Namespace, beam = Beam} = Fresh, Module, Against,
-              SiteNamespace) ->
+kept_or_fresh(#compiled{namespace = Namespace, beam = Beam} = Fresh, Make) ->
     {ok, Recorded} = ern_canonical:read(Beam),
     IsUninitialized = fun(Unit) -> not ern_rt:is_initialized(Unit) end,
     case ern_code:made_beside(Namespace, Recorded, IsUninitialized) of
         {held, Unit} ->
-            case compiled_as(Session, Namespace, Unit, Module, Against, SiteNamespace) of
+            case Make(Unit) of
                 {ok, #compiled{beam = KeptBeam} = Kept} ->
                     case ern_code:is_held(Unit, KeptBeam) of
                         true -> Kept;
@@ -4827,12 +4856,14 @@ unit_of(#session{units = Units}, Namespace) ->
 
 %% Report §11.2: every module the session loaded whose source has changed,
 %% or one of whose qualified names would now resolve elsewhere (§11.1),
-%% compiled and loaded as a version of its own, a unit beside the previous
-%% version's, which a process still running it and a binding that holds a
-%% function of it keep. Every changed module is compiled before any is
-%% loaded, and where one does not compile none is, so the session goes on
-%% with every module as it was. Report §4.7: it receives from the session's
-%% mailbox the interrupt, Interrupt (initialize/2).
+%% compiled, and every one with no source under the source root whose file
+%% holds another compiled form now, that form taken; each loaded as a
+%% version of its own, a unit beside the previous version's, which a
+%% process still running it and a binding that holds a function of it keep.
+%% Every changed module is compiled or placed before any is loaded, and
+%% where one fails none is, so the session goes on with every module as it
+%% was. Report §4.7: it receives from the session's mailbox the interrupt,
+%% Interrupt (initialize/2).
 -spec reload(#session{}, term()) -> {'Left', binary()} | {'Right', {#session{}, [binary()]}}.
 reload(Session, Interrupt) ->
     without_line_feed(load_on_nodes(Session#session{interrupt = Interrupt},
@@ -4841,25 +4872,110 @@ reload(Session, Interrupt) ->
 %% Report §11.2, §11.9: a file at a named package's namespace, or under it,
 %% is no module's source, the module being its package's build's: the
 %% reload neither compiles it nor names the module as one without a source
-%% (loaded_source/3).
+%% (reload_finds/3). A compiled form it leaves whose source has changed
+%% since is said last (changed_source_line/3), in place of `no source has
+%% changed` where the reload has nothing to load.
 reload_changed(#session{source_hashes = SourceHashes, source_expected = Expected} = Session) ->
-    Sources = [{Namespace, loaded_source(Session, Namespace, LoadedHash)}
-               || {Namespace, LoadedHash} <- lists:sort(maps:to_list(SourceHashes))],
-    ChangedSources = [{Namespace, File}
-                      || {Namespace, {Change, File}} <- Sources,
-                         Change =/= unchanged orelse is_resolved_otherwise(Session, Namespace)],
-    SourcelessLines = sourceless(Session, [Namespace || {Namespace, none} <- Sources,
+    Found = [{Namespace, reload_finds(Session, Namespace, LoadedHash)}
+             || {Namespace, LoadedHash} <- lists:sort(maps:to_list(SourceHashes))],
+    ChangedSources = [{Namespace, File} || {Namespace, {Change, File}} <- Found,
+                                           Change =:= changed orelse Change =:= unread],
+    ChangedForms = #{Namespace => Form || {Namespace, {_, {changed, Form}}} <- Found},
+    SourcelessLines = sourceless(Session, [Namespace || {Namespace, {none, _}} <- Found,
                                                         is_map_key(Namespace, Expected)]),
-    case ChangedSources of
-        [] ->
-            {'Right', {Session, [<<"no source has changed">> | SourcelessLines]}};
-        _ ->
-            case compile_all(Session, ChangedSources) of
-                {ok, Needed, Compiled} -> reloaded(Session, Needed, Compiled, SourcelessLines);
+    LeftLines = lists:append([changed_source_line(Namespace, File, Chunk)
+                              || {Namespace, {_, {unchanged, File, Chunk}}} <- Found]),
+    case ChangedSources =:= [] andalso map_size(ChangedForms) =:= 0 of
+        true ->
+            Unchanged = [<<"no source has changed">> || LeftLines =:= []],
+            {'Right', {Session, Unchanged ++ SourcelessLines ++ LeftLines}};
+        false ->
+            case compile_all(Session, ChangedSources, ChangedForms) of
+                {ok, Needed, Compiled} ->
+                    reloaded(Session, Needed, Compiled, SourcelessLines ++ LeftLines);
                 {error, Texts} ->
                     {'Left', iolist_to_binary([failures_text(Texts), "nothing was reloaded\n"])}
             end
     end.
+
+%% Report §11.2: what a reload finds of a loaded module, LoadedHash the hash
+%% of the source it was loaded of: its source under the source root first,
+%% as loaded_source/3 gives it, `changed` too where one of its qualified
+%% names would now resolve elsewhere (is_resolved_otherwise/2); and for a
+%% module with none there, none or package beside what held_form/2 finds of
+%% its compiled form.
+reload_finds(Session, Namespace, LoadedHash) ->
+    case loaded_source(Session, Namespace, LoadedHash) of
+        {unchanged, File} ->
+            case is_resolved_otherwise(Session, Namespace) of
+                true -> {changed, File};
+                false -> {unchanged, File}
+            end;
+        {Change, File} ->
+            {Change, File};
+        Sourceless ->
+            {Sourceless, held_form(Session, Namespace)}
+    end.
+
+%% Report §11.2: the compiled form of a loaded module with no source under
+%% the source root, in the file it was loaded from (held_file/2):
+%% `{changed, Form}` where the file holds another one, Form as
+%% compiled_of/2 gives one, a refusal among them, and `{unchanged, File,
+%% Chunk}` where it holds the one loaded; none where the file is not known
+%% or is not there, and for a module of the toolchain's own.
+%%
+%% Two forms are told apart by what their interface chunks record, and not
+%% by the source's hash alone: a module is compiled again where one it uses
+%% changes, its own source as it was, and records then the interfaces and
+%% the definitions it was compiled against (§11.1).
+held_form(Session, Namespace) ->
+    case held_file(Session, Namespace) of
+        none ->
+            none;
+        File ->
+            case filename:extension(File) =:= ".erc" andalso not is_toolchains(File)
+                andalso ern_job:regular_bytes(File) of
+                {ok, Beam} ->
+                    Loaded = recorded(Session, Namespace),
+                    case ern_build:interface_chunk(Beam) of
+                        {ok, Loaded} -> {unchanged, File, Loaded};
+                        _ -> {changed, compiled_form(Namespace, File, Beam)}
+                    end;
+                {error, enoent} ->
+                    none;
+                {error, Error} ->
+                    {changed, unopened_form(File, Error)};
+                false ->
+                    none
+            end
+    end.
+
+%% Whether a compiled form is one of the toolchain's own libraries'
+%% (ern_tree:libraries/0).
+is_toolchains(File) ->
+    ern_job:relative(File, ern_tree:build("libs")) =/= outside.
+
+%% Report §11.2: the line of a compiled form, File, whose source, the one
+%% its chunk records, has changed since it was compiled, as `ern test`
+%% finds it and says it (ern_build:recorded_source/3); none where it has
+%% not, and where the source is not there. It is read on the session's
+%% node, whose file the form is.
+changed_source_line(Namespace, File, Chunk) ->
+    case ern_build:recorded_source(File, Namespace, Chunk) of
+        {changed, Source} ->
+            [unicode:characters_to_binary(
+               ern_job:control_free(ern_build:changed_since(File, Source, Namespace)))];
+        _ ->
+            []
+    end.
+
+%% Report §11.2: that line of each compiled form a load or a reload took,
+%% of the modules it loaded, Ordered; none of the toolchain's own.
+taken_source_lines(Ordered) ->
+    lists:append([changed_source_line(Namespace, Erc, Chunk)
+                  || #compiled{namespace = Namespace, from_source = false,
+                               erc = Erc, chunk = Chunk} <- Ordered,
+                     not is_toolchains(Erc)]).
 
 %% Report §11.1, §11.2: whether a qualified name of a loaded module, or a
 %% `use`'s target, would now resolve to another namespace than its compiled
@@ -4879,22 +4995,34 @@ is_resolved_otherwise(#session{source_root = SourceRoot} = Session, Namespace) -
 %% find changed, a line each, the cause's one text with the shell's advice
 %% (ern_build:changed_cause/2), its compiled form the file the runner
 %% loaded; nothing for one whose source is no longer there, and nothing is
-%% compiled. The sources are read through the local half, as a reload
-%% reads them, and named from its working directory (§11.5).
+%% compiled. One of a module with no source under the source root is the
+%% line `:reload` has for it (changed_source_line/3). The sources are read
+%% through the local half, as a reload reads them, and named from its
+%% working directory (§11.5).
 -spec changed_at_start(#session{}) -> [binary()].
 changed_at_start(#session{source_hashes = SourceHashes, source_expected = Expected} = Session) ->
     ern_job:read_through(
       source_access(Session),
       fun() ->
-          [unicode:characters_to_binary(
-             ern_job:control_free(ern_build:changed_cause(Erc, File)
-                                  ++ "; :reload compiles it again"))
-           || Namespace <- lists:sort(maps:keys(Expected)),
-              {changed, File} <- [loaded_source(Session, Namespace,
-                                                maps:get(Namespace, SourceHashes, none))],
-              Erc <- [held_file(Session, Namespace)],
-              Erc =/= none]
+          lists:append([changed_line(Session, Namespace,
+                                     loaded_source(Session, Namespace, LoadedHash),
+                                     is_map_key(Namespace, Expected))
+                        || {Namespace, LoadedHash} <- lists:sort(maps:to_list(SourceHashes))])
       end).
+
+changed_line(Session, Namespace, {changed, File}, true) ->
+    [unicode:characters_to_binary(
+       ern_job:control_free(ern_build:changed_cause(Erc, File) ++ "; :reload compiles it again"))
+     || Erc <- [held_file(Session, Namespace)], Erc =/= none];
+changed_line(Session, Namespace, Source, _) when Source =:= none; Source =:= package ->
+    case held_file(Session, Namespace) of
+        none -> [];
+        File ->
+            lists:append([changed_source_line(Namespace, File, recorded(Session, Namespace))
+                          || not is_toolchains(File)])
+    end;
+changed_line(_Session, _Namespace, _Source, _) ->
+    [].
 
 %% Report §11.2, §11.9: the source under the source root of a module the
 %% session loaded, LoadedHash the hash of the source it was loaded of, as
@@ -4927,21 +5055,22 @@ source_change(_Session, none, _LoadedHash) ->
 %% previous version has it of one hash. Either way the binding's trace
 %% stands beneath its line, as `:load` writes it.
 reloaded(#session{source_hashes = Loaded, interrupt = Interrupt} = Session, Needed, Compiled,
-         SourcelessLines) ->
+         LastLines) ->
     All = Needed ++ Compiled,
     Session1 = install(Session, All),
+    Ordered = in_order(All),
     IsFirst = fun(#compiled{namespace = Namespace}) -> not is_map_key(Namespace, Loaded) end,
-    case initialize(Interrupt, in_order(All)) of
+    case initialize(Interrupt, Ordered) of
         {ok, _} ->
-            reload_done(Session, Session1, {All, Compiled}, [], SourcelessLines);
+            reload_done(Session, Session1, {Ordered, Compiled}, [], LastLines);
         {fault, Faulted, Site, End, Rest, Evaluators} ->
             case lists:any(IsFirst, [Faulted | Rest]) of
                 false ->
                     lists:foreach(fun(Kept) -> kept_values(Session, Kept) end, [Faulted | Rest]),
                     %% the bindings before the fault keep their values, and
                     %% their processes live on
-                    reload_done(Session, Session1, {All, Compiled},
-                                [kept_values_line(Site, End)], SourcelessLines);
+                    reload_done(Session, Session1, {Ordered, Compiled},
+                                [kept_values_line(Site, End)], LastLines);
                 true ->
                     Killed = withdraw(All, Evaluators),
                     {'Left', iolist_to_binary([binding_end(Site, End), "; nothing was reloaded",
@@ -4949,30 +5078,35 @@ reloaded(#session{source_hashes = Loaded, interrupt = Interrupt} = Session, Need
             end
     end.
 
-%% Report §11.2: the reload's answer: a line for each module it compiled,
+%% Report §11.2: the reload's answer: a line for each module it compiled or
+%% brought another compiled form of, in the order they were evaluated,
 %% each of the session's declarations it compiled again or let go
 %% (reached_inputs/3), the bindings it leaves of a previous version, a
-%% binding's fault, and the modules without a source; and the session with
-%% each version counted. Every unit it loaded, All, was evaluated; Compiled
-%% were compiled from their sources, or are a module loaded for the first
-%% time whose current compiled form the reload took, as `:load` takes it.
-reload_done(Before, After, {All, Compiled}, Faulted, SourcelessLines) ->
-    Lines = [compiled_line(Before, Module) || Module <- Compiled],
-    Reloaded = [Namespace || #compiled{namespace = Namespace} <- Compiled,
+%% binding's fault, LastLines, of the modules without a source and of those
+%% it left whose compiled form is older than its source, and the line of
+%% each form it took that is (taken_source_lines/1); and the session with
+%% each version counted. Every unit it loaded was evaluated, in the order
+%% of Ordered; Compiled were compiled from their sources, are loaded
+%% modules' new compiled forms, or are a module loaded for the first time
+%% whose current compiled form the reload took, as `:load` takes it.
+reload_done(Before, After, {Ordered, Compiled}, Faulted, LastLines) ->
+    Namespaces = [Namespace || #compiled{namespace = Namespace} <- Compiled],
+    Lines = [compiled_line(Before, Module) || Module <- of_namespaces(Namespaces, Ordered)],
+    Reloaded = [Namespace || Namespace <- Namespaces,
                              is_map_key(Namespace, Before#session.source_hashes)],
     {Versioned, Previous} = versioned(Before, After, Reloaded),
-    initialized(All),
+    initialized(Ordered),
     #reloading{session = Reached, lines = InputLines, previous = Previous1} =
         reached_inputs(Versioned, Compiled,
                        {Previous, changed_aliases(Before, Versioned, Compiled)}),
     {'Right', {keep_session(Reached),
                Lines ++ InputLines ++ previous_lines(Reached, Previous1)
-               ++ Faulted ++ SourcelessLines}}.
+               ++ Faulted ++ LastLines ++ taken_source_lines(Ordered)}}.
 
-%% Report §11.2: a module the session had loaded, compiled again, and one it
-%% had not, which a changed module has come to use, loaded as `:load` loads
-%% it.
-compiled_line(#session{source_hashes = Loaded}, #compiled{namespace = Namespace})
+%% Report §11.2: a module the session had loaded, compiled again; and in
+%% `:load`'s words one it had loaded whose other compiled form it took, and
+%% one it had not, which a changed module has come to use.
+compiled_line(#session{source_hashes = Loaded}, #compiled{namespace = Namespace, erc = none})
   when is_map_key(Namespace, Loaded) ->
     unicode:characters_to_binary([ern_namespace:text(Namespace), ", compiled again"]);
 compiled_line(Session, Compiled) ->
@@ -4983,8 +5117,8 @@ compiled_line(Session, Compiled) ->
 %% the source it compiled, `Greet, compiled from greet.ern`, each named from
 %% the working directory as §11.5 names a file (ern_job:path_text/1).
 loaded_line(Session, #compiled{namespace = Namespace, erc = none}) ->
-    {ok, File} = source_of(Session, Namespace),
-    [ern_namespace:text(Namespace), ", compiled from ", ern_job:path_text(File)];
+    [ern_namespace:text(Namespace), ", compiled from ",
+     ern_job:path_text(source_file(Session, Namespace))];
 loaded_line(_Session, #compiled{namespace = Namespace, erc = Erc}) ->
     [ern_namespace:text(Namespace), ", from ", ern_job:path_text(Erc)].
 
@@ -5019,20 +5153,28 @@ kept_values(Before, #compiled{namespace = Namespace, unit = Unit}) ->
 %% whose source the source root holds, as `:load` compiles it; and, while
 %% one changes what a loaded module uses, that module compiled again with
 %% them, from its source, as `ern build` would compile it again (§11.1).
-%% The modules compiled, with what they use that the session has not loaded
-%% and the source root does not hold; or why they cannot all be.
-compile_all(Session, ChangedSources) ->
-    case compile_in_order(Session, found(Session, ChangedSources, #{}), []) of
+%% ChangedForms, the other compiled forms of loaded modules, by namespace,
+%% are placed among them. The modules compiled and the changed forms, with
+%% what they use that the session has not loaded and the source root does
+%% not hold before them; or why they cannot all be.
+compile_all(Session, ChangedSources, ChangedForms) ->
+    case compile_in_order(Session, found(Session, ChangedSources, ChangedForms),
+                          lists:sort(maps:keys(ChangedForms))) of
         {ok, Needed, CompiledModules} ->
-            case stale_users(Session, ChangedSources, CompiledModules) of
+            {Taken, First} = lists:partition(fun(#compiled{namespace = Namespace}) ->
+                                                     is_map_key(Namespace, ChangedForms)
+                                             end, Needed),
+            Changed = Taken ++ CompiledModules,
+            case stale_users(Session, Changed) of
                 [] ->
-                    {ok, Needed, CompiledModules};
+                    {ok, First, Changed};
                 Users ->
-                    Sources = [{Namespace, source_of(Session, Namespace)} || Namespace <- Users],
+                    Sources = [{Namespace, dependency_source(Session, Namespace)}
+                               || Namespace <- Users],
                     case [Namespace || {Namespace, none} <- Sources] of
                         [] ->
                             More = [{Namespace, File} || {Namespace, {ok, File}} <- Sources],
-                            compile_all(Session, ChangedSources ++ More);
+                            compile_all(Session, ChangedSources ++ More, ChangedForms);
                         SourcelessUsers ->
                             {error, [unicode:characters_to_binary(
                                        [ern_namespace:text(Namespace),
@@ -5089,14 +5231,7 @@ load_refusals(Session, {Sources, Forms}) ->
 %%
 %% A file that is no module of the source root has refused the load before
 %% (compile_in_order/3), which asks ern_build:module_of/2 again of the file
-%% the walk refused. Its answer
-%% is a function of the file's path under the source root, the toolchain's
-%% own roots and the namespaces the host holds, none of which a session
-%% changes, so no source the walk refused passes that check. Only code a
-%% session runs that moves the host's working directory between the two,
-%% through a foreign function, since the library moves it nowhere, could
-%% part them, a relative source root's files taken into or out of the
-%% toolchain's own roots; such a file would be left out unsaid.
+%% the walk refused and has the same answer.
 compiled_set(Session, {Sources, Forms}, Roots) ->
     Unparsed = [Failure || {_, _, {failed, Failure}} <- Sources],
     try ern_build:order([Module || {_, _, {ok, Module}} <- Sources]) of
@@ -5112,11 +5247,28 @@ compiled_set(Session, {Sources, Forms}, Roots) ->
             Compiled = lists:foldl(fun(#build_module{namespace = Namespace}, Placing) ->
                                            source_placed(Session, Namespace, Placing)
                                    end, Begun, Ordered),
-            set_compiled(needed_placed(Session, Roots, Compiled))
+            set_compiled(users_left(Session, needed_placed(Session, Roots, Compiled)))
     catch
         throw:{cli_error, Message} ->
             {error, [unicode:characters_to_binary([Message, "\n"])]}
     end.
+
+%% Report §11.2: the modules the session has loaded, outside the set, that
+%% depend on one a reload could not load, each left as one of the set that
+%% does is, and said in the same words (used_placed/3), each after those it
+%% uses. A `:load` leaves none, since a module it names or finds is not
+%% loaded, and so no loaded module's.
+users_left(_Session, #placing{failed = []} = Placing) ->
+    Placing;
+users_left(#session{source_hashes = Loaded} = Session, #placing{placed = Placed} = Placing) ->
+    Users = in_dependency_order([#compiled{namespace = Namespace,
+                                           chunk = recorded(Session, Namespace)}
+                                 || Namespace <- lists:sort(maps:keys(Loaded)),
+                                    not is_map_key(Namespace, Placed)]),
+    lists:foldl(fun(#compiled{namespace = Namespace, chunk = Chunk}, Acc) ->
+                        {_, Left} = used_placed(Namespace, chunk_uses(Chunk), Acc),
+                        Left
+                end, Placing, Users).
 
 %% Report §11.5, §11.1: why a source did not parse, its diagnostics, or the
 %% refusal of what its parse needed, as the build says each.
@@ -5126,6 +5278,7 @@ unparsed_text(Session, File, Diagnostics) ->
     diagnosed(Session, File, Diagnostics).
 
 %% What came of a set's modules, its sources compiled and its roots placed,
+%% and of the loaded modules that depend on them (users_left/2),
 %% or every reason one could not be loaded, in the order the load met it.
 set_compiled(#placing{compiled = Compiled, needed = Needed}) ->
     case [Text || {_, {error, Text}} <- lists:reverse(Compiled)] of
@@ -5292,11 +5445,12 @@ compiled_against(Root, Erc, Beam,
             none
     end.
 
-%% Report §11.2, §11.1: the loaded modules, outside those compiled, that
-%% `ern build` would compile again for them: one that uses a compiled
-%% module whose interface is not the one the session holds, or whose forms
-%% reference a definition of one whose hash the compiled module changed.
-stale_users(#session{source_hashes = Loaded} = Session, Set, CompiledModules) ->
+%% Report §11.2, §11.1: the loaded modules, outside those a reload brings,
+%% compiled or by another compiled form, that `ern build` would compile
+%% again for them: one that uses such a module whose interface is not the
+%% one the session holds, or whose forms reference a definition of one
+%% whose hash the module changed.
+stale_users(#session{source_hashes = Loaded} = Session, CompiledModules) ->
     LoadedInterfaces = loaded_interfaces(Session),
     Compiled = [{Namespace, Interface}
                 || #compiled{namespace = Namespace, chunk = #{interface := Interface}}
@@ -5321,7 +5475,7 @@ stale_users(#session{source_hashes = Loaded} = Session, Set, CompiledModules) ->
                           orelse lists:any(IsChanged, References)
               end,
     [Namespace || Namespace <- lists:sort(maps:keys(Loaded)),
-                  not lists:keymember(Namespace, 1, Set), IsStale(Namespace)].
+                  not lists:keymember(Namespace, 1, Compiled), IsStale(Namespace)].
 
 %% What a loaded module's compiled form records (§11.1), the dependencies'
 %% interfaces' hashes and the definitions its forms reference among it: the
@@ -5366,7 +5520,8 @@ install_one(#compiled{namespace = Namespace, unit = Unit, beam = Compiled,
                forms ->
                    {ok, Built} = ern_compile:from_compiled(Compiled, Chunk, Recorded, Unit,
                                                           Interfaces, prelude(),
-                                                          with_unit(Namespace, Unit, Units)),
+                                                          with_unit(Namespace, Unit, Units),
+                                                          Namespace),
                    Built;
                _ ->
                    Compiled
@@ -5444,9 +5599,10 @@ reached_inputs(#session{beams = Beams, scope = Scope} = Session, Compiled, {Prev
                || #compiled{namespace = Namespace, chunk = #{interface := Interface}} <- Compiled],
     InScope = #{Segment => true || Which <- [values, types, constructors],
                                    [Segment | _] <- maps:values(maps:get(Which, Scope, #{}))},
-    Inputs = lists:sort([{Number, [Segment]}
+    Inputs = lists:sort([{entered(PrintedName), [Segment]}
                          || [Segment] := _ <- Beams, is_map_key(Segment, InScope),
-                            Number <- [input_number(Segment)], Number =/= none]),
+                            #input_text{printed_name = PrintedName}
+                                <- [kept({input_text, [Segment]}, none)]]),
     lists:foldl(fun({_, Namespace}, Reloading) -> reached_input(Namespace, Reloading) end,
                 #reloading{session = Session, changed = Changed, previous = Previous,
                            aliased = Aliased},
@@ -5464,11 +5620,7 @@ changed_aliases(#session{interfaces = Before}, #session{interfaces = After}, Com
                      #interface{aliases = New} <- [latest_interface(Namespace, After)]]).
 
 latest_interface(Namespace, Interfaces) ->
-    case [Interface || #interface{namespace = Found} = Interface <- Interfaces,
-                       Found =:= Namespace] of
-        [] -> none;
-        Found -> lists:last(Found)
-    end.
+    latest(held_interfaces(Namespace, Interfaces)).
 
 %% An alias's body over its parameters numbered by place, so that one body
 %% compiled twice is one shape.
@@ -5478,13 +5630,13 @@ alias_shape(#alias_info{params = Params, body = Body}) ->
 alias_shape(none) ->
     none.
 
-%% The number of an input's namespace segment, the `n` of `$Input<s>_<n>`,
-%% or none.
-input_number(Segment) ->
-    case string:split(atom_to_list(Segment), "_") of
-        ["$Input" ++ _, Digits] -> list_to_integer(Digits);
-        _ -> none
-    end.
+%% Where an input stands in the order the session's inputs were entered, by
+%% the name it prints with (printed_name/1): the startup files' first, by
+%% their count, and then those of the prompt, by the prompt's. Its
+%% namespace's number is no such count, since a number let go is given
+%% again (given/3).
+entered("$Startup" ++ Count) -> {startup, list_to_integer(Count)};
+entered("$Input" ++ Count) -> {typed, list_to_integer(Count)}.
 
 %% One declaring input compiled again where its forms reference a definition
 %% whose hash Changed, each namespace's new identities, no longer holds,
@@ -5735,7 +5887,7 @@ versioned(Before, After, Reloaded) ->
 returned(#session{interfaces = Interfaces, previous = PreviousInterfaces}, Reloaded, Units) ->
     Declared = maps:from_list([{Hash, QualifiedName}
                                || Namespace <- Reloaded,
-                                  Interface <- [interface_of(Namespace, Interfaces)],
+                                  Interface <- [latest_interface(Namespace, Interfaces)],
                                   Identities <- [ern_interface:identities(Interface)],
                                   QualifiedName <- declared_types(Interface),
                                   #{QualifiedName := Hash} <- [Identities]]),
@@ -5791,9 +5943,9 @@ previous_version(Before, After, Namespace, {Renames, Previous, Units, Versions})
     Version = maps:get(Namespace, Versions, 1),
     #interface{types = Types, private_types = PrivateTypes, values = Values,
                private_values = PrivateValues} = Old =
-        interface_of(Namespace, Before#session.interfaces),
+        latest_interface(Namespace, Before#session.interfaces),
     #interface{types = NewTypes, private_types = NewPrivateTypes} = New =
-        interface_of(Namespace, After#session.interfaces),
+        latest_interface(Namespace, After#session.interfaces),
     Identities = ern_interface:identities(Old),
     NewIdentities = ern_interface:identities(New),
     Held = maps:merge(NewTypes, NewPrivateTypes),
@@ -5845,10 +5997,6 @@ moved_constructors(#type_info{constructors = Constructors} = TypeInfo, In) ->
                       || #constructor_info{qualified_name = QualifiedName} = Constructor
                              <- Constructors]}.
 
-interface_of(Namespace, Interfaces) ->
-    lists:last([Interface || #interface{namespace = Found} = Interface <- Interfaces,
-                             Found =:= Namespace]).
-
 %% A term with each type Renames moves written under its new name, wherever
 %% a type is named: a type, a type's own record and a constructor's type.
 renamed({tcon, QualifiedName, Args}, Renames) ->
@@ -5894,7 +6042,7 @@ previous_lines(#session{scope = Scope} = Session, Previous) ->
 %% Whether the module's current version declares a type of the name it had.
 changed_or_went(QualifiedName, #session{interfaces = Interfaces}) ->
     #interface{types = Types, private_types = PrivateTypes} =
-        interface_of(lists:droplast(QualifiedName), Interfaces),
+        latest_interface(lists:droplast(QualifiedName), Interfaces),
     case is_map_key(QualifiedName, Types) orelse is_map_key(QualifiedName, PrivateTypes) of
         true -> " changed: ";
         false -> " went: "
@@ -5906,8 +6054,7 @@ changed_or_went(QualifiedName, #session{interfaces = Interfaces}) ->
 %% Report §11.5: a help that names the version's namespace alone, the one
 %% that would export a private name in `Counter$1`, is left out, since no
 %% source declares the version. A session with no previous version has
-%% none to name, the session a command checks a fragment under among them
-%% (fields/1), which has no prelude to make a type state from.
+%% none to name.
 previous_hinted(#session{previous = []}, Diagnostic) ->
     Diagnostic;
 previous_hinted(#session{previous = Previous} = Session,
@@ -6070,12 +6217,16 @@ form_roots(Session, Path) ->
     {none, Roots} = ern_build:looked_in(Path, none, load_path(Session)),
     Roots.
 
-source_of(#session{source_root = SourceRoot} = Session, Namespace) ->
-    File = filename:join(SourceRoot, ern_namespace:module_path(Namespace) ++ ".ern"),
+source_of(Session, Namespace) ->
+    File = source_file(Session, Namespace),
     case is_source(Session, File) of
         true -> {ok, File};
         false -> none
     end.
+
+%% The path of a module's source under the source root, there or not.
+source_file(#session{source_root = SourceRoot}, Namespace) ->
+    filename:join(SourceRoot, ern_namespace:module_path(Namespace) ++ ".ern").
 
 %% Report §11.2, §11.8: a module's compiled form, the first under the
 %% source root and then on the load path (load_path/1), or none; one that
@@ -6123,23 +6274,28 @@ form_file(Session, Namespace) ->
 %% The compiled form of Namespace at File, read as compiled_of/2 says.
 compiled_read(Namespace, File) ->
     case ern_job:regular_bytes(File) of
-        {ok, Beam} ->
-            case ern_build:interface_chunk(Beam) of
-                {ok, #{interface := #interface{namespace = Namespace}, source_hash := _} = Chunk} ->
-                    case ern_chunk:is_loadable(ern_namespace:erlang_module(Namespace), Beam) of
-                        true -> {ok, File, Beam, Chunk};
-                        false -> not_compiled(File)
-                    end;
-                {ok, #{interface := #interface{namespace = Held}}} ->
-                    {error, unicode:characters_to_binary(ern_job:control_free(
-                              ern_build:held_another(File, Held, Namespace, rebuild)))};
-                {error, _} ->
-                    unread_form(File, Beam)
-            end;
-        {error, Error} ->
-            {error, unicode:characters_to_binary([ern_job:bytes_text(File), ": ",
-                                                  ern_job:reason(Error)])}
+        {ok, Beam} -> compiled_form(Namespace, File, Beam);
+        {error, Error} -> unopened_form(File, Error)
     end.
+
+%% The same of the bytes File holds, Beam.
+compiled_form(Namespace, File, Beam) ->
+    case ern_build:interface_chunk(Beam) of
+        {ok, #{interface := #interface{namespace = Namespace}, source_hash := _} = Chunk} ->
+            case ern_chunk:is_loadable(ern_namespace:erlang_module(Namespace), Beam) of
+                true -> {ok, File, Beam, Chunk};
+                false -> not_compiled(File)
+            end;
+        {ok, #{interface := #interface{namespace = Held}}} ->
+            {error, unicode:characters_to_binary(ern_job:control_free(
+                      ern_build:held_another(File, Held, Namespace, rebuild)))};
+        {error, _} ->
+            unread_form(File, Beam)
+    end.
+
+%% A compiled form the host cannot read, with its reason.
+unopened_form(File, Error) ->
+    {error, unicode:characters_to_binary([ern_job:bytes_text(File), ": ", ern_job:reason(Error)])}.
 
 %% Report §11.2: a compiled form whose interface chunk does not read,
 %% refused as `ern run` refuses one: as another build's, naming the build

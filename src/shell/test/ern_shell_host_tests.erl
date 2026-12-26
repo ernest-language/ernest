@@ -23,33 +23,20 @@ segment_test() ->
 %% pair of one lambda's type as undetermined, where a module's top-level
 %% `let` closes it
 input_type_closed_as_a_top_level_let_test() ->
-    ern_shell:loaded(#loaded{}),
-    Self = self(),
     Pair = <<"List.partition([fn(x : Int) = x], fn(f) = true)">>,
     Inputs = [<<"let p = ", Pair/binary>>, Pair,
               <<"let k = Test.Case(name = \"k\", run = fn() = Test.equal(1, 1))">>,
               <<"let s = List.partition([fn() = self()], fn(f) = true)">>,
               <<"let t = List.partition([fn() = receive { _ -> Unit }], fn(f) = true)">>,
               <<"let w = List.partition([fn() = Clock.sleep(1)], fn(f) = true)">>],
-    %% report §11.2: a session's front end runs in a launch, its own screen
-    %% the session's, and no local half, whose source root is none
-    Main = fun() ->
-               Session = ern_shell:start(undefined, self(), {'Path', <<".">>}, {'Path', <<".">>},
-                                         false, self()),
-               Type = fun(Input) ->
-                              case ern_shell:check(Session, {'Prompt', 1}, Input) of
-                                  {'Right', {_, Checked}} -> ern_shell:type_text(Checked);
-                                  {'Left', Refused} -> Refused
-                              end
-                      end,
-               Self ! {types, [Type(Input) || Input <- Inputs]}
+    Type = fun(Session, Input) ->
+               case ern_shell:check(Session, {'Prompt', 1}, Input) of
+                   {'Right', {_, Checked}} -> ern_shell:type_text(Checked);
+                   {'Left', Refused} -> Refused
+               end
            end,
-    try
-        ok = ern_rt:run_main(Main, <<"main">>, #{stdout => fun(_) -> ok end})
-    after
-        persistent_term:erase({ern_shell, loaded})
-    end,
-    [OfLet, OfPair, OfCase, OfS, OfT, OfW] = receive {types, Types} -> Types end,
+    [OfLet, OfPair, OfCase, OfS, OfT, OfW] =
+        in_session(fun(Session) -> [Type(Session, Input) || Input <- Inputs] end),
     ?assertEqual(<<"#(List((Int) -> Int), List((Int) -> Int))">>, OfLet),
     ?assertEqual(<<"#(List((Int) -> Int), List((Int) -> Int))">>, OfPair),
     ?assertEqual(<<"Test.Case(Never)">>, OfCase),
@@ -67,20 +54,7 @@ input_type_closed_as_a_top_level_let_test() ->
 %% refused as a module's `use` is: one that shortens nothing, and one whose
 %% target names nothing in scope
 use_input_read_by_its_position_test() ->
-    ern_shell:loaded(#loaded{}),
-    Self = self(),
-    Main = fun() ->
-               Session = ern_shell:start(undefined, self(), {'Path', <<".">>}, {'Path', <<".">>},
-                                         false, self()),
-               Self ! {checked, [ern_shell:check(Session, {'Prompt', 1}, Input)
-                                 || Input <- [<<"use">>, <<"use Io">>, <<"use Nowhere.Thing">>]]}
-           end,
-    try
-        ok = ern_rt:run_main(Main, <<"main">>, #{stdout => fun(_) -> ok end})
-    after
-        persistent_term:erase({ern_shell, loaded})
-    end,
-    [Alone, Short, Nowhere] = receive {checked, Checked} -> Checked end,
+    [Alone, Short, Nowhere] = checked([<<"use">>, <<"use Io">>, <<"use Nowhere.Thing">>]),
     Says = fun({'Left', Text}, Said) -> ?assertMatch({_, _}, binary:match(Text, Said)) end,
     Says(Alone, <<"[unknown-name] unknown name use">>),
     Says(Short, <<"[use-shortens-nothing] a `use` of Io shortens nothing">>),
@@ -95,25 +69,17 @@ use_input_read_by_its_position_test() ->
 %% words. It does not cover what the record holds beside, the session's
 %% interfaces, which grow as the session declares
 input_checked_against_the_prelude_built_once_test() ->
-    ern_shell:loaded(#loaded{}),
-    Self = self(),
-    Main = fun() ->
-               Session = ern_shell:start(undefined, self(), {'Path', <<".">>}, {'Path', <<".">>},
-                                         false, self()),
-               Prelude = {ern_typecheck, prelude_env, 0},
-               1 = erlang:trace_pattern(Prelude, true, [call_count]),
-               Answers = [element(1, ern_shell:check(Session, {'Prompt', Count}, <<"1">>))
-                          || Count <- [1, 2, 3]],
-               {call_count, Built} = erlang:trace_info(Prelude, call_count),
-               1 = erlang:trace_pattern(Prelude, false, [call_count]),
-               Self ! {checked, Answers, Built, erts_debug:flat_size(Session)}
-           end,
-    try
-        ok = ern_rt:run_main(Main, <<"main">>, #{stdout => fun(_) -> ok end})
-    after
-        persistent_term:erase({ern_shell, loaded})
-    end,
-    {Answers, Built, Words} = receive {checked, A, B, W} -> {A, B, W} end,
+    Prelude = {ern_typecheck, prelude_env, 0},
+    {Answers, Built, Words} =
+        in_session(fun(Session) ->
+                           1 = erlang:trace_pattern(Prelude, true, [call_count]),
+                           Checked = [element(1, ern_shell:check(Session, {'Prompt', Count},
+                                                                 <<"1">>))
+                                      || Count <- [1, 2, 3]],
+                           {call_count, Calls} = erlang:trace_info(Prelude, call_count),
+                           1 = erlang:trace_pattern(Prelude, false, [call_count]),
+                           {Checked, Calls, erts_debug:flat_size(Session)}
+                   end),
     ?assertEqual(['Right', 'Right', 'Right'], Answers),
     ?assertEqual(0, Built),
     ?assert(Words < 5000).
@@ -184,25 +150,12 @@ dot_last_takes_another_line_test() ->
 %% errors were placed at the pattern, `expected a name instead of `#(``,
 %% or at the `<-` as a top-level `let`'s
 let_input_read_as_a_blocks_test() ->
-    ern_shell:loaded(#loaded{}),
-    Self = self(),
     Inputs = [<<"let w <- Right(spawn(fn() = Unit))">>,
               <<"let far <- Peer.spawn(\"foo\", fn() = Unit, 2000)">>,
               <<"let #(x, y) = #(1 2)">>,
               <<"let [h, t] = [1 2]">>,
               <<"let v <- Right(1 2)">>],
-    Main = fun() ->
-               Session = ern_shell:start(undefined, self(), {'Path', <<".">>}, {'Path', <<".">>},
-                                         false, self()),
-               Self ! {checked, [ern_shell:check(Session, {'Prompt', 1}, Input)
-                                 || Input <- Inputs]}
-           end,
-    try
-        ok = ern_rt:run_main(Main, <<"main">>, #{stdout => fun(_) -> ok end})
-    after
-        persistent_term:erase({ern_shell, loaded})
-    end,
-    [Arrow, Far, Tuple, List, Bound] = receive {checked, Checked} -> Checked end,
+    [Arrow, Far, Tuple, List, Bound] = checked(Inputs),
     ?assertMatch({'Right', _}, Arrow),
     ?assertMatch({'Right', _}, Far),
     Says = fun({'Left', Text}, Said) -> ?assertMatch({_, _}, binary:match(Text, Said)) end,
@@ -212,3 +165,27 @@ let_input_read_as_a_blocks_test() ->
                  " expression">>),
     Says(Bound, <<"input 1:1:18: [unexpected-token] the integer `2` cannot follow an"
                   " expression">>).
+
+%% What the check of each of Inputs answers, each the first of a session's.
+checked(Inputs) ->
+    in_session(fun(Session) ->
+                       [ern_shell:check(Session, {'Prompt', 1}, Input) || Input <- Inputs]
+               end).
+
+%% What Asked answers of a session. Report §11.2: a session's front end
+%% runs in a launch, its own screen the session's, and no local half, whose
+%% source root is none.
+in_session(Asked) ->
+    ern_shell:loaded(#loaded{}),
+    Self = self(),
+    Main = fun() ->
+               Session = ern_shell:start(undefined, self(), {'Path', <<".">>}, {'Path', <<".">>},
+                                         false, self()),
+               Self ! {answered, Asked(Session)}
+           end,
+    try
+        ok = ern_rt:run_main(Main, <<"main">>, #{stdout => fun(_) -> ok end})
+    after
+        persistent_term:erase({ern_shell, loaded})
+    end,
+    receive {answered, Answered} -> Answered end.

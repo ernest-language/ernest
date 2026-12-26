@@ -6397,9 +6397,9 @@ released(Dir, Shell, Version) ->
 %%
 %% A `:load` at the first prompt is in the second session's scope at its
 %% next input. A `:reload` at the first names the first's own binding at
-%% the first prompt, and is said at the second's, `Greet compiled again by
-%% session 1`, naming the second's binding of the module's type moved to
-%% its previous version, `Greet$1.Msg`. A fault of a process the first
+%% the first prompt, and is said at the second's, `Greet reloaded by session
+%% 1`, naming the second's binding of the module's type moved to its
+%% previous version, `Greet$1.Msg`. A fault of a process the first
 %% session started is said at both prompts and on the node's standard
 %% error, its site under the first session's namespace, `$Session1.input
 %% 9:1`, and `Process.live()` at either prompt leaves out both sessions' own
@@ -6461,7 +6461,7 @@ attached_sessions(Base) ->
     ern_harness:has(ern_harness:written(One, out), "> Greet, compiled again\n"),
     entered(Second, Two, ["m", "Greet.hello()"], "> \"hello, second\" : String\n"),
     ern_harness:has(ern_harness:written(Two, out),
-                    "Greet compiled again by session 1\nGreet.Msg changed: the binding m"
+                    "Greet reloaded by session 1\nGreet.Msg changed: the binding m"
                     " is of its previous version, Greet$1.Msg\n"),
     ern_harness:has(ern_harness:written(Two, out), "Hello : Greet$1.Msg\n"),
     %% report §11.2 *Faults*: the first session's tenth input faults the
@@ -6487,7 +6487,7 @@ attached_sessions(Base) ->
     ?assertEqual(nomatch, string:find(ThirdOut, "Greet")),
     _ = detached({Third, WaitThird}, One),
     {SecondOut, _} = detached({Second, WaitSecond}, Two),
-    ?assertEqual(nomatch, string:find(SecondOut, "compiled again by session 2")),
+    ?assertEqual(nomatch, string:find(SecondOut, "reloaded by session 2")),
     ern_harness:stop(Node, WaitNode).
 
 %% The module the sessions load: its type, Hello, Bye and the constructors
@@ -6952,6 +6952,60 @@ attached_load_a_forms_source(Base) ->
     ern_harness:stop(Node, WaitNode).
 
 %% report §11.2 *The attached shell*, *Loading and reloading*: an attached
+%% `:reload` takes the other compiled form that the node's file of a loaded
+%% module holds, Leaf's, which the node loaded at its start, and Twig's,
+%% which uses it and which the session loaded, as a plain shell's does, and
+%% a session attached after answers as the first does. Before the node's
+%% build the changed source alone is said, by the `:load` that takes Twig's
+%% form and by the `:reload` that leaves Leaf's. Written with the code. The
+%% operator's source root holds no source of either.
+attached_reload_takes_a_form_test_() ->
+    ern_harness:nodes_test({waits, 14}, fun attached_reload_takes_a_form/1).
+
+attached_reload_takes_a_form(Base) ->
+    [Lib, Source] = [filename:join(Base, Name) || Name <- ["lib", "src"]],
+    [ok = filelib:ensure_path(Dir) || Dir <- [Lib, Source]],
+    LeafSource = filename:join(Lib, "leaf.ern"),
+    Leaf = fun(Number) ->
+               ok = file:write_file(LeafSource, ["export fn one() : Int = ", Number, "\n"])
+           end,
+    Leaf("1"),
+    0 = ern_harness:built([Lib]),
+    Node = ern_harness:made(Base, "node", 0),
+    Ops = ern_harness:made(Base, "ops", none),
+    ern_harness:lists(Node, [{"ops", Ops, none}]),
+    WaitNode = ern_harness:bare_started(Node, [Lib]),
+    ern_harness:lists(Ops, [{"node", Node, ern_harness:bound_port(Node)}]),
+    ok = file:write_file(filename:join(Lib, "twig.ern"),
+                         "export fn two() : Int = Leaf.one() + 10\n"),
+    0 = ern_harness:built([Lib]),
+    ok = file:write_file(filename:join(Lib, "twig.ern"),
+                         "export fn two() : Int = Leaf.one() + 20\n"),
+    {Shell, _} = Attached = attached(Ops, "node", Source),
+    ern_harness:prints(Ops, ":help for help.\n"),
+    entered(Shell, Ops, [":load Twig", "Twig.two()"], "11 : Int"),
+    Leaf("2"),
+    entered(Shell, Ops, [":reload", "0"], "0 : Int"),
+    0 = ern_harness:built([Lib]),
+    entered(Shell, Ops, [":reload", "Twig.two()"], "22 : Int"),
+    {Out, _} = detached(Attached, Ops),
+    Shown = fun(File) -> ern_job:shown(filename:join(Lib, File)) end,
+    [Leafs, Twigs] = [Shown(File) || File <- ["leaf.erc", "twig.erc"]],
+    Changed = fun(Form, Compiled, Module) ->
+                  Form ++ " was compiled from " ++ Shown(Compiled)
+                      ++ ", which has changed since; ern build compiles " ++ Module ++ " again\n"
+              end,
+    LeafChanged = Changed(Leafs, "leaf.ern", "Leaf"),
+    TwigChanged = Changed(Twigs, "twig.ern", "Twig"),
+    ern_harness:has(Out, "> Twig, from " ++ Twigs ++ "\n" ++ TwigChanged ++ "> 11 : Int\n> "
+                    ++ LeafChanged ++ TwigChanged ++ "> 0 : Int\n> Leaf, from " ++ Leafs
+                    ++ "\nTwig, from " ++ Twigs ++ "\n> 22 : Int\n"),
+    {Second, _} = Again = attached(Ops, "node", Source),
+    entered(Second, Ops, ["Leaf.one() + Twig.two()"], "24 : Int"),
+    _ = detached(Again, Ops),
+    ern_harness:stop(Node, WaitNode).
+
+%% report §11.2 *The attached shell*, *Loading and reloading*: an attached
 %% `:load` of a module that uses one that fails names it in a line of its
 %% own, as a plain shell's does: Top uses Dep, whose source at the
 %% operator's source root fails its check. Written before the code and run
@@ -7151,10 +7205,10 @@ is_session(_) -> false.
 %% answered with the `:load` that puts it in scope, `:load` compiling the
 %% operator's source and refusing a module loaded already, a `let`, a
 %% send and a call to the process it bound, an input's fault, `Os.exit`
-%% faulting the input that calls it, `:bindings`, `:processes` with each
-%% process's activity, `:forget` and the name forgotten, `:browse` of the
-%% module loaded, and `:quit`, which leaves the cursor on a line of its
-%% own.
+%% faulting the input that calls it, an input that kills its own process,
+%% `:bindings`, `:processes` with each process's activity, `:forget` and the
+%% name forgotten, `:browse` of the module loaded, and `:quit`, which leaves
+%% the cursor on a line of its own.
 %%
 %% The shell's own node's line of the connection stands out of the file,
 %% since nothing orders it against the start line; it is held to stand

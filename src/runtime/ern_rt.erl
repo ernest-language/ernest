@@ -45,7 +45,7 @@
 
 -export([send/2, deliver/2, faulted/3, fault_ended/1, kept/1, acting_for/1, launch_reaper/0,
          process_of/1, held/4, is_never_given/1, is_started/1, is_address/1, spawn/2, caller_site/0,
-         spawn_monitored/3, spawn_root/2, spawn_monitored_root/3, self/0,
+         spawn_monitored/3, spawn_told/3, spawn_root/2, spawn_monitored_root/3, self/0,
          current/0, adapted/2, is_asker_alive/1, call/3, call/4, call_timed/3, call_forever/2,
          call_forever/3,
          call_limited/2, call_unlimited/2, take_limited/2, take_unlimited/2, call_until_ended/2,
@@ -351,7 +351,9 @@
 %% Report §6.9: a monitor as the reaper holds it. wrap: Wrap, whose
 %% Wrap(Down) is sent to the caller, or for the runner, whose monitor is
 %% made with the spawn so that no race can take the entry process's cause,
-%% {raw, Tag}, which sends {Tag, Site, ExitReason}; asker: the process of
+%% {raw, Tag}, which sends {Tag, Site, ExitReason}, or for the shell, of an
+%% input, {killed, Message}, which sends Message where the process was
+%% killed and nothing at any other end (spawn_told/3); asker: the process of
 %% the runtime's own that asked for it for the process it acts for, or
 %% none (monitor_asked/5); restarts: whether it is a restart monitor, which
 %% a restart of the process tells too (delivered_restart/2).
@@ -851,11 +853,21 @@ caller_site() ->
 spawn_monitored(Function, Wrap, Site) ->
     spawn_with_monitors(Function, Site, [{current(), #monitor{wrap = Wrap}}], chained).
 
+%% Report §11.2: a process whose caller is sent Killed where the process
+%% ends killed, and is told no other end of it: the shell runs an input in
+%% one (ern_shell's spawn_input/5), which answers for itself at any other.
+%% The reaper sends the message as it stands, and starts no delivery for
+%% it, which a full table of processes would have no room for and would
+%% fault the caller by (counted_link/3, §7.4).
+-spec spawn_told(fun(() -> term()), term(), binary()) -> pid().
+spawn_told(Function, Killed, Site) ->
+    spawn_with_monitors(Function, Site, [{current(), #monitor{wrap = {killed, Killed}}}], chained).
+
 %% Report §11.2: a process the head of a spawn chain of its own, monitored
 %% by none, so that the processes it starts, directly or through one it
 %% started, are known by it (started_by/1): the shell runs its file's
 %% entry point in one (ern_shell:spawn_program/0). An input is chained to
-%% its session's root instead (ern_shell's spawn_input/4), and a process of
+%% its session's root instead (ern_shell's spawn_input/5), and a process of
 %% the shell's own is known by its mark (own/1), not by its root.
 -spec spawn_root(fun(() -> term()), binary()) -> pid().
 spawn_root(Function, Site) ->
@@ -2488,6 +2500,7 @@ delivered_down(Pid, ExitReason, #reaper{monitors = Monitors, monitor_refs = Moni
                       Down = {'Down', Pid, reason(ExitReason), Site},
                       [case Wrap of
                            {raw, Tag} -> Caller ! {Tag, Site, ExitReason};
+                           {killed, Message} -> killed_told(Caller, Message, reason(ExitReason));
                            _ -> wrapped(Caller, Wrap, Down)
                        end || {Caller, Wrap} <- monitors_of(Pid, Monitors)];
                   [] ->
@@ -2498,6 +2511,9 @@ delivered_down(Pid, ExitReason, #reaper{monitors = Monitors, monitor_refs = Moni
                       Wrapped
               end,
     [Delivery || Delivery <- Started, is_pid(Delivery)].
+
+killed_told(Caller, Message, 'Killed') -> Caller ! Message;
+killed_told(_Caller, _Message, _Reason) -> none.
 
 %% Report Appendix E.24, §6.9: Test.ends's request, of Asker, for the
 %% deliveries of the Downs Pid's end gave. One for a process the reaper

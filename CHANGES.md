@@ -82,6 +82,17 @@ What changed:
 - `ern --help=x` and `ern --version=x` refused as a job's flag given a value is, `--help=x: --help takes no value`: §11.
 - The line of an initializer that faults as `ern shell` starts beginning with its time where standard error is a file or a pipe, as `ern run`'s does: §11.2.
 - `ern shell --help` saying where a file's source root is found, and `ern config --help` that the directory may be one that exists, whose public key is printed: §11.2, §11.3.
+- `:reload` loading a module whose source is not under the source root, one of a package or of `--load-path`, as a new version once `ern build` has built it again, `Leaf, from lib/leaf/build/leaf.erc`. It said `no source has changed`, and the session ran the old code until it was quit: §11.2.
+- `:load`, `:reload` and the start of `ern shell` with a file saying where such a module's source has changed since its compiled form was built, `lib/leaf/build/leaf.erc was compiled from lib/leaf/src/leaf.ern, which has changed since; ern build compiles Leaf again`. Each took the old form and said nothing: §11.2.
+- `:load` refusing a compiled form with `Twig was compiled against another Leaf; :reload brings in what has changed` where `:reload` would bring in a change of the loaded `Leaf`, its source or its compiled form. It named `ern build`, which had nothing to compile: §11.2.
+- `:load` of a loaded module answering `Leaf is loaded already; :reload brings in what has changed`, where it said that `:reload` compiles it again: §11.2.
+- A reload by another session said as `Counter reloaded by session 3`, where it was `Counter compiled again by session 3`: §11.2.
+- An input whose process is killed, by itself or by a process it started, answering `Killed`, where the shell waited for ever: §11.2.
+- `:reload` compiling the session's declarations again in the order they were entered, where one that calls another could keep the version from before the reload, unsaid: §11.2.
+- A `:reload` in which a module fails naming each loaded module that depends on it, `B is not loaded, since it names A, which failed`, as `:load` does: §11.2.
+- `:load` listing the modules it loaded in the order they were evaluated, each after those it depends on: §11.2.
+- `:doc Prelude.Some` showing the page of `Option`, where it answered `no documentation for Prelude.Some`: §11.2, §11.4.
+- `Tab` offering types after the `:`, and patterns after the `{`, in `let #(a, b) : `, `let x <- foo(fn(x : ` and `let x <- match y { `, where it offered values: §11.2.
 
 ### The library
 

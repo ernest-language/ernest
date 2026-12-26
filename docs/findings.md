@@ -42,10 +42,7 @@ In a fresh clone at `45f23c36`, OTP 29: `make`, `make test-full`, `make cover` a
 One question at a time, after Christmas. Each stands with what is recommended.
 
 - **C3 1**: a false guard on an or-pattern. The code tries the next alternative where the host can test the guard, and the next clause where it cannot. §5.9 says "falls through to the next clause". Recommended: the first alternative whose pattern matches and whose guard holds, in a `match` and a `receive` alike, since the host gives a `receive` no other rule. §5.9's sentence is written first and read cold.
-- **E2 28**: a search for `"\n"` does not find the line end of a CR LF, one grapheme (E.5). *A Search Matches Whole Graphemes* of 2026-10-01 kept it so, and left out Erlang's rule, which finds a line feed in that pair alone. The review adds evidence: E2 2, E3a 8 and the known issue on the shell's keys are three defects of this one cause, in Ernest's own code. Recommended: Erlang's rule for that pair.
-- **E1 3**: `Fs.remove` of a directory that is not empty answers `Exists`, whose text is `already exists`. E.1 defines `Exists` as a path that names something where nothing may stand. Recommended: `Other("directory not empty")`, the host's words, and E.17's sentence with it.
 - **C6b 2**: two `Code.load`s at once race. One is refused, or a binding is evaluated twice. One load at a time mends it, as the shell has it (§11.2). The report does not say what a load asked for within a load does, by a binding that calls `Code.load` or by a process it starts, which works today. Recommended: such a load runs at once, as part of the one in progress, and every other waits, the shell's among them. What it costs: a binding that never ends then holds every later load on the node. E.28's sentence is written first.
-- **B 4**: `the binding Work.limit has no value here` is a peer's text, read on the node that asked, where the value is. E.1 quotes four such texts. Recommended: `has no value on the peer store` where the asker reads it, and `here` in the peer's own line. E.1's texts and §8.7's sentence are written first.
 
 ### To fix, by build
 
@@ -133,12 +130,16 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The shell's Erlang**
 
-- **B 2**: an input whose process is killed by anything but `C-c` is answered `Killed`, and shell.md says so.
-- **C5 1, 2, 3, 8**: a reload that misses a session function, `Tab` in a `let` with a pattern, `:doc Prelude.Some`, and a test each.
-- **T 8, 9**: `:load` lists its modules in the order they were evaluated, and a failed `:reload` says the modules that depend on the failed one.
-- **C5 4**: the test presses `Tab` where the listing would hold the name.
-- **C5 9 to 23; H 18**: comments, names and code written twice.
-- **T 2**: `:reload` takes a newer compiled form, and one older than its source is said (the log's *`:reload` Takes a Newer Compiled Form, Decided*).
+- **B 2**: an input whose process is killed by anything but `C-c` is answered `Killed`, and shell.md says so. Done 2026-12-26.
+- **C5 1, 2, 3, 8**: a reload that misses a session function, `Tab` in a `let` with a pattern, `:doc Prelude.Some`, and a test each. Done 2026-12-26.
+- **T 8, 9**: `:load` lists its modules in the order they were evaluated, and a failed `:reload` says the modules that depend on the failed one. Done 2026-12-26.
+- **C5 4**: the test presses `Tab` where the listing would hold the name. Done 2026-12-26.
+- **C5 9 to 23; H 18**: comments, names and code written twice. Done 2026-12-26.
+- **T 2**: `:reload` takes a newer compiled form, and one older than its source is said (the log's *`:reload` Takes a Newer Compiled Form, Decided*). Done 2026-12-26.
+
+**What the runtime says**
+
+- **B 4**: the node that asked names the peer in what a peer lacks (the log's *What a Peer Lacks Is Said With the Peer's Name, Decided*).
 - **B 6, 7, 8**: the queued messages, the frame under `:processes`, and an ended callee by its number (the log's *What Is Said of a Process That Waits or Has Ended, Decided*).
 - **B 9, 10**: why a dial was not answered, and the outermost frames of a cut trace (the same entry as B 11's).
 - **B 12, 13, 14, 15**: the program's frame in `Killed`, the part a check refused, and a process the host ended. The words for an ended peer and for a line that is not UTF-8 go with them (the log's *Where a Killed Input Stood, What a Check Refused, and an End by the Host, Decided*).
@@ -166,6 +167,8 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The standard library**
 
+- **E2 28**: a search finds the line feed of a CR LF (the log's *A Line Feed Is Found After a Carriage Return, Decided*).
+- **E1 3**: `Fs.remove` of a directory that is not empty answers `NotEmpty`, with the other errors of `Io.Error` (the log's *`Io.Error` Gains `NotEmpty`, Decided*).
 - **C4c 3; E1 4**: `Int.pow` stops at exponent 1.
 - **E1 12, 22**: `String.lines` is Ernest over `binary:split/3`, and the adapter goes with its comment.
 - **E1 13**: `String.fromUtf8` is Ernest over `decoded` where a measure on invalid text shows no loss. Otherwise it stays, and its comment gives the figure.
@@ -183,7 +186,7 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 - **C1 1, 26**: the mode takes a field given by its own name.
 - **C1 2, 3, 5, 6, 7, 10, 12**: comments and brackets the formatter places against §11.6, a doc block's own code, a width in code points, and two inputs that are unfinished.
 - **C1 9**: the brace stands a step in, as §11.6 has the body after a `then` that ends a line.
-- **C1 11**: the trial is decided before the inner part is laid out. Where that takes more than a few lines, it is a line of the known issues.
+- **C1 11**: the trial is decided before the inner part is laid out.
 - **C1 13, 14**: a test each.
 - **C1 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 27**: comments, names and code written twice or never run.
 

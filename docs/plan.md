@@ -59,7 +59,7 @@ at a commit, by the release the review came before:
   notes, until their fix is pushed. Built, each with its entry in the log from 2026-12-25: the
   canonical form and the emitter, the checker, `ern install` with `ern unpack`, the
   runtime's processes, sockets, files, programs and the terminal, code, peers and nodes, the
-  builder, and the command line.
+  builder, the command line, and the shell's Erlang.
   What is left: the other builds, and the decisions. `make test-full` runs before the commit
   that closes the item.
 
@@ -73,10 +73,11 @@ at a commit, by the release the review came before:
   and the prelude's, `Prelude.Some`, refused now. The guide's style then settles which form a
   file writes. The sentence is read cold once.
 
-- **356. A TLS listener's own file, told apart** (issue 123, the log's *The Issues of
-  ernest-httpd's 0.7.0 Review, Planned*). A refused key or certificate reaches each socket's
-  first read as `Other` with the file's words, as a stranger's failed handshake does (item
-  346). To decide with the user whether the listener's owner gets a value of its own for it.
+- **356. The errors of `Io.Error`** (issue 123, the log's *A Broken Certificate Is `BadFile`,
+  Decided*, *`Io.Error` Gains `NotEmpty`, Decided*, *A Host's Limit Is `AtLimit`, Decided* and
+  *A Path of the Wrong Kind Is `NotAFile`, Decided*, all of 2026-12-26). `Io.Error` gains
+  `BadFile(text)`, `NotEmpty` and `AtLimit(text)`, and `Fs` answers `NotAFile` where E.17 named
+  two of the host's texts. It is one build with item 381, so that the listing changes once.
 
 - **363. A `use` reaches the type of its target's name** (issue 126, the log's *A `use` Reaches
   the Type of Its Target's Name, Decided*). A `use` whose target shares its namespace with a
@@ -85,10 +86,11 @@ at a commit, by the release the review came before:
   stands, and read cold once. Its build reads the type's module, which closes the known issue
   of item 362's help.
 
-- **366. A fault's cause tested, not matched whole** (issue 133, the log's *The Issues of
-  ernest-libsodium's 0.2.0 Review, Planned*). `Test.faults` compares the whole cause, and a
-  foreign function's fault carries the host's term, a C file and line the binding's next pin
-  moves. To decide with the user whether `Test` gains a form that takes a test of the cause.
+- **366. A fault's cause tested, not matched whole** (issue 133, the log's *`Test.faultsWith`
+  Tests a Cause by a Function, Decided*). A foreign function's fault carries the host's term, a
+  C file and line the binding's next pin moves, and `Test.faults` compares the whole cause.
+  `Test.faultsWith(run, check)` gives the cause to a function. It is built with the standard
+  library's findings.
 
 - **367. A test vector in hexadecimal** (issue 134, the log's *The Issues of ernest-libsodium's
   0.2.0 Review, Planned*). A vector printed in hexadecimal goes through `Bytes.fromHex` and a
@@ -96,14 +98,10 @@ at a commit, by the release the review came before:
   stays out. To decide with the user between a literal of bytes in hexadecimal, a change of the
   grammar, and a guide's word on the form a vector takes.
 
-- **375. A package's version for a build between releases** (issue 140, the log's *The
-  Projects' Issues 140 to 145, Planned*). A package's `VERSION` is three numbers (§11.9), so a
-  checkout between releases keeps the last release's number. An archive or an installation made
-  there holds other code under that release's name, and only the digest tells the two apart. A
-  dependent refuses `0.7.0-dev` in a linked package's `VERSION` and in its entry, where the
-  package builds itself with it. `ern` marks its own such builds (§11.7). To decide with the user:
-  a form for such a version, which a dependent's entry names or refuses in words, or §11.9's
-  sentence that such a build carries the last release's number.
+- **375. A package's version for a build between releases** (issue 140, the log's *A Package's
+  Version Between Two Releases, Decided*). A `VERSION` may end in `-dev`, `0.3.0-dev`, its
+  numbers those of the release the package works toward. It compares by them and is written
+  whole, and no entry and no archive holds the mark. It is built with item 378.
 
 - **380. `Char.isFormat`** (the log's *A Format Character Is Escaped, Built*). §11 escapes a
   format character in each notation a job writes. The shell's Ernest has two escapes of its
@@ -115,13 +113,9 @@ at a commit, by the release the review came before:
   decided with the user. To build: `Char.isFormat` (E.6), the shell's two escapes take it, and
   `ern_shell:escaped/1` takes `ern_literal:is_escaped/1`.
 
-- **378. A reader of a module's doc blocks** (issue 144, the log's *The Projects' Issues 140 to
-  145, Planned*). ernest-template's `tools/docs.ern` checks each doc block's sentences, so it
-  reads a module's doc blocks by its lines, with a reader of §2.2 of its own. It parts from the
-  lexer at a block comment between two `///` runs, which `ern doc` joins into one block. The
-  `.erc` holds the blocks in its `Docs` chunk (§11.1), and no function of the library reads them.
-  To decide with the user whether the library gains a function that gives each block with its
-  kind, its declaration and its line, and in which module.
+- **378. A reader of a module's doc blocks** (issue 144, the log's *`Code.docBlocks`,
+  Decided*). `Code.docBlocks(path)` answers a compiled module's doc blocks, each with what it
+  documents and its lines by their numbers in the source, which the `Docs` chunk gains.
 
 - **381. A name too long matched by its type** (issue 146, the log's *A Name Too Long Matched
   by Its Type, Decided*). 0.16.1 answers a name longer than the host holds with

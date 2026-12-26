@@ -1313,6 +1313,23 @@ relative_home() ->
     has(Output, <<"1 : Int">>),
     ?assertNot(filelib:is_regular(filename:join(Dir, ".ernest/history"))).
 
+%% report §11.2, §11.4, §4.2: `:doc` of a constructor under `Prelude.`
+%% shows its type's page, as `:doc` of the constructor does, past one of the
+%% same name the session declares, which `:doc` of the plain name shows. A
+%% regression test: `:doc Prelude.Some` answered that there is no
+%% documentation for it.
+prelude_constructor_doc_test_() ->
+    ern_harness:counted_test({waits, 1}, fun prelude_constructor_doc/0).
+
+prelude_constructor_doc() ->
+    {0, Output} = line_session(":doc Some\n/// The session's own.\ntype Mine = Some(Int) | Fault\n"
+                               ":doc Some\n:doc Prelude.Some\n:doc Prelude.Fault\n"
+                               ":doc Prelude.Mine\n"),
+    ?assertEqual(2, ern_pty:count(Output, <<"\nA value that may be absent, `None`,">>)),
+    ?assertEqual(1, ern_pty:count(Output, <<"\nHow a process ended, as `Down` says it.">>)),
+    ?assertEqual(1, ern_pty:count(Output, <<"\nThe session's own.\n">>)),
+    has(Output, <<"no documentation for Prelude.Mine">>).
+
 %% report §11.2, §4.2: `:browse Prelude` lists the prelude's types and
 %% values, `:doc Prelude` shows its page, and `:doc Prelude.name` the
 %% prelude's one name; `Prelude.` takes no namespace, so `:doc
@@ -2030,9 +2047,9 @@ typed_name_escaped() ->
 %% report §11.2: before the shell ends it writes every fault reported to it
 %% until then. The last input spawns a process that faults and waits for
 %% its Down, which the reaper delivers after it has started the fault's
-%% report to the session (delivered_down/3), so that the report is on its
-%% way or in the session's mailbox when the input ends and the end of input
-%% is read. Written with the rule; it does not show whether the line was
+%% report to the session (ern_rt:delivered_down/3), so that the report is
+%% on its way or in the session's mailbox when the input ends and the end
+%% of input is read. Written with the rule; it does not show whether the line was
 %% written before the last prompt or by the end, which depends on when the
 %% report arrives, and end_fault_on_a_line_of_its_own holds the end's
 fault_before_the_end_written_test_() ->
@@ -2054,8 +2071,8 @@ fault_before_the_end_written() ->
 %% function (§6.5), applied in the sender, which stands in the input's
 %% process's mailbox once its `send` returns. The input after each waits
 %% for the Down of the input's process, which the reaper delivers after it
-%% has started the fault's report to the session (delivered_down/3), so
-%% that the line is written before the end
+%% has started the fault's report to the session
+%% (ern_rt:delivered_down/3), so that the line is written before the end
 input_standing_fault_test_() ->
     ern_harness:counted_test({waits, 1}, fun input_standing_fault/0).
 
@@ -2091,12 +2108,12 @@ input_standing_fault() ->
 %%
 %% The input spawns a process that faults when the test sends it a byte and
 %% one that watches it, which tells the test once the Down has come, after
-%% the fault's report to the session is under way (delivered_down/3). The
-%% test sends the byte once the next prompt is written and ends the input
-%% once it is told, so the fault is one the end writes and none the prompt
-%% before it does. Written with the change, and red before it, the fault on
-%% the prompt's line and a blank line after it; it does not cover `:quit`
-%% in line mode, which ends the same way
+%% the fault's report to the session is under way
+%% (ern_rt:delivered_down/3). The test sends the byte once the next prompt
+%% is written and ends the input once it is told, so the fault is one the
+%% end writes and none the prompt before it does. Written with the change,
+%% and red before it, the fault on the prompt's line and a blank line after
+%% it; it does not cover `:quit` in line mode, which ends the same way
 end_fault_on_a_line_of_its_own_test_() ->
     ern_harness:counted_test({waits, 5}, fun end_fault_on_a_line_of_its_own/0).
 
@@ -2112,8 +2129,8 @@ end_fault_on_a_line_of_its_own() ->
 %% A shell in line mode, its port and its directory, whose input has
 %% spawned a process that faults once the test sends it a byte and one that
 %% watches it, which tells the test once the Down has come, after the
-%% fault's report to the session is under way (delivered_down/3): answered
-%% once the shell waits at its next prompt, the byte sent and the Down
+%% fault's report to the session is under way (ern_rt:delivered_down/3):
+%% answered once the shell waits at its next prompt, the byte sent and the Down
 %% told.
 faulted_at_a_prompt() ->
     Home = fresh_home(),
@@ -2152,7 +2169,7 @@ faulted_at_a_prompt() ->
 %% line lists it, its line said first. The input spawns a process that
 %% faults when the test sends it a byte and one that watches it, which
 %% tells the test once the Down has come, the fault's report to the
-%% session started before it (delivered_down/3); the test then types
+%% session started before it (ern_rt:delivered_down/3); the test then types
 %% `:faults`. A regression test, written after the fix: `:faults` said that
 %% no process had faulted, and the fault's line came after it, the session
 %% taking the report only before the next prompt. It does not cover a
@@ -3320,26 +3337,27 @@ field_completion_test_() ->
     ern_harness:counted_test({waits, 9}, fun field_completion/0).
 
 field_completion() ->
-    Steps = [{expect, "> "},
-             {send, hex("type P = P(count : Int, name : String)\r")},
-             {expect, "type P"},
-             {send, hex("type Q = Q(p : P)\r")},
-             {expect, "type Q"},
-             {send, hex("let q = Q(p = P(count = 2, name = \"a\"))\r")},
-             {expect, "q : Q"},
-             {send, hex("q.p.na") ++ "09"},            % Tab: along the chain
-             {expect, "q.p.name"},
-             {send, hex("\r")},
-             {expect, "\"a\" : String"},
-             {send, hex("q.p.") ++ "09" ++ "09"},      % Tab twice: the listing
-             {expect, "q.p.count : Int"},
-             {send, "03"},
-             {expect, "> "},
-             {send, "04"}],
-    Bytes = pty(alone("../bin/ern shell"), Steps, {16, 74}),
+    Bytes = after_declarations([{"type P = P(count : Int, name : String)", "type P"},
+                                {"type Q = Q(p : P)", "type Q"},
+                                {"let q = Q(p = P(count = 2, name = \"a\"))", "q : Q"}],
+                               [{send, hex("q.p.na") ++ "09"},            % Tab: along the chain
+                                {expect, "q.p.name"},
+                                {send, hex("\r")},
+                                {expect, "\"a\" : String"},
+                                {send, hex("q.p.") ++ "09" ++ "09"},      % Tab twice: the listing
+                                {expect, "q.p.count : Int"}]),
     has(Bytes, <<"\"a\" : String">>),
     has(Bytes, <<"q.p.count : Int">>),
     has(Bytes, <<"q.p.name : String">>).
+
+%% What a shell wrote whose Inputs were entered, each beside what it
+%% answers, and then the keys of Steps typed, their line abandoned.
+after_declarations(Inputs, Steps) ->
+    Entered = lists:append([[{send, hex(Input ++ "\r")}, {expect, Answer}]
+                            || {Input, Answer} <- Inputs]),
+    pty(alone("../bin/ern shell"),
+        [{expect, "> "}] ++ Entered ++ Steps ++ [{send, "03"}, {expect, "> "}, {send, "04"}],
+        {16, 74}).
 
 %% report §5.6, §11.2: after the `.` of a path in a record update, `Tab`
 %% lists the fields of the type the path has reached; written after the code
@@ -3347,19 +3365,12 @@ path_completion_test_() ->
     ern_harness:counted_test({waits, 7}, fun path_completion/0).
 
 path_completion() ->
-    Steps = [{expect, "> "},
-             {send, hex("type Stats = Stats(indexed : Int, hits : Int)\r")},
-             {expect, "type Stats"},
-             {send, hex("type Pool = Pool(name : String, stats : Stats)\r")},
-             {expect, "type Pool"},
-             {send, hex("let pool = Pool(name = \"p\", stats = Stats(indexed = 0, hits = 0))\r")},
-             {expect, "pool : Pool"},
-             {send, hex("Pool(..pool, stats.") ++ "09" ++ "09"},   % Tab twice: the listing
-             {expect, "indexed : Int"},
-             {send, "03"},
-             {expect, "> "},
-             {send, "04"}],
-    Bytes = pty(alone("../bin/ern shell"), Steps, {16, 74}),
+    Bytes = after_declarations([{"type Stats = Stats(indexed : Int, hits : Int)", "type Stats"},
+                                {"type Pool = Pool(name : String, stats : Stats)", "type Pool"},
+                                {"let pool = Pool(name = \"p\", stats = Stats(indexed = 0,"
+                                 " hits = 0))", "pool : Pool"}],
+                               [{send, hex("Pool(..pool, stats.") ++ "09" ++ "09"},
+                                {expect, "indexed : Int"}]),
     has(Bytes, <<"indexed : Int">>),
     has(Bytes, <<"hits : Int">>).
 
@@ -3742,23 +3753,26 @@ completion_after_forget() ->
                 {60, 100}),
     ?assertEqual(1, ern_pty:count(Bytes, <<"zz : Int">>)).
 
-%% report §11.2: an input's module, which no program names, is not
-%% offered. A regression test for a finding of the shell's review
+%% report §11.2: the modules the session makes, an input's and the one that
+%% holds what a `let` binds, which no program names, are not offered: `Tab`
+%% where nothing is typed lists every name in scope, and `$Input` would
+%% stand before the others. A regression test for a finding of the shell's
+%% review
 completion_no_input_module_test_() ->
-    ern_harness:counted_test({waits, 5}, fun completion_no_input_module/0).
+    ern_harness:counted_test({waits, 4}, fun completion_no_input_module/0).
 
 completion_no_input_module() ->
     Bytes = pty(alone("../bin/ern shell"),
                 [{expect, "> "},
-                 {send, hex("1 + 1\r")},
-                 {expect, "2 : Int"},
-                 {expect, "> "},
-                 {send, hex("1 + In") ++ "09"},
-                 {expect, "1 + Int"},
+                 {send, hex("fn zeta() : Int = 1\r")},
+                 {expect, "zeta : () -> Int"},
+                 {send, hex("List.map(") ++ "09"},
+                 {expect, "module Bool"},
                  {send, "03"},
                  {send, "04"}],
                 {60, 100}),
-    lacks(Bytes, <<"Input">>).
+    has(Bytes, <<"> List.map(\r\n">>),
+    [lacks(Bytes, Name) || Name <- [<<"$Input">>, <<"$Bindings">>]].
 
 %% report §11.2, §4.8: an operator member, used infix, is not offered after
 %% its module's name. A regression test for a finding of the shell's review
@@ -4172,7 +4186,7 @@ load_reads_each_module_once() ->
                          ":load Top\n"
                          "Io.print(counted())\n"
                          "Top.top()\n"]),
-    has(Output, <<"Base, from base.erc\nRight, from right.erc\nLeft, from left.erc\n"
+    has(Output, <<"Base, from base.erc\nLeft, from left.erc\nRight, from right.erc\n"
                   "Top, compiled from top.ern\n">>),
     has(Output, <<"> 11 : Int\n">>),
     Units = [atom_to_binary(ern_namespace:erlang_module([list_to_atom(string:titlecase(Name))]))
@@ -5036,6 +5050,22 @@ slot() ->
     %% a type position offered the type, not the constructor's value
     has(Text, <<"let z : Zebra = Zebra(width = 1, height = 2)">>).
 
+%% report §11.2: the parser says what may stand at the cursor in a `let`
+%% with a pattern and in one with `<-`, which only a block's `let` reads: a
+%% type after a `:`, and a pattern after a `{` that opens a `match`'s
+%% clauses. A regression test: `Tab` listed values there.
+slot_in_a_blocks_let_test() ->
+    Slot = fun(Text) -> ern_shell:slot(Text) end,
+    [?assertEqual({Text, Slot(<<"let x : ">>)}, {Text, Slot(Text)})
+     || Text <- [<<"let #(a, b) : ">>, <<"let [h, t] : ">>,
+                 <<"let x <- foo(fn(x : ">>, <<"let #(a, b) = foo(fn(x : ">>]],
+    [?assertEqual({Text, Slot(<<"match y { ">>)}, {Text, Slot(Text)})
+     || Text <- [<<"let x <- match y { ">>, <<"let #(a, b) = match y { ">>]],
+    ?assertNotEqual(Slot(<<"let x : ">>), Slot(<<"1 + ">>)),
+    ?assertNotEqual(Slot(<<"match y { ">>), Slot(<<"1 + ">>)),
+    [?assertEqual({Text, Slot(<<"1 + ">>)}, {Text, Slot(Text)})
+     || Text <- [<<"let #(a, b) = ">>, <<"let x <- ">>]].
+
 %% report §11.2: the parser says when more input could finish what was
 %% typed, and the shell asks it for each reading it would try
 needs_more_test() ->
@@ -5664,6 +5694,84 @@ reload_keeps_previous_versions() ->
     has(Output, <<"no process has faulted">>),
     lacks(Output, <<"previous version is">>).
 
+%% report §11.2, §8.5: the lines of a `:load` and of a `:reload` stand in
+%% the order the modules were evaluated, each after those it depends on,
+%% whatever order the sources name them in: C names B before A, and B names
+%% A. Each module's binding prints as it is evaluated. A regression test:
+%% `:load` said B before A.
+load_lines_in_the_order_evaluated_test_() ->
+    ern_harness:counted_test({waits, 1}, fun load_lines_in_the_order_evaluated/0).
+
+load_lines_in_the_order_evaluated() ->
+    Dir = ern_helpers:tmp("ern_load_order_"),
+    Said = fun(Name) -> ["let said : Unit = Io.println(\"", Name, "\")\n"] end,
+    Sources = [{"a.ern", ["export fn a() : Int = 1\n", Said("a")]},
+               {"b.ern", ["export fn b() : Int = A.a()\n", Said("b")]},
+               {"c.ern", ["export fn c() : Int = B.b() + A.a()\n", Said("c")]}],
+    [ok = file:write_file(filename:join(Dir, File), Text) || {File, Text} <- Sources],
+    {0, Output} =
+        source_root_session(Dir, [":load C\n",
+                                  [write_source(Dir, File, [Text, "// again\n"])
+                                   || {File, Text} <- Sources],
+                                  ":reload\n"]),
+    has(Output, iolist_to_binary(["> a\nb\nc\n",
+                                  lists:join("\n", [[Module, ", compiled from ", shown(Dir, File)]
+                                                    || {Module, File} <- [{"A", "a.ern"},
+                                                                          {"B", "b.ern"},
+                                                                          {"C", "c.ern"}]]),
+                                  "\n"])),
+    has(Output, <<"> a\nb\nc\nA, compiled again\nB, compiled again\nC, compiled again\n">>).
+
+%% report §11.2: a `:reload` in which a loaded module fails says each
+%% loaded module that depends on it, by its source or its compiled form, in
+%% `:load`'s words, and none that does not, and the session goes on with
+%% every module as it was. A regression test: the failed module alone was
+%% said.
+reload_names_loaded_users_of_a_failed_module_test_() ->
+    ern_harness:counted_test({waits, 1}, fun reload_names_loaded_users_of_a_failed_module/0).
+
+reload_names_loaded_users_of_a_failed_module() ->
+    Dir = ern_helpers:tmp("ern_reload_users_failed_"),
+    forms_and_sources(Dir,
+                      [{"a.ern", "export fn a() : Int = 1\n"},
+                       {"b.ern", "export fn b() : Int = A.a()\n"},
+                       {"c.ern", "export fn c() : Int = B.b()\n"},
+                       {"d.ern", "export fn d() : Int = 4\n"}],
+                      ["a.ern", "b.ern", "d.ern"]),
+    {0, Output} =
+        source_root_session(Dir, [":load C\n:load D\n",
+                                  write_source(Dir, "a.ern", "export fn a() : Int = \"x\"\n"),
+                                  ":reload\n", "C.c() + D.d()\n"]),
+    has(Output, <<"expected Int, found String">>),
+    has(Output, <<"\nB is not loaded, since it names A, which failed\n"
+                  "C is not loaded, since it names B, which is not loaded\n"
+                  "nothing was reloaded\n> 5 : Int\n">>),
+    lacks(Output, <<"D is not loaded">>).
+
+%% report §11.2: a reload compiles the session's declarations again in the
+%% order they were entered, by the prompt's count, a startup file's before
+%% them, so that one that references another is compiled after it, though
+%% expressions entered between gave the later one the number of a module
+%% let go. A regression test: `twice` was compiled again before `once`, and
+%% answered as before the reload.
+reload_inputs_in_the_order_entered_test_() ->
+    ern_harness:counted_test({waits, 1}, fun reload_inputs_in_the_order_entered/0).
+
+reload_inputs_in_the_order_entered() ->
+    Dir = ern_helpers:tmp("ern_reload_entered_"),
+    Home = fresh_home(),
+    ok = file:write_file(filename:join(Dir, "one.ern"), answer(1)),
+    startup_file(filename:join([Home, ".ernest", "startup"]),
+                 ":load One\n0\nfn begun() : Int = One.answer()\n"),
+    {0, Output} =
+        line_session(Home, " --source-root " ++ Dir,
+                     ["1\n2\nfn once() : Int = One.answer() + begun()\n3\n"
+                      "fn twice() : Int = once() + once()\ntwice()\n",
+                      write_source(Dir, "one.ern", answer(5)), ":reload\n", "twice()\n"]),
+    has(Output, <<"> 4 : Int\n">>),
+    has(Output, <<".ernest/startup:3, compiled again\ninput 3, compiled again\n"
+                  "input 5, compiled again\n> 20 : Int\n">>).
+
 %% Appendix E.28, report §11.2: after a reload whose fix in a loop's callee
 %% gives the loop a hash of its own, Code.running of the loop at the prompt
 %% finds a process of the previous version, its message type standing,
@@ -5818,7 +5926,7 @@ reload_version_sites() ->
 %% or `calling`, with what follows `calling`, may be listed `running`, as the
 %% host says of a process that waits while it works in it, which it does when
 %% the session has let an input's code go. A failure carries Output whole, as
-%% printed/2's does.
+%% has/2's does.
 listed(Output, Lines) ->
     listed(Output, Lines, any).
 
@@ -6440,6 +6548,283 @@ package_reload() ->
     {0, Output} = line_session_in(Dir, " sl_main.erc", ":reload\n:reload\n"),
     ?assertEqual(2, ern_pty:count(Output, <<"no source has changed\n">>)),
     lacks(Output, <<"holds no source">>).
+
+%% report §11.2, §11.9: `:reload` loads a loaded module's other compiled
+%% form, a named package's among them, as a new version, once the package
+%% is built again, its interface as it was; the module of the package that
+%% uses it, whose own source did not change, is compiled again by the build
+%% and comes with it. The session then answers as a new one does, and the
+%% next `:reload` finds nothing changed. Before the build the changed source
+%% alone is said, in the words of `ern test`. A process of the previous
+%% version runs on, the new one's site naming its version; and the form the
+%% session began with, built again, is a version of its own. A form taken
+%% whose source has changed again is said to be so beneath. Written before
+%% the code and run against the code before it, where it failed.
+package_form_reload_test_() ->
+    ern_harness:counted_test({waits, 3}, fun package_form_reload/0).
+
+package_form_reload() ->
+    Dir = package_tree("ern_package_form_reload_"),
+    Asked = ["SlTwig.two()\nSlLeaf.one()\n",
+             "Address.callForever(SlLeaf.service, SlLeaf.Get)\n"],
+    {0, Output} =
+        line_session_in(Dir, "",
+                        [":load SlTwig\n", Asked, "let first = SlLeaf.service\n",
+                         write_source("lib/sl_leaf/src", "sl_leaf.ern", package_leaf(2)),
+                         ":reload\n", package_build(), ":reload\n", Asked, ":reload\n",
+                         "Address.callForever(first, SlLeaf.Get)\n", ":processes\n",
+                         write_source("lib/sl_leaf/src", "sl_leaf.ern", package_leaf(1)),
+                         package_build(), ":reload\n", Asked,
+                         write_source("lib/sl_leaf/src", "sl_leaf.ern", package_leaf(2)),
+                         package_build(),
+                         write_source("lib/sl_leaf/src", "sl_leaf.ern", package_leaf(3)),
+                         ":reload\n", Asked]),
+    First = <<"> 11 : Int\n> 1 : Int\n> 1 : Int\n">>,
+    Second = <<"> 12 : Int\n> 2 : Int\n> 2 : Int\n">>,
+    Taken = <<"> SlLeaf, from lib/sl_leaf/build/sl_leaf.erc\n"
+              "SlTwig, from lib/sl_twig/build/sl_twig.erc\n">>,
+    has(Output, <<"> SlTwig, from lib/sl_twig/build/sl_twig.erc\n", First/binary>>),
+    Changed = <<"lib/sl_leaf/build/sl_leaf.erc was compiled from lib/sl_leaf/src/sl_leaf.ern,"
+                " which has changed since; ern build compiles SlLeaf again\n">>,
+    has(Output, <<"> ", Changed/binary>>),
+    has(Output, <<Taken/binary, Changed/binary, Second/binary>>),
+    ?assertEqual(2, ern_pty:count(Output, Changed)),
+    has(Output, <<Taken/binary, Second/binary, "> no source has changed\n> 1 : Int\n">>),
+    listed(Output, <<"SlLeaf$2.service:7 receiving\n"
+                     "SlLeaf.service:7 receiving\n">>),
+    has(Output, <<Taken/binary, First/binary>>),
+    ?assertEqual(1, ern_pty:count(Output, <<"no source has changed">>)),
+    {0, New} = line_session_in(Dir, "", [":load SlTwig\n", Asked]),
+    has(New, <<"> SlTwig, from lib/sl_twig/build/sl_twig.erc\n", Changed/binary, Second/binary>>).
+
+%% The same where the package's interface changes, `SlLeaf.one` answering a
+%% String: the package's other module, compiled again against it, comes
+%% with it, and a module of the program under the source root that uses it
+%% is compiled again, its own source changed with it or not (§11.1), after
+%% the forms. Where the other package's module does not compile against the
+%% new interface, its form is the old one, and the reload is refused, since
+%% the source root holds no source of it; and where the program's module
+%% does not, nothing is loaded.
+package_interface_reload_test_() ->
+    ern_harness:counted_test({waits, 3}, fun package_interface_reload/0).
+
+package_interface_reload() ->
+    Dir = package_tree("ern_package_interface_reload_"),
+    Leaf = "export fn one() : String = \"x\"\n",
+    Twig = "export fn two() : Int = String.size(SlLeaf.one()) + 20\n",
+    Main = "export fn main() : Unit = Io.println(SlLeaf.one())\n"
+           "export fn both() : String = SlLeaf.one() <> Int.toString(SlTwig.two())\n",
+    {0, Output} =
+        line_session_in(Dir, "",
+                        [":load SlMain\nSlMain.sum()\n",
+                         write_source("lib/sl_leaf/src", "sl_leaf.ern", Leaf),
+                         package_build(), ":reload\n", "SlMain.sum()\n",
+                         write_source("lib/sl_twig/src", "sl_twig.ern", Twig),
+                         package_build(), ":reload\n", "SlMain.sum()\n",
+                         write_source("src", "sl_main.ern", Main), ":reload\n",
+                         "SlMain.both()\nSlTwig.two()\n"]),
+    has(Output, <<"SlTwig names what the reload changes, and the source root holds"
+                  " no source of it\nnothing was reloaded\n">>),
+    has(Output, <<"src/sl_main.ern:2:">>),
+    ?assertEqual(2, ern_pty:count(Output, <<"nothing was reloaded\n">>)),
+    ?assertEqual(3, ern_pty:count(Output, <<"> 12 : Int\n">>)),
+    has(Output, <<"> SlLeaf, from lib/sl_leaf/build/sl_leaf.erc\n"
+                  "SlTwig, from lib/sl_twig/build/sl_twig.erc\n"
+                  "SlMain, compiled again\n"
+                  "> \"x21\" : String\n> 21 : Int\n">>),
+    {0, New} = line_session_in(Dir, "", ":load SlMain\nSlMain.both()\nSlTwig.two()\n"),
+    has(New, <<"> \"x21\" : String\n> 21 : Int\n">>).
+
+%% report §11.2: `:load` refuses a module of a package compiled against
+%% another interface of a loaded one, and names what mends it: `:reload`
+%% where that would bring in a change of the loaded one, as after a build of
+%% both, and the load then goes through; and `ern build` where the
+%% loaded one's form is the one its file holds, the module's own being an
+%% older one. Written before the code and run against the code before it,
+%% where it failed: both named `ern build`, and after the build of both it
+%% had nothing to compile.
+package_load_refused_test_() ->
+    ern_harness:counted_test({waits, 2}, fun package_load_refused/0).
+
+package_load_refused() ->
+    Dir = package_tree("ern_package_load_refused_"),
+    Built = filename:join(Dir, "lib/sl_twig/build/sl_twig.erc"),
+    {ok, _} = file:copy(Built, filename:join(Dir, "older.erc")),
+    Leaf = "export fn one() : String = \"x\"\n",
+    Twig = "export fn two() : Int = String.size(SlLeaf.one()) + 20\n",
+    Main = "export fn main() : Unit = Io.println(SlLeaf.one())\n",
+    {0, Output} =
+        line_session_in(Dir, "",
+                        [":load SlLeaf\n",
+                         write_source("lib/sl_leaf/src", "sl_leaf.ern", Leaf),
+                         write_source("lib/sl_twig/src", "sl_twig.ern", Twig),
+                         write_source("src", "sl_main.ern", Main),
+                         package_build(), ":load SlTwig\n:reload\n",
+                         "let _ = Os.run(Os.command(\"cp\", [\"older.erc\", \"", Built,
+                         "\"]), 60000)\n",
+                         ":load SlTwig\n", package_build(), ":load SlTwig\nSlTwig.two()\n"]),
+    Against = <<"> SlTwig was compiled against another SlLeaf; ">>,
+    has(Output, <<Against/binary, ":reload brings in what has changed\n"
+                  "> SlLeaf, from lib/sl_leaf/build/sl_leaf.erc\n> ",
+                  Against/binary, "ern build compiles SlTwig again\n"
+                  "> > SlTwig, from lib/sl_twig/build/sl_twig.erc\n> 21 : Int\n">>).
+
+%% The same where the loaded module's source is under the source root, the
+%% module loaded by `:load` or the program the shell was given, and the
+%% refused one's source is gone: the refusal names `:reload` where the
+%% loaded one's source has changed, and the load goes through after it; and
+%% `ern build` where the source is the one loaded, whatever compiled form
+%% stands beside it. Written before the code and run against the code
+%% before it, where it failed: the first of the two sessions named `ern
+%% build` for both, and the second `:reload`.
+load_refused_by_a_source_test_() ->
+    [ern_harness:counted_test({waits, 2}, fun() -> load_refused_by_a_source(Options, Inputs) end)
+     || {Options, Inputs} <- [{"", ":load Leaf\n"}, {" src/leaf.erc", ""}]].
+
+load_refused_by_a_source(Options, Inputs) ->
+    Dir = ern_helpers:tmp("ern_load_refused_by_a_source_"),
+    Src = filename:join(Dir, "src"),
+    ok = filelib:ensure_path(Src),
+    Leaf = fun(One) -> ["export fn main() : Unit = Unit\nexport fn one() : ", One, "\n"] end,
+    [Older, Newer] = [Leaf(One) || One <- ["Int = 1", "String = \"x\""]],
+    ok = file:write_file(filename:join(Src, "leaf.ern"), Older),
+    Build = ["build", "--source-root", "src", "--build-root", "src", "src"],
+    Ern = filename:absname("../bin/ern"),
+    {0, _} = ern_pty:sh("cd " ++ Dir ++ " && " ++ lists:append(lists:join(" ", [Ern | Build]))),
+    {0, Output} =
+        line_session_in(Dir, " --source-root src" ++ Options,
+                        [Inputs, write_source("src", "leaf.ern", Newer),
+                         write_source("src", "twig.ern",
+                                      "export fn two() : Int = String.size(Leaf.one()) + 20\n"),
+                         "let _ = Os.run(Os.command(\"", Ern, "\", [",
+                         lists:join(", ", [["\"", Word, "\""] || Word <- Build]), "]), 60000)\n",
+                         "let _ = Fs.remove(Path(\"src/twig.ern\"), 2000)\n",
+                         write_source("src", "leaf.ern", Older), ":load Twig\n",
+                         write_source("src", "leaf.ern", Newer), ":load Twig\n",
+                         ":reload\n:load Twig\nTwig.two()\n"]),
+    Against = <<"> Twig was compiled against another Leaf; ">>,
+    has(Output, <<Against/binary, "ern build compiles Twig again\n">>),
+    has(Output, <<Against/binary, ":reload brings in what has changed\n"
+                  "> Leaf, compiled again\n> Twig, from src/twig.erc\n> 21 : Int\n">>),
+    ?assertEqual(2, ern_pty:count(Output, Against)).
+
+%% report §11.2: a module of a `--load-path`, loaded from its compiled form,
+%% is loaded again where its file holds another form of it, and its changed
+%% source is said where it is not compiled again; a file that holds no form
+%% of it is refused as `:load` refuses one, the session going on with the
+%% module as it was, and a file that is gone is left.
+load_path_form_reload_test_() ->
+    ern_harness:counted_test({waits, 2}, fun load_path_form_reload/0).
+
+load_path_form_reload() ->
+    Dir = ern_helpers:tmp("ern_load_path_reload_"),
+    [Lib, Src] = [filename:join(Dir, Name) || Name <- ["lib", "src"]],
+    [ok = filelib:ensure_path(Root) || Root <- [Lib, Src]],
+    ok = file:write_file(filename:join(Lib, "one.ern"), answer(1)),
+    Build = "../bin/ern build --source-root " ++ Lib ++ " " ++ Lib,
+    {0, _} = ern_pty:sh(Build),
+    Erc = filename:join(Lib, "one.erc"),
+    {0, Output} =
+        source_root_session(Src, [Lib],
+                            [":load One\nOne.answer()\n", write_source(Lib, "one.ern", answer(2)),
+                             ":reload\n",
+                             "let _ = Os.run(Os.command(\"", filename:absname("../bin/ern"),
+                             "\", [\"build\", \"--source-root\", \"", Lib, "\", \"", Lib,
+                             "\"]), 60000)\n",
+                             ":reload\nOne.answer()\n",
+                             "let _ = Fs.write(Path(\"", Erc, "\"), String.toUtf8(\"x\"), 2000)\n",
+                             ":reload\nOne.answer()\n",
+                             "let _ = Fs.remove(Path(\"", Erc, "\"), 2000)\n",
+                             ":reload\nOne.answer()\n"]),
+    Form = shown(Lib, "one.erc"),
+    Changed = <<Form/binary, " was compiled from ", (shown(Lib, "one.ern"))/binary,
+                ", which has changed since; ern build compiles One again\n">>,
+    has(Output, <<"> One, from ", Form/binary, "\n> 1 : Int\n">>),
+    ?assertEqual(1, ern_pty:count(Output, Changed)),
+    has(Output, <<"> One, from ", Form/binary, "\n> 2 : Int\n">>),
+    has(Output, <<Form/binary, ": not a compiled module\nnothing was reloaded\n> 2 : Int\n">>),
+    has(Output, <<"> no source has changed\n> 2 : Int\n">>).
+
+%% report §11.2: a package edited and not built is said by the `:load` that
+%% takes its form, a module the named one uses among them, by each
+%% `:reload` that leaves it, by one that takes it for a changed module that
+%% has come to use it, and as `ern shell` starts over a program that
+%% uses it, in the one line `ern test` refuses such a form with. Nothing is
+%% said of a source that is not there.
+package_not_built_test_() ->
+    ern_harness:counted_test({waits, 6}, fun package_not_built/0).
+
+package_not_built() ->
+    Dir = package_tree("ern_package_not_built_"),
+    Source = filename:join(Dir, "lib/sl_leaf/src/sl_leaf.ern"),
+    ok = file:write_file(Source, package_leaf(2)),
+    Line = <<"lib/sl_leaf/build/sl_leaf.erc was compiled from lib/sl_leaf/src/sl_leaf.ern,"
+             " which has changed since; ern build compiles SlLeaf again\n">>,
+    {0, Loaded} = line_session_in(Dir, "", ":load SlTwig\nSlTwig.two()\n:reload\n"),
+    has(Loaded, <<"> SlTwig, from lib/sl_twig/build/sl_twig.erc\n", Line/binary,
+                  "> 11 : Int\n> ", Line/binary, "> ">>),
+    lacks(Loaded, <<"no source has changed">>),
+    ok = file:write_file(filename:join(Dir, "src/sl_new.ern"), answer(1)),
+    {0, Used} = line_session_in(Dir, "", [":load SlNew\n",
+                                          write_source("src", "sl_new.ern",
+                                                       "export fn answer() : Int = SlLeaf.one()\n"),
+                                          ":reload\nSlNew.answer()\n"]),
+    has(Used, <<"SlNew, compiled again\n", Line/binary, "> 1 : Int\n">>),
+    {0, Started} = line_session_in(Dir, " build/sl_main.erc", ":reload\n"),
+    has(Started, <<"for help.\n", Line/binary>>),
+    ?assertEqual(2, ern_pty:count(Started, Line)),
+    lacks(Started, <<"no source has changed">>),
+    {_, Tested} = ern_pty:sh("cd " ++ Dir ++ " && " ++ filename:absname("../bin/ern")
+                             ++ " test lib/sl_leaf/build/sl_leaf.erc"),
+    has(Tested, Line),
+    ok = file:delete(Source),
+    {0, Gone} = line_session_in(Dir, " build/sl_main.erc", ":load SlTwig\n:reload\n"),
+    lacks(Gone, <<"was compiled from">>),
+    has(Gone, <<"> no source has changed\n">>).
+
+%% A new directory, its name begun by Prefix, that holds a root package,
+%% built, whose module SlMain uses those of two named packages, SlTwig,
+%% which uses SlLeaf, and SlLeaf.
+package_tree(Prefix) ->
+    Dir = ern_helpers:tmp(Prefix),
+    Write = fun(File, Text) ->
+                Path = filename:join(Dir, File),
+                ok = filelib:ensure_dir(Path),
+                ok = file:write_file(Path, Text)
+            end,
+    Leaf = "{\"name\": \"sl_leaf\", \"version\": \"1.0.0\"}",
+    Twig = "{\"name\": \"sl_twig\", \"version\": \"1.0.0\"}",
+    Manifest = fun(Packages) ->
+                   ["{\"ernest\": \"0.11.0\", \"packages\": [", lists:join(", ", Packages), "]}\n"]
+               end,
+    Write("package.conf", Manifest([Leaf, Twig])),
+    Write("src/sl_main.ern", "export fn main() : Unit = Io.println(Int.toString(sum()))\n"
+                             "export fn sum() : Int = SlTwig.two() + SlLeaf.one()\n"),
+    Write("lib/sl_leaf/package.conf", Manifest([])),
+    Write("lib/sl_leaf/VERSION", "1.0.0\n"),
+    Write("lib/sl_leaf/src/sl_leaf.ern", package_leaf(1)),
+    Write("lib/sl_twig/package.conf", Manifest([Leaf])),
+    Write("lib/sl_twig/VERSION", "1.0.0\n"),
+    Write("lib/sl_twig/src/sl_twig.ern", "export fn two() : Int = SlLeaf.one() + 10\n"),
+    {0, _} = ern_pty:sh("cd " ++ Dir ++ " && " ++ filename:absname("../bin/ern") ++ " build src"),
+    Dir.
+
+%% The source of package_tree/1's SlLeaf, whose function and whose service
+%% answer Number.
+package_leaf(Number) ->
+    Digits = integer_to_list(Number),
+    ["export type Msg = Get(Reply(Int))\n"
+     "export fn one() : Int = ", Digits, "\n"
+     "\n"
+     "fn serve(n : Int) : Unit receiving Msg =\n"
+     "    receive { Get(reply) -> { answer(reply, n); serve(n) } }\n"
+     "export let service : Address(Msg) =\n"
+     "    spawn(fn() : Unit receiving Msg = serve(", Digits, "))\n"].
+
+%% An input that builds the root package the session stands in.
+package_build() ->
+    ["let _ = Os.run(Os.command(\"", filename:absname("../bin/ern"),
+     "\", [\"build\", \"src\"]), 60000)\n"].
 
 %% report §11.2, §11.9: the shell started in a root package with no
 %% `--source-root` takes the package's `src` as its source root, whether the
@@ -9395,8 +9780,11 @@ compiled_beside_another() ->
                       ":load Greet\nGreet.hello()\nGreet.crash()\n",
                       "held(Foreign.term(Foreign.atom(\"ern@greet$2\")))\n",
                       ":load Other\nOther.x\n"]),
-    has(Output, <<"Greet, from ",
-                  (shown(Dir, "one/greet.erc"))/binary, "\n"
+    %% the form is of the source under two, which is not the one beside it
+    has(Output, <<"Greet, from ", (shown(Dir, "one/greet.erc"))/binary, "\n",
+                  (shown(Dir, "one/greet.erc"))/binary, " was compiled from ",
+                  (shown(Dir, "one/greet.ern"))/binary, ", which has changed since;"
+                  " ern build compiles Greet again\n"
                   "> \"two\" : String">>),
     has(Output, <<"the process <process.N> of Greet.crash:4 faulted: crashed">>),
     %% the crash's line may come after the next prompt, written as it
@@ -9930,7 +10318,7 @@ shown(Dir, File) ->
     unicode:characters_to_binary(ern_job:shown(filename:join(Dir, File))).
 
 %% report §11.2: `:load` of a module the session has loaded is refused and
-%% names `:reload`, which is what compiles a loaded module again; a process
+%% names `:reload`, which is what loads a loaded module again; a process
 %% running it goes on. A regression test: a second `:load` loaded the
 %% module over itself, and a third purged the version a process ran and
 %% killed the process, which nothing reported
@@ -9942,7 +10330,8 @@ load_loaded() ->
     ok = file:write_file(filename:join(Dir, "demo.ern"), demo(1)),
     {0, Output} = source_root_session(Dir, [":load Demo\n", "spawn(fn() = Demo.tick())\n",
                                             ":load Demo\n", ":load Demo\n", ":processes\n"]),
-    ?assertEqual(2, ern_pty:count(Output, <<"Demo is loaded already; :reload compiles it again">>)),
+    ?assertEqual(2, ern_pty:count(Output, <<"> Demo is loaded already; :reload brings in"
+                                            " what has changed\n">>)),
     listed(Output, <<"$Session1.input 2:1 receiving\n">>),
     lacks(Output, <<"no process of the session's is running">>).
 
@@ -10330,12 +10719,46 @@ terminal() ->
     has(Screen, <<"3 : Int">>),
     %% the interrupt reached the shell as a key: the session was not ended,
     %% answered the next input, and ended at `C-d` with status 0, which
-    %% raw/4 asserts
+    %% raw/3 asserts
     has(Screen, <<"Killed">>),
     has(Screen, <<"2 : Int">>),
     %% report §11.2: the input ran and did not wait, so its line names no
     %% wait
     lacks(Screen, <<"Killed,">>).
+
+%% report §11.2: an input whose process is killed, by itself or by a process
+%% it started, answers `Killed`, with no waiting frame, and the session goes
+%% on, a startup file's input among them, its line named by the file. What
+%% it started runs on, as after an interrupt, and what it bound is not in
+%% scope. A regression test: the session waited for ever.
+killed_input_test_() ->
+    ern_harness:counted_test({waits, 6}, fun killed_input/0).
+
+killed_input() ->
+    Home = fresh_home(),
+    Startup = filename:join([Home, ".ernest", "startup"]),
+    startup_file(Startup, "kill(Process.current())\n"),
+    Inputs = ["type Msg = Go(Reply(Int))\n",
+              "let held = kill(Process.current())\n",
+              "{ let input = Process.current(); let _ = spawn(fn() = kill(input));"
+              " receive { Go(_) -> 1 } }\n",
+              "{ let _ = spawn(fn() = receive { Go(_) -> Unit }); kill(Process.current()) }\n",
+              ":processes\n", ":forget held\n", "1 + 1\n"],
+    {0, Output} = line_session(Home, "", Inputs),
+    has(Output, unicode:characters_to_binary([Startup, ":1: Killed\n> "])),
+    has(Output, <<"> type Msg\n> Killed\n> Killed\n> Killed\n">>),
+    listed(Output, <<"input 4:1 receiving\n">>),
+    has(Output, <<"> the session holds nothing under the name held\n> 2 : Int\n">>),
+    lacks(Output, <<"Killed,">>),
+    Screen = screen(alone("../bin/ern shell"),
+                    [{expect, "> "},
+                     {send, hex("kill(Process.current())\r")},
+                     {expect, "Killed"},
+                     {send, hex("40 + 2\r")},
+                     {expect, "42 : Int"},
+                     {expect, "> "},
+                     {send, "04"}], {16, 70}),
+    has(Screen, <<"> kill(Process.current())\nKilled\n> 40 + 2\n42 : Int\n">>).
 
 %% report §11.2, §12.4: an input the interrupt ends answers `Killed`, and
 %% where its process waited, its waiting frame, and where it waited in a

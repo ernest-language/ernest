@@ -64,7 +64,7 @@ Before the session tells the reader that the first prompt is drawn, the reader t
 
 **An input's process** runs the input at its own inferred mailbox type (the log's *The Shell's Design*). That type is known only once the input is checked, so the front end spawns the process. The process is chained to the session, so that what the input starts writes to the session's screen through the session's row (*Output*). It is given what it needs to compute its value, and not the session.
 
-It catches its own fault and answers the session with its outcome and the serial the session gave the input, so nothing monitors it. The outcome carries the input's value and what the input bound, which the session binds and joins in the session's own process (*The session's scope*). The input's process writes nothing of the session's, so that one the interrupt kills leaves nothing half made. Its address is what the interrupt kills. An input that binds a name keeps its process while the scope holds the name (*What the session lets go*).
+It catches its own fault and answers the session with its outcome and the serial the session gave the input. A process that is killed sends no outcome, so the runtime then sends the session `InputKilled` with the serial, which is the answer (§11.2 *Inputs*). That is no monitor of Ernest's. A monitor's `Down` is delivered in a process of its own, and at a full table of processes it would fault the session (`ern_rt:spawn_told/3`). The outcome carries the input's value and what the input bound, which the session binds and joins in the session's own process (*The session's scope*). The input's process writes nothing of the session's, so that one the interrupt kills leaves nothing half made. Its address is what the interrupt kills. An input that binds a name keeps its process while the scope holds the name (*What the session lets go*).
 
 ### The screen's messages
 
@@ -78,7 +78,7 @@ The session drains the screen with `Flush` before each prompt and before it ends
 
 ### Queueing
 
-While an input runs, the session waits in `await`, which takes only the input's outcome, the interrupt, fault reports, and the ends of the reader, the screen and the local half. An input typed meanwhile, the end of input and a reload by another session wait in the mailbox and are taken after the run. The queue holds text, so a queued input is checked when it runs, after the input before it has bound what it may use.
+While an input runs, the session waits in `await`, which takes only the input's outcome, its kill, the interrupt, fault reports, and the ends of the reader, the screen and the local half. An input typed meanwhile, the end of input and a reload by another session wait in the mailbox and are taken after the run. The queue holds text, so a queued input is checked when it runs, after the input before it has bound what it may use.
 
 While `:load` or `:reload` runs, the session waits inside the foreign call, in the runtime's wait on each evaluator. That wait takes the interrupt from the session's mailbox and nothing else of the session's (*Loading and reloading*). So everything else waits there in its order, as during a run, and an input typed meanwhile runs after the command's answer.
 
@@ -287,6 +287,12 @@ The load orders the set (`ern_build:order/1`) and places every module of it, a m
 Each evaluator is the root of what its evaluation started. So a refused load kills what each started, whatever code it runs, and erases what its bindings stored, while the units it brought stay loaded out of scope (§11.2).
 
 `:reload` finds a changed source by the hash its compiled module carries (§11.1). It also finds a module one of whose names would now resolve elsewhere, or be longer than its shortest form. It reads the qualifiers the module records, resolved again with no parse (`ern_resolve:is_resolved_as/3`, §4.2). It compiles every changed module, and every loaded module `ern build` would compile again for it, before it installs any.
+
+A loaded module with no source under the source root is its compiled form's (`held_form/2`). `:reload` reads the file the module was loaded from, on the session's node, and holds what its interface chunk records against what the loaded one records. The source's hash alone would not do. A module is compiled again where one it uses changed, its own source as it was, and records then other hashes of what it uses. Another form is placed among the modules compiled, as a unit made from its forms beside the version that runs, never one whose bindings are evaluated (`compiled_unit/5`). An idle `:reload` over forty such modules of 38 KB took 24 ms, 2026-12-26.
+
+Where `:load` refuses a form compiled against another interface of a loaded module, it asks what a reload finds of that module, by the function the reload asks (`reload_finds/3`), and names `:reload` where that is a change.
+
+The source a form records is found by the one function `ern test` finds it by (`ern_build:recorded_source/3`), and is said to have changed in the same line. The session's node reads it, whose file the form is.
 
 What a loaded module's compiled form records, `:reload` reads as the session compiled it. For a module the node's runner loaded, it reads the chunk as the runner read it at the load, kept in the code table, and never the file again (`ern_code:chunk/1`). It loads each module it compiled as a unit of its own beside the previous version's, unloading nothing, so that a process or a function value of the previous version keeps it (§6.10).
 

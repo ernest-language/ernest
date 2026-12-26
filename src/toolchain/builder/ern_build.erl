@@ -20,10 +20,11 @@
          taken_namespaces/0, compiled_against/1, checked/4, checked/5, refused_once/1,
          unknown_hinted/5, compare_hinted/2, equality_hinted/2, lowercase_hinted/4, beginnings/3,
          ending_in/3, module_taken/3, at_root/3, dependency_interfaces/6, changed_since/3,
-         compiles_again/1, changed_cause/2, gone_since/2, load_path/1, load_path_of/1,
-         set_load_path/1, load_path/0, with_root/2, directories/1, gives_up_application/1,
-         looked_in/3, compiled_on/1, is_compiled_against/4, compiler_modules/0, compiler_build/0,
-         another_build/2, is_version/1, interface_chunk/1, sweep_documents/5, compile_source/6]).
+         compiles_again/1, changed_cause/2, gone_since/2, recorded_source/3, load_path/1,
+         load_path_of/1, set_load_path/1, load_path/0, with_root/2, directories/1,
+         gives_up_application/1, looked_in/3, compiled_on/1, is_compiled_against/4,
+         compiler_modules/0, compiler_build/0, another_build/2, is_version/1,
+         interface_chunk/1, sweep_documents/5, compile_source/6]).
 
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("checker/include/ern_types.hrl").
@@ -3003,6 +3004,27 @@ changed_cause(Erc, Source) ->
 gone_since(Erc, Source) ->
     lists:flatten([ern_job:shown(Erc), " was compiled from ", ern_job:shown(Source),
                    ", which is not there"]).
+
+%% Report §11.2: the source of the module Namespace that its compiled form,
+%% Erc, records in its interface chunk, Chunk, for a job that compiles
+%% nothing, `ern test` and the shell's `:load` and `:reload`: its bytes
+%% where it is as it was compiled, `changed` where the chunk's hash of it
+%% tells another, and `gone` where it is not there. A source that reaches
+%% what is no regular file is not opened (§11.1), and is gone as a build
+%% finds it gone (gone/3).
+-spec recorded_source(file:filename(), [atom()], ern_interface:chunk()) ->
+          {same, file:filename(), binary()} | {changed | gone, file:filename()}.
+recorded_source(Erc, Namespace, #{source_path := SourcePath, source_hash := Hash}) ->
+    File = filename:join(ern_job:root_of(Erc, Namespace), unicode:characters_to_list(SourcePath)),
+    case ern_job:regular_bytes(File) of
+        {ok, Source} ->
+            case crypto:hash(sha256, Source) of
+                Hash -> {same, File, Source};
+                _ -> {changed, File}
+            end;
+        {error, _} ->
+            {gone, File}
+    end.
 
 %% Report §11.1, §4.1: a module not compiled that User uses, Dependency,
 %% whose source under the source root uses User again, itself or through

@@ -133,7 +133,7 @@ zero : () -> Int
   :output path    what programs write, appended to path, or back in the region for -
   :processes      the live processes by spawn site, the shell's own left out
   :quit           the shell left, as by C-d on an empty input; an attached node runs on
-  :reload         compile again and load the loaded modules whose source changed, and those that use them
+  :reload         bring in what changed of the loaded modules, their sources and their compiled forms, and compile again what uses it
   :set            depth n, length n, rows n, timing on or off; :set alone shows them
   :type e         the type of e, which is not run
 The value of the last expression is `it`.

@@ -159,8 +159,7 @@ placed_at_top(Path, Src) ->
         throw:{cli_error, Refusal} -> {refused, Refusal}
     end.
 
-%% Words in a sentence, the last after `and`.
-listed([Word]) -> Word;
+%% Two words or more in a sentence, the last after `and`.
 listed(Words) -> lists:join(", ", lists:droplast(Words)) ++ " and " ++ lists:last(Words).
 
 %% Report §11.9: where the package Name takes a namespace §4.2 takes or a

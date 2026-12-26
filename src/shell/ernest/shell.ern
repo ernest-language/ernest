@@ -39,7 +39,8 @@ type Outcome =
 // reader of lines, `nextRead`, sends `Line` for each line it reads, `None`
 // at the end of input; the input's process sends `Done` as it ends, its
 // outcome carrying the input's serial, so that the outcome of one
-// `Interrupted` killed is known wherever it arrives;
+// `Interrupted` killed is known wherever it arrives; one that is killed
+// sends none, and the runtime `InputKilled` for it, with the same serial;
 // `Process.subscribeFaults` sends `Reported` for every fault, and the front
 // end `Reloaded` for a reload by another session of the node, the modules
 // it compiled again and the session's number; and the monitors on the
@@ -52,6 +53,7 @@ export abstract type ShellMsg =
   | InputEnded
   | Interrupted
   | Done(Outcome)
+  | InputKilled(Int)
   | Reported(Process.FaultReport)
   | Reloaded(by : Int, modules : List(String))
   | ReaderDied(Down)
@@ -720,7 +722,7 @@ fn execute(state : State,
             // report §11.2: the run is what timing measures, not the check
             let started = Clock.monotonic();
             let serial = state.serial + 1;
-            match spawnInput(session, checked, serial, adapted(self(), Done)) {
+            match spawnInput(session, checked, serial, adapted(self(), Done), InputKilled(serial)) {
                 Right(inputProcess) ->
                     await(State(..state, =session, =serial),
                           screen,
@@ -752,6 +754,7 @@ fn await(state : State,
          started : Int,
          origin : Origin) : Next receiving ShellMsg = {
     let current = state.serial;
+    let input = Process.fromAddress(inputProcess);
     receive {
         // report §11.2: what the input bound is bound and joins the
         // session, and what nothing reaches is let go, here, in the
@@ -778,6 +781,16 @@ fn await(state : State,
       // next was taken
       | Done(_) ->
             await(state, screen, checked, inputProcess, started, origin)
+      // report §11.2: an input whose process is killed, by itself or by
+      // another, sends no outcome, and is answered as one the interrupt
+      // ends is
+      | InputKilled(serial) when serial == current -> {
+            say(screen, placed(state, "Killed"));
+            Continue(state)
+        }
+      // the end of one before it
+      | InputKilled(_) ->
+            await(state, screen, checked, inputProcess, started, origin)
       // report §11.2: the interrupt abandons the line typed meanwhile,
       // whose end the reader has drawn, and ends the input, a startup input
       // among them, named as a startup input's fault is. The input is
@@ -785,14 +798,13 @@ fn await(state : State,
       // answer's: the kill is a signal the session does not wait on, and a
       // unit is let go only once no process runs its code
       | Interrupted -> {
-            let input = Process.fromAddress(inputProcess);
             let line = killedLine(input);
             kill(input);
             say(screen, placed(state, line));
             Continue(state)
         }
       | ReaderDied(down) -> {
-            kill(Process.fromAddress(inputProcess));
+            kill(input);
             send(screen, Said(readerEnd(state.color, down)));
             Leave
         }
@@ -801,7 +813,7 @@ fn await(state : State,
       // report §11.2: the local half's end ends the session, the input
       // that runs among what ends
       | LocalEnded(down) -> {
-            kill(Process.fromAddress(inputProcess));
+            kill(input);
             endWithLocal(state, down);
             Leave
         }
@@ -810,7 +822,7 @@ fn await(state : State,
       // brought, after which no `Done` comes, and its unit is let go at
       // the next answer, as an interrupted input's is
       | Reported(report) ->
-            if report.process == Process.fromAddress(inputProcess) then {
+            if report.process == input then {
                 sayFault(state,
                          screen,
                          causeLine(report.cause, report.callee, report.peer),
@@ -958,6 +970,10 @@ fn keyLoop(state : State, screen : Address(ScreenMsg)) : Unit receiving ShellMsg
       // waits for
       | Done(_) ->
             keyLoop(state, screen)
+      // the end of an input that has answered, `Killed` at an interrupt or
+      // its value before its process was killed
+      | InputKilled(_) ->
+            keyLoop(state, screen)
     }
 
 // Report §11.2: an input, which may have been typed while the one before it
@@ -1029,11 +1045,11 @@ fn reportFault(state : State,
 
 // Report §11.2 *The attached shell*: a reload by another session, said at
 // the prompt as a fault is, wrapped as the caller says: a line for each
-// module it compiled again, `Counter compiled again by session 3`, and each
-// of this session's bindings it moved to a previous version named as the
-// session's own reload names it; the session takes the node's modules as
-// they stand (`reloadedBy`). One that comes while an input runs waits in
-// the mailbox for the prompt.
+// module it loaded again, `Counter reloaded by session 3`, and each of this
+// session's bindings it moved to a previous version named as the session's
+// own reload names it; the session takes the node's modules as they stand
+// (`reloadedBy`). One that comes while an input runs waits in the mailbox
+// for the prompt.
 fn sayReload(state : State,
              screen : Address(ScreenMsg),
              by : Int,
@@ -2795,12 +2811,14 @@ foreign fn waiting(process : Process) : #(Option(String), Option(String)) =
 
 // Report §11.2, §7.4: the input started in a process of its own, or the
 // fault of a full table that left it no room, beside the session with the
-// input's number given back.
+// input's number given back. The session is sent `killed` where the
+// input's process is killed.
 foreign fn spawnInput(session : Session,
                       checked : Checked,
                       serial : Int,
-                      address : Address(Outcome)) : Either(#(Session, String), Address(Never)) =
-    "ern_shell:spawn_input/4"
+                      address : Address(Outcome),
+                      killed : ShellMsg) : Either(#(Session, String), Address(Never)) =
+    "ern_shell:spawn_input/5"
 
 foreign fn show(value : Value, depth : Int, length : Int) : String =
     "ern_shell:show/3"

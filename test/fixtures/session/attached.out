@@ -7,7 +7,7 @@ Ernest 0.17.0-dev, session 1. :help for help.
   | ^^^^^^^^^^^^^
   | = help: :load Counter puts it in scope
 > Counter, compiled from fixtures/session/counter.ern
-> Counter is loaded already; :reload compiles it again when its source has changed
+> Counter is loaded already; :reload brings in what has changed
 > c : Address(Counter.Msg)
 > > Some(7) : Option(Int)
 > fault: division by zero
@@ -15,11 +15,12 @@ Ernest 0.17.0-dev, session 1. :help for help.
     $Session1.input 10:1
 > fault: exited with status 3
     $Session1.input 11:1
+> Killed
 > c : Address(Counter.Msg)
 it : Option(Int)
 > Counter.start:11 receiving
 bare node receiving
-> > input 15:1:1: [unknown-name] unknown name c
+> > input 16:1:1: [unknown-name] unknown name c
 1 | c
   | ^
 > Counter.start:11 receiving

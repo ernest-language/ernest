@@ -1083,7 +1083,7 @@ recorded_source_test() ->
 %% session counts and whose sites name what it declares under the session's
 %% namespace;
 %% and from what a compiled form records, as the shell and `Code.load` make
-%% a unit beside another of its name (ern_compile:from_compiled/7), the
+%% a unit beside another of its name (ern_compile:from_compiled/8), the
 %% compiled form recording each foreign declaration with its place. A
 %% regression test, written after the fix (the log's *The Full Review
 %% Before 0.5.0*: an input's foreign declaration kept the line within its
@@ -1153,11 +1153,13 @@ from_compiled_lambda_in_binding_test() ->
     ?assertEqual(Lambdas(Built, Beam), Lambdas('ern@inbound$2', Made)).
 
 %% The compiled module Beam made the unit Unit from what it records, read
-%% here, linked through no module's interface (ern_compile:from_compiled/7).
+%% here, linked through no module's interface (ern_compile:from_compiled/8).
 from_compiled(Beam, Unit) ->
     {ok, Chunk} = ern_interface:read(Beam),
     {ok, Recorded} = ern_canonical:read(Beam),
-    ern_compile:from_compiled(Beam, Chunk, Recorded, Unit, [], ern_typecheck:prelude_env(), #{}).
+    #{interface := #interface{namespace = Namespace}} = Chunk,
+    ern_compile:from_compiled(Beam, Chunk, Recorded, Unit, [], ern_typecheck:prelude_env(), #{},
+                              Namespace).
 
 %% The names of the locals a form with its source's lines holds.
 local_names({'$at', {_, _, Name}, Node}) ->

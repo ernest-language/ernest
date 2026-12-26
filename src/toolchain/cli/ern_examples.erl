@@ -302,25 +302,16 @@ example_lines(DocLines, Offset) ->
 %% Report §11.2: the source of the module, Namespace, that its `.erc`, Erc,
 %% was compiled from, as its unit as loaded, Documented, records it, and
 %% whether it is the standard library's own; refused where no source holds
-%% the module as it was compiled: gone, or changed since, which the unit's
-%% hash of it tells, in the texts every job gives them
-%% (ern_build:changed_since/3). A source that reaches what is no regular
-%% file is not opened (§11.1), and is gone as a build finds it gone
-%% (ern_build:gone/3).
+%% the module as it was compiled: gone, or changed since
+%% (ern_build:recorded_source/3), in the texts every job gives them.
 module_source(Namespace, Erc, Documented) ->
-    {ok, #{source_path := SourcePath, source_hash := Hash}} = ern_interface:read(Documented),
-    BuildRoot = ern_job:root_of(Erc, Namespace),
-    File = filename:join(BuildRoot, unicode:characters_to_list(SourcePath)),
-    case ern_job:regular_bytes(File) of
-        {ok, Source} ->
-            case crypto:hash(sha256, Source) of
-                Hash ->
-                    {source, Source,
-                     ern_build:is_stdlib_root(ern_job:root_of(File, Namespace))};
-                _ ->
-                    throw({cli_error, ern_build:changed_since(Erc, File, Namespace)})
-            end;
-        {error, _} ->
+    {ok, Chunk} = ern_interface:read(Documented),
+    case ern_build:recorded_source(Erc, Namespace, Chunk) of
+        {same, File, Source} ->
+            {source, Source, ern_build:is_stdlib_root(ern_job:root_of(File, Namespace))};
+        {changed, File} ->
+            throw({cli_error, ern_build:changed_since(Erc, File, Namespace)});
+        {gone, File} ->
             throw({cli_error, ern_build:gone_since(Erc, File)})
     end.
 
