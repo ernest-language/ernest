@@ -137,7 +137,7 @@ export fn String.compare(left : String, right : String) : Ordering =
 /// // => #(true, false, true)
 /// ```
 export fn contains(text : String, part : String) : Bool =
-    Option.isSome(indexOf(text, part))
+    isEmpty(part) || Option.isSome(around(text, part))
 
 /// The index, in graphemes, at which `part` first begins in `text`, or `None`
 /// where it is not there. It is never `None` where `contains(text, part)` is
@@ -554,8 +554,9 @@ export fn splitOnce(text : String, separator : String) : Option(#(String, String
     if isEmpty(separator) then None else around(text, separator)
 
 // Report Appendix E.5: the string before the first whole-grapheme
-// occurrence of the part, and the string after it, found in one walk, a
-// primitive since graphemes are the host's, beneath `split` and `splitOnce`.
+// occurrence of the part, and the string after it, found with no grapheme
+// counted, a primitive since graphemes are the host's, beneath `contains`,
+// `split` and `splitOnce`.
 foreign fn around(text : String, part : String) : Option(#(String, String)) =
     "ern_string:around/2"
 

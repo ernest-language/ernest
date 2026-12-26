@@ -29,16 +29,14 @@ graphemes(Text) ->
 %% `slice` takes them, so that the answer indexes the same string `slice`
 %% does. A match may also begin at the line feed of a carriage return and
 %% line feed, as `string:find/2`'s may, and is then at the pair's index.
-%% The host's byte search finds each candidate, and the graphemes are
-%% walked only as far as it, so that a search costs what it reads.
+%% The host's byte search finds each candidate, and the graphemes before
+%% the match are counted once, by the host's count, so that a search costs
+%% what it reads near the match and what the count reads.
 -spec index_of(binary(), binary()) -> 'None' | {'Some', integer()}.
 index_of(_, <<>>) ->
     {'Some', 0};
 index_of(Text, Part) ->
-    case next_match(Text, Part, 0, 0) of
-        {Index, _} -> {'Some', Index};
-        none -> 'None'
-    end.
+    indexed(Text, next_match(Text, Part, 0)).
 
 %% Appendix E.5: the last occurrence, and the string's size for an empty
 %% part; each match is found from the grapheme after the one before.
@@ -46,63 +44,65 @@ index_of(Text, Part) ->
 last_index_of(Text, <<>>) ->
     {'Some', string:length(Text)};
 last_index_of(Text, Part) ->
-    last_match(Text, Part, 0, 0, 'None').
+    indexed(Text, last_match(Text, Part, 0, none)).
 
-last_match(Text, Part, Boundary, Index, Last) ->
-    case next_match(Text, Part, Boundary, Index) of
-        {MatchIndex, MatchOffset} ->
-            {Boundary1, Index1} = step(Text, MatchOffset, MatchIndex),
-            last_match(Text, Part, Boundary1, Index1, {'Some', MatchIndex});
-        none ->
-            Last
+last_match(Text, Part, Boundary, Last) ->
+    case next_match(Text, Part, Boundary) of
+        none -> Last;
+        Offset -> last_match(Text, Part, step(Text, Offset), Offset)
+    end.
+
+%% The index of the grapheme a match at the byte Offset begins in, the
+%% pair's where it is the line feed of a carriage return and line feed.
+indexed(_, none) ->
+    'None';
+indexed(Text, Offset) ->
+    case in_pair(Text, Offset) of
+        true -> {'Some', string:length(binary:part(Text, 0, Offset - 1))};
+        false -> {'Some', string:length(binary:part(Text, 0, Offset))}
     end.
 
 %% Appendix E.5: the string before the first match of the part and the
-%% string after it, found as index_of finds it, so that `split` reads the
-%% string once. The part is not empty.
+%% string after it, found as index_of finds it and counting no grapheme,
+%% so that `split` reads the string once. The part is not empty.
 -spec around(binary(), binary()) -> 'None' | {'Some', {binary(), binary()}}.
 around(Text, Part) ->
-    case next_match(Text, Part, 0, 0) of
-        {_, Offset} ->
-            End = Offset + byte_size(Part),
-            {'Some', {binary:part(Text, 0, Offset), binary:part(Text, End, byte_size(Text) - End)}};
+    case next_match(Text, Part, 0) of
         none ->
-            'None'
+            'None';
+        Offset ->
+            End = Offset + byte_size(Part),
+            {'Some', {binary:part(Text, 0, Offset), binary:part(Text, End, byte_size(Text) - End)}}
     end.
 
-%% The first match at or after the grapheme boundary Boundary, which Index
-%% graphemes precede: the index of the grapheme it begins in and its byte
-%% offset, or none. A candidate that begins inside a grapheme is a match
+%% The byte offset of the first match at or after the grapheme boundary
+%% Boundary, or none. A candidate begins a grapheme where the graphemes
+%% stepped to it end there, stepped from the ASCII byte nearest before it
+%% as before_grapheme/2 steps them, or from Boundary where no ASCII byte
+%% stands between. A candidate that begins inside a grapheme is a match
 %% only at the line feed of a carriage return and line feed, the one place
-%% E.5 lets a match begin inside one.
-next_match(Text, Part, Boundary, Index) ->
+%% E.5 lets a match begin inside one; any other is passed with the
+%% grapheme it is in.
+next_match(Text, Part, Boundary) ->
     case binary:match(Text, Part, [{scope, {Boundary, byte_size(Text) - Boundary}}]) of
         nomatch ->
             none;
         {Offset, Length} ->
-            case walk(Text, Boundary, Index, Offset) of
-                {Offset, MatchIndex} ->
-                    match_at(Text, Part, Offset, Length, MatchIndex);
-                {Boundary1, Index1} ->
-                    case in_pair(Text, Offset) of
-                        true ->
-                            match_at(Text, Part, Offset, Length, Index1 - 1);
-                        false ->
-                            %% the candidate began inside a grapheme, which
-                            %% ends at Boundary1
-                            next_match(Text, Part, Boundary1, Index1)
-                    end
+            Next = walk(Text, ascii_byte(Text, Offset - 1, Boundary), Offset),
+            case Next =:= Offset orelse in_pair(Text, Offset) of
+                true -> match_at(Text, Part, Offset, Length);
+                false -> next_match(Text, Part, Next)
             end
     end.
 
-%% The candidate at Offset, of Length bytes, in the grapheme MatchIndex: a
-%% match where it ends where a grapheme does, and otherwise the next match
-%% after that grapheme.
-match_at(Text, Part, Offset, Length, MatchIndex) ->
-    {Next, NextIndex} = step(Text, Offset, MatchIndex),
-    case walk(Text, Next, NextIndex, Offset + Length) of
-        {End, _} when End =:= Offset + Length -> {MatchIndex, Offset};
-        _ -> next_match(Text, Part, Next, NextIndex)
+%% The candidate at Offset, of Length bytes: a match where it ends where a
+%% grapheme does, and otherwise the next match after the grapheme it
+%% begins in.
+match_at(Text, Part, Offset, Length) ->
+    Next = step(Text, Offset),
+    case walk(Text, Next, Offset + Length) =:= Offset + Length of
+        true -> Offset;
+        false -> next_match(Text, Part, Next)
     end.
 
 %% Whether the byte at Offset is the line feed of a carriage return and
@@ -111,22 +111,19 @@ match_at(Text, Part, Offset, Length, MatchIndex) ->
 in_pair(Text, Offset) ->
     Offset > 0 andalso binary:at(Text, Offset) =:= $\n andalso binary:at(Text, Offset - 1) =:= $\r.
 
-%% From the grapheme boundary Boundary, which Index graphemes precede, to
-%% the first boundary at or past Offset, which is at most the string's end:
-%% that boundary and the graphemes before it.
-walk(_, Boundary, Index, Offset) when Boundary >= Offset ->
-    {Boundary, Index};
-walk(Text, Boundary, Index, Offset) ->
-    {Boundary1, Index1} = step(Text, Boundary, Index),
-    walk(Text, Boundary1, Index1, Offset).
+%% From the grapheme boundary Boundary, or an ASCII byte (before_grapheme/2),
+%% to the first boundary at or past Offset, which is at most the string's
+%% end.
+walk(_, Boundary, Offset) when Boundary >= Offset ->
+    Boundary;
+walk(Text, Boundary, Offset) ->
+    walk(Text, step(Text, Boundary), Offset).
 
 %% Past the grapheme at the boundary; at the end, the boundary itself.
-step(Text, Boundary, Index) ->
+step(Text, Boundary) ->
     case string:next_grapheme(binary:part(Text, Boundary, byte_size(Text) - Boundary)) of
-        [Grapheme | _] ->
-            {Boundary + byte_size(unicode:characters_to_binary([Grapheme])), Index + 1};
-        [] ->
-            {Boundary, Index}
+        [Grapheme | _] -> Boundary + byte_size(unicode:characters_to_binary([Grapheme]));
+        [] -> Boundary
     end.
 
 -spec slice(binary(), integer(), integer()) -> binary().
@@ -144,9 +141,9 @@ drop(Text, Count) ->
 past(_, Boundary, Count) when Count =< 0 ->
     Boundary;
 past(Text, Boundary, Count) ->
-    case step(Text, Boundary, 0) of
-        {Boundary, _} -> Boundary;
-        {Next, _} -> past(Text, Next, Count - 1)
+    case step(Text, Boundary) of
+        Boundary -> Boundary;
+        Next -> past(Text, Next, Count - 1)
     end.
 
 %% Appendix E.5: the string without its last grapheme, and that grapheme,
@@ -165,7 +162,7 @@ last_grapheme(Text) ->
     last_grapheme(Text, byte_size(Text) - 1).
 
 last_grapheme(Text, Offset) ->
-    From = ascii_byte(Text, Offset),
+    From = ascii_byte(Text, Offset, 0),
     <<_:From/binary, Tail/binary>> = Text,
     case lists:reverse(string:to_graphemes(Tail)) of
         [Last, _ | _] -> split_off(Text, Last);
@@ -173,14 +170,15 @@ last_grapheme(Text, Offset) ->
         [_] -> last_grapheme(Text, From - 1)
     end.
 
-%% The offset of the last ASCII byte at Offset or before it, or 0. An ASCII
-%% byte is a code point of its own in UTF-8, never a part of another.
-ascii_byte(_, Offset) when Offset =< 0 ->
-    0;
-ascii_byte(Text, Offset) ->
+%% The offset of the last ASCII byte at Offset or before it and after the
+%% grapheme boundary Floor, or Floor. An ASCII byte is a code point of its
+%% own in UTF-8, never a part of another.
+ascii_byte(_, Offset, Floor) when Offset =< Floor ->
+    Floor;
+ascii_byte(Text, Offset, Floor) ->
     case binary:at(Text, Offset) < 16#80 of
         true -> Offset;
-        false -> ascii_byte(Text, Offset - 1)
+        false -> ascii_byte(Text, Offset - 1, Floor)
     end.
 
 %% The string before its last grapheme, and the grapheme, a code point or a
@@ -215,7 +213,7 @@ before_grapheme(Text, Offset) ->
     end.
 
 begins_grapheme(Text, Offset) ->
-    element(1, walk(Text, ascii_byte(Text, Offset - 1), 0, Offset)) =:= Offset.
+    walk(Text, ascii_byte(Text, Offset - 1, 0), Offset) =:= Offset.
 
 %% Appendix E.5: the parts between runs of whitespace, none empty, where
 %% whitespace is a grapheme whose first code point `Char.isSpace` is true
@@ -318,10 +316,12 @@ more_digits(<<Mark, Rest/binary>>, exponent) when Mark =:= $e; Mark =:= $E -> di
 more_digits(<<>>, Next) -> Next =/= point;
 more_digits(_, _) -> false.
 
-%% The host reads a float only with its point: `1e5` is read as `1.0e5`.
+%% The host reads a float only with its point: `1e5`, which has its
+%% exponent where it has no point, is read as `1.0e5`.
 with_point(Text) ->
-    case {binary:match(Text, <<".">>), binary:match(Text, [<<"e">>, <<"E">>])} of
-        {nomatch, {Offset, 1}} ->
+    case binary:match(Text, <<".">>) of
+        nomatch ->
+            {Offset, 1} = binary:match(Text, [<<"e">>, <<"E">>]),
             <<Whole:Offset/binary, Exponent/binary>> = Text,
             <<Whole/binary, ".0", Exponent/binary>>;
         _ ->

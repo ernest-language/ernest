@@ -735,6 +735,48 @@ strip_suffix_reductions(Count) ->
     {reductions, After} = erlang:process_info(self(), reductions),
     After - Before.
 
+%% report Appendix E.5, and CLAUDE.md's *What the user wants of Ernest*: a
+%% search tests whether a candidate begins a grapheme from the ASCII byte
+%% nearest before it, so that a match at the end of a long text costs what
+%% the host's byte search costs and a few reductions more, as at a short
+%% one, and `indexOf` adds the host's count of the graphemes before it. It
+%% steps from no earlier than the last grapheme it knows has ended, so that
+%% on a text with no ASCII its failed candidates cost what the text's size
+%% does: four times the candidates, and the bound is eight. The work is the
+%% host's count of the caller's reductions. A regression test, seen failing
+%% on the search that walked every grapheme before a candidate
+string_searches_read_near_the_match_test() ->
+    String = ern_named:functions('ern@string'),
+    Contains = String(contains),
+    Found = fun(Text, Part) -> binary:match(Text, Part) end,
+    Counted = fun(Text, Part) ->
+                      _ = binary:match(Text, Part),
+                      string:length(binary:part(Text, 0, byte_size(Text) - byte_size(Part)))
+              end,
+    [?assert(past_host(Search, Host, 100000) =< 2 * past_host(Search, Host, 100))
+     || {Search, Host} <- [{Contains, Found}, {String(splitOnce), Found},
+                           {String(indexOf), Counted}]],
+    Failed = fun(Count) ->
+                     Text = binary:copy(<<"日\x{301}"/utf8>>, Count),
+                     reductions(fun() -> false = Contains(Text, <<"\x{301}"/utf8>>) end)
+             end,
+    ?assert(Failed(8000) < 8 * Failed(2000)).
+
+%% The reductions Search takes past those Host takes, over Size graphemes
+%% of words that end with the part.
+past_host(Search, Host, Size) ->
+    Text = <<(binary:copy(<<"words ">>, Size div 6 + 1)):(Size - 1)/binary, "|">>,
+    reductions(fun() -> Search(Text, <<"|">>) end) - reductions(fun() -> Host(Text, <<"|">>) end).
+
+%% The reductions of Run's second call, the code it reaches loaded by its
+%% first.
+reductions(Run) ->
+    _ = Run(),
+    {reductions, Before} = erlang:process_info(self(), reductions),
+    _ = Run(),
+    {reductions, After} = erlang:process_info(self(), reductions),
+    After - Before.
+
 %% report Appendix E.5: `lines` ends a line at a line feed and at a carriage
 %% return with one, at no other carriage return and with no empty line
 %% after the last end, a combining mark after a line feed beginning the
