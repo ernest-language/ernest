@@ -9257,6 +9257,102 @@ foreign_print_fault() ->
                   ++ _, "in the next case\nsound: passed\n2 cases, 1 failed\n1\n"},
                  {Tested, string:find(Tested, "in the next case")}).
 
+%% report §12.1: what foreign code writes to the host's standard output and
+%% standard error reaches its stream through stdout and stderr, so a
+%% program of one process whose `Io.println` and `Io.printlnError`
+%% alternate with a foreign function's io:format of each stream writes
+%% them in the order it wrote them, on each stream, its text in UTF-8 on
+%% both. It runs through bin/ern, whose streams are the job's own
+%% (ern_out). A regression test: the foreign function's standard error
+%% went through the host's own device, whose lines stood before lines the
+%% program wrote earlier, and which wrote `→` as the text `\x{2192}`
+foreign_prints_in_order_test_() ->
+    {timeout, 60, fun foreign_prints_in_order/0}.
+
+foreign_prints_in_order() ->
+    Dir = tmp(),
+    compiled_erlang(Dir ++ "/build", "ern_cli_alternates", "out/1, err/1",
+                    "out(Text) -> io:format(\"~ts~n\", [Text]), 'Unit'.\n"
+                    "err(Text) -> io:format(standard_error, \"~ts~n\", [Text]), 'Unit'."),
+    write(Dir, "src/alternates.ern",
+          "foreign fn out(s : String) : Unit = \"ern_cli_alternates:out/1\"\n"
+          "foreign fn err(s : String) : Unit = \"ern_cli_alternates:err/1\"\n\n"
+          "fn alternate(n : Int) : Unit =\n"
+          "    if n > 300 then Unit else {\n"
+          "        Io.println(\"ernest \\{n}\");\n"
+          "        out(\"foreign \\u{2192} \\{n}\");\n"
+          "        Io.printlnError(\"ernest \\{n}\");\n"
+          "        err(\"foreign \\u{2192} \\{n}\");\n"
+          "        alternate(n + 1)\n"
+          "    }\n\n"
+          "export fn main() : Unit = alternate(1)\n"),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    Out = os:cmd("bin/ern run " ++ Dir ++ "/build/alternates.erc 2>" ++ Dir ++ "/errors"),
+    {ok, Errors} = file:read_file(Dir ++ "/errors"),
+    Lines = iolist_to_binary([[["ernest ", N, "\n"], ["foreign ", <<"→"/utf8>>, " ", N, "\n"]]
+                              || N <- [integer_to_list(I) || I <- lists:seq(1, 300)]]),
+    ?assertEqual({Lines, Lines}, {unicode:characters_to_binary(Out), Errors}).
+
+%% report §12.1, §11.2: under `ern test` each case's line stands before
+%% what the next case's foreign code prints, since that print reaches
+%% standard output through stdout, as the line does: two hundred cases,
+%% each of which prints through a foreign function. It runs through
+%% bin/ern, whose streams are the job's own (ern_out). A regression test:
+%% the job's device wrote the print through a port of its own, which could
+%% write it before the line of the case before, here in about one run of
+%% three
+case_line_before_foreign_print_test_() ->
+    {timeout, 60, fun case_line_before_foreign_print/0}.
+
+case_line_before_foreign_print() ->
+    Dir = tmp(),
+    compiled_erlang(Dir ++ "/build", "ern_cli_case_prints", "line/1",
+                    "line(Text) -> io:format(\"~s~n\", [Text]), 'Unit'."),
+    Numbers = [integer_to_list(I) || I <- lists:seq(1, 200)],
+    write(Dir, "src/cases.ern",
+          ["foreign fn line(s : String) : Unit = \"ern_cli_case_prints:line/1\"\n"
+           | [["\nlet case", N, " =\n    Test.Case(name = \"case ", N,
+               "\", run = fn() = { line(\"printed by ", N, "\"); Test.Passed })\n"]
+              || N <- Numbers]]),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    ?assertEqual(lists:flatten([[["printed by ", N, "\ncase ", N, ": passed\n"] || N <- Numbers],
+                                "200 cases, 0 failed\n"]),
+                 os:cmd("bin/ern test " ++ Dir ++ "/build/cases.erc")).
+
+%% report Appendix E.24, §12.1: `Test.capture` takes what a foreign function
+%% its caller calls writes to the host's standard output and standard
+%% error, as it takes what the caller writes through `Io`, since the
+%% foreign write reaches its stream through stdout or stderr; neither
+%% stream shows it. It runs through bin/ern, whose streams are the job's
+%% own (ern_out). A regression test: the capture took nothing, and the
+%% foreign function's lines reached the streams
+capture_takes_foreign_prints_test_() ->
+    {timeout, 60, fun capture_takes_foreign_prints/0}.
+
+capture_takes_foreign_prints() ->
+    Dir = tmp(),
+    compiled_erlang(Dir ++ "/build", "ern_cli_captured", "out/1, err/1",
+                    "out(Text) -> io:format(\"~s~n\", [Text]), 'Unit'.\n"
+                    "err(Text) -> io:format(standard_error, \"~s~n\", [Text]), 'Unit'."),
+    write(Dir, "src/captures.ern",
+          "foreign fn out(s : String) : Unit = \"ern_cli_captured:out/1\"\n"
+          "foreign fn err(s : String) : Unit = \"ern_cli_captured:err/1\"\n\n"
+          "fn text(bytes : Bytes) : String = String.fromUtf8Lossy(bytes)\n\n"
+          "let captures =\n"
+          "    Test.Case(name = \"captures\", run = fn() = {\n"
+          "        let #(_, captured) = Test.capture(fn() = {\n"
+          "            out(\"out\");\n"
+          "            Io.println(\"println\");\n"
+          "            err(\"err\")\n"
+          "        });\n"
+          "        Test.equal(#(text(captured.stdout), text(captured.stderr)),\n"
+          "                   #(\"out\\nprintln\\n\", \"err\\n\"))\n"
+          "    })\n"),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    ?assertEqual({"captures: passed\n1 case, 0 failed\n", {ok, <<>>}},
+                 {os:cmd("bin/ern test " ++ Dir ++ "/build/captures.erc 2>" ++ Dir ++ "/errors"),
+                  file:read_file(Dir ++ "/errors")}).
+
 %% What a host of its own wrote on its standard output and its standard
 %% error, and the status it ended with.
 host_written(Host, Written) ->

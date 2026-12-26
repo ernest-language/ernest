@@ -1955,6 +1955,34 @@ line_mode_status_and_streams() ->
     ?assertMatch({1, _}, ern_pty:sh(
         "cd " ++ Dir ++ " && " ++ alone(Ern ++ " shell init.erc") ++ " < " ++ InputFile)).
 
+%% report §12.1 *A session's screen*, §11.2: what a foreign function an
+%% input calls writes to the host's standard output and standard error
+%% reaches stdout and stderr, and so the session's screen, in the order the
+%% input wrote it among its `Io` lines, and none of it the shell's own
+%% standard error; `Test.capture` takes it at the prompt as it takes the
+%% input's own (Appendix E.24). A regression test: the foreign lines went
+%% straight to the shell's own standard output and standard error, past
+%% the screen and the capture
+foreign_prints_on_the_screen_test_() ->
+    ern_harness:counted_test({waits, 1}, fun foreign_prints_on_the_screen/0).
+
+foreign_prints_on_the_screen() ->
+    Errors = scratch_file("ern_errors_"),
+    {0, Output} =
+        line_session(" 2>" ++ Errors,
+                     ["foreign fn put(text : String) : Foreign.Term = \"io:put_chars/1\"\n",
+                      "foreign fn putTo(device : Foreign.Term, text : String) : Foreign.Term =",
+                      " \"io:put_chars/2\"\n",
+                      "let errors = Foreign.term(Foreign.atom(\"standard_error\"))\n",
+                      "{\n    let _ = put(\"foreign out\\n\");\n    Io.println(\"ernest out\");\n",
+                      "    let _ = putTo(errors, \"foreign err\\n\");\n",
+                      "    Io.printlnError(\"ernest err\")\n}\n",
+                      "let #(_, captured) = Test.capture(fn() = put(\"captured\\n\"))\n",
+                      "String.fromUtf8Lossy(captured.stdout)\n"]),
+    has(Output, <<"foreign out\nernest out\nforeign err\nernest err\n">>),
+    has(Output, <<"> captured : Test.Captured\n> \"captured\\n\" : String">>),
+    ?assertEqual({ok, <<>>}, file:read_file(Errors)).
+
 %% report §11.2: without `--config-dir` the working directory's
 %% `.ernest/startup` is not run, and a file both paths name runs once. A
 %% regression test: a cloned tree's startup ran as the shell started in it,

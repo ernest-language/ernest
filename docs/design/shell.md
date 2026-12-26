@@ -405,7 +405,7 @@ The size is asked for at start and at each resize, which the reader passes on, s
 
 ## Output
 
-The session writes a row of its screen for the root of its processes (§12.1 *A session's screen*). So what a process of its chain writes to standard output or standard error reaches the screen as `Wrote`, the bytes as they came. The writes of an input, and of what an input starts, are among them. Each evaluator writes a row of its own.
+The session writes a row of its screen for the root of its processes (§12.1 *A session's screen*). So what a process of its chain writes to standard output or standard error reaches the screen as `Wrote`, the bytes as they came. The writes of an input, and of what an input starts, are among them, a foreign function's print to the host's streams too, which the job's device hands to the stream. Each evaluator writes a row of its own.
 
 The runner binds the shell's own node's standard output and standard error to `ern_shell:to_screen`, and the local half names the screen they go to. So the node's own processes, a plain shell's program among them, write there too. Until the screen is named, they go to standard output.
 

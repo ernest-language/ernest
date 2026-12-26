@@ -6,6 +6,10 @@
 %% its own streams (report §12.1); `ern shell` writes its screen here, and
 %% takes the bytes a program writes as they are.
 %%
+%% Report §12.1: while a launch's stream lives, what foreign code writes
+%% here is handed to it, so that one process writes each stream
+%% (handed/4).
+%%
 %% Report §11.8: a stream is what it was as the job started, read here as
 %% the job takes its streams, since a terminal that has hung up no longer
 %% answers that it is one.
@@ -20,20 +24,24 @@
 -export([take/0, logged/0, log/2, is_terminal/1, finish/1, end_job/1, gone_status/1]).
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md).
--receives({own_process, [finished/1, loop/2, dropping/1]}).
+-receives({own_process, [finished/1, loop/3, settled/2, dropping/1]}).
 
 %% Standard output becomes the calling process's group leader, which the
-%% processes it starts inherit; the answer is standard error's device. Which
-%% of the two is a terminal is read first, and kept for the job's life, a
-%% persistent term put once. The host's log handler becomes the job's own
-%% (logged/0).
+%% processes it starts inherit, and standard error takes the host's name
+%% for its device, `standard_error`, which foreign code writes to; the
+%% answer is standard error's device. Which of the two is a terminal is
+%% read first, and kept for the job's life, a persistent term put once.
+%% The host's log handler becomes the job's own (logged/0).
 -spec take() -> pid().
 take() ->
     persistent_term:put({?MODULE, terminals},
                         [Stream || Stream <- [stdout, stderr], ern_tty:is_terminal(Stream)]),
     group_leader(device(stdout), self()),
     ok = logged(),
-    device(stderr).
+    ErrorDevice = device(stderr),
+    true = unregister(standard_error),
+    true = register(standard_error, ErrorDevice),
+    ErrorDevice.
 
 %% Report §11, §11.2: what the host logs as a warning or worse the job
 %% writes on standard error as the host formats it. This module takes the
@@ -135,34 +143,124 @@ device(Stream) ->
     spawn(fun() ->
               process_flag(trap_exit, true),
               loop(erlang:open_port({fd, 0, Fd}, [out, binary, {busy_limits_port, {1, 1}}]),
-                   Stream)
+                   Stream, #{})
           end).
 
-loop(Port, Stream) ->
+%% Handed holds each write the device handed to a stream and that the
+%% stream has not answered, by the alias its answer comes to (handed/4).
+loop(Port, Stream, Handed) ->
     receive
         {io_request, From, ReplyAs, Request} ->
-            case request(Port, Request) of
-                gone ->
-                    told(Stream),
-                    From ! {io_reply, ReplyAs, ok},
-                    dropping(Stream);
-                Reply ->
+            case {bytes(Request), ern_rt:taking_stream(Stream, From)} of
+                {{written, Bytes, Reply}, none} ->
+                    case write(Port, Bytes) of
+                        ok ->
+                            From ! {io_reply, ReplyAs, Reply},
+                            loop(Port, Stream, Handed);
+                        gone ->
+                            told(Stream),
+                            let_go([{From, ReplyAs}], Handed),
+                            dropping(Stream)
+                    end;
+                {{written, Bytes, Reply}, Taking} ->
+                    loop(Port, Stream, handed(Taking, From, {ReplyAs, Bytes, Reply}, Handed));
+                {{answered, Reply}, _} ->
                     From ! {io_reply, ReplyAs, Reply},
-                    loop(Port, Stream)
+                    loop(Port, Stream, Handed)
+            end;
+        {Alias, answered, _} when is_map_key(Alias, Handed) ->
+            loop(Port, Stream, taken(Alias, Handed));
+        {'DOWN', Alias, process, _, _} when is_map_key(Alias, Handed) ->
+            case untaken(Port, Alias, Handed) of
+                {gone, Waiting, Left} ->
+                    told(Stream),
+                    let_go(Waiting, Left),
+                    dropping(Stream);
+                Left ->
+                    loop(Port, Stream, Left)
             end;
         {finish, From, Ref} ->
-            case drained(Port) of
-                ok ->
-                    From ! {Ref, finished},
-                    loop(Port, Stream);
-                gone ->
+            case settled(Port, Handed) of
+                {gone, Waiting, Left} ->
                     From ! {Ref, gone},
-                    dropping(Stream)
+                    let_go(Waiting, Left),
+                    dropping(Stream);
+                settled ->
+                    case drained(Port) of
+                        ok ->
+                            From ! {Ref, finished},
+                            loop(Port, Stream, #{});
+                        gone ->
+                            From ! {Ref, gone},
+                            dropping(Stream)
+                    end
             end;
         {'EXIT', Port, _} ->
             told(Stream),
+            let_go([], Handed),
             dropping(Stream)
     end.
+
+%% Report §12.1: what foreign code writes while a launch's stream lives is
+%% handed to it as a program's write, From its writer, whose capture or
+%% session's screen takes it as they take its other writes; the request is
+%% answered once the stream has taken the bytes, so that the writer waits
+%% while the stream is behind, and what one process writes there and
+%% through the stream stands in the order it wrote it. The device waits for
+%% no stream, since a stream whose sink writes a shell's screen writes it
+%% here.
+handed(Stream, From, {ReplyAs, Bytes, Reply}, Handed) ->
+    Alias = erlang:monitor(process, Stream, [{alias, demonitor}]),
+    Stream ! {'Write', Bytes, {Alias, From}},
+    Handed#{Alias => {From, ReplyAs, Bytes, Reply}}.
+
+%% A write the stream took, answered.
+taken(Alias, Handed) ->
+    {{From, ReplyAs, _, Reply}, Left} = maps:take(Alias, Handed),
+    erlang:demonitor(Alias, [flush]),
+    From ! {io_reply, ReplyAs, Reply},
+    Left.
+
+%% Report §12.1, §8.6: a write whose stream ended before it took it, at the
+%% launch's end, is written here, after what the stream wrote; one that a
+%% termination's end at once left is lost with what the stream held
+%% (ern_rt:end_at_once/0). The writes left, or, where the port found its
+%% stream gone, the writer that waits on it beside them.
+untaken(Port, Alias, Handed) ->
+    {{From, ReplyAs, Bytes, Reply}, Left} = maps:take(Alias, Handed),
+    case ern_rt:ended_at_once() orelse write(Port, Bytes) of
+        gone ->
+            {gone, [{From, ReplyAs}], Left};
+        _ ->
+            From ! {io_reply, ReplyAs, Reply},
+            Left
+    end.
+
+%% Every write handed to a stream answered, or written here, before the
+%% job's end writes the port out (finish/1): settled, or gone as untaken/3
+%% answers it.
+settled(_Port, Handed) when map_size(Handed) =:= 0 ->
+    settled;
+settled(Port, Handed) ->
+    receive
+        {Alias, answered, _} when is_map_key(Alias, Handed) ->
+            settled(Port, taken(Alias, Handed));
+        {'DOWN', Alias, process, _, _} when is_map_key(Alias, Handed) ->
+            case untaken(Port, Alias, Handed) of
+                {gone, _, _} = Gone -> Gone;
+                Left -> settled(Port, Left)
+            end
+    end.
+
+%% Report §8.6: the stream has gone, and each writer that waits on the
+%% device is answered, Waiting and those whose writes it handed to a
+%% stream, so that none waits for a stream that ended.
+let_go(Waiting, Handed) ->
+    lists:foreach(fun({From, ReplyAs}) -> From ! {io_reply, ReplyAs, ok} end, Waiting),
+    maps:foreach(fun(Alias, {From, ReplyAs, _, _}) ->
+                     erlang:demonitor(Alias, [flush]),
+                     From ! {io_reply, ReplyAs, ok}
+                 end, Handed).
 
 %% Waits until what the port was given is written, or the stream has gone:
 %% a write of nothing returns once the port is not busy, which it is while
@@ -170,42 +268,54 @@ loop(Port, Stream) ->
 drained(Port) ->
     write(Port, <<>>).
 
-%% The requests io:format, io:put_chars and file:write make, each written in
-%% the encoding it names (device/1), and gone where the stream could not take
-%% what a request wrote; nothing reads from here, and no option is set.
-%% Report §12.3: a request the device cannot write is its caller's fault, a
-%% foreign function's io:format of a term its format does not take among
-%% them, so it is answered as the host's `user` answers it, naming the
-%% request or the function that gave no text, and the device goes on.
-request(Port, {put_chars, Encoding, Chars} = Request)
-  when Encoding =:= unicode; Encoding =:= latin1 ->
+%% The bytes of the requests io:format, io:put_chars and file:write make,
+%% each in the encoding it names (device/1), `{written, Bytes, Reply}`, or
+%% `{answered, Reply}` where nothing is to be written; nothing reads from
+%% here, and no option is set. Report §12.3: a request the device cannot
+%% write is its caller's fault, a foreign function's io:format of a term
+%% its format does not take among them, so it is answered as the host's
+%% `user` answers it, naming the request or the function that gave no
+%% text, the requests before it in a list written, and the device goes on.
+bytes({put_chars, Encoding, Chars} = Request) when Encoding =:= unicode; Encoding =:= latin1 ->
     try unicode:characters_to_binary(Chars, Encoding, Encoding) of
-        Bytes when is_binary(Bytes) -> write(Port, Bytes);
-        _ -> {error, Request}
+        Bytes when is_binary(Bytes) -> {written, Bytes, ok};
+        _ -> {answered, {error, Request}}
     catch
-        error:_ -> {error, Request}
+        error:_ -> {answered, {error, Request}}
     end;
-request(Port, {put_chars, Encoding, Module, Function, Arguments}) ->
+bytes({put_chars, Encoding, Module, Function, Arguments}) ->
     try apply(Module, Function, Arguments) of
         Chars ->
-            case request(Port, {put_chars, Encoding, Chars}) of
-                {error, _} -> {error, Function};
+            case bytes({put_chars, Encoding, Chars}) of
+                {answered, _} -> {answered, {error, Function}};
                 Written -> Written
             end
     catch
-        _:_ -> {error, Function}
+        _:_ -> {answered, {error, Function}}
     end;
-request(Port, {requests, [Request | Requests]}) ->
-    case request(Port, Request) of
-        ok -> request(Port, {requests, Requests});
-        Stopped -> Stopped
+bytes({requests, Requests}) ->
+    requested(Requests, []);
+bytes(getopts) ->
+    {answered, [{binary, false}, {encoding, unicode}]};
+bytes(_) ->
+    {answered, {error, enotsup}}.
+
+%% The bytes of a list of requests, Pieces those of the requests before,
+%% up to the first that is not answered ok.
+requested([Request | Requests], Pieces) ->
+    case bytes(Request) of
+        {written, Bytes, ok} -> requested(Requests, [Bytes | Pieces]);
+        {written, Bytes, Stopped} -> pieces([Bytes | Pieces], Stopped);
+        {answered, ok} -> requested(Requests, Pieces);
+        {answered, Stopped} -> pieces(Pieces, Stopped)
     end;
-request(_, {requests, []}) ->
-    ok;
-request(_, getopts) ->
-    [{binary, false}, {encoding, unicode}];
-request(_, _) ->
-    {error, enotsup}.
+requested([], Pieces) ->
+    pieces(Pieces, ok);
+requested(_, Pieces) ->
+    pieces(Pieces, {error, enotsup}).
+
+pieces([], Reply) -> {answered, Reply};
+pieces(Pieces, Reply) -> {written, iolist_to_binary(lists:reverse(Pieces)), Reply}.
 
 write(Port, Bytes) ->
     try erlang:port_command(Port, Bytes) of
@@ -232,7 +342,8 @@ told(Stream) ->
 dropping(Stream) ->
     receive
         {io_request, From, ReplyAs, getopts} ->
-            From ! {io_reply, ReplyAs, request(none, getopts)},
+            {answered, Options} = bytes(getopts),
+            From ! {io_reply, ReplyAs, Options},
             dropping(Stream);
         {io_request, From, ReplyAs, _} ->
             From ! {io_reply, ReplyAs, ok},

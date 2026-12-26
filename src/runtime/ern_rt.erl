@@ -75,7 +75,7 @@
          run_main/3, say/2,
          say_later/2, later_sayer/0, wait_for_later/0, tables/0, arguments/0,
          exit_program/1, refused/1, deadlock_victim/1, entry_process/0, signal/1, ended_at_once/0,
-         stream_gone/1, told_runner/2, initializing/1,
+         stream_gone/1, taking_stream/2, told_runner/2, initializing/1,
          evaluate/3, evaluate_load/2, made_table/1, ends_with_caller/1, owned/1, owned_tables/1,
          withdraw_load/2,
          binding/1, binding_value/2, is_initialized/1,
@@ -6221,6 +6221,33 @@ ended_at_once() ->
 -spec stream_gone(stdout | stderr) -> ok | none.
 stream_gone(Stream) ->
     told_runner(gone, Stream).
+
+%% Report §12.1: the launch's process of the stream Name, which takes what
+%% foreign code writes to the host's stream through the job's device
+%% (ern_out), Pid the process that wrote it; none where no launch's stream
+%% lives, before its start and once its end has stopped it, and where Pid
+%% writes past the streams (writes_past/1).
+-spec taking_stream(stdout | stderr, pid()) -> pid() | none.
+taking_stream(Name, Pid) ->
+    Stream = persistent_term:get({?MODULE, Name}, none),
+    case is_pid(Stream) andalso erlang:is_process_alive(Stream) andalso not writes_past(Pid) of
+        true -> Stream;
+        false -> none
+    end.
+
+%% Report §12.1, §11.2: a process of the runtime's own or the shell's own
+%% whose writes to the host's standard output are the terminal's, not a
+%% program's: a stream, whose sink writes a shell's screen there before the
+%% session has one, the terminal's process, which writes its mode there,
+%% and a process of the shell's own (own/1), whose local half writes the
+%% screen's bytes there. Handed to the streams, they would write back into
+%% the screen they draw.
+writes_past(Pid) ->
+    lists:member(Pid, [persistent_term:get({?MODULE, Name}, none)
+                       || Name <- [stdout, stderr, terminal]])
+        orelse try ets:lookup_element(?PROCESSES, Pid, #process_row.own, none) =:= session
+               catch error:badarg -> false
+               end.
 
 %% The runner of the run in progress sent {Tag, Launch, What}, ok, or none
 %% where no run is in progress.

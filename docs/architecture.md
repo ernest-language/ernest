@@ -71,6 +71,8 @@ The launcher calls `ern_signals:install/0` and then `ern_cli:start/0`. [`design/
 
 Every job writes its text through `ern_out`, and so do the shell's screen and the host's default log handler. `ern_out` writes through ports on descriptors 1 and 2 in place of the host's `user`, which stops the host's own processes at a write it cannot make (§11). It writes each request in the encoding the request names, text as UTF-8 and bytes as they are, so it refuses a run's setting for bytes (`ern_rt:bytes_out/0`).
 
+Standard output's device is the job's group leader, and standard error's takes the host's name `standard_error`, so foreign code writes to the two. While a launch's `stdout` or `stderr` lives, the device hands such a write to it, and answers once the stream has taken it, so that one process writes each stream (§12.1). It writes past the streams the terminal's mode, a stream's own writes and those of a process of the shell's own, which draw the screen (`ern_rt:taking_stream/2`).
+
 `ern_out` reads whether each stream is a terminal as the job starts, which `ern_tty:is_terminal/1` asks `user`, since a terminal that has hung up no longer answers it (§11.8). A stream it can no longer write ends a run in progress through `ern_rt:stream_gone/1`, and otherwise ends the job at once (§12.1).
 
 `ern_signals` takes `SIGTERM` and `SIGHUP` from OTP's default handler. During a run it ends the run through `ern_rt:signal/1` (§8.6); on a node hangup asks `ern_carrier:reload/0` (§12.5); otherwise it ends `ern` at once, `die/2` sending the signal again (§11.2).

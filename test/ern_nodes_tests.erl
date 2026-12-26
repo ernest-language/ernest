@@ -5898,20 +5898,20 @@ attach_beside_a_program_shell(Base) ->
 %% report §11.2 *The attached shell*, §12.1 *A session's screen*, §11.8: a
 %% shell attached in line mode to a node whose program reads lines, from a
 %% node of its own that the node lists without an address. An input runs on
-%% the node, and what it writes reaches the shell's own standard output,
-%% while what the node's program writes stays on the node's; `:detach` is
-%% no command and the greeting names `:quit`; `:load` compiles a module of
-%% the shell's source root, which the shell's own node reads; the process of
-%% a `let` lives while its name is in scope, and `:forget` ends it; and
-%% `:processes` lists the node's program and what an input spawned, each
-%% by its site.
+%% the node, and what it writes reaches the shell's own standard output, a
+%% foreign function's print among it, while what the node's program writes
+%% stays on the node's; `:detach` is no command and the greeting names
+%% `:quit`; `:load` compiles a module of the shell's source root, which the
+%% shell's own node reads; the process of a `let` lives while its name is
+%% in scope, and `:forget` ends it; and `:processes` lists the node's
+%% program and what an input spawned, each by its site.
 %%
 %% `:quit` ends the shell with status 0 and leaves that process running on
 %% the node, which a second session lists. Written after the code, a
 %% regression test of the attach; the tests after it hold the rest of an
 %% attached session.
 attached_shell_test_() ->
-    ern_harness:nodes_test({waits, 17}, fun attached_shell/1).
+    ern_harness:nodes_test({waits, 18}, fun attached_shell/1).
 
 attached_shell(Base) ->
     Root = filename:join(Base, "program"),
@@ -5947,6 +5947,10 @@ attached_shell(Base) ->
     ern_harness:prints(Ops, ". :help for help."),
     true = port_command(ShellInput, "Io.println(\"written at the prompt\")\n"),
     ern_harness:prints(Ops, "written at the prompt"),
+    true = port_command(ShellInput, ["foreign fn put(text : String) : Foreign.Term =",
+                                     " \"io:put_chars/1\"\n",
+                                     "let _ = put(\"printed \" <> \"by foreign code\\n\")\n"]),
+    ern_harness:prints(Ops, "printed by foreign code"),
     true = port_command(NodeInput, "go\n"),
     ern_harness:prints(Node, "the node's own: go"),
     true = port_command(ShellInput, ":detach\n"),
@@ -5962,7 +5966,7 @@ attached_shell(Base) ->
     ern_harness:prints(Ops, "false : Bool"),
     true = port_command(ShellInput, ["let w : Address(Int) = spawn(fn() = receive { _ -> Unit })\n",
                                      ":processes\n"]),
-    ern_harness:prints(Ops, "$Session1.input 11:1 "),
+    ern_harness:prints(Ops, "$Session1.input 13:1 "),
     ern_harness:prints(Ops, "Echo.main "),
     true = port_command(ShellInput, ":quit\n"),
     ?assertEqual(0, WaitShell()),
@@ -5974,12 +5978,13 @@ attached_shell(Base) ->
     %% report §11.2: what the session started stays the node's
     {SecondInput, WaitSecond} = attached(Ops, "node", Source),
     true = port_command(SecondInput, ":processes\n:quit\n"),
-    ern_harness:prints(Ops, "$Session1.input 11:1 "),
+    ern_harness:prints(Ops, "$Session1.input 13:1 "),
     ?assertEqual(0, WaitSecond()),
     ern_harness:stop(Node, WaitNode),
     {NodeOut, _} = ern_harness:said(Node),
     ern_harness:has(NodeOut, "the node's own: go"),
-    ?assertEqual(nomatch, string:find(NodeOut, "written at the prompt")).
+    ?assertEqual({nomatch, nomatch}, {string:find(NodeOut, "written at the prompt"),
+                                      string:find(NodeOut, "printed by foreign code")}).
 
 %% report §11.2 *The attached shell*, §11.8: where the node an attached
 %% session runs on ends, the shell says `the node node ended` and exits
