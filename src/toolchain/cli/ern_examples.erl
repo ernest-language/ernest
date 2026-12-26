@@ -48,6 +48,11 @@
 %% first, or none (frames/2).
 -record(framing, {name, namespace, before_lines, source_lines}).
 
+%% Report §11.2: an example's module that checks: its declarations typed,
+%% its interface, the environment it was checked in, and the units its
+%% program initializes, the top first (checked/4).
+-record(checked, {typed, interface, env, uses}).
+
 %% Report §11.2: where an example's body begins, the line and the column of
 %% its first token in the example, and the columns the head of `docExample`
 %% takes before it there (laid_out/3).
@@ -448,19 +453,20 @@ concluded(Name, {error, [Diagnostic | _]}, _Promised, Origin, Module) ->
     {failed(Name, diagnosed(Diagnostic, Origin, Module)), none};
 concluded(Name, {refused, Refusal}, _Promised, _Origin, _Module) ->
     {failed(Name, Refusal), none};
-concluded(Name, {ok, _, _, _, _}, {refusal, ErrorCode}, _Origin, _Module) ->
+concluded(Name, {ok, #checked{}}, {refusal, ErrorCode}, _Origin, _Module) ->
     {failed(Name, ["expected the refusal ", atom_to_list(ErrorCode), ", and it compiled"]),
      none};
-concluded(Name, {ok, _, _, _, _}, none, _Origin, _Module) ->
+concluded(Name, {ok, #checked{}}, none, _Origin, _Module) ->
     {unrun(Name, 'Compiled'), none};
-concluded(Name, {ok, Typed, Interface, Env, Uses}, {value, Expected}, {_Seam, _, SourceLines},
-       #example_module{namespace = Namespace, where = Where, before = Before, build = Build}) ->
+concluded(Name, {ok, Checked}, {value, Expected}, {_Seam, _, SourceLines},
+          #example_module{namespace = Namespace, where = Where, before = Before,
+                          build = Build}) ->
     case unit_built(Namespace, Where, Build) of
         {ok, Built} ->
-            {Case, Loaded} = loaded(Name, Namespace, Typed, Interface, Env, Built, Expected),
+            {Case, Loaded} = loaded(Name, Namespace, Checked, Built, Expected),
             Named = #framing{name = Name, namespace = Namespace, before_lines = lines(Before),
                              source_lines = SourceLines},
-            {#example{test_case = Case, initialized = [Loaded | Uses],
+            {#example{test_case = Case, initialized = [Loaded | Checked#checked.uses],
                       frames = fun(Trace) -> frames(Trace, Named) end},
              Loaded};
         {error, Refusal} ->
@@ -663,7 +669,8 @@ unit_built(Namespace, inside, Build) ->
     end.
 
 %% The example compiled and loaded, and its case, which runs it.
-loaded(Name, Namespace, Typed, Interface, Env, Build, Expected) ->
+loaded(Name, Namespace, #checked{typed = Typed, interface = Interface, env = Env}, Build,
+       Expected) ->
     {ok, Unit, Beam} = ern_compile:compile(Namespace, Typed, Interface, Env, Build),
     {module, Unit} = code:load_binary(Unit, "doc example", Beam),
     {ok, Recorded} = ern_canonical:read(Beam),
@@ -726,7 +733,9 @@ checked(Text, #example_module{namespace = Namespace, where = Where, env = Seeded
             case named(Declarations, Module, Naming, Held) of
                 {{ok, Uses, Named}, Held1} ->
                     case ern_build:checked(Resolved, Named, Seeded, none, LoadPath) of
-                        {ok, Typed, Interface, Env} -> {{ok, Typed, Interface, Env, Uses}, Held1};
+                        {ok, Typed, Interface, Env} ->
+                            {{ok, #checked{typed = Typed, interface = Interface, env = Env,
+                                           uses = Uses}}, Held1};
                         {error, _} = Error -> {Error, Held1}
                     end;
                 {{error, Refusal}, Held1} ->

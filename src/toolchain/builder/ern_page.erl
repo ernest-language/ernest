@@ -268,7 +268,7 @@ section(Heading, Signature, Doc, Meta, PackageName) ->
                         #{<<"en">> := DocText} -> split_since(DocText)
                     end,
     ["## ", Heading, "\n\n```ernest\n",
-     lists:join("\n", [binary_to_list(Line) || Line <- Signature]), "\n```\n\n",
+     lists:join("\n", Signature), "\n```\n\n",
      since_line(Since, PackageName),
      case Meta of
          #{private := true} -> "*Private to the module.*\n\n";

@@ -37,6 +37,23 @@
 %% read (#holding{}, reach/5).
 -record(loading, {units = [], seen = #{}, held = #{}, read = #{}}).
 
+%% How a load reads: `reader` is `program`, which loads the modules a module
+%% uses, or `config_dir`, a node started with `--config-dir`, which reads
+%% every module of its load path (§8.7); `stdlib_hash` the standard
+%% library's hash, which each module read is checked against; `say`, which
+%% says each module read (§11.2, --verbose); `package`, the directory of the
+%% job's root package, none where it has none of its own (nowhere_ending/4);
+%% and `takes`, what the job takes (§4.2): `given`, the module it was given
+%% and each it depends on, or `whole`, a node started with `--config-dir`,
+%% its whole load path (taken/3).
+-record(reading, {reader, stdlib_hash, say, package = none, takes = given}).
+
+%% What each launch of a run of cases is given (§11.2): the job's
+%% `error_device`; `node`, the options a node started with `--config-dir`
+%% gives a launch, none without one (with_config_dir/5); and `began`, which
+%% says that a case begins (began/2).
+-record(launching, {error_device, node, began}).
+
 %%
 %% Entry
 %%
@@ -217,6 +234,7 @@ jobs() ->
 %% Report §11: a first word that is no job, refused with the jobs named
 %% and `ern --help`, which describes them; an option a job takes, given
 %% before it, is refused with where it goes, and the help named after it;
+%% `--help` or `--version` with a `=` is refused as any flag is;
 %% a compiled module given first, with the job that runs it, the file a
 %% word of the command (§11.7, ern_job:command_clause/3).
 no_job("--help") -> "--help stands alone: ern --help, or ern <job> --help";
@@ -225,6 +243,7 @@ no_job("-" ++ _ = Word) ->
     Name = option_name(Word),
     Taken = [Job || {Job, Spec, _, _} <- jobs(), {_, _, Long, _, _} <- Spec, "--" ++ Long =:= Name],
     case Taken of
+        _ when Name =:= "--help"; Name =:= "--version" -> jobs_help(no_value_taken(Word, Name));
         [] -> no_such_job(Word);
         _ -> jobs_help(Name ++ " comes after the job: ern <job> " ++ Name)
     end;
@@ -279,8 +298,9 @@ usage(Device) ->
 
 %% Run a job with its options parsed by getopt. --help prints and stops
 %% with status 0; a refusal of the form of the command line prints its
-%% message and names the job's help (usage_fail/1), and any other refusal
-%% its message, each one line on ErrorDevice with status 1 (report §11).
+%% message and names the job's help (ern_job:form_fail/1), and any other
+%% refusal its message, each one line on ErrorDevice with status 1 (report
+%% §11).
 job(Job, Spec, Positional, Args, Work, ErrorDevice) ->
     %% report §12.5, §11.2: the job's own standard error, where a line of the
     %% toolchain's own goes while no launch's takes it (ern_job_line)
@@ -350,48 +370,57 @@ job(Job, Spec, Positional, Args, Work, ErrorDevice) ->
 %% attached shell's file is refused with `--attach` (attachable/2), and so
 %% is its `--main`. Report §8.1, §11.2: `--main` names a function of the
 %% file, so it is refused where none is given, and a bare node has no
-%% entry point. Report §11.6, §11.9: `ern format` given no path, or `-`
-%% beside a path, is refused so, before its test of the manifest's
-%% `ernest`.
+%% entry point; what it names is held to a name's form here too
+%% (main_named/1), before the file is read. Report §11.6, §11.9: `ern
+%% format` given no path, or `-` beside a path, is refused so, before its
+%% test of the manifest's `ernest`.
 counted(Job, Options, Arguments) ->
     case {Job, Arguments} of
         {"build", [_]} -> ok;
         {"doc", [_]} -> ok;
         {"test", [_]} -> ok;
         {Taken, _} when Taken =:= "build"; Taken =:= "doc" ->
-            usage_fail(one_argument("a file or a directory", "one file or directory", Arguments));
+            ern_job:form_fail(one_argument("a file or a directory", "one file or directory",
+                                           Arguments));
         {"test", _} ->
-            usage_fail(one_argument("a .erc or a directory", "one .erc or directory", Arguments));
+            ern_job:form_fail(one_argument("a .erc or a directory", "one .erc or directory",
+                                           Arguments));
         {"shell", [_, _ | _]} ->
             lists:keymember(attach, 1, Options)
-                orelse usage_fail(too_many("one .erc or none", Arguments)),
+                orelse ern_job:form_fail(too_many("one .erc or none", Arguments)),
+            ok;
+        {"shell", [_]} ->
+            lists:keymember(attach, 1, Options) orelse main_named(Options),
             ok;
         {"shell", []} ->
             lists:keymember(attach, 1, Options) orelse not lists:keymember(main, 1, Options)
-                orelse usage_fail(no_main_file(shell)),
+                orelse ern_job:form_fail(no_main_file(shell)),
             ok;
-        {"unpack", [_ | _]} ->
-            usage_fail(none_taken(Arguments));
+        {None, [_ | _]} when None =:= "unpack"; None =:= "config"; None =:= "reload";
+                             None =:= "stop" ->
+            ern_job:form_fail(none_taken(Arguments));
         {"format", []} ->
-            usage_fail("a file, a directory or - is required");
+            ern_job:form_fail("a file, a directory or - is required");
         {"format", [_, _ | _]} ->
             %% report §11.6: `-` reads standard input, and stands alone
             lists:member(standard_input, Arguments)
-                andalso usage_fail("- stands alone, for standard input"),
+                andalso ern_job:form_fail("- stands alone, for standard input"),
             ok;
         {"install", [_, _ | _]} ->
-            usage_fail(too_many("one directory or archive, or none", Arguments));
+            ern_job:form_fail(too_many("one directory or archive, or none", Arguments));
         {"uninstall", [_]} ->
             ok;
         {"uninstall", _} ->
-            usage_fail(one_argument("a package's name", "one package's name", Arguments));
+            ern_job:form_fail(one_argument("a package's name", "one package's name", Arguments));
         {"run", []} ->
             %% report §11.2: a run given `--config-dir` and no `.erc` is a
             %% bare node; a run without `--config-dir` runs a program
             has_config_dir(Options)
-                orelse usage_fail("a .erc is required, or --config-dir for a bare node"),
-            not lists:keymember(main, 1, Options) orelse usage_fail(no_main_file(run)),
+                orelse ern_job:form_fail("a .erc is required, or --config-dir for a bare node"),
+            not lists:keymember(main, 1, Options) orelse ern_job:form_fail(no_main_file(run)),
             ok;
+        {"run", [_ | _]} ->
+            main_named(Options);
         _ ->
             ok
     end.
@@ -412,11 +441,11 @@ file_options("doc", Spec, Options, [Path]) ->
         regular ->
             case hd(Refused) of
                 doc_root ->
-                    usage_fail("--doc-root is not taken with a file: its document goes to"
-                               " standard output");
+                    ern_job:form_fail("--doc-root is not taken with a file: its document goes"
+                                      " to standard output");
                 Key ->
-                    usage_fail(long_name(Spec, Key) ++ " is not taken with a .erc: its document"
-                               " is read from the file alone")
+                    ern_job:form_fail(long_name(Spec, Key) ++ " is not taken with a .erc: its"
+                                      " document is read from the file alone")
             end;
         _ ->
             ok
@@ -622,13 +651,13 @@ holds_manifest(Dir) ->
 -spec parse_refused(string(), [getopt:option_spec()], atom(), term()) -> no_return().
 parse_refused(_Job, Spec, missing_option_arg, Key) ->
     Long = long_name(Spec, Key),
-    usage_fail(Long ++ " takes a value: " ++ Long ++ " " ++ metavariable(Key));
+    ern_job:form_fail(Long ++ " takes a value: " ++ Long ++ " " ++ metavariable(Key));
 parse_refused(Job, _Spec, invalid_option, Word) ->
     Name = option_name(Word),
     Refused = Name ++ " is not an option of ern " ++ Job,
     case [Other || {Other, Spec, _, _} <- jobs(), Other =/= Job,
                    lists:any(fun({_, _, Long, _, _}) -> "--" ++ Long =:= Name end, Spec)] of
-        [] -> usage_fail(Refused);
+        [] -> ern_job:form_fail(Refused);
         [Other] -> ern_job:fail(Refused ++ "; ern " ++ Other ++ " takes it");
         Others ->
             ern_job:fail(Refused ++ "; " ++ listed(["ern " ++ Other || Other <- Others])
@@ -751,12 +780,16 @@ one_spelling("--" ++ _ = Word, Spec) ->
         {true, _, _} -> ok;
         {false, false, _} -> ok;
         {false, true, true} ->
-            usage_fail(Word ++ ": an option's value is the next word, " ++ Name ++ " value");
+            ern_job:form_fail(Word ++ ": an option's value is the next word, " ++ Name ++ " value");
         {false, true, false} ->
-            usage_fail(Word ++ ": " ++ Name ++ " takes no value")
+            ern_job:form_fail(no_value_taken(Word, Name))
     end;
 one_spelling(_, _) ->
     ok.
+
+%% Report §11: what a flag given with a `=` is refused with.
+no_value_taken(Word, Name) ->
+    Word ++ ": " ++ Name ++ " takes no value".
 
 %% Report §11: only a `-path` option is given more than once, and no option
 %% takes an empty value. A regression: a repeat took the first value, and
@@ -766,11 +799,11 @@ given_once(Options, Spec) ->
     case [Option || Option <- lists:usort(Keys), Option =/= load_path,
                     length([Other || Other <- Keys, Other =:= Option]) > 1] of
         [] -> ok;
-        [Option | _] -> usage_fail(long_name(Spec, Option) ++ " is given more than once")
+        [Option | _] -> ern_job:form_fail(long_name(Spec, Option) ++ " is given more than once")
     end,
     case [Option || {Option, ""} <- Options] of
         [] -> ok;
-        [Empty | _] -> usage_fail(long_name(Spec, Empty) ++ " is given an empty value")
+        [Empty | _] -> ern_job:form_fail(long_name(Spec, Empty) ++ " is given an empty value")
     end.
 
 %% Report §11: a word of the command line that is not UTF-8 is refused,
@@ -982,13 +1015,13 @@ beam_of(Options, Path, ErrorDevice) ->
             %% chunks are not the compiler's is refused and no page begun;
             %% report §11.2: an interface chunk that does not read first,
             %% one whose records are not of their kinds among them, naming
-            %% the build it records as a run does (unread/3)
+            %% the build it records as a run does (chunk_refused/3)
             case {ern_build:interface_chunk(Compiled), ern_docs:read(Compiled)} of
                 {{ok, #{interface := #interface{namespace = Namespace}}}, {ok, _}} ->
                     Say(["read ", ern_namespace:text(Namespace), " from ",
                          ern_job:shown(Path)]),
                     {ok, Compiled};
-                {{error, Error}, _} -> unread(Path, Compiled, Error);
+                {{error, Error}, _} -> chunk_refused(Path, Compiled, Error);
                 {_, {error, Error}} -> ern_job:fail(Path ++ ": " ++ Error)
             end;
         _ ->
@@ -1107,12 +1140,13 @@ doc_dir(Options, Path, ErrorDevice) ->
 %% sources are gone go, as in any run in which no module failed, and
 %% `_index.md` is written again where it stands and lists one.
 no_source_documented(Options, Path, {SourceRoot, BuildRoot, DocRoot}, ErrorDevice) ->
-    ern_build:started_said(Options, SourceRoot, BuildRoot,
-                           ern_build:verbose(Options, ErrorDevice)),
+    Say = ern_build:verbose(Options, ErrorDevice),
+    ern_build:started_said(Options, SourceRoot, BuildRoot, Say),
     ern_build:no_source_said("ern doc", Path, ErrorDevice),
     ern_build:sweep_documents(Path, SourceRoot, DocRoot, [], ern_build:saying(ErrorDevice)),
     is_regular_file(filename:join(DocRoot, "_index.md"))
-        andalso write_index(doc_kind(Options), [], ern_build:is_stdlib_root(SourceRoot), DocRoot),
+        andalso write_index(doc_kind(Options), [], ern_build:is_stdlib_root(SourceRoot), DocRoot,
+                            Say),
     0.
 
 %% Report §11.4: what a directory's run writes, manual pages with --man and
@@ -1181,7 +1215,7 @@ documented(Options, Path, {SourceRoot, BuildRoot, DocRoot}, Sources, ErrorDevice
     %% report §11.4: the doc root made where it is not there, with `--man`
     %% or without, though no page was written, every module having failed
     ok = ern_job:make_dirs(filename:join(DocRoot, "_index.md")),
-    write_index(Kind, directory_namespaces(Sources, SourceRoot), IsStdlib, DocRoot),
+    write_index(Kind, directory_namespaces(Sources, SourceRoot), IsStdlib, DocRoot, Say),
     Status.
 
 %% Report §11.4, §11.1: the namespaces of the directory's modules, Sources,
@@ -1217,8 +1251,8 @@ write_outdated(man, Outdated, Compiled, ErrorDevice, Say) ->
 %% where it is there. What stands at its place or a document's and is no
 %% regular file itself, a link among them, is none (§11.4): at the index's
 %% place it is not opened, and a run of `--man` leaves it, and any other
-%% run replaces it.
-write_index(Kind, Namespaces, IsStdlib, DocRoot) ->
+%% run replaces it. It is said by Say as a document is, where it is written.
+write_index(Kind, Namespaces, IsStdlib, DocRoot, Say) ->
     Index = filename:join(DocRoot, "_index.md"),
     Listed = [{Name, Document}
               || {Name, Document} <- [{"Prelude", "prelude.md"} || IsStdlib]
@@ -1236,19 +1270,22 @@ write_index(Kind, Namespaces, IsStdlib, DocRoot) ->
     case {Kind, There} of
         {_, {ok, Text}} -> ok;
         {man, none} -> ok;
-        _ -> ern_job:write_output(Index, Text)
+        _ -> write_page(Index, Text, Say)
     end.
 
 %% Each page written to its file whole, as UTF-8, and said by Say.
 write_pages(Pages, Say) ->
     lists:foreach(fun({Output, Page}) ->
                       ok = ern_job:make_dirs(Output),
-                      ok = ern_job:write_output(Output, unicode:characters_to_binary(Page)),
-                      Say(["wrote ", ern_job:shown(Output)])
+                      write_page(Output, unicode:characters_to_binary(Page), Say)
                   end, Pages).
 
-%% Report §11.4: whether a regular file stands at File itself, a link
-%% followed by none.
+write_page(Output, Bytes, Say) ->
+    ok = ern_job:write_output(Output, Bytes),
+    Say(["wrote ", ern_job:shown(Output)]).
+
+%% Report §11.4: whether a regular file stands at File itself; a link
+%% there is not followed, and is none.
 is_regular_file(File) ->
     case file:read_link_info(File) of
         {ok, #file_info{type = regular}} -> true;
@@ -1281,10 +1318,11 @@ format(Options, [standard_input], ErrorDevice) ->
         {ok, Text} -> format_result(Options, Text, same, ErrorDevice);
         {ok, Output} -> format_result(Options, Output, changed, ErrorDevice);
         %% report §11.6: a module that does not parse is written back as
-        %% it is, since standard output stands for the file it came from
+        %% it came, since standard output stands for the file it came from:
+        %% its bytes, whatever they are, one that is not UTF-8 among them
         {error, Diagnostic} ->
             io:format(ErrorDevice, "~ts~n", [ern_diagnostic:format("-", Text, Diagnostic)]),
-            lists:member(check, Options) orelse io:put_chars(Text),
+            lists:member(check, Options) orelse file:write(standard_io, Text),
             1
     end;
 format(Options, Paths, ErrorDevice) ->
@@ -1455,7 +1493,8 @@ shell_options() ->
      package_dir_option(),
      {source_root, undefined, "source-root", string,
       "where the shell finds a module's source; default: the root package's"
-      " src, or the working directory"},
+      " src, for a file the root of its module where that holds its source, or the"
+      " working directory"},
      main_option("the function spawned beside the shell, from the file loaded"),
      {attach, undefined, "attach", string,
       "the listed peer the shell attaches to, its inputs run on that node"},
@@ -1471,7 +1510,8 @@ required_by(_) -> [].
 
 %% Report §11.3: the directory made, its `listen`, or the peer listed in it.
 config_options() ->
-    [config_dir_option("the directory made, or with --peer-dir the one written"),
+    [config_dir_option("the directory made, the one whose public key is printed where it"
+                       " exists, or with --peer-dir the one written"),
      {listen, undefined, "listen", string,
       "the address and port the node listens on; without it, the node only dials"},
      {peer_dir, undefined, "peer-dir", string,
@@ -1538,6 +1578,10 @@ test(Options, [Path], ErrorDevice) ->
     Say = ern_build:verbose(Options, ErrorDevice),
     %% report §11.2, §11.9: --verbose says the root package first
     ern_build:package_said(Options, Say),
+    Launching = fun(Node) ->
+                    #launching{error_device = ErrorDevice, node = Node,
+                               began = began(Options, ErrorDevice)}
+                end,
     case ern_job:path_kind(Path) of
         directory ->
             %% report §11.2: each `.erc` read once for the job, here, and
@@ -1558,7 +1602,7 @@ test(Options, [Path], ErrorDevice) ->
             with_config_dir(Options, LoadPath, Say,
                             fun(Node) ->
                                 report_tree(tree_tests(headed_files(Held), Options, Say,
-                                                       ErrorDevice, Node, Holding))
+                                                       Launching(Node), Holding))
                             end);
         regular ->
             compiled_given("test", Path, Options),
@@ -1567,7 +1611,7 @@ test(Options, [Path], ErrorDevice) ->
                             fun(Node) ->
                                 tallied(run_tests(Namespace, Loaded,
                                                   examples(Namespace, LoadPath, Loaded, Say), none,
-                                                  ErrorDevice, Node))
+                                                  Launching(Node)))
                             end);
         Kind ->
             ern_job:given_refused(Path, Kind)
@@ -1668,7 +1712,7 @@ heading(File, Namespace, Count) ->
 %% Report §11.2: the modules of a directory in the order of their paths,
 %% each with tests run as `ern test file.erc` runs it, in a runtime of its
 %% own, its name before its tests' lines, and one without passed over,
-%% loaded and not run; what each run came to (run_tests/6). A run a signal
+%% loaded and not run; what each run came to (run_tests/5). A run a signal
 %% ended or whose end it cut short (report §11.8), or whose output could no
 %% longer be written, is the last. Say says each module read (--verbose). A
 %% module that cannot be loaded, or two of whose tests have one name, ends
@@ -1680,20 +1724,20 @@ heading(File, Namespace, Count) ->
 %% (--verbose), and its program still initializes the whole reach. Files
 %% are each with its heading (headed_files/1), and Holding holds the bytes
 %% of every one, read before the first run.
-tree_tests([], _Options, _Say, _ErrorDevice, _Node, _Holding) ->
+tree_tests([], _Options, _Say, _Launching, _Holding) ->
     [];
-tree_tests([{File, Heading} | Files], Options, Say, ErrorDevice, Node, Holding) ->
+tree_tests([{File, Heading} | Files], Options, Say, Launching, Holding) ->
     {{Namespace, LoadPath, Loaded}, Holding1} = program(File, Options, Say, Holding),
     %% report §11.2: a module's doc examples are cases as its tests are
     {{Examples, _} = Cases, Holding2} = examples(Namespace, LoadPath, Loaded, Say, Holding1),
     case erlang:function_exported(ern_namespace:erlang_module(Namespace), '$tests', 0)
          orelse Examples =/= [] of
         false ->
-            tree_tests(Files, Options, Say, ErrorDevice, Node, Holding2);
+            tree_tests(Files, Options, Say, Launching, Holding2);
         true ->
-            case run_tests(Namespace, Loaded, Cases, Heading, ErrorDevice, Node) of
+            case run_tests(Namespace, Loaded, Cases, Heading, Launching) of
                 {ran, _, _} = Ran ->
-                    [Ran | tree_tests(Files, Options, Say, ErrorDevice, Node, Holding2)];
+                    [Ran | tree_tests(Files, Options, Say, Launching, Holding2)];
                 Ended ->
                     [Ended]
             end
@@ -1712,7 +1756,7 @@ examples(Namespace, LoadPath, Loaded, Say) ->
 %% beside the cases what the job holds after the examples' loads, which a
 %% later module's run takes as held.
 examples(Namespace, LoadPath, Loaded, Say, Holding) ->
-    Reading = reading(program, Say),
+    Reading = #reading{reader = program, stdlib_hash = ern_prelude:stdlib_hash(), say = Say},
     Load = fun(Named, Waiting, Acc, HoldingAcc) ->
                load(Named, Waiting, LoadPath, Acc, HoldingAcc, Reading)
            end,
@@ -1740,7 +1784,7 @@ report_tree(Runs) ->
 %% line it ends with on standard output, which counts its cases, those that
 %% failed, and the faults that counted for the status (§11.8) and stand in
 %% no case's line, `14 cases, 2 failed, 1 fault outside a case`; none where
-%% it ran no case, which says so where it had none (tests_entry/4), or where
+%% it ran no case, which says so where it had none (tests_entry/5), or where
 %% a refusal or a signal ended it.
 tallied({ended, Status}) ->
     Status;
@@ -1766,9 +1810,7 @@ reload(Options, [], _ErrorDevice) ->
     ConfigDir = required_config_dir(Options),
     _ = ern_node:read(ConfigDir, left),
     ern_node:signaled(ConfigDir, ern_os:signal_number('Hangup')),
-    0;
-reload(_Options, Rest, _ErrorDevice) ->
-    usage_fail(none_taken(Rest)).
+    0.
 
 %% Report §8.6, §12.5, §11.2: termination sent to the node that holds the
 %% directory's `ernest.pid`, which ends in order; the status says that the
@@ -1776,9 +1818,7 @@ reload(_Options, Rest, _ErrorDevice) ->
 %% of its own.
 stop(Options, [], _ErrorDevice) ->
     ern_node:stopped(required_config_dir(Options)),
-    0;
-stop(_Options, Rest, _ErrorDevice) ->
-    usage_fail(none_taken(Rest)).
+    0.
 
 %% Report §11.9: `ern unpack`, started in its root package, the working
 %% directory, whose manifest's entries the job's Erlang half holds
@@ -1837,7 +1877,8 @@ uninstall(Options, [Name], ErrorDevice) ->
 %% configuration directory they act on, which they require.
 required_config_dir(Options) ->
     case proplists:get_value(config_dir, Options) of
-        undefined -> usage_fail("--config-dir is required: it names the configuration directory");
+        undefined -> ern_job:form_fail("--config-dir is required: it names the configuration"
+                                       " directory");
         ConfigDir -> ConfigDir
     end.
 
@@ -1855,13 +1896,11 @@ config(Options, [], ErrorDevice) ->
             io:format("~ts", [Public]);
         PeerDir ->
             proplists:is_defined(listen, Options)
-                andalso usage_fail("--listen and --peer-dir are not given together: --peer-dir"
-                                   " creates no directory"),
+                andalso ern_job:form_fail("--listen and --peer-dir are not given together:"
+                                          " --peer-dir creates no directory"),
             ern_node:add_peer(ConfigDir, PeerDir)
     end,
-    0;
-config(_Options, Rest, _ErrorDevice) ->
-    usage_fail(none_taken(Rest)).
+    0.
 
 %% Report §11.2: the shell is the entry process, and a file's entry point is
 %% spawned beside it, so §8.6 ends the program when the shell ends and not
@@ -1986,18 +2025,18 @@ recorded_root(File) ->
 %% `--libs-dir` or `--package-dir`, each refused naming it, and needs
 %% `--config-dir`.
 attachable(Options, Rest) ->
-    Rest =:= [] orelse usage_fail("a file is not taken with --attach: the node's program runs"
-                                  " there, and :load loads a module"),
+    Rest =:= [] orelse ern_job:form_fail("a file is not taken with --attach: the node's program"
+                                         " runs there, and :load loads a module"),
     lists:foreach(fun({Option, Why}) ->
                       not lists:keymember(Option, 1, Options)
-                          orelse usage_fail([long_name(shell_options(), Option),
-                                             " is not taken with --attach: ", Why])
+                          orelse ern_job:form_fail([long_name(shell_options(), Option),
+                                                    " is not taken with --attach: ", Why])
                   end, [{main, "the node's program runs there"},
                         {load_path, "the load path is the node's"},
                         {libs_dir, "the load path is the node's"},
                         {package_dir, "the load path is the node's"}]),
     has_config_dir(Options)
-        orelse usage_fail("--attach needs --config-dir, which lists the peer it names").
+        orelse ern_job:form_fail("--attach needs --config-dir, which lists the peer it names").
 
 %% Report §8.3: whether the run was given `--config-dir`, which gives it a
 %% configuration directory, a key and peers.
@@ -2202,9 +2241,9 @@ is_journal() ->
 %% none, named as the user named it and not by what it holds. A module the
 %% host compiled from another language holds no interface, and is none.
 compiled(File) ->
-    compiled(File, unread).
+    compiled(File, none).
 
-%% The same, of the file's bytes as the job read them before, or unread.
+%% The same, of the file's bytes as the job read them before, or none.
 compiled(File, Read) ->
     Beam = read_once(File, Read),
     case ern_chunk:read(Beam, ern_interface:chunk_name()) of
@@ -2217,7 +2256,7 @@ compiled(File, Read) ->
 %% could not read refused as ern_job:read/1 refuses it.
 read_once(_File, {ok, Bytes}) -> Bytes;
 read_once(File, {error, Error}) -> ern_job:refused(File, Error);
-read_once(File, _Unread) -> ern_job:read(File).
+read_once(File, _NoneOrTaken) -> ern_job:read(File).
 
 %% Report §11.2: the file File, given to the job Job, is refused where it is
 %% no `.erc`, a module's source with what builds it (built_first/3).
@@ -2248,7 +2287,7 @@ program(File, Options, Say) ->
 %% the job holds after it on that load path.
 program(File, Options, Say, #holding{read = Read} = Holding) ->
     Absolute = ern_job:absolute(File),
-    {Namespace, Read1} = case maps:get(Absolute, Read, unread) of
+    {Namespace, Read1} = case maps:get(Absolute, Read, none) of
                              {taken, Holds} ->
                                  {Holds, Read};
                              Bytes ->
@@ -2285,7 +2324,9 @@ program(File, Options, Say, #holding{read = Read} = Holding) ->
                 true -> whole;
                 false -> given
             end,
-    Reading = reading(program, Say, proplists:get_value(root_package, Options, none), Takes),
+    Reading = #reading{reader = program, stdlib_hash = ern_prelude:stdlib_hash(), say = Say,
+                       package = proplists:get_value(root_package, Options, none),
+                       takes = Takes},
     #loading{units = Loaded, held = Held1, read = Read2} =
         reach(Namespace, [], LoadPath, #loading{held = Held, read = Read1}, Reading),
     not_hiding(Loaded, LoadPath, Reading),
@@ -2300,7 +2341,7 @@ given_namespace(File, Beam, Options) ->
             %% report §11.9: the load path's refusals stand before that of
             %% another build's form
             _ = ern_build:load_path(Options),
-            unread(File, Beam, Error)
+            chunk_refused(File, Beam, Error)
     end.
 
 %% Report §11.1, §11.2: each component of a `.erc`'s path from its root,
@@ -2395,13 +2436,15 @@ quiet_signals() ->
 %% (ern_tls_dist).
 %%
 %% Report §12, §11.2: so are the host's loader's report of a file it could
-%% not read, a module's at the limit of open files among them, and the
+%% not read, a unit's or one that is no module's, an application's `.app`
+%% at the limit of open files among them (unread_module/1), and the
 %% emulator's of a unit's code it refuses, as a job loads the unit or asks
 %% of its code (ern_chunk:is_loadable/2): the job refuses the file as no
-%% compiled module, `ern build` compiles its source again, or Code.load
-%% answers `Invalid` (unit_refused/1). Report §11, §12.3: the emulator's
-%% report of any other module's file is written, a foreign function's
-%% module's among them, whose reason the call's cause does not hold.
+%% compiled module, `ern build` compiles its source again, Code.load
+%% answers `Invalid` (unit_refused/1), or a value holds the host's reason.
+%% Report §11, §12.3: either's report of an Erlang module's file is
+%% written, a foreign function's module's among them, whose reason the
+%% call's cause does not hold.
 %%
 %% Report §12.5, §11.8: the host's process of a node's connections, ended
 %% by a spawn beyond the limit as the node dials, ends the host after it,
@@ -2462,8 +2505,12 @@ said_otherwise(#{msg := {report, #{label := {error_logger, warning_msg},
         %% a job's table has ended with the job, in a test's host
         error:_ -> ignore
     end;
-said_otherwise(#{msg := {report, #{label := {erl_prim_loader, file_error}}}}, _) ->
-    stop;
+said_otherwise(#{msg := {report, #{label := {erl_prim_loader, file_error},
+                                   report := Report}}}, _) ->
+    case unread_module(Report) of
+        true -> ignore;
+        false -> stop
+    end;
 said_otherwise(#{msg := {report, #{label := {proc_lib, crash}, report := [Crash | _]}}}, _)
   when is_list(Crash) ->
     case lists:keyfind(initial_call, 1, Crash) of
@@ -2516,6 +2563,19 @@ unit_refused(Report) ->
         [_, "module 'ern@" ++ _] -> true;
         [_, "function 'ern@" ++ _] -> true;
         _ -> false
+    end.
+
+%% Report §11, §12.3: whether the host's loader's report of a file it could
+%% not read names an Erlang module's, a `.beam` of no unit's name. The
+%% report is one text, `File operation error: eacces. Target: ` with the
+%% file, and `. Function: read_file. ` after it.
+unread_module(Report) ->
+    case string:split(Report, ". Target: ") of
+        [_, Rest] ->
+            File = filename:basename(hd(string:split(Rest, ". Function: ", trailing))),
+            filename:extension(File) =:= ".beam" andalso not lists:prefix("ern@", File);
+        _ ->
+            false
     end.
 
 %% Report §11.2: the status a running program ends `ern` with, and what it
@@ -2578,10 +2638,12 @@ report_shell_outcome(ErrorDevice, {gone, Stream} = Gone) ->
         _ ->
             report_outcome(ErrorDevice, <<"Ernest.Shell.main">>, Gone)
     end;
-%% report §8.5, §11.2: a binding that faulted before the shell began
+%% report §8.5, §11.2: a binding that faulted before the shell began, its
+%% line written as a fault's is, its time first where the lines are stamped
 report_shell_outcome(ErrorDevice, {initializer_fault, Site, Cause, Trace}) ->
-    io:format(ErrorDevice, "~ts faulted: ~ts~n~ts",
-              [Site, ern_show:controls(Cause, line), ern_show:indented_trace(Trace)]),
+    io:put_chars(ErrorDevice, [ern_job_line:stamp(ern_job_line:is_stamped()), Site, " faulted: ",
+                               ern_show:controls(Cause, line), "\n",
+                               ern_show:indented_trace(Trace)]),
     1;
 report_shell_outcome(ErrorDevice, Other) ->
     report_outcome(ErrorDevice, <<"Ernest.Shell.main">>, Other).
@@ -2604,17 +2666,18 @@ init_fun(Loaded) ->
 %%
 %% It answers what the module's run came to, `{ran, Status, Tally}`, the
 %% status 1 where a case failed or a fault counted (report §11.8), or
-%% `{ended, Status}` where its end ends the job (run_examples/4). A tests'
+%% `{ended, Status}` where its end ends the job (run_examples/3). A tests'
 %% launch that ends otherwise than by its entry process's return, by an
 %% initializer's fault among them, or that a signal reached
 %% (cases_launch/6), ends the module's run with the status that end gives
 %% (report_outcome/3); an example's fails that example alone, but for a
-%% signal's or a stream's (example_launch/3).
-run_tests(Namespace, Loaded, {Examples, Units}, Heading, ErrorDevice, Node) ->
+%% signal's or a stream's (example_launch/2).
+run_tests(Namespace, Loaded, {Examples, Units}, Heading,
+          #launching{error_device = ErrorDevice, node = Node, began = Began} = Launching) ->
     Caller = self(),
     Entry = fun(Running) ->
                 tests_entry(ern_namespace:erlang_module(Namespace), Examples =/= [], Caller,
-                            Running)
+                            Running, Began)
             end,
     Site = unicode:characters_to_binary(["the tests of ", ern_namespace:text(Namespace)]),
     Ran = case cases_launch(tests, Entry, Site, headed(Heading, init_fun(Loaded)),
@@ -2622,7 +2685,7 @@ run_tests(Namespace, Loaded, {Examples, Units}, Heading, ErrorDevice, Node) ->
               {told, refused, _} ->
                   {ended, 1};
               {told, {Cases, Failed}, Outside} ->
-                  run_examples(Examples, {Cases, Failed, Outside}, ErrorDevice, Node);
+                  run_examples(Examples, {Cases, Failed, Outside}, Launching);
               {ended, Ended, _, Outside} ->
                   case report_outcome(ErrorDevice, Site, Ended) of
                       Status when Status =:= 0; Status =:= 1 -> {ran, Status, {0, 0, Outside}};
@@ -2634,24 +2697,24 @@ run_tests(Namespace, Loaded, {Examples, Units}, Heading, ErrorDevice, Node) ->
 
 %% Report §11.2: each doc example run as a program of its own (§8.5), in
 %% an empty directory of its own (ern_examples:in_directory/3), by a launch
-%% of its own (example_launch/3), Tally counting the cases before, those
+%% of its own (example_launch/2), Tally counting the cases before, those
 %% that failed and the faults outside a case; what the module's run came
 %% to, `{ran, Status, Tally}`, the status 1 where a case failed or a fault
 %% counted (report §11.8), or `{ended, Status}` where its end ends the job.
-run_examples([], {_, Failed, Outside} = Tally, _ErrorDevice, _Node) ->
+run_examples([], {_, Failed, Outside} = Tally, _Launching) ->
     case Failed + Outside of
         0 -> {ran, 0, Tally};
         _ -> {ran, 1, Tally}
     end;
-run_examples([Example | Examples], Tally, ErrorDevice, Node) ->
-    Launched = fun(Ready) -> example_launch(Ready, ErrorDevice, Node) end,
+run_examples([Example | Examples], Tally, #launching{error_device = ErrorDevice} = Launching) ->
+    Launched = fun(Ready) -> example_launch(Ready, Launching) end,
     case ern_examples:in_directory(Example, Launched, ErrorDevice) of
         {told, Passed, Outside} ->
             Failed = case Passed of
                          true -> 0;
                          false -> 1
                      end,
-            run_examples(Examples, added({1, Failed, Outside}, Tally), ErrorDevice, Node);
+            run_examples(Examples, added({1, Failed, Outside}, Tally), Launching);
         {ended, Ended} ->
             {ended, Ended}
     end.
@@ -2672,7 +2735,8 @@ run_examples([Example | Examples], Tally, ErrorDevice, Node) ->
 %% example passed, with the count of the faults outside its case, or
 %% `{ended, Status}`, the status of that end.
 example_launch(#example{test_case = {'Case', Name, _} = Case, initialized = Initialized,
-                        frames = Frames}, ErrorDevice, Node) ->
+                        frames = Frames},
+               #launching{error_device = ErrorDevice, node = Node, began = Began}) ->
     Caller = self(),
     Entry = fun(Running) ->
                 fun() ->
@@ -2683,6 +2747,9 @@ example_launch(#example{test_case = {'Case', Name, _} = Case, initialized = Init
                     Caller ! {ern_tests, Passed}
                 end
             end,
+    %% report §11.2: an example that runs begins with its program's
+    %% initializers; one that is only compiled or refused initializes none
+    Initialized =:= [] orelse Began(Name),
     case cases_launch(example, Entry, Name, init_fun(Initialized), ErrorDevice, Node) of
         {told, _, _} = Told ->
             Told;
@@ -2714,7 +2781,7 @@ ended_reason({gone, _}) -> none.
 %% each with the count of the faults outside a case. A case's own fault is
 %% its line, and so, in an example's launch, is the entry process's before
 %% it has told what the example came to, an initializer's among them, which
-%% the outcome carries (example_launch/3).
+%% the outcome carries (example_launch/2).
 %%
 %% Every other fault is reported as `ern run` reports it, and counts as a
 %% fault outside a case, since §11.8 has `ern test` exit with status 1
@@ -2808,7 +2875,7 @@ ended_after_told(Ended, Carried, Outside) ->
 %% line ends by naming the case, as a string literal is written (§2.5).
 %%
 %% A case's name stands for the launch, as the runner's list of the tests
-%% holds it (tests_entry/4): the reaper, which applies the reporter, may
+%% holds it (tests_entry/5): the reaper, which applies the reporter, may
 %% report a fault of the case's chain after the kill that ends the chain
 %% has returned, as it reports a fault however late it learns of it.
 reported(Running, Report, {'FaultReport', Process, _, _, _, _, _, _, _, _} = FaultReport, Peer) ->
@@ -2831,11 +2898,27 @@ headed(Heading, Init) ->
         Init()
     end.
 
+%% Report §11.2: what says under --verbose that the case Name begins, its
+%% name written as its own line writes it (case_line/3), so that the last
+%% line of a run that hangs names the case it waits in; nothing without the
+%% flag. The line keeps its place among what the cases before it wrote on
+%% standard error (ern_rt:say/2).
+began(Options, ErrorDevice) ->
+    case lists:member(verbose, Options) of
+        true ->
+            fun(Name) ->
+                ern_rt:say(iolist_to_binary(["began ", ern_show:controls(Name, line), "\n"]),
+                           fun(Line) -> io:put_chars(ErrorDevice, Line) end)
+            end;
+        false ->
+            fun(_Name) -> ok end
+    end.
+
 %% The entry point of a module's tests, which runs them one at a time and
 %% tells Caller how many ran and how many of them failed, or that they were
 %% refused, before the module's doc examples run, which it is told the
-%% module has.
-tests_entry(ErlangModule, HasExamples, Caller, Running) ->
+%% module has. Began says that each begins, before its process starts.
+tests_entry(ErlangModule, HasExamples, Caller, Running, Began) ->
     fun() ->
         Tests = case erlang:function_exported(ErlangModule, '$tests', 0) of
                     true -> ErlangModule:'$tests'();
@@ -2854,7 +2937,10 @@ tests_entry(ErlangModule, HasExamples, Caller, Running) ->
                               (ern_show:controls(Twice, line))/binary, "\"\n">>),
                 Caller ! {ern_tests, refused};
             {false, []} ->
-                Passed = [run_test(Case, Running, fun(Trace) -> Trace end) || Case <- Tests],
+                Passed = [begin
+                              Began(Name),
+                              run_test(Case, Running, fun(Trace) -> Trace end)
+                          end || {'Case', Name, _} = Case <- Tests],
                 Caller ! {ern_tests, {length(Passed), length([false || false <- Passed])}}
         end
     end.
@@ -3007,7 +3093,8 @@ shell_entry(Options, Namespace) ->
 entry_point(Options, Namespace) ->
     EntryFunction = case proplists:get_value(main, Options) of
                         undefined -> main;
-                        Given -> main_name(Given)
+                        %% an ident, as main_named/1 found it
+                        Given -> list_to_atom(Given)
                     end,
     Name = ern_namespace:text(Namespace ++ [EntryFunction]),
     Shape = "; an entry point is an exported fn of no parameters whose result is Unit",
@@ -3024,21 +3111,22 @@ entry_point(Options, Namespace) ->
     end,
     EntryFunction.
 
-%% Report §11.2, Appendix A: `--main` names a function of the file given
-%% by its name alone, an ident as the lexer reads it, so the file and the
-%% option never name two modules to run; a qualified name is refused with
-%% what to write, its last segment, and any other word with the form.
-main_name(Text) ->
-    Named = case ern_lexer:tokenize(Text, []) of
+%% Report §11.2, Appendix A: `--main`, where it is given, names a function
+%% of the file given by its name alone, an ident as the lexer reads it, so
+%% the file and the option never name two modules to run; a qualified name
+%% is refused with what to write, its last segment, and any other word with
+%% the form.
+main_named(Options) ->
+    Given = proplists:get_value(main, Options, "main"),
+    Named = case ern_lexer:tokenize(Given, []) of
                 {ok, Tokens} -> qualified_name(Tokens, 1);
                 {error, _} -> error
             end,
+    Takes = "--main takes the function's name: --main ",
     case Named of
-        {ok, [], Function} -> Function;
-        {ok, _Namespace, Function} ->
-            usage_fail("--main takes the function's name: --main " ++ atom_to_list(Function));
-        error ->
-            usage_fail("--main takes the function's name: --main name")
+        {ok, [], _Function} -> ok;
+        {ok, _Namespace, Function} -> ern_job:form_fail(Takes ++ atom_to_list(Function));
+        error -> ern_job:form_fail(Takes ++ "name")
     end.
 
 %% The namespace and the function a qualified name's tokens spell, each
@@ -3083,21 +3171,6 @@ entry_shape(ErlangModule, Function) ->
 entry_site(Namespace, Function) ->
     unicode:characters_to_binary(ern_namespace:text(Namespace ++ [Function])).
 
-%% How a load reads: Reader is `program`, which loads the modules a module
-%% uses, or `config_dir`, a node started with `--config-dir`, which reads
-%% every module of its load path (§8.7); beside it the standard library's
-%% hash, which each module read is checked against, Say, which says each
-%% module read (§11.2, --verbose), Package, the directory of the job's root
-%% package, none where it has none of its own (nowhere_ending/4), and
-%% Takes, what the job takes (§4.2):
-%% `given`, the module it was given and each it depends on, or `whole`, a
-%% node started with `--config-dir`, its whole load path (taken/3).
-reading(Reader, Say) ->
-    reading(Reader, Say, none, given).
-
-reading(Reader, Say, Package, Takes) ->
-    {Reader, ern_prelude:stdlib_hash(), Say, Package, Takes}.
-
 %% Load a module and, first, its dependencies, each once, beside Loaded;
 %% the result lists modules most recently loaded first, so dependencies
 %% come last. Waiting are the modules whose loads wait on Namespace's, the
@@ -3139,14 +3212,15 @@ reach(Namespace, Waiting, LoadPath, #loading{seen = Seen, held = Held} = Loading
 %% A unit not held: found, read, checked against the modules it uses,
 %% which are reached first, and loaded, and held from then on.
 read_and_load(Namespace, Waiting, LoadPath, #loading{read = Read} = Given, Reading) ->
-    {Reader, StdlibHash, Say, Package, Takes} = Reading,
+    #reading{reader = Reader, stdlib_hash = StdlibHash, say = Say, package = Package,
+             takes = Takes} = Reading,
     ErlangModule = ern_namespace:erlang_module(Namespace),
     no_cycle(Namespace, Waiting),
     File = compiled_file(Namespace, Waiting, LoadPath, Reader, Package),
     %% report §11.2: a file the job read before is taken, and only its
     %% module's namespace held from then on
     Absolute = ern_job:absolute(File),
-    Beam = read_once(File, maps:get(Absolute, Read, unread)),
+    Beam = read_once(File, maps:get(Absolute, Read, none)),
     Loading = case Read of
                   #{Absolute := _} -> Given#loading{read = Read#{Absolute => {taken, Namespace}}};
                   #{} -> Given
@@ -3166,7 +3240,9 @@ read_and_load(Namespace, Waiting, LoadPath, #loading{read = Read} = Given, Readi
                       same_interface(Namespace, Dependency, Hash, LoadPath, Taking)
                   end, DependencyHashes),
     same_stdlib(Namespace, Chunk, StdlibHash),
+    Absent = ern_code:absent_calls(Beam),
     loaded_unit(ErlangModule, File, Beam, Chunk, {Reader, Waiting} =:= {program, []}),
+    say_loaded(Say, Absent, LoadPath),
     #loading{held = Held} = Loading2 = reached_unit(ErlangModule, Loading1),
     Loading2#loading{held = Held#{ErlangModule => [Dependency
                                                    || {Dependency, _} <- DependencyHashes]}}.
@@ -3213,6 +3289,23 @@ say_read(Say, Namespace, File) ->
     filename:dirname(File) =:= ern_prelude:stdlib_directory()
         orelse Say(["read ", ern_namespace:text(Namespace), " from ", ern_job:shown(File)]).
 
+%% Report §11.2, §12.3: --verbose's line of an Erlang module a `foreign fn`
+%% of a unit names, `read foo from erl/foo/ebin/foo.beam`, once the unit's
+%% load has had the host load it: of the modules the unit's code calls that
+%% the host held none of before, Absent, each that it then loaded from a
+%% directory of the load path. The host's own stand in none, and the
+%% toolchain's libraries' directories, which end every load path, are left
+%% out.
+say_loaded(Say, Absent, LoadPath) ->
+    Directories = [ern_job:absolute(Directory)
+                   || Directory <- ern_build:directories(LoadPath) -- ern_tree:libraries()],
+    [Say(["read ", atom_to_list(ErlangModule), " from ", ern_job:shown(File)])
+     || ErlangModule <- Absent,
+        {file, Found} <- [code:is_loaded(ErlangModule)],
+        File <- [ern_job:absolute(Found)],
+        lists:member(filename:dirname(File), Directories)],
+    ok.
+
 %% Report §8.7: every compiled module on the load path loaded, as the
 %% modules a program uses are, with the same checks, and none initialized,
 %% each said by Say as it is read (§11.2, --verbose); report §11.9: a
@@ -3226,7 +3319,8 @@ whole_build(LoadPath, Say) ->
                      {ok, #{interface := #interface{namespace = Namespace}}}
                          <- [ern_build:interface_chunk(Beam)]],
     Loaded = [ErlangModule || {ErlangModule, _} <- code:all_loaded()],
-    Reading = reading(config_dir, Say, none, whole),
+    Reading = #reading{reader = config_dir, stdlib_hash = ern_prelude:stdlib_hash(), say = Say,
+                       takes = whole},
     lists:foldl(fun(Namespace, Acc) -> reach(Namespace, [], LoadPath, Acc, Reading) end,
                 #loading{units = Loaded, seen = maps:from_keys(Loaded, [])}, Namespaces),
     %% report §4.2: the node takes its whole load path, the modules a run
@@ -3365,7 +3459,7 @@ held_chunk(Namespace, File, Beam, Reader) ->
         {ok, #{interface := #interface{namespace = Held}}} ->
             ern_job:fail(ern_build:held_another(File, Held, Namespace, Advice));
         {error, Error} ->
-            unread(ern_job:shown(File), Beam, Error)
+            chunk_refused(ern_job:shown(File), Beam, Error)
     end.
 
 %% Report §11.2: a compiled form whose interface chunk does not read, named
@@ -3374,8 +3468,8 @@ held_chunk(Namespace, File, Beam, Reader) ->
 %% are not of their kinds (ern_build:interface_chunk/1,
 %% ern_interface:recorded_build/1), and with the reader's Error where it
 %% holds none.
--spec unread(file:filename(), binary(), string()) -> no_return().
-unread(Named, Beam, Error) ->
+-spec chunk_refused(file:filename(), binary(), string()) -> no_return().
+chunk_refused(Named, Beam, Error) ->
     case ern_interface:recorded_build(Beam) of
         {ok, Recorded} -> ern_job:fail(ern_build:another_build(Named, Recorded));
         error -> ern_job:fail(Named ++ ": " ++ Error)
@@ -3451,9 +3545,9 @@ taken(whole, _GivenModule, LoadPath) ->
 %% the job takes depends on the library's module (taken_not_hiding/2). A
 %% node started with `--config-dir` takes its whole load path, which its
 %% start tests once it has read it (whole_build/2).
-not_hiding(Units, LoadPath, {_Reader, _StdlibHash, _Say, _Package, given}) ->
+not_hiding(Units, LoadPath, #reading{takes = given}) ->
     taken_not_hiding(lists:reverse(Units), LoadPath);
-not_hiding(_Units, _LoadPath, {_Reader, _StdlibHash, _Say, _Package, whole}) ->
+not_hiding(_Units, _LoadPath, #reading{takes = whole}) ->
     ok.
 
 %% The same, Units the units the job takes, in the order it loaded them:
@@ -3482,10 +3576,3 @@ taken_not_hiding(Units, LoadPath) ->
                       end
                   end, [{Unit, Chunk} || Unit <- Units, is_map_key(Unit, AtLibrary),
                                          {ok, Chunk} <- [ern_code:chunk(Unit)]]).
-
-%% Report §11: a refusal of the form of a job's command line, its text
-%% holding no control character, the job's help named after it
-%% (ern_job:form_fail/1).
--spec usage_fail(io_lib:chars()) -> no_return().
-usage_fail(Message) ->
-    ern_job:form_fail(Message).

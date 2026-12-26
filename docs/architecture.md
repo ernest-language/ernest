@@ -240,7 +240,7 @@ Each chunk is read through `ern_chunk`. A name a shell session declares is writt
 | `ern_code_sums` | `ern_code`, beside it | a row for each count | the sums of the host's counts (§11.2) |
 | `ern_shell` | `ern_shell`, held by a holder of its own for the host's life | `{{Root, Key}, Value}`, and the node's `{Key, Value}` | each session's state under the root of its processes, each of its units a row of its own, and the node's: the next session's number, the modules the sessions loaded and their version, each session's address by its root, which a reload is said at, each input unit's name, what a detached session left (§11.2) |
 
-`run_main` makes `ern_rt`'s fifteen (`tables/0`), each described where its name is defined, in `ern_rt` or, for the two of `ern_streams`, in `ern_rt.hrl`; `make load` counts their rows ([`memory_checks.md`](memory_checks.md)). `ern test`'s `run_tests/6` keeps the running test in a table of its own.
+`run_main` makes `ern_rt`'s fifteen (`tables/0`), each described where its name is defined, in `ern_rt` or, for the two of `ern_streams`, in `ern_rt.hrl`; `make load` counts their rows ([`memory_checks.md`](memory_checks.md)). `ern test`'s `run_tests/5` keeps the running test in a table of its own.
 
 ### The processes
 
@@ -437,8 +437,8 @@ Every lookup by namespace asks `looked_in/3` where to look, a module found out o
 - a refusal (`fail/1`);
 - a path made absolute (`absolute/1`);
 - the walk of a directory, by one rule of what is passed over (`sources/1`, `outputs/2`, `entries/2`, §11.1, §11.9);
-- a file read where it is a regular file (`regular_bytes/1`), and a file written whole (`write_whole/2`, `write_output/2,3`);
-- the job's escape (`control_free/1`) and the path a line shows (`shown/1`);
+- a file read where it is a regular file (`regular_bytes/1`), and a file written whole (`write_whole/2`, `write_output/2,3`), one that not every user may read in a directory of the job's own;
+- the job's escape (`control_free/1`) and the path a line shows (`shown/1`), which names a file `ern install` copied by the file it was copied from while the copy is built (`named_as_given/3`, §11.9), as `--verbose`'s lines do not (`shown_in_place/1`);
 - a shell's access to its source root (`read_through/2`).
 
 `ern_cli:root_package/3` looks for a manifest's name once, as a job that reads one begins, and gives the job's options its root package. The options carry the named packages, and the lines `--verbose` says, as data. `ern_package:read/4` reads the package and refuses it whole. It refuses a running `ern` earlier than the package's `ernest` first and alone, but in the installation's package (`held_to_release/3`). Of these jobs `ern build` alone holds the package to the build's rules.
@@ -453,9 +453,9 @@ Each job that runs Ernest, `ern unpack`, `ern install` and `ern uninstall` among
 - **`ern run`** (§11.2): `program/3` loads the `.erc` and its dependencies (`loaded_unit/5`, `no_cycle/2`) and calls `run_main`. `reporting_options/2` gives the run `report_fault/4` as its `faults`.
 - With `--config-dir` and no `.erc`, `ern run` starts a bare node (`with_config_dir/5`, `run_bare/3`, §8.7).
 - **`ern shell`** loads a file and names its entry point (`shell_entry/2`); `ern_cli:shell/3` starts the shell (*The shell*).
-- **`ern test`** is `run_tests/6`. It runs the module's tests in one launch (`cases_launch/6`), each in a monitored process of its own, which `ern_rt:deadlock_victim/1` names to the reaper (§11.2).
+- **`ern test`** is `run_tests/5`. It runs the module's tests in one launch (`cases_launch/6`), each in a monitored process of its own, which `ern_rt:deadlock_victim/1` names to the reaper (§11.2).
 
-  It then runs each of the module's doc examples in a launch of its own (`run_examples/4`, `example_launch/3`), which initializes the modules the example uses. Where the launch ends before the example returns, that end is the example's line alone, since the reporter knows the entry process's fault by `ern_rt:entry_process/0`.
+  It then runs each of the module's doc examples in a launch of its own (`run_examples/3`, `example_launch/2`), which initializes the modules the example uses. Where the launch ends before the example returns, that end is the example's line alone, since the reporter knows the entry process's fault by `ern_rt:entry_process/0`.
 
   Each case heads a spawn chain of its own (`ern_rt:spawn_monitored_root/3`), which `run_test/3` kills as the case's process ends (`ern_rt:kill_started/1`). `reported/4` names the case on the line of a fault of its chain. It counts every other fault reported apart from a case's line, and such a fault fails the launch (§11.8). Each module's run answers its count of cases, those that failed and those faults, and `tallied/1` writes the job's one line from them, a directory's summed by `report_tree/1`.
 
@@ -520,7 +520,7 @@ What `ern install` shares with `ern unpack` is `Ernest.Unpack.Rules`, `src/shell
 
 - the command;
 - the installation's package, and none where the tree is no installation by its `installed` (`ern_tree:is_installation/0`);
-- whether a directory may be written;
+- whether a directory may be written, without which `ern install` with no argument names the packages alone where each is built;
 - the installed manifest, read by `ern_package:entries_read/1` and written whole in `ern config`'s layout (`ern_conf:written/1`);
 - the packages a package's manifest names;
 - the one namespace at the top of a package's `src`, as `ern_job:sources/1` finds a module;

@@ -11,10 +11,10 @@
 -module(ern_job).
 
 -export([fail/1, form_fail/1, refused/2, refusal/2, reason/1, path_kind/1, given_refused/2,
-         control_free/1, bytes_text/1, shown/1, path_text/1, command_word/1, command_clause/3,
-         absolute/1, relative/2, root_of/2, regular_bytes/1, regular_bytes/2, read/1, sources/1,
-         found_path/1, compiled_under/1, outputs/2, write_whole/2, write_output/2,
-         write_output/3, make_dirs/1, make_private_dir/1, delete/1,
+         control_free/1, bytes_text/1, shown/1, named_as_given/3, shown_in_place/1, path_text/1,
+         command_word/1, command_clause/3, absolute/1, relative/2, root_of/2, regular_bytes/1,
+         regular_bytes/2, read/1, sources/1, found_path/1, compiled_under/1, outputs/2,
+         write_whole/2, write_output/2, write_output/3, make_dirs/1, make_private_dir/1, delete/1,
          read_through/2, source_read/1, is_source/1, source_bytes/1, entries/2,
          is_source_directory/1]).
 
@@ -23,6 +23,11 @@
 %% Report §11.2: the key of the calling process's dictionary that holds the
 %% access to a shell's source root while its load works (read_through/2).
 -define(SOURCES, '$ern_sources').
+
+%% Report §11.9: the key of the calling process's dictionary that holds the
+%% installed copy of a package's directory and that directory, while `ern
+%% install` builds the copy (named_as_given/3).
+-define(COPY, '$ern_copy').
 
 %% Report §11, §11.1: a file a walk found, or one it found that reaches no
 %% regular file, which no job opens (files_under/2).
@@ -57,7 +62,7 @@ refused(File, Error) ->
 refusal(File, Error) when is_list(File) ->
     shown(File) ++ ": " ++ reason(Error);
 refusal(File, Error) ->
-    bytes_text(File) ++ ": " ++ reason(Error).
+    undecoded_text(File) ++ ": " ++ reason(Error).
 
 %% Report §11: the words for why a file was not read, as a refusal says
 %% them after its name: `is no regular file` where its name reaches none
@@ -131,12 +136,59 @@ bytes_text(Name) ->
                       false -> hex_byte(Byte)
                   end || <<Byte>> <= Name]).
 
-%% Report §11.5: a file named from the working directory, the operator's
-%% for a shell's load (read_through/2), where it lies under it, and by its
-%% absolute path where it lies outside or the working directory is the
-%% root, from which a path without its leading `/` would read as relative.
+%% Report §11.5: a file whose path the host gives as bytes, as a line names
+%% it: the directory above the first name that is not UTF-8 as shown/1
+%% names it, and the whole as bytes_text/1 writes it.
+undecoded_text(File) ->
+    {Above, Below} = lists:splitwith(fun(Name) -> is_list(unicode:characters_to_list(Name)) end,
+                                     filename:split(File)),
+    Directory = case Above of
+                    [] -> ".";
+                    _ -> shown(unicode:characters_to_list(filename:join(Above)))
+                end,
+    bytes_text(filename:join([Directory || Directory =/= "."] ++ Below)).
+
+%% Report §11.5: a file as an error or a refusal names it: where it stands
+%% (shown_in_place/1), or, report §11.9, where it is a file of a copy that
+%% `ern install` made of the directory it was given, by the file of that
+%% directory it is a copy of (named_as_given/3).
 -spec shown(file:filename()) -> file:filename().
 shown(File) ->
+    shown_in_place(case get(?COPY) of
+                       undefined -> File;
+                       {Copy, Given} -> as_given(relative(File, Copy), File, Given)
+                   end).
+
+%% File, at Relative under the copy, as the directory Given holds it. A
+%% copy holds no `build` of the directory's: its own is the installation's
+%% build of it.
+as_given(outside, File, _Given) ->
+    File;
+as_given(Relative, File, Given) ->
+    case filename:split(Relative) of
+        ["build" | _] -> File;
+        _ -> filename:join(Given, Relative)
+    end.
+
+%% Report §11.9: Work done while shown/1 names each file of Copy, a
+%% package's directory in the installation's package, by the file of Given,
+%% the directory `ern install` was given, that it is a copy of.
+-spec named_as_given(file:filename(), file:filename(), fun(() -> Result)) -> Result.
+named_as_given(Copy, Given, Work) ->
+    undefined = put(?COPY, {Copy, Given}),
+    try
+        Work()
+    after
+        erase(?COPY)
+    end.
+
+%% Report §11.5: a file where it stands, as a line of `--verbose` names it:
+%% from the working directory, the operator's for a shell's load
+%% (read_through/2), where it lies under it, and by its absolute path where
+%% it lies outside or the working directory is the root, from which a path
+%% without its leading `/` would read as relative.
+-spec shown_in_place(file:filename()) -> file:filename().
+shown_in_place(File) ->
     Cwd = case get(?SOURCES) of
               #{working_directory := Given} ->
                   Given;
@@ -334,7 +386,7 @@ file_under(Path, Name, Kind, Extension) when is_binary(Name) ->
                    directory -> files_under(Path, Extension) =/= [];
                    _ -> filename:extension(Name) =:= list_to_binary(Extension)
                end,
-    IsModule andalso fail("a name that is not UTF-8: " ++ bytes_text(Path)),
+    IsModule andalso fail("a name that is not UTF-8: " ++ undecoded_text(Path)),
     [];
 file_under(Path, _Name, directory, Extension) ->
     files_under(Path, Extension);
@@ -453,9 +505,27 @@ write_at(File, Place, Data, Mode) ->
                    Existing band 8#7777;
                {Given, _} -> Given
            end,
-    {New, Device} = made_beside(File, Place, 0),
-    %% the mode before the data, so that what is private is never readable
-    Steps = [fun() -> moded(New, Kept) end,
+    %% report §11: a file that not every user may read is never one that
+    %% another user could open: the host makes a file with the mask's mode,
+    %% which may let them until its own is set, so it is made and written in
+    %% a directory of this writer's own
+    case is_read_by_all(Kept) of
+        true ->
+            renamed(File, Place, Place, Data, Kept);
+        false ->
+            Own = made_own_directory(File, Place),
+            try
+                renamed(File, Place, filename:join(Own, filename:basename(Place)), Data, Kept)
+            after
+                file:del_dir(Own)
+            end
+    end.
+
+%% Data written in a file made beside Beside, its mode set first, and the
+%% file renamed Place; one that fails is removed, and File is refused.
+renamed(File, Place, Beside, Data, Mode) ->
+    {New, Device} = made_beside(File, Place, Beside, 0),
+    Steps = [fun() -> moded(New, Mode) end,
              fun() -> file:write(Device, Data) end, fun() -> file:close(Device) end,
              fun() -> file:rename(New, Place) end],
     case lists:foldl(fun(Step, ok) -> Step(); (_, Failed) -> Failed end, ok, Steps) of
@@ -465,6 +535,24 @@ write_at(File, Place, Data, Mode) ->
             _ = file:close(Device),
             _ = file:delete(New),
             fail(shown(File) ++ ": " ++ file:format_error(Error))
+    end.
+
+%% Whether a file written with Mode, as write_output/3 takes one, is one
+%% that every user may read; the mask's mode keeps no one out that it must,
+%% and neither does a mode the file does without.
+is_read_by_all(Mode) when is_integer(Mode) -> Mode band 8#044 =:= 8#044;
+is_read_by_all(_) -> true.
+
+%% A directory of this writer's own beside Place, which no other user can
+%% enter.
+made_own_directory(File, Place) ->
+    Dir = own_name(Place),
+    case make_private_dir(Dir) of
+        ok -> Dir;
+        exists -> made_own_directory(File, Place);
+        {error, Reason} ->
+            _ = file:del_dir(Dir),
+            unwritable(File, Place, Reason)
     end.
 
 %% The file New given its mode, as write_output/3 takes one. Where the file
@@ -491,17 +579,17 @@ followed(Path, Depth) ->
         {error, _} -> Path
     end.
 
-%% A file of this writer's own beside Place, open, under a name of its own,
+%% A file of this writer's own beside Beside, open, under a name of its own,
 %% so that two jobs writing one file at once each write theirs whole and
 %% the last rename wins (report §11). It is made here or not at all: the
 %% host refuses a name that is there, a link among them, so that a name
 %% another planted is passed over for the next and is never written
-%% through.
-made_beside(File, Place, Tries) ->
-    New = own_name(Place),
+%% through. Place is where the file goes, which a refusal names.
+made_beside(File, Place, Beside, Tries) ->
+    New = own_name(Beside),
     case file:open(New, [write, exclusive, raw]) of
         {ok, Device} -> {New, Device};
-        {error, eexist} when Tries < 16 -> made_beside(File, Place, Tries + 1);
+        {error, eexist} when Tries < 16 -> made_beside(File, Place, Beside, Tries + 1);
         {error, Error} -> unwritable(File, Place, file:format_error(Error))
     end.
 
@@ -533,13 +621,19 @@ make_dirs(File) ->
 %% it before it was its owner's alone would be written through, a link
 %% among them, so it must hold nothing then, as ern_fs:private/1 checks
 %% for the runtime, which the compiler's modules do not call
-%% (ern_build:compiler_modules/0). `exists` where something stands at its
-%% path, and otherwise why it was not made.
+%% (ern_build:compiler_modules/0). It keeps the set-group-ID bit that a
+%% directory with one gives it, by which a file made in it has the group a
+%% file beside it has. `exists` where something stands at its path, and
+%% otherwise why it was not made.
 -spec make_private_dir(file:filename()) -> ok | exists | {error, string()}.
 make_private_dir(Dir) ->
     case file:make_dir(Dir) of
         ok ->
-            case {file:change_mode(Dir, 8#700), file:list_dir_all(Dir)} of
+            GroupBit = case file:read_file_info(Dir, [raw]) of
+                           {ok, #file_info{mode = Made}} -> Made band 8#2000;
+                           {error, _} -> 0
+                       end,
+            case {file:change_mode(Dir, 8#700 bor GroupBit), file:list_dir_all(Dir)} of
                 {ok, {ok, []}} -> ok;
                 {ok, {ok, _}} -> {error, "it was written to by another as it was made"};
                 {ok, {error, Error}} -> {error, file:format_error(Error)};

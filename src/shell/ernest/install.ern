@@ -5,27 +5,31 @@
 //! builds them alone. Each says nothing else but its refusals, each on
 //! standard error after the job's name, the build's errors, which the host
 //! writes, each stale `.erc` the build removed, that its change stands
-//! though its build did not pass, and, `ern install` with no argument,
-//! each installed package with its version, or that none is installed. Its
-//! status is 1 where it refused anything or its build did not pass; under
-//! `--verbose` it says what `ern build` says of the build, each manual page
-//! it wrote or removed, and the package it installed or uninstalled.
+//! though its build did not pass, the version `ern install` replaced by
+//! another, and, `ern install` with no argument, each installed package
+//! with its version, or that none is installed. Its status is 1 where it
+//! refused anything or its build did not pass; under `--verbose` it says
+//! what `ern build` says of the build, each manual page it wrote or
+//! removed, and the package it installed or uninstalled.
 //!
 //! Once the build has passed, or the change stands, each writes the
 //! packages' pages into `share/man/man3`, of each module that compiled, and
 //! removes there those of the package it changed whose module is gone.
-//! `ern install` with no argument writes them where its build fails too.
+//! `ern install` with no argument writes them where its build fails too,
+//! and where it may not write the installation, and each package is built,
+//! it names the packages and does nothing else.
 //!
-//! Each holds the installation's `lib/.unpack` locked for the whole of its
-//! work, and keeps what stood at the package's name, its archive and the
-//! manifest aside under names that begin with `.<name>-` until the build
-//! has passed or the change stands. Where `ern install`'s build refuses, or
-//! a module of the package entered fails or is left uncompiled, or one of a
-//! package that uses it fails, what the job wrote is removed, what it kept
-//! aside put back, and the packages built again, saying nothing; where only
-//! a package that does not use it fails, the change stands, and so does
-//! `ern uninstall`'s where its build refuses or a module fails. A package
-//! is judged and written by `ern unpack`'s rules (`Ernest.Unpack.Rules`).
+//! Each otherwise holds the installation's `lib/.unpack` locked for the
+//! whole of its work, and keeps what stood at the package's name, its
+//! archive and the manifest aside under names that begin with `.<name>-`
+//! until the build has passed or the change stands. Where `ern install`'s
+//! build refuses, or a module of the package entered fails or is left
+//! uncompiled, or one of a package that uses it fails, what the job wrote is
+//! removed, what it kept aside put back, and the packages built again,
+//! saying nothing; where only a package that does not use it fails, the
+//! change stands, and so does `ern uninstall`'s where its build refuses or
+//! a module fails. A package is judged and written by `ern unpack`'s rules
+//! (`Ernest.Unpack.Rules`).
 //!
 //! The host answers the command, the installation's place, whether a
 //! directory may be written, the manifest's reading and writing, a
@@ -90,11 +94,22 @@ type Place =
 type Kept =
     Kept(place : Place, name : String, stood : Option(Rules.Entry), renames : List(#(Path, Path)))
 
+// Report §11.9: the package the job entered as the build takes it: its
+// name, what stays where the build refuses it, and the directory it was
+// copied from, by whose files an error names its own, none for an
+// archive's.
+type Entered = Entered(name : String, stays : String, directory : Option(Path))
+
 // Report §11.9: what a job does with its change where the build refuses:
 // `ern install` puts it back, since the package it entered was never
-// compiled, with what its line says then stays, and `ern uninstall` lets
-// it stand, as where a module fails.
-type WhenRefused = PutBack(stays : String) | LetStand
+// compiled, and `ern uninstall` lets it stand, as where a module fails.
+type WhenRefused = PutBack(Entered) | LetStand
+
+// Report §11.9: what a job says of its change once it stands: under
+// `--verbose`, `verbose`; last where a package did not build, `done`; last
+// where a page is refused, `stands`; and last where every package built and
+// every page was written, `passed`, none where it says nothing then.
+type Lines = Lines(verbose : String, done : String, stands : String, passed : Option(String))
 
 /// Report §11.9, §11.8: the job, its refusals and its last lines said in
 /// the order they are made, and its status 1 where it refused anything or
@@ -128,8 +143,9 @@ fn say(job : String, line : String) : Unit = {
 //
 
 // Report §11.9: `ern install`, refused where the tree is the repository's
-// own build; with no argument, the installation's packages built, and
-// nothing done where the installation holds none, which it says.
+// own build; with no argument, the installation's packages built, or named
+// alone where the job may not write them (`listedAlone`), and nothing done
+// where the installation holds none, which it says.
 fn installed(given : Option(String)) : Either(List(String), Unit) =
     match package() {
         None ->
@@ -139,10 +155,15 @@ fn installed(given : Option(String)) : Either(List(String), Unit) =
             match #(given, holdsManifest(package)) {
                 #(None, false) ->
                     noneInstalled()
-              | #(None, true) -> {
-                    let place <- held(package, "ern install");
-                    if List.isEmpty(place.entries) then noneInstalled() else rebuilt(place)
-                }
+              | #(None, true) ->
+                    match mayWriteAll(package, "ern install") {
+                        Left(refusals) ->
+                            listedAlone(package, refusals)
+                      | Right(_) -> {
+                            let place <- held(package, "ern install");
+                            if List.isEmpty(place.entries) then noneInstalled() else rebuilt(place)
+                        }
+                    }
               | #(Some(path), _) -> {
                     let place <- held(package, "ern install");
                     entered(place, path)
@@ -161,23 +182,33 @@ fn isThere(path : Path) : Bool =
       | _ -> true
     }
 
-// Report §11.9: the installation's package held for the job: refused
-// before it writes anything where it cannot write the package, or, where
-// there is none, the directory it would make it in, or `share/man/man3`,
-// or, where that is not there, the nearest directory above it that is,
-// with the host's reason and who may, or the reason alone on a file system
-// mounted read-only; then the package and its `lib` made where they are
-// not there, and its `lib/.unpack` locked; then its manifest read, where
-// it holds one, by the toolchain's reader, every fault of its form refused.
-fn held(package : Path, job : String) : Either(List(String), Place) = {
-    let lib = package <> Path("lib");
-    let manifest = package <> Path("package.conf");
+// Report §11.9: refused where the job cannot write the installation's
+// package, or, where there is none, the directory it would make it in, or
+// `share/man/man3`, or, where that is not there, the nearest directory above
+// it that is, with the host's reason and who may, or the reason alone on a
+// file system mounted read-only.
+fn mayWriteAll(package : Path, job : String) : Either(List(String), Unit) = {
+    let lib = libOf(package);
     let tested = if isThere(package) then
         package :: (if isThere(lib) then [lib] else [])
     else
         [Option.withDefault(Path.parent(package), Path("."))];
     let manuals = nearestThere(manualDirectory());
-    let _ <- List.tryForEach(tested <> [manuals], fn(directory) = writable(directory, job));
+    List.tryForEach(tested <> [manuals], fn(directory) = writable(directory, job))
+}
+
+fn libOf(package : Path) : Path =
+    package <> Path("lib")
+
+// Report §11.9: the installation's package held for the job: refused
+// before it writes anything where it may not write it (`mayWriteAll`); then
+// the package and its `lib` made where they are not there, and its
+// `lib/.unpack` locked; then its manifest read, where it holds one, by the
+// toolchain's reader, every fault of its form refused.
+fn held(package : Path, job : String) : Either(List(String), Place) = {
+    let lib = libOf(package);
+    let manifest = package <> Path("package.conf");
+    let _ <- mayWriteAll(package, job);
     let _ <- asList(madeOpen(package));
     let _ <- asList(madeOpen(lib));
     let lock = lib <> Path(".unpack");
@@ -229,6 +260,32 @@ fn asList(result : Either(String, a)) : Either(List(String), a) =
 // `ern install` with no argument
 //
 
+// Report §11.9: `ern install` with no argument where the job may not write
+// what it would write, `refusals` saying why: where each package of the
+// manifest has its `build`, the line that names the packages, and nothing
+// built, locked or written; the refusals otherwise, where a package is to
+// be built, and where the manifest cannot be read.
+fn listedAlone(package : Path, refusals : List(String)) : Either(List(String), Unit) =
+    match readManifest() {
+        Right(entries) when List.all(entries, fn(entry) = isBuilt(package, entry)) ->
+            if List.isEmpty(entries) then
+                noneInstalled()
+            else {
+                say("ern install", installedLine(entries));
+                Right(Unit)
+            }
+      | _ ->
+            Left(refusals)
+    }
+
+fn isBuilt(package : Path, entry : Rules.Entry) : Bool = {
+    let build = libOf(package) <> Path(entry.name) <> Path("build");
+    match Fs.stat(build, Rules.fileMs) {
+        Right(found) -> found.kind == Fs.Directory
+      | Left(_) -> false
+    }
+}
+
 // Report §11.9: what `ern install` with no argument says where the
 // installation holds no package, under `--verbose` or not, its status 0.
 fn noneInstalled() : Either(List(String), Unit) = {
@@ -246,7 +303,7 @@ fn noneInstalled() : Either(List(String), Unit) = {
 // alone with status 0 where there is neither. Where the build refuses, its
 // refusals are the last lines, and no package is named.
 fn rebuilt(place : Place) : Either(List(String), Unit) = {
-    let installed = installedLine(place);
+    let installed = installedLine(place.entries);
     match built(None, false) {
         Passed ->
             match manualsWritten(manualPages([], [])) {
@@ -271,9 +328,10 @@ fn rebuilt(place : Place) : Either(List(String), Unit) = {
 // installed package named with its entry's version, which §11.9 has held
 // its `VERSION` to once the build is not refused, in order by name:
 // `epx 0.7.0 and libsodium 0.2.0 are installed`.
-fn installedLine(place : Place) : String = {
-    let entries = List.sortBy(place.entries, fn(entry) = entry.name);
-    let names = List.map(entries, fn(entry) = "\{entry.name} \{entry.version}");
+fn installedLine(entries : List(Rules.Entry)) : String = {
+    let names =
+        List.map(List.sortBy(entries, fn(entry) = entry.name),
+                 fn(entry) = "\{entry.name} \{entry.version}");
     let verb = match names {
         [_] -> "is"
       | _ -> "are"
@@ -595,8 +653,11 @@ fn othersEbin(place : Place, name : Option(String)) : List(#(String, List(String
 // whose module fails puts the change back where it is the package entered
 // or uses it, directly or through another, and so does the package entered
 // where its modules are left uncompiled; its line says what stays.
+//
 // Under `--verbose` the package is said by where it stands once the build
-// has passed or the change stands.
+// has passed or the change stands. Where it stands in place of another
+// version, each line that says it is installed names that version, and it is
+// said, last, where every package built too.
 fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
     let name = entering.name;
     let version = entering.version;
@@ -650,14 +711,27 @@ fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
                          <> "\{other} first")
             } else
                 None;
+    let directory = match entering.source {
+        Rules.FromDirectory(directory) -> Some(directory)
+      | Rules.FromArchive() -> None
+    };
     let installedAt = Path.toString(package);
+    let replacing = match stood {
+        Some(previous) when previous.version != version -> Some(previous.version)
+      | _ -> None
+    };
+    let done = match replacing {
+        Some(previous) -> "\{name} \{version} is installed in place of \{previous}"
+      | None -> "\{name} \{version} is installed"
+    };
     finished(Kept(=place, =name, =stood, =renames),
              changed,
-             PutBack(=stays),
+             PutBack(Entered(=name, =stays, =directory)),
              blocking,
-             "installed \{name} \{version} as \{installedAt}",
-             "\{name} \{version} is installed",
-             "\{name} \{version} is installed; ern install writes its pages")
+             Lines(verbose = "installed \{name} \{version} as \{installedAt}",
+                   =done,
+                   stands = "\{done}; ern install writes its pages",
+                   passed = Option.map(replacing, fn(_) = done)))
 }
 
 // The entries with `entry` in place of one of its name, or after them
@@ -771,24 +845,22 @@ fn finished(kept : Kept,
             changed : Either(String, Unit),
             whenRefused : WhenRefused,
             blocking : (String, Uses) -> Option(String),
-            said : String,
-            done : String,
-            stands : String) : Either(List(String), Unit) =
+            said : Lines) : Either(List(String), Unit) =
     match changed {
         Left(refusal) ->
             Left(refusal :: putBack(kept))
       | Right(_) -> {
             let entered = match whenRefused {
-                PutBack(=stays) -> Some(#(kept.name, stays))
+                PutBack(entered) -> Some(entered)
               | LetStand -> None
             };
             match built(entered, false) {
                 Passed ->
-                    standing(kept, manualPages([], []), [], said, done, stands)
+                    standing(kept, manualPages([], []), [], said)
               | Refused(refusals) ->
                     match whenRefused {
-                        PutBack() -> Left(refusals <> putBack(kept))
-                      | LetStand -> standing(kept, [], refusals, said, done, stands)
+                        PutBack(_) -> Left(refusals <> putBack(kept))
+                      | LetStand -> standing(kept, [], refusals, said)
                     }
               | Failed(=broken, =uses, =uncompiled) -> {
                     let failing = withChanged(kept.name, broken, uses, uncompiled);
@@ -800,7 +872,7 @@ fn finished(kept : Kept,
                     if List.any(blocked, fn(#(_, line)) = Option.isSome(line)) then
                         Left(putBack(kept) <> lines)
                     else
-                        standing(kept, manualPages(broken, uncompiled), lines, said, done, stands)
+                        standing(kept, manualPages(broken, uncompiled), lines, said)
                 }
             }
         }
@@ -831,25 +903,28 @@ fn withChanged(name : String,
 // built: what was kept aside removed; `pages`, the manual pages of each
 // module that compiled, written, and each page at the package's
 // namespace, or under it, that is none of them removed; and, under
-// `--verbose`, the line `said`. Then `lines`, the build's refusals or the
-// lines of the packages that did not build, and last `done`, which says
-// the change was made, or where a page is refused, the refusals and then
-// `stands`, which says what stands. Nothing is said where every package
-// built and every page was written.
+// `--verbose`, its line of `said`. Then `lines`, the build's refusals or the
+// lines of the packages that did not build, and last the line that says the
+// change was made, or where a page is refused, the refusals and then the
+// line that says what stands. Where every package built and every page was
+// written, the version replaced is said, and nothing else.
 fn standing(kept : Kept,
             pages : List(Page),
             lines : List(String),
-            said : String,
-            done : String,
-            stands : String) : Either(List(String), Unit) = {
+            said : Lines) : Either(List(String), Unit) = {
     let _ <- asList(Rules.leftoversRemoved(kept.place.lib, kept.name));
     let unwritten = refusalsOf(manualsWritten(pages));
     let unremoved = refusalsOf(manualsRemoved(namespaceOf(kept.name), pages));
-    sayVerbose(said);
+    sayVerbose(said.verbose);
     match #(lines, unwritten <> unremoved) {
-        #([], []) -> Right(Unit)
-      | #(_, []) -> Left(lines <> [done])
-      | #(_, refusals) -> Left(lines <> refusals <> [stands])
+        #([], []) -> {
+            Option.forEach(said.passed, fn(line) = say("ern install", line));
+            Right(Unit)
+        }
+      | #(_, []) ->
+            Left(lines <> [said.done])
+      | #(_, refusals) ->
+            Left(lines <> refusals <> [said.stands])
     }
 }
 
@@ -954,9 +1029,10 @@ fn uninstalled(name : String) : Either(List(String), Unit) = {
              changed,
              LetStand,
              fn(_, _) = None,
-             "uninstalled \{name} \{entry.version}",
-             "\{name} \{entry.version} is uninstalled",
-             "\{name} \{entry.version} is uninstalled; ern install writes the pages")
+             Lines(verbose = "uninstalled \{name} \{entry.version}",
+                   done = "\{name} \{entry.version} is uninstalled",
+                   stands = "\{name} \{entry.version} is uninstalled; ern install writes the pages",
+                   passed = None))
 }
 
 //
@@ -1081,10 +1157,8 @@ foreign fn manifestWritten(entries : List(Rules.Entry)) : Either(String, Unit) =
 
 // Report §11.9: the installation's packages built, the build's errors and
 // lines written by the host, or nowhere where it is silent; `entered` is
-// the package the job entered, its name and what stays where it is refused,
-// which the refusal of it as too early says, and none where the job entered
-// none.
-foreign fn built(entered : Option(#(String, String)), silent : Bool) : Built =
+// the package the job entered, and none where it entered none.
+foreign fn built(entered : Option(Entered), silent : Bool) : Built =
     "ern_installation:built/2"
 
 // Report §11.9: `share/man/man3` beneath the prefix, named as a job names a

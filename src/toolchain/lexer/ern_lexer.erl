@@ -99,9 +99,8 @@ place([], Line, Column) -> {Line, Column};
 place([$\n | Rest], Line, _) -> place(Rest, Line + 1, 1);
 place([_ | Rest], Line, Column) -> place(Rest, Line, Column + 1).
 
-%% Report §2.1: a control character but tab, line feed and carriage
-%% return, a bidirectional control and a line or a paragraph separator are
-%% each an error wherever they stand, a comment and a doc block among them,
+%% Report §2.1: a character that no source holds (ern_literal) is an error
+%% wherever it stands, a comment and a doc block among them,
 %% so that no source carries one to a terminal or reorders the line a
 %% reader sees; the first is refused, and its help writes the escape
 %% (§11.5).
@@ -109,11 +108,8 @@ refuse_controls([], _, _) ->
     ok;
 refuse_controls([$\n | Rest], Line, _) ->
     refuse_controls(Rest, Line + 1, 1);
-refuse_controls([Char | _], Line, Column) when Char < 16#20, Char =/= $\t, Char =/= $\r;
-                                               Char >= 16#7F, Char =< 16#9F ->
-    refused(Line, Column, "control character", Char);
 refuse_controls([Char | Rest], Line, Column) ->
-    case ern_literal:is_bidirectional_or_separator(Char) of
+    case ern_literal:is_in_no_source(Char) of
         true -> refused(Line, Column, refused_kind(Char), Char);
         false -> refuse_controls(Rest, Line, Column + 1)
     end.
@@ -124,6 +120,7 @@ refused(Line, Column, Kind, Char) ->
              lists:flatten(["a string or a character literal writes it `",
                             ern_literal:escape(Char, none), "`"])).
 
+refused_kind(Char) when Char < 16#A0 -> "control character";
 refused_kind(16#2028) -> "line separator";
 refused_kind(16#2029) -> "paragraph separator";
 refused_kind(_) -> "bidirectional control".

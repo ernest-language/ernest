@@ -173,17 +173,35 @@ drained(Port) ->
 %% The requests io:format, io:put_chars and file:write make, each written in
 %% the encoding it names (device/1), and gone where the stream could not take
 %% what a request wrote; nothing reads from here, and no option is set.
-request(Port, {put_chars, Encoding, Chars}) ->
-    case unicode:characters_to_binary(Chars, Encoding, Encoding) of
+%% Report §12.3: a request the device cannot write is its caller's fault, a
+%% foreign function's io:format of a term its format does not take among
+%% them, so it is answered as the host's `user` answers it, naming the
+%% request or the function that gave no text, and the device goes on.
+request(Port, {put_chars, Encoding, Chars} = Request)
+  when Encoding =:= unicode; Encoding =:= latin1 ->
+    try unicode:characters_to_binary(Chars, Encoding, Encoding) of
         Bytes when is_binary(Bytes) -> write(Port, Bytes);
-        _ -> {error, no_translation}
+        _ -> {error, Request}
+    catch
+        error:_ -> {error, Request}
     end;
 request(Port, {put_chars, Encoding, Module, Function, Arguments}) ->
-    request(Port, {put_chars, Encoding, apply(Module, Function, Arguments)});
-request(Port, {requests, Requests}) ->
-    lists:foldl(fun(Request, ok) -> request(Port, Request);
-                   (_, Error) -> Error
-                end, ok, Requests);
+    try apply(Module, Function, Arguments) of
+        Chars ->
+            case request(Port, {put_chars, Encoding, Chars}) of
+                {error, _} -> {error, Function};
+                Written -> Written
+            end
+    catch
+        _:_ -> {error, Function}
+    end;
+request(Port, {requests, [Request | Requests]}) ->
+    case request(Port, Request) of
+        ok -> request(Port, {requests, Requests});
+        Stopped -> Stopped
+    end;
+request(_, {requests, []}) ->
+    ok;
 request(_, getopts) ->
     [{binary, false}, {encoding, unicode}];
 request(_, _) ->

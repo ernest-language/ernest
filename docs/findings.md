@@ -46,7 +46,6 @@ One question at a time, after Christmas. Each stands with what is recommended.
 - **E1 3**: `Fs.remove` of a directory that is not empty answers `Exists`, whose text is `already exists`. E.1 defines `Exists` as a path that names something where nothing may stand. Recommended: `Other("directory not empty")`, the host's words, and E.17's sentence with it.
 - **C6b 2**: two `Code.load`s at once race. One is refused, or a binding is evaluated twice. One load at a time mends it, as the shell has it (§11.2). The report does not say what a load asked for within a load does, by a binding that calls `Code.load` or by a process it starts, which works today. Recommended: such a load runs at once, as part of the one in progress, and every other waits, the shell's among them. What it costs: a binding that never ends then holds every later load on the node. E.28's sentence is written first.
 - **B 4**: `the binding Work.limit has no value here` is a peer's text, read on the node that asked, where the value is. E.1 quotes four such texts. Recommended: `has no value on the peer store` where the asker reads it, and `here` in the peer's own line. E.1's texts and §8.7's sentence are written first.
-- **B 9 to 15**: what an output leaves out. Recommended to take, first what went wrong: why a dial failed (9), the outermost frames of a cut trace (10), and the case `ern test` ran at a signal (11). Then the program's own frame in `Killed` (12), the term a check refused (13), and a line's number and an ended peer's words (15). That the host ended a process by a link (14) is read in the code first.
 
 ### To fix, by build
 
@@ -120,14 +119,17 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 
 **The command line**
 
-- **B 1**: a bad `io:format` in foreign code ends the job's output device. The device answers the caller `badarg`, as the host's does.
-- **C6a 1, 2, 4, 8**: `ern format -` on bytes that are not UTF-8, `--main`'s form, a default the help leaves out, and `--help=x`.
-- **C6a 3**: a foreign module's file that cannot be read is said. §11 gains the sentence.
-- **C6a 7**: an initializer's fault in `ern shell` has its time where standard error is no terminal, as every other line there has.
-- **T 14**: `--verbose` names the module a `foreign fn` reached, and `_index.md`.
-- **C6a 9**: the test reads the text and not the status alone.
-- **C6a 11, 12, 13, 14, 16, 17, 18, 19, 20**: names, comments, a help and tests written twice.
-- **T 6, 11, 12**: `ern install` names the file under the directory given and the version replaced, and lists where it may not write (the log's *`ern install` Names the Given File, the Version Replaced and the Packages, Decided*).
+- **B 1**: a bad `io:format` in foreign code ends the job's output device. The device answers the caller `badarg`, as the host's does. Done 2026-12-26.
+- **C6a 1, 2, 4, 8**: `ern format -` on bytes that are not UTF-8, `--main`'s form, a default the help leaves out, and `--help=x`. Done 2026-12-26.
+- **C6a 3**: a foreign module's file that cannot be read is said. §11 gains the sentence. Done 2026-12-26.
+- **C6a 7**: an initializer's fault in `ern shell` has its time where standard error is no terminal, as every other line there has. Done 2026-12-26.
+- **T 14**: `--verbose` names the module a `foreign fn` reached, and `_index.md`. Done 2026-12-26.
+- **C6a 9**: the test reads the text and not the status alone. Done 2026-12-26.
+- **C6a 11, 12, 13, 14, 16, 17, 18, 19, 20**: names, comments, a help and tests written twice. Done 2026-12-26.
+- **T 6, 11, 12**: `ern install` names the file under the directory given and the version replaced, and lists where it may not write (the log's *`ern install` Names the Given File, the Version Replaced and the Packages, Decided*). Done 2026-12-26.
+- **B 11**: `ern test --verbose` says each case as it begins (the log's *Why a Dial Failed, Who Called, and Which Case Hangs, Decided*). Done 2026-12-26.
+- **S2 5**: a documentation chunk is held to the characters a source may hold. Done 2026-12-26.
+- **S2 10**: a file that not every user may read is written in a directory of the job's own. Done 2026-12-26.
 
 **The shell's Erlang**
 
@@ -138,6 +140,8 @@ The session's own finding goes here: `<<5:size(4194304)-signed>>` stops the comp
 - **C5 9 to 23; H 18**: comments, names and code written twice.
 - **T 2**: `:reload` takes a newer compiled form, and one older than its source is said (the log's *`:reload` Takes a Newer Compiled Form, Decided*).
 - **B 6, 7, 8**: the queued messages, the frame under `:processes`, and an ended callee by its number (the log's *What Is Said of a Process That Waits or Has Ended, Decided*).
+- **B 9, 10**: why a dial was not answered, and the outermost frames of a cut trace (the same entry as B 11's).
+- **B 12, 13, 14, 15**: the program's frame in `Killed`, the part a check refused, and a process the host ended. The words for an ended peer and for a line that is not UTF-8 go with them (the log's *Where a Killed Input Stood, What a Check Refused, and an End by the Host, Decided*).
 
 **The shell's Ernest**
 

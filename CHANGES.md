@@ -48,6 +48,9 @@ What changed:
 - `ern install`, `ern uninstall` and `ern unpack` going on where the host refuses to change a file's or a directory's mode, which it then keeps, where each was refused. A host that refuses to close to other users the directory a package is first written in is still refused: §11.9.
 - `ern install` and `ern uninstall` leaving the installation's manifest as it was where the disk is full. The job put an empty copy in its place, and every job that read it was then refused, `package.conf: is not JSON`: §11.9.
 - `ern install ''` refused, `ern install: : no such file or directory`, as `ern build ''` is, where it installed the package in the working directory: §11.9.
+- `ern install` of a directory naming a file of the package by its path under that directory in an error and in a fault of the manifest, `epx/src/epx.ern:5:25`. It named the copy in the installation, which the job had removed: §11.9.
+- `ern install` of another version saying as its last line which one it replaced, `ern install: epx 0.3.0 is installed in place of 0.4.0`: §11.9.
+- `ern install` with no argument naming the installed packages, with status 0, for a user who may not write the installation where each package is built. It was refused, `permission denied`: §11.9.
 - A value whose type is a type variable, which a foreign type's own variable leaves open at the prompt, printed as the host writes its term, `[1,2] : a`, as `Foreign.term` of it is. It was read by its shape, `[1, 2] : a`: §11.2, Appendix E.1.
 - A node's start that the host refuses to write `ernest.pid` for, on a full disk, leaving no file, where it left an empty one: §12.5.
 - A node refusing to start where `ernest.conf` gives a peer a `public-key` that is no ed25519 key, `ernest.conf: peer "store"'s public-key is not an ed25519 key`, where it started and that peer could never connect. A reload refuses such a file too: §12.5, Appendix C.
@@ -55,10 +58,12 @@ What changed:
 - The line of a node whose dial of a listed peer is answered by a key that no peer has naming the peer dialed. It ends `was refused: no peer has its key; it answered the dial of the peer store`, where it read as a stranger's dial: §12.5.
 - A damaged `.erc` whose bytes the host cannot decode refused as one another build of `ern` wrote, and compiled again by `ern build`, where some ended the job in an internal error: §11, §11.1.
 - `ern doc` refusing a damaged `.erc` whose documentation does not read, `the documentation chunk is of another compiler version`, and `:doc` saying `no documentation for Util.one` of it, where some ended the job in an internal error: §11.2, §11.4.
+- `ern doc` and `:doc` taking documentation that holds a character no source holds, a control character among them, as another compiler version's too, where they wrote it: §2.1, §11.1.
 - A stale `.erc`, one whose source is not there, no module to `ern build` and `ern doc`, which look in the roots after it. The refusal of a name that nothing else answers stands at its place and ends with the stale file, `[unknown-module] no module Util under the source root or on the load path; build/util.erc was compiled from src/util.ern, which is not there`. A module moved from the source root to a library was not found until the file was removed by hand: §11.1.
 - `ern build` compiling a module again where a name or a `use` of it would now be refused as longer than its shortest form. It took the module as current, and a build of the same sources elsewhere refused it: §4.2, §11.1.
 - The help that names a `use` for a module found nowhere given where the source root is a package's own directory. The sources under its `lib` were counted as more modules of the name: §11.5, §11.9.
 - `ern build` and `ern doc` replacing a symbolic link where they write that leads to nothing or to a file the user may not write, `permission denied` before: §11.
+- A file that not every user may read written so that no other user may read it at any time, as `ern format` lays out a module or `ern config --peer-dir` writes `ernest.conf`: §11.
 - A `package.conf` or an `ernest.conf` that is not JSON refused with the line and the column where it stops being JSON, `package.conf:1:38: is not JSON`. One that ends in a byte that is no UTF-8 ended the job in an internal error, and one that ends in a character of white space that JSON does not have was read: §11.9, §12.5.
 - `ern test` of a directory that holds sources and no `.erc` refused, `src holds no .erc; build it first: ern build src`, where it printed `no tests` and exited with 0. In a package's `src`, whose build writes to `build`, it goes on with `, then ern test build`, and the refusal of a source given to `ern run`, `ern test` or `ern shell` with `, then ern run build/main.erc`: §11.2.
 - `ern build .` and `ern doc .` refused in a package that has a `src`, `. holds the package's src; ern build src builds it`. The build compiled `Main` as `Src.Main` among the sources, and `ern run build/main.erc` then ran the old program: §11.1, §11.4.
@@ -67,6 +72,16 @@ What changed:
 - A module of a package that a project names and has not built refused with what builds it, `; epx 0.2.1 is under lib and not built; ern build builds it`: §11.9.
 - Each refusal of a compiled form that a build mends ending `; ern build compiles Util again`, where some ended `; compile Util again first` and others `; build Util again`: §11, §11.1, §11.2.
 - The help for a top-level `let` that spawns a service which reads the `let`, saying to use `self()` in the process or to pass the address as an argument. It wrote a `fn`, which starts a service at each call: §8.5.
+- A foreign function that gives `io:format` a term its format does not take faulting with the host's own reason, and what is printed after it written. The fault said `terminated`, every later line faulted too, and `ern test` ended in an internal error: §12.3, §11.2.
+- `ern test --verbose` saying on standard error each case that runs as it begins, `began shop opens`, so that the last such line names the case that a run which does not end waits in: §11.2.
+- `ern run --verbose` and `ern test --verbose` saying each Erlang module that a `foreign fn` names and the host loads from the load path, `read foo from erl/foo/ebin/foo.beam`: §11.2.
+- `ern doc --verbose` saying that it wrote `_index.md`, as it says each page: §11.4.
+- The host's report of an Erlang module's file that it cannot read written on standard error, with its reason. The run said only that the load path has no such module: §11.
+- `ern format -` of text that is not UTF-8 writing it back as it came with its diagnostic, where the job ended in an internal error: §11.6.
+- A `--main` that is no function's name refused before the file is read, by `ern run` and `ern shell` alike, where the file's own refusal could come first: §11.2.
+- `ern --help=x` and `ern --version=x` refused as a job's flag given a value is, `--help=x: --help takes no value`: §11.
+- The line of an initializer that faults as `ern shell` starts beginning with its time where standard error is a file or a pipe, as `ern run`'s does: §11.2.
+- `ern shell --help` saying where a file's source root is found, and `ern config --help` that the directory may be one that exists, whose public key is printed: §11.2, §11.3.
 
 ### The library
 

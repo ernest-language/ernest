@@ -205,9 +205,11 @@ manifest_written(Entries) ->
 %% nowhere where the build is silent. What it writes every user may read,
 %% whatever the host's mask (opened/1).
 %%
-%% Entered is the package the job entered, its name and what stays where it
-%% is refused, which the refusal of it as too early says
-%% (ern_package:read/4), and none where the job entered none.
+%% Entered is the package the job entered, its name, what stays where it is
+%% refused, which the refusal of it as too early says (ern_package:read/4),
+%% and the directory it was copied from, by whose files a fault of its
+%% manifest and an error of its source name them (ern_job:shown/1), or none
+%% for an archive's; and none where the job entered none.
 %%
 %% The outcome: passed; refused, every refusal a line, before anything
 %% compiles; or failed, with the packages a module of whose did not
@@ -215,23 +217,30 @@ manifest_written(Entries) ->
 %% order (ern_package:built_order/1) with the packages its manifest names,
 %% and the namespaces of the modules that did not compile or were left
 %% uncompiled, whose pages are not written (§11.4).
--spec built(ern_rt:option({binary(), binary()}), boolean()) ->
+-spec built(ern_rt:option({'Entered', binary(), binary(), ern_rt:option({'Path', binary()})}),
+            boolean()) ->
           'Passed' | {'Refused', [binary()]}
           | {'Failed', [binary()], [{binary(), [binary()]}], [binary()]}.
 built(Entered, IsSilent) ->
     {{Job, _}, IsVerbose, JobDevice} = given(),
     Given = [{entered, {unicode:characters_to_list(Name), unicode:characters_to_list(Stays)}}
-             || {'Some', {Name, Stays}} <- [Entered]],
-    case IsSilent of
-        true ->
+             || {'Some', {'Entered', Name, Stays, _}} <- [Entered]],
+    Built = fun(ErrorDevice) -> built(atom_to_list(Job), Given, IsVerbose, ErrorDevice) end,
+    case {IsSilent, Entered} of
+        {true, _} ->
             {ok, Null} = file:open("/dev/null", [write]),
             try
-                built(atom_to_list(Job), Given, IsVerbose, Null)
+                Built(Null)
             after
                 file:close(Null)
             end;
-        false ->
-            built(atom_to_list(Job), Given, IsVerbose, JobDevice)
+        {false, {'Some', {'Entered', Copied, _, {'Some', {'Path', Directory}}}}} ->
+            Copy = filename:join([ern_tree:build("package"), "lib",
+                                  unicode:characters_to_list(Copied)]),
+            ern_job:named_as_given(Copy, unicode:characters_to_list(Directory),
+                                   fun() -> Built(JobDevice) end);
+        {false, _} ->
+            Built(JobDevice)
     end.
 
 %% The installation's packages built by the job Job, given Given, as

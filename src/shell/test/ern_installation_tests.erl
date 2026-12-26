@@ -141,9 +141,11 @@ refused_modes() ->
     Refused = fun(Which) ->
                   "umask 027 && export " ++ ern_unpack_tests:modes_refused(Work, Which)
               end,
-    [?assertEqual({Words, {0, "", ""}},
+    [?assertEqual({Words, {0, "", lines(Lines)}},
                   {Words, ern(Tree, Work, Words, Refused(all_but_private))})
-     || Words <- ["install leaf", "install mid", "install leaf-later", "uninstall mid"]],
+     || {Words, Lines} <- [{"install leaf", []}, {"install mid", []},
+                           {"install leaf-later", ["leaf 1.1.0 is installed in place of 1.0.0"]},
+                           {"uninstall mid", []}]],
     ?assertEqual([{"leaf", 8#750}, {"leaf/VERSION", 8#640}, {"leaf/build", 8#750},
                   {"leaf/build/leaf.erc", 8#640}, {"leaf/package.conf", 8#640},
                   {"leaf/src", 8#750}, {"leaf/src/leaf.ern", 8#640}],
@@ -201,6 +203,35 @@ replaces() ->
     ?assertEqual([".unpack", "leaf", "mid"], names(Lib)),
     ?assertMatch({match, _}, re:run(read(manifest(Tree)), "\"version\": \"1.1.0\"")),
     ?assertEqual({0, "11\n", ""}, ern(Tree, Work, "run main.erc")).
+
+%% report §11.9: an install of another version says as its last line the
+%% version it replaced, the later one of the two or not, from a directory
+%% and from an archive, and where a package that does not use it does not
+%% build too; a first install, and one of the version that stood, say
+%% nothing. Written before the code, which said nothing of it
+replaced_version_test_() ->
+    {timeout, 120, fun replaced_version/0}.
+
+replaced_version() ->
+    Tree = installation(),
+    Work = tmp(),
+    One = "export fn one() : Int =\n    1\n",
+    package(Work, "leaf", "1.0.0", [], One),
+    package(Work, "later", "leaf", "1.10.0", [], One),
+    archive(Work, "leaf", "1.2.0", One),
+    [?assertEqual({Given, {0, "", lines(Lines)}}, {Given, ern(Tree, Work, "install " ++ Given)})
+     || {Given, Lines} <- [{"leaf", []}, {"leaf", []},
+                           {"later", ["leaf 1.10.0 is installed in place of 1.0.0"]},
+                           {"leaf-1.2.0.tar.gz", ["leaf 1.2.0 is installed in place of 1.10.0"]},
+                           {"leaf-1.2.0.tar.gz", []}]],
+    package(Work, "bar", "0.2.0", [], "export fn three() : Int =\n    3\n"),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "install bar")),
+    write(lib(Tree), "bar/src/bar.ern", "export fn three() : Int =\n    \"three\"\n"),
+    {1, "", Said} = ern(Tree, Work, "install leaf"),
+    ?assertEqual(lines(["bar 0.2.0 does not build; ern uninstall bar, or ern install a version"
+                        " that does",
+                        "leaf 1.0.0 is installed in place of 1.2.0"]),
+                 last_lines(Said, 2)).
 
 %% report §11.9: an install removes first what a run left beside the
 %% package's name, a directory, an unpacking's private one and a link, which
@@ -308,6 +339,59 @@ itself_fails() ->
                  last_line(Second)),
     ?assertEqual(<<"1.0.0\n">>, read(lib(Tree) ++ "/leaf/VERSION")),
     ?assertEqual(Pages, [{Page, read(Page), modified(Page)} || Page <- pages(Tree)]).
+
+%% report §11.9, §11.5: an error of the source of a package entered from its
+%% directory, and a fault of its manifest, name the file under the
+%% directory given, from the working directory where it lies under it and
+%% whole where it does not, for the package's own directory given as `.`
+%% too: a diagnostic, a refusal of a module's place, and a manifest that is
+%% not JSON and one with a field no manifest has. The lines of `--verbose`
+%% name the copy, which is what is compiled. Written before the code: each
+%% named the copy, which the job then removes
+given_file_named_test_() ->
+    {timeout, 120, fun given_file_named/0}.
+
+given_file_named() ->
+    Tree = installation(),
+    Work = tmp(),
+    Copy = lib(Tree) ++ "/leaf",
+    Leaf = package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    \"one\"\n"),
+    write(Leaf, "src/leaf/inner.ern", "export fn two() : Int =\n    2\n"),
+    First = fun({1, "", Said}) -> hd(string:split(Said, "\n")) end,
+    Place = fun(Line) -> hd(string:split(Line, " ")) end,
+    [?assertEqual(Shown, Place(First(ern(Tree, Dir, "install " ++ Given))))
+     || {Dir, Given, Shown} <- [{Work, "leaf", "leaf/src/leaf.ern:2:5:"},
+                                {Leaf, ".", "src/leaf.ern:2:5:"},
+                                {Leaf ++ "/src/leaf", "../../../leaf",
+                                 Leaf ++ "/src/leaf.ern:2:5:"}]],
+    {1, "", Verbose} = ern(Tree, Work, "install --verbose leaf"),
+    {Decided, [Error | _]} = lists:split(5, string:split(Verbose, "\n", all)),
+    ?assertEqual(["manifest " ++ manifest(Tree),
+                  "package leaf 1.0.0 at " ++ Copy,
+                  "source root " ++ Copy ++ "/src",
+                  "build root " ++ Copy ++ "/build",
+                  "compiled Leaf.Inner from " ++ Copy ++ "/src/leaf/inner.ern to " ++ Copy
+                  ++ "/build/leaf/inner.erc"],
+                 Decided),
+    ?assertEqual("leaf/src/leaf.ern:2:5:", Place(Error)),
+    package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    write(Leaf, "src/leaf/list.ern", "export fn two() : Int =\n    2\n"),
+    ?assertEqual("ern install: leaf/src/leaf/list.ern: List is the prelude's namespace,"
+                 " and no segment of a module's; give list another name",
+                 First(ern(Tree, Work, "install leaf"))),
+    ok = file:delete(Leaf ++ "/src/leaf/list.ern"),
+    Undecoded = <<(list_to_binary(Leaf))/binary, "/src/leaf/l", 16#FF, "f.ern">>,
+    ok = file:write_file(Undecoded, "export fn two() : Int =\n    2\n"),
+    ?assertEqual("ern install: a name that is not UTF-8: leaf/src/leaf/l\\xFFf.ern",
+                 First(ern(Tree, Work, "install leaf"))),
+    ok = file:delete(Undecoded),
+    write(Leaf, "package.conf", "{\"packages\": [],}\n"),
+    ?assertEqual({1, "", lines(["leaf/package.conf:1:17: is not JSON"])},
+                 ern(Tree, Work, "install leaf")),
+    ?assertEqual({1, "", lines(["package.conf:1:17: is not JSON"])}, ern(Tree, Leaf, "install .")),
+    write(Leaf, "package.conf", "{\"ernest\": \"" ++ release() ++ "\", \"package\": []}\n"),
+    ?assertMatch("ern install: leaf/package.conf: " ++ _, First(ern(Tree, Work, "install leaf"))),
+    ?assertEqual([".unpack"], names(lib(Tree))).
 
 %% report §11.9: an installed package that does not build and does not use
 %% the package entered or taken out leaves the change standing, with status
@@ -629,7 +713,7 @@ earlier_package() ->
     %% the diagnostic ends in a blank line, and what follows it is compared
     %% whole
     [Diagnostic, After] = string:split(Said, "\n\n"),
-    ?assert(lists:prefix(lib(Tree) ++ "/leaf/src/leaf.ern:2:5: ", Diagnostic)),
+    ?assert(lists:prefix("leaf/src/leaf.ern:2:5: ", Diagnostic)),
     ?assertEqual(lines(["leaf 1.0.0 is written for ern " ++ earlier() ++ ", and this is ern "
                         ++ ern_release:version_text() ++ "; install a later release of leaf",
                         "leaf 1.0.0 does not build, and the installed leaf 1.0.0 stays"]),
@@ -867,7 +951,7 @@ bounded_reads() ->
     Large = [binary:copy(<<" ">>, 1 bsl 20), manifest_text([])],
     Big = package(Work, "big", "1.0.0", [], "export fn three() : Int =\n    3\n"),
     write(Big, "package.conf", Large),
-    ?assertEqual({1, "", lines([lib(Tree) ++ "/big/package.conf: larger than 1 MiB"])},
+    ?assertEqual({1, "", lines(["big/package.conf: larger than 1 MiB"])},
                  ern(Tree, Work, "install big")),
     package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
     ?assertEqual({0, "", ""}, ern(Tree, Work, "install leaf")),
@@ -1158,6 +1242,57 @@ named() ->
     ?assertEqual({0, "", lines(["bar 0.2.0, leaf 1.0.0 and mid 0.1.0 are installed"])},
                  ern(Tree, Work, "install")).
 
+%% report §11.9: where the job may not write the installation's package, or
+%% `share/man/man3`, `ern install` with no argument names the packages, with
+%% `--verbose` or without, with status 0, where each has its `build`, one
+%% whose source has changed since among them: nothing is compiled, no lock
+%% held and no file written. Where one has no `build` the job is refused as
+%% a job given a word is. Passed over where the host lets the test write
+%% what it may not, as it lets root. Written before the code: it was refused
+%% whatever the packages had
+unwritable_no_argument_test_() ->
+    {timeout, 120, fun unwritable_no_argument/0}.
+
+unwritable_no_argument() ->
+    {Tree, Work} = leaf_and_mid(),
+    Package = Tree ++ "/build/package",
+    Man3 = man3(Tree),
+    Refusal = fun(Directory) ->
+                  {1, "", lines([Directory ++ ": permission denied; run ern install as a user who"
+                                 " may write there"])}
+              end,
+    Named = {0, "", lines(["leaf 1.0.0 and mid 0.1.0 are installed"])},
+    write(lib(Tree), "leaf/src/leaf.ern", "export fn one() : Int =\n    \"one\"\n"),
+    [begin
+         ok = file:change_mode(Closed, 8#555),
+         try
+             case file:read_file_info(Closed) of
+                 {ok, #file_info{access = read}} ->
+                     Times = fun() -> [{Name, modified(filename:join(Package, Name))}
+                                       || Name <- every_name(Package)]
+                             end,
+                     %% a lock the job cannot open, so that one it tried to
+                     %% hold would refuse it
+                     Lock = lib(Tree) ++ "/.unpack",
+                     ok = file:change_mode(Lock, 0),
+                     Before = Times(),
+                     ?assertEqual({Closed, Named}, {Closed, ern(Tree, Work, "install")}),
+                     ?assertEqual(Named, ern(Tree, Work, "install --verbose")),
+                     ?assertEqual(Before, Times()),
+                     ok = file:change_mode(Lock, 8#644),
+                     ?assertEqual(Refusal(Closed), ern(Tree, Work, "install leaf")),
+                     Aside = Work ++ "/aside",
+                     ok = file:rename(lib(Tree) ++ "/mid/build", Aside),
+                     ?assertEqual(Refusal(Closed), ern(Tree, Work, "install")),
+                     ok = file:rename(Aside, lib(Tree) ++ "/mid/build");
+                 _ ->
+                     ok
+             end
+         after
+             ok = file:change_mode(Closed, 8#755)
+         end
+     end || Closed <- [Package, Man3]].
+
 %% report §11.9: `ern install` with no argument whose build refuses says
 %% the build's refusals as its last lines and names no package, with
 %% status 1
@@ -1340,8 +1475,8 @@ nearest_directory() ->
 %% them, and removes the page of a module the new version no longer holds,
 %% at the package's namespace alone: a page of the user's whose name begins
 %% as the namespace does stays. Under `--verbose` each page written or
-%% removed is a line, after the build's and before the package's. The
-%% package's page names the new version in its footer (§11.4)
+%% removed is a line, after the build's and before the package's, and the
+%% version replaced is the last. The package's page names the new version in its footer (§11.4)
 replaced_pages_test_() ->
     {timeout, 120, fun replaced_pages/0}.
 
@@ -1361,12 +1496,13 @@ replaced_pages() ->
     package(Work, "leaf2", "leaf", "1.1.0", [], "export fn one() : Int =\n    10\n"),
     {0, "", Said} = ern(Tree, Work, "install --verbose leaf2"),
     Lines = string:split(string:trim(Said, trailing, "\n"), "\n", all),
-    {Built, Last} = lists:split(length(Lines) - 4, Lines),
+    {Built, Last} = lists:split(length(Lines) - 5, Lines),
     ?assertEqual("compiled Mid from " ++ lib(Tree) ++ "/mid/src/mid.ern to " ++ lib(Tree)
                  ++ "/mid/build/mid.erc", lists:last(Built)),
     ?assertEqual(["wrote " ++ Man3 ++ "/Ernest.Leaf.3ern", "wrote " ++ Man3 ++ "/Ernest.Mid.3ern",
                   "removed " ++ Man3 ++ "/Ernest.Leaf.Inner.3ern",
-                  "installed leaf 1.1.0 as " ++ lib(Tree) ++ "/leaf"],
+                  "installed leaf 1.1.0 as " ++ lib(Tree) ++ "/leaf",
+                  "ern install: leaf 1.1.0 is installed in place of 1.0.0"],
                  Last),
     ?assertEqual([Man3 ++ "/Ernest.Leaf.3ern", Man3 ++ "/Ernest.Leafy.3ern",
                   Man3 ++ "/Ernest.Mid.3ern"],
@@ -1489,12 +1625,13 @@ failed_use_pages() ->
 
 %% report §11.9: a page the job cannot write once its build has passed is
 %% refused with its path and the host's reason, and the package it entered
-%% stays, which the job says after the refusal, with status 1: a directory
-%% stands at the page's place. The job writes the pages before it, removes
-%% the page of a module the new version no longer holds and, under
-%% `--verbose`, says each and the package's line, all before the refusal;
-%% once the directory is gone, `ern install` writes the page. Written
-%% before the code, which said the refusal alone and removed no page
+%% stays, which the job says after the refusal, with status 1, naming the
+%% version it replaced: a directory stands at the page's place. The job
+%% writes the pages before it, removes the page of a module the new version
+%% no longer holds and, under `--verbose`, says each and the package's line,
+%% all before the refusal; once the directory is gone, `ern install` writes
+%% the page. Written before the code, which said the refusal alone and
+%% removed no page
 unwritten_page_test_() ->
     {timeout, 120, fun unwritten_page/0}.
 
@@ -1511,15 +1648,17 @@ unwritten_page() ->
     Man3 = man3(Tree),
     Page = Man3 ++ "/Ernest.Leaf.Extra.3ern",
     ok = filelib:ensure_path(Page),
-    Refused = lines([Page ++ ": illegal operation on a directory",
-                     "leaf 1.0.1 is installed; ern install writes its pages"]),
+    Refused = fun(Installed) ->
+                  lines([Page ++ ": illegal operation on a directory",
+                         Installed ++ "; ern install writes its pages"])
+              end,
     {1, "", Said} = ern(Tree, Work, "install --verbose leaf"),
     ?assert(lists:suffix(said_lines(["wrote " ++ Man3 ++ "/Ernest.Leaf.3ern",
                                      "removed " ++ Man3 ++ "/Ernest.Leaf.Inner.3ern",
                                      "installed leaf 1.0.1 as " ++ lib(Tree) ++ "/leaf"])
-                         ++ Refused,
+                         ++ Refused("leaf 1.0.1 is installed in place of 1.0.0"),
                          Said)),
-    ?assertEqual({1, "", Refused}, ern(Tree, Work, "install leaf")),
+    ?assertEqual({1, "", Refused("leaf 1.0.1 is installed")}, ern(Tree, Work, "install leaf")),
     ?assertEqual([".unpack", "leaf"], names(lib(Tree))),
     ?assertNotEqual(nomatch, binary:match(read(manifest(Tree)), <<"\"version\": \"1.0.1\"">>)),
     ?assertEqual([Man3 ++ "/Ernest.Leaf.3ern", Page], pages(Tree)),

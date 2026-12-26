@@ -57,13 +57,13 @@
 -module(ern_code).
 
 -export([ensure_loaded/1, own_loaded/1, own_file/1, own_builds/0, load_runtime/0,
-         without_application/1, own_modules/0, load/4, documented/1, chunk/1, chunks/0, loaded/2,
-         loaded/3, unloaded/1, spawnable/1, holders/1, linkable/1, holder_with_value/1, holder/1,
-         is_constant/1, grounded/1, forms/1, recorded/2, definitions/2, decoded/1, called/1,
-         absent_binding/1, absent_binding/2, foreign/2, declared/1, declared/2, present/1,
-         function/2, function_text/2, value_text/1, is_free/1, is_held/2, fresh_unit/1,
-         made_beside/3, placement/4, running/1, hashes/1, is_unopened/1, binding_keys/1, nearing/0,
-         nearing/1, limits_reached/2, counts/0]).
+         without_application/1, own_modules/0, absent_calls/1, load/4, documented/1, chunk/1,
+         chunks/0, loaded/2, loaded/3, unloaded/1, spawnable/1, holders/1, linkable/1,
+         holder_with_value/1, holder/1, is_constant/1, grounded/1, forms/1, recorded/2,
+         definitions/2, decoded/1, called/1, absent_binding/1, absent_binding/2, foreign/2,
+         declared/1, declared/2, present/1, function/2, function_text/2, value_text/1, is_free/1,
+         is_held/2, fresh_unit/1, made_beside/3, placement/4, running/1, hashes/1, is_unopened/1,
+         binding_keys/1, nearing/0, nearing/1, limits_reached/2, counts/0]).
 
 -include_lib("checker/include/ern_canonical.hrl").
 -include_lib("checker/include/ern_types.hrl").
@@ -246,6 +246,7 @@ calls_loaded(Beam) ->
 
 %% The modules a compiled form's code calls that the host holds none of,
 %% units aside, read from the form or from its file.
+-spec absent_calls(binary() | file:filename()) -> [module()].
 absent_calls(Compiled) ->
     {ok, {_, [{imports, Imports}]}} = beam_lib:chunks(Compiled, [imports]),
     lists:usort([Module || {Module, _, _} <- Imports, not erlang:module_loaded(Module),

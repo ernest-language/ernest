@@ -4,8 +4,8 @@
 %% `Float.toString`, the parser's helps, which write a pattern back, and
 %% the lexer's, which writes an escape, each write a literal so, and the
 %% rule is written once, here, with the set of the characters every escape
-%% escapes (is_escaped/1) and §2.1's set of those beyond the control
-%% characters that no source holds (is_bidirectional_or_separator/1).
+%% escapes (is_escaped/1) and §2.1's set of those that no source holds
+%% (is_in_no_source/1).
 %%
 %% A text is escaped by a walk of its binary that appends to its answer
 %% (escaped/3), which a fault's cause is written by too
@@ -14,7 +14,7 @@
 -module(ern_literal).
 
 -export([float_text/1, string_text/1, char_text/1, escape/2, escaped/3, is_escaped/1,
-         is_bidirectional_or_separator/1]).
+         is_in_no_source/1, is_bidirectional_or_separator/1]).
 
 %% Report Appendix E.9: the shortest digits that read back as the same
 %% value, which float_to_list/2's `short` gives, written plain from 0.0001
@@ -127,10 +127,17 @@ is_escaped(16#2028) -> true;
 is_escaped(16#2029) -> true;
 is_escaped(Char) -> unicode_util:category(Char) =:= {other, format}.
 
+%% Report §2.1: a character that no source holds, wherever it stands: a
+%% control character but tab, line feed and carriage return, a
+%% bidirectional control and a line or a paragraph separator.
+-spec is_in_no_source(char()) -> boolean().
+is_in_no_source(Char) when Char =:= $\t; Char =:= $\n; Char =:= $\r -> false;
+is_in_no_source(Char) when Char < 16#20; Char >= 16#7F, Char =< 16#9F -> true;
+is_in_no_source(Char) -> is_bidirectional_or_separator(Char).
+
 %% Report §2.1: a bidirectional control, U+061C, U+200E, U+200F, U+202A to
 %% U+202E and U+2066 to U+2069, or a line or a paragraph separator, U+2028
-%% and U+2029, which no source holds, as it holds no control character
-%% (ern_lexer), and which an excerpt draws as U+FFFD
+%% and U+2029, which an excerpt draws as U+FFFD
 %% (ern_diagnostic:shown/1). It is no class of the character's, and
 %% Char.isControl keeps the control characters alone.
 -spec is_bidirectional_or_separator(char()) -> boolean().

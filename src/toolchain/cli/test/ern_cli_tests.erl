@@ -60,7 +60,8 @@ ern(Args, ErrorDevice) ->
 
 %% The jobs of `ern`, in the order its help names them.
 jobs() ->
-    ["build", "doc", "format", "run", "test", "shell", "config", "reload", "stop", "unpack"].
+    ["build", "doc", "format", "run", "test", "shell", "config", "reload", "stop", "unpack",
+     "install", "uninstall"].
 
 %% A job run with the captured output as its error device, so a test
 %% reads what the user sees on standard error.
@@ -277,6 +278,31 @@ not_in_layout(Path) ->
     list_to_binary(["ern format: ", Path, ": not in the layout; ern format ", Path,
                     " lays it out\n"]).
 
+%% report §11.6, §11.5: `ern format -` writes a module that does not parse
+%% to standard output as it came, byte for byte, one that is not UTF-8
+%% among them, with its diagnostic on standard error and status 1; with
+%% `--check` it writes nothing there. Each runs through bin/ern, whose
+%% standard output is the job's own (ern_out). A regression test: a module
+%% that is not UTF-8 ended the job in an internal error, status 70
+format_input_as_it_came_test() ->
+    Dir = tmp(),
+    Formatted = fun(Options, Source) ->
+                    ok = file:write_file(Dir ++ "/in", Source),
+                    Status = os:cmd("bin/ern format " ++ Options ++ "- <" ++ Dir ++ "/in >" ++ Dir
+                                    ++ "/out 2>" ++ Dir ++ "/errors; echo $?"),
+                    {ok, Out} = file:read_file(Dir ++ "/out"),
+                    {ok, Errors} = file:read_file(Dir ++ "/errors"),
+                    {Status, Out, hd(binary:split(Errors, <<"\n">>))}
+                end,
+    NotUtf8 = <<"fn ", 16#FF, "h() : Int = 1\n">>,
+    Invalid = <<"-:1:4: [invalid-utf8] input is not valid UTF-8">>,
+    ?assertEqual({"1\n", NotUtf8, Invalid}, Formatted("", NotUtf8)),
+    ?assertEqual({"1\n", <<>>, Invalid}, Formatted("--check ", NotUtf8)),
+    Accented = <<"fn h( = \"caf\xc3\xa9\"\r\n">>,
+    ?assertEqual({"1\n", Accented,
+                  <<"-:1:7: [unexpected-token] expected a pattern instead of `=`">>},
+                 Formatted("", Accented)).
+
 %% report §11.6, §11.7: `--check` writes nothing to standard output, and
 %% says each module not in the layout on standard error, a line each, with
 %% the command that lays it out: the path as §11.5 writes one, and in the
@@ -340,6 +366,70 @@ format_writes_whole_test() ->
     ?assertEqual(8#640, Mode band 8#777),
     {ok, Names} = file:list_dir(Dir),
     ?assertEqual(["link.ern", "target.ern"], lists:sort(Names)).
+
+%% report §11: a file that not every user may read is made and written in a
+%% directory that its owner alone can enter, closed before the file is
+%% made, and then renamed into its place with its mode, by `ern format` as
+%% by every job; the directory is removed, after a write the host refuses
+%% too. The directory keeps the set-group-ID bit it was made with, so that
+%% the file has the group of one made beside it. A file every user may read
+%% is made beside its place. The calls the job makes of the host, in their
+%% order, show it. Written before the code: each was made beside its place
+%% with the mask's mode
+private_file_written_test() ->
+    Dir = tmp(),
+    ok = file:change_mode(Dir, 8#2755),
+    Unlaid = "fn f(x) = x+1\n",
+    Private = write(Dir, "private.ern", Unlaid),
+    ok = file:change_mode(Private, 8#640),
+    Open = write(Dir, "open.ern", Unlaid),
+    ok = file:change_mode(Open, 8#644),
+    Calls = fun(File) ->
+                file_calls(fun() -> ?assertEqual(0, ern_err(["format", File])) end)
+            end,
+    [{make_dir, [Own]}, {change_mode, [Own, 8#2700]}, {open, [New, _]},
+     {change_mode, [New, 8#640]}, {write, _}, {rename, [New, Private]}, {del_dir, [Own]}]
+        = Calls(Private),
+    ?assertEqual({Own, Dir}, {filename:dirname(New), filename:dirname(Own)}),
+    [{open, [Beside, _]}, {write, _}, {rename, [Beside, Open]}]
+        = [Call || {Function, _} = Call <- Calls(Open), Function =/= change_mode],
+    ?assertEqual(Dir, filename:dirname(Beside)),
+    [begin
+         ?assertEqual({ok, <<"fn f(x) =\n    x + 1\n">>}, file:read_file(File)),
+         {ok, #file_info{mode = Mode}} = file:read_file_info(File),
+         ?assertEqual(Wanted, Mode band 8#7777)
+     end || {File, Wanted} <- [{Private, 8#640}, {Open, 8#644}]],
+    %% a rename onto a directory, which the host refuses
+    Taken = Dir ++ "/taken",
+    ok = file:make_dir(Taken),
+    ?assertThrow({cli_error, _}, ern_job:write_output(Taken, "x", 8#600)),
+    {ok, Names} = file:list_dir_all(Dir),
+    ?assertEqual(["open.ern", "private.ern", "taken"], lists:sort(Names)).
+
+%% The calls of the host's `file` module that write and that Run, in a
+%% process of its own, makes: each function's name and its arguments, in
+%% their order.
+file_calls(Run) ->
+    Tracer = self(),
+    Functions = [{make_dir, 1}, {change_mode, 2}, {open, 2}, {write, 2}, {rename, 2}, {del_dir, 1}],
+    Session = trace:session_create(file_calls, Tracer, []),
+    {Pid, Ref} = spawn_monitor(fun() -> receive go -> Run() end end),
+    1 = trace:process(Session, Pid, true, [call]),
+    [1 = trace:function(Session, {file, Function, Arity}, true, [])
+     || {Function, Arity} <- Functions],
+    Pid ! go,
+    receive {'DOWN', Ref, process, Pid, Reason} -> ?assertEqual(normal, Reason) end,
+    Delivered = trace:delivered(Session, Pid),
+    receive {trace_delivered, Pid, Delivered} -> ok end,
+    true = trace:session_destroy(Session),
+    traced(Pid).
+
+traced(Pid) ->
+    receive
+        {trace, Pid, call, {file, Function, Arguments}} -> [{Function, Arguments} | traced(Pid)]
+    after 0 ->
+        []
+    end.
 
 %% report §11: two jobs writing one file at once each write it whole, and
 %% the file is one of theirs. A regression test: they wrote beside it under
@@ -1694,9 +1784,11 @@ foreign_beam_on_load_path_test() ->
 %% them, and one made as the job ends may not be written, so one to three
 %% are held: of a file that is no compiled module, `corrupt file
 %% header`, and of a copy of another module's, `module name in object code
-%% is` that module. Each runs through bin/ern, its standard error the
-%% user's, each line's time, each report's and the host's line of its
-%% source left out
+%% is` that module. Of a file it cannot read, the host's loader's report,
+%% which alone holds the reason, `eacces`, beside the fault, whose cause
+%% says that the load path has no such module. Each runs through bin/ern,
+%% its standard error the user's, each line's time, each report's and the
+%% host's line of its source left out
 foreign_unloadable_said_test_() ->
     {timeout, 60, fun foreign_unloadable_said/0}.
 
@@ -1709,13 +1801,15 @@ foreign_unloadable_said() ->
     compiled_erlang(Beams, "ern_cli_raising", "seven/0",
                     "-on_load(init/0).\ninit() -> error(no_library).\nseven() -> 7."),
     write(Beams, "ern_cli_junk.beam", "not a beam file"),
+    compiled_erlang(Beams, "ern_cli_closed", "seven/0", "seven() -> 7."),
     compiled_erlang(Dir ++ "/real", "ern_cli_real", "seven/0", "seven() -> 7."),
     {ok, _} = file:copy(Dir ++ "/real/ern_cli_real.beam", Beams ++ "/ern_cli_copy.beam"),
     [write(Dir, "src/" ++ Name ++ ".ern",
            ["foreign fn seven() : Int = \"", Module, ":seven/0\"\n"
             "export fn main() : Unit = Io.println(Int.toString(seven()))\n"])
      || {Name, Module} <- [{"failing", "ern_cli_on_load"}, {"raising", "ern_cli_raising"},
-                           {"junk", "ern_cli_junk"}, {"copy", "ern_cli_copy"}]],
+                           {"junk", "ern_cli_junk"}, {"copy", "ern_cli_copy"},
+                           {"closed", "ern_cli_closed"}]],
     ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
     Said = fun(Name) ->
                Written = os:cmd("bin/ern run --load-path " ++ Beams ++ " " ++ Dir ++ "/build/"
@@ -1756,7 +1850,16 @@ foreign_unloadable_said() ->
                                          {"copy", "Copy", "ern_cli_copy",
                                           "module name in object code is ern_cli_real"}],
         Written <- [Said(Name)],
-        Refusal <- [Refused(Module, Reason)]].
+        Refusal <- [Refused(Module, Reason)]],
+    Closed = Beams ++ "/ern_cli_closed.beam",
+    ok = file:change_mode(Closed, 8#000),
+    Unread = Said("closed"),
+    ?assertMatch({match, _}, re:run(Unread, "^Z =ERROR REPORT====\nFile operation error: eacces\\."
+                                            " Target: [^\n]*/ern_cli_closed\\.beam\\. Function:"
+                                            " read_file\\.", [multiline])),
+    ?assertMatch({_, _}, binary:match(Unread, <<"Z Closed.main faulted: foreign function"
+                                                " ern_cli_closed:seven/0: no module ern_cli_closed"
+                                                " on the load path\n">>)).
 
 %% report §11, §12.3: a module's `on_load` warning is written where it says
 %% something new, a text written before the last among them, and dropped
@@ -1845,8 +1948,11 @@ warnings(Written) ->
 %% text that two processes log at once as one, `ignore` being the handlers'
 %% to write; writes a warning where the job's table has ended, and raises
 %% nothing, which would take the filter out; and drops no crash of the
-%% host's loader's own but the one of an `on_load` function's process.
-%% Written with the code
+%% host's loader's own but the one of an `on_load` function's process. Of
+%% the host's loader's reports of a file it could not read it writes an
+%% Erlang module's, whatever its directory's name, and drops a unit's, by
+%% its module's name or its file's, and an application's `.app`. Written
+%% with the code
 failed_on_load_filter_test() ->
     Warning = #{msg => {report, #{label => {error_logger, warning_msg},
                                   format => "The on_load function for module ~s returned:~n~P\n",
@@ -1867,8 +1973,66 @@ failed_on_load_filter_test() ->
             end,
     ?assertEqual([stop, ignore],
                  [Crash('-schedule_on_load/4-fun-0-'), Crash('-handle_call/3-fun-0-')]),
+    Unread = fun(Target) ->
+                 Report = "File operation error: eacces. Target: " ++ Target
+                     ++ ". Function: read_file. Process: code_server.",
+                 ern_cli:said_otherwise(
+                     #{msg => {report, #{label => {erl_prim_loader, file_error},
+                                         report => Report}}}, Warned)
+             end,
+    ?assertEqual([ignore, ignore, stop, stop, stop],
+                 [Unread(Target) || Target <- ["lib/foo.beam", "ern@lib. Function: x/foo.beam",
+                                               "lib/ern@util.beam", "build/util.erc",
+                                               "ssl/ebin/ssl.app"]]),
     true = ets:delete(Warned),
     ?assertEqual(ignore, ern_cli:said_otherwise(Warning, Warned)).
+
+%% report §11.2, §12.3: `--verbose` says each Erlang module a `foreign fn`
+%% names that the host loads from a directory of the load path, with its
+%% file, after the module that names it, as that module's load loads it:
+%% the first of two of one name in the load path's order; the host's own,
+%% `erlang`, and a library's shim, `Json`'s, none; and once, though two
+%% modules of a directory under `ern test` name it. Each job's module is
+%% one of its own, as libs_dir_test's is. It does not cover a module that a
+%% later call loads where the unit's load could not
+verbose_foreign_test() ->
+    Dir = tmp(),
+    Foreign = fun(Module) -> ["foreign fn seven() : Int = \"", Module, ":seven/0\"\n"] end,
+    [compiled_erlang(filename:join(Dir, Ebin), Module, "seven/0", "seven() -> 7.")
+     || {Ebin, Module} <- [{"erl/one/ebin", "ern_cli_said_run"},
+                           {"other", "ern_cli_said_run"},
+                           {"erl/one/ebin", "ern_cli_said_test"}]],
+    write(Dir, "src/main.ern",
+          [Foreign("ern_cli_said_run"),
+           "foreign fn abs(n : Int) : Int = \"erlang:abs/1\"\n\n"
+           "export fn main() : Unit = {\n"
+           "    let _ = Json.parse(\"1\");\n"
+           "    Io.println(Int.toString(abs(seven())))\n"
+           "}\n"]),
+    [write(Dir, "tests/" ++ Name ++ ".ern",
+           [Foreign("ern_cli_said_test"),
+            "\nlet called = Test.Case(name = \"called\", run = fn() =\n"
+            "    if seven() == 7 then Test.Passed else Test.Failed(\"\"))\n"])
+     || Name <- ["one", "two"]],
+    in_directory(Dir, fun() ->
+        ?assertEqual({0, <<>>}, said(["build", "--build-root", "build", "src"])),
+        ?assertEqual({0, <<>>}, said(["build", "--build-root", "checks", "tests"])),
+        ?assertEqual({0, <<"7\n">>,
+                      list_to_binary(lines(["read Main from build/main.erc",
+                                            "read Json from "
+                                            ++ ern_job:shown(ern_tree:build("libs/json/json.erc")),
+                                            "read ern_cli_said_run from"
+                                            " erl/one/ebin/ern_cli_said_run.beam",
+                                            "the end ended 0 processes"]))},
+                     streams_of(["run", "--verbose", "--libs-dir", "erl", "--load-path", "other",
+                                 "build/main.erc"])),
+        ?assertMatch({0, _, <<"read One from checks/one.erc\n"
+                              "read ern_cli_said_test from"
+                              " erl/one/ebin/ern_cli_said_test.beam\n"
+                              "began called\n"
+                              "read Two from checks/two.erc\nbegan called\n">>},
+                     streams_of(["test", "--verbose", "--libs-dir", "erl", "checks"]))
+    end).
 
 %% report §11.2, §8.4: `--libs-dir dir` adds the `ebin` directory of each
 %% application under `dir`, one named `name-version` and one `name`, so
@@ -5190,15 +5354,13 @@ tests_reported_one_by_one_test() ->
 %% stands in the case's process's mailbox once its `send` returns, its
 %% trace that function's frame
 test_returns_with_a_fault_standing_test() ->
-    Dir = tmp(),
-    File = write(Dir, "own.ern",
+    {Errors, Status} =
+        cases_run("own",
                  "type Msg = Go\n"
                  "let own : Test.Case(Msg) = Test.Case(name = \"own\", run = fn() = {\n"
                  "    send(adapted(self(), fn(n : Int) = fault(\"standing\")), 1);\n"
                  "    Test.Passed\n"
                  "})\n"),
-    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
-    {Errors, Status} = standard_error_of(["test", filename:join(Dir, "own.erc")]),
     ?assertEqual({1, <<>>}, {Status, unicode:characters_to_binary(Errors)}),
     ?assertEqual(<<"own: faulted: standing\n    Own.own:3\n1 case, 1 failed\n">>, captured()).
 
@@ -7321,8 +7483,8 @@ test_equal_test() ->
 %% written with it; the faults a `Test.faults` run's own spawns meet are
 %% the worker's case, their sites the program's
 test_faults_test() ->
-    Dir = tmp(),
-    File = write(Dir, "faults.ern",
+    {Errors, Status} =
+        cases_run("faults",
                  "type Ended = Ended(Down)\n"
                  "let divides = Test.Case(name = \"divides\", run = fn() =\n"
                  "    Test.faults(fn() = 1 / 0, \"division by zero\"))\n"
@@ -7337,8 +7499,6 @@ test_faults_test() ->
                  "    let _ = spawnMonitored(fn() = Io.println(Int.toString(1 / 0)), Ended);\n"
                  "    receive { Ended(_) -> Test.Passed }\n"
                  "})\n"),
-    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
-    {Errors, Status} = standard_error_of(["test", filename:join(Dir, "faults.erc")]),
     ?assertEqual(1, Status),
     Output = captured(),
     ?assertEqual(<<"divides: passed\n"
@@ -7378,8 +7538,8 @@ test_faults_test() ->
 %% processes outlived the caller. It does not cover a caller the interrupt
 %% ends in the shell.
 test_faults_caller_ends_first_test() ->
-    Dir = tmp(),
-    File = write(Dir, "outlived.ern",
+    {_Errors, Status} =
+        cases_run("outlived",
                  "type Ended = Ended(Down)\n"
                  "type Waits = Waits\n"
                  "fn waitsForever() : Unit receiving Waits = receive { Waits -> Unit }\n"
@@ -7398,11 +7558,76 @@ test_faults_caller_ends_first_test() ->
                  "fn ended(count : Int) : Test.Result receiving Ended =\n"
                  "    if count == 0 then Test.Passed\n"
                  "    else receive { Ended(_) -> ended(count - 1) }\n"),
-    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
-    {_Errors, Status} = standard_error_of(["test", filename:join(Dir, "outlived.erc")]),
     ?assertEqual(1, Status),
     ?assertEqual(<<"first: faulted: deadlock\nsecond: passed\n2 cases, 1 failed\n">>,
                  untraced(captured())).
+
+%% The cases of a module of the text Source, its file Name.ern in a
+%% directory of its own, built and run by `ern test`: what the job wrote on
+%% standard error, and its status. What it wrote on standard output is what
+%% EUnit captures.
+cases_run(Name, Source) ->
+    Dir = tmp(),
+    File = write(Dir, Name ++ ".ern", Source),
+    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
+    standard_error_of(["test", filename:join(Dir, Name ++ ".erc")]).
+
+%% The processes the cases of `Test.ends` and `Test.reaches` wait on, each
+%% a type and the function that receives it: one that waits until it is
+%% stopped, leaving each `Poke` in its mailbox; one that works until told;
+%% one that faults as it is told; and one that counts the times it was
+%% asked, with the call that reads its count; and last the count of the
+%% messages that a wait's statuses show queued.
+sleeper_source() ->
+    "type Poke = Poke | Stop\n"
+    "\n"
+    "fn stopped() : Unit receiving Poke =\n"
+    "    receive {\n"
+    "        Stop -> Unit\n"
+    "    }\n"
+    "\n".
+
+worker_source() ->
+    "type Work = Work\n"
+    "\n"
+    "fn working() : Unit receiving Work =\n"
+    "    receive {\n"
+    "        Work -> Unit\n"
+    "    }\n"
+    "\n".
+
+boomer_source() ->
+    "type Server = Boom\n"
+    "\n"
+    "fn serve() : Unit receiving Server =\n"
+    "    receive {\n"
+    "        Boom -> fault(\"boom\")\n"
+    "    }\n"
+    "\n".
+
+counter_source() ->
+    "type Counted = Ask(Reply(Int)) | Asked(Reply(Int))\n"
+    "\n"
+    "fn counting(count : Int) : Unit receiving Counted =\n"
+    "    receive {\n"
+    "        Ask(reply) -> {\n"
+    "            answer(reply, count + 1);\n"
+    "            counting(count + 1)\n"
+    "        }\n"
+    "      | Asked(reply) -> {\n"
+    "            answer(reply, count);\n"
+    "            counting(count)\n"
+    "        }\n"
+    "    }\n"
+    "\n"
+    "fn asks(counter : Address(Counted)) : Int =\n"
+    "    Option.withDefault(Address.call(counter, Asked, 1000), 0)\n"
+    "\n".
+
+queued_source() ->
+    "fn queued(statuses : List(Process.Status)) : Int =\n"
+    "    List.foldLeft(statuses, 0, fn(sum, status : Process.Status) = sum + status.queued)\n"
+    "\n".
 
 %% report Appendix E.24, §6.9: "Once `ends` has answered `Passed`, a
 %% message the caller sends to a watcher arrives after the watcher's
@@ -7411,52 +7636,48 @@ test_faults_caller_ends_first_test() ->
 %% every one of which missed without the wait. Written with the code; a
 %% `Down` from another node is not covered
 test_ends_orders_a_down_before_the_next_call_test() ->
-    Dir = tmp(),
-    File = write(Dir, "order.ern",
-                 [
-                 "type CounterMsg = Count(Reply(Int)) | Ended(Down)\n"
-                 "\n"
-                 "type Work = Work\n"
-                 "\n"
-                 "fn counting(count : Int) : Unit receiving CounterMsg =\n"
-                 "    receive {\n"
-                 "        Count(reply) -> {\n"
-                 "            answer(reply, count);\n"
-                 "            counting(count)\n"
-                 "        }\n"
-                 "      | Ended(_) ->\n"
-                 "            counting(count + 1)\n"
-                 "    }\n"
-                 "\n"
-                 "fn working() : Unit receiving Work =\n"
-                 "    receive {\n"
-                 "        Work -> Unit\n"
-                 "    }\n"
-                 "\n"
-                 "// A server's count of the `Down`s it has, asked once `ends` has answered.\n"
-                 "fn round() : Bool = {\n"
-                 "    let worker = Process.fromAddress(spawn(working));\n"
-                 "    let server = spawn(fn() = {\n"
-                 "        monitor(worker, Ended);\n"
-                 "        counting(0)\n"
-                 "    });\n"
-                 "    let _ = Address.call(server, Count, 1000);\n"
-                 "    kill(worker);\n"
-                 "    let ended = Test.ends(worker, 5000);\n"
-                 "    let seen = Address.call(server, Count, 1000) == Some(1);\n"
-                 "    kill(Process.fromAddress(server));\n"
-                 "    ended == Test.Passed && seen\n"
-                 "}\n"
-                 "\n"
-                 "fn missed(left : Int, misses : Int) : Int =\n"
-                 "    if left == 0 then misses else missed(left - 1, if round() then misses else "
-                 "misses + 1)\n"
-                 "\n"
-                 "let order = Test.Case(name = \"order\", run = fn() = Test.equal(missed(300, 0), "
-                 "0))\n"
-                 ]),
-    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
-    {Errors, Status} = standard_error_of(["test", filename:join(Dir, "order.erc")]),
+    {Errors, Status} =
+        cases_run("order",
+                 ["type CounterMsg = Count(Reply(Int)) | Ended(Down)\n"
+                  "\n"
+                  "type Work = Work\n"
+                  "\n"
+                  "fn counting(count : Int) : Unit receiving CounterMsg =\n"
+                  "    receive {\n"
+                  "        Count(reply) -> {\n"
+                  "            answer(reply, count);\n"
+                  "            counting(count)\n"
+                  "        }\n"
+                  "      | Ended(_) ->\n"
+                  "            counting(count + 1)\n"
+                  "    }\n"
+                  "\n"
+                  "fn working() : Unit receiving Work =\n"
+                  "    receive {\n"
+                  "        Work -> Unit\n"
+                  "    }\n"
+                  "\n"
+                  "// A server's count of the `Down`s it has, asked once `ends` has answered.\n"
+                  "fn round() : Bool = {\n"
+                  "    let worker = Process.fromAddress(spawn(working));\n"
+                  "    let server = spawn(fn() = {\n"
+                  "        monitor(worker, Ended);\n"
+                  "        counting(0)\n"
+                  "    });\n"
+                  "    let _ = Address.call(server, Count, 1000);\n"
+                  "    kill(worker);\n"
+                  "    let ended = Test.ends(worker, 5000);\n"
+                  "    let seen = Address.call(server, Count, 1000) == Some(1);\n"
+                  "    kill(Process.fromAddress(server));\n"
+                  "    ended == Test.Passed && seen\n"
+                  "}\n"
+                  "\n"
+                  "fn missed(left : Int, misses : Int) : Int =\n"
+                  "    if left == 0 then misses else missed(left - 1, if round() then misses else "
+                  "misses + 1)\n"
+                  "\n"
+                  "let order = Test.Case(name = \"order\", run = fn() = Test.equal(missed(300, 0), "
+                  "0))\n"]),
     ?assertEqual({0, ""}, {Status, Errors}),
     ?assertEqual(<<"order: passed\n1 case, 0 failed\n">>, captured()).
 
@@ -7473,144 +7694,127 @@ test_ends_orders_a_down_before_the_next_call_test() ->
 %% for, its wrap sleeping (late); and a
 %% restart of the process is not an end (restart). Written with the code
 test_ends_answers_test() ->
-    Dir = tmp(),
-    File = write(Dir, "ends.ern",
-                 [
-                 "type CounterMsg = Count(Reply(Int)) | Ended(Down) | Fail\n"
-                 "\n"
-                 "type Work = Work\n"
-                 "\n"
-                 "type Server = Boom\n"
-                 "\n"
-                 "foreign fn far() : Process =\n"
-                 "    \"ern_helpers:far_process/0\"\n"
-                 "\n"
-                 "fn counting(count : Int) : Unit receiving CounterMsg =\n"
-                 "    receive {\n"
-                 "        Count(reply) -> {\n"
-                 "            answer(reply, count);\n"
-                 "            counting(count)\n"
-                 "        }\n"
-                 "      | Ended(_) ->\n"
-                 "            counting(count + 1)\n"
-                 "      | Fail ->\n"
-                 "            fault(\"boom\")\n"
-                 "    }\n"
-                 "\n"
-                 "fn working() : Unit receiving Work =\n"
-                 "    receive {\n"
-                 "        Work -> Unit\n"
-                 "    }\n"
-                 "\n"
-                 "fn serve() : Unit receiving Server =\n"
-                 "    receive {\n"
-                 "        Boom -> fault(\"boom\")\n"
-                 "    }\n"
-                 "\n"
-                 "// A watcher of `worker` whose wrap sleeps before it gives the `Down`.\n"
-                 "fn watching(worker : Process) : Unit receiving CounterMsg = {\n"
-                 "    monitor(worker, fn(down) = {\n"
-                 "        Clock.sleep(60000);\n"
-                 "        Ended(down)\n"
-                 "    });\n"
-                 "    counting(0)\n"
-                 "}\n"
-                 "\n"
-                 "fn slowWatcher(worker : Process) : Address(CounterMsg) =\n"
-                 "    spawn(fn() = watching(worker))\n"
-                 "\n"
-                 "let texts = Test.Case(name = \"texts\", run = fn() = {\n"
-                 "    let worker = Process.fromAddress(spawn(working));\n"
-                 "    let unended = Test.ends(worker, 100);\n"
-                 "    let watcher = slowWatcher(worker);\n"
-                 "    let _ = Address.call(watcher, Count, 1000);\n"
-                 "    kill(worker);\n"
-                 "    let unplaced = Test.ends(worker, 100);\n"
-                 "    Test.equal(#(unended, unplaced, Test.ends(far(), 1000), "
-                 "Test.ends(Process.current(), 1000)),\n"
-                 "               #(Test.Failed(\"the process did not end\"),\n"
-                 "                 Test.Failed(\"a Down was not placed\"),\n"
-                 "                 Test.Failed(\"a process of another node\"),\n"
-                 "                 Test.Failed(\"the caller's own process\")))\n"
-                 "})\n"
-                 "\n"
-                 "let zero = Test.Case(name = \"zero\", run = fn() = {\n"
-                 "    let worker = Process.fromAddress(spawn(working));\n"
-                 "    let began = Clock.monotonic();\n"
-                 "    let unended = Test.ends(worker, 0);\n"
-                 "    let answered = Clock.monotonic() - began < 30000;\n"
-                 "    kill(worker);\n"
-                 "    let settled = Test.ends(worker, 5000);\n"
-                 "    Test.equal(#(unended, answered, settled, Test.ends(worker, 0), "
-                 "Test.ends(worker, -5)),\n"
-                 "               #(Test.Failed(\"the process did not end\"),\n"
-                 "                 true,\n"
-                 "                 Test.Passed,\n"
-                 "                 Test.Passed,\n"
-                 "                 Test.Passed))\n"
-                 "})\n"
-                 "\n"
-                 "let dropped = Test.Case(name = \"dropped\", run = fn() = {\n"
-                 "    let worker = Process.fromAddress(spawn(working));\n"
-                 "    let watcher = slowWatcher(worker);\n"
-                 "    let _ = Address.call(watcher, Count, 1000);\n"
-                 "    kill(worker);\n"
-                 "    let unplaced = Test.ends(worker, 100);\n"
-                 "    kill(Process.fromAddress(watcher));\n"
-                 "    Test.equal(#(unplaced, Test.ends(worker, 5000)),\n"
-                 "               #(Test.Failed(\"a Down was not placed\"), Test.Passed))\n"
-                 "})\n"
-                 "\n"
-                 "let restarted = Test.Case(name = \"restarted\", run = fn() = {\n"
-                 "    let worker = Process.fromAddress(spawn(working));\n"
-                 "    let watcher =\n"
-                 "        spawn(restarting(RestartLimit(restarts = 3, within = 5000), fn() = "
-                 "watching(worker)));\n"
-                 "    let _ = Address.call(watcher, Count, 1000);\n"
-                 "    kill(worker);\n"
-                 "    let unplaced = Test.ends(worker, 100);\n"
-                 "    send(watcher, Fail);\n"
-                 "    Test.equal(#(unplaced, Test.ends(worker, 5000)),\n"
-                 "               #(Test.Failed(\"a Down was not placed\"), Test.Passed))\n"
-                 "})\n"
-                 "\n"
-                 "let faulted = Test.Case(name = \"faulted\", run = fn() = {\n"
-                 "    let worker = Process.fromAddress(spawn(working));\n"
-                 "    let watcher = spawn(fn() = {\n"
-                 "        monitor(worker, fn(down) = {\n"
-                 "            let zero = List.size([]);\n"
-                 "            let _ = 1 / zero;\n"
-                 "            Ended(down)\n"
-                 "        });\n"
-                 "        counting(0)\n"
-                 "    });\n"
-                 "    let _ = Address.call(watcher, Count, 1000);\n"
-                 "    kill(worker);\n"
-                 "    let ended = Test.ends(worker, 5000);\n"
-                 "    Test.equal(#(ended, Address.call(watcher, Count, 1000)), #(Test.Passed, "
-                 "None))\n"
-                 "})\n"
-                 "\n"
-                 "let late = Test.Case(name = \"late\", run = fn() = {\n"
-                 "    let worker = Process.fromAddress(spawn(working));\n"
-                 "    kill(worker);\n"
-                 "    let settled = Test.ends(worker, 5000);\n"
-                 "    let watcher = slowWatcher(worker);\n"
-                 "    let _ = Address.call(watcher, Count, 1000);\n"
-                 "    Test.equal(#(settled, Test.ends(worker, 5000)), #(Test.Passed, "
-                 "Test.Passed))\n"
-                 "})\n"
-                 "\n"
-                 "let restart = Test.Case(name = \"restart\", run = fn() = {\n"
-                 "    let server = spawn(restarting(RestartLimit(restarts = 3, within = 5000), "
-                 "serve));\n"
-                 "    send(server, Boom);\n"
-                 "    Test.equal(Test.ends(Process.fromAddress(server), 200), Test.Failed(\"the "
-                 "process did not end\"))\n"
-                 "})\n"
-                 ]),
-    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
-    {Errors, Status} = standard_error_of(["test", filename:join(Dir, "ends.erc")]),
+    {Errors, Status} =
+        cases_run("ends",
+                 [worker_source(), boomer_source(),
+                  "type CounterMsg = Count(Reply(Int)) | Ended(Down) | Fail\n"
+                  "\n"
+                  "foreign fn far() : Process =\n"
+                  "    \"ern_helpers:far_process/0\"\n"
+                  "\n"
+                  "fn counting(count : Int) : Unit receiving CounterMsg =\n"
+                  "    receive {\n"
+                  "        Count(reply) -> {\n"
+                  "            answer(reply, count);\n"
+                  "            counting(count)\n"
+                  "        }\n"
+                  "      | Ended(_) ->\n"
+                  "            counting(count + 1)\n"
+                  "      | Fail ->\n"
+                  "            fault(\"boom\")\n"
+                  "    }\n"
+                  "\n"
+                  "// A watcher of `worker` whose wrap sleeps before it gives the `Down`.\n"
+                  "fn watching(worker : Process) : Unit receiving CounterMsg = {\n"
+                  "    monitor(worker, fn(down) = {\n"
+                  "        Clock.sleep(60000);\n"
+                  "        Ended(down)\n"
+                  "    });\n"
+                  "    counting(0)\n"
+                  "}\n"
+                  "\n"
+                  "fn slowWatcher(worker : Process) : Address(CounterMsg) =\n"
+                  "    spawn(fn() = watching(worker))\n"
+                  "\n"
+                  "let texts = Test.Case(name = \"texts\", run = fn() = {\n"
+                  "    let worker = Process.fromAddress(spawn(working));\n"
+                  "    let unended = Test.ends(worker, 100);\n"
+                  "    let watcher = slowWatcher(worker);\n"
+                  "    let _ = Address.call(watcher, Count, 1000);\n"
+                  "    kill(worker);\n"
+                  "    let unplaced = Test.ends(worker, 100);\n"
+                  "    Test.equal(#(unended, unplaced, Test.ends(far(), 1000), "
+                  "Test.ends(Process.current(), 1000)),\n"
+                  "               #(Test.Failed(\"the process did not end\"),\n"
+                  "                 Test.Failed(\"a Down was not placed\"),\n"
+                  "                 Test.Failed(\"a process of another node\"),\n"
+                  "                 Test.Failed(\"the caller's own process\")))\n"
+                  "})\n"
+                  "\n"
+                  "let zero = Test.Case(name = \"zero\", run = fn() = {\n"
+                  "    let worker = Process.fromAddress(spawn(working));\n"
+                  "    let began = Clock.monotonic();\n"
+                  "    let unended = Test.ends(worker, 0);\n"
+                  "    let answered = Clock.monotonic() - began < 30000;\n"
+                  "    kill(worker);\n"
+                  "    let settled = Test.ends(worker, 5000);\n"
+                  "    Test.equal(#(unended, answered, settled, Test.ends(worker, 0), "
+                  "Test.ends(worker, -5)),\n"
+                  "               #(Test.Failed(\"the process did not end\"),\n"
+                  "                 true,\n"
+                  "                 Test.Passed,\n"
+                  "                 Test.Passed,\n"
+                  "                 Test.Passed))\n"
+                  "})\n"
+                  "\n"
+                  "let dropped = Test.Case(name = \"dropped\", run = fn() = {\n"
+                  "    let worker = Process.fromAddress(spawn(working));\n"
+                  "    let watcher = slowWatcher(worker);\n"
+                  "    let _ = Address.call(watcher, Count, 1000);\n"
+                  "    kill(worker);\n"
+                  "    let unplaced = Test.ends(worker, 100);\n"
+                  "    kill(Process.fromAddress(watcher));\n"
+                  "    Test.equal(#(unplaced, Test.ends(worker, 5000)),\n"
+                  "               #(Test.Failed(\"a Down was not placed\"), Test.Passed))\n"
+                  "})\n"
+                  "\n"
+                  "let restarted = Test.Case(name = \"restarted\", run = fn() = {\n"
+                  "    let worker = Process.fromAddress(spawn(working));\n"
+                  "    let watcher =\n"
+                  "        spawn(restarting(RestartLimit(restarts = 3, within = 5000), fn() = "
+                  "watching(worker)));\n"
+                  "    let _ = Address.call(watcher, Count, 1000);\n"
+                  "    kill(worker);\n"
+                  "    let unplaced = Test.ends(worker, 100);\n"
+                  "    send(watcher, Fail);\n"
+                  "    Test.equal(#(unplaced, Test.ends(worker, 5000)),\n"
+                  "               #(Test.Failed(\"a Down was not placed\"), Test.Passed))\n"
+                  "})\n"
+                  "\n"
+                  "let faulted = Test.Case(name = \"faulted\", run = fn() = {\n"
+                  "    let worker = Process.fromAddress(spawn(working));\n"
+                  "    let watcher = spawn(fn() = {\n"
+                  "        monitor(worker, fn(down) = {\n"
+                  "            let zero = List.size([]);\n"
+                  "            let _ = 1 / zero;\n"
+                  "            Ended(down)\n"
+                  "        });\n"
+                  "        counting(0)\n"
+                  "    });\n"
+                  "    let _ = Address.call(watcher, Count, 1000);\n"
+                  "    kill(worker);\n"
+                  "    let ended = Test.ends(worker, 5000);\n"
+                  "    Test.equal(#(ended, Address.call(watcher, Count, 1000)), #(Test.Passed, "
+                  "None))\n"
+                  "})\n"
+                  "\n"
+                  "let late = Test.Case(name = \"late\", run = fn() = {\n"
+                  "    let worker = Process.fromAddress(spawn(working));\n"
+                  "    kill(worker);\n"
+                  "    let settled = Test.ends(worker, 5000);\n"
+                  "    let watcher = slowWatcher(worker);\n"
+                  "    let _ = Address.call(watcher, Count, 1000);\n"
+                  "    Test.equal(#(settled, Test.ends(worker, 5000)), #(Test.Passed, "
+                  "Test.Passed))\n"
+                  "})\n"
+                  "\n"
+                  "let restart = Test.Case(name = \"restart\", run = fn() = {\n"
+                  "    let server = spawn(restarting(RestartLimit(restarts = 3, within = 5000), "
+                  "serve));\n"
+                  "    send(server, Boom);\n"
+                  "    Test.equal(Test.ends(Process.fromAddress(server), 200), Test.Failed(\"the "
+                  "process did not end\"))\n"
+                  "})\n"]),
     ?assertEqual(0, Status),
     ?assertEqual(<<"texts: passed\nzero: passed\ndropped: passed\nrestarted: passed\n"
                    "faulted: passed\nlate: passed\nrestart: passed\n7 cases, 0 failed\n">>,
@@ -7635,109 +7839,82 @@ test_ends_answers_test() ->
 %% milliseconds, it answers at the call, `check` asked once (zero,
 %% zeroFails, empty). Written with the code
 test_reaches_answers_test() ->
-    Dir = tmp(),
-    File = write(Dir, "texts.ern",
-                 [
-                 "type Poke = Poke | Stop\n"
-                 "\n"
-                 "type Counted = Ask(Reply(Int)) | Asked(Reply(Int))\n"
-                 "\n"
-                 "foreign fn far() : Process =\n"
-                 "    \"ern_helpers:far_process/0\"\n"
-                 "\n"
-                 "fn counting(count : Int) : Unit receiving Counted =\n"
-                 "    receive {\n"
-                 "        Ask(reply) -> {\n"
-                 "            answer(reply, count + 1);\n"
-                 "            counting(count + 1)\n"
-                 "        }\n"
-                 "      | Asked(reply) -> {\n"
-                 "            answer(reply, count);\n"
-                 "            counting(count)\n"
-                 "        }\n"
-                 "    }\n"
-                 "\n"
-                 "fn asks(counter : Address(Counted)) : Int =\n"
-                 "    Option.withDefault(Address.call(counter, Asked, 1000), 0)\n"
-                 "\n"
-                 "fn stopped() : Unit receiving Poke =\n"
-                 "    receive {\n"
-                 "        Stop -> Unit\n"
-                 "    }\n"
-                 "\n"
-                 "fn ended() : Process = {\n"
-                 "    let gone = Process.fromAddress(spawn(fn() = Unit));\n"
-                 "    let _ = Test.ends(gone, 5000);\n"
-                 "    gone\n"
-                 "}\n"
-                 "\n"
-                 "let own =\n"
-                 "    Test.Case(name = \"own\",\n"
-                 "              run = fn() =\n"
-                 "                  Test.equal(#(Test.reaches([Process.current()], fn(_) = true, "
-                 "1000),\n"
-                 "                               Test.reaches([ended(), Process.current()], fn(_) "
-                 "= true, 1000)),\n"
-                 "                             #(Test.Failed(\"the caller's own process\"),\n"
-                 "                               Test.Failed(\"the caller's own process\"))))\n"
-                 "\n"
-                 "let noStatus =\n"
-                 "    Test.Case(name = \"noStatus\",\n"
-                 "              run = fn() =\n"
-                 "                  Test.equal(#(Test.reaches([ended()], fn(_) = true, 1000),\n"
-                 "                               Test.reaches([far()], fn(_) = true, 1000)),\n"
-                 "                             #(Test.Failed(\"a process has no status\"),\n"
-                 "                               Test.Failed(\"a process has no status\"))))\n"
-                 "\n"
-                 "let during = Test.Case(name = \"during\", run = fn() = {\n"
-                 "    let worker = spawn(stopped);\n"
-                 "    let result =\n"
-                 "        Test.reaches([Process.fromAddress(worker)],\n"
-                 "                     fn(_) = {\n"
-                 "                         send(worker, Stop);\n"
-                 "                         false\n"
-                 "                     },\n"
-                 "                     5000);\n"
-                 "    Test.equal(result, Test.Failed(\"a process has no status\"))\n"
-                 "})\n"
-                 "\n"
-                 "let timeOver = Test.Case(name = \"timeOver\", run = fn() = {\n"
-                 "    let sleeper = Process.fromAddress(spawn(stopped));\n"
-                 "    let began = Clock.monotonic();\n"
-                 "    let result = Test.reaches([sleeper], fn(_) = false, 100);\n"
-                 "    if Clock.monotonic() - began >= 100 then result else Test.Passed\n"
-                 "})\n"
-                 "\n"
-                 "let zero = Test.Case(name = \"zero\", run = fn() = {\n"
-                 "    let sleeper = Process.fromAddress(spawn(stopped));\n"
-                 "    let counter = spawn(fn() = counting(0));\n"
-                 "    let _ = Test.reaches([sleeper], fn(_) = Address.call(counter, Ask, 1000) == "
-                 "Some(0), 0);\n"
-                 "    Test.equal(#(asks(counter),\n"
-                 "                 Test.reaches([sleeper], fn(_) = true, 0),\n"
-                 "                 Test.reaches([sleeper], fn(_) = true, -5)),\n"
-                 "               #(1, Test.Passed, Test.Passed))\n"
-                 "})\n"
-                 "\n"
-                 "let zeroFails = Test.Case(name = \"zeroFails\", run = fn() = {\n"
-                 "    let sleeper = Process.fromAddress(spawn(stopped));\n"
-                 "    Test.reaches([sleeper], fn(_) = false, 0)\n"
-                 "})\n"
-                 "\n"
-                 "let empty = Test.Case(name = \"empty\", run = fn() = {\n"
-                 "    let counter = spawn(fn() = counting(0));\n"
-                 "    let began = Clock.monotonic();\n"
-                 "    let failed = Test.reaches([], fn(_) = Address.call(counter, Ask, 1000) == "
-                 "Some(0), 60000);\n"
-                 "    let passed = Test.reaches([], fn(statuses) = List.isEmpty(statuses), "
-                 "60000);\n"
-                 "    Test.equal(#(failed, passed, asks(counter), Clock.monotonic() - began < "
-                 "30000),\n"
-                 "               #(Test.Failed(\"got []\"), Test.Passed, 1, true))\n"
-                 "})\n"
-                 ]),
-    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
-    {Errors, Status} = standard_error_of(["test", filename:join(Dir, "texts.erc")]),
+    {Errors, Status} =
+        cases_run("texts",
+                 [sleeper_source(), counter_source(),
+                  "foreign fn far() : Process =\n"
+                  "    \"ern_helpers:far_process/0\"\n"
+                  "\n"
+                  "fn ended() : Process = {\n"
+                  "    let gone = Process.fromAddress(spawn(fn() = Unit));\n"
+                  "    let _ = Test.ends(gone, 5000);\n"
+                  "    gone\n"
+                  "}\n"
+                  "\n"
+                  "let own =\n"
+                  "    Test.Case(name = \"own\",\n"
+                  "              run = fn() =\n"
+                  "                  Test.equal(#(Test.reaches([Process.current()], fn(_) = true, "
+                  "1000),\n"
+                  "                               Test.reaches([ended(), Process.current()], fn(_) "
+                  "= true, 1000)),\n"
+                  "                             #(Test.Failed(\"the caller's own process\"),\n"
+                  "                               Test.Failed(\"the caller's own process\"))))\n"
+                  "\n"
+                  "let noStatus =\n"
+                  "    Test.Case(name = \"noStatus\",\n"
+                  "              run = fn() =\n"
+                  "                  Test.equal(#(Test.reaches([ended()], fn(_) = true, 1000),\n"
+                  "                               Test.reaches([far()], fn(_) = true, 1000)),\n"
+                  "                             #(Test.Failed(\"a process has no status\"),\n"
+                  "                               Test.Failed(\"a process has no status\"))))\n"
+                  "\n"
+                  "let during = Test.Case(name = \"during\", run = fn() = {\n"
+                  "    let worker = spawn(stopped);\n"
+                  "    let result =\n"
+                  "        Test.reaches([Process.fromAddress(worker)],\n"
+                  "                     fn(_) = {\n"
+                  "                         send(worker, Stop);\n"
+                  "                         false\n"
+                  "                     },\n"
+                  "                     5000);\n"
+                  "    Test.equal(result, Test.Failed(\"a process has no status\"))\n"
+                  "})\n"
+                  "\n"
+                  "let timeOver = Test.Case(name = \"timeOver\", run = fn() = {\n"
+                  "    let sleeper = Process.fromAddress(spawn(stopped));\n"
+                  "    let began = Clock.monotonic();\n"
+                  "    let result = Test.reaches([sleeper], fn(_) = false, 100);\n"
+                  "    if Clock.monotonic() - began >= 100 then result else Test.Passed\n"
+                  "})\n"
+                  "\n"
+                  "let zero = Test.Case(name = \"zero\", run = fn() = {\n"
+                  "    let sleeper = Process.fromAddress(spawn(stopped));\n"
+                  "    let counter = spawn(fn() = counting(0));\n"
+                  "    let _ = Test.reaches([sleeper], fn(_) = Address.call(counter, Ask, 1000) == "
+                  "Some(0), 0);\n"
+                  "    Test.equal(#(asks(counter),\n"
+                  "                 Test.reaches([sleeper], fn(_) = true, 0),\n"
+                  "                 Test.reaches([sleeper], fn(_) = true, -5)),\n"
+                  "               #(1, Test.Passed, Test.Passed))\n"
+                  "})\n"
+                  "\n"
+                  "let zeroFails = Test.Case(name = \"zeroFails\", run = fn() = {\n"
+                  "    let sleeper = Process.fromAddress(spawn(stopped));\n"
+                  "    Test.reaches([sleeper], fn(_) = false, 0)\n"
+                  "})\n"
+                  "\n"
+                  "let empty = Test.Case(name = \"empty\", run = fn() = {\n"
+                  "    let counter = spawn(fn() = counting(0));\n"
+                  "    let began = Clock.monotonic();\n"
+                  "    let failed = Test.reaches([], fn(_) = Address.call(counter, Ask, 1000) == "
+                  "Some(0), 60000);\n"
+                  "    let passed = Test.reaches([], fn(statuses) = List.isEmpty(statuses), "
+                  "60000);\n"
+                  "    Test.equal(#(failed, passed, asks(counter), Clock.monotonic() - began < "
+                  "30000),\n"
+                  "               #(Test.Failed(\"got []\"), Test.Passed, 1, true))\n"
+                  "})\n"]),
     ?assertEqual({1, ""}, {Status, Errors}),
     Statuses = fun(Case, Line) ->
                    ["got [Process.Status(site = \"Texts.", Case, ":", Line, "\", queued = 0, "
@@ -7761,8 +7938,8 @@ test_reaches_answers_test() ->
 %% a shell's live region (ern_site_shell_tests), and no case writes from a
 %% process of another chain, a service's.
 test_capture_test() ->
-    Dir = tmp(),
-    File = write(Dir, "cap.ern",
+    {Errors, Status} =
+        cases_run("cap",
                  ["type EchoMsg = Say(text : String, reply : Reply(Unit))\n"
                   "fn echo() : Unit receiving EchoMsg =\n"
                   "    receive {\n"
@@ -7810,8 +7987,6 @@ test_capture_test() ->
                   "    });\n"
                   "    Test.Passed\n"
                   "})\n"]),
-    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
-    {Errors, Status} = standard_error_of(["test", filename:join(Dir, "cap.erc")]),
     ?assertEqual(1, Status),
     ?assertMatch(<<"both: passed\nearlier: passed\nnested: passed\nlater: passed\n"
                    "faulted: faulted: inside\n", _/binary>>,
@@ -7861,142 +8036,104 @@ capture_at_the_end_test() ->
 %% end (restarts). Written with the code; that it asks nothing again where
 %% the host only worked in a process is ern_rt_tests'
 test_reaches_asks_test() ->
-    Dir = tmp(),
-    File = write(Dir, "asks.ern",
-                 [
-                 "type Poke = Poke | Stop\n"
-                 "\n"
-                 "type Counted = Ask(Reply(Int)) | Asked(Reply(Int))\n"
-                 "\n"
-                 "type Twice = Done(Test.Result)\n"
-                 "\n"
-                 "type Server = Boom\n"
-                 "\n"
-                 "fn counting(count : Int) : Unit receiving Counted =\n"
-                 "    receive {\n"
-                 "        Ask(reply) -> {\n"
-                 "            answer(reply, count + 1);\n"
-                 "            counting(count + 1)\n"
-                 "        }\n"
-                 "      | Asked(reply) -> {\n"
-                 "            answer(reply, count);\n"
-                 "            counting(count)\n"
-                 "        }\n"
-                 "    }\n"
-                 "\n"
-                 "fn asked(counter : Address(Counted)) : Int =\n"
-                 "    Option.withDefault(Address.call(counter, Ask, 1000), 0)\n"
-                 "\n"
-                 "fn asks(counter : Address(Counted)) : Int =\n"
-                 "    Option.withDefault(Address.call(counter, Asked, 1000), 0)\n"
-                 "\n"
-                 "fn stopped() : Unit receiving Poke =\n"
-                 "    receive {\n"
-                 "        Stop -> Unit\n"
-                 "    }\n"
-                 "\n"
-                 "fn queued(statuses : List(Process.Status)) : Int =\n"
-                 "    List.foldLeft(statuses, 0, fn(sum, status : Process.Status) = sum + "
-                 "status.queued)\n"
-                 "\n"
-                 "fn isCalling(statuses : List(Process.Status)) : Bool =\n"
-                 "    List.all(statuses, fn(status : Process.Status) = match status.activity {\n"
-                 "        Process.Calling() -> true\n"
-                 "      | _ -> false\n"
-                 "    })\n"
-                 "\n"
-                 "fn serve() : Unit receiving Server =\n"
-                 "    receive {\n"
-                 "        Boom -> fault(\"boom\")\n"
-                 "    }\n"
-                 "\n"
-                 "let caller = Test.Case(name = \"caller\", run = fn() = {\n"
-                 "    let me = Process.current();\n"
-                 "    let sleeper = Process.fromAddress(spawn(stopped));\n"
-                 "    let counter = spawn(fn() = counting(0));\n"
-                 "    let result =\n"
-                 "        Test.reaches([sleeper], fn(_) = asked(counter) == 1 && Process.current() "
-                 "== me, 1000);\n"
-                 "    Test.equal(#(result, asks(counter)), #(Test.Passed, 1))\n"
-                 "})\n"
-                 "\n"
-                 "let order = Test.Case(name = \"order\", run = fn() = {\n"
-                 "    let first = Process.fromAddress(spawn(stopped));\n"
-                 "    let second = Process.fromAddress(spawn(fn() = stopped()));\n"
-                 "    let sites =\n"
-                 "        fn(processes) =\n"
-                 "            List.filterMap(processes,\n"
-                 "                           fn(process) =\n"
-                 "                               Option.map(Process.status(process), fn(status) "
-                 "= status.site));\n"
-                 "    let expected = sites([first, second, first]);\n"
-                 "    let result =\n"
-                 "        Test.reaches([first, second, first],\n"
-                 "                     fn(statuses) =\n"
-                 "                         List.map(statuses, fn(status : Process.Status) = "
-                 "status.site) == expected,\n"
-                 "                     1000);\n"
-                 "    Test.equal(#(result, List.size(expected), expected == sites([second, first, "
-                 "second])),\n"
-                 "               #(Test.Passed, 3, false))\n"
-                 "})\n"
-                 "\n"
-                 "let again = Test.Case(name = \"again\", run = fn() = {\n"
-                 "    let server = spawn(stopped);\n"
-                 "    let counter = spawn(fn() = counting(0));\n"
-                 "    let result =\n"
-                 "        Test.reaches([Process.fromAddress(server)],\n"
-                 "                     fn(statuses) = if asked(counter) == 1 then {\n"
-                 "                         send(server, Poke);\n"
-                 "                         false\n"
-                 "                     } else\n"
-                 "                         queued(statuses) == 1,\n"
-                 "                     5000);\n"
-                 "    Test.equal(#(result, asks(counter)), #(Test.Passed, 2))\n"
-                 "})\n"
-                 "\n"
-                 "let twoWaits = Test.Case(name = \"twoWaits\", run = fn() : Test.Result receiving "
-                 "Twice = {\n"
-                 "    let me = self();\n"
-                 "    let server = spawn(stopped);\n"
-                 "    let each =\n"
-                 "        fn() =\n"
-                 "            send(me,\n"
-                 "                 Done(Test.reaches([Process.fromAddress(server)],\n"
-                 "                                   fn(statuses) = queued(statuses) == 1,\n"
-                 "                                   5000)));\n"
-                 "    let first = Process.fromAddress(spawn(each));\n"
-                 "    let second = Process.fromAddress(spawn(each));\n"
-                 "    let both = Test.reaches([first, second], isCalling, 5000);\n"
-                 "    send(server, Poke);\n"
-                 "    let one = receive {\n"
-                 "        Done(result) -> result\n"
-                 "    };\n"
-                 "    let other = receive {\n"
-                 "        Done(result) -> result\n"
-                 "    };\n"
-                 "    Test.equal(#(both, one, other), #(Test.Passed, Test.Passed, Test.Passed))\n"
-                 "})\n"
-                 "\n"
-                 "let restarts = Test.Case(name = \"restarts\", run = fn() = {\n"
-                 "    let server = spawn(restarting(RestartLimit(restarts = 3, within = 5000), "
-                 "serve));\n"
-                 "    let counter = spawn(fn() = counting(0));\n"
-                 "    let result =\n"
-                 "        Test.reaches([Process.fromAddress(server)],\n"
-                 "                     fn(statuses) = if asked(counter) == 1 then {\n"
-                 "                         send(server, Boom);\n"
-                 "                         false\n"
-                 "                     } else\n"
-                 "                         List.all(statuses,\n"
-                 "                                  fn(status : Process.Status) =\n"
-                 "                                      status.activity == Process.Receiving),\n"
-                 "                     5000);\n"
-                 "    Test.equal(#(result, asks(counter) > 1), #(Test.Passed, true))\n"
-                 "})\n"
-                 ]),
-    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
-    {Errors, Status} = standard_error_of(["test", filename:join(Dir, "asks.erc")]),
+    {Errors, Status} =
+        cases_run("asks",
+                 [sleeper_source(), counter_source(), boomer_source(), queued_source(),
+                  "type Twice = Done(Test.Result)\n"
+                  "\n"
+                  "fn asked(counter : Address(Counted)) : Int =\n"
+                  "    Option.withDefault(Address.call(counter, Ask, 1000), 0)\n"
+                  "\n"
+                  "fn isCalling(statuses : List(Process.Status)) : Bool =\n"
+                  "    List.all(statuses, fn(status : Process.Status) = match status.activity {\n"
+                  "        Process.Calling() -> true\n"
+                  "      | _ -> false\n"
+                  "    })\n"
+                  "\n"
+                  "let caller = Test.Case(name = \"caller\", run = fn() = {\n"
+                  "    let me = Process.current();\n"
+                  "    let sleeper = Process.fromAddress(spawn(stopped));\n"
+                  "    let counter = spawn(fn() = counting(0));\n"
+                  "    let result =\n"
+                  "        Test.reaches([sleeper], fn(_) = asked(counter) == 1 && "
+                  "Process.current() == me, 1000);\n"
+                  "    Test.equal(#(result, asks(counter)), #(Test.Passed, 1))\n"
+                  "})\n"
+                  "\n"
+                  "let order = Test.Case(name = \"order\", run = fn() = {\n"
+                  "    let first = Process.fromAddress(spawn(stopped));\n"
+                  "    let second = Process.fromAddress(spawn(fn() = stopped()));\n"
+                  "    let sites =\n"
+                  "        fn(processes) =\n"
+                  "            List.filterMap(processes,\n"
+                  "                           fn(process) =\n"
+                  "                               Option.map(Process.status(process), fn(status) "
+                  "= status.site));\n"
+                  "    let expected = sites([first, second, first]);\n"
+                  "    let result =\n"
+                  "        Test.reaches([first, second, first],\n"
+                  "                     fn(statuses) =\n"
+                  "                         List.map(statuses, fn(status : Process.Status) = "
+                  "status.site) == expected,\n"
+                  "                     1000);\n"
+                  "    Test.equal(#(result, List.size(expected), expected == sites([second, first, "
+                  "second])),\n"
+                  "               #(Test.Passed, 3, false))\n"
+                  "})\n"
+                  "\n"
+                  "let again = Test.Case(name = \"again\", run = fn() = {\n"
+                  "    let server = spawn(stopped);\n"
+                  "    let counter = spawn(fn() = counting(0));\n"
+                  "    let result =\n"
+                  "        Test.reaches([Process.fromAddress(server)],\n"
+                  "                     fn(statuses) = if asked(counter) == 1 then {\n"
+                  "                         send(server, Poke);\n"
+                  "                         false\n"
+                  "                     } else\n"
+                  "                         queued(statuses) == 1,\n"
+                  "                     5000);\n"
+                  "    Test.equal(#(result, asks(counter)), #(Test.Passed, 2))\n"
+                  "})\n"
+                  "\n"
+                  "let twoWaits = Test.Case(name = \"twoWaits\", run = fn() : Test.Result "
+                  "receiving Twice = {\n"
+                  "    let me = self();\n"
+                  "    let server = spawn(stopped);\n"
+                  "    let each =\n"
+                  "        fn() =\n"
+                  "            send(me,\n"
+                  "                 Done(Test.reaches([Process.fromAddress(server)],\n"
+                  "                                   fn(statuses) = queued(statuses) == 1,\n"
+                  "                                   5000)));\n"
+                  "    let first = Process.fromAddress(spawn(each));\n"
+                  "    let second = Process.fromAddress(spawn(each));\n"
+                  "    let both = Test.reaches([first, second], isCalling, 5000);\n"
+                  "    send(server, Poke);\n"
+                  "    let one = receive {\n"
+                  "        Done(result) -> result\n"
+                  "    };\n"
+                  "    let other = receive {\n"
+                  "        Done(result) -> result\n"
+                  "    };\n"
+                  "    Test.equal(#(both, one, other), #(Test.Passed, Test.Passed, Test.Passed))\n"
+                  "})\n"
+                  "\n"
+                  "let restarts = Test.Case(name = \"restarts\", run = fn() = {\n"
+                  "    let server = spawn(restarting(RestartLimit(restarts = 3, within = 5000), "
+                  "serve));\n"
+                  "    let counter = spawn(fn() = counting(0));\n"
+                  "    let result =\n"
+                  "        Test.reaches([Process.fromAddress(server)],\n"
+                  "                     fn(statuses) = if asked(counter) == 1 then {\n"
+                  "                         send(server, Boom);\n"
+                  "                         false\n"
+                  "                     } else\n"
+                  "                         List.all(statuses,\n"
+                  "                                  fn(status : Process.Status) =\n"
+                  "                                      status.activity == Process.Receiving),\n"
+                  "                     5000);\n"
+                  "    Test.equal(#(result, asks(counter) > 1), #(Test.Passed, true))\n"
+                  "})\n"]),
     ?assertEqual(0, Status),
     ?assertEqual(<<"caller: passed\norder: passed\nagain: passed\ntwoWaits: passed\n"
                    "restarts: passed\n5 cases, 0 failed\n">>, captured()),
@@ -8014,161 +8151,140 @@ test_reaches_asks_test() ->
 %% host works in a waiting process (E.21). Written with the code; that a
 %% restart asked for reaches either wait is ern_rt_tests'
 test_waits_mark_their_caller_test() ->
-    Dir = tmp(),
-    File = write(Dir, "waiter.ern",
-                 [
-                 "type Poke = Poke | Stop\n"
-                 "\n"
-                 "type Kept = Keep(Option(Process.Activity)) | "
-                 "Kept(Reply(List(Option(Process.Activity))))\n"
-                 "\n"
-                 "type Own = Number(Int)\n"
-                 "\n"
-                 "type Work = Work\n"
-                 "\n"
-                 "fn keeping(kept : List(Option(Process.Activity))) : Unit receiving Kept =\n"
-                 "    receive {\n"
-                 "        Keep(activity) ->\n"
-                 "            keeping(kept <> [activity])\n"
-                 "      | Kept(reply) -> {\n"
-                 "            answer(reply, kept);\n"
-                 "            keeping(kept)\n"
-                 "        }\n"
-                 "    }\n"
-                 "\n"
-                 "fn activityOf(process : Process) : Option(Process.Activity) =\n"
-                 "    Option.map(Process.status(process), fn(status) = status.activity)\n"
-                 "\n"
-                 "// Whether the one process's status shows it `Calling`, its activity kept where "
-                 "it does.\n"
-                 "fn keptCalling(keeper : Address(Kept), statuses : List(Process.Status)) : Bool "
-                 "=\n"
-                 "    match statuses {\n"
-                 "        [Process.Status(activity = Process.Calling() as activity)] -> {\n"
-                 "            send(keeper, Keep(Some(activity)));\n"
-                 "            true\n"
-                 "        }\n"
-                 "      | _ ->\n"
-                 "            false\n"
-                 "    }\n"
-                 "\n"
-                 "// What the keeper kept, each activity named, a `Calling` of a wait in `Test` by "
-                 "whether its\n"
-                 "// `since` lies between `began` and `finished`.\n"
-                 "fn keptNames(keeper : Address(Kept), began : Int, finished : Int) : List(String) "
-                 "=\n"
-                 "    List.map(Option.withDefault(Address.call(keeper, Kept, 1000), []),\n"
-                 "             fn(activity) = match activity {\n"
-                 "                 Some(Process.Running) ->\n"
-                 "                     \"running\"\n"
-                 "               | Some(Process.Calling(callee = None, limited = true, =since)) "
-                 "->\n"
-                 "                     if since >= began && since <= finished then\n"
-                 "                         \"calling since the call\"\n"
-                 "                     else\n"
-                 "                         \"calling since another time\"\n"
-                 "               | other ->\n"
-                 "                     Io.show(other)\n"
-                 "             })\n"
-                 "\n"
-                 "fn queued(statuses : List(Process.Status)) : Int =\n"
-                 "    List.foldLeft(statuses, 0, fn(sum, status : Process.Status) = sum + "
-                 "status.queued)\n"
-                 "\n"
-                 "fn stopped() : Unit receiving Poke =\n"
-                 "    receive {\n"
-                 "        Stop -> Unit\n"
-                 "    }\n"
-                 "\n"
-                 "fn working() : Unit receiving Work =\n"
-                 "    receive {\n"
-                 "        Work -> Unit\n"
-                 "    }\n"
-                 "\n"
-                 "let reaching = Test.Case(name = \"reaching\", run = fn() = {\n"
-                 "    let me = Process.current();\n"
-                 "    let keeper = spawn(fn() = keeping([]));\n"
-                 "    let server = spawn(stopped);\n"
-                 "    let looker = spawn(fn() = receive {\n"
-                 "        Poke -> {\n"
-                 "            let _ = Test.reaches([me], fn(statuses) = keptCalling(keeper, "
-                 "statuses), 5000);\n"
-                 "            send(server, Poke)\n"
-                 "        }\n"
-                 "      | Stop ->\n"
-                 "            Unit\n"
-                 "    });\n"
-                 "    let began = Clock.monotonic();\n"
-                 "    let result =\n"
-                 "        Test.reaches([Process.fromAddress(server)],\n"
-                 "                     fn(statuses) = {\n"
-                 "                         send(keeper, Keep(activityOf(Process.current())));\n"
-                 "                         if queued(statuses) == 1 then\n"
-                 "                             true\n"
-                 "                         else {\n"
-                 "                             send(looker, Poke);\n"
-                 "                             false\n"
-                 "                         }\n"
-                 "                     },\n"
-                 "                     5000);\n"
-                 "    let finished = Clock.monotonic();\n"
-                 "    Test.equal(#(result, keptNames(keeper, began, finished)),\n"
-                 "               #(Test.Passed, [\"running\", \"calling since the call\", "
-                 "\"running\"]))\n"
-                 "})\n"
-                 "\n"
-                 "let ending = Test.Case(name = \"ending\", run = fn() = {\n"
-                 "    let me = Process.current();\n"
-                 "    let keeper = spawn(fn() = keeping([]));\n"
-                 "    let worker = Process.fromAddress(spawn(working));\n"
-                 "    let _ = spawn(fn() = {\n"
-                 "        let _ = Test.reaches([me], fn(statuses) = keptCalling(keeper, statuses), "
-                 "5000);\n"
-                 "        kill(worker)\n"
-                 "    });\n"
-                 "    let began = Clock.monotonic();\n"
-                 "    let ended = Test.ends(worker, 5000);\n"
-                 "    let finished = Clock.monotonic();\n"
-                 "    Test.equal(#(ended, keptNames(keeper, began, finished)),\n"
-                 "               #(Test.Passed, [\"calling since the call\"]))\n"
-                 "})\n"
-                 "\n"
-                 "let queuedKept = Test.Case(name = \"queuedKept\", run = fn() : Test.Result "
-                 "receiving Own = {\n"
-                 "    send(self(), Number(1));\n"
-                 "    send(self(), Number(2));\n"
-                 "    send(self(), Number(3));\n"
-                 "    let server = spawn(stopped);\n"
-                 "    let reached =\n"
-                 "        Test.reaches([Process.fromAddress(server)],\n"
-                 "                     fn(statuses) =\n"
-                 "                         if queued(statuses) == 1 then\n"
-                 "                             true\n"
-                 "                         else {\n"
-                 "                             send(server, Poke);\n"
-                 "                             false\n"
-                 "                         },\n"
-                 "                     5000);\n"
-                 "    let worker = Process.fromAddress(spawn(working));\n"
-                 "    kill(worker);\n"
-                 "    let ended = Test.ends(worker, 5000);\n"
-                 "    let own = Option.map(Process.status(Process.current()), fn(status) = "
-                 "status.queued);\n"
-                 "    let first = receive {\n"
-                 "        Number(n) -> n\n"
-                 "    };\n"
-                 "    let second = receive {\n"
-                 "        Number(n) -> n\n"
-                 "    };\n"
-                 "    let third = receive {\n"
-                 "        Number(n) -> n\n"
-                 "    };\n"
-                 "    Test.equal(#(reached, ended, own, [first, second, third]),\n"
-                 "               #(Test.Passed, Test.Passed, Some(3), [1, 2, 3]))\n"
-                 "})\n"
-                 ]),
-    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
-    {Errors, Status} = standard_error_of(["test", filename:join(Dir, "waiter.erc")]),
+    {Errors, Status} =
+        cases_run("waiter",
+                 [sleeper_source(), worker_source(), queued_source(),
+                  "type Kept = Keep(Option(Process.Activity)) | "
+                  "Kept(Reply(List(Option(Process.Activity))))\n"
+                  "\n"
+                  "type Own = Number(Int)\n"
+                  "\n"
+                  "fn keeping(kept : List(Option(Process.Activity))) : Unit receiving Kept =\n"
+                  "    receive {\n"
+                  "        Keep(activity) ->\n"
+                  "            keeping(kept <> [activity])\n"
+                  "      | Kept(reply) -> {\n"
+                  "            answer(reply, kept);\n"
+                  "            keeping(kept)\n"
+                  "        }\n"
+                  "    }\n"
+                  "\n"
+                  "fn activityOf(process : Process) : Option(Process.Activity) =\n"
+                  "    Option.map(Process.status(process), fn(status) = status.activity)\n"
+                  "\n"
+                  "// Whether the one process's status shows it `Calling`, its activity kept where "
+                  "it does.\n"
+                  "fn keptCalling(keeper : Address(Kept), statuses : List(Process.Status)) : Bool "
+                  "=\n"
+                  "    match statuses {\n"
+                  "        [Process.Status(activity = Process.Calling() as activity)] -> {\n"
+                  "            send(keeper, Keep(Some(activity)));\n"
+                  "            true\n"
+                  "        }\n"
+                  "      | _ ->\n"
+                  "            false\n"
+                  "    }\n"
+                  "\n"
+                  "// What the keeper kept, each activity named, a `Calling` of a wait in `Test` "
+                  "by whether its\n"
+                  "// `since` lies between `began` and `finished`.\n"
+                  "fn keptNames(keeper : Address(Kept), began : Int, finished : Int) : "
+                  "List(String) =\n"
+                  "    List.map(Option.withDefault(Address.call(keeper, Kept, 1000), []),\n"
+                  "             fn(activity) = match activity {\n"
+                  "                 Some(Process.Running) ->\n"
+                  "                     \"running\"\n"
+                  "               | Some(Process.Calling(callee = None, limited = true, =since)) "
+                  "->\n"
+                  "                     if since >= began && since <= finished then\n"
+                  "                         \"calling since the call\"\n"
+                  "                     else\n"
+                  "                         \"calling since another time\"\n"
+                  "               | other ->\n"
+                  "                     Io.show(other)\n"
+                  "             })\n"
+                  "\n"
+                  "let reaching = Test.Case(name = \"reaching\", run = fn() = {\n"
+                  "    let me = Process.current();\n"
+                  "    let keeper = spawn(fn() = keeping([]));\n"
+                  "    let server = spawn(stopped);\n"
+                  "    let looker = spawn(fn() = receive {\n"
+                  "        Poke -> {\n"
+                  "            let _ = Test.reaches([me], fn(statuses) = keptCalling(keeper, "
+                  "statuses), 5000);\n"
+                  "            send(server, Poke)\n"
+                  "        }\n"
+                  "      | Stop ->\n"
+                  "            Unit\n"
+                  "    });\n"
+                  "    let began = Clock.monotonic();\n"
+                  "    let result =\n"
+                  "        Test.reaches([Process.fromAddress(server)],\n"
+                  "                     fn(statuses) = {\n"
+                  "                         send(keeper, Keep(activityOf(Process.current())));\n"
+                  "                         if queued(statuses) == 1 then\n"
+                  "                             true\n"
+                  "                         else {\n"
+                  "                             send(looker, Poke);\n"
+                  "                             false\n"
+                  "                         }\n"
+                  "                     },\n"
+                  "                     5000);\n"
+                  "    let finished = Clock.monotonic();\n"
+                  "    Test.equal(#(result, keptNames(keeper, began, finished)),\n"
+                  "               #(Test.Passed, [\"running\", \"calling since the call\", "
+                  "\"running\"]))\n"
+                  "})\n"
+                  "\n"
+                  "let ending = Test.Case(name = \"ending\", run = fn() = {\n"
+                  "    let me = Process.current();\n"
+                  "    let keeper = spawn(fn() = keeping([]));\n"
+                  "    let worker = Process.fromAddress(spawn(working));\n"
+                  "    let _ = spawn(fn() = {\n"
+                  "        let _ = Test.reaches([me], fn(statuses) = keptCalling(keeper, "
+                  "statuses), 5000);\n"
+                  "        kill(worker)\n"
+                  "    });\n"
+                  "    let began = Clock.monotonic();\n"
+                  "    let ended = Test.ends(worker, 5000);\n"
+                  "    let finished = Clock.monotonic();\n"
+                  "    Test.equal(#(ended, keptNames(keeper, began, finished)),\n"
+                  "               #(Test.Passed, [\"calling since the call\"]))\n"
+                  "})\n"
+                  "\n"
+                  "let queuedKept = Test.Case(name = \"queuedKept\", run = fn() : Test.Result "
+                  "receiving Own = {\n"
+                  "    send(self(), Number(1));\n"
+                  "    send(self(), Number(2));\n"
+                  "    send(self(), Number(3));\n"
+                  "    let server = spawn(stopped);\n"
+                  "    let reached =\n"
+                  "        Test.reaches([Process.fromAddress(server)],\n"
+                  "                     fn(statuses) =\n"
+                  "                         if queued(statuses) == 1 then\n"
+                  "                             true\n"
+                  "                         else {\n"
+                  "                             send(server, Poke);\n"
+                  "                             false\n"
+                  "                         },\n"
+                  "                     5000);\n"
+                  "    let worker = Process.fromAddress(spawn(working));\n"
+                  "    kill(worker);\n"
+                  "    let ended = Test.ends(worker, 5000);\n"
+                  "    let own = Option.map(Process.status(Process.current()), fn(status) = "
+                  "status.queued);\n"
+                  "    let first = receive {\n"
+                  "        Number(n) -> n\n"
+                  "    };\n"
+                  "    let second = receive {\n"
+                  "        Number(n) -> n\n"
+                  "    };\n"
+                  "    let third = receive {\n"
+                  "        Number(n) -> n\n"
+                  "    };\n"
+                  "    Test.equal(#(reached, ended, own, [first, second, third]),\n"
+                  "               #(Test.Passed, Test.Passed, Some(3), [1, 2, 3]))\n"
+                  "})\n"]),
     ?assertEqual({0, ""}, {Status, Errors}),
     ?assertEqual(<<"reaching: passed\nending: passed\nqueuedKept: passed\n3 cases, 0 failed\n">>,
                  captured()).
@@ -8638,6 +8754,116 @@ finished_beside_a_gone_stream_test() ->
                       {env, [{"ERL_CRASH_DUMP_SECONDS", "0"}]}, binary, exit_status]),
     {Status, _} = host_written(Host, <<>>),
     ?assertEqual({143, {ok, <<"said\n">>}}, {Status, file:read_file(Err)}).
+
+%% report §12.3: a job's standard output answers each request a foreign
+%% function makes of it as the host's own output, its process `user`,
+%% answers it, the ones neither can write among them: text that is none, in
+%% either encoding, a format that does not take its argument, a function
+%% that raises, is not there or gives no text, and each of them in a list
+%% of requests, where the ones after it are not written. After every one of
+%% them it goes on. A host of its own asks both. A regression test: the
+%% first request it could not write ended the device, and every later write
+%% of the job's with it
+output_answers_as_the_hosts_test() ->
+    Format = fun(Encoding, Text, Arguments) ->
+                 {put_chars, Encoding, io_lib, format, [Text, Arguments]}
+             end,
+    Written = {put_chars, unicode, "text\n"},
+    Requests = [Written,
+                {put_chars, unicode, 5},
+                {put_chars, unicode, [foo]},
+                {put_chars, unicode, <<255>>},
+                {put_chars, unicode, [$a, 16#D800]},
+                {put_chars, latin1, <<"bytes\n">>},
+                {put_chars, latin1, 5},
+                {put_chars, latin1, [256]},
+                Format(unicode, "~s~n", ["sound"]),
+                Format(unicode, "~s~n", [5]),
+                Format(latin1, "~s~n", ["sound"]),
+                Format(latin1, "~s~n", [5]),
+                {put_chars, unicode, erlang, self, []},
+                {put_chars, latin1, erlang, self, []},
+                {put_chars, unicode, erlang, exit, [normal]},
+                {put_chars, unicode, ern_cli_gone, text, []},
+                {requests, []},
+                {requests, [Written, Written]},
+                {requests, [{requests, [Written]}, Format(unicode, "~s", [5]), Written]},
+                {requests, [{put_chars, unicode, 5}, Written]}],
+    %% what the host ends its own `user` for: an encoding it does not know,
+    %% and a list of requests that is none
+    Refused = [{put_chars, bogus, "text\n"}, Format(bogus, "text~n", []), {requests, foo},
+               {requests, [Written | foo]}, {requests, [foo, Written]}],
+    Dir = tmp(),
+    Answers = filename:join(Dir, "answers"),
+    Paths = lists:append([["-pa", filename:dirname(code:which(Module))]
+                          || Module <- [ern_out, ern_rt, ern_tty, ern_job_line]]),
+    Asks = lists:flatten(io_lib:format(
+               "Ask = fun(Device, Request) -> Ref = monitor(process, Device), "
+               "Device ! {io_request, self(), Ref, Request}, "
+               "receive {io_reply, Ref, Answer} -> demonitor(Ref, [flush]), Answer; "
+               "{'DOWN', Ref, _, _, Reason} -> {ended, Reason} end end, "
+               "ErrorDevice = ern_out:take(), Out = group_leader(), "
+               "Asked = [{Request, Ask(whereis(user), Request), Ask(Out, Request)} "
+               "|| Request <- ~w], "
+               "Refused = [{Request, Ask(Out, Request)} || Request <- ~w], "
+               "[] = ern_out:finish(ErrorDevice), "
+               "ok = file:write_file(~w, term_to_binary({Asked, Refused})), halt(0).",
+               [Requests, Refused, Answers])),
+    Host = open_port({spawn_executable, filename:join([code:root_dir(), "bin", "erl"])},
+                     [{args, ["-noshell", "-noinput" | Paths] ++ ["-eval", Asks]},
+                      {env, [{"ERL_CRASH_DUMP_SECONDS", "0"}]}, binary, stderr_to_stdout,
+                      exit_status]),
+    ?assertMatch({0, _}, host_written(Host, <<>>)),
+    {ok, Bytes} = file:read_file(Answers),
+    {Asked, Answered} = binary_to_term(Bytes),
+    ?assertEqual([{Request, HostAnswer} || {Request, HostAnswer, _} <- Asked],
+                 [{Request, Answer} || {Request, _, Answer} <- Asked]),
+    ?assertEqual([Request || {Request, ok, ok} <- Asked],
+                 [Written, {put_chars, latin1, <<"bytes\n">>}, Format(unicode, "~s~n", ["sound"]),
+                  Format(latin1, "~s~n", ["sound"]), {requests, []},
+                  {requests, [Written, Written]}]),
+    ?assertMatch([{error, _}, {error, _}, {error, _}, {error, _}, {error, _}],
+                 [Answer || {_, Answer} <- Answered]).
+
+%% report §12.3, §8.4: a foreign function that gives io:format a term its
+%% format does not take faults its caller with what the host raises, and
+%% what foreign code and the program print after it is written, under `ern
+%% run` and `ern test`, which counts its cases. Each runs through bin/ern,
+%% whose standard output is the job's own (ern_out). A regression test: the
+%% fault was `raised error:terminated`, a sound line after it faulted too,
+%% and `ern test` ended in an internal error
+foreign_print_fault_test_() ->
+    {timeout, 60, fun foreign_print_fault/0}.
+
+foreign_print_fault() ->
+    Dir = tmp(),
+    compiled_erlang(Dir ++ "/build", "ern_cli_prints", "line/1",
+                    "line(Text) -> io:format(\"~s~n\", [Text]), 'Unit'."),
+    write(Dir, "src/prints.ern",
+          "foreign fn number(n : Int) : Unit = \"ern_cli_prints:line/1\"\n"
+          "foreign fn text(s : String) : Unit = \"ern_cli_prints:line/1\"\n\n"
+          "export fn main() : Unit receiving Down = {\n"
+          "    let _ = monitor(Process.fromAddress(spawn(fn() = number(5))), fn(down) = down);\n"
+          "    receive { _ -> text(\"a sound line\") }\n"
+          "}\n\n"
+          "let bad = Test.Case(name = \"bad\", run = fn() = { number(5); Test.Passed })\n\n"
+          "let sound =\n"
+          "    Test.Case(name = \"sound\",\n"
+          "              run = fn() = { text(\"in the next case\"); Test.Passed })\n"),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    Written = fun(Job) ->
+                  os:cmd("bin/ern " ++ Job ++ " " ++ Dir ++ "/build/prints.erc 2>" ++ Dir
+                         ++ "/errors; echo $?")
+              end,
+    Fault = <<" faulted: foreign function ern_cli_prints:line/1 raised error:badarg\n">>,
+    ?assertEqual("a sound line\n0\n", Written("run")),
+    {ok, Errors} = file:read_file(Dir ++ "/errors"),
+    ?assertMatch({[_], nomatch},
+                 {binary:matches(Errors, Fault), binary:match(Errors, <<"REPORT">>)}),
+    Tested = Written("test"),
+    ?assertMatch({"bad: faulted: foreign function ern_cli_prints:line/1 raised error:badarg\n"
+                  ++ _, "in the next case\nsound: passed\n2 cases, 1 failed\n1\n"},
+                 {Tested, string:find(Tested, "in the next case")}).
 
 %% What a host of its own wrote on its standard output and its standard
 %% error, and the status it ended with.
@@ -9155,7 +9381,8 @@ module_cycle_test() ->
     Dir = tmp(),
     write(Dir, "a.ern", "export fn f() : Int = B.g()\n"),
     write(Dir, "b.ern", "export fn g() : Int = A.f()\n"),
-    ?assertEqual(1, ern(["build", "--build-root", Dir ++ "/build", Dir])).
+    ?assertEqual(refusal("build", "module cycle: A, B"),
+                 said(["build", "--build-root", Dir ++ "/build", Dir])).
 
 %% report §4.1, §11.1: a module cycle refused leaves nothing behind in the
 %% process that compiled. A regression test: the graph the order is found
@@ -9718,7 +9945,9 @@ emit_erl_test() ->
                                ern_job:shown(Dir ++ "/src/net/http.ern"), "\n"]),
     ?assertMatch({0, _}, binary:match(Source, Header)),
     ?assertNot(filelib:is_regular(Dir ++ "/build/net/http.erc")),
-    ?assertEqual(1, ern(["build", "--emit", "asm", Dir ++ "/src"])).
+    ?assertEqual(refusal("build", "--emit is not an option of ern build; ern build --help"
+                                  " describes the job"),
+                 said(["build", "--emit", "asm", Dir ++ "/src"])).
 
 %% report §11.1, §8.5: a top-level binding whose initializer is a ground
 %% term, a literal, a negated number literal, a constructor applied to
@@ -9869,6 +10098,116 @@ verbose_not_asked_test() ->
     end),
     ?assertEqual(<<"/33\ncounted: passed\n1 case, 0 failed\n">>, captured()).
 
+%% report §11.2: under `ern test --verbose` each case that runs, a test or
+%% a doc example, has a line on standard error as it begins, in its place
+%% among what the cases write there, its name as its own line writes it, a
+%% control character escaped; an example that is only compiled or refused
+%% runs nothing and has none. Standard output is the same with the flag and
+%% without. Written before the code: the job said the modules alone
+verbose_cases_test() ->
+    Dir = tmp(),
+    write(Dir, "src/shop.ern",
+          "/// The double.\n"
+          "/// ```ernest\n"
+          "/// Shop.double(4)\n"
+          "/// // => 8\n"
+          "/// ```\n"
+          "/// ```ernest\n"
+          "/// Shop.double(5)\n"
+          "/// ```\n"
+          "/// ```ernest\n"
+          "/// Shop.double(\"\")\n"
+          "/// // refused: type-mismatch\n"
+          "/// ```\n"
+          "/// ```ernest\n"
+          "/// Shop.double(6)\n"
+          "/// // => 13\n"
+          "/// ```\n"
+          "export fn double(n : Int) : Int = n * 2\n"
+          "\n"
+          "let opens = Test.Case(name = \"shop opens\", run = fn() = {\n"
+          "    Io.printlnError(\"open\");\n"
+          "    Test.Passed\n"
+          "})\n"
+          "\n"
+          "let rings = Test.Case(name = \"the \\u{7}bell\", run = fn() = {\n"
+          "    Io.printlnError(\"rung\");\n"
+          "    Test.Passed\n"
+          "})\n"),
+    Cases = <<"shop opens: passed\n"
+              "the \\u{7}bell: passed\n"
+              "Shop.double example 1: passed\n"
+              "Shop.double example 2: compiled\n"
+              "Shop.double example 3: refused\n"
+              "Shop.double example 4: failed: expected 13, got 12, differing at"
+              " character 2\n"
+              "6 cases, 1 failed\n">>,
+    in_directory(Dir, fun() ->
+        ?assertEqual({0, <<>>, <<>>}, streams_of(["build", "--build-root", "build", "src"])),
+        ?assertEqual({1, Cases,
+                      <<"read Shop from build/shop.erc\n"
+                        "began shop opens\n"
+                        "open\n"
+                        "began the \\u{7}bell\n"
+                        "rung\n"
+                        "began Shop.double example 1\n"
+                        "began Shop.double example 4\n">>},
+                     streams_of(["test", "--verbose", "build/shop.erc"])),
+        ?assertEqual({1, Cases, <<"open\nrung\n">>}, streams_of(["test", "build/shop.erc"]))
+    end).
+
+%% report §11.2, §11.8: the last case begun under `ern test --verbose` is
+%% the one a run that does not end waits in: its line is on standard error
+%% while the case runs, and is the last there once a signal has ended the
+%% run. Written before the code: standard error named no case
+verbose_case_that_waits_test_() ->
+    {timeout, 60, fun verbose_case_that_waits/0}.
+
+verbose_case_that_waits() ->
+    Dir = tmp(),
+    write(Dir, "src/beats.ern",
+          "type Msg = Beat(Int)\n"
+          "\n"
+          "fn beats() : Test.Result receiving Msg = {\n"
+          "    let _ = Clock.alarm(20, Beat);\n"
+          "    receive { Beat(_) -> beats() }\n"
+          "}\n"
+          "\n"
+          "let first = Test.Case(name = \"first\", run = fn() = Test.Passed)\n"
+          "\n"
+          "let second = Test.Case(name = \"second\", run = beats)\n"
+          "\n"
+          "let third = Test.Case(name = \"third\", run = fn() = Test.Passed)\n"),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    Run = open_port({spawn_executable, "/bin/sh"},
+                    [{args, ["-c", "exec bin/ern test --verbose \"$1\" 2>&1 >\"$2\"", "sh",
+                             Dir ++ "/build/beats.erc", Dir ++ "/out"]},
+                     exit_status, binary]),
+    {os_pid, ProcessNumber} = erlang:port_info(Run, os_pid),
+    Begun = written_until(Run, <<>>, <<"began second\n">>),
+    "" = os:cmd("kill -TERM " ++ integer_to_list(ProcessNumber)),
+    {Status, Written} = ended(Run, Begun),
+    ?assertEqual({143, iolist_to_binary(["read Beats from ", Dir, "/build/beats.erc\n"
+                                         "began first\n"
+                                         "began second\n"])},
+                 {Status, Written}),
+    ?assertEqual({ok, <<"first: passed\n">>}, file:read_file(Dir ++ "/out")).
+
+%% What Run wrote, Written its beginning, once it holds Text; a run that
+%% ends before fails the test.
+written_until(Run, Written, Text) ->
+    case binary:match(Written, Text) of
+        nomatch ->
+            receive
+                {Run, {data, Data}} ->
+                    written_until(Run, <<Written/binary, Data/binary>>, Text);
+                {Run, {exit_status, Status}} ->
+                    error({ended, Status, Written})
+            end;
+        _ ->
+            Written
+    end.
+
 %% report §11.1, §11, and docs/otp_bugs.md's report 3: a module whose type
 %% pass the host's compiler crashes in builds, compiled again without that
 %% pass (ern_compile:compiled/2), and the build says nothing, on standard
@@ -9898,9 +10237,10 @@ type_pass_crash_built_quietly_test() ->
 %% report §11.4, §11.1: `ern doc --verbose` says the source root and the
 %% build root first, then each module it read or compiled, of a single
 %% file as of a directory, a module compiled in memory by its source alone,
-%% since nothing is written, and then each document written. Written before
-%% the code: a file's job said nothing, and a directory's said the modules
-%% it read before the roots
+%% since nothing is written, and then each document written, `_index.md`
+%% last, also where the directory's sources have gone. Written before the
+%% code: a file's job said nothing, a directory's said the modules it read
+%% before the roots, and none said the index
 verbose_doc_test() ->
     Dir = verbose_tree(tmp()),
     in_directory(Dir, fun() ->
@@ -9922,7 +10262,19 @@ verbose_doc_test() ->
                              "read Store from lib/store.erc",
                              "wrote build/checked.md",
                              "wrote build/main.md",
-                             "wrote build/net/http.md"]), 0},
+                             "wrote build/net/http.md",
+                             "wrote build/_index.md"]), 0},
+                     standard_error_of(["doc", "--verbose", "--build-root", "build",
+                                        "--load-path", "lib", "src"])),
+        ok = file:del_dir_r("src"),
+        ok = file:make_dir("src"),
+        ?assertEqual({lines(["source root src",
+                             "build root build",
+                             "ern doc: src holds no .ern",
+                             "removed build/checked.md",
+                             "removed build/main.md",
+                             "removed build/net/http.md",
+                             "wrote build/_index.md"]), 0},
                      standard_error_of(["doc", "--verbose", "--build-root", "build",
                                         "--load-path", "lib", "src"]))
     end).
@@ -10443,8 +10795,11 @@ doc_test() ->
              "*Private to the module.*\n\nDocumented but private.\n">>),
     ?assertEqual(nomatch, binary:match(Output, <<"hidden">>)),
     %% a type error is reported as for a compilation
-    ?assertEqual(1, ern(["doc", "--source-root", Dir,
-                         write(Dir, "bad.ern", "export fn f() : Int = \"s\"\n")])).
+    ?assertMatch({_, 1, {_, _}},
+                 said_holding(["doc", "--source-root", Dir,
+                               write(Dir, "bad.ern", "export fn f() : Int = \"s\"\n")],
+                              <<"bad.ern:1:23: [type-mismatch] the body does not have the declared"
+                                " result type: expected Int, found String\n">>)).
 
 %% report §11.4, §5.10: a parameter written as a pattern is named by the
 %% name its `as` gives the whole, in parentheses or not, and by `_` where it
@@ -10727,7 +11082,8 @@ doc_compiles_another_builds_test() ->
         ?assertEqual({lines(["source root src", "build root build",
                              "read Main from build/main.erc",
                              "compiled Net.Http from src/net/http.ern",
-                             "wrote build/main.md", "wrote build/net/http.md"]), 0},
+                             "wrote build/main.md", "wrote build/net/http.md",
+                             "wrote build/_index.md"]), 0},
                      standard_error_of(["doc", "--verbose", "--build-root", "build", "src"]))
     end).
 
@@ -10743,7 +11099,8 @@ doc_root_test() ->
         ?assertEqual({lines(["source root src", "build root build", "doc root docs",
                              "read Main from build/main.erc",
                              "read Net.Http from build/net/http.erc",
-                             "wrote docs/main.md", "wrote docs/net/http.md"]), 0},
+                             "wrote docs/main.md", "wrote docs/net/http.md",
+                             "wrote docs/_index.md"]), 0},
                      standard_error_of(["doc", "--verbose", "--build-root", "build",
                                         "--doc-root", "docs", "src"])),
         ?assertEqual({0, <<>>}, said(["doc", "--man", "--build-root", "build",
@@ -11891,11 +12248,12 @@ synopses_are_the_reports_test_() ->
 
 %% report §11.1, §11.2, §11.4, §11.9: `--help` says the source root's
 %% default, the working directory, the directory given or the root
-%% package's `src` for `ern build` and `ern doc`, and the root package's
-%% `src` or the working directory for `ern shell`; and the build root's,
-%% the source root or the root package's `build` where the source root is
-%% its `src`, for `ern build` and `ern doc`; and the doc root's, the build
-%% root, for `ern doc` (§11.7). A regression test, written after the code,
+%% package's `src` for `ern build` and `ern doc`, and for `ern shell` the
+%% root package's `src`, then, given a file, the root of its module where
+%% that holds the file's source, then the working directory; and the build
+%% root's, the source root or the root package's `build` where the source
+%% root is its `src`, for `ern build` and `ern doc`; and the doc root's, the
+%% build root, for `ern doc` (§11.7). A regression test, written after the code,
 %% of the source root's text, which the build's and the doc's said none
 %% of, and of the build's build root; the doc's build root was held before
 %% its code. It does not cover the defaults themselves, which §11.1's,
@@ -11914,8 +12272,9 @@ source_root_default_said_test_() ->
      || {Job, Option, Said} <-
             [{"build", "--source-root", SourceRoot}, {"doc", "--source-root", SourceRoot},
              {"shell", "--source-root", "where the shell finds a module's source;"
-                                        " default: the root package's src, or the working"
-                                        " directory"},
+                                        " default: the root package's src, for a file"
+                                        " the root of its module where that holds its"
+                                        " source, or the working directory"},
              {"build", "--build-root", "where the compiled tree goes; " ++ Build},
              {"doc", "--build-root", "where a current .erc is read from; " ++ Build},
              {"doc", "--doc-root", "where a directory's documents or pages go; default: the"
@@ -11946,40 +12305,9 @@ options_test() ->
     ?assertEqual(refusal("build", "-o is not an option of ern build; ern build --help describes"
                                   " the job"),
                  said(["build", "-o", "x", example("hello.ern")])),
-    ?assertEqual({1, <<"ern build: a file or a directory is required; ern build --help describes"
-                       " the job\n">>},
-                 said(["build"])),
     ?assertEqual(0, ern(["--version"])),
     ?assertEqual(0, ern(["--help"])),
     [?assertEqual(0, ern([Job, "--help"])) || Job <- jobs()].
-
-%% report §11: a job's `--help` stands alone, as `ern --help` does; the
-%% option parser's refusals are written in the usage's words, an option
-%% given no value with its metavariable, one the job does not take with
-%% the jobs that take it, and words the job does not take counted. A
-%% regression test, written after the code: `ern build --help x.ern`
-%% printed the help, and the refusals were the vendored parser's own,
-%% `missing option argument: --build-root <build_root>`
-job_words_test() ->
-    Alone = <<"ern build: --help stands alone: ern build --help\n">>,
-    Help = fun(Job) -> ["; ern ", Job, " --help describes the job\n"] end,
-    Refused = [{["build", "--help", "x.ern"], Alone},
-               {["build", "x.ern", "--help"], Alone},
-               {["build", "--build-root"],
-                ["ern build: --build-root takes a value: --build-root build-root", Help("build")]},
-               {["build", "--check", "x.ern"],
-                <<"ern build: --check is not an option of ern build; ern format takes it\n">>},
-               {["build", "--doc-root", "docs", "x.ern"],
-                <<"ern build: --doc-root is not an option of ern build; ern doc takes it\n">>},
-               {["build", "a.ern", "b.ern"],
-                ["ern build: one file or directory is taken, and 2 were given", Help("build")]},
-               {["test", "a.erc", "b.erc"],
-                ["ern test: one .erc or directory is taken, and 2 were given", Help("test")]},
-               {["shell", "a.erc", "b.erc"],
-                ["ern shell: one .erc or none is taken, and 2 were given", Help("shell")]},
-               {["run"], ["ern run: a .erc is required, or --config-dir for a bare node",
-                          Help("run")]}],
-    [?assertEqual({1, iolist_to_binary(Text)}, said(Args)) || {Args, Text} <- Refused].
 
 %% report §11: the first word is the job, and none is refused with the jobs
 %% named and `ern --help`, which describes them; an empty first word is
@@ -11995,55 +12323,29 @@ job_first_test() ->
                   said([Word, "x.ern"]))
      || Word <- ["compile", "help"]].
 
-%% report §11: a compiled module given first is refused with the job that
-%% runs it, an option before the job with where it goes, and a spelling of
-%% an earlier toolchain as any word that is no job or no option of the job
-%% is. A regression test of the last: an earlier spelling was refused with
-%% the one that replaced it, which the log's *A Release Carries No
-%% History* took out
-first_words_test() ->
-    File = example("hello.ern"),
-    Refused = [{["x.erc"],
-                <<"ern: the job comes first: ern run x.erc; ern --help describes the jobs\n">>},
-               {["--load-path", "d", "x.erc"],
-                <<"ern: --load-path comes after the job: ern <job> --load-path; ern --help"
-                  " describes the jobs\n">>},
-               {["--shell"], <<"ern: no job --shell; the jobs are">>},
-               {["build", "--out-dir", "b", File],
-                <<"ern build: --out-dir is not an option of ern build; ern build --help describes"
-                  " the job\n">>}],
-    [?assertMatch({_, 1, {_, _}}, said_holding(Args, Text)) || {Args, Text} <- Refused],
-    ?assertEqual(nomatch, said_text(<<"is now">>)).
-
 %% report §11, §11.7: the compiled module given first is written into the
 %% help's `ern run` as a word a shell reads back as the path, between single
 %% quotes where it holds a space; one that needs none, as it is, is
-%% first_words_test's. A regression test: the path was written bare
+%% form_refusals_name_the_help_test's. A regression test: the path was written bare
 first_word_quoted_test() ->
     ?assertEqual({1, <<"ern: the job comes first: ern run 'my prog.erc'; ern --help describes"
                        " the jobs\n">>},
                  said(["my prog.erc"])).
 
-%% report §11.2: `--main` without a file is refused, as it names a function
-%% of the file; a regression test, the option having been ignored
-shell_main_without_file_test() ->
-    ?assertEqual(1, ern_err(["shell", "--main", "bar"])),
-    ?assertMatch({_, _}, said_text(<<"ern shell: --main names the function to spawn from"
-                                     " the file the shell loads, and no file is given">>)).
-
 %% report §11.2 *The attached shell*: `--attach` takes no file, `--main`,
-%% `--load-path` or `--libs-dir`, each refused naming the option, and needs
-%% `--config-dir`, each refused before a node starts. A regression test,
-%% written after the code
+%% whatever it names, `--load-path` or `--libs-dir`, each refused naming the
+%% option before a node starts; that it needs `--config-dir` is
+%% form_refusals_name_the_help_test's. A regression test, written after the
+%% code
 shell_attach_refused_test() ->
     Dir = tmp(),
     Attach = ["shell", "--config-dir", Dir, "--attach", "b"],
-    Refused = [{["shell", "--attach", "b"],
-                "--attach needs --config-dir, which lists the peer it names"},
-               {Attach ++ ["a.erc"],
+    Refused = [{Attach ++ ["a.erc"],
                 "a file is not taken with --attach: the node's program runs there, and :load"
                 " loads a module"},
                {Attach ++ ["--main", "b"],
+                "--main is not taken with --attach: the node's program runs there"},
+               {Attach ++ ["--main", "a-b"],
                 "--main is not taken with --attach: the node's program runs there"},
                {Attach ++ ["--load-path", Dir],
                 "--load-path is not taken with --attach: the load path is the node's"},
@@ -12054,31 +12356,22 @@ shell_attach_refused_test() ->
                   said(Args))
      || {Args, Line} <- Refused].
 
-%% report §11: an option is matched by its whole name, a flag takes no
-%% value, and `--version` and `--help` stand alone. A regression test:
-%% `--emit-erl=x` was taken for `--emit`
-option_words_test() ->
-    Refused = [{["run", "--errors", "short", "a.erc"],
-                <<"ern run: --errors is not an option of ern run; ern run --help describes the"
-                  " job\n">>},
-               {["build", "--emit-erl=x", "a.ern"],
-                <<"--emit-erl=x: --emit-erl takes no value; ern build --help describes the"
-                  " job\n">>},
-               {["--version", "--help"],
-                <<"ern: --version stands alone: ern --version; ern --help describes the jobs\n">>},
-               {["-v"], <<"ern: no job -v; the jobs are">>},
-               {["--load-path=d", "x.erc"],
-                <<"ern: --load-path comes after the job: ern <job> --load-path; ern --help"
-                  " describes the jobs\n">>}],
-    [?assertMatch({_, 1, {_, _}}, said_holding(Args, Text)) || {Args, Text} <- Refused].
-
 %% report §11, §11.7: a refusal of the form of a command line, its job, an
 %% option, the form of an option's value, options given together or the
 %% count of its arguments, ends by naming the help, `ern <job> --help`
 %% after the job and `ern --help` before it, or names the help in its own
 %% words, or, for an option another job takes, that job; and nothing is
-%% written after it, the usage that followed it gone. Written before the
-%% code, which wrote the job's usage after it
+%% written after it, the usage that followed it gone. An option is matched
+%% by its whole name, given once, a `-path` one excepted, with its value as
+%% the next word and never an empty one; a flag takes no value, `--help`
+%% and `--version` before the job among them. An option the job does not
+%% take, one of an earlier toolchain among them, is refused as any word is.
+%%
+%% Written before the code, which wrote the job's usage after a refusal,
+%% and a regression test: `--emit-erl=x` was taken for `--emit`, a repeat
+%% took its first value, `ern build --help x.ern` printed the help, an
+%% earlier spelling was refused with the one that replaced it, and `ern
+%% --help=x` with where the option goes after the job
 form_refusals_name_the_help_test() ->
     Dir = tmp(),
     Node = filename:join(Dir, "node"),
@@ -12089,20 +12382,35 @@ form_refusals_name_the_help_test() ->
     Help = fun(Job, Text) -> ["ern ", Job, ": ", Text, "; ern ", Job, " --help describes the job"]
            end,
     Jobs = fun(Text) -> ["ern: ", Text, "; ern --help describes the jobs"] end,
+    NoJob = fun(Word) ->
+                ["ern: no job ", Word, "; the jobs are build, doc, format, run, test, shell,"
+                 " config, reload, stop, unpack, install and uninstall; ern --help describes them"]
+            end,
     Refused = [{[], Jobs("a job is required")},
                {["x.erc"], Jobs("the job comes first: ern run x.erc")},
                {["--load-path", "d", "x.erc"],
                 Jobs("--load-path comes after the job: ern <job> --load-path")},
                {["--version", "--help"], Jobs("--version stands alone: ern --version")},
                {["--help", "x"], "ern: --help stands alone: ern --help, or ern <job> --help"},
-               {["compile"],
-                "ern: no job compile; the jobs are build, doc, format, run, test, shell, config,"
-                " reload, stop, unpack, install and uninstall; ern --help describes them"},
+               {["--help=x"], Jobs("--help=x: --help takes no value")},
+               {["--version=1"], Jobs("--version=1: --version takes no value")},
+               {["--load-path=d", "x.erc"],
+                Jobs("--load-path comes after the job: ern <job> --load-path")},
+               {["--shell"], NoJob("--shell")},
+               {["-v"], NoJob("-v")},
+               {["compile"], NoJob("compile")},
                {["build", "--help", "x.ern"], "ern build: --help stands alone: ern build --help"},
+               {["build", "x.ern", "--help"], "ern build: --help stands alone: ern build --help"},
                {["build", "--bogus", "x.ern"],
                 Help("build", "--bogus is not an option of ern build")},
+               {["build", "--out-dir", "b", "x.ern"],
+                Help("build", "--out-dir is not an option of ern build")},
+               {["run", "--errors", "short", "a.erc"],
+                Help("run", "--errors is not an option of ern run")},
                {["build", "--check", "x.ern"],
                 "ern build: --check is not an option of ern build; ern format takes it"},
+               {["build", "--doc-root", "docs", "x.ern"],
+                "ern build: --doc-root is not an option of ern build; ern doc takes it"},
                {["build", "--build-root"],
                 Help("build", "--build-root takes a value: --build-root build-root")},
                {["build", "--build-root=b", "x.ern"],
@@ -12112,9 +12420,15 @@ form_refusals_name_the_help_test() ->
                 Help("build", "--emit-erl=x: --emit-erl takes no value")},
                {["build", "--build-root", "a", "--build-root", "b", "x.ern"],
                 Help("build", "--build-root is given more than once")},
+               {["run", "--main", "b", "--main", "c", "x.erc"],
+                Help("run", "--main is given more than once")},
+               {["build", "--emit-erl", "--emit-erl", "x.ern"],
+                Help("build", "--emit-erl is given more than once")},
                {["build", "--build-root", "", "x.ern"],
                 Help("build", "--build-root is given an empty value")},
                {["build"], Help("build", "a file or a directory is required")},
+               {["build", "a.ern", "b.ern"],
+                Help("build", "one file or directory is taken, and 2 were given")},
                {["doc", "a.ern", "b.ern"],
                 Help("doc", "one file or directory is taken, and 2 were given")},
                {["doc", "--doc-root", Dir, Main],
@@ -12124,6 +12438,8 @@ form_refusals_name_the_help_test() ->
                 Help("doc", "--build-root is not taken with a .erc: its document is read from"
                             " the file alone")},
                {["test"], Help("test", "a .erc or a directory is required")},
+               {["test", "a.erc", "b.erc"],
+                Help("test", "one .erc or directory is taken, and 2 were given")},
                {["format"], Help("format", "a file, a directory or - is required")},
                {["format", "-", "x.ern"], Help("format", "- stands alone, for standard input")},
                {["run"], Help("run", "a .erc is required, or --config-dir for a bare node")},
@@ -12152,6 +12468,8 @@ form_refusals_name_the_help_test() ->
                 Help("config", "--listen is not address:port: 8655")},
                {["reload"],
                 Help("reload", "--config-dir is required: it names the configuration directory")},
+               {["reload", "--config-dir", Node, "x"],
+                Help("reload", "no argument is taken, and 1 was given")},
                {["stop", "--config-dir", Node, "x", "y"],
                 Help("stop", "no argument is taken, and 2 were given")},
                {["unpack", "x"], Help("unpack", "no argument is taken, and 1 was given")}],
@@ -12159,23 +12477,6 @@ form_refusals_name_the_help_test() ->
      || {Args, Line} <- Refused],
     [?assertNotEqual(nomatch, binary:match(iolist_to_binary(Line), [<<"--help">>, <<" takes it">>]))
      || {_, Line} <- Refused].
-
-%% report §11: an option is given once, a `-path` one excepted, with its
-%% value as the next word, and never an empty one. A regression test: a
-%% repeat took its first value, and `--name=value` and an empty value were
-%% accepted
-option_spellings_test() ->
-    Refused = [{["build", "--build-root", "a", "--build-root", "b", "x.ern"],
-                <<"ern build: --build-root is given more than once">>},
-               {["run", "--main", "b", "--main", "c", "x.erc"],
-                <<"ern run: --main is given more than once">>},
-               {["build", "--emit-erl", "--emit-erl", "x.ern"],
-                <<"ern build: --emit-erl is given more than once">>},
-               {["build", "--build-root=b", "x.ern"],
-                <<"--build-root=b: an option's value is the next word, --build-root value">>},
-               {["build", "--build-root", "", "x.ern"],
-                <<"ern build: --build-root is given an empty value">>}],
-    [?assertMatch({_, 1, {_, _}}, said_holding(Args, Text)) || {Args, Text} <- Refused].
 
 %%
 %% A module's place and its build, report §11.1, §11.2
@@ -12417,9 +12718,10 @@ load_path_test() ->
     ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
     ok = filelib:ensure_dir(Dir ++ "/lib/net/http.erc"),
     ok = file:rename(Dir ++ "/build/net/http.erc", Dir ++ "/lib/net/http.erc"),
-    ?assertEqual(1, ern(["run", Dir ++ "/build/main.erc"])),
-    ?assertEqual(0, ern(["run", "--load-path", Dir ++ "/lib", Dir ++ "/build/main.erc"])),
-    ?assertEqual(<<"GET /\n">>, captured()).
+    ?assertEqual(refusal("run", "no module Net.Http, which Main names, on the load path"),
+                 said(["run", Dir ++ "/build/main.erc"])),
+    ?assertEqual({0, <<"GET /\n">>},
+                 said(["run", "--load-path", Dir ++ "/lib", Dir ++ "/build/main.erc"])).
 
 %% report §11.2: `ern run --verbose` and `ern test --verbose` say on
 %% standard error each module they read, as they read it, with its file
@@ -12443,17 +12745,21 @@ verbose_run_test() ->
                      standard_error_of(["run", "--verbose", "--load-path", "lib",
                                         "build/main.erc"])),
         ?assertEqual({lines(["read Checked from build/checked.erc",
-                             "read Store from lib/store.erc"]), 0},
+                             "read Store from lib/store.erc",
+                             "began counted"]), 0},
                      standard_error_of(["test", "--verbose", "--load-path", "lib",
                                         "build/checked.erc"])),
         ?assertEqual({lines(["read Checked from build/checked.erc",
                              "read Store from lib/store.erc",
+                             "began counted",
                              "read Main from build/main.erc",
                              "read Net.Http from build/net/http.erc"]), 0},
                      standard_error_of(["test", "--verbose", "--load-path", "lib", "build"]))
     end),
     Bool = filename:join(ern_prelude:stdlib_directory(), "bool.erc"),
-    ?assertEqual({"", 0}, standard_error_of(["test", "--verbose", Bool])),
+    ?assertEqual({lines(["began module Bool example 1",
+                         "began compare(Bool, Bool) example 1"]), 0},
+                 standard_error_of(["test", "--verbose", Bool])),
     %% the library's module has no tests, and its doc examples run
     ?assertMatch(<<"/33\ncounted: passed\n1 case, 0 failed\nChecked\ncounted: passed\n"
                    "1 case, 0 failed\nmodule Bool example 1: passed\n", _/binary>>,
@@ -12478,7 +12784,9 @@ example_load_held_test() ->
         ?assertEqual(0, ern(["build", "--build-root", "build", "src"])),
         ?assertEqual({lines(["read ExDoc from build/ex_doc.erc",
                              "read ExShared from build/ex_shared.erc",
-                             "read ExUser from build/ex_user.erc"]), 0},
+                             "began ExDoc.one example 1",
+                             "read ExUser from build/ex_user.erc",
+                             "began uses shared"]), 0},
                      standard_error_of(["test", "--verbose", "build"]))
     end).
 
@@ -12572,23 +12880,54 @@ main_option_qualified_refused_test() ->
                          {"A.B.other", "other"}]].
 
 %% report §11.2, Appendix A: --main is an ident, and anything else is
-%% refused as the form of an option's value before any module is looked
-%% for, naming the metavariable where no name can be written for it. A
-%% regression test: a segment past the host's limit on a name ended the
-%% job as a failure of ern itself, and a path or an empty segment was
-%% looked for on the load path
+%% refused as the form of an option's value, naming the metavariable where
+%% no name can be written for it, with the rest of the command line: by
+%% `ern run` and `ern shell` before the file is looked for or read, one
+%% that is not there and one that is no compiled module, and before a
+%% manifest is read, one that is not JSON. A regression test: a segment
+%% past the host's limit on a name ended the job as a failure of ern
+%% itself, a path or an empty segment was looked for on the load path, and
+%% the file's refusal or the manifest's came first
 main_option_checked_test() ->
-    Dir = pair(tmp()),
-    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
-    lists:foreach(fun(Main) ->
-                      ?assertEqual({Main, 1},
-                                   {Main, ern_err(["run", "--main", Main,
-                                                   Dir ++ "/build/main.erc"])}),
-                      ?assertMatch({_, _},
-                                   said_text(<<"--main takes the function's name: --main"
-                                               " name; ern run --help describes the job\n">>))
-                  end, [lists:duplicate(300, $a), "../../etc.main", "A..b", "main ", "Main. main",
-                        "if", "Other", "main.main", "Main.main//x", ""]).
+    Dir = tmp(),
+    write(Dir, "junk.erc", "junk"),
+    write(Dir, "broken/package.conf", "{"),
+    Checked = fun(File) ->
+                  [?assertEqual({Main, refusal(Job, "--main takes the function's name: --main "
+                                                    ++ Name ++ "; ern " ++ Job
+                                                    ++ " --help describes the job")},
+                                {Main, said([Job, "--main", Main, File])})
+                   || Job <- ["run", "shell"],
+                      {Main, Name} <- [{"Main.check", "check"}
+                                       | [{Bad, "name"}
+                                          || Bad <- [lists:duplicate(300, $a), "../../etc.main",
+                                                     "A..b", "main ", "Main. main", "if", "Other",
+                                                     "main.main", "Main.main//x"]]]]
+              end,
+    in_directory(Dir, fun() -> Checked("none.erc"), Checked("junk.erc") end),
+    in_directory(Dir ++ "/broken", fun() -> Checked("none.erc") end).
+
+%% report §8.5, §11.2: an initializer that faults before the shell begins is
+%% said as `ern run` says it, its time first where standard error is
+%% neither a terminal nor a journal, the cause in Ernest's escape and the
+%% trace beneath, and ends the shell with status 1. Each runs through
+%% bin/ern, its standard error a file. A regression test: the shell's line
+%% had no time
+shell_initializer_fault_stamped_test() ->
+    Dir = tmp(),
+    Source = write(Dir, "main.ern", "let bad : Int = fault(\"a\\nb\")\n\n"
+                                    "export fn main() : Unit =\n    Io.println(Io.show(bad))\n"),
+    ?assertEqual(0, ern(["build", "--source-root", Dir, Source])),
+    Said = fun(Job) ->
+               Status = os:cmd("bin/ern " ++ Job ++ " " ++ Dir ++ "/main.erc </dev/null 2>" ++ Dir
+                               ++ "/errors >/dev/null; echo $?"),
+               {ok, Errors} = file:read_file(Dir ++ "/errors"),
+               {Status, re:replace(Errors, "^\\d{4}-\\d\\d-\\d\\dT[0-9:.]{12}Z ", "Z ",
+                                   [multiline, global, {return, binary}])}
+           end,
+    Line = {"1\n", <<"Z Main.bad:1 faulted: a\\nb\n    Main.bad:1\n">>},
+    ?assertEqual(Line, Said("run")),
+    ?assertEqual(Line, Said("shell")).
 
 %% report §8.1, §11.2: an entry point is an exported fn of type
 %% `() -> Unit`, receiving or not; a function of another shape
@@ -12674,7 +13013,7 @@ init_only_dependencies_test() ->
     ?assertEqual(<<"hello, world\nLib.Boom.boom:2 faulted: division by zero\n">>,
                  untraced(captured())).
 
-%% report §7.3, §8.6, §11.2: a faulting main is status 1
+%% report §7.3, §8.6, §11.2: a faulting main is its line and status 1
 fault_status_test() ->
     Dir = tmp(),
     File = write(Dir, "boom.ern",
@@ -12683,7 +13022,8 @@ fault_status_test() ->
                  "    Io.println(Int.toString(1 / z))\n"
                  "}\n"),
     ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
-    ?assertEqual(1, ern(["run", filename:join(Dir, "boom.erc")])).
+    ?assertEqual(1, ern_err(["run", filename:join(Dir, "boom.erc")])),
+    ?assertEqual(<<"Boom.main faulted: division by zero\n">>, untraced(captured())).
 
 %% report §8.6, §11.2: the program ends when its entry process is killed,
 %% printing `killed` after its site, as a fault's line names it, with
@@ -12704,13 +13044,17 @@ killed_entry_test() ->
     ?assertEqual(1, ern_err(["run", filename:join(Dir, "main.erc")])),
     ?assertEqual(<<"Main.main killed\n">>, captured()).
 
-%% report §11.2: the file must lie at the path of its namespace
+%% report §11.2: the file must lie at the path of its namespace, and one
+%% that does not is refused by the namespace it holds
 misplaced_module_test() ->
     Dir = pair(tmp()),
     ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
     ok = file:rename(Dir ++ "/build/net/http.erc", Dir ++ "/build/http.erc"),
-    ?assertEqual(1, ern(["run", Dir ++ "/build/http.erc"])),
-    ?assertEqual(1, ern(["run", Dir ++ "/build/nothing.erc"])).
+    ?assertEqual(refusal("run", Dir ++ "/build/http.erc is not at the path of its namespace"
+                                " Net.Http"),
+                 said(["run", Dir ++ "/build/http.erc"])),
+    ?assertEqual(refusal("run", Dir ++ "/build/nothing.erc: no such file or directory"),
+                 said(["run", Dir ++ "/build/nothing.erc"])).
 
 %% report §12.5, §11.2: a run given `--config-dir` has a configuration
 %% directory, a key and peers, and its host the launcher boots with the
@@ -13727,7 +14071,8 @@ given_path_last_link_test() ->
 %% report §11: an empty word names nothing, a job's argument among them, and
 %% resolving it does not make it the working directory, which holds a
 %% module. A regression test, written after the code; an option's empty
-%% value is refused before it is resolved, which option_spellings_test holds
+%% value is refused before it is resolved, which
+%% form_refusals_name_the_help_test holds
 given_path_empty_test() ->
     linked(fun() ->
                    write(".", "given.ern", hello()),

@@ -3584,7 +3584,9 @@ $ ern install
 ern install: leaf 1.2.0 is installed
 ```
 
-An installation holds one version of a package. `ern install` of another version replaces the installed one, and builds again each installed package that uses the package. Where that build fails, the version that stood is put back. `ern uninstall leaf` takes the package out, its pages with it:
+A user who may not write the installation gets the same line where each package is built, and nothing is built then.
+
+An installation holds one version of a package. `ern install` of another version replaces the installed one and says so, `ern install: leaf 1.3.0 is installed in place of 1.2.0`. It builds again each installed package that uses the package. Where that build fails, the version that stood is put back. `ern uninstall leaf` takes the package out, its pages with it:
 
 ```console
 $ ern uninstall leaf

@@ -98,7 +98,8 @@
 %% Path}`, the `{build_root, Path}` its `--build-root` names or the
 %% `{doc_root, Path}` its `--doc-root` names; or by `"install"` or
 %% `"uninstall"`, given no path but, where the job entered a package,
-%% `{entered, {Name, Stays}}`, its name and what stays where it is refused.
+%% `{entered, {Name, Stays}}`, its name and what stays where it is refused;
+%% a file of it is named as ern_job:shown/1 names it.
 %% The job's load path takes each named package's build, and its `ebin` too
 %% where the job runs code.
 %%
@@ -429,7 +430,7 @@ said(#package{manifest = Manifest, lib = Lib, installation = Installed, named = 
 
 placed_at(Lib, Package, Installed) ->
     case {linked_from(Lib, Package), Installed} of
-        {[], true} -> [" at ", ern_job:shown(Package)];
+        {[], true} -> [" at ", ern_job:shown_in_place(Package)];
         {Linked, _} -> Linked
     end.
 
@@ -932,7 +933,7 @@ unmet_text({installed, _}, Needed, none) ->
 %% its path as §11.5 writes one. A package that holds no name `src` has no
 %% module, and a `src` that reaches no directory is refused in their place.
 modules_outside(Name, Package) ->
-    Src = ern_job:shown(filename:join(Package, "src")),
+    Src = filename:join(Package, "src"),
     {ok, Provided} = ern_namespace:segment(Name),
     case {file:read_link_info(Src, [raw]), file:read_file_info(Src)} of
         {{error, enoent}, _} ->
@@ -948,9 +949,9 @@ modules_outside(Name, Package) ->
                 throw:{cli_error, Refusal} -> [Refusal]
             end;
         {{ok, _}, _} ->
-            [Src ++ ": not a directory"];
+            [ern_job:shown(Src) ++ ": not a directory"];
         {{error, Error}, _} ->
-            [Src ++ ": " ++ file:format_error(Error)]
+            [ern_job:shown(Src) ++ ": " ++ file:format_error(Error)]
     end.
 
 is_provided(Source, Src, Name) ->

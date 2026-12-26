@@ -144,8 +144,8 @@ no_source_said(Job, Dir, ErrorDevice) ->
 %% Report §11.1: --verbose's lines of the source root and the build root a
 %% build took.
 said_roots(SourceRoot, BuildRoot, Say) ->
-    Say(["source root ", ern_job:shown(SourceRoot)]),
-    Say(["build root ", ern_job:shown(BuildRoot)]).
+    Say(["source root ", ern_job:shown_in_place(SourceRoot)]),
+    Say(["build root ", ern_job:shown_in_place(BuildRoot)]).
 
 %% Report §11.4, §11.1, §11.9: --verbose's first lines of `ern doc` over a
 %% source, the roots it took, the doc root after them where `--doc-root`
@@ -2799,8 +2799,8 @@ emitted({memory, _}, #build_module{namespace = Namespace, file = File},
 %% Report §11.1: --verbose's line of a module compiled, `compiled Net.Http
 %% from src/net/http.ern to build/net/http.erc`.
 compiled_line(#build_module{namespace = Namespace, file = File}, Written) ->
-    ["compiled ", ern_namespace:text(Namespace), " from ", ern_job:shown(File), " to ",
-     ern_job:shown(Written)].
+    ["compiled ", ern_namespace:text(Namespace), " from ", ern_job:shown_in_place(File), " to ",
+     ern_job:shown_in_place(Written)].
 
 %% Report §11.1: the interfaces a module is checked against, which its
 %% `.erc` records: those of the modules its source names, Dependencies, and of
@@ -3139,7 +3139,7 @@ recorded_uses(Namespace, DependencyRoots, SourceRoot, Say) ->
                     case is_this_build(Chunk) of
                         true ->
                             Say(["read ", ern_namespace:text(Namespace), " from ",
-                                 ern_job:shown(Erc)]),
+                                 ern_job:shown_in_place(Erc)]),
                             [Dependency || {Dependency, _} <- DependencyHashes];
                         false ->
                             []

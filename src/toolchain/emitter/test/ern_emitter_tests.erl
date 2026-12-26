@@ -1493,19 +1493,10 @@ docs_chunk_shape_test() ->
                "    /// across\n"
                "    x : Int)\n"
                "export fn Shape.negate(shape : Shape) : Shape = shape\n">>,
-    {ok, Typed, Interface, Env} = ern_typecheck:check_string(['Shapes'], Source),
-    Build = #{source_hash => <<>>, deps => [], source => <<"shapes.ern">>},
-    {ok, _, Beam} = ern_compile:compile(['Shapes'], Typed, Interface, Env, Build),
-    {ok, Docs} = ern_docs:read(Beam),
+    {Docs, Read} = docs_rewritten(Source),
     {docs_v1, _, ernest, _, _, _, [Type, Negate]} = Docs,
     {_, _, _, _, #{items := [Dot, #{fields := [Field]} = At]} = TypeMeta} = Type,
     {_, _, _, _, #{member := Member} = NegateMeta} = Negate,
-    {ok, _, Chunks} = beam_lib:all_chunks(Beam),
-    Read = fun(Written) ->
-               Chunk = {"Docs", term_to_binary(Written)},
-               {ok, Forged} = beam_lib:build_module(lists:keyreplace("Docs", 1, Chunks, Chunk)),
-               ern_docs:read(Forged)
-           end,
     Entry = fun(Changed) -> setelement(7, Docs, [Changed]) end,
     Item = fun(Changed) -> Entry(setelement(5, Type, TypeMeta#{items := [Dot, Changed]})) end,
     ?assertEqual({ok, Docs}, Read(Docs)),
@@ -1525,6 +1516,60 @@ docs_chunk_shape_test() ->
                     Item(At#{fields := [Field#{doc := 1}]}),
                     Entry(setelement(5, Negate, NegateMeta#{params := [<<"shape">>]})),
                     Entry(setelement(5, Negate, NegateMeta#{member := Member#{heading := 1}}))]].
+
+%% report §11.1, §2.1: a documentation chunk that holds a character no
+%% source holds is another compiler's, in the module's text, a
+%% declaration's, a constructor's, a field's, a signature, a heading and a
+%% name alike; one that holds a tab, a line break or a letter of any script
+%% is this compiler's. Written before the code, which wrote each to the
+%% terminal as it stood
+docs_chunk_characters_test() ->
+    Source = <<"//! The module, größe\tand\n"
+               "//! `日本`.\n\n"
+               "/// A shape.\n"
+               "export type Shape = Dot | At(\n"
+               "    /// across\n"
+               "    x : Int)\n"
+               "export fn Shape.negate(shape : Shape) : Shape = shape\n"/utf8>>,
+    {Docs, Read} = docs_rewritten(Source),
+    {docs_v1, _, ernest, _, _, _, [Type, Negate]} = Docs,
+    {Key, _, _, _, #{items := [Dot, #{fields := [Field]} = At]} = TypeMeta} = Type,
+    {_, _, _, _, #{member := Member} = NegateMeta} = Negate,
+    Entry = fun(Changed) -> setelement(7, Docs, [Changed]) end,
+    Item = fun(Changed) -> Entry(setelement(5, Type, TypeMeta#{items := [Dot, Changed]})) end,
+    ?assertEqual({ok, Docs}, Read(Docs)),
+    Other = {error, "the documentation chunk is of another compiler version"},
+    [begin
+         Text = <<"a", Char/utf8, "b">>,
+         Name = binary_to_atom(Text),
+         [?assertEqual({Written, Other}, {Written, Read(Written)})
+          || Written <- [setelement(5, Docs, #{<<"en">> => Text}),
+                         Entry(setelement(1, Type, setelement(2, Key, Name))),
+                         Entry(setelement(3, Type, [<<"type Shape">>, Text])),
+                         Entry(setelement(4, Type, #{<<"en">> => Text})),
+                         Item(At#{name := Name}),
+                         Item(At#{doc := Text}),
+                         Item(At#{fields := [Field#{name := Name}]}),
+                         Item(At#{fields := [Field#{type := Text}]}),
+                         Item(At#{fields := [Field#{doc := Text}]}),
+                         Entry(setelement(5, Negate, NegateMeta#{params := [Name]})),
+                         Entry(setelement(5, Negate,
+                                          NegateMeta#{member := Member#{heading := Text}}))]]
+     end || Char <- [0, 7, $\e, 16#7F, 16#9B, 16#202E, 16#2028]].
+
+%% The documentation of the module of Source, compiled as `Shapes`, and
+%% what reads another's in its place, given as the term its chunk holds.
+docs_rewritten(Source) ->
+    {ok, Typed, Interface, Env} = ern_typecheck:check_string(['Shapes'], Source),
+    Build = #{source_hash => <<>>, deps => [], source => <<"shapes.ern">>},
+    {ok, _, Beam} = ern_compile:compile(['Shapes'], Typed, Interface, Env, Build),
+    {ok, Docs} = ern_docs:read(Beam),
+    {ok, _, Chunks} = beam_lib:all_chunks(Beam),
+    {Docs, fun(Written) ->
+               Chunk = {"Docs", term_to_binary(Written)},
+               {ok, Changed} = beam_lib:build_module(lists:keyreplace("Docs", 1, Chunks, Chunk)),
+               ern_docs:read(Changed)
+           end}.
 
 %% report §11.4, §3.4, §4.9: the Docs chunk keys a function by the arity
 %% the module exports it at, a requirement's members among it, and writes

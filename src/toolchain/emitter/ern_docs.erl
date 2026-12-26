@@ -29,7 +29,9 @@ read(Beam) ->
     end.
 
 %% Report §11.1: the documentation Docs where each part a job reads is as
-%% build/4 writes it, since a `.erc` may come from anywhere.
+%% build/4 writes it, since a `.erc` may come from anywhere: of its kind,
+%% and each text and each name in it one a source can hold (§2.1), since
+%% `ern doc` and `:doc` write them to a terminal as they are.
 of_shape(Docs) ->
     case is_documentation(Docs) of
         true -> {ok, Docs};
@@ -45,30 +47,30 @@ is_documentation(_) ->
     false.
 
 is_entry({{Kind, Name, Arity}, _, Signature, Doc, Meta}) ->
-    lists:member(Kind, [type, function]) andalso is_atom(Name) andalso is_integer(Arity)
+    lists:member(Kind, [type, function]) andalso is_name(Name) andalso is_integer(Arity)
         andalso is_list_of(fun is_text/1, Signature) andalso is_doc(Doc) andalso is_meta(Meta);
 is_entry(_) ->
     false.
 
 is_meta(#{} = Meta) ->
-    is_list_of(fun is_atom/1, maps:get(params, Meta, []))
+    is_list_of(fun is_name/1, maps:get(params, Meta, []))
         andalso is_list_of(fun is_item/1, maps:get(items, Meta, []))
         andalso is_member(maps:get(member, Meta, none));
 is_meta(_) ->
     false.
 
 is_member(#{type := Type, name := Name, heading := Heading}) ->
-    is_atom(Type) andalso is_atom(Name) andalso is_text(Heading);
+    is_name(Type) andalso is_name(Name) andalso is_text(Heading);
 is_member(Member) ->
     Member =:= none.
 
 is_item(#{kind := constructor, name := Name, doc := Doc, fields := Fields}) ->
-    is_atom(Name) andalso is_text_or_none(Doc) andalso is_list_of(fun is_field/1, Fields);
+    is_name(Name) andalso is_text_or_none(Doc) andalso is_list_of(fun is_field/1, Fields);
 is_item(_) ->
     false.
 
 is_field(#{name := Name, type := Type, doc := Doc}) ->
-    is_atom(Name) andalso is_text(Type) andalso is_text_or_none(Doc);
+    is_name(Name) andalso is_text(Type) andalso is_text_or_none(Doc);
 is_field(_) ->
     false.
 
@@ -77,7 +79,15 @@ is_doc(Doc) -> Doc =:= none.
 
 is_text_or_none(Text) -> Text =:= none orelse is_text(Text).
 
-is_text(Text) -> is_binary(Text) andalso is_list(unicode:characters_to_list(Text)).
+is_name(Name) -> is_atom(Name) andalso is_text(atom_to_binary(Name)).
+
+is_text(Text) when is_binary(Text) ->
+    case unicode:characters_to_list(Text) of
+        Chars when is_list(Chars) -> not lists:any(fun ern_literal:is_in_no_source/1, Chars);
+        _ -> false
+    end;
+is_text(_) ->
+    false.
 
 %% Whether List is a proper list, each element of which Is holds of.
 is_list_of(Is, [Element | Rest]) -> Is(Element) andalso is_list_of(Is, Rest);

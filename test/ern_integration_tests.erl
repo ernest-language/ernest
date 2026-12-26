@@ -684,7 +684,9 @@ export fn main() : Unit receiving Down =
 %% report Appendix E.18, §12: at the operating system's limit of open files,
 %% a `connectTls` whose dial takes the last file, the host's TLS started
 %% before by a `listenTls`, fails its handshake, which needs code the host
-%% has not loaded, with the host's reason, `Left(Other("undef"))`.
+%% has not loaded, with the host's reason, `Left(Other("undef"))`; and
+%% report §11: what is written beside it is the host's report of each file
+%% of a module it could not read, and nothing else.
 %%
 %% A regression test, written after the code, which loaded the host's TLS
 %% whole at its first request. It does not cover an accepted socket's
@@ -746,7 +748,11 @@ export fn main() : Unit receiving Down =
     ?assertEqual({0, ["listen: Io.Other(\"too many open files\")",
                       "connectTls: Io.Other(\"undef\")", ""]},
                  {Status, string:split(unicode:characters_to_list(Output), "\n", all)}),
-    ?assertEqual({ok, <<>>}, file:read_file(Dir ++ "/stderr.txt")).
+    {ok, Said} = file:read_file(Dir ++ "/stderr.txt"),
+    ?assertMatch({match, _},
+                 re:run(Said, "\\A([^\n]* =ERROR REPORT==== [^\n]*\n"
+                              "File operation error: emfile\\. Target: [^\n]*/[a-z0-9_]+\\.beam\\."
+                              " Function: read_file\\.[^\n]*\n)+\\z")).
 
 %% report §8.6, §12.4, §11.2: the host's interrupt ends a running program at once,
 %% printing nothing of its own, with status 128 plus the signal's number.
