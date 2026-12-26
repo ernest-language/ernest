@@ -7863,7 +7863,10 @@ ended_by_the_host_test() ->
     ?assertMatch({_, _}, binary:match(ern_helpers:unnumbered(Tested),
                                       <<"the process <process.N> of Host.other:12 ended by the"
                                         " host: boom, started by the case \"other\"\n">>)),
-    ?assertMatch({_, _}, binary:match(Tested, <<"other: passed\n2 cases, 1 failed\n">>)),
+    %% the started process ends when the host ends it, before the case's
+    %% line or after it
+    ?assertMatch({_, _}, binary:match(Tested, <<"other: passed\n">>)),
+    ?assertMatch({_, _}, binary:match(Tested, <<"2 cases, 1 failed\n">>)),
     ?assertEqual(nomatch, binary:match(Tested, <<"faulted">>)).
 
 %% report Appendix E.24: before it asks `check`, `Test.reaches` answers

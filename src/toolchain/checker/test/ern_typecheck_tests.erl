@@ -386,6 +386,13 @@ redundant_clause_test() ->
                         " match b { <<x>> -> x | <<x, _>> -> x | _ -> 0 }")),
     %% and one after a clause that matches every value can never match
     ?assertEqual(Never, refusal("fn f(b : Bytes) : Int = match b { _ -> 0 | <<x>> -> x }")),
+    %% report §5.9: a bitstring pattern in an earlier alternative is taken to
+    %% match no value, and one in the alternative judged to match any
+    ?assertEqual(ok, ok("fn f(b : Bytes) : Int = match b { <<1>> or <<1>> -> 1 | _ -> 0 }")),
+    ?assertEqual(ok, ok("fn f(p : #(Bytes, Int)) : Int ="
+                        " match p { #(<<_:bytes>>, 1) or #(_, 1) -> 1 | _ -> 0 }")),
+    ?assertEqual("this alternative can never match",
+                 refusal("fn f(b : Bytes) : Int = match b { _ -> 0 | <<1>> or <<2>> -> 1 }")),
     {error, [CoveredByOne | _]} = check("fn f(x : Int) : Int = match x { n -> n | 0 -> 1 }"),
     ?assertEqual([{{1, 33, {1, 34}}, "this pattern matches every value it would"}],
                  CoveredByOne#diagnostic.labels),
@@ -537,13 +544,22 @@ guard_is_not_read_test() ->
     [?assertEqual({Program, ok}, {Program, ok(Program)}) || Program <- Guarded],
     ?assertEqual("match on Int is not exhaustive; missing _",
                  refusal("fn f(x : Int) : Int = match x { n when true -> n }")),
-    %% a guard does not hide a clause or an alternative an earlier one covers
+    %% a guard does not hide a clause or an alternative an earlier clause
+    %% covers
     ?assertEqual("this clause can never match",
                  refusal("fn f(x : Int) : Int = match x { _ -> 0 | n when false -> n }")),
     ?assertEqual("this alternative can never match",
                  refusal("fn f(x : Option(Int)) : Int ="
-                         " match x { Some(_) or Some(1) when false -> 1 | Some(n) -> n"
-                         " | None -> 0 }")).
+                         " match x { Some(_) -> 0 | None or Some(1) when false -> 1"
+                         " | None -> 2 }")),
+    %% report §5.9: in a guarded clause an alternative before the one judged
+    %% covers nothing, since the guard is tried again at the later one, as
+    %% at a clause after a guarded one
+    ?assertEqual(ok, ok("fn f(x : Option(Int)) : Int ="
+                        " match x { Some(_) or Some(1) when false -> 1 | Some(n) -> n"
+                        " | None -> 0 }")),
+    ?assertEqual(ok, ok("fn f(p : #(Int, Int)) : Int = match p { #(x, _) or #(_, x) when x > 3 -> x"
+                        " | _ -> 0 }")).
 
 %% report §6.3, §5.9, §5.11: a `receive`'s patterns are typed against the
 %% mailbox type, a bitstring's making it Bytes, its size seeing an earlier
@@ -566,6 +582,9 @@ receive_patterns_test() ->
                  refusal(Msg ++ "fn f() : Int receiving Msg = receive { A(n) or B(m) -> 1 }\n")),
     ?assertEqual("this alternative can never match",
                  refusal(Msg ++ "fn f() : Int receiving Msg = receive { A(_) or A(1) -> 1 }\n")),
+    %% report §5.9: in a guarded clause an earlier alternative covers nothing
+    ?assertEqual(ok, ok(Msg ++ "fn f() : Int receiving Msg ="
+                        " receive { A(_) or A(1) when false -> 1 | B(n) -> n }\n")),
     ?assertEqual("the `after` time is in milliseconds: expected Int, found String",
                  refusal("fn f() : Unit receiving Int ="
                          " receive { n -> Unit | after \"x\" -> Unit }\n")).

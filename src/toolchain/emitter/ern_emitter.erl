@@ -19,7 +19,8 @@
 %%
 %% The initializer of a binding at N whose initializer is no ground term is
 %% evaluated in '$N.init' (§8.5). The clauses a `match` guard falls through
-%% to are '$N.fallthroughK', and the body a clause's alternatives share
+%% to, and a clause's later alternatives it is tried at, are
+%% '$N.fallthroughK', and the body a clause's alternatives share
 %% '$N.bodyK', where they stand in the definition's own body, and
 %% '$N.P.fallthroughK' and '$N.P.bodyK' where they stand in the lambda's or
 %% the local function's at P, K counting the definition's of both (§5.9),
@@ -186,7 +187,8 @@ initializer_name(Position) ->
 
 %% The name of the next function made of clauses of the definition being
 %% compiled: "fallthrough" the clauses a guard falls through to
-%% (fallthrough/4), and "body" the body a clause's alternatives share
+%% (fallthrough/4) and a later alternative it is tried at
+%% (later_alternative/5), and "body" the body a clause's alternatives share
 %% (shared_body/4). A fault's trace names it as the definition
 %% (ern_code:function_text/2). Appendix E.28: in a lambda's or a local
 %% fn's body it carries their position, so that Code.running counts a
@@ -3390,8 +3392,9 @@ has_erlang_guard(Clause, InScope) ->
 %% are one case, the guard a test inside its clause; where it is false, or
 %% none of their patterns matches, the case falls through to the clauses
 %% after, compiled so again as a function of the unit (fallthrough/4), by a
-%% tail call. So the match makes no fun, and a loop through a guard's
-%% fallthrough keeps constant stack (§10).
+%% tail call, a clause with alternatives through its later alternatives
+%% first (guarded_clause/4). So the match makes no fun, and a loop through
+%% a guard's fallthrough keeps constant stack (§10).
 general_clauses(Scrutinee, Clauses, InScope, #emit_context{variables = Variables} = Context) ->
     case lists:splitwith(fun(Clause) -> has_erlang_guard(Clause, InScope) end, Clauses) of
         {Simple, []} ->
@@ -3400,33 +3403,64 @@ general_clauses(Scrutinee, Clauses, InScope, #emit_context{variables = Variables
         {Simple, [Guarded | After]} ->
             {Fallthrough, Context1} = fallthrough(Scrutinee, After, InScope, Context),
             {SimpleForms, Context2} = all_simple_clauses(Simple, Context1),
-            {GuardedForms, Context3} = guarded_clauses(Guarded, Fallthrough, Context2),
-            Otherwise = erl_syntax:clause([erl_syntax:underscore()], none, [Fallthrough]),
-            {erl_syntax:case_expr(Scrutinee, SimpleForms ++ GuardedForms ++ [Otherwise]),
+            {GuardedForm, Unmatched, Context3} =
+                guarded_clause(Scrutinee, Guarded, Fallthrough, Context2),
+            Otherwise = erl_syntax:clause([erl_syntax:underscore()], none, [Unmatched]),
+            {erl_syntax:case_expr(Scrutinee, SimpleForms ++ [GuardedForm, Otherwise]),
              Context3#emit_context{variables = Variables}}
     end.
 
-%% The Erlang clauses of a clause whose guard is no Erlang guard: an
-%% alternative's each (alternatives/3), the guard a test inside each, which
-%% falls through to Fallthrough where it is false.
-guarded_clauses(Clause, Fallthrough, Context) ->
-    {_, {clause, Pattern, Guard, ClauseBody}} = sourced(Clause),
+%% The Erlang clause of a clause whose guard is no Erlang guard, the guard
+%% a test inside it, and the tail call for a value its pattern does not
+%% match. Report §5.9: a clause with alternatives is its alternatives
+%% written as clauses of their own, with the one guard and the one body.
+%% Its Erlang clause is its first alternative's, and each later alternative
+%% is a function of the unit (later_alternative/5), called where the one
+%% before it does not match or its guard is false there. After the last
+%% come the clauses after, Fallthrough.
+guarded_clause(Scrutinee, Clause, Fallthrough, Context) ->
+    {Source, {clause, Pattern, Guard, ClauseBody}} = sourced(Clause),
     case sourced(Pattern) of
-        {_, {alternatives, _}} ->
-            MakeClause = fun(AlternativeSource, PatternForm, AlternativeGuard, Call, Acc) ->
-                             PatternGuard = joined_guard(none, Acc),
-                             {GuardForm, Acc1} = expr(AlternativeGuard, Acc),
-                             Test = guard_test(GuardForm, Call, Fallthrough),
-                             {at(AlternativeSource,
-                                 erl_syntax:clause([PatternForm], PatternGuard, [Test])),
-                              Acc1}
-                         end,
-            alternatives(Clause, MakeClause, Context);
+        {_, {alternatives, [First | Later]}} ->
+            {Call, Context1} = shared_body(Source, First, ClauseBody, Context),
+            {Next, Context2} =
+                lists:foldr(fun(Alternative, {After, Acc}) ->
+                                    {Tested, Acc1} = guarded_alternative(Source, Alternative,
+                                                                         Guard, Call, After, Acc),
+                                    later_alternative(Source, Scrutinee, Tested, After, Acc1)
+                            end, {Fallthrough, Context1}, Later),
+            {Form, Context3} = guarded_alternative(Source, First, Guard, Call, Next, Context2),
+            {Form, Next, Context3};
         _ ->
             {PatternForm, PatternGuard, Context1} = clause_head(Pattern, none, Context),
             {Test, Context2} = guarded_body(Guard, ClauseBody, Fallthrough, Context1),
-            {[erl_syntax:clause([PatternForm], PatternGuard, [Test])], Context2}
+            {erl_syntax:clause([PatternForm], PatternGuard, [Test]), Fallthrough, Context2}
     end.
+
+%% An alternative of a clause whose guard is no Erlang guard as an Erlang
+%% clause, the guard a test inside it: the call of the body the
+%% alternatives share, Call, where it holds, and the tail call Next where
+%% it does not.
+guarded_alternative(Source, Alternative, Guard, Call, Next, Context) ->
+    Made = fun(PatternForm, Bound) ->
+                   {GuardForm, Bound1} = expr(Guard, Bound),
+                   Test = guard_test(GuardForm, [Call(Bound)], Next),
+                   {at(Source, erl_syntax:clause([PatternForm], joined_guard(none, Bound), [Test])),
+                    Bound1}
+           end,
+    alternative_clause(Alternative, Made, Context).
+
+%% The tail call of a later alternative, its Erlang clause Form, made a
+%% function of the unit given the matched value and what the clause reads
+%% from the scope, as the clauses after a guard are (fallthrough/4): the
+%% alternative's clause, and After for a value its pattern does not match.
+later_alternative(Source, Scrutinee, Form, After, Context) ->
+    {Name, Context1} = clause_function_name("fallthrough", Context),
+    Otherwise = erl_syntax:clause([erl_syntax:underscore()], none, [After]),
+    {Outer, Context2} = clause_function(Source, Name, [Scrutinee],
+                                        [erl_syntax:case_expr(Scrutinee, [Form, Otherwise])],
+                                        "the alternatives a guard falls through to", Context1),
+    {erl_syntax:application(erl_syntax:atom(Name), [Scrutinee | Outer]), Context2}.
 
 %% A guard that is no Erlang guard and the body it guards, which falls
 %% through to Fallthrough where the guard is false.
@@ -3527,12 +3561,12 @@ guard_expr(Guard, Context) ->
     {Form, Context1#emit_context{guard = false}}.
 
 %% A guard that is no Erlang guard, as a test inside its clause: the body
-%% where it holds, and where it does not the tail call to the clauses
-%% after it (fallthrough/4).
-guard_test(GuardForm, Body, Fallthrough) ->
+%% where it holds, and where it does not the tail call Next, to a later
+%% alternative (later_alternative/5) or to the clauses after
+%% (fallthrough/4).
+guard_test(GuardForm, Body, Next) ->
     erl_syntax:case_expr(GuardForm, [erl_syntax:clause([erl_syntax:atom(true)], none, Body),
-                                     erl_syntax:clause([erl_syntax:atom(false)], none,
-                                                       [Fallthrough])]).
+                                     erl_syntax:clause([erl_syntax:atom(false)], none, [Next])]).
 
 simple_clause(Source, Pattern, Guard, ClauseBody, #emit_context{variables = Variables} = Context) ->
     {PatternForm, GuardForm, Context1} = clause_head(Pattern, Guard, Context),
@@ -3545,21 +3579,25 @@ all_simple_clauses(Clauses, Context) ->
     {Forms, Context1} = lists:mapfoldl(fun simple_clauses/2, Context, Clauses),
     {lists:append(Forms), Context1}.
 
-%% The Erlang clauses of one Ernest clause.
+%% The Erlang clauses of one Ernest clause. Report §5.9: a clause with
+%% alternatives is one Erlang clause for each, its guard standing on each.
 simple_clauses(Clause, Context) ->
     {Source, {clause, Pattern, Guard, ClauseBody}} = sourced(Clause),
     case sourced(Pattern) of
-        {_, {alternatives, _}} ->
-            MakeClause = fun(AlternativeSource, PatternForm, AlternativeGuard, Call, Acc) ->
-                             {OwnGuard, Acc1} = case AlternativeGuard of
-                                                    none -> {none, Acc};
-                                                    _ -> guard_expr(AlternativeGuard, Acc)
+        {_, {alternatives, [First | _] = Alternatives}} ->
+            {Call, Context1} = shared_body(Source, First, ClauseBody, Context),
+            Made = fun(PatternForm, Bound) ->
+                           {OwnGuard, Bound1} = case Guard of
+                                                    none -> {none, Bound};
+                                                    _ -> guard_expr(Guard, Bound)
                                                 end,
-                             GuardForm = joined_guard(OwnGuard, Acc1),
-                             {at(AlternativeSource,
-                                 erl_syntax:clause([PatternForm], GuardForm, Call)), Acc1}
-                         end,
-            alternatives(Clause, MakeClause, Context);
+                           {at(Source, erl_syntax:clause([PatternForm],
+                                                         joined_guard(OwnGuard, Bound1),
+                                                         [Call(Bound)])),
+                            Bound1}
+                   end,
+            lists:mapfoldl(fun(Alternative, Acc) -> alternative_clause(Alternative, Made, Acc) end,
+                           Context1, Alternatives);
         _ ->
             {Form, Context1} = simple_clause(Source, Pattern, Guard, ClauseBody, Context),
             {[Form], Context1}
@@ -3568,23 +3606,16 @@ simple_clauses(Clause, Context) ->
 with_bindings([], Form) -> Form;
 with_bindings(Bindings, Form) -> erl_syntax:block_expr(Bindings ++ [Form]).
 
-%% Report §5.9: a clause with pattern alternatives is one Erlang clause per
-%% alternative. The body is compiled once, to a function of the unit
-%% (shared_body/4), and each clause's last call is of it, so that a loop
-%% through the body keeps constant stack (§10). MakeClause builds a clause
-%% from the clause's source, the pattern form, the Ernest guard, and that
-%% call.
-alternatives(Clause, MakeClause, Context) ->
-    {Source, {clause, Pattern, Guard, ClauseBody}} = sourced(Clause),
-    {_, {alternatives, [First | _] = Alternatives}} = sourced(Pattern),
-    {Call, Context1} = shared_body(Source, First, ClauseBody, Context),
-    lists:mapfoldl(fun(Alternative,
-                       #emit_context{variables = Variables, pattern_guards = Guards} = Acc) ->
-                       {PatternForm, Acc1} =
-                           pattern(Alternative, Acc#emit_context{pattern_guards = []}),
-                       {Form, Acc2} = MakeClause(Source, PatternForm, Guard, [Call(Acc1)], Acc1),
-                       {Form, Acc2#emit_context{variables = Variables, pattern_guards = Guards}}
-                   end, Context1, Alternatives).
+%% Report §5.9: an alternative of a clause as an Erlang clause, which Made
+%% makes of the alternative's pattern form in the context its pattern
+%% binds. The clause's body is compiled once, to a function of the unit
+%% (shared_body/4), and each alternative's clause calls it last, so that a
+%% loop through the body keeps constant stack (§10).
+alternative_clause(Alternative, Made,
+                   #emit_context{variables = Variables, pattern_guards = Guards} = Context) ->
+    {PatternForm, Context1} = pattern(Alternative, Context#emit_context{pattern_guards = []}),
+    {Form, Context2} = Made(PatternForm, Context1),
+    {Form, Context2#emit_context{variables = Variables, pattern_guards = Guards}}.
 
 %% The body a clause's alternatives share, as a function of the unit of the
 %% locals each alternative binds, which are those First binds, and its call

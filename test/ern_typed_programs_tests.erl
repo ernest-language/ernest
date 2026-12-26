@@ -733,7 +733,7 @@ form(match_alternatives, Type, Scope, Depth) ->
     Inner = bind(Outer, Bound, BoundType),
     Held = case Guard of
                none -> none;
-               ordered -> {binop, '>', {var, Bound}, generate(int, Inner, 1)};
+               ordered -> {binop, '>', {var, Bound}, generate(BoundType, Inner, 1)};
                any -> generate(bool, Inner, 2)
            end,
     scrutinized(Matched, Scope, Depth,
@@ -840,10 +840,11 @@ form(update, {box, Inner} = Type, Scope, Depth) ->
 
 %% Report §5.9: the alternatives of a clause that leaves a value to the
 %% next, each binding Bound: the type they match, the type of Bound, their
-%% patterns, and the guard the clause may have. No guard stands on
-%% alternatives that match one value both, `#(Some(k), _)` and
-%% `#(_, Some(k))`, since a guard the host tests is tried at the later one
-%% where it is false at the first, and any other guard is not.
+%% patterns, and the guard the clause may have, `ordered` a comparison the
+%% host may test and `any` an expression it may not. The alternatives are
+%% tried in order, and the guard at each that matches until it holds, so
+%% where `#(Some(k), _)` and `#(_, Some(k))` both match a value, a guard
+%% false at the first is tried at the second, of either kind.
 alternatives(Bound) ->
     Variable = {variable_pattern, Bound},
     Guard = pick([none, ordered, any]),
@@ -861,7 +862,7 @@ alternatives(Bound) ->
             Some = {constructor_pattern, 'Some', {positional, Variable}},
             Sides = [{tuple_pattern, [Some, {wildcard_pattern}]},
                      {tuple_pattern, [{wildcard_pattern}, Some]}],
-            {{tuple, [{option, Type}, {option, Type}]}, Type, shuffle(Sides), none}
+            {{tuple, [{option, Type}, {option, Type}]}, Type, shuffle(Sides), Guard}
     end.
 
 %% A local fn of the block's type declared after its bindings, which its
@@ -1111,7 +1112,11 @@ operate('<=', Left, Right) -> Left =< Right;
 operate('>', Left, Right) -> Left > Right;
 operate('>=', Left, Right) -> Left >= Right.
 
-%% The first clause whose pattern matches and whose guard holds (§5.9).
+%% The first clause whose pattern matches and whose guard holds, a clause
+%% with alternatives being its alternatives as clauses of their own, with
+%% the one guard and the one body (§5.9).
+clause(Value, [{{alternatives_pattern, Patterns}, Guard, Body} | Rest], Env, Helpers) ->
+    clause(Value, [{Pattern, Guard, Body} || Pattern <- Patterns] ++ Rest, Env, Helpers);
 clause(Value, [{Pattern, Guard, Body} | Rest], Env, Helpers) ->
     case matched(Pattern, Value, Env) of
         {true, Bound} ->
@@ -1143,12 +1148,6 @@ matched({as_pattern, Pattern, Name}, Value, Env) ->
     case matched(Pattern, Value, Env) of
         {true, Bound} -> {true, Bound#{Name => Value}};
         false -> false
-    end;
-%% report §5.9: the first alternative that matches
-matched({alternatives_pattern, [Pattern | Patterns]}, Value, Env) ->
-    case matched(Pattern, Value, Env) of
-        {true, Bound} -> {true, Bound};
-        false -> matched({alternatives_pattern, Patterns}, Value, Env)
     end;
 matched(_, _, _) -> false.
 

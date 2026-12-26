@@ -156,7 +156,7 @@ The call may run in the process a node keeps for an adapted address whose target
 
 The process a wrap or an adapted address's function is applied for may be a resource's (§6.9). There `self` answers the address of the resource's process at the variable. Nothing the program wrote receives there, and I2 asks nothing of that address either.
 
-**Steps.** Within a process an expression steps as in any strict language, left to right (§5.1). A call of a closure puts the arguments for its parameters. A `match` takes the first clause whose pattern matches and whose guard holds. A block evaluates its statements in order. A segment that does not fit may fault after later segments are evaluated (§5.11). The steps that reach outside the expression are these.
+**Steps.** Within a process an expression steps as in any strict language, left to right (§5.1). A call of a closure puts the arguments for its parameters. A `match` takes the first clause, and in it the first alternative, whose pattern matches and whose guard holds. A block evaluates its statements in order. A segment that does not fit may fault after later segments are evaluated (§5.11). The steps that reach outside the expression are these.
 
 ```
 (send)     a: E[send(b, v)]              a goes on with Unit; v joins the mailbox of b, or of b′ as f(v)

@@ -498,7 +498,7 @@ x : Int
 "same as x" : String
 ```
 
-A guard is a `Bool` expression that receives nothing. A guard after `or` alternatives sees the variables they share, as the guard in `step` does. A guard that is `false` passes to the next clause, and a guard that faults makes the process fault. The compiler reads no guard when it checks clauses for redundancy or coverage: a guarded clause does not count toward coverage, so a `match` with guards usually ends in an unguarded clause.
+A guard is a `Bool` expression that receives nothing. A guard after `or` alternatives sees the variables they share, as the guard in `step` does. The alternatives are tried in order, and the guard for each that matches until it holds, with that alternative's variables. So `#(Some(x), _) or #(_, Some(x)) when x > 3 -> x` gives `5` for `#(Some(1), Some(5))`. A guard that is `false` for every alternative that matches passes to the next clause, and a guard that faults makes the process fault. The compiler reads no guard when it checks clauses for redundancy or coverage: a guarded clause does not count toward coverage, so a `match` with guards usually ends in an unguarded clause.
 
 A `let` and a parameter need an *irrefutable* pattern, one that cannot fail to match. Such a pattern is a name, `_`, a tuple of irrefutable patterns, the only constructor of its type with irrefutable fields, or an irrefutable pattern with `as`:
 

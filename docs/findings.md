@@ -41,7 +41,6 @@ In a fresh clone at `45f23c36`, OTP 29: `make`, `make test-full`, `make cover` a
 
 One question at a time, after Christmas. Each stands with what is recommended.
 
-- **C3 1**: a false guard on an or-pattern. The code tries the next alternative where the host can test the guard, and the next clause where it cannot. §5.9 says "falls through to the next clause". Recommended: the first alternative whose pattern matches and whose guard holds, in a `match` and a `receive` alike, since the host gives a `receive` no other rule. §5.9's sentence is written first and read cold.
 - **C6b 2**: two `Code.load`s at once race. One is refused, or a binding is evaluated twice. One load at a time mends it, as the shell has it (§11.2). The report does not say what a load asked for within a load does, by a binding that calls `Code.load` or by a process it starts, which works today. Recommended: such a load runs at once, as part of the one in progress, and every other waits, the shell's among them. What it costs: a binding that never ends then holds every later load on the node. E.28's sentence is written first.
 
 ### To fix, by build
@@ -54,9 +53,10 @@ Each build is an agent's, from a brief that names its lines. A line under *By th
 - **C2b 14, 15, 16, 17, 18, 19**: a test each. Done 2026-12-25.
 - **C2b 3, 4, 6, 7, 8, 9, 10, 11, 12, 13**: comments, names and clauses nothing reaches. Done 2026-12-25.
 - **C3 2, 3, 4, 5, 6, 7, 8**: a negative zero through an or-pattern, four programs that stop the compiler, a process `Code.running` misses, and a trace that loses its function. Done 2026-12-25.
+- **C3 1**: a false guard on an or-pattern tries the clause's next alternative, in a `match` as in a `receive` (the log's *A False Guard Tries the Clause's Next Alternative, Decided*). Done 2026-12-26.
 - **C3 9**: the binary form stands at its source, so the fault has its line. Its cause stays `error:system_limit`, the host's limit of §7.4. Done 2026-12-25.
 - **C3 10**: §5.11 gains the sentence that a segment's fault may come after a later segment is evaluated. Done 2026-12-25.
-- **C3 11, 12**: the typed generator writes or-patterns with guards and `as`, and each rule without a test gains one. Done 2026-12-25. The false guard's waits for C3 1.
+- **C3 11, 12**: the typed generator writes or-patterns with guards and `as`, and each rule without a test gains one. Done 2026-12-25, and the false guard's with C3 1.
 - **C3 13, 14, 15, 16, 17, 18, 19, 20, 21**: comments, a name and clauses nothing reaches. C3 21's two are removed only where a run shows that nothing reaches them. Done 2026-12-25.
 
 **The checker**

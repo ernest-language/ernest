@@ -14,6 +14,8 @@ What changed:
 - The entry process's fault once the end's wait is over, as the streams are flushed after another process's `Os.exit`, not reported, as no other process's is: §8.6.
 - `Os.exit` in a wrap neither telling nor waiting for the wrap's own process where that process subscribes to the program's end, as when the process calls it itself: §8.6, §6.9.
 - A signed bitstring segment of 4,194,304 bits or more taking each value it holds, `<<5:size(4194304)-signed>>`, where it faulted with `segment overflow: 5 does not fit 4194304 signed bits`. An unsigned `0` at a negative size faults with a text that names both, `segment overflow: 0 does not fit -8 bits`: §5.11.
+- A guard false at an alternative of a clause tried at the clause's next alternative that matches, with that alternative's variables, as a `receive` did. `#(Some(x), _) or #(_, Some(x)) when x > limit -> x` is `5` for `#(Some(1), Some(5))` whatever the guard. Where the guard called a function, added or named a top-level `let`, the `match` went to the next clause: §5.9.
+- A later alternative of a guarded clause that an earlier alternative of it covers accepted, as the two clauses written apart are, `#(x, _) or #(_, x) when x > 3`. It was refused, `this alternative can never match`: §5.9.
 
 ### The toolchain and the shell
 

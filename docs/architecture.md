@@ -163,7 +163,7 @@ A unit's functions are named by position (§11.1), as `ern_emitter`'s header com
 - `'$N.P'` for a lifted local fn;
 - `'$N.P.entry'` for an entry;
 - `'$N.init'` for a binding's initializer;
-- `'$N.fallthroughK'` for the clauses a `match` guard falls through to, and `'$N.P.fallthroughK'` where the match stands in a lambda or a local fn;
+- `'$N.fallthroughK'` for the clauses a `match` guard falls through to and a clause's later alternative it is tried at, and `'$N.P.fallthroughK'` where the match stands in a lambda or a local fn;
 - `'$N.bodyK'` for the body a clause's alternatives share, and `'$N.P.bodyK'` in a lambda or a local fn;
 - `'$type_K'` for a descriptor.
 
@@ -182,8 +182,8 @@ Each construct's function says how it is written:
 - A local `fn` is lifted to `'$N.P'` (§5.4).
 - `let p <- e` is a `case` (§5.5).
 - A selected field (§3.5, §8.4).
-- A clause's alternatives, `alternatives/3` (§5.9). The body they share is a function of the unit, `shared_body/4`, which each alternative's clause calls last.
-- A `match` with a guard that is no Erlang guard, `general_clauses/4` and `fallthrough/4` (§5.9). The clauses after such a guard are a function of the unit, given what they read, and the guard falls through to it by a tail call.
+- A clause's alternatives, `alternative_clause/3` (§5.9). The body they share is a function of the unit, `shared_body/4`, which each alternative's clause calls last.
+- A `match` with a guard that is no Erlang guard, `general_clauses/4` and `fallthrough/4` (§5.9). The clauses after such a guard are a function of the unit, given what they read, and the guard falls through to it by a tail call. On a clause with alternatives it falls through to the next alternative first, each later one a function of the unit too, `later_alternative/5`.
 - A top-level `let` is a getter over `persistent_term` that its initializer fills (§8.5, §11.1). The initializer is an exported function of its own, `initializer_function/2`. `'$init'/0` calls it by the unit's name, in dependency order, a call the host's type pass does not follow (`init_function/2`).
 - A top-level `let` whose initializer is a ground term, `ground/2`, is read as its value, `term_form/1`, in its module and in a dependent (§11.1). A dependent has the value through the `term` of the binding's `#back_end{}` in the interface and a `#linked{}`'s `term`. `'$init'/0` gives the binding its value before any initializer runs.
 - A spawn on a peer, `spawned/2`, its captures, `captures/1`, and a service's hash, `service_hash/1` (§8.7, §12.6).

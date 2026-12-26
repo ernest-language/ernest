@@ -70,8 +70,8 @@ listed([First, Second, Third]) -> [First, ", ", Second, " and ", Third];
 listed([First, Second, Third | _]) -> [First, ", ", Second, ", ", Third, " and more"].
 
 %% Report §5.9: a clause, or an alternative of one, that can match no value
-%% the clauses before it leave is an error. The label names the earliest
-%% clause with which the cover is complete.
+%% the clauses and alternatives before it leave is an error. The label
+%% names the earliest clause with which the cover is complete.
 redundant(Clauses, Env) ->
     lists:foldl(fun(Clause, Earlier) -> rows_through(Clause, Earlier, Env) end,
                 {[], #grouped_rows{}}, Clauses),
@@ -80,21 +80,23 @@ redundant(Clauses, Env) ->
 %% Report §5.9: the rows the clauses before this one cover, and this
 %% one's own, once each of its alternatives is judged: newest first, each
 %% beside its pattern, and grouped, so that a clause is judged without a
-%% walk of the rows under other keys. A guard is not read: a guarded clause
-%% is judged by its pattern and adds no row, since its guard may fail; the
-%% alternatives before one in its own clause cover what they match.
-rows_through(#clause{pattern = Pattern, guard = Guard}, Earlier, Env) ->
+%% walk of the rows under other keys. A guard is not read. In an unguarded
+%% clause the alternatives before one cover what they match. A guarded
+%% clause adds no row, since its guard may fail, and for the same reason
+%% each of its alternatives is judged by the clauses before it alone.
+rows_through(#clause{pattern = Pattern, guard = undefined}, Earlier, Env) ->
     Alternatives = alternatives(Pattern),
     IsAlternative = length(Alternatives) > 1,
-    Own = lists:foldl(fun(Alternative, {Entries, Grouped} = Before) ->
-                          judge(Alternative, IsAlternative, Before, Env),
-                          Row = [simplify(Alternative, Env)],
-                          {[{Row, Alternative} | Entries], added(Row, Grouped)}
-                      end, Earlier, Alternatives),
-    case Guard of
-        undefined -> Own;
-        _ -> Earlier
-    end.
+    lists:foldl(fun(Alternative, {Entries, Grouped} = Before) ->
+                    judge(Alternative, IsAlternative, Before, Env),
+                    Row = [simplify(Alternative, Env)],
+                    {[{Row, Alternative} | Entries], added(Row, Grouped)}
+                end, Earlier, Alternatives);
+rows_through(#clause{pattern = Pattern}, Earlier, Env) ->
+    Alternatives = alternatives(Pattern),
+    IsAlternative = length(Alternatives) > 1,
+    [judge(Alternative, IsAlternative, Earlier, Env) || Alternative <- Alternatives],
+    Earlier.
 
 alternatives(#p_or{alternatives = Alternatives}) -> Alternatives;
 alternatives(Pattern) -> [Pattern].

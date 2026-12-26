@@ -53,14 +53,14 @@ at a commit, by the release the review came before:
 
 - **383. The full review's findings** ([`findings.md`](findings.md), the log's *The Full Review's
   Code Half, Sorted*). Its lines stand by build. Each build is an agent's, from a brief that
-  names its lines, and `make test` runs before its commit.
+  names its lines.
   The lines under *To decide with the user* are taken one at a time, and each verdict is then
   built as the others are. The security lines stand outside the repository, in the session's
   notes, until their fix is pushed. Built, each with its entry in the log from 2026-12-25: the
   canonical form and the emitter, the checker, `ern install` with `ern unpack`, the
   runtime's processes, sockets, files, programs and the terminal, and code, peers and nodes.
-  Built on 2026-12-26: the builder, the command line, the shell's Erlang, and what the
-  runtime says.
+  Built on 2026-12-26: the builder, the command line, the shell's Erlang, what the
+  runtime says, and a false guard on an or-pattern.
   What is left: the other builds, and the decisions. `make test-full` runs before the commit
   that closes the item.
 

@@ -2426,6 +2426,101 @@ or_pattern_guard_local_fn_test() ->
         "                                fn(reading) = small(reading, 1.5))))\n"),
     ?assertEqual(<<"[true, false, true, false, false]\n">>, Output).
 
+%% report §5.9: the alternatives of a clause are tried in order, and its
+%% guard at each that matches until it holds, the body seeing that
+%% alternative's variables; a guard false at every one that matches goes to
+%% the next clause, here a guarded one. A guard the host tests and one it
+%% cannot, a call, a sum, a constant and a computed top-level `let`, give
+%% one answer, over two alternatives and over three. A regression test: a
+%% guard of the second kind went to the next clause where it was false at
+%% the first alternative
+or_pattern_guard_tries_each_alternative_test() ->
+    Guards = [{"tested", "x > 3"}, {"called", "above(x, 3)"}, {"summed", "x > 2 + 1"},
+              {"constant", "x > limit"}, {"computed", "x > least"}],
+    Functions =
+        [["fn ", Name, "Pair(pair : #(Option(Int), Option(Int))) : String = match pair {\n"
+          "    #(Some(x), _) or #(_, Some(x)) when ", Guard, " -> Int.toString(x)\n"
+          "  | #(Some(x), Some(y)) when above(x + y, 3) -> \"sum\"\n"
+          "  | _ -> \"none\"\n"
+          "}\n"
+          "fn ", Name, "Triple(triple : #(Option(Int), Option(Int), Option(Int))) : String =\n"
+          "    match triple {\n"
+          "        #(Some(x), _, _) or #(_, Some(x), _) or #(_, _, Some(x)) when ", Guard, " ->\n"
+          "            Int.toString(x)\n"
+          "      | _ -> \"none\"\n"
+          "    }\n"] || {Name, Guard} <- Guards],
+    Printed = [["    Io.println(Io.show(#(List.map(pairs, ", Name, "Pair), List.map(triples, ",
+                Name, "Triple))));\n"] || {Name, _} <- Guards],
+    {ok, Output} = ern_program:run(lists:flatten(
+        ["let limit = 3\n"
+         "let least : Int = Int.max(1, 3)\n"
+         "fn above(value : Int, bound : Int) : Bool = value > bound\n",
+         Functions,
+         "export fn main() : Unit = {\n"
+         "    let pairs = [#(Some(1), Some(5)), #(Some(4), Some(5)), #(Some(1), Some(2)),\n"
+         "                 #(Some(1), Some(3)), #(None, Some(5)), #(Some(5), None),\n"
+         "                 #(None, None)];\n"
+         "    let triples = [#(Some(1), Some(2), Some(5)), #(Some(1), None, Some(4)),\n"
+         "                   #(Some(4), Some(5), Some(6)), #(Some(1), Some(5), Some(6)),\n"
+         "                   #(None, None, None), #(Some(1), Some(1), Some(1))];\n",
+         Printed,
+         "    Unit\n"
+         "}\n"])),
+    Line = <<"#([\"5\", \"4\", \"none\", \"sum\", \"5\", \"5\", \"none\"],"
+             " [\"5\", \"4\", \"4\", \"5\", \"none\", \"none\"])\n">>,
+    ?assertEqual(binary:copy(Line, length(Guards)), Output).
+
+%% report §5.9: the guard of a clause with alternatives is evaluated once
+%% for each alternative that matches until it holds, counted by a guard
+%% that sends what it reads: twice where it is false at the first and holds
+%% at the second, once where it holds at the first, twice where it holds
+%% at neither, and once where the first does not match
+or_pattern_guard_evaluated_per_alternative_test() ->
+    {ok, Output} = ern_program:run(
+        "fn seen(to : Address(Int), x : Int) : Bool = {\n"
+        "    send(to, x);\n"
+        "    x > 3\n"
+        "}\n"
+        "fn first(to : Address(Int), pair : #(Option(Int), Option(Int))) : Int = match pair {\n"
+        "    #(Some(x), _) or #(_, Some(x)) when seen(to, x) -> x\n"
+        "  | _ -> 0\n"
+        "}\n"
+        "fn drained(acc : List(Int)) : List(Int) receiving Int = receive {\n"
+        "    n -> drained(n :: acc)\n"
+        "  | after 0 -> List.reverse(acc)\n"
+        "}\n"
+        "export fn main() : Unit receiving Int = {\n"
+        "    let me = self();\n"
+        "    List.forEach([#(Some(1), Some(5)), #(Some(4), Some(5)), #(Some(1), Some(2)),\n"
+        "                  #(None, Some(6))], fn(pair) = {\n"
+        "        let found = first(me, pair);\n"
+        "        Io.println(Io.show(#(found, drained([]))))\n"
+        "    })\n"
+        "}\n"),
+    ?assertEqual(<<"#(5, [1, 5])\n#(4, [4])\n#(0, [1, 2])\n#(6, [6])\n">>, Output).
+
+%% report §5.9, §10: a guard false at an alternative falls through to the
+%% clause's next alternative, and at the last to the clauses after, by tail
+%% calls, so that a loop through either keeps constant stack: the stack at
+%% the bottom of a hundred thousand passes is the stack at the bottom of ten
+or_pattern_guard_keeps_constant_stack_test() ->
+    {ok, Output} = ern_program:run(
+        "foreign fn stackSize() : Int = \"ern_emitter_tests:stack_size/0\"\n"
+        "fn negative(n : Int) : Bool = n < 0\n"
+        "fn second(n : Int) : Int = match #(n, -n) {\n"
+        "    #(0, _) -> stackSize()\n"
+        "  | #(k, _) or #(_, k) when negative(k) -> second(-k - 1)\n"
+        "  | _ -> 0\n"
+        "}\n"
+        "fn past(n : Int) : Int = match #(n, n) {\n"
+        "    #(0, _) -> stackSize()\n"
+        "  | #(k, _) or #(_, k) when negative(k) -> 0\n"
+        "  | #(k, _) -> past(k - 1)\n"
+        "}\n"
+        "export fn main() : Unit =\n"
+        "    Io.println(Io.show(#(second(100000) - second(10), past(100000) - past(10))))\n"),
+    ?assertEqual(<<"#(0, 0)\n">>, Output).
+
 %% report §5.9, Appendix E.21: a fault in the body an or-pattern's
 %% alternatives share is traced by the top-level declaration it is written
 %% in and the frame's own line, in the declaration's own body, in a
@@ -2669,8 +2764,10 @@ stack_size() ->
 %% fun for the match: the guard on `small` falls through to clauses that read
 %% `label`, the guard on `even` to one that reads nothing more, and a guard
 %% of a match in a clause's body to one that reads `label`; `unused` is
-%% passed to none. Written with the clauses after a guard made a function
-%% of the unit
+%% passed to none. A clause's later alternative a guard falls through to is
+%% such a function too, given the matched value and `label`, which the body
+%% the alternatives share reads. Written with the clauses after a guard made
+%% a function of the unit
 guard_fallthrough_makes_no_fun_test() ->
     Text = "fn small(n : Int) : Bool = n < 3\n"
            "fn even(n : Int) : Bool = n % 2 == 0\n"
@@ -2683,18 +2780,26 @@ guard_fallthrough_makes_no_fun_test() ->
            "      | _ -> label\n"
            "    }\n"
            "  | _ -> \"odd\"\n"
-           "}\n",
+           "}\n"
+           "export fn pick(pair : #(Int, Int), label : String, unused : Int) : String =\n"
+           "    match pair {\n"
+           "        #(k, _) or #(_, k) when small(k) -> label\n"
+           "      | _ -> \"none\"\n"
+           "    }\n",
     {ok, Typed, _, Env} = ern_typecheck:check_string(['M'], Text),
     {ok, _, Beam} = ern_compile:compiled(ern_compile:forms(['M'], Typed, Env), []),
     {beam_file, _, Exports, _, _, Functions} = beam_disasm:file(Beam),
+    Made = fun(Prefix) ->
+                   lists:sort([{Name, Arity} || {function, Name, Arity, _, _} <- Functions,
+                                                lists:prefix(Prefix, atom_to_list(Name))])
+           end,
     ?assertEqual([{'$3', 3}, {'$3.fallthrough1', 2}, {'$3.fallthrough2', 1},
-                  {'$3.fallthrough3', 2}],
-                 lists:sort([{Name, Arity} || {function, Name, Arity, _, _} <- Functions,
-                                              lists:prefix("$3", atom_to_list(Name))])),
+                  {'$3.fallthrough3', 2}], Made("$3")),
+    ?assertEqual([{'$4', 3}, {'$4.body2', 2}, {'$4.fallthrough1', 1}, {'$4.fallthrough3', 2}],
+                 Made("$4")),
     ?assertEqual([], [Name || {function, Name, _, _, _} <- Functions,
-                              lists:prefix("-$3", atom_to_list(Name))]),
-    ?assertEqual([], [Name || {Name, _, _} <- Exports,
-                              lists:prefix("$3.", atom_to_list(Name))]).
+                              lists:prefix("-$", atom_to_list(Name))]),
+    ?assertEqual([], [Name || {Name, _, _} <- Exports, lists:member($., atom_to_list(Name))]).
 
 %% report Appendix E.1: Io.debug prints a value as Ernest writes it, by the
 %% argument's type at the call, known whole there, and returns it; a type
@@ -3057,6 +3162,29 @@ receive_or_pattern_test() ->
         "    Io.println(Int.toString(loop(0)))\n"
         "}\n"),
     ?assertEqual(<<"5\n">>, Output).
+
+%% report §6.3, §5.9: a receive takes a message by a later alternative of a
+%% clause whose guard is false at an earlier one that matches it, the guard
+%% reading a parameter and a top-level `let`; a message the guard is false
+%% at by every alternative stays in the mailbox
+receive_or_pattern_guard_test() ->
+    {ok, Output} = ern_program:run(
+        "type Msg = Two(#(Option(Int), Option(Int))) | Stop\n"
+        "let limit = 3\n"
+        "fn taken(least : Int) : String receiving Msg = receive {\n"
+        "    Two(#(Some(x), _)) or Two(#(_, Some(x))) when x > least && x > limit ->\n"
+        "        Int.toString(x)\n"
+        "  | Stop -> \"stop\"\n"
+        "}\n"
+        "export fn main() : Unit receiving Msg = {\n"
+        "    send(self(), Two(#(Some(1), Some(2))));\n"
+        "    send(self(), Two(#(Some(1), Some(5))));\n"
+        "    send(self(), Stop);\n"
+        "    Io.println(taken(0));\n"
+        "    Io.println(taken(0));\n"
+        "    receive { Two(pair) -> Io.println(Io.show(pair)) }\n"
+        "}\n"),
+    ?assertEqual(<<"5\nstop\n#(Some(1), Some(2))\n">>, Output).
 
 %% report §6.3: a receive guard is a guard expression, emitted as an Erlang
 %% guard, tested while the message stays in the mailbox
