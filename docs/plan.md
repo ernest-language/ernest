@@ -22,10 +22,10 @@ entry that decided it; how it came to be is the log's.
 
 ## Where we are
 
-**Ernest 0.17.0 is the last release**, of 2026-12-27, and the checkout works toward 0.18.0. The
-tag is `v0.17.0` at `72f235c9`, published on GitHub with its archive (the log's *Ernest
-0.17.0*). Ernest stays at 0.x, with no promise of stability, and 1.0 has no date (the log's
-*Ernest Stays at 0.x*).
+**Ernest 0.17.0 is the last release**, of 2026-12-27, and the checkout works toward 0.17.1, a
+patch. The tag is `v0.17.0` at `72f235c9`, published on GitHub with its archive (the log's
+*Ernest 0.17.0*). Ernest stays at 0.x, with no promise of stability, and 1.0 has no date (the
+log's *Ernest Stays at 0.x*).
 
 ernest-lang.org shows 0.16.1's site and runs 0.16.1 in the visitor's shell, its server
 ernest-httpd 0.7.0 on Ernest 0.16.0. The site, the server and the shell's image move to 0.17.0
@@ -46,6 +46,18 @@ at a commit, by the release the review came before:
 | 0.17.0 | `c52fd7b7` |
 
 ---
+
+## Milestone 0.17.1 (a patch of how the release's archive is made)
+
+- **386. How the release's archive is made.** `tools/install.sh` and the Makefile's targets
+  that read the files git tracks. The patch holds this item alone, and changes nothing of the
+  language, the library or `ern`.
+
+## Milestone 0.17.2 (a patch of what the projects meet on 0.17)
+
+What the projects meet as they release on 0.17, where a patch may change it: no library's
+listing, no type of the standard library's, not the form's version and not the protocol's
+(§12.5). It holds no item yet.
 
 ## Milestone 0.18.0 (the map's square)
 
