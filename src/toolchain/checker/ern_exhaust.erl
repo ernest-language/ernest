@@ -84,19 +84,19 @@ redundant(Clauses, Env) ->
 %% clause the alternatives before one cover what they match. A guarded
 %% clause adds no row, since its guard may fail, and for the same reason
 %% each of its alternatives is judged by the clauses before it alone.
-rows_through(#clause{pattern = Pattern, guard = undefined}, Earlier, Env) ->
+rows_through(#clause{pattern = Pattern, guard = Guard}, Earlier, Env) ->
     Alternatives = alternatives(Pattern),
     IsAlternative = length(Alternatives) > 1,
     lists:foldl(fun(Alternative, {Entries, Grouped} = Before) ->
                     judge(Alternative, IsAlternative, Before, Env),
-                    Row = [simplify(Alternative, Env)],
-                    {[{Row, Alternative} | Entries], added(Row, Grouped)}
-                end, Earlier, Alternatives);
-rows_through(#clause{pattern = Pattern}, Earlier, Env) ->
-    Alternatives = alternatives(Pattern),
-    IsAlternative = length(Alternatives) > 1,
-    [judge(Alternative, IsAlternative, Earlier, Env) || Alternative <- Alternatives],
-    Earlier.
+                    case Guard of
+                        undefined ->
+                            Row = [simplify(Alternative, Env)],
+                            {[{Row, Alternative} | Entries], added(Row, Grouped)};
+                        _ ->
+                            Before
+                    end
+                end, Earlier, Alternatives).
 
 alternatives(#p_or{alternatives = Alternatives}) -> Alternatives;
 alternatives(Pattern) -> [Pattern].

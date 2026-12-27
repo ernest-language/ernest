@@ -3860,11 +3860,11 @@ use_refused_test() ->
 %% module's own plain, the module's own named plain in the message too, a
 %% one-segment target among them; none where another `use` hides that
 %% name's first segment. A target that names what its module keeps private
-%% is refused as a private name; a `use` that would shorten nothing where
-%% another gives its last segment is the second `use` of that segment, in
-%% either order; and a target whose first segment is another `use`'s last
-%% has the help that writes it whole where so written it names a
-%% namespace, and none where it names nothing. Written with the fix
+%% is refused as a private name, its help the export and what then names
+%% it. A `use` that would shorten nothing where another gives its last
+%% segment is the second `use` of that segment, in either order. A target
+%% whose first segment is another `use`'s last has the help that writes it
+%% whole where so written it names a namespace. Written with the fix
 use_refused_help_test() ->
     [begin
          Dir = tmp(),
@@ -3873,7 +3873,8 @@ use_refused_help_test() ->
                                               "export fn hidden() : Int = match Hidden {\n"
                                               "    Hidden -> 1\n"
                                               "}\n"),
-         write(Dir, "src/stack.ern", "export type Item = Item(Int)\n"),
+         write(Dir, "src/stack.ern", "export type Item = Item(Int)\n"
+                                     "type Kept = One(Int) | Two\n"),
          write(Dir, "src/other/stack.ern", "export let two : Int = 2\n"),
          write(Dir, "src/lib/box.ern", "export let one : Int = 1\n"),
          write(Dir, "src/top/box.ern", "export let three : Int = 3\n"),
@@ -3905,7 +3906,21 @@ use_refused_help_test() ->
              {"main.ern", "use Lib.SecretBox.Hidden\n",
               [<<"main.ern:1:5: [private-name] Lib.SecretBox.Hidden is a type Lib.SecretBox"
                  " keeps private\n">>,
-               <<"help: `export type Hidden` in Lib.SecretBox exports it\n">>]},
+               <<"help: `export type Hidden` in Lib.SecretBox exports it, and"
+                 " `use Lib.SecretBox` then names it `SecretBox.Hidden`\n">>]},
+             {"main.ern", "use Lib.SecretBox\nuse Lib.SecretBox.Hidden\n",
+              [<<"main.ern:2:5: [private-name] Lib.SecretBox.Hidden is a type Lib.SecretBox"
+                 " keeps private\n">>,
+               <<"help: `export type Hidden` in Lib.SecretBox exports it, and"
+                 " `SecretBox.Hidden` then names it\n">>]},
+             {"main.ern", "use Stack.Two\n",
+              [<<"main.ern:1:5: [private-name] Stack.Two is a constructor of Stack.Kept, a type"
+                 " Stack keeps private\n">>,
+               <<"help: `export type Kept` in Stack exports it, and `Stack.Two` then names"
+                 " it\n">>]},
+             {"main.ern", "use Other.Stack\nuse Stack.Kept\n",
+              [<<"main.ern:2:5: [private-name] Stack.Kept is a type Stack keeps private\n">>,
+               <<"help: `export type Kept` in Stack exports it\n">>]},
              {"main.ern", "use Main.Foo\n",
               [<<"main.ern:1:5: [use-of-declaration] Foo is a type, which no `use` names\n">>,
                <<"help: `Foo` names it without a `use`\n">>]},
@@ -5017,6 +5032,16 @@ use_reaches_a_type_test() ->
     ?assertEqual({1, [<<"src/main.ern:3:10: [unknown-name] unknown type Windw">>,
                       <<"help: the nearest name is `Window`">>]},
                  Built("fn f(w : Windw) : Int = 1\n")),
+    %% and of a name written whole where the module has a type of its own of
+    %% the segment, the whole name, since the segment names its own
+    Whole = fun(Named) ->
+                {1, [<<"src/main.ern:4:10: [unknown-name] unknown type Epx.Windw">>,
+                     <<"help: the nearest name Epx exports is `", Named/binary, "`">>]}
+            end,
+    ?assertEqual(Whole(<<"Epx.Window">>),
+                 Built("type Window = Mine\nfn f(w : Epx.Windw) : Int = 1\n")),
+    ?assertEqual(Whole(<<"Window">>),
+                 Built("type Pane = Mine\nfn f(w : Epx.Windw) : Int = 1\n")),
     %% a diagnostic prints the type whole, and code it writes as the
     %% segment
     ?assertEqual({1, [<<"src/main.ern:3:26: [type-mismatch] the body does not have the declared"
@@ -5027,6 +5052,96 @@ use_reaches_a_type_test() ->
                       <<"help: give f its mailbox type, `receiving Window`">>]},
                  Built("fn g() : Unit receiving Window = receive {\n    _ -> Unit\n}\n\n"
                        "fn f() : Unit = g()\n")).
+
+%% report §3.1, §4.2: a type whose one constructor is named as a type or an
+%% alias that a `use` reaches is refused at the constructor, with the help
+%% that writes the alias and the wrapper where the declaration reads as that
+%% type, and one that renames the constructor elsewhere, a prelude type's
+%% name among them; one whose `use` reaches none, or a private one, one of
+%% several constructors and one named as its own type build. A regression
+%% test: the declaration was a new type, refused where its value was used
+constructor_named_as_a_reached_type_test() ->
+    Built = fun(Epx, Text) ->
+                reach_built([{"epx.ern", Epx ++ "\nexport let one = 1\n"},
+                             {"epx/window.ern", "export let two = 2\n"},
+                             {"main.ern", "use Epx.Window\n" ++ Text ++ "\n"}])
+            end,
+    Type = "export type Window = Window(Int)",
+    Refused = fun(Kind) ->
+                  <<"src/main.ern:2:15: [constructor-named-as-type] constructor Window is named as"
+                    " the ", Kind/binary, " Window">>
+              end,
+    Alias = fun(Named) ->
+                {1, [Refused(<<"type">>),
+                     <<"help: a name for ", Named/binary, " is written `type alias Handle = ",
+                       Named/binary, "`, and a new type that holds one `type Handle = Handle(",
+                       Named/binary, ")`">>]}
+            end,
+    Rename = fun(Kind) ->
+                 {1, [Refused(Kind), <<"help: rename the constructor; Window is Epx.Window, which"
+                                       " this module's `use` reaches">>]}
+             end,
+    ?assertEqual(Alias(<<"Window">>), Built(Type, "type Handle = Window")),
+    ?assertEqual(Alias(<<"Window(Int)">>),
+                 Built("export type Window(a) = Window(a)", "type Handle = Window(Int)")),
+    ?assertEqual(Rename(<<"type">>), Built(Type, "type Handle = Window(Int)")),
+    ?assertEqual(Rename(<<"alias">>),
+                 Built("export type alias Window = List(Int)", "type Handle = Window(Int)")),
+    [?assertEqual({Epx, Text, {0, []}}, {Epx, Text, Built(Epx, Text)})
+     || {Epx, Text} <- [{"type Window = Window(Int)", "type Handle = Window(Int)"},
+                        {"let window = 1", "type Handle = Window(Int)"},
+                        {Type, "type Handle = Window(Int) | Other"},
+                        {Type, "type Window = Window(Int)"}]],
+    ?assertEqual({1, [<<"src/main.ern:2:14: [constructor-named-as-type] constructor Unit is named"
+                        " as the type Unit">>,
+                      <<"help: rename the constructor; Unit is the prelude's type">>]},
+                 reach_built([{"game.ern", "export type Unit = Soldier | Tank\n"},
+                              {"game/unit.ern", "export let one = 1\n"},
+                              {"main.ern", "use Game.Unit\ntype Token = Unit\n"}])).
+
+%% report §11.5, §4.2: an unknown type written plain that one module the
+%% file names exports has the help that writes it, in its shortest form
+%% under the file's `use`s, as an unknown constructor has; one that two
+%% export, and one that a module keeps private, has none of it. A
+%% regression test: a type had no help, and a constructor's was its whole
+%% name
+unknown_plain_type_help_test() ->
+    Shapes = "export type Shape = Circle(Int) | Square(Int)\ntype Kept = Kept(Int)\n"
+             "export let one = 1\n",
+    Built = fun(Text) ->
+                reach_built([{"shapes.ern", Shapes}, {"lib/forms.ern", Shapes},
+                             {"main.ern", Text}])
+            end,
+    Unknown = fun(Place, Name) ->
+                  <<"src/main.ern:", Place/binary, ": [unknown-name] unknown ", Name/binary>>
+              end,
+    ?assertEqual({1, [Unknown(<<"1:10">>, <<"type Shape">>), <<"help: write `Shapes.Shape`">>]},
+                 Built("fn f(s : Shape) : Int = Shapes.one\n")),
+    ?assertEqual({1, [Unknown(<<"2:10">>, <<"type Shape">>), <<"help: write `Forms.Shape`">>,
+                      Unknown(<<"3:9">>, <<"constructor Circle">>),
+                      <<"help: write `Forms.Circle`">>]},
+                 Built("use Lib.Forms\nfn f(s : Shape) : Int = Forms.one\nlet c = Circle(1)\n")),
+    ?assertEqual({1, [Unknown(<<"1:10">>, <<"type Shape">>)]},
+                 Built("fn f(s : Shape) : Int = Shapes.one + Lib.Forms.one\n")),
+    ?assertEqual({1, [Unknown(<<"1:10">>, <<"type Kept">>)]},
+                 Built("fn f(s : Kept) : Int = Shapes.one\n")).
+
+%% report §11.4, §4.2: a page under a `use` that reaches a type named as a
+%% prelude's writes the prelude's as the module does, `Prelude.Unit`, in
+%% another module's alias expanded in a type's fields as in a function's
+%% signature. A regression test: the fields printed `Unit`, which the
+%% module refuses
+page_under_an_ambiguous_name_test() ->
+    Dir = tmp(),
+    write(Dir, "src/game.ern", "export type Unit = Soldier | Tank\n"),
+    write(Dir, "src/game/unit.ern", "export let one = 1\n"),
+    write(Dir, "src/lib.ern", "export type alias Row = #(Unit, Int)\n"),
+    write(Dir, "src/main.ern", "use Game.Unit\n\nexport type T = T(Lib.Row)\n\n"
+                               "export fn make(m : Lib.Row) : T = T(m)\n"),
+    {0, <<>>} = said(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"]),
+    {0, Page} = said(["doc", Dir ++ "/build/main.erc"]),
+    [?assertMatch({Line, {_, _}}, {Line, binary:match(Page, Line)})
+     || Line <- [<<"T(#(Prelude.Unit, Int))">>, <<"m : #(Prelude.Unit, Int)">>]].
 
 %% report §11.1, §4.2: a module that writes a `use`'s last segment
 %% unqualified in a type, where it names what the `use` reaches, depends

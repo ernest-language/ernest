@@ -12,7 +12,8 @@
 %% carries the bytes it was read as, which the load compiles without reading
 %% the file again, none for any other (ern_build:source_module/4).
 -record(build_module, {namespace, file, relative, declarations, dependencies = [],
-                       resolved = [], shortest, too_long = [], is_shortest = true, source = none}).
+                       resolved = [], shortest, overqualified = [], is_shortest = true,
+                       source = none}).
 
 %% A named package as a job's load path holds it (report §11.9): its name,
 %% `epx`, which is its namespace's path, the version its entry gives, its

@@ -8,19 +8,20 @@
 %% receive, self, and the functions that deliver into the caller's mailbox
 %% force that effect to be a mailbox type.
 %%
-%% Per definition of a group, after inference, as end_inference/3 runs them:
-%% what was deferred, operators, selections, `<-` and receive guards'
-%% orderings (report §4.8, §3.5, §5.5, §6.3); a call of `self` or `monitor`
-%% whose variable a `fn`'s `: T` left free (§4.5); a spawned function's
-%% mailbox type that nothing fixed, which is Never (§6.2); and what each
-%% requirement is supplied with (§4.9). Then, per definition, as
-%% post_checks/3 runs them: rigidity of annotation variables (§3.9); match
-%% exhaustiveness (ern_exhaust); the restrictions instances carry (§3.9,
-%% §3.10); and a `receiving m` that names no mailbox type (§4.5). Errors
-%% are collected per group; checking continues with the next.
+%% Per group, after its inference, as end_inference/2 runs them, each over
+%% every definition of the group before the next (§3.9): what was deferred,
+%% operators, selections, `<-` and receive guards' orderings (report §4.8,
+%% §3.5, §5.5, §6.3); a call of `self` or `monitor` whose variable a `fn`'s
+%% `: T` left free (§4.5); a spawned function's mailbox type that nothing
+%% fixed, which is Never (§6.2); and what each requirement is supplied with
+%% (§4.9). Then, per definition, as post_checks/3 runs them: rigidity of
+%% annotation variables (§3.9); match exhaustiveness (ern_exhaust); the
+%% restrictions instances carry (§3.9, §3.10); and a `receiving m` that
+%% names no mailbox type (§4.5). Errors are collected per group; checking
+%% continues with the next.
 -module(ern_typecheck).
 
--export([check/3, check_resolved/6, check_resolved/7, check/5, check/7, used_types/3,
+-export([check/3, check_resolved/6, check_resolved/7, check/5, check/7, reached_types/3,
          hidden_prelude_types/2,
          check_string/2, type_state/1, scope_state/2, set_type_state/2, prelude_names/1,
          prelude_values/1, prelude_constructor/2, prelude_constructors/1, held_prelude_env/0,
@@ -57,7 +58,7 @@
 %% computes and runs are given, each with the words a refusal names its
 %% function by, each Never at its end where nothing fixed it (report §6.2,
 %% §3.11, Appendix E.21), and one an enclosing definition holds left for
-%% that one's end (unfixed_mailboxes/2)
+%% that one's end (made_never/2)
 %% receives: each `receive` with a pattern clause whose mailbox type was a
 %% variable where it stood, its span and that type, read as the definition
 %% ends, where §6.2 or §8.1 may make the type Never (report §6.8)
@@ -121,6 +122,7 @@
               declared_params = #{}, local_fn_params = #{}, place = none, generalized = #{},
               aliases = #{}, local_aliases = #{}, alias_bodies = #{}, private_names = #{},
               modules = #{}, own_declarations = #{}, functions = [], use_namespaces = #{},
+              reached = #{},
               is_namespace = none, module_types = none, ambiguous = []}).
 %% aliases: every alias in scope by its qualified name, the module's own,
 %% the session's and those the interfaces given export, an #alias_info{}
@@ -186,7 +188,7 @@
 %% place (report §4.2), which a name of the module's that a binding hides is
 %% written qualified in, and in no longer form (own_shortest/2)
 %%
-%% definition_type: the type of the definition whose uses end_inference/3
+%% definition_type: the type of the definition whose uses end_inference/2
 %% supplies, once it is inferred, whose variables are those a signature
 %% could name, which a requirement's error reads (open_help/4); while a
 %% `fn`'s body is inferred, the `fn`'s, under which a lambda a block's
@@ -223,11 +225,10 @@
 %%
 %% use_namespaces: by the last segment of each `use`, the module's and at
 %% the prompt the session's, the namespace its target resolved to
-%% (ern_resolve:uses/1), by which a type's name written unqualified names
-%% the type or the alias a `use` reaches (report §4.2, used_type/2);
-%% ambiguous: the segments among them that name a prelude type too, each
-%% an error unqualified, the prelude's type written and printed with
-%% `Prelude.` (used_types/3)
+%% (ern_resolve:uses/1); reached: of them those a type's name written
+%% unqualified names a type or an alias by (report §4.2, reached_types/3);
+%% ambiguous: the segments that name a prelude type too, each an error
+%% unqualified, the prelude's type written and printed with `Prelude.`
 %%
 %% is_namespace: the build's or the shell's answer to whether a namespace
 %% holds a module (ern_resolve:is_namespace()), or none, by which an
@@ -390,15 +391,15 @@
           {ok, [tuple()], #interface{}, env()} | {error, [ern_diagnostic:diagnostic()]}.
 check(Namespace, Parsed, Interfaces) ->
     IsNamespace = fun(Candidate) -> lists:prefix(Candidate, Namespace) end,
-    {Declarations, _, TooLong} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
+    {Declarations, _, Overqualified} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
     Shortest = ern_resolve:shortest(Namespace, Namespace, ern_resolve:uses(Declarations),
                                     IsNamespace),
-    check_resolved(Namespace, Declarations, Interfaces, Shortest, TooLong, IsNamespace).
+    check_resolved(Namespace, Declarations, Interfaces, Shortest, Overqualified, IsNamespace).
 
 %% Report §4.2, §11.5: a module whose names the build resolved
 %% (ern_resolve), Shortest the shortest form of its own namespace; the
 %% errors of the names written neither in their shortest form nor whole,
-%% TooLong, stand beside the checker's, which checks the module as
+%% Overqualified, stand beside the checker's, which checks the module as
 %% resolved; and IsNamespace, by which a `use`'s target names a namespace
 %% and the code a diagnostic writes names a name of another module in its
 %% shortest resolving form. Report §11.1: every module is checked against
@@ -407,8 +408,8 @@ check(Namespace, Parsed, Interfaces) ->
 -spec check_resolved([atom()], [tuple()], [#interface{}], [atom()],
                      [ern_diagnostic:diagnostic()], ern_resolve:is_namespace()) ->
           {ok, [tuple()], #interface{}, env()} | {error, [ern_diagnostic:diagnostic()]}.
-check_resolved(Namespace, Declarations, Interfaces, Shortest, TooLong, IsNamespace) ->
-    check_resolved(Namespace, Declarations, Interfaces, held_prelude_env(), Shortest, TooLong,
+check_resolved(Namespace, Declarations, Interfaces, Shortest, Overqualified, IsNamespace) ->
+    check_resolved(Namespace, Declarations, Interfaces, held_prelude_env(), Shortest, Overqualified,
                    IsNamespace).
 
 %% Report §11.2: a module checked as check_resolved/6 checks it, in Env,
@@ -425,14 +426,15 @@ check_resolved(Namespace, Declarations, Interfaces, Shortest, TooLong, IsNamespa
 -spec check_resolved([atom()], [tuple()], [#interface{}], env(), [atom()],
                      [ern_diagnostic:diagnostic()], ern_resolve:is_namespace()) ->
           {ok, [tuple()], #interface{}, env()} | {error, [ern_diagnostic:diagnostic()]}.
-check_resolved(Namespace, Declarations, Interfaces, Env, Shortest, TooLong, IsNamespace) ->
-    used_checked(Namespace, Declarations, Interfaces, #{}, Env, Shortest, TooLong, IsNamespace).
+check_resolved(Namespace, Declarations, Interfaces, Env, Shortest, Overqualified, IsNamespace) ->
+    used_checked(Namespace, Declarations, Interfaces, #{}, Env, Shortest, Overqualified,
+                 IsNamespace).
 
 %% A module or an input, its `use`s among its Declarations and an input's
 %% session's in its SessionScope, checked as check_resolved/7 says; one
 %% that writes no `use` asks nothing of the modules that stand, so that
 %% an input's check does not grow with the session's.
-used_checked(Namespace, Declarations, Interfaces, SessionScope, Env, Shortest, TooLong,
+used_checked(Namespace, Declarations, Interfaces, SessionScope, Env, Shortest, Overqualified,
              IsNamespace) ->
     SessionUses = maps:get(uses, SessionScope, #{}),
     Refused = case lists:any(fun(Declaration) -> is_record(Declaration, use) end,
@@ -454,10 +456,11 @@ used_checked(Namespace, Declarations, Interfaces, SessionScope, Env, Shortest, T
             case {checked(Namespace, Declared, Interfaces, SessionScope,
                           Env#env{use_namespaces = Uses, is_namespace = IsNamespace}, Shortest,
                           Forms),
-                  TooLong} of
+                  Overqualified} of
                 {{ok, _, _, _} = Checked, []} -> Checked;
-                {{ok, _, _, _}, _} -> {error, TooLong};
-                {{error, Diagnostics}, _} -> {error, lists:sort(longer(TooLong, Diagnostics)
+                {{ok, _, _, _}, _} -> {error, Overqualified};
+                {{error, Diagnostics}, _} -> {error, lists:sort(unrefused(Overqualified,
+                                                                          Diagnostics)
                                                                 ++ Diagnostics)}
             end;
         Refused ->
@@ -465,13 +468,13 @@ used_checked(Namespace, Declarations, Interfaces, SessionScope, Env, Shortest, T
     end.
 
 %% Report §4.2, §11.5: of the names the resolver refused as longer than
-%% their shortest resolving form, TooLong, those the check did not refuse
+%% their shortest resolving form, Overqualified, those the check did not refuse
 %% at their spans, where a `use`'s last segment is the shortest form of
-%% the type it names (reached_forms/2), whose help writes the segment in
-%% place of the resolver's form.
-longer(TooLong, Diagnostics) ->
+%% the type it names (reached_overqualified/2), whose help writes the
+%% segment in place of the resolver's form.
+unrefused(Overqualified, Diagnostics) ->
     Refused = [Span || #diagnostic{span = Span, code = 'overqualified-name'} <- Diagnostics],
-    [Diagnostic || #diagnostic{span = Span} = Diagnostic <- TooLong,
+    [Diagnostic || #diagnostic{span = Span} = Diagnostic <- Overqualified,
                    not lists:member(Span, Refused)].
 
 %% Report §4.2: the function that answers what a `use`'s target, Target,
@@ -596,27 +599,28 @@ check(Namespace, Parsed, Interfaces, SessionScope, Prelude) ->
 %% refuses ends the check and stands alone, as a module's does
 %% (check_resolved/7); the session's were checked at their own inputs. The
 %% errors of the names written neither in their shortest form nor whole,
-%% TooLong, stand beside the checker's, and the code a diagnostic writes
+%% Overqualified, stand beside the checker's, and the code a diagnostic writes
 %% takes its forms under both kinds of `use`, IsNamespace saying which
 %% namespaces hold a module; with neither, each form is the whole name, as
 %% at the root it is.
 -spec check([atom()], [tuple()], [#interface{}], session_scope(), env(),
             [ern_diagnostic:diagnostic()], ern_resolve:is_namespace()) ->
           {ok, [tuple()], #interface{}, env()} | {error, [ern_diagnostic:diagnostic()]}.
-check(Namespace, Declarations, Interfaces, SessionScope, Prelude, TooLong, IsNamespace) ->
-    used_checked(Namespace, Declarations, Interfaces, SessionScope, Prelude, Namespace, TooLong,
-                 IsNamespace).
+check(Namespace, Declarations, Interfaces, SessionScope, Prelude, Overqualified, IsNamespace) ->
+    used_checked(Namespace, Declarations, Interfaces, SessionScope, Prelude, Namespace,
+                 Overqualified, IsNamespace).
 
 checked(Namespace, Declarations, Interfaces, SessionScope, Prelude, Shortest, Forms) ->
     Seeded = (seeded(Interfaces, Prelude))#env{namespace = Namespace, shortest = Shortest},
+    #env{use_namespaces = Uses} = Seeded,
     %% report §11.2: a session type prints unqualified, except one a later
     %% input has shadowed, which prints as the input that declared it
     SessionTypes = maps:values(maps:get(types, SessionScope, #{})),
-    %% report §4.2: what the `use`s reach, and the forms of its names that
-    %% are written longer than the `use`'s last segment
+    %% report §4.2: what the `use`s reach, and its names that are written
+    %% longer than the `use`'s last segment
     TypeNames = own_type_names(Declarations) ++ [lists:last(Session) || Session <- SessionTypes],
-    {Reached, Ambiguous} = used_types(Seeded#env.use_namespaces, TypeNames, Seeded),
-    Overlong = reached_forms(Declarations, Reached),
+    {Reached, Ambiguous} = reached_types(Uses, TypeNames, Seeded),
+    Overqualified = reached_overqualified(Declarations, Reached),
     try
         %% Appendix H: a member's qualified name names its member by its
         %% Erlang name, which host_names/1 has checked first
@@ -636,7 +640,7 @@ checked(Namespace, Declarations, Interfaces, SessionScope, Prelude, Shortest, Fo
                                                            ern_types:set_forms(
                                                              Forms, Seeded#env.type_state))),
         Env = Seeded#env{session_scope = SessionScope, exported = exported(Declarations, Seeded),
-                         ambiguous = Ambiguous,
+                         reached = maps:with(maps:values(Reached), Uses), ambiguous = Ambiguous,
                          type_state = Scoped,
                          declared_params = maps:merge(Seeded#env.declared_params,
                                                       declared_params(Declarations, Seeded)),
@@ -648,16 +652,15 @@ checked(Namespace, Declarations, Interfaces, SessionScope, Prelude, Shortest, Fo
         one_positional_field(Declarations),
         abstract_hides_nothing(Declarations, Namespace),
         {Env1, TypeDiagnostics, Failed} = declare_types(Declarations, Env),
-        TypeState1 = ern_types:set_scope(Namespace, SessionTypes, Shadows, InputNames,
-                                         param_state(Env1)),
-        Env2 = mark_abstract(Declarations, Env1#env{type_state = TypeState1}),
+        Env2 = mark_abstract(Declarations, Env1#env{type_state = param_state(Env1)}),
         %% report §4.4: `derives equality` that can give no module equality
         derived_equality(Declarations, Failed, Env2),
         %% report §3.5: a type that derives compare gains the member
         WithDerived = derived_members(Declarations, Failed, Env2),
         {Typed, Env3, ValueDiagnostics} = check_values(WithDerived, Env2),
         ExportDiagnostics = check_abstract(Declarations) ++ check_exports(WithDerived, Env3),
-        case lists:sort(Overlong ++ TypeDiagnostics ++ ValueDiagnostics ++ ExportDiagnostics) of
+        case lists:sort(Overqualified ++ TypeDiagnostics ++ ValueDiagnostics
+                        ++ ExportDiagnostics) of
             [] ->
                 %% the forms are the check's, and the environment kept
                 %% after it holds none
@@ -668,9 +671,9 @@ checked(Namespace, Declarations, Interfaces, SessionScope, Prelude, Shortest, Fo
         end
     catch
         throw:{type_error, #diagnostic{} = Diagnostic} ->
-            {error, hidden_notes(Declarations, lists:sort(Overlong ++ [Diagnostic]), Seeded)};
+            {error, hidden_notes(Declarations, lists:sort(Overqualified ++ [Diagnostic]), Seeded)};
         throw:{type_errors, Diagnostics} ->
-            {error, hidden_notes(Declarations, lists:sort(Overlong ++ Diagnostics), Seeded)}
+            {error, hidden_notes(Declarations, lists:sort(Overqualified ++ Diagnostics), Seeded)}
     end.
 
 %% Report §4.2, §11.5: each type's name in Declarations that names what a
@@ -679,15 +682,17 @@ checked(Namespace, Declarations, Interfaces, SessionScope, Prelude, Shortest, Fo
 %% `use Shop.Order` in `foo/x.ern`, refused at the name with the help that
 %% writes the segment. The declarations are walked only where a `use`
 %% reaches a type.
-reached_forms(_Declarations, Reached) when map_size(Reached) =:= 0 ->
+reached_overqualified(_Declarations, Reached) when map_size(Reached) =:= 0 ->
     [];
-reached_forms(Declarations, Reached) ->
+reached_overqualified(Declarations, Reached) ->
     Refused = fun(#t_named{span = Span, namespace = [_ | _] = Namespace,
                            written = [_ | _] = Written, name = Name}, Acc)
                     when Written =/= Namespace ->
                       case maps:get(Namespace ++ [Name], Reached, none) of
-                          Name -> [ern_resolve:too_long(Span, Written ++ [Name], [Name]) | Acc];
-                          _ -> Acc
+                          Name ->
+                              [ern_resolve:overqualified(Span, Written ++ [Name], [Name]) | Acc];
+                          _ ->
+                              Acc
                       end;
                  (_, Acc) ->
                       Acc
@@ -703,8 +708,8 @@ reached_forms(Declarations, Reached) ->
 %% Ambiguous, each an error unqualified in a type, whose target's module
 %% may be one whose interface is not given, read as declared_type/2 reads
 %% it.
--spec used_types(ern_resolve:uses(), [atom()], env()) -> {#{[atom()] => atom()}, [atom()]}.
-used_types(Uses, TypeNames, #env{types = Types, aliases = Aliases} = Env) ->
+-spec reached_types(ern_resolve:uses(), [atom()], env()) -> {#{[atom()] => atom()}, [atom()]}.
+reached_types(Uses, TypeNames, #env{types = Types, aliases = Aliases} = Env) ->
     Free = [{Segment, Target} || Segment := Target <- Uses, not lists:member(Segment, TypeNames)],
     {maps:from_list([{Target, Segment}
                      || {Segment, Target} <- Free, not is_map_key([Segment], Types),
@@ -855,7 +860,8 @@ declared_twice(Declarations) ->
 %% alias in scope other than its own, `type Word = String`, is an error at
 %% the constructor; a type of more constructors may take a prelude name for
 %% one (§4.2). A type or an alias in scope is one the module declares, the
-%% session's at the shell's prompt (§11.2), or the prelude's type.
+%% session's at the shell's prompt (§11.2), or the prelude's type; and so
+%% is refused the name of one that a `use` reaches.
 constructor_named_as_type(Declarations, Env) ->
     case [{TypeName, Params, Constructor}
           || #type_declaration{name = TypeName, params = Params, constructors = [Constructor]}
@@ -880,7 +886,7 @@ constructor_named_as_type(Declarations, Env) ->
                            Applied = #t_named{written = [], name = Name, args = Types},
                            alias_help(TypeName, Head, ern_ast:type_text(Applied, written));
                        _ -> "rename the constructor; " ++ atom_to_list(Name) ++ " is "
-                                ++ where_declared(Kind, Where)
+                                ++ where_declared(Kind, Where, Env)
                    end,
             fail(Span, 'constructor-named-as-type',
                  "constructor " ++ atom_to_list(Name) ++ " is named as the "
@@ -998,10 +1004,13 @@ is_no_constructor(Type, #env{type_state = TypeState} = Env) ->
 
 %% Report §3.1, §11.2: a type or an alias of a name in scope, which it is,
 %% where it is declared, the module's own hiding the session's and the
-%% session's the prelude's, and the count of parameters it takes, undefined
-%% where it is not at hand; none where no type or alias of the name is in
-%% scope.
-type_in_scope(Name, Declarations, #env{types = Types, aliases = Aliases} = Env) ->
+%% session's the prelude's, and else, {reached, Target}, the one whose
+%% whole name is the target of a `use` of the name (§4.2), and the count of
+%% parameters it takes, undefined where it is not at hand and where the
+%% name alone is an error in a type, the prelude's that a `use` reaches one
+%% by too; none where the name names no type or alias.
+type_in_scope(Name, Declarations, #env{types = Types, aliases = Aliases, reached = Reached,
+                                       ambiguous = Ambiguous} = Env) ->
     Own = [{type, length(Params)} || #type_declaration{name = Declared, params = Params}
                                          <- declared_types(Declarations), Declared =:= Name]
         ++ [{type, length(Params)} || #foreign_type_declaration{name = Declared, params = Params}
@@ -1012,16 +1021,23 @@ type_in_scope(Name, Declarations, #env{types = Types, aliases = Aliases} = Env) 
         {[{Kind, Count} | _], _} ->
             {Kind, own, Count};
         {[], {ok, QualifiedName}} ->
-            case Aliases of
-                #{QualifiedName := #alias_info{params = Params}} ->
-                    {alias, session, length(Params)};
-                _ ->
-                    {type, session, parameter_count(QualifiedName, Types)}
-            end;
+            type_in(QualifiedName, session, Types, Aliases);
         {[], error} when is_map_key([Name], Types) ->
-            {type, prelude, parameter_count([Name], Types)};
+            case lists:member(Name, Ambiguous) of
+                true -> {type, prelude, undefined};
+                false -> type_in([Name], prelude, Types, Aliases)
+            end;
         {[], error} ->
-            none
+            case Reached of
+                #{Name := Target} -> type_in(Target, {reached, Target}, Types, Aliases);
+                #{} -> none
+            end
+    end.
+
+type_in(QualifiedName, Where, Types, Aliases) ->
+    case Aliases of
+        #{QualifiedName := #alias_info{params = Params}} -> {alias, Where, length(Params)};
+        _ -> {type, Where, parameter_count(QualifiedName, Types)}
     end.
 
 parameter_count(QualifiedName, Types) ->
@@ -1030,11 +1046,22 @@ parameter_count(QualifiedName, Types) ->
         _ -> undefined
     end.
 
-where_declared(type, own) -> "a type this module declares";
-where_declared(alias, own) -> "an alias this module declares";
-where_declared(type, session) -> "a type the session declares";
-where_declared(alias, session) -> "an alias the session declares";
-where_declared(type, prelude) -> "the prelude's type".
+where_declared(type, own, _Env) -> "a type this module declares";
+where_declared(alias, own, _Env) -> "an alias this module declares";
+where_declared(type, session, _Env) -> "a type the session declares";
+where_declared(alias, session, _Env) -> "an alias the session declares";
+where_declared(type, prelude, _Env) -> "the prelude's type";
+where_declared(_, {reached, Target}, Env) -> reached_through(Target, Env).
+
+%% Report §3.1, §4.2: a type or an alias, by its whole name, as the one a
+%% `use` reaches, the session's where a session's scope is given, at the
+%% prompt.
+reached_through(Target, #env{session_scope = SessionScope}) ->
+    Whose = case map_size(SessionScope) of
+                0 -> "this module's";
+                _ -> "the session's"
+            end,
+    ern_namespace:text(Target) ++ ", which " ++ Whose ++ " `use` reaches".
 
 %% Report §3.1, §11.5: the help writes the two fixes, the alias that names
 %% what is written, Held, and the type that holds it, each with the
@@ -1532,20 +1559,15 @@ annotation_types(Syntaxes, AnnotationVariables, Env) ->
 %% name reaches, a name of both an error (ambiguous_type/3). Report
 %% §11.5: one that names none of them is refused as unknown_plain_type/3
 %% says.
-lookup_type_name(Span, [], Name, #env{types = Types, ambiguous = Ambiguous} = Env) ->
-    case own_type_name(Name, Env) of
-        {ok, QualifiedName} ->
-            type_or_alias(QualifiedName, Env);
-        error ->
-            case {Types, lists:member(Name, Ambiguous)} of
-                {_, true} -> ambiguous_type(Span, Name, Env);
-                {#{[Name] := #type_info{params = Params}}, false} -> {[Name], length(Params)};
-                _ ->
-                    case used_type(Name, Env) of
-                        {ok, Reached} -> type_or_alias(Reached, Env);
-                        none -> unknown_plain_type(Span, Name, Env)
-                    end
-            end
+lookup_type_name(Span, [], Name,
+                 #env{types = Types, reached = Reached, ambiguous = Ambiguous} = Env) ->
+    IsAmbiguous = lists:member(Name, Ambiguous),
+    case {own_type_name(Name, Env), Types, Reached} of
+        {{ok, QualifiedName}, _, _} -> type_or_alias(QualifiedName, Env);
+        {error, _, _} when IsAmbiguous -> ambiguous_type(Span, Name, Env);
+        {error, #{[Name] := #type_info{params = Params}}, _} -> {[Name], length(Params)};
+        {error, _, #{Name := Target}} -> type_or_alias(Target, Env);
+        {error, _, _} -> unknown_plain_type(Span, Name, Env)
     end;
 lookup_type_name(Span, ['Prelude'], Name, #env{types = Types} = Env) ->
     %% report §4.2: `Prelude.T` is the prelude's T, where the module hides it
@@ -1568,36 +1590,16 @@ lookup_type_name(Span, Namespace, Name, #env{types = Types, aliases = Aliases} =
         _ -> unknown_type(Span, QualifiedName, Env)
     end.
 
-%% Report §4.2: the type or the alias whose whole name is the target of the
-%% `use` whose last segment is Name, where the interfaces given export it,
-%% or none; it is the one an unqualified Name names where neither the
-%% module, the session nor the prelude declares a type of that name.
-used_type(Name, #env{use_namespaces = Uses, types = Types, aliases = Aliases}) ->
-    case Uses of
-        #{Name := Target} when is_map_key(Target, Types); is_map_key(Target, Aliases) ->
-            {ok, Target};
-        _ ->
-            none
-    end.
-
 %% Report §4.2, §11.5: a type's name written unqualified that names the
 %% prelude's type and the one a `use` reaches is refused, the help writing
 %% each qualified, the reached one in its shortest resolving form there.
-%% At the prompt, where a session's scope is given, the `use` is the
-%% session's.
 -spec ambiguous_type(ern_diagnostic:position() | ern_diagnostic:span(), atom(), env()) ->
           no_return().
-ambiguous_type(Span, Name, #env{use_namespaces = Uses, session_scope = SessionScope,
-                                type_state = TypeState}) ->
+ambiguous_type(Span, Name, #env{use_namespaces = Uses, type_state = TypeState} = Env) ->
     Target = maps:get(Name, Uses),
-    Whose = case map_size(SessionScope) of
-                0 -> "this module's";
-                _ -> "the session's"
-            end,
     Code = ern_types:as_code(TypeState),
     fail(Span, 'ambiguous-type',
-         atom_to_list(Name) ++ " is the prelude's type and " ++ ern_namespace:text(Target)
-         ++ ", which " ++ Whose ++ " `use` reaches", [],
+         atom_to_list(Name) ++ " is the prelude's type and " ++ reached_through(Target, Env), [],
          "write `" ++ ern_types:type_name_text([Name], Code) ++ "` or `"
          ++ ern_types:type_name_text(Target, Code) ++ "`").
 
@@ -1607,13 +1609,20 @@ ambiguous_type(Span, Name, #env{use_namespaces = Uses, session_scope = SessionSc
 %% name, the help writes it in its shortest resolving form, or the refusal
 %% is the private name's where its module keeps it private; where none has,
 %% and the namespace's module exports a type or an alias of the name, the
-%% help writes that one. Otherwise the help names the nearest of the types
-%% in scope, the segments that name what a `use` reaches among them.
+%% help writes that one. Otherwise the help writes the one type or alias of
+%% the name that the interfaces given export (qualified_help/4), and where
+%% there is not one, names the nearest of the types in scope, the segments
+%% that name what a `use` reaches among them.
 -spec unknown_plain_type(ern_diagnostic:position() | ern_diagnostic:span(), atom(), env()) ->
           no_return().
 unknown_plain_type(Span, Name, #env{namespace = Own, use_namespaces = Uses,
                                     is_namespace = IsNamespace} = Env) ->
-    Unknown = "unknown type " ++ atom_to_list(Name),
+    Unknown = fun(Help) ->
+                  {type_error, #diagnostic{span = ern_diagnostic:span(Span), code = 'unknown-name',
+                                           message = "unknown type " ++ atom_to_list(Name),
+                                           help = Help,
+                                           target_name = maps:get(Name, Uses, undefined)}}
+              end,
     Namespace = case IsNamespace of
                     none -> maps:get(Name, Uses, none);
                     _ -> ern_resolve:first_segment(Name, Own, Uses, IsNamespace)
@@ -1626,27 +1635,54 @@ unknown_plain_type(Span, Name, #env{namespace = Own, use_namespaces = Uses,
            end,
     case Namespace =/= none andalso declared_type(Namespace, Env) of
         {exported, _} ->
-            fail(Span, 'unknown-name', Unknown, [], Code(Namespace));
+            throw(Unknown(Code(Namespace)));
         {private, Kind} ->
             private_type(Span, Namespace, Kind);
         _ when Namespace =/= none ->
             case declared_type(Namespace ++ [Name], Env) of
-                {exported, _} -> fail(Span, 'unknown-name', Unknown, [], Code(Namespace ++ [Name]));
-                _ -> fail(Span, 'unknown-name', Unknown, [], plain_type_help(Name, Env))
+                {exported, _} -> throw(Unknown(Code(Namespace ++ [Name])));
+                _ -> throw(Unknown(plain_type_help(Name, Env)))
             end;
         _ ->
-            fail(Span, 'unknown-name', Unknown, [], plain_type_help(Name, Env))
+            throw(Unknown(plain_type_help(Name, Env)))
     end.
 
-%% Report §11.5: the help that names the nearest of the types in scope to
-%% Name, the module's, the session's and the prelude's, and the last
-%% segment of each `use` near it that names what the `use` reaches.
-plain_type_help(Name, #env{use_namespaces = Uses} = Env) ->
-    Names = plain_names(types, Env),
-    Reaching = [Segment || Segment := Target <- Uses, not lists:member(Segment, Names),
-                           nearest(Name, [Segment]) =:= Segment,
-                           {exported, _} <- [declared_type(Target, Env)]],
-    plain_nearest_help(Name, Names ++ Reaching).
+%% Report §11.5: the help that writes Name qualified, and else the one that
+%% names the nearest of the types in scope to it, the module's, the
+%% session's and the prelude's, and the last segment of each `use` near it
+%% that names what the `use` reaches.
+plain_type_help(Name, #env{types = Types, aliases = Aliases, use_namespaces = Uses} = Env) ->
+    case qualified_help("type", Name, maps:keys(Types) ++ maps:keys(Aliases), Env) of
+        undefined ->
+            Names = plain_names(types, Env),
+            Reaching = [Segment || Segment := Target <- Uses, not lists:member(Segment, Names),
+                                   nearest(Name, [Segment]) =:= Segment,
+                                   {exported, _} <- [declared_type(Target, Env)]],
+            plain_nearest_help(Name, Names ++ Reaching);
+        Help ->
+            Help
+    end.
+
+%% Report §11.5: the help of an unknown Name of What's kind, a type or a
+%% constructor, written unqualified, that writes it qualified, in its
+%% shortest resolving form where the error stands, where exactly one of
+%% QualifiedNames has its name and is written by a source, which writes no
+%% namespace that holds a `$`, a previous version's or the session's
+%% (§11.2); undefined elsewhere.
+qualified_help(What, Name, QualifiedNames, Env) ->
+    case [Namespace || [_, _ | _] = QualifiedName <- QualifiedNames,
+                       lists:last(QualifiedName) =:= Name,
+                       Namespace <- [lists:droplast(QualifiedName)], is_writable(Namespace)] of
+        [Namespace] ->
+            "write `" ++ ern_namespace:text(code_name(What, Namespace, Name, Env)) ++ "`";
+        _ ->
+            undefined
+    end.
+
+%% Report §11.2: whether a source writes a namespace: none writes one that
+%% holds a `$`.
+is_writable(Namespace) ->
+    not lists:any(fun(Segment) -> lists:member($$, atom_to_list(Segment)) end, Namespace).
 
 %% Report §4.2, §11.5: whether a type or an alias QualifiedName is declared,
 %% {exported, Kind} or {private, Kind}, its Kind `type`, `alias` or
@@ -1683,10 +1719,10 @@ given_type(QualifiedName, #env{types = Types, aliases = Aliases, private_types =
 type_kind(#type_info{foreign = true}) -> foreign;
 type_kind(#type_info{}) -> type.
 
-%% Report §11.5: the keyword that exports a type, `foreign type` for a
-%% foreign type's declaration.
-type_keyword(#type_info{foreign = true}) -> "foreign type";
-type_keyword(#type_info{}) -> "type".
+%% Report §11.5: the keyword that declares a type or an alias, by its kind.
+type_keyword(type) -> "type";
+type_keyword(foreign) -> "foreign type";
+type_keyword(alias) -> "type alias".
 
 %% Report §4.2, §11.5: Env with the build's reader of the types and
 %% aliases of a module whose interface the check is not given, ModuleTypes,
@@ -1746,15 +1782,14 @@ unknown_type(Span, QualifiedName, Env) ->
                    type | alias | foreign) -> no_return().
 private_type(Span, QualifiedName, Kind) ->
     Module = lists:droplast(QualifiedName),
-    {Article, Keyword} = case Kind of
-                             type -> {"a type", "type"};
-                             foreign -> {"a type", "foreign type"};
-                             alias -> {"an alias", "type alias"}
-                         end,
+    What = case Kind of
+               alias -> "an alias";
+               _ -> "a type"
+           end,
     fail(Span, 'private-name',
-         ern_namespace:text(QualifiedName) ++ " is " ++ Article ++ " "
+         ern_namespace:text(QualifiedName) ++ " is " ++ What ++ " "
          ++ ern_namespace:text(Module) ++ " keeps private", [],
-         export_help(Keyword, QualifiedName, Module)).
+         export_help(type_keyword(Kind), QualifiedName, Module)).
 
 %% Report §11.5: the help of a refused private name writes its export in
 %% the module that declares it, `export fn start` in Plain.
@@ -1849,7 +1884,7 @@ declare_types(Declarations, Env1) ->
     %% report §3.12: the aliases' names, then their bodies, each after the
     %% aliases it names, so that a type's fields read each one's expansion
     Named = lists:foldl(fun declare_alias_name/2, Env3, AliasDeclarations),
-    alias_errors(AliasDeclarations),
+    alias_errors(AliasDeclarations, Named),
     {WithAliases, AliasDiagnostics} = declare_aliases(AliasDeclarations, Named),
     %% pass two: constructors, a type of a recursive group named at another
     %% number of arguments than it takes helped by the group
@@ -1881,20 +1916,20 @@ declare_alias_name(#alias_declaration{name_span = NameSpan, name = Name, params 
 %% reported alone, the first in source order: a parameter at the
 %% parameter, and a cycle at the first of its aliases in source order, at
 %% the name in its body that leads into the cycle.
-alias_errors(AliasDeclarations) ->
+alias_errors(AliasDeclarations, Env) ->
     Names = [Name || #alias_declaration{name = Name} <- AliasDeclarations],
     Graph = digraph:new(),
     try
         lists:foreach(fun(Name) -> digraph:add_vertex(Graph, Name) end, Names),
         lists:foreach(fun(#alias_declaration{name = Name, body = Body}) ->
                           [digraph:add_edge(Graph, Name, Named)
-                           || #t_named{namespace = [], name = Named} <- named_nodes(Body),
+                           || Node <- named_nodes(Body), Named <- [own_name(Node, Env)],
                               lists:member(Named, Names)]
                       end, AliasDeclarations),
         Cyclic = lists:append(digraph_utils:cyclic_strong_components(Graph)),
         lists:foreach(fun(AliasDeclaration) ->
                           unnamed_parameter(AliasDeclaration),
-                          alias_cycle(AliasDeclaration, Cyclic, Graph)
+                          alias_cycle(AliasDeclaration, Cyclic, Graph, Env)
                       end, AliasDeclarations)
     after
         digraph:delete(Graph)
@@ -1915,7 +1950,7 @@ unnamed_parameter(#alias_declaration{name = Name, params = Params, param_spans =
                  ++ held_text(Name, Params, Body) ++ "`")
     end.
 
-alias_cycle(#alias_declaration{name = Name, params = Params, body = Body}, Cyclic, Graph) ->
+alias_cycle(#alias_declaration{name = Name, params = Params, body = Body}, Cyclic, Graph, Env) ->
     case lists:member(Name, Cyclic) of
         false ->
             ok;
@@ -1924,8 +1959,9 @@ alias_cycle(#alias_declaration{name = Name, params = Params, body = Body}, Cycli
             %% the aliases between, in the cycle's order
             [{Node, Through} | _] =
                 [{Node, Through}
-                 || #t_named{namespace = [], name = Named} = Node <- in_source_order(Body),
-                    Through <- [cycle_through(Named, Name, Graph)], Through =/= none],
+                 || Node <- in_source_order(Body),
+                    Through <- [cycle_through(own_name(Node, Env), Name, Graph)],
+                    Through =/= none],
             Message = case Through of
                           [] -> "the alias " ++ atom_to_list(Name) ++ " names itself";
                           _ -> "the alias " ++ atom_to_list(Name) ++ " names itself through "
@@ -1991,12 +2027,12 @@ declare_alias(Name, ByName, {#env{namespace = Namespace, aliases = Aliases} = En
             Acc;
         false ->
             #alias_declaration{params = Params, body = Body} = maps:get(Name, ByName),
-            Before = lists:foldl(fun(#t_named{namespace = [], name = Named}, BeforeAcc)
-                                       when is_map_key(Named, ByName) ->
-                                         declare_alias(Named, ByName, BeforeAcc);
-                                    (_, BeforeAcc) ->
-                                         BeforeAcc
-                                 end, {Env, Found}, named_nodes(Body)),
+            Before = lists:foldl(fun(Named, BeforeAcc) ->
+                                     declare_alias(Named, ByName, BeforeAcc)
+                                 end, {Env, Found},
+                                 [Named || Node <- named_nodes(Body),
+                                           Named <- [own_name(Node, Env)],
+                                           is_map_key(Named, ByName)]),
             alias_body(QualifiedName, Params, Body, Before)
     end.
 
@@ -2111,12 +2147,12 @@ at_parameters(_, _, _, _, _) ->
 %% alias as written and labels the name in the body. The body of an alias
 %% at another number of arguments than it takes is not read, that being
 %% the error of the declaration that writes it (§3.12).
-through_alias(#t_named{name = Named, args = Args} = Annotation, Declaring, Params, Group,
+through_alias(#t_named{args = Args} = Annotation, Declaring, Params, Group,
               #env{alias_bodies = Bodies} = Env) ->
     lists:foreach(fun(Arg) -> at_parameters(Arg, Declaring, Params, Group, Env) end, Args),
+    Named = own_name(Annotation, Env),
     case Bodies of
-        #{Named := {AliasParams, Body}}
-          when Annotation#t_named.namespace =:= [], length(AliasParams) =:= length(Args) ->
+        #{Named := {AliasParams, Body}} when length(AliasParams) =:= length(Args) ->
             Arguments = maps:from_list(lists:zip(AliasParams, Args)),
             try
                 at_parameters(substituted(Body, Arguments), Declaring, Params, Group, Env)
@@ -2296,6 +2332,13 @@ named_nodes(Annotation) ->
     ern_ast:walk(fun(#t_named{} = Node, Acc) -> [Node | Acc];
                     (_, Acc) -> Acc
                  end, Annotation, []).
+
+%% Report §4.2: the plain name of the module's own that a named type may
+%% name, written plain or whole, `B` and `Main.B` in Main; none where it
+%% names another module's.
+own_name(#t_named{namespace = [], name = Name}, _Env) -> Name;
+own_name(#t_named{namespace = Own, name = Name}, #env{namespace = Own}) -> Name;
+own_name(#t_named{}, _Env) -> none.
 
 %% The qualified name a named type names, in a list, empty where it names
 %% no type, an alias among what names none.
@@ -2607,7 +2650,8 @@ group_qualified_name(Declaration, Env) ->
 %% reference graph cannot order it). A failed group gets placeholders so
 %% later groups report their own errors. Report §3.9: a group that names
 %% one of its own through such a member is checked again from its start
-%% with the groups on the way, as the one group they are (demand/2).
+%% with the groups on the way, as the one group they are (demand/2), and
+%% every group finished by then stands (merged_group/3).
 run_group(Group, #env{groups = UncheckedGroups, under_way = UnderWay} = Env) ->
     Keys = [group_qualified_name(Declaration, Env) || Declaration <- Group],
     case maps:is_key(hd(Keys), UncheckedGroups) of
@@ -2620,8 +2664,9 @@ run_group(Group, #env{groups = UncheckedGroups, under_way = UnderWay} = Env) ->
                 {Typed, Env2} -> Env2#env{typed = lists:reverse(Typed, Env2#env.typed),
                                           under_way = UnderWay}
             catch
-                throw:{one_group, Keys, Others} ->
-                    run_group(in_declared_order(Others ++ Group), Env);
+                throw:{one_group, Keys, Others, Stopped} ->
+                    Merged = in_declared_order(Others ++ Group),
+                    run_group(Merged, merged_group(Merged, Stopped, Env));
                 throw:{Kind, _} = Thrown when Kind =:= type_error; Kind =:= type_errors ->
                     Failed = placeholder_group(Group, Env1),
                     Failed#env{under_way = UnderWay,
@@ -2629,6 +2674,19 @@ run_group(Group, #env{groups = UncheckedGroups, under_way = UnderWay} = Env) ->
                                diagnostics = diagnostics(Thrown) ++ Failed#env.diagnostics}
             end
     end.
+
+%% Env, in which a group met itself, with the groups that Merged joins
+%% unchecked as one, and what Stopped, the environment in which it met
+%% itself, holds of the groups finished since. None of those names a group
+%% under way (demand/2), so what the merged ones had inferred, which stays
+%% in the type state, is of variables nothing else holds.
+merged_group(Merged, #env{groups = Groups, globals = Globals} = Stopped,
+             #env{under_way = UnderWay} = Env) ->
+    #env{type_state = TypeState} = Kept = restore_scope(Stopped, Env),
+    Keys = [group_qualified_name(Declaration, Env) || Declaration <- Merged],
+    Kept#env{groups = maps:merge(Groups, maps:from_keys(Keys, Merged)),
+             globals = maps:without(Keys, Globals), under_way = UnderWay,
+             type_state = ern_types:at_level(ern_types:level(Env#env.type_state), TypeState)}.
 
 in_declared_order(Declarations) ->
     [Declaration || {_, Declaration} <- lists:sort([{start_of(ern_ast:span(Declaration)),
@@ -2649,7 +2707,7 @@ demand(QualifiedName, #env{groups = UncheckedGroups, under_way = UnderWay} = Env
         _ ->
             case lists:splitwith(IsElsewhere, UnderWay) of
                 {[_ | _] = Between, [{Keys, _} | _]} ->
-                    throw({one_group, Keys, lists:append([Group || {_, Group} <- Between])});
+                    throw({one_group, Keys, lists:append([Group || {_, Group} <- Between]), Env});
                 _ ->
                     Env
             end
@@ -3009,16 +3067,14 @@ check_group(Group, Env) ->
                 {{TypedDeclaration, Post}, Acc1}
             end,
     {TypedAndPost, Env3} = lists:mapfoldl(Check, Env2, in_checking_order(Group)),
-    {Ended, Env4} = lists:mapfoldl(fun({TypedDeclaration, Post}, Acc) ->
-                                       {Supplied, Post1, Acc1} =
-                                           end_inference(TypedDeclaration, Post, Acc),
-                                       {{Supplied, Post1}, Acc1}
-                                   end, Env3, TypedAndPost),
+    {EndedInScope, Env4} = end_inference([{TypedDeclaration, Post, Env3}
+                                          || {TypedDeclaration, Post} <- TypedAndPost], Env3),
+    Ended = [{Declaration, Post} || {Declaration, Post, _} <- EndedInScope],
     lists:foreach(fun({Declaration, Post}) -> post_checks(Declaration, Post, Env4) end, Ended),
     %% report §3.11: a spawn on a peer, read once the whole definition is
     %% inferred, since a local fn's end leaves the types of what its lambdas
     %% capture from around it to the definition that encloses it, and once
-    %% its mailbox type nothing fixed is Never (end_inference/3)
+    %% its mailbox type nothing fixed is Never (end_inference/2)
     lists:foreach(fun({Declaration, Post}) -> ern_bound:check(Declaration, posted(Post, Env4))
                   end, Ended),
     Env5 = Env4#env{type_state = ern_types:leave(Env4#env.type_state),
@@ -3415,7 +3471,8 @@ substitute_ast(Leaf, _) -> Leaf.
 let_cycles(Declarations, Graph) ->
     %% in source order, a node's span being its first field (ern_ast:span/1)
     Lets = lists:keysort(2, [Declaration || #let_declaration{} = Declaration <- Declarations]),
-    Fns = [declaration_key(Declaration) || #fn_declaration{} = Declaration <- Declarations],
+    Fns = #{declaration_key(Declaration) => Body
+            || #fn_declaration{body = Body} = Declaration <- Declarations},
     %% a let is searched for its cycle only where it is on one, which the
     %% graph's cyclic components say once for every let
     OnCycle = maps:from_list([{Key, on_cycle}
@@ -3516,7 +3573,8 @@ let_cycle(#let_declaration{span = Span, name = Name, body = Body} = Declaration,
 
 %% Report §8.5, §5: a `let` whose initializer depends on itself, at the
 %% top level through the definitions Between, and in a block directly
-%% (self_dependent/2), its whole `let` the span.
+%% (self_dependent/2), its whole `let` the span. Fns: the body of each of
+%% the module's functions as typed.
 depends_on_itself(Span, Name, Body, Between, Fns) ->
     LetName = atom_to_list(Name),
     Through = case Between of
@@ -3534,9 +3592,9 @@ depends_on_itself(Span, Name, Body, Between, Fns) ->
 %% Report §11.5: a lambda on a cycle is a recursive function, which is a
 %% `fn` whatever else the cycle holds; a value that a function reads, the
 %% function that closes the cycle, is built by a `fn` when it is asked for,
-%% or, where its initializer Body spawns, so that such a `fn` would start a
-%% process at each call, is `self()` in the process or an argument (§6.2);
-%% a cycle closed by a let has no help.
+%% or, where its initializer Body or a function between spawns, so that
+%% such a `fn` would start a process at each call, is `self()` in the
+%% process or an argument (§6.2); a cycle closed by a let has no help.
 cycle_help(LetName, #e_lambda{}, _, _) ->
     "a recursive function is declared with `fn " ++ LetName ++ "(...) = ...`";
 cycle_help(_, _, [], _) ->
@@ -3545,7 +3603,8 @@ cycle_help(LetName, Body, Between, Fns) ->
     {MemberOf, ValueName} = lists:last(Between),
     Reader = local_name(MemberOf, ValueName),
     Reads = [Reader, " reads ", LetName, " when it is called; "],
-    case {lists:member({MemberOf, ValueName}, Fns), is_spawning(Body)} of
+    IsSpawning = is_spawning([Body | maps:values(maps:with(Between, Fns))]),
+    case {is_map_key({MemberOf, ValueName}, Fns), IsSpawning} of
         {true, true} ->
             lists:flatten([Reads, "use `self()` in the process, or give ", Reader,
                            " the address as an argument"]);
@@ -3556,14 +3615,19 @@ cycle_help(LetName, Body, Between, Fns) ->
             undefined
     end.
 
-%% Report §6.2, Appendix E.27: whether evaluating a typed expression calls
-%% `spawn` or `Peer.spawn`, not counting the body of a function it holds,
-%% which runs when that is called. `spawnMonitored` tells its caller's
-%% mailbox, and an initializer has none (§8.5).
+%% Report §6.2, Appendix E.27: whether evaluating an expression calls
+%% `spawn`, `spawnMonitored` or one of `Peer`'s of those names, not counting
+%% the body of a function it holds, which runs when that is called. One
+%% whose definition is refused may not be typed, and is read by the names it
+%% writes.
 is_spawning(#e_lambda{}) ->
     false;
 is_spawning(#fn_declaration{}) ->
     false;
+is_spawning(#e_call{callee = #e_var{referent = undefined, namespace = Namespace, name = Name},
+                    args = Args}) ->
+    lists:member(Namespace, [[], ['Prelude'], ['Peer']]) andalso is_spawn_name(Name)
+        orelse is_spawning(Args);
 is_spawning(#e_call{callee = #e_var{referent = Referent}, args = Args}) ->
     is_spawn(Referent) orelse is_spawning(Args);
 is_spawning(Node) when is_tuple(Node) ->
@@ -3573,9 +3637,14 @@ is_spawning([First | Rest]) ->
 is_spawning(_) ->
     false.
 
-is_spawn({prelude, [spawn]}) -> true;
-is_spawn(#remote_declaration{namespace = ['Peer'], member_of = undefined, name = spawn}) -> true;
-is_spawn(_) -> false.
+is_spawn({prelude, [Name]}) ->
+    is_spawn_name(Name);
+is_spawn(#remote_declaration{namespace = ['Peer'], member_of = undefined, name = Name}) ->
+    is_spawn_name(Name);
+is_spawn(_) ->
+    false.
+
+is_spawn_name(Name) -> Name =:= spawn orelse Name =:= spawnMonitored.
 
 %% Unify a placeholder with what the annotations say, before any body. A
 %% local fn's annotations name the enclosing definition's variables where
@@ -4346,37 +4415,102 @@ restored_scope(#env{locals = Locals, generalized = Generalized, local_fn_params 
 %% Post checks per definition
 %%
 
-%% Report §3.9: a definition's inference ended: what it deferred solved,
-%% its spawns' mailbox types fixed and its requirements supplied, with the
-%% #post_check{} its checks read (post_checks/3), whose pending restrictions
-%% hold what those gave. Each definition of a group ends its inference
-%% before the checks of any, since one's end may fix a type another holds.
-end_inference(Declaration, none, Env) ->
-    {Declaration, none, Env};
-end_inference(Declaration, #post_check{type = Type} = Post, Env) ->
-    %% report §11.5: its messages print under the names its annotations
-    %% write, as its inference's did
-    Solved = solve_deferred(in_definition(Post, Env)),
-    %% report §4.5: what a call left free is read as the body left it,
+%% Report §3.9, §6.2: the inference of a group's definitions ended
+%% together, each {Declaration, Post, Scope}, its #post_check{}, none for a
+%% foreign one, and the environment whose locals its body reads: every
+%% definition's part of a step before any one's of the next, since what
+%% ends one may fix a type another holds. What they deferred is solved,
+%% their spawns' mailbox types are fixed and their requirements supplied,
+%% and each #post_check{} holds the restrictions those gave, which the
+%% checks after read (post_checks/3).
+end_inference(Definitions, Env) ->
+    {Solved, Env1} = solved_together(Definitions, Env),
+    Ending = [{Declaration, Type, in_scope(Post, Scope, Env1)}
+              || {Declaration, #post_check{type = Type} = Post, Scope} <- Solved],
+    %% report §4.5: what a call left free is read as the bodies left it,
     %% before §6.2 makes a mailbox type nothing fixed Never
-    read_standing(Type, Solved),
-    entry_receives(Declaration, Type, Solved),
-    %% report §6.2, §3.11: the definition's inference ends here, and a
-    %% spawned function's mailbox type nothing fixed is Never before
-    %% anything reads the definition's types
-    Env1 = unfixed_mailboxes(fixing_type(Declaration, Type, Solved), Solved),
+    lists:foreach(fun({Declaration, Type, Within}) ->
+                      read_standing(Type, Within),
+                      entry_receives(Declaration, Type, Within)
+                  end, Ending),
+    %% report §6.2, §3.11: a spawned function's mailbox type nothing fixed
+    %% is Never before anything reads the definitions' types
+    Unfixed = lists:append([unfixed_mailboxes(fixing_type(Declaration, Type, Within), Within)
+                            || {Declaration, Type, Within} <- Ending]),
+    lists:foreach(fun({_, _, Within}) -> waiting_receives(Unfixed, Within) end, Ending),
+    {Fixed, Env2} = each_ended(fun(Declaration, _, Within) ->
+                                   {Declaration, made_never(Unfixed, Within)}
+                               end, Solved, Env1),
     %% report §4.9: what each use of a requirement is supplied with, read
-    %% now that the definition's types are known
-    {Supplied, Env2} = supplied(Declaration,
-                                Env1#env{definition_type = Type,
-                                         definition_level = ern_types:level(Env1#env.type_state)}),
-    Restored = restore_scope(Env2, Env),
-    {Supplied, Post#post_check{pending = Env2#env.pending},
-     Restored#env{mailboxes = Env2#env.mailboxes ++ Env#env.mailboxes,
-                  receives = Env2#env.receives ++ Env#env.receives}}.
+    %% now that the definitions' types are known
+    {Supplied, Env3} = each_ended(fun(Declaration, Type, Within) ->
+                                      Level = ern_types:level(Within#env.type_state),
+                                      supplied(Declaration, Within#env{definition_type = Type,
+                                                                       definition_level = Level})
+                                  end, Fixed, Env2),
+    {Supplied, lists:foldl(fun left_to_enclosing/2, Env3, Supplied)}.
+
+%% Report §6.2, §6.8: Env with the spawns' mailbox types and the `receive`s
+%% a definition of a block leaves to the end of the one around it.
+left_to_enclosing({_, #post_check{mailboxes = Mailboxes, receives = Receives}, _}, Env) ->
+    Env#env{mailboxes = Mailboxes ++ Env#env.mailboxes, receives = Receives ++ Env#env.receives};
+left_to_enclosing({_, none, _}, Env) ->
+    Env.
+
+%% One step of a group's end run on each of its definitions in that one's
+%% scope, Step given the declaration, its type and the scope, and what the
+%% step leaves to the next kept in the #post_check{}.
+each_ended(Step, Definitions, Env) ->
+    lists:mapfoldl(fun({Declaration, #post_check{type = Type} = Post, Scope}, Acc) ->
+                           {Declaration1, Within} = Step(Declaration, Type,
+                                                         in_scope(Post, Scope, Acc)),
+                           {{Declaration1,
+                             Post#post_check{pending = Within#env.pending,
+                                             deferred = Within#env.deferred,
+                                             mailboxes = Within#env.mailboxes,
+                                             receives = Within#env.receives}, Scope},
+                            restore_scope(Within, Acc)};
+                      ({_, none, _} = Definition, Acc) ->
+                           {Definition, Acc}
+                   end, Env, Definitions).
+
+%% Report §11.5: Env in the scope of a definition of a group, whose messages
+%% print under the names its annotations write, as its inference's did.
+in_scope(Post, Scope, Env) ->
+    in_definition(Post, restored_scope(Scope, Env)).
+
+%% Report §4.8, §5.5: what the definitions of a group deferred solved, one's
+%% checks until none more is solved and again while another's solve some,
+%% and what is left then read as of a failed definition or refused, as
+%% solve_deferred/1 reads it.
+solved_together(Definitions, Env) ->
+    {Solved, Env1} = each_ended(fun(Declaration, _, Within) -> {Declaration, solved(Within)} end,
+                                Definitions, Env),
+    case {deferred_count(Solved), deferred_count(Definitions)} of
+        {0, _} ->
+            {Solved, Env1};
+        {Left, Before} when Left < Before ->
+            solved_together(Solved, Env1);
+        {Left, Left} ->
+            {Known, Env2} = each_ended(fun(Declaration, _, Within) ->
+                                           {Declaration, without_unknown(Within)}
+                                       end, Solved, Env1),
+            case deferred_count(Known) < Left of
+                true ->
+                    solved_together(Known, Env2);
+                false ->
+                    [Within | _] = [In || {_, #post_check{} = Post, Scope} <- Known,
+                                          #env{deferred = [_ | _]} = In
+                                              <- [in_scope(Post, Scope, Env2)]],
+                    unresolved(earliest(Within#env.deferred), Within)
+            end
+    end.
+
+deferred_count(Definitions) ->
+    lists:sum([length(Deferred) || {_, #post_check{deferred = Deferred}, _} <- Definitions]).
 
 %% What a definition's types are checked for once its group's inference has
-%% ended (end_inference/3).
+%% ended (end_inference/2).
 post_checks(_Declaration, none, _Env) ->
     ok;
 post_checks(Declaration, #post_check{span = Span, type = Type, rigid = Rigid} = Post, Env) ->
@@ -4410,31 +4544,28 @@ enclosing_pending(#post_check{pending = Pending}, #env{type_state = TypeState}) 
 
 %% Report §6.2, §3.11, Appendix E.21: as a definition of type Type ends,
 %% each mailbox type its spawns', computes' and runs' functions were given
-%% that is still a variable of its own, which no annotation names, is
-%% Never, a process-only one among them, since Never is a type; but one
-%% each call fixes, which a parameter's type holds or which is the
-%% definition's own mailbox type, keeps. One an enclosing definition holds
-%% stays for that definition's end, and a variable inside a mailbox type is
-%% none of these.
-%%
-%% Report §6.8: a `receive` with a pattern clause whose mailbox type is now
-%% Never waits for what cannot come, and is refused, named for the function
-%% whose mailbox type the end made Never, and as one at a type with no
-%% constructor, Never among them, is where the body made it so; one an
-%% enclosing definition holds is read at that one's end.
-unfixed_mailboxes(Type, #env{mailboxes = Mailboxes, receives = Receives,
-                             type_state = TypeState} = Env) ->
+%% that is still a variable of its own, which no annotation names, by its
+%% id, with the words a refusal names the function by. Each is Never
+%% (made_never/2), a process-only one among them, since Never is a type;
+%% but one each call fixes, which a parameter's type holds or which is the
+%% definition's own mailbox type, keeps. A variable inside a mailbox type
+%% is none of these.
+unfixed_mailboxes(Type, #env{mailboxes = Mailboxes, type_state = TypeState}) ->
     Called = called_variables(Type, TypeState),
-    Unfixed = [{Mailbox, What, ern_types:unfixed(Mailbox, TypeState)}
-               || {Mailbox, What} <- Mailboxes],
-    Ended = [{Id, What} || {Mailbox, What, own} <- Unfixed,
-                           {tvar, Id} <- [ern_types:resolve(Mailbox, TypeState)],
-                           not lists:member(Id, Called)],
-    Never = lists:foldl(fun({Id, _}, Acc) -> bound(?NEVER, {tvar, Id}, Acc) end, Env, Ended),
+    [{Id, What} || {Mailbox, What} <- Mailboxes,
+                   ern_types:unfixed(Mailbox, TypeState) =:= own,
+                   {tvar, Id} <- [ern_types:resolve(Mailbox, TypeState)],
+                   not lists:member(Id, Called)].
+
+%% Report §6.8: a `receive` with a pattern clause whose mailbox type is of
+%% Unfixed, and so Never, waits for what cannot come, and is refused, named
+%% for the function whose mailbox type the end makes Never, and as one at a
+%% type with no constructor, Never among them, is where the body made it so.
+waiting_receives(Unfixed, #env{receives = Receives, type_state = TypeState} = Env) ->
     lists:foreach(fun({Span, Mailbox, _}) ->
                       case ern_types:resolve(Mailbox, TypeState) of
                           {tvar, Id} ->
-                              case lists:keyfind(Id, 1, Ended) of
+                              case lists:keyfind(Id, 1, Unfixed) of
                                   {Id, What} -> never_waits(Span, What);
                                   false -> ok
                               end;
@@ -4442,11 +4573,19 @@ unfixed_mailboxes(Type, #env{mailboxes = Mailboxes, receives = Receives,
                               not is_no_constructor(Resolved, Env)
                                   orelse never_receives(Span, Resolved, undefined, Env)
                       end
-                  end, lists:reverse(Receives)),
-    TypeState1 = Never#env.type_state,
-    Never#env{mailboxes = [{Mailbox, What} || {Mailbox, What, enclosing} <- Unfixed],
+                  end, lists:reverse(Receives)).
+
+%% Report §6.2: Env with each mailbox type of Unfixed Never, and of its
+%% spawns and `receive`s those whose mailbox type an enclosing definition
+%% holds, which that one's end reads.
+made_never(Unfixed, #env{mailboxes = Mailboxes, receives = Receives} = Env) ->
+    Never = lists:foldl(fun({Id, _}, Acc) -> bound(?NEVER, {tvar, Id}, Acc) end, Env, Unfixed),
+    IsEnclosing = fun(Mailbox) ->
+                      ern_types:unfixed(Mailbox, Never#env.type_state) =:= enclosing
+                  end,
+    Never#env{mailboxes = [Spawned || {Mailbox, _} = Spawned <- Mailboxes, IsEnclosing(Mailbox)],
               receives = [Receive || {_, Mailbox, _} = Receive <- Receives,
-                                     ern_types:unfixed(Mailbox, TypeState1) =:= enclosing]}.
+                                     IsEnclosing(Mailbox)]}.
 
 %% Report §11.2, §6.2: the type of a definition by whose calls a spawned
 %% function's mailbox type is fixed: an input at the prompt that is a
@@ -4538,8 +4677,8 @@ spawned_call(_Callee, _Args) ->
 %% the checker resolved the name, and the words a refusal names it by:
 %% `spawn`'s, `spawnMonitored`'s, and `Peer`'s spawns' and computes', after
 %% the peer's name where one is taken, are a spawned function, and
-%% `Process.run`'s, `Process.runEach`'s and `Test.faults`'s are named as
-%% given to them.
+%% `Process.run`'s, `Process.runEach`'s, `Test.faults`'s and
+%% `Test.faultsWith`'s are named as given to them.
 -spec spawned_position(term()) -> {pos_integer(), string()} | none.
 spawned_position({prelude, [spawn]}) -> {1, "a spawned function"};
 spawned_position({prelude, [spawnMonitored]}) -> {1, "a spawned function"};
@@ -4556,8 +4695,9 @@ spawned_position(#remote_declaration{namespace = ['Process'], member_of = undefi
 spawned_position(#remote_declaration{namespace = ['Process'], member_of = undefined,
                                      name = runEach}) ->
     {2, "the function given to Process.runEach"};
-spawned_position(#remote_declaration{namespace = ['Test'], member_of = undefined, name = faults}) ->
-    {1, "the function given to Test.faults"};
+spawned_position(#remote_declaration{namespace = ['Test'], member_of = undefined, name = Name})
+  when Name =:= faults; Name =:= faultsWith ->
+    {1, "the function given to Test." ++ atom_to_list(Name)};
 spawned_position(_) -> none.
 
 %% Report §4.5, §3.9: a `fn` whose result annotation writes an effect
@@ -4641,32 +4781,41 @@ declared(#own_declaration{member_of = undefined, name = Called}, #env{namespace 
 declared(_, _) ->
     none.
 
+%% Report §4.8, §3.9: what a lambda a block's `let` generalizes deferred
+%% solved as the lambda ends, which is a group of its own
+%% (solved_together/2).
+solve_deferred(Env) ->
+    #env{deferred = Left} = Solved = solved(Env),
+    case {Left, without_unknown(Solved)} of
+        {[], _} -> Solved;
+        {_, #env{deferred = Left}} -> unresolved(earliest(Left), Solved);
+        {_, Known} -> solve_deferred(Known)
+    end.
+
 %% Report §5.5: `let p <- e` is resolved from the type of e, or from the
 %% block's type, once the definition is inferred. Solving one may resolve
-%% another, so iterate to a fixpoint. Report §11.5: one whose type a failed
-%% definition left open is that definition's error, and what it would have
-%% given is left open as well (waits_on_unknown/2).
-solve_deferred(#env{deferred = []} = Env) ->
-    Env;
-solve_deferred(#env{deferred = Deferred} = Env) ->
+%% another, so iterate until a round solves none, those left in Env.
+solved(#env{deferred = Deferred} = Env) ->
     {Left, Env1} = lists:foldl(fun(Item, {Acc, EnvAcc}) ->
                                    case solve_one(Item, EnvAcc) of
                                        {solved, EnvAcc1} -> {Acc, EnvAcc1};
                                        unsolved -> {[Item | Acc], EnvAcc}
                                    end
                                end, {[], Env#env{deferred = []}}, Deferred),
-    case {length(Left) < length(Deferred),
-          lists:partition(fun(Item) -> waits_on_unknown(Item, Env1) end, Left)} of
-        {true, _} ->
-            solve_deferred(Env1#env{deferred = Left});
-        {false, {[], _}} ->
-            unresolved(earliest(Left), Env1);
-        {false, {Unknown, Known}} ->
-            Marked = lists:foldl(fun(Item, Acc) ->
-                                     ern_types:unknown_marked(waited(Item), Acc)
-                                 end, Env1#env.type_state, Unknown),
-            solve_deferred(Env1#env{type_state = Marked, deferred = Known})
+    Env2 = Env1#env{deferred = Left},
+    case length(Left) < length(Deferred) of
+        true -> solved(Env2);
+        false -> Env2
     end.
+
+%% Report §11.5: Env without the deferred checks whose type a failed
+%% definition left open: each is that definition's error, and what it would
+%% have given is left open as well (waits_on_unknown/2).
+without_unknown(#env{deferred = Deferred, type_state = TypeState} = Env) ->
+    {Unknown, Known} = lists:partition(fun(Item) -> waits_on_unknown(Item, Env) end, Deferred),
+    Marked = lists:foldl(fun(Item, Acc) -> ern_types:unknown_marked(waited(Item), Acc) end,
+                         TypeState, Unknown),
+    Env#env{type_state = Marked, deferred = Known}.
 
 %% Report §11.5: whether what a deferred check waits on, an operand's type
 %% or a `<-`'s value and block, is a type a failed definition left open.
@@ -5538,6 +5687,12 @@ field_annotations({named, Fields}) -> [Annotation || #field{annotation = Annotat
 %% at the parts of the type (type_routes/2).
 needed_members(#t_var{name = Param}, Member, _MemberOf, _Known, _Env) ->
     [{Param, Member}];
+%% report §4.9: `show` is supplied at every type known whole, but for the
+%% variables in its value positions, which a requirement names it for
+needed_members(Annotation, show, _MemberOf, _Known, Env) ->
+    {Type, Variables, TypeState} = annotation_type(Annotation, #{}, Env),
+    Shown = ern_types:value_variables(ern_types:substitute(Type, TypeState), TypeState),
+    [{Param, show} || Param := {tvar, Id} <- Variables, lists:member(Id, Shown)];
 %% report §3.10: a tuple's compare reaches its components'
 needed_members(#t_tuple{elements = Elements}, compare, MemberOf, Known, Env) ->
     lists:append([needed_members(Element, compare, MemberOf, Known, Env) || Element <- Elements]);
@@ -5622,10 +5777,7 @@ expanded(Other, _Env) ->
     Other.
 
 written_namespace([Name], Env) ->
-    case own_type_name(Name, Env) of
-        error -> [];
-        {ok, _} -> ['Prelude']
-    end;
+    prelude_namespace("type", Name, Env);
 written_namespace(QualifiedName, #env{namespace = Namespace}) ->
     case lists:droplast(QualifiedName) of
         Namespace -> [];
@@ -5740,7 +5892,7 @@ derived_compare(#type_declaration{name = Name, params = Params, constructors = C
     #fn_declaration{span = Span, doc = derived_doc(), export = Export, member_of = Name,
                     name = compare, params = [Side(left), Side(right)],
                     result_type = #t_named{span = Span,
-                                           namespace = prelude_namespace(types, 'Ordering', Env),
+                                           namespace = prelude_namespace("type", 'Ordering', Env),
                                            name = 'Ordering'},
                     requirement = [#member{span = Span, member_of = Param, name = Member}
                                    || {Param, Member} <- Requirement],
@@ -5816,13 +5968,11 @@ compared([], Span, _Compare, Env) ->
 compared([Last], _Span, Compare, _Env) ->
     field_compared(Last, Compare);
 compared([Field | Rest], Span, Compare, Env) ->
+    Equal = #p_constructor{span = Span, namespace = prelude_namespace("constructor", 'Equal', Env),
+                           name = 'Equal'},
     Order = #p_var{span = Span, name = order},
     #e_match{span = Span, scrutinee = field_compared(Field, Compare),
-             clauses = [#clause{span = Span,
-                                pattern = #p_constructor{span = Span,
-                                                         namespace = prelude_namespace(constructors,
-                                                                             'Equal', Env),
-                                                         name = 'Equal'},
+             clauses = [#clause{span = Span, pattern = Equal,
                                 body = compared(Rest, Span, Compare, Env)},
                         #clause{span = Span, pattern = Order,
                                 body = #e_var{span = Span, name = order}}]}.
@@ -5836,16 +5986,14 @@ field_compared({Annotation, Left, Right}, Compare) ->
             args = [#e_var{span = Span, name = Left}, #e_var{span = Span, name = Right}]}.
 
 ordering(Name, Span, Env) ->
-    #e_constructor{span = Span, namespace = prelude_namespace(constructors, Name, Env),
+    #e_constructor{span = Span, namespace = prelude_namespace("constructor", Name, Env),
                    name = Name}.
 
-%% Report §4.2: the prelude's name as the module may write it, `Prelude.`
-%% before it where the module or the session hides it.
-prelude_namespace(types, Name, Env) ->
-    hidden_namespace(own_type_name(Name, Env) =/= error);
-prelude_namespace(constructors, Name, #env{local_constructors = LocalConstructors} = Env) ->
-    hidden_namespace(is_map_key(Name, LocalConstructors)
-                orelse session_name(constructors, Name, Env) =/= error).
+%% Report §4.2: the namespace the module writes the prelude's Name of
+%% What's kind under, `Prelude` where the plain name does not name it here
+%% (is_prelude_hidden/3).
+prelude_namespace(What, Name, Env) ->
+    hidden_namespace(is_prelude_hidden(What, Name, Env)).
 
 hidden_namespace(true) -> ['Prelude'];
 hidden_namespace(false) -> [].
@@ -5873,7 +6021,7 @@ constructor_code(ConstructorInfo, #env{type_state = TypeState} = Env) ->
                       fun(Namespace) -> ern_types:code_namespace(Namespace, TypeState) end, Env).
 
 named_constructor(#constructor_info{qualified_name = [Name]}, _Form, Env) ->
-    ern_namespace:text(prelude_namespace(constructors, Name, Env) ++ [Name]);
+    ern_namespace:text(prelude_namespace("constructor", Name, Env) ++ [Name]);
 named_constructor(#constructor_info{qualified_name = QualifiedName, name = Name}, Form,
                   #env{namespace = Own, session_scope = SessionScope} = Env) ->
     Namespace = lists:droplast(QualifiedName),
@@ -6058,7 +6206,7 @@ named_type_namespace(Span, Namespace, Env) ->
 %% `..` is, and another form is an error whose help writes the shortest.
 own_fill_form(Span, Written, OwnNamespace, #env{namespace = OwnNamespace, shortest = Shortest})
   when Written =/= Shortest, Written =/= OwnNamespace ->
-    throw({type_error, ern_resolve:too_long(Span, Written, Shortest)});
+    throw({type_error, ern_resolve:overqualified(Span, Written, Shortest)});
 own_fill_form(_Span, _Written, _Namespace, _Env) ->
     ok.
 
@@ -6240,7 +6388,7 @@ reached_constructor(FieldName, [{_, Path, _, FirstSpan} | _], Names, FieldTypes,
 %% Report §4.2: a constructor as the module writes it, the prelude's past a
 %% name the module hides, and its own plain.
 constructor_namespace([Name], Env) ->
-    prelude_namespace(constructors, Name, Env);
+    prelude_namespace("constructor", Name, Env);
 constructor_namespace(QualifiedName, #env{namespace = OwnNamespace}) ->
     case lists:droplast(QualifiedName) of
         OwnNamespace -> [];
@@ -6351,7 +6499,7 @@ supply(Span, Type, service, _Need, _Outer, #env{type_state = TypeState} = Env) -
     ern_types:free_variables(Message, TypeState) =:= []
         orelse fail(Span, 'crossing-type-variable',
                     "Peer.service names a service at a message type known whole, and here"
-                    " it is " ++ Text, [],
+                    " it is `" ++ Text ++ "`", [],
                     "annotate the service where it is bound, `let service : Peer.Service(Msg) ="
                     " Peer.service(\"name\")`"),
     case {ern_bound:binds(Message, Env), ern_bound:resource_message(Message)} of
@@ -6543,13 +6691,16 @@ no_member(Span, Type, Member, Need, Outer, #env{type_state = TypeState, namespac
     %% report §11.5, §3.5, §4.5: the help names the fix: the member declared
     %% on a type of this module, `derives compare` on one the module
     %% declares with `type`, and another's value held in a type of the
-    %% program's own that declares it; a function has no member to give
+    %% program's own that declares it; a function has no member to give,
+    %% and one that derives the compare it lacks here is a previous
+    %% version's, whose interface holds none (report §11.2)
     Own = case ern_types:resolve(Type, TypeState) of
               {tcon, QualifiedName, _} ->
-                  case lists:droplast(QualifiedName) =:= Namespace of
-                      true -> {own, atom_to_list(lists:last(QualifiedName)),
-                               is_underivable(QualifiedName, Types)};
-                      false -> {other, QualifiedName}
+                  case {lists:droplast(QualifiedName) =:= Namespace, Types} of
+                      {true, _} -> {own, atom_to_list(lists:last(QualifiedName)),
+                                    is_underivable(QualifiedName, Types)};
+                      {false, #{QualifiedName := #type_info{derives = Member}}} -> previous;
+                      {false, _} -> {other, QualifiedName}
                   end;
               {tfn, _, _, _} ->
                   function;
@@ -6561,6 +6712,7 @@ no_member(Span, Type, Member, Need, Outer, #env{type_state = TypeState, namespac
                                                       ++ compare_ways(Name, Underivable, "fn");
                {{own, Name, _}, _} -> "declare `fn " ++ Name ++ "." ++ MemberText ++ "`";
                {function, _} -> undefined;
+               {previous, _} -> undefined;
                _ -> "hold it in a type of your own that declares `" ++ MemberText ++ "`"
            end,
     %% report §11.5: another module's type, which the build or the shell
@@ -6865,7 +7017,7 @@ reached_type(Span, QualifiedName, Shown,
             fail(Span, 'private-name',
                  Shown ++ " is a type " ++ ern_namespace:text(Module)
                  ++ " keeps private, and its fields are its module's alone", [],
-                 export_help(type_keyword(TypeInfo), QualifiedName, Module));
+                 export_help(type_keyword(type_kind(TypeInfo)), QualifiedName, Module));
         _ ->
             %% report §11.1: a type no interface declares is the
             %% toolchain's own defect, not a type without fields
@@ -7355,7 +7507,8 @@ infer(#e_call{span = Span, callee = Callee, args = Args} = Expr, #env{place = Pl
                                 end,
                         ArgPlace = #place{outcome = Outcome, expected = {type, ParamType},
                                           frame = Frame},
-                        ArgRule1 = unfixed_mailbox_rule(ArgRule, ParamType, ParamTypes, Acc),
+                        ArgRule1 = unfixed_mailbox_rule(ArgRule, ParamType,
+                                                        lists:zip(Args, ParamTypes), Acc),
                         {TypedArg, _, Acc1} =
                             check_expr(Arg, ParamType, parameter_rule(ArgRule1, Declared, Index),
                                        ArgOrigin, placed(Arg, ArgPlace, Acc)),
@@ -7550,7 +7703,7 @@ lambda(#e_lambda{span = LambdaSpan, params = Params, result_type = ResultAnnotat
                     generalizing = false},
     %% report §3.9, §4.9: the variables a generalized lambda's annotations
     %% name are rigid until its definition ends, where its requirements are
-    %% supplied (let_binding/2, end_inference/3); a lambda not generalized
+    %% supplied (let_binding/2, end_inference/2); a lambda not generalized
     %% names none of its own
     {Expr#e_lambda{params = TypedParams, body = TypedBody, type = Own}, Opened,
      Env3#env.receiving_use, with_rigid(New ++ Env#env.rigid, restored_scope(Env, Env4))}.
@@ -7772,14 +7925,17 @@ leaf_rule(Rule, _Expr, _Expected, _Actual, _Env) ->
 %% that writes the lambda where it fits (lambda_mismatch_help/3); and a
 %% String expected of an expression of another type whose own module's
 %% `toString` makes it one, the help that writes that call
-%% (to_string_help/4); and a Process expected of an Address, the help that
-%% writes `Process.fromAddress` on it (Appendix E.21). Expr is typed.
+%% (to_string_help/4); a Float expected of an Int, the help that writes the
+%% Float (to_float_help/2); and a Process expected of an Address, the help
+%% that writes `Process.fromAddress` on it (Appendix E.21). Expr is typed.
 leaf_help(Expr, Expected, Actual, #env{type_state = TypeState} = Env) ->
     case {ern_types:resolve(Expected, TypeState), ern_types:resolve(Actual, TypeState)} of
         {{tfn, [], _, _}, _} ->
             lambda_mismatch_help(Expr, Actual, Env);
         {?STRING, {tcon, _, _}} ->
             to_string_help(Expr, Expected, Actual, Env);
+        {?FLOAT, ?INT} ->
+            to_float_help(Expr, Env);
         {{tcon, ['Process'], []}, {tcon, ['Address'], [_]}} ->
             called_on(ern_namespace:text(code_name("name", ['Process'], fromAddress, Env)),
                       Expr);
@@ -7795,6 +7951,29 @@ called_on(Call, Expr) ->
                    _ -> "..."
                end,
     "write `" ++ Call ++ "(" ++ Argument ++ ")`".
+
+%% Report §11.5: the help of an Int, the expression Expr or `other`, where
+%% a Float is meant: an integer literal is written as the Float it is, and
+%% `Int.toFloat` is called on any other, as on a literal that is no Float's
+%% value.
+to_float_help(Expr, Env) ->
+    Literal = case Expr of
+                  #e_literal{kind = int, value = Value} -> float_literal_help(Value);
+                  #e_negation{expr = #e_literal{kind = int, value = Value}} ->
+                      float_literal_help(-Value);
+                  _ -> undefined
+              end,
+    case Literal of
+        undefined ->
+            called_on(ern_namespace:text(code_name("name", ['Int'], toFloat, Env)), Expr);
+        _ ->
+            Literal
+    end.
+
+float_literal_help(Value) when Value =:= trunc(Value / 1) ->
+    "write `" ++ ern_literal:float_text(float(Value)) ++ "`";
+float_literal_help(_Value) ->
+    undefined.
 
 %% Report §11.5: where a String is expected of an expression of the type
 %% Actual, and its type's `toString` makes it one (to_string_call/2), the
@@ -7817,13 +7996,17 @@ to_string_help(Expr, Expected, Actual, #env{type_state = TypeState} = Env) ->
 %% undefined where there is none. The module's own `toString`, declared
 %% after the use, is checked for it as a member is (member_scheme/3), and
 %% what that check finds is left to its own place, where it is checked
-%% again.
+%% again; one that names a definition under way is read by its type where
+%% that check stopped, its signature's (check_group/2).
 to_string_call({tcon, QualifiedName, _} = Found, Env) ->
     Module = case QualifiedName of
                  [_] -> QualifiedName;
                  _ -> lists:droplast(QualifiedName)
              end,
-    #env{type_state = TypeState, globals = Globals} = demand(Module ++ [toString], Env),
+    #env{type_state = TypeState, globals = Globals} =
+        try demand(Module ++ [toString], Env)
+        catch throw:{one_group, _, _, Stopped} -> Stopped
+        end,
     Scheme = maps:get(Module ++ [toString], Globals, undefined),
     case Scheme =/= undefined andalso is_to_string(Scheme, Found, TypeState) of
         true -> ern_namespace:text(code_name("name", Module, toString, Env));
@@ -7835,8 +8018,9 @@ to_string_call(_Found, _Env) ->
 %% Whether a function of the scheme takes the type Found alone and answers
 %% a String.
 is_to_string(Scheme, Found, TypeState) ->
-    case ern_types:instantiate(Scheme, TypeState) of
-        {{tfn, [Param], _, Result}, TypeState1} ->
+    {Type, TypeState1} = ern_types:instantiate(Scheme, TypeState),
+    case ern_types:resolve(Type, TypeState1) of
+        {tfn, [Param], _, Result} ->
             case ern_types:unify(Param, Found, TypeState1) of
                 {ok, TypeState2} -> element(1, ern_types:unify(Result, ?STRING, TypeState2))
                                         =:= ok;
@@ -8695,17 +8879,32 @@ argument_rule(Name, Callee, Env) ->
 %% Never and another argument gives an address of mailbox type Never, as
 %% §6.2 makes a spawned function's that nothing fixed: its help gives the
 %% spawned function a mailbox type, in the words of a `receive`'s effect
-%% error (receiving_help/2). A Never an annotation wrote is not told apart.
-unfixed_mailbox_rule({named, Text, Named} = Rule, ParamType, ParamTypes,
-                     #env{type_state = TypeState}) when is_list(Text) ->
-    Substituted = [ern_types:substitute(Type, TypeState) || Type <- ParamTypes],
+%% error (receiving_help/2). A Never an annotation wrote is not told apart,
+%% but the address a call of `self` gives is the caller's own, and no
+%% spawned function's. Given: the call's arguments with their parameters'
+%% types.
+unfixed_mailbox_rule({named, Text, Named} = Rule, ParamType, Given,
+                     #env{type_state = TypeState} = Env) when is_list(Text) ->
+    IsSpawned = fun({Arg, Type}) ->
+                        ern_types:substitute(Type, TypeState) =:= {tcon, ['Address'], [?NEVER]}
+                            andalso not is_self_call(Arg, Env)
+                end,
     case ern_types:substitute(ParamType, TypeState) =:= ?NEVER
-         andalso lists:member({tcon, ['Address'], [?NEVER]}, Substituted) of
+         andalso lists:any(IsSpawned, Given) of
         true -> {named, {help, Text, receiving_help("the spawned function", clauses)}, Named};
         false -> Rule
     end;
-unfixed_mailbox_rule(Rule, _ParamType, _ParamTypes, _Env) ->
+unfixed_mailbox_rule(Rule, _ParamType, _Given, _Env) ->
     Rule.
+
+%% Whether an argument, which is not checked yet, is a call of the
+%% prelude's `self` (report §4.2).
+is_self_call(#e_call{callee = #e_var{namespace = [], name = self}, args = []}, Env) ->
+    not is_prelude_hidden("name", self, Env);
+is_self_call(#e_call{callee = #e_var{namespace = ['Prelude'], name = self}, args = []}, _Env) ->
+    true;
+is_self_call(_Arg, _Env) ->
+    false.
 
 %% Report §11.5: an argument's Rule, with the declaration of the function
 %% the callee names, where it is the module's own or a local fn's, at the
@@ -8994,7 +9193,7 @@ read_standing(Type, #env{standing = Standing, type_state = TypeState,
 %% free as it ends: those in the value positions of its type, and those a
 %% deferred check of the enclosing definition holds, which its end may fix,
 %% since a lambda ends before the definition it stands in; a `fn`'s are
-%% resolved by then (end_inference/3).
+%% resolved by then (end_inference/2).
 held_variables(Type, #env{type_state = TypeState, deferred = Deferred}) ->
     ern_types:value_variables(ern_types:substitute(Type, TypeState), TypeState)
         ++ ern_types:free_variables({ttuple, [waited(Item) || Item <- Deferred]}, TypeState).
@@ -9200,12 +9399,7 @@ check_field_set(#field_set{name = FieldName, expr = Value} = FieldSet, Expr, Nam
                 end;
             none -> {"the field " ++ atom_to_list(FieldName), TypedValue}
         end,
-    %% report §11.5: a call that answers no function where a function of
-    %% no parameter is expected has the help that writes the lambda
-    Rule1 = case lambda_mismatch_help(TypedValue, ValueType, Env1) of
-                undefined -> Rule;
-                Help -> {help, Rule, Help}
-            end,
+    Rule1 = leaf_rule(Rule, TypedValue, FieldType, ValueType, Env1),
     #e_constructor{span = Span, namespace = ConstructorNamespace, name = Constructor} = Expr,
     Rule2 = field_rule(Rule1, lookup_constructor(Span, ConstructorNamespace, Constructor, Env1),
                        FieldName, Env1),
@@ -9294,17 +9488,29 @@ same_operands(Operator, Left, LeftType, Right, RightType, Env) ->
     %% operand of type Unit has the help that separates statements
     %% (unit_left/3), a String expected of the right operand the help that
     %% writes its type's `toString` on it, and so has the left operand of
-    %% `<>` whose right operand is a String (left_to_string/5)
+    %% `<>` whose right operand is a String (left_to_string/5); and an Int
+    %% beside a Float, on either side, the help that writes the Float
     Rule = case {unit_left(Text, LeftType, Env), Operator,
-                 to_string_help(Right, LeftType, RightType, Env)} of
-               {{help, _, _} = Separated, _, _} -> Separated;
-               {_, _, ToString} when ToString =/= undefined -> {help, Text, ToString};
-               {_, '<>', undefined} -> left_to_string(Text, Left, LeftType, RightType, Env);
+                 to_string_help(Right, LeftType, RightType, Env),
+                 float_operands_help(Left, LeftType, Right, RightType, Env)} of
+               {{help, _, _} = Separated, _, _, _} -> Separated;
+               {_, _, ToString, _} when ToString =/= undefined -> {help, Text, ToString};
+               {_, _, _, ToFloat} when ToFloat =/= undefined -> {help, Text, ToFloat};
+               {_, '<>', _, _} -> left_to_string(Text, Left, LeftType, RightType, Env);
                _ -> Text
            end,
     unify_at(ern_ast:span(Right), LeftType, RightType, Env, Rule,
              {ern_ast:span(Left), "the left operand has type "
                                   ++ ern_types:format(LeftType, Env#env.type_state)}).
+
+%% Report §11.5: the help of two operands, one an Int and the other a
+%% Float, that writes the Int as a Float; undefined for any others.
+float_operands_help(Left, LeftType, Right, RightType, #env{type_state = TypeState} = Env) ->
+    case {ern_types:resolve(LeftType, TypeState), ern_types:resolve(RightType, TypeState)} of
+        {?INT, ?FLOAT} -> to_float_help(Left, Env);
+        {?FLOAT, ?INT} -> to_float_help(Right, Env);
+        _ -> undefined
+    end.
 
 %% Report §11.5, §5.4: the Rule of an operator's mismatch, Text, with the
 %% help that separates statements where its left operand, of type
@@ -9633,7 +9839,8 @@ check_clause(Kind, #clause{pattern = Pattern, guard = Guard, body = Body} = Clau
              ScrutineeType, ScrutineeOrigin, Expected, Rule, Origin, Env) ->
     {TypedPattern, PatternType, Bindings, Env1} = check_pattern(Pattern, Env),
     Env2 = unify_at(ern_ast:span(Pattern), ScrutineeType, PatternType, Env1,
-                    {pattern, "the pattern does not fit the value", bound_names(Pattern)},
+                    pattern_rule("the pattern does not fit the value", bound_names(Pattern),
+                                 Pattern, ScrutineeType, Env1),
                     ScrutineeOrigin),
     Env3 = bind_locals(Bindings, alternatives_agree(TypedPattern, Env2)),
     {TypedGuard, Env4} = check_guard(Kind, Guard, Env3),
@@ -9765,10 +9972,9 @@ plain_local_fn(#fn_declaration{span = DeclarationSpan, member_of = MemberOf, nam
 %% Report §3.9, §6.2, §4.9: a group of a block's local fns inferred as a
 %% top-level group is (check_group/2): each member's body checked in the
 %% scope of its declaration (declared_scope/3), a call within the group at
-%% the called fn's own type, then each one's inference ended in that
-%% scope, its spawns' mailbox types fixed, its operators resolved and its
-%% requirements supplied, then each one's post checks, and then each is
-%% generalized.
+%% the called fn's own type, then their inference ended together, each in
+%% that scope (end_inference/2), then each one's post checks, and then
+%% each is generalized.
 infer_local_group(Group, Env, #local_fns{declarations = Declarations,
                                          placeholders = Placeholders} = Local) ->
     lists:foreach(fun(Name) -> plain_local_fn(maps:get(Name, Declarations)) end, Group),
@@ -9783,11 +9989,7 @@ infer_local_group(Group, Env, #local_fns{declarations = Declarations,
     {TypedAndPost, Env1} =
         lists:mapfoldl(Check, Entered,
                        in_checking_order([maps:get(Name, Declarations) || Name <- Group])),
-    End = fun({Checked, Post, Scope}, Acc) ->
-              {Supplied, Post1, Acc1} = end_inference(Checked, Post, restored_scope(Scope, Acc)),
-              {{Supplied, Post1, Scope}, restored_scope(Acc, Acc1)}
-          end,
-    {Ended, Env2} = lists:mapfoldl(End, Env1, TypedAndPost),
+    {Ended, Env2} = end_inference(TypedAndPost, Env1),
     lists:foreach(fun({Checked, Post, Scope}) ->
                       post_checks(Checked, Post, restored_scope(Scope, Env2))
                   end, Ended),
@@ -10029,14 +10231,16 @@ let_binding(#binding{span = BindingSpan, pattern = Pattern, annotation = Annotat
                 %% generalized, so that no variable one of them still
                 %% constrains is quantified; report §6.2: and its spawns'
                 %% mailbox types nothing fixed are Never
-                Ended = unfixed_mailboxes(ExprType, solve_deferred(Env3)),
+                Solved = solve_deferred(Env3),
+                Unfixed = unfixed_mailboxes(ExprType, Solved),
+                waiting_receives(Unfixed, Solved),
                 %% report §4.9, Appendix E.1, E.12, §8.7: and its requirements,
                 %% and what a `show`, a `Foreign.term` or a `Peer.service`
-                %% reads, are supplied then, as a local fn's are (end_inference/3),
+                %% reads, are supplied then, as a local fn's are (end_inference/2),
                 %% so that an argument a supply fixes as the member's (§4.8) is
                 %% fixed in its type; report §3.9: a variable its annotations
                 %% name is still every type there
-                {SuppliedExpr, Read} = supplied(TypedExpr, Ended),
+                {SuppliedExpr, Read} = supplied(TypedExpr, made_never(Unfixed, Solved)),
                 rigid_annotation_variables(BindingSpan, Read#env.rigid -- Env#env.rigid, Read),
                 TypeState1 = ern_types:leave(Read#env.type_state),
                 Scheme = ern_types:generalize(ExprType, TypeState1),
@@ -10086,7 +10290,7 @@ self_dependent(Thrown, #binding{span = Span, pattern = Pattern, expr = Expr}) ->
                           {true, true} ->
                               {Kept, Seen};
                           {true, false} ->
-                              Itself = depends_on_itself(Span, Name, Expr, [], []),
+                              Itself = depends_on_itself(Span, Name, Expr, [], #{}),
                               {[Itself#diagnostic{unknown_name = Name} | Kept], [Name | Seen]}
                       end
               end,
@@ -10308,7 +10512,8 @@ infer_pattern(#p_constructor{span = Span, namespace = Namespace, name = Name,
         {positional, {positional, SubPattern}} ->
             {tfn, [FieldType], none, Constructed} = ConstructorType,
             {TypedSubPattern, SubType, Bindings, Env2} = infer_pattern(SubPattern, Env1),
-            Env3 = unify_at(Span, FieldType, SubType, Env2, {pattern, "the field of " ++ Text, []}),
+            Env3 = unify_at(Span, FieldType, SubType, Env2,
+                            pattern_rule("the field of " ++ Text, [], SubPattern, FieldType, Env2)),
             {Pattern#p_constructor{args = {positional, TypedSubPattern}, type = Constructed},
              Constructed, Bindings, Env3};
         {positional, {named, [#field_pattern{name = Field, pattern = #p_var{name = Field}}]}} ->
@@ -10362,7 +10567,8 @@ infer_pattern(#p_list{elements = Elements} = Pattern, Env) ->
                 Acc2 = case Origin of
                            undefined -> bound(ElementType, Type, Acc1);
                            _ -> unify_at(ern_ast:span(Element), ElementType, Type, Acc1,
-                                         {pattern, "list elements must have one type", []},
+                                         pattern_rule("list elements must have one type", [],
+                                                      Element, ElementType, Acc1),
                                          Origin)
                        end,
                 {{TypedElement, ElementBindings},
@@ -10429,8 +10635,23 @@ check_field_pattern(#field_pattern{span = FieldSpan, name = FieldName,
     FieldType = lists:nth(index_of(FieldName, Names), FieldTypes),
     {TypedSubPattern, SubType, SubBindings, Env1} = infer_pattern(SubPattern, Env),
     Env2 = unify_at(FieldSpan, FieldType, SubType, Env1,
-                    {pattern, "the field " ++ atom_to_list(FieldName), []}),
+                    pattern_rule("the field " ++ atom_to_list(FieldName), [], SubPattern,
+                                 FieldType, Env1)),
     {{FieldPattern#field_pattern{pattern = TypedSubPattern}, SubBindings}, Env2}.
+
+%% Report §11.5: the Rule of a mismatch at Pattern, Text and the names
+%% Bound the types printed do not use, where Expected is expected: an
+%% integer literal where a Float is has the help that writes it as the
+%% Float it is.
+pattern_rule(Text, Bound, Pattern, Expected, #env{type_state = TypeState}) ->
+    Help = case {Pattern, ern_types:resolve(Expected, TypeState)} of
+               {#p_literal{kind = int, value = Value}, ?FLOAT} -> float_literal_help(Value);
+               _ -> undefined
+           end,
+    case Help of
+        undefined -> {pattern, Text, Bound};
+        _ -> {help, Text, Help}
+    end.
 
 %% Report §5.9: an alternative after the first, of its type and binding its
 %% names.
@@ -10440,7 +10661,8 @@ check_alternative(Alternative, First, Type, Names, Env) ->
     Label = {ern_ast:span(First),
              "the first alternative has type " ++ ern_types:format(Type, Env1#env.type_state)},
     Env2 = unify_at(ern_ast:span(Alternative), Type, AlternativeType, Env1,
-                    {pattern, "the alternatives of a clause must match one type", []}, Label),
+                    pattern_rule("the alternatives of a clause must match one type", [],
+                                 Alternative, Type, Env1), Label),
     AlternativeNames = lists:sort([Name || {Name, _} <- AlternativeBindings]),
     AlternativeNames =:= Names
         orelse alternatives_differ(ern_ast:span(Alternative), Names, AlternativeNames),
@@ -10486,7 +10708,7 @@ bit_pattern(#bit_segment{span = Span, value = SegmentValue, specs = Specs} = Seg
                                           declared_none = Env#env.declared_none}),
     {TypedValue, ValueType, ValueBindings, Env2} = infer_pattern(SegmentValue, Env1),
     Env3 = unify_at(ern_ast:span(SegmentValue), segment_type(Spec), ValueType, Env2,
-                    segment_rule(Spec)),
+                    pattern_rule(segment_rule(Spec), [], SegmentValue, segment_type(Spec), Env2)),
     {Segment#bit_segment{value = TypedValue, specs = TypedSpecs}, ValueBindings, Env3}.
 
 %% Report §5.11: a literal the compiler sees not fitting a segment of
@@ -10524,9 +10746,12 @@ bits_of(Value) when Value < 0 -> bits_of(-Value - 1);
 bits_of(Value) -> length(integer_to_list(Value, 2)).
 
 %% The numbers an int segment holds, written out up to a width of 64 bits
-%% and as the powers of 2 the report gives past it.
+%% and as the powers of 2 the report gives past it; a signed one of 0 bits
+%% holds none.
 segment_range(unsigned, Bits) when Bits =< 64 ->
     io_lib:format("0 to ~B", [(1 bsl Bits) - 1]);
+segment_range(signed, 0) ->
+    "no value";
 segment_range(signed, Bits) when Bits =< 64 ->
     io_lib:format("~B to ~B", [-(1 bsl (Bits - 1)), (1 bsl (Bits - 1)) - 1]);
 segment_range(unsigned, Bits) ->
@@ -10886,7 +11111,7 @@ own_shortest(#e_var{span = Span, namespace = OwnNamespace, written = [_ | _] = W
                     name = Name},
              #env{namespace = OwnNamespace, shortest = Shortest})
   when Written =/= Shortest, Written =/= OwnNamespace ->
-    throw({type_error, ern_resolve:too_long(Span, Written ++ [Name], Shortest ++ [Name])});
+    throw({type_error, ern_resolve:overqualified(Span, Written ++ [Name], Shortest ++ [Name])});
 own_shortest(_, _) ->
     ok.
 
@@ -11287,13 +11512,9 @@ named_type(Name, #env{local_types = LocalTypes, types = Types} = Env) ->
                                 whole | {expression, term()} | pattern, env()) -> no_return().
 unknown_plain_constructor(Span, Name, Site, #env{constructors = Constructors, types = Types,
                                                  locals = Locals} = Env) ->
-    Writable = [QualifiedName
-                || [_, _ | _] = QualifiedName := #constructor_info{type_qualified_name = Type}
-                       <- Constructors,
-                   lists:last(QualifiedName) =:= Name,
-                   not (maps:get(Type, Types))#type_info.abstract,
-                   not lists:any(fun(Segment) -> lists:member($$, atom_to_list(Segment)) end,
-                                 QualifiedName)],
+    Visible = [QualifiedName
+               || QualifiedName := #constructor_info{type_qualified_name = Type} <- Constructors,
+                  not (maps:get(Type, Types))#type_info.abstract],
     Lowercase = lowercase_name(Name),
     IsNamed = Lowercase =/= none
         andalso case Site of
@@ -11301,12 +11522,13 @@ unknown_plain_constructor(Span, Name, Site, #env{constructors = Constructors, ty
                     {expression, none} -> is_local_named(Lowercase, Locals);
                     _ -> false
                 end,
-    Help = case {named_help("constructor", [Name]), Writable} of
+    Help = case {named_help("constructor", [Name]),
+                 qualified_help("constructor", Name, Visible, Env)} of
                {undefined, _} when IsNamed ->
                    "a value's name begins with a lowercase letter, `" ++ Lowercase ++ "`";
-               {undefined, [QualifiedName]} ->
-                   "write `" ++ ern_namespace:text(QualifiedName) ++ "`";
-               {undefined, _} ->
+               {undefined, Qualified} when Qualified =/= undefined ->
+                   Qualified;
+               {undefined, undefined} ->
                    case no_constructor_help(atom_to_list(Name), named_type(Name, Env), Env) of
                        undefined ->
                            Alias = case own_alias(Name, Env) of
@@ -11946,18 +12168,24 @@ rigid_help(Rigid, TypeState) ->
 %% Report §11.5: a mismatch's help line, the part in which the types
 %% differ, or, where they differ whole, the constructor that mends it, or,
 %% where Found says the found type is a value's, the `Right` or the `Some`
-%% the value is in.
+%% the value is in, or the conversion of an Int to the Float expected.
 mismatch_help({none_vs_mailbox, _}, _Found, Expected, Actual, TypeState, _Env) ->
     effect_help(Expected, Actual, TypeState);
 mismatch_help(Reason, Found, Expected, Actual, TypeState, Env) ->
     case differing_help(Reason, Expected, Actual, TypeState) of
         undefined ->
             case {constructor_help(Reason, Expected, Actual, Env), Found} of
-                {undefined, value} -> inside_help(Reason, Expected, Actual, Env);
+                {undefined, value} -> value_help(Reason, Expected, Actual, Env);
                 {Help, _} -> Help
             end;
         Help ->
             Help
+    end.
+
+value_help(Reason, Expected, Actual, #env{type_state = TypeState} = Env) ->
+    case {ern_types:resolve(Expected, TypeState), ern_types:resolve(Actual, TypeState)} of
+        {?FLOAT, ?INT} -> to_float_help(other, Env);
+        _ -> inside_help(Reason, Expected, Actual, Env)
     end.
 
 %% Report §11.5, §3.9: where the types differ inside another type only at
@@ -12510,9 +12738,8 @@ unknown(Span, What, QualifiedName, Env) ->
 %% `$` (§11.2). The namespace prints whole, and the name as it is
 %% declared, in its shortest resolving form where the error stands.
 nearest_help(What, Namespace, Name, Env) ->
-    IsWritten = not lists:any(fun(Segment) -> lists:member($$, atom_to_list(Segment)) end,
-                              Namespace),
-    Candidates = [Candidate || IsWritten, Candidate <- candidates(What, Namespace, Env)],
+    Candidates = [Candidate || is_writable(Namespace),
+                               Candidate <- candidates(What, Namespace, Env)],
     case nearest(Name, Candidates) of
         none ->
             %% report §11.5: else the one to three names that begin with
@@ -12655,9 +12882,8 @@ code_name(What, ['Prelude'] = Namespace, Name, Env) ->
         true -> Namespace ++ [Name];
         false -> [Name]
     end;
-code_name(What, Namespace, Name, #env{types = Types, type_state = TypeState} = Env) ->
-    case What =:= "type" andalso used_type(Name, Env) =:= {ok, Namespace ++ [Name]}
-         andalso own_type_name(Name, Env) =:= error andalso not is_map_key([Name], Types) of
+code_name(What, Namespace, Name, #env{reached = Reached, type_state = TypeState}) ->
+    case What =:= "type" andalso maps:get(Name, Reached, none) =:= Namespace ++ [Name] of
         true -> [Name];
         false -> ern_types:code_namespace(Namespace, TypeState) ++ [Name]
     end.

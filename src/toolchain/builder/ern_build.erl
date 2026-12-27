@@ -17,11 +17,12 @@
          library_name/1, compiled_in_order/3, module_of/2, module_of/3, shape/2, parse_all/3,
          source_module/4, order/1, module_cycle/1, resolved_module/3, namespace_test/3,
          compiled_dependencies/1, source_root/3, build_root/2, doc_root/2, is_stdlib_root/1,
-         taken_namespaces/0, compiled_against/1, checked/4, checked/5, refused_once/1,
-         unknown_hinted/5, compare_hinted/2, equality_hinted/2, lowercase_hinted/4, beginnings/3,
-         ending_in/3, module_taken/3, at_root/3, dependency_interfaces/6, changed_since/3,
-         compiles_again/1, changed_cause/2, gone_since/2, recorded_source/3, load_path/1,
-         load_path_of/1, set_load_path/1, load_path/0, with_root/2, directories/1,
+         taken_namespaces/0, compiled_against/1, checked/4, checked/5, module_types/3,
+         refused_once/1, unknown_hinted/5, compare_hinted/2, equality_hinted/2,
+         lowercase_hinted/4, beginnings/3, ending_in/3, module_taken/3, at_root/3,
+         dependency_interfaces/6, changed_since/3, compiles_again/1, changed_cause/2,
+         gone_since/2, recorded_source/3, load_path/1, load_path_of/1, set_load_path/1,
+         load_path/0, with_root/2, directories/1,
          package_builds/1,
          gives_up_application/1, looked_in/3, compiled_on/1, is_compiled_against/4,
          compiler_modules/0, compiler_build/0, another_build/2, is_version/1,
@@ -1524,13 +1525,14 @@ with_dependencies(#build_module{namespace = Namespace} = Module, Naming, SourceR
 -spec resolved_module(#build_module{}, [tuple()], ern_resolve:is_namespace()) ->
           #build_module{}.
 resolved_module(#build_module{namespace = Namespace} = Module, Parsed, IsNamespace) ->
-    {Declarations, Resolved, TooLong} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
+    {Declarations, Resolved, Overqualified} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
     Shortest = ern_resolve:shortest(Namespace, Namespace, ern_resolve:uses(Declarations),
                                     IsNamespace),
-    IsShortest = TooLong =:= []
-        andalso not ern_resolve:is_use_long(Resolved, Namespace, IsNamespace),
-    Module#build_module{declarations = Declarations, resolved = Resolved, too_long = TooLong,
-                        shortest = Shortest, is_shortest = IsShortest}.
+    IsShortest = Overqualified =:= []
+        andalso not ern_resolve:is_use_refused(Resolved, Namespace, IsNamespace),
+    Module#build_module{declarations = Declarations, resolved = Resolved,
+                        overqualified = Overqualified, shortest = Shortest,
+                        is_shortest = IsShortest}.
 
 %% Report §4.2: the function that answers whether a namespace below the
 %% root holds a module: a source at its path under the source root, or a
@@ -1885,12 +1887,19 @@ naming(Declarations, Skip) ->
 %% Report §4.2, §11.1: of a module's `use`s' Targets, each whose last
 %% segment its Declarations write unqualified in a type, and declare no
 %% type or alias of, where the segment names what the `use` reaches, if it
-%% reaches anything. The declarations are walked only where a `use` stands.
+%% reaches anything; report §3.1: a type's one constructor among what is
+%% written, which is refused where it is named as what the `use` reaches.
+%% The declarations are walked only where a `use` stands.
 reaching([], _Declarations) ->
     [];
 reaching(Targets, Declarations) ->
-    Written = ern_ast:walk(fun(#t_named{namespace = [], name = Name}, Acc) -> [Name | Acc];
-                              (_, Acc) -> Acc
+    Written = ern_ast:walk(fun(#t_named{namespace = [], name = Name}, Acc) ->
+                                   [Name | Acc];
+                              (#type_declaration{constructors = [#constructor{name = Name}]},
+                               Acc) ->
+                                   [Name | Acc];
+                              (_, Acc) ->
+                                   Acc
                            end, Declarations, []),
     Declared = type_kinds(Declarations),
     [Target || [_, _ | _] = Target <- Targets, Segment <- [lists:last(Target)],
@@ -2344,20 +2353,15 @@ checked(Module, Interfaces, SourceRoot, LoadPath) ->
           {ok, [tuple()], #interface{}, ern_typecheck:env()}
           | {error, [ern_diagnostic:diagnostic()]}.
 checked(#build_module{namespace = Namespace, declarations = Declarations, shortest = Shortest,
-                      too_long = TooLong, resolved = Resolved}, Interfaces, Env, SourceRoot,
-        LoadPath) ->
+                      overqualified = Overqualified, resolved = Resolved}, Interfaces, Env,
+        SourceRoot, LoadPath) ->
     IsNamespace = fun(Candidate) ->
                       (namespace_test(hd(Namespace), SourceRoot, LoadPath))(Candidate)
                   end,
-    ModuleTypes = fun(Module) ->
-                          case names_in(Module, SourceRoot, LoadPath, #{}) of
-                              {{_, _, _, any}, _} -> none;
-                              {{_, _, _, Kinds}, _} -> Kinds
-                          end
-                  end,
+    ModuleTypes = fun(Module) -> module_types(Module, SourceRoot, LoadPath) end,
     case ern_typecheck:check_resolved(Namespace, Declarations, Interfaces,
                                       ern_typecheck:with_module_types(ModuleTypes, Env), Shortest,
-                                      TooLong, IsNamespace) of
+                                      Overqualified, IsNamespace) of
         {error, Diagnostics} ->
             AtRoot = fun(Segment) -> at_root(Segment, SourceRoot, LoadPath) end,
             Took = fun(Root) -> module_taken(Root, SourceRoot, LoadPath) end,
@@ -2390,6 +2394,17 @@ checked(#build_module{namespace = Namespace, declarations = Declarations, shorte
             {error, refused_once(lists:map(Hinted, Diagnostics))};
         Checked ->
             Checked
+    end.
+
+%% Report §4.2, §11.2, §11.5: the types and aliases of the module
+%% Namespace, read from its source or its compiled form as finding the
+%% dependencies reads them (names_in/4), or none where neither reads.
+-spec module_types([atom()], file:filename() | none, load_path()) ->
+          ern_typecheck:module_types() | none.
+module_types(Namespace, SourceRoot, LoadPath) ->
+    case names_in(Namespace, SourceRoot, LoadPath, #{}) of
+        {{_, _, _, any}, _} -> none;
+        {{_, _, _, Kinds}, _} -> Kinds
     end.
 
 %% Report §11.5: the diagnostics of a module, or of an input at the prompt,

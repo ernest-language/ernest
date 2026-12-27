@@ -1025,6 +1025,24 @@ circle_through_a_member_test() ->
     ?assertEqual({7, 1, "type variable a in the annotation is used as Int"},
                  refused_at(Fixed("b + b"))).
 
+%% report §3.9, §4.9: a chain of types, each one's member in a circle with a
+%% function that sorts the next type's lists before its own, is checked in
+%% time that grows with the chain: of 6 types and of 12, the words the host
+%% allocates are under four times as many. A regression test: what was
+%% found inside a circle was found again each time the circle grew, so that
+%% each type more doubled the time, and 16 took 18 seconds.
+chain_of_circles_without_doubling_test_() ->
+    {timeout, 60, fun() -> ?assert(circles_allocated(12) < 4 * circles_allocated(6)) end}.
+
+%% The words allocated checking a chain of Count types.
+circles_allocated(Count) ->
+    Sorted = fun(I) -> io_lib:format("    let _ : List(T~b) = List.sort([]);\n", [I]) end,
+    block_allocated(
+      [[io_lib:format("type T~b = T~b(Int)\n"
+                      "fn T~b.compare(l : T~b, r : T~b) : Ordering = f~b(l, r)\n"
+                      "fn f~b(l : T~b, r : T~b) : Ordering = {\n", lists:duplicate(9, I)),
+        [Sorted(I + 1) || I < Count], Sorted(I), "    Equal\n}\n"]
+       || I <- lists:seq(1, Count)]).
 
 %% report §4.2, §11.5: an error at a use of a name the module's own
 %% declaration hides from the prelude labels that use with the prelude's
@@ -1192,7 +1210,7 @@ service_test() ->
     ?assertEqual([[#service_type{type = {tcon, ['M', 'Msg'], []}}], [#service_type{type = Box}]],
                  [Supplies || #let_declaration{body = #e_call{callee = #e_var{supplies = Supplies}}}
                                   <- Typed]),
-    ?assertEqual("Peer.service names a service at a message type known whole, and here it is a",
+    ?assertEqual("Peer.service names a service at a message type known whole, and here it is `a`",
                  peer_refusal("export fn serviceOf(name : String) : Peer.Service(a) ="
                               " Peer.service(name)\n")),
     ?assertEqual("Peer.service names a service at (Int) -> Int, which is bound to its node, since"
@@ -2699,12 +2717,12 @@ nested_diagnostics(Exporter, Importer) ->
     IsNamespace = fun(Candidate) -> lists:member(Candidate, [['App'], ['App', 'Util'], Namespace])
                   end,
     {ok, Parsed} = ern_parser:parse_string(Importer),
-    {Declarations, _, TooLong} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
+    {Declarations, _, Overqualified} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
     Shortest = ern_resolve:shortest(Namespace, Namespace, ern_resolve:uses(Declarations),
                                     IsNamespace),
     {error, Diagnostics} =
         ern_typecheck:check_resolved(Namespace, Declarations, [ern_interface:written(Interface)],
-                                     Shortest, TooLong, IsNamespace),
+                                     Shortest, Overqualified, IsNamespace),
     Diagnostics.
 
 %% Importer's first error and its help, Importer the module App.Main and
@@ -2716,12 +2734,12 @@ nested_refusal(Exporter, Importer) ->
     IsNamespace = fun(Candidate) -> lists:member(Candidate, [['App'], ['App', 'Util'], Namespace])
                   end,
     {ok, Parsed} = ern_parser:parse_string(Importer),
-    {Declarations, _, TooLong} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
+    {Declarations, _, Overqualified} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
     Shortest = ern_resolve:shortest(Namespace, Namespace, ern_resolve:uses(Declarations),
                                     IsNamespace),
     {error, [#diagnostic{message = Message, help = Help} | _]} =
         ern_typecheck:check_resolved(Namespace, Declarations, [ern_interface:written(Interface)],
-                                     Shortest, TooLong, IsNamespace),
+                                     Shortest, Overqualified, IsNamespace),
     {Message, Help}.
 
 %% report §11.1, §4.2: the interface carries each private type an exported
@@ -5209,6 +5227,40 @@ let_cycle_service_help_test() ->
                  " the address as an argument",
                  Help("{ other(); spawn(fn() = Unit) }")).
 
+%% report §8.5, §11.5: an initializer whose process a function between
+%% spawns has the help of one that spawns, `spawnMonitored`'s among them
+%% and where another definition of the cycle is refused too, its error told
+%% beside; a cycle that another `let` closes has none, and a lambda's keeps
+%% its own. A regression test: the help wrote the `fn` that starts a
+%% service at each call
+let_cycle_through_a_spawning_function_test() ->
+    Told = fun(Text) ->
+               {error, Diagnostics} = check("type Msg = Add(Int)\n" ++ Text),
+               [Help] = [Help || #diagnostic{code = 'cyclic-initializer', help = Help}
+                                     <- Diagnostics],
+               {length(Diagnostics), Help}
+           end,
+    Count = fun(Name) ->
+                "fn count(n : Int) : Unit receiving Msg =\n"
+                "    receive { Add(k) -> { send(" ++ Name ++ ", Add(1)); count(n + k) } }\n"
+            end,
+    Service = "count reads tally when it is called; use `self()` in the process, or give count the"
+              " address as an argument",
+    [?assertEqual({Starts, {Errors, Service}},
+                  {Starts, Told("let tally = start()\n" ++ Starts ++ Count("tally"))})
+     || {Starts, Errors} <-
+            [{"fn start() = spawn(fn() = count(0))\n", 1},
+             {"fn start() = begun(0)\nfn begun(n : Int) = spawn(fn() = count(n))\n", 1},
+             {"fn start() = spawnMonitored(fn() = count(0), fn(_) = fault(\"ended\"))\n", 1},
+             {"fn start() : Address(Int) = spawn(fn() = count(0))\n", 2}]],
+    ?assertEqual({1, undefined},
+                 Told("let tally = start()\nlet other = tally\n"
+                      "fn start() = spawn(fn() = count(0))\n" ++ Count("other"))),
+    ?assertEqual({1, "a recursive function is declared with `fn tally(...) = ...`"},
+                 Told("let tally = fn() = start()\n"
+                      "fn start() : Address(Msg) = spawn(fn() = count(0))\n"
+                      ++ Count("tally()"))).
+
 %% report §5: a block's `let` whose initializer names a name its own
 %% pattern binds, with no earlier binding of the name in scope, depends on
 %% itself, reported as a top-level `let`'s is (§8.5), its whole `let` the
@@ -5621,6 +5673,10 @@ run_mailbox_is_never_test() ->
     ?assertEqual(Refused("the function given to Test.faults"),
                  refusal_and_help("export fn t() : Test.Result =\n"
                                   "    Test.faults(fn() = receive { x -> Unit }, \"x\")\n")),
+    ?assertEqual(Refused("the function given to Test.faultsWith"),
+                 refusal_and_help("export fn t() : Test.Result =\n"
+                                  "    Test.faultsWith(fn() = receive { x -> Unit },"
+                                  " fn(c) = true)\n")),
     ?assertEqual("() -> Either(Reason, Address(Never))",
                  type_of("export fn f() = Process.run(fn() = self())", f)),
     ?assertEqual(ok, ok("export fn f() : Either(Reason, Int) =\n"
@@ -5743,7 +5799,16 @@ unfixed_mailbox_send_help_test() ->
                                   " send(to, message)\nlet p = spawn(fn() = Unit)\n"
                                   "fn f() : Unit = tell(p, 1)")),
     ?assertEqual({"the argument does not fit send: expected Int, found String", undefined},
-                 refusal_and_help("fn f(a : Address(Int)) : Unit = send(a, \"s\")")).
+                 refusal_and_help("fn f(a : Address(Int)) : Unit = send(a, \"s\")")),
+    %% a call of the prelude's `self` spawns nothing; what it gave a `let`
+    %% is not told from another address
+    [?assertEqual({Text, {Never, undefined}}, {Text, refusal_and_help(Text)})
+     || Text <- ["let x = send(self(), 1)", "let x = send((self()), 1)",
+                 "let x = self() |> send(1)"]],
+    [?assertEqual({Text, {Never, Help}}, {Text, refusal_and_help(Text)})
+     || Text <- ["let x = { let me = self(); send(me, 1) }",
+                 "fn self() : Address(Never) = spawn(fn() = Unit)\n"
+                 "fn f() : Unit = send(self(), 1)"]].
 
 %% report §6.2, §3.9: definitions that name one another end together, a
 %% block's local fns as a top-level group: a spawn's mailbox type a later
@@ -5771,6 +5836,27 @@ local_group_ends_together_test() ->
                               "    fn starter() = spawn(fn() = loop());\n"
                               "    fn loop() = receive { Ping(_) -> loop() };\n"
                               "    send(starter(), Ping(1))\n}\n")).
+
+%% report §3.9, §6.2: a top-level group ends together whichever definition
+%% stands first: a spawn's mailbox type a later member fixes is kept, and
+%% one that no member fixes is Never for each, a `receive` that waits at
+%% another member's among them. A regression test: with the member that
+%% spawns first, its mailbox type was Never before the other was read
+group_ends_together_in_either_order_test() ->
+    Rec = "type Rec = Rec(to : Address(Int))\n",
+    Spawns = "fn f(n : Int) : Int = {\n    let p = spawn(fn() = Unit);\n"
+             "    let _ = if n == 0 then g(p, []) else 1;\n    n + 1\n}\n",
+    Fixes = "fn g(p, rs) : Int = match List.last(rs) {\n"
+            "    Some(r) -> { let _ = [p, r.to]; let _ : Rec = r; f(1) }\n  | None -> 2\n}\n",
+    [?assertEqual({Text, ok}, {Text, ok(Text)})
+     || Text <- [Rec ++ Spawns ++ Fixes, Rec ++ Fixes ++ Spawns]],
+    Waits = "fn first(n : Int, p) : Unit = {\n"
+            "    let _ = spawn(fn() = { let _ = [self(), p]; receive { _ -> Unit } });\n"
+            "    if n == 0 then Unit else second(n)\n}\n",
+    Gives = "fn second(n : Int) : Unit = { let p = spawn(fn() = Unit); first(n - 1, p) }\n",
+    [?assertEqual({Text, ["a spawned function runs with mailbox Never and cannot receive"]},
+                  {Text, refusals(Text)})
+     || Text <- [Waits ++ Gives, Gives ++ Waits]].
 
 %% report §4.6, §3.9, §6.2: a call's binding that is not generalized has
 %% each effect variable left in its type that stands in no value position
@@ -6044,7 +6130,7 @@ abstract_type_value_positions_read_through_test() ->
 %% which names the annotation, though its type holds an abstract type of
 %% another module
 unannotated_service_refused_once_test() ->
-    ?assertEqual(["Peer.service names a service at a message type known whole, and here it is a"],
+    ?assertEqual(["Peer.service names a service at a message type known whole, and here it is `a`"],
                  refusals("let counter = Peer.service(\"counter\")\n")).
 
 %% report §4.6: the hole another module's abstract type closes, a slot that
@@ -8471,7 +8557,9 @@ literal_at_a_segments_ends_test() ->
                  {"-1:size(64)", Unsigned ++ "64 bits, which holds 0 to 18446744073709551615"},
                  {"-1:size(4194304)", Unsigned ++ "4194304 bits, which holds 0 to 2^4194304 - 1"},
                  {integer_to_list(1 bsl 71) ++ ":size(72)-signed",
-                  Signed ++ "72 bits, which holds -2^71 to 2^71 - 1"}]].
+                  Signed ++ "72 bits, which holds -2^71 to 2^71 - 1"},
+                 {"1:size(0)", Unsigned ++ "0 bits, which holds 0 to 0"},
+                 {"0:size(0)-signed", Signed ++ "0 bits, which holds no value"}]].
 
 %% report §5.11: a construction is Bytes; each segment's value has its
 %% specifier's type; the specifiers have their defaults and cannot
@@ -9190,6 +9278,58 @@ derives_through_a_members_type_test() ->
     ?assertEqual("compare needs Pair(Int, a).compare : (Pair(Int, a), Pair(Int, a)) -> Ordering,"
                  " and the member's type is (Pair(Int, List(c)), Pair(Int, List(c))) -> Ordering",
                  refusal(Pair ++ Compare("Pair(Int, List(a))") ++ Board("Pair(Int, a)"))).
+
+%% report §3.5, §3.12: a derived compare over a field whose type's member
+%% is refused, its annotation an alias at another number of arguments than
+%% it takes, leaves the member's one error.
+derives_through_a_misapplied_alias_test() ->
+    ?assertEqual(["Pair takes 2 type arguments, not 1"],
+                 refusals("type P(a) = P(a)\ntype alias Pair(a, b) = P(#(a, b))\n"
+                          "fn P.compare(l : Pair(a), r : Pair(a)) : Ordering = Equal\n"
+                          "type T = T(P(Int)) derives compare\n")).
+
+%% report §3.5, §4.9: where a field's member needs `show`, a derived compare
+%% needs the `show` of each variable the field's type holds, through a type
+%% known whole and a function's receiving among them, and none of a type
+%% known whole, which `show` is supplied at. A regression test: such a
+%% field was refused, `Int has no show`.
+derives_through_a_members_show_test() ->
+    Shown = "export type P(a) = P(a)\n"
+            "export fn P.compare(l : P(a), r : P(a)) : Ordering needs a.show =\n"
+            "    compare(Io.show(l), Io.show(r))\n"
+            "export type alias Row(x) = List(#(x, String))\n",
+    [?assertEqual({Head, Type},
+                  {Head, member_type_of(Shown ++ "export type " ++ Head ++ " derives compare\n",
+                                        'T', compare)})
+     || {Head, Type} <-
+            [{"T = T(P(Int))", "(M.T, M.T) -> Ordering"},
+             {"T(b, c) = T(x : P(#(List(b), Int)), y : c)",
+              "(M.T(b, c), M.T(b, c)) -> Ordering needs b.show, c.compare"},
+             {"T(b) = T(P(Row(b)))", "(M.T(b), M.T(b)) -> Ordering needs b.show"},
+             {"T(b, m) = T(P((b) -> Int receiving m))",
+              "(M.T(b, m), M.T(b, m)) -> Ordering needs b.show"}]].
+
+%% report §3.5, §4.2, §4.9: a derived compare is given its type under a
+%% `use` that reaches another type named as the prelude's `Ordering`, which
+%% the module writes `Prelude.Ordering`. A regression test: `derives
+%% compare` was refused, its own `Ordering` read as a name the module wrote
+derives_under_an_ambiguous_name_test() ->
+    {ok, _, Game, _} = ern_typecheck:check_string(['Game'], "export type Ordering = Up | Down\n"),
+    Checked = fun(Text) -> checked_under_a_use(['Game', 'Ordering'], [Game], Text) end,
+    ?assertMatch({ok, _, _, _},
+                 Checked("type T = T(Int) derives compare\n"
+                         "fn f(t : T) : Prelude.Ordering = compare(t, T(1))\n")),
+    ?assertMatch({error, [#diagnostic{code = 'ambiguous-type'}]},
+                 Checked("fn f(n : Int) : Ordering = compare(n, 1)\n")).
+
+%% Text checked against Interfaces as the module M that writes the `use` of
+%% Target, a namespace.
+checked_under_a_use(Target, Interfaces, Text) ->
+    {ok, Parsed} = ern_parser:parse_string("use " ++ ern_namespace:text(Target) ++ "\n" ++ Text),
+    IsNamespace = fun(Candidate) -> lists:member(Candidate, [['M'], Target]) end,
+    {Declarations, _, Overqualified} = ern_resolve:resolved(Parsed, ['M'], IsNamespace),
+    ern_typecheck:check_resolved(['M'], Declarations, Interfaces, ['M'], Overqualified,
+                                 IsNamespace).
 
 %% report §4.8, §4.9: a member refused for its signature, which takes any
 %% type, supplies a requirement at its own type with that one error. A
@@ -10108,6 +10248,24 @@ recursive_group_at_parameters_test() ->
                         "type Deep(a) = Deep(Pair(List(a), Deep(a)))\n"
                         "type Boxed = Boxed(List(Boxed))")).
 
+%% report §3.9, §3.12, §4.2: a type of a recursive group reached in its
+%% fields through an alias of the module's is refused as one named there,
+%% the alias written plain or whole. A regression test: through an alias
+%% written whole the type was accepted, and `ern build` did not end on a
+%% program that showed a value of it
+recursive_group_through_an_alias_test() ->
+    Group = ", and a type of a recursive group is named in its fields at the declaring type's"
+            " parameters alone",
+    [?assertEqual({Alias, Text ++ Group},
+                  {Alias, refusal("type alias L(a) = " ++ Aliased ++ "\n"
+                                  "type T(a) = Flat(a) | Deeper(" ++ Alias ++ ")\n")})
+     || {Aliased, Alias, Text} <-
+            [{"T(a)", "L(List(a))", "T is named at List(a) in its own fields"},
+             {"T(a)", "M.L(List(a))", "T is named at List(a) in its own fields"},
+             {"List(M.T(a))", "L(Int)", "T is named at Int in its own fields"},
+             {"List(M.T(a))", "M.L(Int)", "T is named at Int in its own fields"}]],
+    ?assertEqual(ok, ok("type alias L(a) = List(M.T(a))\ntype T(a) = Flat(a) | Deeper(M.L(a))\n")).
+
 %% report §6.9, §9.5: monitor takes a Process, the identity of a process,
 %% which Process.fromAddress gives for an address; an address is refused,
 %% since watching needs no permission to send. Written after the code
@@ -10815,7 +10973,7 @@ a_unit_operand_test() ->
     ?assertEqual({"the left operand of `&&`: expected Bool, found Unit", Separated},
                  refusal_and_help("fn f(b : Bool) : Bool = Io.println(\"k\") && b\n")),
     ?assertEqual({"both operands of `-` must have the same type: expected Float, found Int",
-                  undefined},
+                  "write `Int.toFloat(k)`"},
                  refusal_and_help("fn f(x : Float, k : Int) : Float = x - k\n")),
     Ended = "nothing ends with `.`, and statements are separated by `;`",
     ?assertEqual({"Unit has no field count", Ended},
@@ -11179,7 +11337,56 @@ to_string_declared_after_its_use_test() ->
                   " Money",
                   "the body does not have the declared result type: expected String, found Int"],
                  refusals(Money ++ "fn a(m : Money) : String = m\n"
-                          "export fn toString(m : Money) : String = match m { Money(n) -> n }\n")).
+                          "export fn toString(m : Money) : String = match m { Money(n) -> n }\n")),
+    %% one that calls the definition the help is written in gives it too, by
+    %% its signature, and each one's own error is told
+    Cents = "fn cents(m : Money) : Int = { let _ : String = m; 1 }\n",
+    Calls = fun(ToStringOf) ->
+                {error, Diagnostics} = check(Money ++ Cents ++ ToStringOf),
+                [{Message, Written} || #diagnostic{message = Message, help = Written}
+                                           <- Diagnostics]
+            end,
+    Expected = "the value does not have the declared type: expected ",
+    ?assertEqual([{Expected ++ "String, found Money", "write `toString(m)`"},
+                  {Expected ++ "Int, found String", undefined}],
+                 Calls("export fn toString(m : Money) : String =\n"
+                       "    { let _ : Int = \"no\"; Int.toString(cents(m)) }\n")),
+    ?assertEqual([{Expected ++ "String, found Money", undefined}],
+                 Calls("export fn toString(m : Money, n : Int) : String ="
+                       " Int.toString(cents(m) + n)\n")).
+
+%% report §11.5: an Int where a Float is wanted has the help that converts
+%% it, at a mismatch and at an operator's operands, whichever of them is the
+%% Float: `Int.toFloat` of a name, or of `...` where it is no name, and an
+%% integer literal, a pattern's among them, as the Float it is; one that no
+%% Float equals is converted, and in a pattern has none. A Float where an
+%% Int is wanted has none, and an Int inside another type the help that says
+%% where the types differ. A regression test: each was refused with no help
+int_for_a_float_help_test() ->
+    Help = fun(Text) -> element(2, refusal_and_help(Text)) end,
+    [?assertEqual({Body, Written},
+                  {Body, Help("fn f(n : Int, x : Float) : Float = " ++ Body ++ "\n")})
+     || {Body, Written} <-
+            [{"n / 2.0", "write `Int.toFloat(n)`"}, {"x * n", "write `Int.toFloat(n)`"},
+             {"x + 1", "write `1.0`"}, {"2 * x", "write `2.0`"}, {"x * -2", "write `-2.0`"},
+             {"n * n + x", "write `Int.toFloat(...)`"}, {"n", "write `Int.toFloat(n)`"},
+             {"Float.sqrt(4)", "write `4.0`"},
+             {"{ let y : Float = n; y }", "write `Int.toFloat(n)`"},
+             {"x + 9007199254740993", "write `Int.toFloat(...)`"}]],
+    Point = "type P = P(x : Float)\n",
+    ?assertEqual("write `Int.toFloat(n)`", Help(Point ++ "fn f(n : Int) : P = P(x = n)\n")),
+    [?assertEqual({Pattern, Written},
+                  {Pattern, Help(Point ++ "fn f(x : Float, p : P, o : Option(Float), l :"
+                                 " List(Float)) : Int =\n    match " ++ Pattern
+                                 ++ " -> 1 | _ -> 2 }\n")})
+     || {Pattern, Written} <-
+            [{"x { 0", "write `0.0`"}, {"x { 1.5 or -1", "write `-1.0`"},
+             {"p { P(x = 1)", "write `1.0`"}, {"l { [1.0, 2]", "write `2.0`"},
+             {"o { Some(1)", "the types differ at Float and Int"},
+             {"x { 9007199254740993", undefined}]],
+    [?assertEqual({Text, undefined}, {Text, Help(Text)})
+     || Text <- ["fn f(x : Float) : Int = x\n",
+                 "fn f(n : Int, x : Float) : List(Int) = [n, x]\n"]].
 
 %% report §11.5, §3.9: where the types differ inside another type only at a
 %% function type's mailbox, which the expected type gives and the found
@@ -11507,7 +11714,7 @@ a_pipe_into_a_constructor_is_a_construction_test() ->
     ?assertEqual(Told(Box ++ "fn f() : Box = Box(0 |> tick)\n"),
                  Told(Box ++ "fn f() : Box = 0 |> tick |> Box\n")),
     Meters = "type Meters = Meters(Float)\n",
-    ?assertEqual({"the field of Meters: expected Float, found Int", undefined, []},
+    ?assertEqual({"the field of Meters: expected Float, found Int", "write `1.0`", []},
                  Told(Meters ++ "fn f() : Meters = 1 |> Meters\n")),
     ?assertEqual(Told(Meters ++ "fn f() : Meters = Meters(1)\n"),
                  Told(Meters ++ "fn f() : Meters = 1 |> Meters\n")),
@@ -12405,6 +12612,19 @@ alias_cycle_test() ->
     ?assertEqual(ok, ok("type Tree = Node(label : String, children : Forest)\n"
                         "type alias Forest = List(Tree)\n"
                         "fn size(tree : Tree) : Int = List.size(tree.children)\n")).
+
+%% report §3.12, §4.2: an alias names one of its module's by its plain name
+%% or its whole one, declared before it or after, and a circle through a
+%% whole name is refused as one through the plain name. A regression test:
+%% a later alias named whole was an unknown type
+alias_names_its_modules_whole_test() ->
+    Used = "fn f(a : A) : List(Int) = match a { #(_, b) -> b }\n",
+    [?assertEqual({Text, ok}, {Text, ok(Text ++ Used)})
+     || Text <- ["type alias A = #(Int, M.B)\ntype alias B = List(Int)\n",
+                 "type alias B = List(Int)\ntype alias A = #(Int, M.B)\n"]],
+    ?assertEqual(["the alias Tree names itself"], refusals("type alias Tree = List(M.Tree)\n")),
+    ?assertEqual(["the alias A names itself through B"],
+                 refusals("type alias A = List(M.B)\ntype alias B = #(Int, M.A)\n")).
 
 %% report §3.12, §11.5: a type variable in an alias's body that is no
 %% parameter has the help that writes the alias's head with it, at the

@@ -6,12 +6,12 @@
 -export([new/0, fresh/1, fresh/2, fresh_named/2, annotation_name/2, restrictions/2,
          add_restriction/3, is_marked_in_value_position/2, settled_none/2, is_unknown/2,
          unknown_marked/2, unfixed/2, is_enclosing/2, is_enclosing/3, level/1, enter/1, leave/1,
-         resolve/2, substitute/2, unify/3, free_variables/2, monomorphic/1, generalize/2,
-         generalize/3, instantiate/2,
-         instance/2, unknown_instance/2, value_positions_marked/2, replace_variables/2,
-         mismatch_pair/3, format/2, format_annotation/2, format_pair/4, format_pair/5,
-         instance_names/3, named_as_declared/2, value_variables/2, equality_variables/2,
-         value_args/3, value_positions/2, set_scope/5, printing/1, from_root/2, set_forms/2,
+         at_level/2, resolve/2, substitute/2, unify/3, free_variables/2, monomorphic/1,
+         generalize/2, generalize/3, instantiate/2, instance/2, unknown_instance/2,
+         value_positions_marked/2, replace_variables/2, mismatch_pair/3, format/2,
+         format_annotation/2, format_pair/4, format_pair/5, instance_names/3,
+         named_as_declared/2, value_variables/2, equality_variables/2, value_args/3,
+         value_positions/2, set_scope/5, printing/1, from_root/2, set_forms/2,
          code_namespace/2, set_reached/2, as_code/1, set_effect_params/2, set_held_params/2,
          with_in_scope/2,
          type_name_text/2, format_scheme/2, format_with_requirement/3, format_call/4,
@@ -202,6 +202,11 @@ enter(#type_state{level = Level} = TypeState) -> TypeState#type_state{level = Le
 
 -spec leave(type_state()) -> type_state().
 leave(#type_state{level = Level} = TypeState) -> TypeState#type_state{level = Level - 1}.
+
+%% The type state back at Level (level/1), where a check left off inside
+%% definitions that will not end (ern_typecheck's merged_group/3).
+-spec at_level(non_neg_integer(), type_state()) -> type_state().
+at_level(Level, TypeState) -> TypeState#type_state{level = Level}.
 
 %%
 %% Substitution

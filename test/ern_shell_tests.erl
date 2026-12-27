@@ -249,6 +249,114 @@ use_of_a_type_under_the_sessions() ->
     has(Output, <<"[use-of-declaration] Lib.Box.Key is a type, which no `use` names\n">>),
     has(Output, <<"= help: `Box.Key` names it\n">>).
 
+%% report §11.2, §11.5: a name of a module the session has not loaded is
+%% answered with the `:load` that puts it in scope, where another module's
+%% name stands in its way: a `use` of a namespace that a loaded module's
+%% type is named as, and a type written plain that a `use` would reach. One
+%% that no module holds is refused as before. A regression test: the first
+%% was told that no `use` names a type, and the second the nearest name
+use_beside_an_unloaded_module_test_() ->
+    ern_harness:counted_test({waits, 1}, fun use_beside_an_unloaded_module/0).
+
+use_beside_an_unloaded_module() ->
+    Dir = use_types_root(),
+    {0, Output} = source_root_session(Dir, [":load Game\n", "use Game.Board\n",
+                                            ":load Game.Board\n", "use Game.Board\n",
+                                            "fn size(board : Board) : Int = Board.size(board)\n",
+                                            "use Game.Piece\n",
+                                            ":load Shop.Order\n", "use Shop.Order\n",
+                                            "fn total(order : Order) : Int = 1\n",
+                                            ":load Shop\n",
+                                            "fn total(order : Order) : Int = 1\n",
+                                            "fn total(order : Ordr) : Int = 1\n"]),
+    [has(Output, Said)
+     || Said <- [<<"input 2:1:5: [unknown-module] no module Game.Board is in scope\n"
+                   "1 | use Game.Board\n  |     ^^^^^^^^^^\n"
+                   "  | = help: :load Game.Board puts it in scope\n">>,
+                 <<"> use Game.Board\n> size : (Board) -> Int\n">>,
+                 <<"[use-of-declaration] Game.Piece is a type, which no `use` names\n"
+                   "1 | use Game.Piece\n  |     ^^^^^^^^^^\n"
+                   "  | = help: `Game.Piece` names it without a `use`\n">>,
+                 <<"input 9:1:18: [unknown-name] unknown type Order\n"
+                   "1 | fn total(order : Order) : Int = 1\n  |                  ^^^^^\n"
+                   "  | = help: :load Shop puts it in scope\n">>,
+                 <<"> total : (Order) -> Int\n">>,
+                 <<"[unknown-name] unknown type Ordr\n1 | fn total(order : Ordr) : Int = 1\n"
+                   "  |                  ^^^^\n  | = help: the nearest name is `Order`\n">>]].
+
+%% report §11.2, §11.5, §4.2: a `use` that the prompt refuses has a help
+%% that holds there: a private type's writes the `use` that would name it
+%% too; one of a namespace of one segment that a `use` of the session's
+%% hides says which `use` holds the segment and the `:forget` that ends it,
+%% after which the segment names it already. A regression test: the first
+%% wrote the export alone, and the second that the hidden name named it
+use_refused_at_the_prompt_test_() ->
+    ern_harness:counted_test({waits, 1}, fun use_refused_at_the_prompt/0).
+
+use_refused_at_the_prompt() ->
+    Dir = use_types_root(),
+    {0, Output} = source_root_session(Dir, [":load Shop.Order\n", "use Shop.Order.Kept\n",
+                                            ":load Order\n", "use Shop.Order\n", "use Order\n",
+                                            ":forget Order\n", "use Order\n"]),
+    Refused = fun(Input, Help) ->
+                  <<"input ", Input/binary, ":1:5: [use-shortens-nothing] a `use` of Order"
+                    " shortens nothing\n1 | use Order\n  |     ^^^^^\n  | = help: ", Help/binary,
+                    "\n">>
+              end,
+    [has(Output, Said)
+     || Said <- [<<"[private-name] Shop.Order.Kept is a type Shop.Order keeps private\n">>,
+                 <<"= help: `export type Kept` in Shop.Order exports it, and `use Shop.Order`"
+                   " then names it `Order.Kept`\n">>,
+                 Refused(<<"5">>, <<"`Order` names Shop.Order, by the session's `use`;"
+                                    " `:forget Order` ends that `use`">>),
+                 Refused(<<"7">>, <<"`Order` names it already">>)]].
+
+%% report §3.1, §11.5, §11.2's **Scope**: at the prompt a type whose one
+%% constructor is named as a type the session's `use` reaches is refused,
+%% and a type and a constructor written plain that a loaded module exports
+%% have the help that writes them under the session's `use`s. A regression
+%% test: the declaration was a new type, and the type had no help
+use_reached_names_at_the_prompt_test_() ->
+    ern_harness:counted_test({waits, 1}, fun use_reached_names_at_the_prompt/0).
+
+use_reached_names_at_the_prompt() ->
+    Dir = use_types_root(),
+    {0, Output} = source_root_session(Dir, [":load Game.Board\n", "use Game.Board\n",
+                                            "type Plan = Board\n", "type Plan = Board(Int)\n",
+                                            "fn f(piece : Piece) : Int = 1\n", "Rook\n",
+                                            "fn f(line : Line) : Int = 1\n", "Row\n"]),
+    [has(Output, Said)
+     || Said <- [<<"= help: a name for Board is written `type alias Plan = Board`, and a new type"
+                   " that holds one `type Plan = Plan(Board)`\n">>,
+                 <<"= help: rename the constructor; Board is Game.Board, which the session's"
+                   " `use` reaches\n">>,
+                 <<"unknown type Piece\n1 | fn f(piece : Piece) : Int = 1\n"
+                   "  |              ^^^^^\n  | = help: write `Game.Piece`\n">>,
+                 <<"unknown constructor Rook\n1 | Rook\n  | ^^^^\n"
+                   "  | = help: write `Game.Rook`\n">>,
+                 <<"unknown type Line\n1 | fn f(line : Line) : Int = 1\n"
+                   "  |             ^^^^\n  | = help: write `Board.Line`\n">>,
+                 <<"unknown constructor Row\n1 | Row\n  | ^^^\n"
+                   "  | = help: write `Board.Row`\n">>]].
+
+%% A source root for the tests of a `use` beside a type of its target's
+%% name (report §4.2, §11.2): `Game` and `Shop` export a type each named as
+%% a module under them, and a module `Order` stands at the root.
+use_types_root() ->
+    Dir = ern_helpers:tmp("ern_use_types_"),
+    Files = [{"game.ern", "export type Board = Board(Int)\nexport type Piece = Rook | Pawn\n"},
+             {"game/board.ern", "export type Line = Row | Column\n"
+                                "export fn size(Game.Board(n) : Game.Board) : Int = n\n"},
+             {"shop.ern", "export type Order = Order(Int)\n"},
+             {"shop/order.ern", "type Kept = Kept(Int)\nexport let one : Int = 1\n"},
+             {"order.ern", "export let two : Int = 2\n"}],
+    lists:foreach(fun({File, Text}) ->
+                          Path = filename:join(Dir, File),
+                          ok = filelib:ensure_dir(Path),
+                          ok = file:write_file(Path, Text)
+                  end, Files),
+    Dir.
+
 %% report §11.2's **Scope** and **Printing**, §4.2: a type's name written
 %% unqualified is looked up in the input's declarations, the session's,
 %% and then as a module's is, under the session's `use`s and the input's
@@ -6197,6 +6305,35 @@ previous_type_named_whole() ->
                   " reload replaced">>),
     lacks(Output, <<"C$1.M is of">>).
 
+%% report §11.2, §3.10: an order of a value of a previous version's type is
+%% refused with the help that says so alone where the type derives compare
+%% or declares it, since a type of the session's that holds one would need
+%% that order too, and with the wrapper before it where the type has none.
+%% A regression test: the wrapper was written for each
+previous_type_compared_test_() ->
+    ern_harness:counted_test({waits, 1}, fun previous_type_compared/0).
+
+previous_type_compared() ->
+    Dir = ern_helpers:tmp("ern_previous_compared_"),
+    Epx = fun(Held) ->
+                  ["export type Key = Key(", Held, ") derives compare\n"
+                   "export type Mark = Mark(", Held, ")\n"
+                   "export fn key(n : ", Held, ") : Key = Key(n)\n"
+                   "export fn mark(n : ", Held, ") : Mark = Mark(n)\n"]
+          end,
+    ok = file:write_file(filename:join(Dir, "epx.ern"), Epx("Int")),
+    {0, Output} =
+        source_root_session(Dir, [":load Epx\nlet key = Epx.key(1)\nlet mark = Epx.mark(1)\n",
+                                  write_source(Dir, "epx.ern", Epx("String")),
+                                  ":reload\nkey < key\nmark < mark\n"]),
+    Previous = fun(Type) ->
+                   <<"Epx$1.", Type/binary, " is of a previous version of Epx, which a reload"
+                     " replaced\n">>
+               end,
+    has(Output, <<"1 | key < key\n  | ^^^^^^^^^\n  | = help: ", (Previous(<<"Key">>))/binary>>),
+    has(Output, <<"1 | mark < mark\n  | ^^^^^^^^^^^\n  | = help: hold it in a type of your own"
+                  " that declares `compare`; ", (Previous(<<"Mark">>))/binary>>).
+
 %% report §11.5, §11.2: a field and a derived compare of a previous
 %% version's private type are refused as private, the type's and the
 %% member's as the current version's are, with §11.2's help instead of
@@ -6509,10 +6646,11 @@ reload_passes_over_a_pipe() ->
 %% `:load` nor by `:reload`; the package's build provides no other
 %% namespace; and `:load` refuses a source under the source root at the
 %% package's namespace that the package's build does not hold, which lies
-%% outside the named packages. Report §11.5: a help that writes the
-%% `use` of such a module writes no `:load`, which would refuse it. A
-%% regression test: `:load` refused the package's module for the source
-%% beside it, and `:reload` compiled that source
+%% outside the named packages. Report §11.5: a first segment found nowhere
+%% that is such a module's last has no help, since neither the `use` nor
+%% the `:load` would reach the module. A regression test: `:load` refused
+%% the package's module for the source beside it, and `:reload` compiled
+%% that source
 package_load_test_() ->
     ern_harness:counted_test({waits, 3}, fun package_load/0).
 
@@ -6554,7 +6692,9 @@ package_load() ->
                   ": SlLeaf.Extra is the package sl_leaf's, which ",
                   (shown(Pkg, "package.conf"))/binary,
                   " names; give sl_leaf another name\n">>),
-    has(Output, <<"  | = help: write `use SlLeaf.Extra`, and `Extra` then names it\n">>).
+    has(Output, <<"[unknown-module] no module Extra under the source root or on the load"
+                  " path\n">>),
+    lacks(Output, <<"use SlLeaf.Extra">>).
 
 %% report §11.9, §11.2: the shell started in a root package refuses a
 %% compiled module at a named package's namespace, or under it, under a
@@ -8660,10 +8800,11 @@ use_help_loads_first_at_the_prompt() ->
     ?assertEqual([3, 2], [ern_pty:count(Output, Loaded),
                           ern_pty:count(Output, <<"= help: ", Use/binary>>)]).
 
-%% report §11.5, §11.2: after a refused `:load`, the help that writes a
-%% module's `use` writes it alone, since `:load` would not load the module,
-%% and the `:load` help names the refusal. Written before the code, where
-%% the help still wrote the `:load` first
+%% report §11.5, §11.2: after a refused `:load`, a first segment found
+%% nowhere that is the module's last has no help, since the `use` would not
+%% reach a module `:load` refuses; the help of a `use` written otherwise
+%% writes the `use` alone, and the `:load` help names the refusal. Written
+%% before the code, where the help still wrote the `:load` first
 use_help_after_a_refused_load_test_() ->
     ern_harness:counted_test({waits, 1}, fun use_help_after_a_refused_load/0).
 
@@ -8676,7 +8817,9 @@ use_help_after_a_refused_load() ->
         source_root_session(Dir, ":load Shop.Order\nOrder.parse(\"x\")\nuse Shop.Order.parse\n"
                                  "Shop.Order.parse(\"x\")\n"),
     Use = <<"write `use Shop.Order`, and `Order` then names it\n">>,
-    ?assertEqual(2, ern_pty:count(Output, <<"= help: ", Use/binary>>)),
+    ?assertEqual(1, ern_pty:count(Output, <<"= help: ", Use/binary>>)),
+    has(Output, <<"[unknown-module] no module Order under the source root or on the load path\n"
+                  "1 | Order.parse(\"x\")\n  | ^^^^^^^^^^^\n> ">>),
     has(Output, <<"= help: :load Shop.Order was refused: ">>),
     lacks(Output, <<":load Shop.Order, then">>).
 

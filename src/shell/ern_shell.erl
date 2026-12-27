@@ -1193,10 +1193,10 @@ check_module(#session{scope = Scope} = Given, Namespace, InputOrigin, Input, Par
     {Session, Seeded} = session_env(Given),
     IsNamespace = namespace_test(Session),
     SessionUses = maps:get(uses, Scope, #{}),
-    {Declarations, Resolved, TooLong} = ern_resolve:resolved(Parsed, Namespace, SessionUses,
-                                                                IsNamespace),
+    {Declarations, Resolved, Overqualified} =
+        ern_resolve:resolved(Parsed, Namespace, SessionUses, IsNamespace),
     case ern_typecheck:check(Namespace, Declarations, [],
-                             Scope#{input_names => input_names(Session)}, Seeded, TooLong,
+                             Scope#{input_names => input_names(Session)}, Seeded, Overqualified,
                              IsNamespace) of
         {ok, Typed, Interface, InputEnv} ->
             %% report §11.2's **Printing**: what the input prints is in the
@@ -1230,7 +1230,7 @@ check_module(#session{scope = Scope} = Given, Namespace, InputOrigin, Input, Par
                                                                    session_hinted(Session,
                                                                                   Diagnostic,
                                                                                   UseHinted))))
-                      || Diagnostic <- Diagnostics],
+                      || Refused <- Diagnostics, Diagnostic <- [unloaded(Session, Refused)]],
             {'Left', diagnostic(Session, InputOrigin, Input, ern_build:refused_once(Hinted))}
     end.
 
@@ -1245,6 +1245,43 @@ namespace_test(Session) ->
                                   lists:prefix(Namespace, Module)
                               end, in_scope(Session))
     end.
+
+%% Report §11.2's **Loading and reloading**: an input's refusal of a name
+%% that a module the session has not loaded answers, as the refusal of a
+%% name that names nothing in scope, so that its help is that module's
+%% `:load`: of a `use`'s target that names a type, an alias or a
+%% constructor where that module stands, and of a type's name written
+%% alone that a `use` of the session would reach were its module, which
+%% exports it, loaded; any other as it is.
+unloaded(Session, #diagnostic{code = 'unknown-name', target_name = [_ | _] = Name} = Diagnostic) ->
+    Module = lists:droplast(Name),
+    Last = lists:last(Name),
+    case is_unloaded_namespace(Session, Module) andalso module_types(Session, Module) of
+        #{Last := {exported, _}} ->
+            Diagnostic#diagnostic{help = undefined, unknown_namespace = Module};
+        _ ->
+            Diagnostic
+    end;
+unloaded(Session, #diagnostic{target_name = [_ | _] = Target} = Diagnostic) ->
+    case is_unloaded_namespace(Session, Target) of
+        true -> Diagnostic#diagnostic{code = 'unknown-module', help = undefined,
+                                      unknown_namespace = Target};
+        false -> Diagnostic
+    end;
+unloaded(_Session, Diagnostic) ->
+    Diagnostic.
+
+is_unloaded_namespace(Session, Namespace) ->
+    is_unloaded_module(Session, [atom_to_list(Segment) || Segment <- Namespace]).
+
+%% Report §4.2, §11.2: the types and aliases of a module the session has
+%% not loaded (ern_build:module_types/3), the source root's read through
+%% the session's local half.
+module_types(#session{source_root = SourceRoot} = Session, Namespace) ->
+    ern_job:read_through(source_access(Session),
+                         fun() ->
+                             ern_build:module_types(Namespace, SourceRoot, load_path(Session))
+                         end).
 
 %% Report §11.2's **Loading and reloading**: a `use` whose target names no
 %% module in scope, which the checker refuses as `unknown-module`
@@ -2461,13 +2498,13 @@ session_printing(#session{scope = Scope} = Session, TypeState) ->
 
 %% Report §4.2, §11.2's **Scope**: the types and aliases the session's
 %% `use`s, SessionUses, reach, by the segment that names each, and the
-%% segments that name a prelude type too (ern_typecheck:used_types/3), in
+%% segments that name a prelude type too (ern_typecheck:reached_types/3), in
 %% the session's environment; none where the session writes no `use`.
 session_reached(_Session, SessionUses, _TypeNames) when map_size(SessionUses) =:= 0 ->
     {#{}, []};
 session_reached(Session, SessionUses, TypeNames) ->
     {_, Env} = session_env(Session),
-    ern_typecheck:used_types(SessionUses, TypeNames, Env).
+    ern_typecheck:reached_types(SessionUses, TypeNames, Env).
 
 %% Report §11.2's **Printing**: the state a type prints under in the
 %% session's names, another module's type under its shortest form at the
@@ -3855,18 +3892,22 @@ lowercase_hinted(_Session, Diagnostic) ->
 %% first (ern_diagnostic:load_first/1), a parser's help among them; any
 %% other diagnostic as it is. A module whose last `:load` was refused, and
 %% one that §11.1 refuses (hidden/2), is not one `:load` would load, and
-%% its help writes the `use` alone, the `:load` help naming the refusal
-%% (load_help/2).
+%% a parser's help writes its `use` alone, the `:load` help naming the
+%% refusal (load_help/2).
 load_hinted(Session, #diagnostic{use_target = [_ | _] = Target} = Diagnostic) ->
-    Segments = [atom_to_list(Segment) || Segment <- Target],
-    Name = unicode:characters_to_binary(lists:join(".", Segments)),
-    case is_unloaded_module(Session, Segments) andalso kept({refused, Name}, none) =:= none
-        andalso hidden(Session, Segments) =:= none of
+    case is_unloaded_namespace(Session, Target) andalso not is_load_refused(Session, Target) of
         true -> ern_diagnostic:load_first(Diagnostic);
         false -> Diagnostic
     end;
 load_hinted(_Session, Diagnostic) ->
     Diagnostic.
+
+%% Whether `:load` would refuse a module the session has not loaded, as it
+%% refused it last, or as §11.1 refuses one.
+is_load_refused(Session, Namespace) ->
+    Segments = [atom_to_list(Segment) || Segment <- Namespace],
+    Name = unicode:characters_to_binary(lists:join(".", Segments)),
+    kept({refused, Name}, none) =/= none orelse hidden(Session, Segments) =/= none.
 
 %% Report §11.5, §11.2: an unknown qualified name with no help, no name
 %% being near, under a namespace `:browse` takes, has the `:browse` that
@@ -3895,15 +3936,20 @@ is_found(#session{interfaces = Interfaces, source_root = SourceRoot} = Session, 
 %% that the session reaches, each written whole, as an input under the
 %% root names it: those it loaded, and those a build finds
 %% (ern_build:ending_in/3), the source root's read through the session's
-%% local half.
+%% local half; none in the place of one that `:load` would refuse, whose
+%% `use` no help writes.
 ending(#session{interfaces = Interfaces, source_root = SourceRoot} = Session, Segment) ->
-    lists:usort([Namespace || #interface{namespace = [_, _ | _] = Namespace} <- Interfaces,
-                              lists:last(Namespace) =:= Segment]
-                ++ ern_job:read_through(source_access(Session),
-                                        fun() ->
-                                            ern_build:ending_in(Segment, SourceRoot,
-                                                                load_path(Session))
-                                        end)).
+    Found = lists:usort([Namespace || #interface{namespace = [_, _ | _] = Namespace} <- Interfaces,
+                                      lists:last(Namespace) =:= Segment]
+                        ++ ern_job:read_through(source_access(Session),
+                                                fun() ->
+                                                    ern_build:ending_in(Segment, SourceRoot,
+                                                                        load_path(Session))
+                                                end)),
+    [case is_unloaded_namespace(Session, Namespace) andalso is_load_refused(Session, Namespace) of
+         true -> none;
+         false -> Namespace
+     end || Namespace <- Found].
 
 %% Report §4.2, §11.5: the first segments a name may begin with at the
 %% prompt: a module's the session loaded, and those a build finds at the
@@ -5768,10 +5814,10 @@ compiled_again(Namespace, #reloading{session = Session, changed = Changed, lines
         kept({input_text, Namespace}, none),
     {declarations, Parsed} = input(Text),
     IsNamespace = namespace_test(Session),
-    {Declarations, _, TooLong} = ern_resolve:resolved(Parsed, Namespace,
-                                                      maps:get(uses, Scope, #{}), IsNamespace),
+    {Declarations, _, Overqualified} =
+        ern_resolve:resolved(Parsed, Namespace, maps:get(uses, Scope, #{}), IsNamespace),
     case ern_typecheck:check(Namespace, Declarations, checked_interfaces(Session),
-                             Scope#{input_names => input_names(Session)}, prelude(), TooLong,
+                             Scope#{input_names => input_names(Session)}, prelude(), Overqualified,
                              IsNamespace) of
         {ok, Typed, Interface, Env} ->
             case fresh_unit(Namespace) of

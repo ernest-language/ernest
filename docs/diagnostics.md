@@ -6175,7 +6175,7 @@ fn serviceOf(name : String) : Peer.Service(m) = Peer.service(name)
 
 ```console
 $ ern build example.ern
-example.ern:1:49: [crossing-type-variable] Peer.service names a service at a message type known whole, and here it is m
+example.ern:1:49: [crossing-type-variable] Peer.service names a service at a message type known whole, and here it is `m`
 1 | fn serviceOf(name : String) : Peer.Service(m) = Peer.service(name)
   |                                                 ^^^^^^^^^^^^
   | = help: annotate the service where it is bound, `let service : Peer.Service(Msg) = Peer.service("name")`
