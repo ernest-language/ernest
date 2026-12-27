@@ -4,15 +4,27 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 ## 0.17.1, 2026-12-27
 
-Ernest 0.17.1 is a patch of 0.17.0 for how the release's archive is made. The language, the library and `ern` are 0.17.0's but for the version they name.
+Ernest 0.17.1 is a patch of 0.17.0 for how the release's archive is made, and for what git may track in a checkout. The language, the library and `ern` are 0.17.0's but for the version they name.
 
-Every file of the archive now belongs to root. Each earlier archive names the user number of whoever made it, 1000 since 0.11.0 and 1001 before, and `tar` run by root keeps the owner an archive names. So where root unpacked one, the machine's own user of that number can change the files for as long as the directory stands, and with them what root runs there. User 1000 is often a machine's first. Where another user than root unpacked the archive, as the README's steps do, the files are that user's, and nothing is open.
+Every file of the archive now names root as its owner. Where another user than root unpacked an earlier archive, as the README's steps do, the files are that user's, and there is nothing to do.
 
-If root unpacked an earlier archive on a machine whose user of that number is not to be trusted with it, remove the directory, and run no `make uninstall` in it. That user can have changed what was installed too. So remove `bin/ern` and `lib/ernest` under the prefix by hand, and then install 0.17.1 from its own archive. The packages in the installation go with it, and `ern install` puts each back. Where that user changed a file before root ran `make` there, root has run it, and no install undoes that.
+Where root unpacked an earlier archive, on a machine or in the build of an image, the files can belong to another user. Each earlier archive names the user who made it. Root's `tar` gives the files to the machine's user of that name, and where there is none to the number beside the name, 1000 since 0.11.0 and 1001 before. User 1000 is often a machine's first. `ls -l` in the directory shows the owner. The owner can change the files for as long as the directory stands, and with them what root runs there. A number that no user has yet goes to the next user made with it.
 
-`make install`, `make release`, `make format` and `make version` refuse a checkout where git tracks a symbolic link, a submodule, or a name that holds anything but ASCII letters, digits and `_ . / @ + -` or that begins with `-`. `make site` refuses a tag that holds one. A copy of a link would take in a file from outside the checkout, and the shell would split such a name or run a part of it. The first three build before they refuse, and a build runs the checkout's own code. Ernest's own repository has never held such an entry, so only a fork can meet the refusal.
+Where the owner is a user you would not let act as root:
 
-A program written for 0.17.0 is built again and changes nothing else, since `ern run`, `ern test` and `Code.load` refuse a compiled form another build of `ern` wrote. A node of 0.17.1 and one of 0.17.0 connect, as two patches of one minor do.
+1. Remove the directory, and run no `make uninstall` in it.
+2. Note the installed packages, the names under `lib/ernest/build/package/lib` beneath the prefix.
+3. Remove `bin/ern` and `lib/ernest` beneath the prefix, since they were copied from the directory.
+4. Install 0.17.1 from its own archive. It writes its pages, its documents and its Emacs mode over the old ones.
+5. Install each package again with `ern install`.
+
+If that user changed a file before root ran `make` or `make install`, root has run that user's code. No install undoes that, and the machine is to be handled as one broken into.
+
+`make test`, `make install`, `make release`, `make format` and `make version` refuse a checkout where git tracks a symbolic link or a submodule. They refuse a tracked path that begins with `-` or holds anything but ASCII letters, digits and `_ . / @ + -`. `make site` refuses a tag whose tree holds such an entry. A copy of a link would take in a file from outside the checkout, and the shell would split such a path or run a part of it. Ernest's own repository has never held such an entry, so only a fork can meet the refusal.
+
+`make install`, `make release` and `make format` build before they refuse, and a build runs the checkout's own code. So the refusal is no guard against a checkout whose code is not trusted. An archive that a fork made with an earlier `make release` names its maker as Ernest's did.
+
+A program written for 0.17.0 needs no change but to be built again, since `ern run`, `ern test` and `Code.load` refuse a compiled form another build of `ern` wrote. A node of 0.17.1 and one of 0.17.0 connect, as two patches of one minor do.
 
 Until 1.0 a release may refuse a program the previous release accepted. The report of this release is what holds. The report's diff since 0.17.0, `git diff v0.17.0 v0.17.1 -- report/`, is the version each file names.
 

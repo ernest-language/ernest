@@ -49,7 +49,7 @@ In each `.md` of those paths, as it is staged, a link into the checkout to a fil
 
 ## What git tracks
 
-Every entry git tracks is a regular file, and its path holds only ASCII letters, digits and `_ . / @ + -` and begins with no `-`. A symbolic link and a submodule are refused. The jobs below copy a tracked file with a copy that follows a link, write it through one, or give its path to the shell unquoted. Past the refusal, no commit has brought a file from outside the checkout into the installation, the archive or the site, and the shell reads each path as one plain word. A link that replaces a tracked file in the working tree alone is an uncommitted change, and is followed.
+Every entry git tracks is a regular file, and its path holds only ASCII letters, digits and `_ . / @ + -` and begins with no `-`. A symbolic link and a submodule are refused. The jobs below copy a tracked file with a copy that follows a link, write it through one, or give its path to the shell unquoted. Where the rule holds, no commit brings a file from outside the checkout into the installation, the archive or the site, and the shell reads each path as one plain word. A link that replaces a tracked file in the working tree alone is an uncommitted change, and is followed.
 
 `tools/tracked.sh` holds the rule, over the checkout's index, or over what a revision holds where it is given one. It writes a line on standard error for each fault and exits with status 1, and it refuses a checkout of which it read no entry. These run it, and stop at its refusal:
 
@@ -60,7 +60,7 @@ Every entry git tracks is a regular file, and its path holds only ASCII letters,
 
 `make install`, `make release` and `make format` build first. The build and the tests run the checkout's own code, and give a source's path to the shell as it stands, so the rule is no guard against a commit whose code is not trusted.
 
-`make test` runs it over the checkout, so that every commit holds the rule. The other targets that write a tracked file, `make contents` and `make diagnostics` among them, would write through a link, so `make test` passes on a commit from elsewhere before one of them runs.
+`make test` runs it over the checkout, so that every commit holds the rule. The other targets that write a tracked file, `make contents` and `make diagnostics` among them, would write through a link, so run `make test` on a commit from elsewhere before one of them.
 
 ## The launcher
 
@@ -96,7 +96,7 @@ The launcher needs `sh`, `readlink`, `dirname` and `iconv`, and uses `nproc` or 
 - the `Makefile` of `release/`;
 - the `README.md` it installs, and the logo that README shows, under `assets/`.
 
-Each member's owner and group are 0, root's, whoever made the archive. Root's `tar` gives a file it unpacks the owner the archive names, so a maker's own number would give the tree to whichever user of that machine has it.
+Each member's owner and group are 0, root's, whoever made the archive. Root's `tar` gives a file it unpacks the owner the archive names, by name first and then by number. A maker's own would give the tree to whichever user has that name or that number where root unpacks it.
 
 The archive's `make` compiles the helper with `cc`, or the `CC` given; its `make install` and `make uninstall` take `PREFIX` and `DESTDIR` as the checkout's do. Its version text says what it was made from (§11.7). At the release's tag with no uncommitted change it is the version alone. Else it is the version, `+` and the commit, with `.dirty` after it where the tree had changes. `ern_release` is compiled into the archive with that mark.
 
