@@ -46,11 +46,16 @@ JOBS := $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 # Every Ernest source of the repository, which `make format` lays out and
 # the Emacs mode's tests read (report §11.6, docs/design/emacs_mode.md):
 # every one git tracks, less the proposals' experiments and the Emacs
-# mode's half-typed cases, which are not laid out on purpose. git runs
-# only for a recipe that names them, so that a tree without git builds in
+# mode's half-typed cases, which are not laid out on purpose. A recipe
+# gives them to the shell unquoted, so tools/tracked.sh first holds what git
+# tracks to names the shell reads as they are; where it refuses one, or git
+# lists none, make stops before the recipe's first command. Both run only
+# for a recipe that names the sources, so that a tree without git builds in
 # silence.
-ERNEST_SOURCES = $(shell git ls-files -- '*.ern' ':(exclude)docs/proposals/' \
-		':(exclude)editors/emacs/test/half_typed/')
+ERNEST_SOURCES = $(or $(shell sh tools/tracked.sh && \
+		git ls-files -- '*.ern' ':(exclude)docs/proposals/' \
+		':(exclude)editors/emacs/test/half_typed/'), \
+		$(error the Ernest sources git tracks cannot be listed))
 
 # The Ernest trees, src/stdlib/, src/libs/, src/shell/ and tools/, are
 # built by `ern build` every time, and its own rule decides what in each to
@@ -283,7 +288,9 @@ version:
 # The version the pages name is the tag's VERSION; a page's date is its
 # source's last commit at the tag, which the checkout's history gives.
 # TAG may name any commit, HEAD among them, whose links to GitHub then
-# name the commit itself.
+# name the commit itself. One that holds an entry tools/tracked.sh refuses
+# is refused before anything is written, since the generator's copy of a
+# file follows a link.
 #
 # Where the export holds site/package.conf, HEAD's is written over it, so
 # that a package's release reaches the site without a release of Ernest
@@ -311,6 +318,7 @@ site:
 	@git cat-file -e "$(TAG):site/templates" 2>/dev/null || { \
 	  echo "make site: $(TAG) holds no site/, and the site's generator and its" \
 	    "templates come from the tag the site is built from"; exit 2; }
+	@sh tools/tracked.sh "$(TAG)"
 	@rm -rf build/site-source && mkdir -p build/site-source
 	@git archive "$(TAG)" | tar -x -C build/site-source
 	@$(MAKE) -s -C build/site-source doc

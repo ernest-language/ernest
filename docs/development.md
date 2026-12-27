@@ -148,6 +148,8 @@ tools/             the programs of the build: manual.ern writes ern(1) from the
                    slowest.ern, for make slowest; flakes.ern, for make flakes;
                    code_path.sh writes the toolchain's code path for a tree, which
                    the Makefiles and the machines' tools take, as bin/ern gives it;
+                   tracked.sh refuses a tracked link and a tracked name the shell
+                   would split, for make install, release, site, format and test-emacs;
                    and version.sh, for make version
 build/             build products, not in git, an installation holding what it ships:
                    toolchain/<app>/ebin/, shared/ebin/, nodes/ebin/, runtime/ebin/ and

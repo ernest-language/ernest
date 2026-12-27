@@ -2,6 +2,20 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
+## 0.17.1, unreleased
+
+Ernest 0.17.1 is a patch of 0.17.0 for how the release's archive is made. The language, the library and `ern` are 0.17.0's but for the version they name.
+
+Every file of the archive now belongs to root. The archives of 0.17.0 and of each release before it name the user number of whoever made them, 1000, and `tar` run by root keeps the owner an archive names. So where root unpacked one, the machine's own user 1000, often its first, could change the files until `make install` had run. Where another user than root unpacked it, as the README's steps do, the files are that user's, and nothing was open.
+
+If root unpacked an earlier archive on a machine whose user 1000 is not to be trusted with it, remove the directory and install 0.17.1 from its own archive. `make install` replaces the installation whole and keeps the packages in it.
+
+In a checkout, `make install`, `make release`, `make site` and `make format` refuse a tracked symbolic link, a submodule, and a tracked name that holds anything but ASCII letters, digits and `_ . / @ + -` or that begins with `-`. A copy of a link would take in a file from outside the checkout, and the shell would split such a name or run a part of it. Ernest's own repository has never held one, so only a fork can meet the refusal.
+
+A program written for 0.17.0 is built again and changes nothing else, since `ern run`, `ern test` and `Code.load` refuse a compiled form another build of `ern` wrote. A node of 0.17.1 and one of 0.17.0 connect, as two patches of one minor do.
+
+Until 1.0 a release may refuse a program the previous release accepted. The report of this release is what holds. The report's diff since 0.17.0, `git diff v0.17.0 v0.17.1 -- report/`, is the version each file names.
+
 ## 0.17.0, 2026-12-27
 
 Ernest 0.17.0 holds what the first projects written in it asked for, and many mends of the compiler, the node, the shell and `Markdown`. A failure that a program acts on has a constructor of its own in `Io.Error`: `NotEmpty`, `NameTooLong`, `BadFile(text)` and `AtLimit(text)`. A `use` reaches the type its target names, so that under `use Epx.Window` the type `Window` is the one that `epx.ern` exports. A qualified name written whole is accepted beside its shortest form, so that a constructor `Io.show` prints reads back as code.

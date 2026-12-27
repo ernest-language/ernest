@@ -761,6 +761,14 @@ version_test() ->
         file:del_dir_r(Dir)
     end.
 
+%% docs/design/install.md's *What git tracks*: the checkout's own entries
+%% pass tools/tracked.sh, each a regular file whose path the shell reads as
+%% one plain word, which holds the rule for every commit. A regression test,
+%% since the rule was only the checkout's habit. What the script refuses,
+%% and that its callers stop there, is ern_install_tests'
+tracked_test() ->
+    ?assertEqual({0, <<>>}, ern_pty:sh("sh " ++ ?ROOT ++ "/tools/tracked.sh")).
+
 %% report/README.md: each file of the report names, on its third line,
 %% the release of Ernest it describes, VERSION's, which `make version`
 %% writes (tools/version.sh). Written with the line, which was a date

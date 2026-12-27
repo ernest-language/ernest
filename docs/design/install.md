@@ -39,13 +39,25 @@ share/emacs/site-lisp/ernest-mode.el
 
 The tree is the repository's `bin/` and `build/`, because the toolchain finds every file it reads relative to its own modules. The Erlang sources, the Ernest sources, the standard library's among them, and the tests are not installed. The examples are the exception, and go in with the documents. A test's module compiles into a `test/` directory the stage does not take. `ern_tree:own_code/0` lists the toolchain's own Erlang, each library's shim among it (report §11.2). A program names no library by its place: `ern_tree:libraries/0` lists `build/libs` under the tree, the installation's as the checkout's, and each library's build ends every job's load path (report §11.1, §11.2). `tools/strip.escript` strips every module of the host's debug information, keeping `ErnI`, the module's interface, `ErnC`, the canonical forms a node ships to a peer (report §12.7), and `Docs`, the host's EEP 48 chunk (report §11.1).
 
-The documents installed are for a reader with no checkout. A file is installed by the path it stands in. Every file the repository tracks under `report/`, `guide/`, `tour/` and `examples/`, and `editors/emacs/README.md`, is for a user of Ernest, and goes in where it stands. A path the repository does not hold is passed over. The examples are the example programs, which their `README.md` lists by topic, and the Emacs README the note that turns on the mode installed with them. `tools/install.sh` asks `git` for the files the repository tracks, so a file of the checkout that it does not track, a draft or an editor's, stays out. `docs/`, the proposals among it, and `CLAUDE.md` are the project's, and stay out too.
+The documents installed are for a reader with no checkout. A file is installed by the path it stands in. Every file the repository tracks under `report/`, `guide/`, `tour/` and `examples/`, and `editors/emacs/README.md`, is for a user of Ernest, and goes in where it stands. A path the repository does not hold is passed over. The examples are the example programs, which their `README.md` lists by topic, and the Emacs README the note that turns on the mode installed with them. `tools/install.sh` asks `git` for the files the repository tracks, so a file of the checkout that it does not track, a draft or an editor's, stays out. What git tracks is first held to the rule below (*What git tracks*). `docs/`, the proposals among it, and `CLAUDE.md` are the project's, and stay out too.
 
 The README is `release/README.md`, the release's: it says how to install from the archive and where to begin, names each thing by its place under the prefix, and holds no link into the checkout.
 
 In each `.md` of those paths, as it is staged, a link into the checkout to a file that is not installed is made a link into the repository. Where a checkout is installed, that link is to `main`. In the archive it is to what the archive was made from, the release's tag, `v<version>`, or the commit (§11.7). A link to one of the paths installed, or to the logo under `assets/`, stays a link to the installed copy. The guide's links to the examples and to the Emacs README do so. The guide's other links outside the paths installed, to the log and to `docs/module_doc_template.md`, go to the repository. Every other file is copied as it is. So every link of an installed document names what is installed beside it, or an address.
 
 `tools/install.sh` stages, installs, uninstalls and writes the archive. `make` builds everything installed, the manual pages included. `make install` stages the checkout in a temporary directory outside it and installs from there, so that a `make install` run as another user writes nothing into the checkout. Nothing installed names the prefix, the installation's manifest among it, so a prefix moved whole runs where it is moved to, its packages with it.
+
+## What git tracks
+
+Every entry git tracks is a regular file, and its path holds only ASCII letters, digits and `_ . / @ + -` and begins with no `-`. A symbolic link and a submodule are refused. The jobs below copy a tracked file with a copy that follows a link, or give its path to the shell unquoted. Under the rule no commit brings a file from outside the checkout into an installation, the archive or the site, and the shell reads each path as one plain word. A link that replaces a tracked file in the working tree alone is an uncommitted change, and is followed.
+
+`tools/tracked.sh` holds the rule, over the checkout's index, or over what a revision holds where it is given one. It writes a line on standard error for each fault and exits with status 1. These run it, and stop at its refusal:
+
+- `tools/install.sh` before it stages, so `make install` and `make release`, before either writes a file of the installation or the archive;
+- `make site`, over its `TAG`, before the export;
+- `make format` and the Emacs mode's tests, before they name a source to the shell.
+
+`make test` runs it over the checkout, so that every commit holds the rule.
 
 ## The launcher
 
@@ -80,6 +92,8 @@ The launcher needs `sh`, `readlink`, `dirname` and `iconv`, and uses `nproc` or 
 - `install.sh`;
 - the `Makefile` of `release/`;
 - the `README.md` it installs, and the logo that README shows, under `assets/`.
+
+Each member's owner and group are 0, root's, whoever made the archive. Root's `tar` gives a file it unpacks the owner the archive names, so a maker's own number would give the tree to whichever user of that machine has it.
 
 The archive's `make` compiles the helper with `cc`, or the `CC` given; its `make install` and `make uninstall` take `PREFIX` and `DESTDIR` as the checkout's do. Its version text says what it was made from (§11.7). At the release's tag with no uncommitted change it is the version alone. Else it is the version, `+` and the commit, with `.dirty` after it where the tree had changes. `ern_release` is compiled into the archive with that mark.
 

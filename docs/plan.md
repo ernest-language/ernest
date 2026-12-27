@@ -35,8 +35,8 @@ together once the five projects have released on 0.17, on the user's word.
 
 ## Milestone 0.17.1 (a patch of how the release's archive is made)
 
-- **386. How the release's archive is made.** `tools/install.sh` and the Makefile's targets
-  that read the files git tracks. The patch holds this item alone, and changes nothing of the
+- **386. How the release's archive is made**, built (the log's *The Archive Is Root's, and Git
+  Tracks Plain Files, Built*). The patch holds this item alone, and changes nothing of the
   language, the library or `ern`.
 
 ## Milestone 0.17.2 (a patch of what the projects meet on 0.17)

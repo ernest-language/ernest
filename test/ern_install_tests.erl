@@ -408,6 +408,200 @@ packaged(Package, Name, Version) ->
         _ -> ok = file:write_file(Dir ++ "/VERSION", Version)
     end.
 
+%% docs/design/install.md's *What git tracks*: a tracked link, and a
+%% tracked name with a space, a `;` or a line feed, are each refused by
+%% tools/tracked.sh over the index and over a revision, and by each of its
+%% callers, install.sh's stage and release, the Makefile's `format`, an
+%% Emacs test and `site`, with the script's line; nothing is staged,
+%% archived or exported, no recipe's command runs, and no part of a name
+%% runs as one. Once the entry has left the index, the index passes and the
+%% revision is still refused, so that `site` reads its TAG. Each is run over
+%% a checkout of the test's own making (checkout/1). A regression test of
+%% the script and of each caller. `make install` and `make release` are not
+%% run whole, which build the toolchain first; that install runs the stage
+%% is installation_test_'s, and neither is run as root over another user's
+%% checkout.
+tracked_refused_test_() ->
+    [{Kind, {timeout, 60, fun() -> refused(Entry) end}}
+     || {Kind, Entry} <- [{"a link", link}, {"a space", space}, {"a semicolon", semicolon},
+                          {"a line feed", line_feed}]].
+
+refused(Entry) ->
+    ern_helpers:tmp("ern_install_refused_",
+                    fun(Base) ->
+                        Root = checkout(Base),
+                        {Path, Fault} = refused_entry(Entry, Base, Root),
+                        Git = fun(Command) -> git(Root, Command) end,
+                        _ = Git("add -A"),
+                        _ = Git("commit -q -m entry"),
+                        built(Root),
+                        Line = fun(Holder) -> ["tracked.sh: ", Holder, " ", Fault, "\n"] end,
+                        Tracked = iolist_to_binary(Line("git tracks")),
+                        AtHead = iolist_to_binary(Line("HEAD holds")),
+                        ?assertEqual({1, Tracked}, in(Root, "sh tools/tracked.sh")),
+                        ?assertEqual({1, Tracked}, in(Root, "sh tools/install.sh stage stage")),
+                        ?assertEqual({1, Tracked},
+                                     in(Root, "sh tools/install.sh release archive 1.0.0")),
+                        [begin
+                             {2, Output} = in(Root, Make),
+                             ?assertMatch({Make, {0, _}}, {Make, binary:match(Output, Tracked)})
+                         end || Make <- [make("format"), make("emacs-test-lint")]],
+                        _ = Git("rm -q --cached -- " ++ ern_helpers:quoted(Path)),
+                        ?assertEqual({0, <<>>}, in(Root, "sh tools/tracked.sh")),
+                        ?assertEqual({1, AtHead}, in(Root, "sh tools/tracked.sh HEAD")),
+                        {2, Site} = in(Root, make("site TAG=HEAD")),
+                        ?assertMatch({0, _}, binary:match(Site, AtHead)),
+                        ?assertEqual([], [Made || Made <- ["stage", "archive", "given", "ran",
+                                                           "editors/emacs/given",
+                                                           "editors/emacs/ran",
+                                                           "build/site-source"],
+                                                  filelib:is_file(Root ++ "/" ++ Made)])
+                    end).
+
+%% An entry the rule refuses, written in the checkout at Root: its path,
+%% and what the script says of it. The link, and the name with a space, by
+%% its second word, each name a file outside the checkout.
+refused_entry(Entry, Base, Root) ->
+    Outside = Base ++ "/outside.ern",
+    ok = file:write_file(Outside, <<"outside\n">>),
+    Path = case Entry of
+               link -> "examples/link.ern";
+               space -> "examples/plain " ++ Outside;
+               semicolon -> "examples/a;touch ran;b.ern";
+               line_feed -> "examples/a\nb.ern"
+           end,
+    case Entry of
+        link -> ok = file:make_symlink(Outside, Root ++ "/" ++ Path);
+        _ -> written(Root, Path, <<>>)
+    end,
+    Shown = ["'", string:replace(Path, "\n", "?"), "'"],
+    case Entry of
+        link -> {Path, [Shown, ", a symbolic link; each entry must be a regular file"]};
+        _ -> {Path, [Shown, "; a path may hold only ASCII letters, digits and _ . / @ + -"]}
+    end.
+
+%% docs/design/install.md's *What git tracks*: a checkout of plain names,
+%% each kind of character the rule allows among them, passes the script and
+%% each of its callers. Its files are staged, and `format`, an Emacs test
+%% and `site` go on to give their program what git tracks. A regression
+%% test, that the rule refuses no more than it says. The programs are
+%% stand-ins (checkout/1), so what each does with a source is not tested
+%% here, and the release past its stage is release/0's.
+tracked_plain_test_() ->
+    {timeout, 60, fun() -> ern_helpers:tmp("ern_install_plain_", fun plain/1) end}.
+
+plain(Base) ->
+    Root = checkout(Base),
+    built(Root),
+    ?assertEqual({0, <<>>}, in(Root, "sh tools/tracked.sh")),
+    ?assertEqual({0, <<>>}, in(Root, "sh tools/tracked.sh HEAD")),
+    ?assertEqual({0, <<>>}, in(Root, "sh tools/install.sh stage stage")),
+    ?assertEqual(["Az_09@+-.ern", "plain"],
+                 installed(Root ++ "/stage/share/doc/ernest/examples")),
+    ?assertEqual({0, <<>>}, in(Root, make("format"))),
+    ?assertEqual({ok, <<"format\nexamples/Az_09@+-.ern\n">>}, file:read_file(Root ++ "/given")),
+    ?assertEqual({0, <<>>}, in(Root, make("emacs-test-lint"))),
+    ?assertEqual({ok, <<"-Q\n-batch\n-l\ntest/lint.el\n../../examples/Az_09@+-.ern\n">>},
+                 file:read_file(Root ++ "/editors/emacs/given")),
+    ?assertEqual({0, <<>>}, in(Root, make("site TAG=HEAD"))),
+    ?assert(filelib:is_regular(Root ++ "/build/site-source/examples/plain")).
+
+%% docs/design/install.md's *What git tracks*: tools/tracked.sh refuses a
+%% submodule and a path that begins with `-`, writes a line for each fault,
+%% two for an entry with two, and prints a path's control characters and
+%% its bytes past ASCII as `?`. A revision git does not know is refused, so
+%% that git's failure is no pass. A regression test; a git that fails after
+%% it has written some entries is not covered.
+tracked_faults_test() ->
+    ern_helpers:tmp("ern_install_faults_",
+                    fun(Base) ->
+                        Root = checkout(Base),
+                        written(Root, "-dash", <<>>),
+                        written(Root, <<"examples/\e[31m", 16#C3, 16#A9>>, <<>>),
+                        _ = git(Root, "add -A"),
+                        Commit = string:trim(git(Root, "rev-parse HEAD")),
+                        _ = git(Root, "update-index --add --cacheinfo 160000,"
+                                      ++ binary_to_list(Commit) ++ ",'a b'"),
+                        Only = "; a path may hold only ASCII letters, digits and _ . / @ + -\n",
+                        ?assertEqual({1, iolist_to_binary(
+                                           ["tracked.sh: git tracks '-dash'; a path may not"
+                                            " begin with -\n",
+                                            "tracked.sh: git tracks 'a b', a submodule; each"
+                                            " entry must be a regular file\n",
+                                            "tracked.sh: git tracks 'a b'", Only,
+                                            "tracked.sh: git tracks 'examples/?[31m??'", Only])},
+                                     in(Root, "sh tools/tracked.sh")),
+                        {1, Unknown} = in(Root, "sh tools/tracked.sh unknown"),
+                        ?assertEqual("tracked.sh: git cannot list the files of "
+                                     ++ string:trim(binary_to_list(element(2, in(Root, "pwd -P")))),
+                                     lists:last(lines(Unknown)))
+                    end).
+
+%% A checkout under Base whose names are all plain, committed: the
+%% repository's Makefile and the scripts tools/tracked.sh is run by and
+%% runs, and beside them the least that install.sh's stage and the
+%% Makefile's recipes read. bin/ern writes the arguments it is given to
+%% `given` in its working directory, and stands for Emacs too. The commit's
+%% own Makefile makes a `doc` that does nothing, so that `make site` runs
+%% to its end over the export.
+checkout(Base) ->
+    Root = Base ++ "/checkout",
+    [written(Root, File, Text)
+     || {File, Text} <- [{"bin/ern", <<"#!/bin/sh\nprintf '%s\\n' \"$@\" > given\n">>},
+                         {"tools/strip.escript", <<"#!/usr/bin/env escript\nmain(_) -> ok.\n">>},
+                         {"Makefile", <<"doc:\n">>}, {"test/Makefile", <<"format:\n\t@:\n">>},
+                         {"VERSION", <<"1.0.0\n">>}, {"site/templates/base.html", <<>>},
+                         {"release/README.md", <<>>}, {"editors/emacs/ernest-mode.el", <<>>},
+                         {"examples/plain", <<>>}, {"examples/Az_09@+-.ern", <<>>}
+                         | [{File, <<>>} || File <- ["LICENSE", "THIRD_PARTY_LICENSES",
+                                                     "ACKNOWLEDGMENTS.md", "CHANGES.md",
+                                                     "assets/ernest-combined-light.svg",
+                                                     "assets/ernest-combined-dark.svg"]]]],
+    ok = file:change_mode(Root ++ "/bin/ern", 8#755),
+    [copied(Root, File) || File <- ["tools/install.sh", "tools/tracked.sh", "tools/code_path.sh",
+                                    "test/run.mk"]],
+    _ = git(Root, "init -q"),
+    _ = git(Root, "add -A"),
+    _ = git(Root, "commit -q -m plain"),
+    copied(Root, "Makefile"),
+    Root.
+
+%% What a build leaves in the checkout at Root for install.sh's stage, each
+%% an empty file, written once git has read the rest.
+built(Root) ->
+    [written(Root, "build/" ++ File, <<>>)
+     || File <- ["toolchain/cli/ebin/a.beam", "shared/ebin/a.beam", "nodes/ebin/a.beam",
+                 "runtime/ebin/a.beam", "runtime/priv/ern_exec", "shell/ebin/a.beam",
+                 "libs/a/a.beam", "libs/a/a.erc", "stdlib/a.erc", "man/ern.1",
+                 "stdlib/man3/A.3ern", "libs/a/man3/B.3ern"]].
+
+%% The file at Path in the checkout at Root, with those directories above
+%% it that are not there.
+written(Root, Path, Text) ->
+    File = filename:join(Root, Path),
+    ok = filelib:ensure_dir(File),
+    ok = file:write_file(File, Text).
+
+%% The repository's own File, in the checkout at Root.
+copied(Root, File) ->
+    {ok, Text} = file:read_file("../" ++ File),
+    written(Root, File, Text).
+
+%% The output of a git command that must succeed over the checkout at Root,
+%% by an author of its own and unsigned, whoever runs the test.
+git(Root, Command) ->
+    ern_helpers:succeed("git -c user.name=test -c user.email=test@localhost"
+                        " -c commit.gpgsign=false " ++ Command, [{cd, Root}]).
+
+%% A command run in the checkout at Root: its status and output.
+in(Root, Command) ->
+    ern_helpers:sh(Command, [{cd, Root}]).
+
+%% A make of Target with the toolchain taken as built and bin/ern for
+%% Emacs, apart from the make that runs the tests.
+make(Target) ->
+    "env -u MAKEFLAGS -u MAKELEVEL make -s -o all EMACS=../../bin/ern " ++ Target.
+
 %% The lines of a command's output.
 lines(Output) ->
     string:lexemes(binary_to_list(Output), "\n").
@@ -436,6 +630,10 @@ version() ->
 %% build is not (report §12.5): a regression test, written after the code
 %% (the log's *MVP 3.1 Read*). The archive holds no module compiled from
 %% an application's tests, as the installation does not.
+%%
+%% Every member's owner and group are 0, whoever made the archive: a
+%% regression test, since each had the maker's own numbers. That root's tar
+%% then gives the files to root is not tried, which only root could.
 %%
 %% An archive made from a checkout that does not stand at the release's
 %% tag says the commit after the version, and `.dirty` where the tree had
@@ -466,6 +664,11 @@ release() ->
     ?assertNot(lists:member(list_to_binary(Name ++ "/lib/ernest/build/runtime/priv/ern_exec"),
                             Entries)),
     ?assertEqual([], under_a_test_directory([binary_to_list(Entry) || Entry <- Entries])),
+    {0, Verbose} = ern_helpers:sh("tar --numeric-owner -tvzf " ++ Archive),
+    Members = lines(Verbose),
+    ?assertEqual(length(Entries), length(Members)),
+    ?assertEqual([], [Member || Member <- Members,
+                                lists:nth(2, string:lexemes(Member, " ")) =/= "0/0"]),
     _ = ern_helpers:succeed("tar -xzf " ++ filename:absname(Archive), [{cd, Base}]),
     Unpacked = Base ++ "/" ++ Name,
     _ = ern_helpers:succeed("make -s install PREFIX=" ++ Base ++ "/p", [{cd, Unpacked}]),

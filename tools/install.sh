@@ -18,7 +18,8 @@
 # exactly those. make install stages the checkout and installs what it
 # staged; the release archive is a staged tree whose helper is compiled
 # where it is installed. Nothing is changed where a directory to be written
-# cannot be.
+# cannot be, and nothing is staged where git tracks an entry that
+# tools/tracked.sh refuses.
 #
 # Over an installation, make install removes what the old tree lists
 # outside it and everything of the tree but build/package, the
@@ -67,6 +68,7 @@ writable() {
 # The installation's tree from the checkout, in $1.
 stage() {
     stage=$1
+    sh "$repo/tools/tracked.sh" || exit 1
     rm -rf "$stage"
     tree=$stage/lib/ernest
     cd "$repo"
@@ -96,7 +98,10 @@ stage() {
     # draft or editor's file of the checkout goes in; a path the repository
     # does not hold is passed over. Read as whoever installs, root among
     # them, whose checkout it need not be, which git refuses unless told
-    # the checkout is safe.
+    # the checkout is safe. The shell splits the list into its paths and
+    # expands none, since tools/tracked.sh has held each to letters, digits
+    # and `_ . / @ + -`, and cp follows no link, since it has held each to a
+    # regular file.
     tracked=$(git -c safe.directory="$repo" ls-files -- $documents) ||
         fail "git cannot list the files the repository tracks in $repo"
     for f in $tracked; do
@@ -285,7 +290,9 @@ outside_removed() {
 # it carries instead with the Makefile of release/, the README it
 # installs with the logo that README shows, and this script, packed as
 # ern-VERSION.tar.gz beside its checksum, ern-VERSION.tar.gz.sha256, which
-# `sha256sum -c` reads. Its version text says what it was made from (report
+# `sha256sum -c` reads. Each member's owner and group are 0, root's, and
+# not the numbers of whoever made it, since root's tar gives a file the
+# owner its archive names. Its version text says what it was made from (report
 # §11.7, §12.5): VERSION's alone where the checkout stands at the
 # release's tag with no uncommitted change, which marks it a release, and
 # else VERSION's, `+` and the commit, `.dirty` after it where the tree had
@@ -323,7 +330,7 @@ release() {
     sed "s/@VERSION@/$version/g" release/Makefile > "$dir/$name/Makefile"
     chmod -R u=rwX,go=rX "$dir/$name"
     rm -f "$dir/$name.tar.gz" "$dir/$name.tar.gz.sha256"
-    (cd "$dir" && tar -czf "$name.tar.gz" "$name" &&
+    (cd "$dir" && tar --owner=0 --group=0 --numeric-owner -czf "$name.tar.gz" "$name" &&
          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 }
 
