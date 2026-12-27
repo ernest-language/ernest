@@ -3686,7 +3686,7 @@ $ ern run --package-dir chart chart/build/main.erc
 to be or not
 ```
 
-`--package-dir dir`, of `ern run`, `ern test` and `ern shell`, names the root package in place of the directory the job is started in. A program installed on a machine is started so: its launcher, or its service manager's unit, names the directory that holds its `package.conf` and its `lib` (the deployment guide's [section 1.5](deployment.md#15-under-a-service-manager)). `ern build` and `ern doc` take no `--package-dir`, and are started in the package: `ern build: chart/src stands in the package chart, which ern build did not read; start it in chart: ern build src`.
+`--package-dir dir`, of `ern run`, `ern test` and `ern shell`, names the root package in place of the directory the job is started in. A program installed on a machine is started so: its launcher, or its service manager's unit, names the directory that holds its `package.conf` and its `lib` (the deployment guide's [section 1.5](deployment.md#15-under-a-service-manager)). `ern build` and `ern doc` take no `--package-dir`, and are started in the package: `ern build: chart/src stands in the package chart, which ern build did not read; start it in chart: ern build src`. From a directory that holds several packages, `ern build .`, `ern doc .` and `ern test .` are refused the same way, `. holds the package chart`, since each package is built and tested from its own directory.
 
 **A package worked on beside its program.** Its checkout is linked under the project's `lib` at the package's name, in place of the unpacked package. Here a copy of the package made above stands in for the checkout:
 

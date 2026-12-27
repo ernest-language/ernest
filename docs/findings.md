@@ -62,9 +62,8 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 
 ### To decide with the user
 
-- **D1. A directory above packages** (C5-5 b). In a directory that holds packages and is none itself, `ern build .` compiles `chart/src/chart.ern` as `Chart.Src.Chart` into `chart/src/`, status 0, and `ern doc .` writes its pages there. *A Path in a Package the Job Did Not Read* refused the same slip where the command line names the path, and says nothing of a package found below it. It is put first, since the builder's build waits for it.
-- **D2. §0's sentence that every function is a value** (K1-4, K3-16). Principle 5 says that every function the prelude or a library names is a value. The five primitives of §3.11 and every member (§4.5) are not. E.0 calls `Process.current()` a composition, and E.21 gives a case where it differs.
-- **D3. Language feedback 382 to 385** (E1 23, E1 24 with E1 25, E2 24, E3's fifth). Each is decided before the tag, as `reviews/release.md` has it.
+- **D1. A directory above packages** (C5-5 b). Decided 2026-12-27: `ern build`, `ern doc` and `ern test` refuse it (the log's *A Directory That Holds a Package the Job Did Not Read, Decided*), and the report says so. The command line's build makes it. In a directory that holds packages and is none itself, `ern build .` compiles `chart/src/chart.ern` as `Chart.Src.Chart` into `chart/src/`, status 0, and `ern doc .` writes its pages there. *A Path in a Package the Job Did Not Read* refused the same slip where the command line names the path, and says nothing of a package found below it.
+- **D2. Language feedback 382 to 385** (E1 23, E1 24 with E1 25, E2 24, E3's fifth). Each is decided before the tag, as `reviews/release.md` has it.
 
 ### Settled by the log, the code or a run, and to fix
 
@@ -89,7 +88,7 @@ Each with the sentence its list gives, and with item 384's marks of the same fil
 - **`soundness.md`**: K1-1, K1-5, K1-10.
 - **`toolchain.md`**: K2-3; K2-4, U1; K2-5; K2-6; K2-9 to K2-22; C7-10; C7-2 with its code; C4-4 with its code.
 - **`shell.md`**: K2-2, K2-11, K2-20; E3 4, the sentence narrowed to what `:output` writes.
-- **`library.md`**: K3-1; K3-3, E2 5, C3.9; K3-5; K3-7; K3-8, E2 12; K3-9; K3-14; K3-15; E2 4; E2 7; C3.4; P10 with E2 11; P12; E1 4, G.2's delimiter row; E1 2's sentence with its code.
+- **`library.md`**: K3-1; K3-3, E2 5, C3.9; K3-5; K3-7; K3-8, E2 12; K3-9; K3-14; K3-15; E2 4; E2 7; C3.4; P10 with E2 11; P12; K3-16, a clause in E.0 that points at E.21; E1 4, G.2's delimiter row; E1 2's sentence with its code.
 - **`runtime.md`**: P5, C3.3; K3-6; K3-10; K3-11; K3-13; K3-15.
 - **Known issues that want a sentence** (KI 7): lines 31, 54, 80, 91, 100, 105, 106 and 116 of `known_issues.md` as it stood at `d44f8d42`, each then deleted. Line 18 stays: the sentence was weighed and left on 2026-12-27.
 - **Item 384's marks** (G1 to G3): sorted a file at a time, each rewrite read against its sentence before it goes in. Seventeen have no rewrite, and the code or the log settles each.
@@ -137,7 +136,7 @@ Each has its line in [`known_issues.md`](known_issues.md), done 2026-12-27.
 
 ### Felt
 
-Entries 382 to 385 of [`language_feedback.md`](language_feedback.md), which D3 decides.
+Entries 382 to 385 of [`language_feedback.md`](language_feedback.md), which D2 decides.
 
 - **E1 23**: `..` is refused on a value whose constructor was just matched, so an arm writes every field again.
 - **E1 24, E1 25**: `Bytes` has no function that takes a test of a byte, and the ASCII tests take a `Char`.
@@ -147,6 +146,7 @@ Entries 382 to 385 of [`language_feedback.md`](language_feedback.md), which D3 d
 ### Dropped
 
 - **KI 1**: decided twice, *The Field Taken Out* of 2026-12-02 and its line kept on 2026-12-09.
+- **K1-4**: §0 names no exception, and a rule holds as its section states it (*§0 Cut to Its Measure*, 2026-12-09). §4.5 and §3.11 name the functions that are no values.
 - **N3**: §11.5 reads a recursive group as one definition, which has one error. A second member's error may follow from the first's.
 - **N5**: L14 of 0.16.0's review, *`faulted, restarted`* is true as E.22 reads it.
 - **P6, P7, P8**: weighed with item 363, *The `use`'s Sentences Read Against the Principles* and *How Far a Whole Name Is Accepted*.
