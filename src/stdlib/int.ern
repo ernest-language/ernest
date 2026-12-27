@@ -177,6 +177,11 @@ export foreign fn toString(int : Int) : String =
 /// `base` raised to `exponent`, exactly, or `None` where `exponent` is
 /// negative.
 ///
+/// ### Errors
+///
+/// Faults where the result is larger than the host can hold, with the cause
+/// `error:system_limit`.
+///
 /// ### Examples
 ///
 /// ```ernest

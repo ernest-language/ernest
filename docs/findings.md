@@ -84,26 +84,26 @@ These were questions until they were read against what stands. Each is reported 
 
 Each with the sentence its list gives, and with item 384's marks of the same file, in one edit of the file.
 
-- **`language.md`**: K1-1 and K1-7 with `soundness.md`'s paragraph; K1-3; K1-5, K2-22, K3-2; K1-6; K1-8; K1-9, P11, U14; E1 9; K3-12.
-- **`soundness.md`**: K1-1, K1-5, K1-10.
-- **`toolchain.md`**: K2-3; K2-4, U1; K2-5; K2-6; K2-9 to K2-22; C7-10; C7-2 with its code; C4-4 with its code.
-- **`shell.md`**: K2-2, K2-11, K2-20; E3 4, the sentence narrowed to what `:output` writes.
-- **`library.md`**: K3-1; K3-3, E2 5, C3.9; K3-5; K3-7; K3-8, E2 12; K3-9; K3-14; K3-15; E2 4; E2 7; C3.4; P10 with E2 11; P12; K3-16, a clause in E.0 that points at E.21; E1 4, G.2's delimiter row; E1 2's sentence with its code.
-- **`runtime.md`**: P5, C3.3; K3-6; K3-10; K3-11; K3-13; K3-15.
-- **Known issues that want a sentence** (KI 7): lines 31, 54, 80, 91, 100, 105, 106 and 116 of `known_issues.md` as it stood at `d44f8d42`, each then deleted. Line 18 stays: the sentence was weighed and left on 2026-12-27.
-- **Item 384's marks** (G1 to G3): sorted a file at a time, each rewrite read against its sentence before it goes in. Seventeen have no rewrite, and the code or the log settles each.
+- **`language.md`**: K1-1 and K1-7 with `soundness.md`'s paragraph; K1-3; K1-5, K2-22, K3-2; K1-6; K1-8; K1-9, P11, U14; E1 9; K3-12. Done 2026-12-27.
+- **`soundness.md`**: K1-1, K1-5, K1-10. Done 2026-12-27.
+- **`toolchain.md`**: K2-3; K2-4, U1; K2-5; K2-6; K2-9 to K2-22; C7-10; C7-2 with its code; C4-4 with its code. Done 2026-12-27.
+- **`shell.md`**: K2-2, K2-11, K2-20; E3 4, the sentence narrowed to what `:output` writes. Done 2026-12-27.
+- **`library.md`**: K3-1; K3-3, E2 5, C3.9; K3-5; K3-7; K3-8, E2 12; K3-9; K3-14; K3-15; E2 4; E2 7; C3.4; P10 with E2 11; P12; K3-16, a clause in E.0 that points at E.21; E1 4, G.2's delimiter row; E1 2's sentence with its code. Done 2026-12-27.
+- **`runtime.md`**: P5, C3.3; K3-6; K3-10; K3-11; K3-13; K3-15. Done 2026-12-27.
+- **Known issues that want a sentence** (KI 7): lines 31, 54, 80, 91, 100, 105, 106 and 116 of `known_issues.md` as it stood at `d44f8d42`, each then deleted. Line 18 stays: the sentence was weighed and left on 2026-12-27. Done 2026-12-27.
+- **Item 384's marks** (G1 to G3): sorted a file at a time, each rewrite read against its sentence before it goes in. Seventeen have no rewrite, and the code or the log settles each. Done 2026-12-27.
 
 ### To fix in the guides, the tour and the pages
 
-- **The guide**: N1, U8, F14 to F16, one paragraph; N2; N7; N10 to N13; N18; U3; U5; U7; U10 to U12; F's marks.
-- **The deployment guide**: U9; F51 to F59.
-- **The tour**: U2; F72 to F75.
-- **The questions and *Why Ernest***: U4; N14, N15; F62 to F71.
-- **The README**: N8's two bullets opened on what Ernest does; N9, a clause that says how a reader makes sure; F60, F61.
-- **`CHANGES.md`**: C3.10, U6; U13; the lines of C1-2 and C2 4 where the builds move them.
-- **The examples**: E2 19; F5, F76 to F82.
-- **The pages of the library**: E2 4, E2 6 to E2 8, E2 10 to E2 15, E2 17; E1 7, E1 19 to E1 21; K3-1, K3-7 to K3-9.
-- **F's guesses**, F1 to F6 and parts of F21, F22, F39 and F51, are checked against the fact first.
+- **The guide**: N1, U8, F14 to F16, one paragraph; N2; N7; N10 to N13; N18; U3; U5; U7; U10 to U12; F's marks. Done 2026-12-27.
+- **The deployment guide**: U9; F51 to F59. Done 2026-12-27.
+- **The tour**: U2; F72 to F75. Done 2026-12-27.
+- **The questions and *Why Ernest***: U4; N14, N15; F62 to F71. Done 2026-12-27.
+- **The README**: N8's two bullets opened on what Ernest does; N9, a clause that says how a reader makes sure; F60, F61. Done 2026-12-27.
+- **`CHANGES.md`**: C3.10, U6; U13. Done 2026-12-27. The lines of C1-2 and C2 4 go with the builds that move them.
+- **The examples**: E2 19; F5, F76 to F82. Done 2026-12-27.
+- **The pages of the library**: E2 4, E2 6 to E2 8, E2 10 to E2 15, E2 17; E1 7, E1 19 to E1 21; K3-1, K3-7 to K3-9. Done 2026-12-27.
+- **F's guesses**, F1 to F6 and parts of F21, F22, F39 and F51, are checked against the fact first. Done 2026-12-27.
 
 ### To fix in the code
 

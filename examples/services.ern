@@ -29,9 +29,9 @@
 //!   answer. A call made after the fault is answered once the whole group has
 //!   restarted (report §6.6, Appendix E.22).
 //! - `main` watches the store with `monitorRestarts`, which tells it of each
-//!   restart and of the store's end (report §6.9). A process of its own reads
-//!   the lines. The mailbox of `main` takes both the restarts and the lines,
-//!   so `main` says a restart while it waits for a line.
+//!   restart and of the store's end (report §6.9). A separate process reads
+//!   the lines of input. The mailbox of `main` takes both the restarts and
+//!   the lines, so `main` says a restart while it waits for a line.
 //! - `main` calls the store too, so it cannot tell which run answered a call
 //!   made around the restart. At each restart `main` asks the new run what
 //!   that run holds of each key `main` knew, and takes the answers in place
@@ -53,11 +53,11 @@
 //!     pears: 2
 //!     audit: #1 add pears 2
 //!
-//! `ern run` writes the lines of the fault on standard error. The line of the
-//! restart may come after the line below it, since `main` reads the restart
-//! only once it waits for a line. Four takes that fault within ten seconds
-//! end the group, and `main` then says `the store has ended, past its group's
-//! limit: Killed`.
+//! `ern run` writes the lines of the fault on standard error. The line `the
+//! store restarted, and holds apples 0` may come after `apples: 0`, shown
+//! below it, since `main` reads the restart only once it waits for a line.
+//! Four takes that fault within ten seconds end the group, and `main` then
+//! says `the store has ended, past its group's limit: Killed`.
 
 //
 // Types

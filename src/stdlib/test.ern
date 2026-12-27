@@ -237,9 +237,10 @@ export fn faults(run : () -> a receiving m, cause : String) : Result =
 ///
 /// `run` runs as `faults` runs it, in a process of its own whose end gives
 /// the answer, and no job reports a fault of that process. `check` runs in
-/// the caller's process, once the process of `run` has ended. Where `check`
-/// refuses a cause, the case's line under `ern test` carries the trace of the
-/// first such fault beneath it (report §11.2).
+/// the caller's process, once the process of `run` has ended, so a fault of
+/// `check` is the caller's. Where `check` refuses a cause, the case's line
+/// under `ern test` carries the trace of the first such fault beneath it
+/// (report §11.2).
 ///
 /// ### Examples
 ///

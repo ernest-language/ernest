@@ -56,6 +56,11 @@
 //! own, TLS 1.2 and 1.3, and a listener refuses a client's renegotiation over
 //! TLS 1.2 (report Appendix E.18).
 //!
+//! **The limit of open files.** At that limit `listen`, `listenTls`, `connect`,
+//! `connectTls`, `accept` and `acceptForever` answer
+//! `Left(Io.AtLimit("too many open files"))`, and may succeed once a file or a
+//! socket is closed.
+//!
 //! ## Examples
 //!
 //! A listener, a process that accepts a connection and echoes what the
@@ -457,7 +462,8 @@ export fn acceptForever(listener : Address(ListenerMsg)) : Either(Io.Error, Addr
 /// socket, which belongs to the caller.
 ///
 /// `host` is read as `listen` reads it: an address, or a name that is looked
-/// up, and `Left(Invalid)` for a text that is neither.
+/// up, and `Left(Invalid)` for a text that is neither. An IPv4-mapped address,
+/// `::ffff:127.0.0.1`, which `listen` refuses, is taken here.
 ///
 /// It answers `Left(Timeout)` where the connection is not made in time, and
 /// closes one made later. It answers `Left(Refused)` where nothing listens
@@ -575,7 +581,8 @@ export fn listenTls(host : String,
 /// and `Left(Refused)` where nothing listens there.
 ///
 /// `host` is read as `listen` reads it: an address, or a name that is looked
-/// up, and `Left(Invalid)` for a text that is neither.
+/// up, and `Left(Invalid)` for a text that is neither. An IPv4-mapped address,
+/// `::ffff:127.0.0.1`, which `listen` refuses, is taken here.
 ///
 /// ### Examples
 ///

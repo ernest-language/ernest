@@ -18,14 +18,14 @@
 //!   crosses by the same exchange (report §12.7). The peer need never have
 //!   seen this module: the function brings what it names, `row`, `shade`,
 //!   `escapeTime` and the bindings they read, and the peer holds each by its
-//!   hash. Each binding is a constant, which crosses with its form, so it has
-//!   its value on the peer (report §8.7). [`sharded_store`](sharded_store.ern)
-//!   shows the spawn itself.
+//!   hash. Each binding is a constant, so its value crosses with it, and the
+//!   binding has that value on the peer (report §8.7).
+//!   [`sharded_store`](sharded_store.ern) shows the spawn itself.
 //! - Where the node lists no peer, as without `--config-dir`, the compute
-//!   answers `Left(NotListed)`, and where no peer has told the node how busy
-//!   it is, `Left(Unreachable)`. Either way the row is computed here: one
-//!   program runs alone and across nodes. Any other failure is said on
-//!   standard error, and that row too is computed here.
+//!   answers `Left(NotListed)`. Where no peer has told the node how busy that
+//!   peer is, it answers `Left(Unreachable)`. Either way the row is computed
+//!   here: one program runs alone and across nodes. Any other failure is said
+//!   on standard error, and that row too is computed here.
 //!
 //! Run it from `examples/`, built into `build/` (the [README](README.md) says
 //! why). Without `--config-dir` the node lists no peer, and computes every

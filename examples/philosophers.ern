@@ -6,8 +6,8 @@
 //! left, then the one on their right. The table, the program's entry
 //! process, lets a philosopher reach for the right fork only once all five
 //! have told the table that they hold their left fork. Every run therefore
-//! meets the order that the problem warns of. A neighbor holds each right
-//! fork as a left fork, every philosopher waits, and nothing can go on. The
+//! meets the order that the problem warns of. Each right fork is the left
+//! fork a neighbor holds, every philosopher waits, and nothing can go on. The
 //! runtime finds this and ends the program with status 1.
 //!
 //! What to look at:

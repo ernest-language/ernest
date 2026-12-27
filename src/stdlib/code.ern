@@ -70,8 +70,10 @@
 /// its `lines`, each its number in the source and its text. The name is the
 /// module's namespace for its `//!` lines, the qualified name of a declaration
 /// or a constructor, `Leaf.one`, and for a named field its constructor's name
-/// and its own, `Leaf.Circle.radius`. A line's text is what follows its `///`
-/// or its `//!`, without the one space after it.
+/// and its own, `Leaf.Circle.radius`. A member's name holds its type's,
+/// `Leaf.Point.+`. A type and a constructor of one name have blocks of one
+/// name, the type's first. A line's text is what follows its `///` or its
+/// `//!`, without the one space after it.
 ///
 /// ### Examples
 ///
@@ -159,7 +161,8 @@ export foreign fn load(path : Path) : Either(Io.Error, Unit) =
 /// module declares them. A foreign declaration has no hash and is left out. A
 /// file that is no `.erc` of this `ern` answers `Left(Invalid)`. A path that
 /// names no file answers `Left(NotFound)`. A path that names a named pipe, a
-/// device or a socket answers `Left(NotAFile)`, and is not opened. Where the
+/// device or a socket answers `Left(NotAFile)`, and is not opened. A directory
+/// answers `Left(Invalid)`, and any other answer is as `load`'s. Where the
 /// host will not load the code of a file, and nothing else is wrong with the
 /// file, `hashes` still answers the file's definitions, which its forms give.
 ///
@@ -178,7 +181,8 @@ export foreign fn hashes(path : Path) : Either(Io.Error, List(#(String, String))
 /// its own number. A file that is no `.erc` of this `ern` answers
 /// `Left(Invalid)`. A path that names no file answers `Left(NotFound)`. A path
 /// that names a named pipe, a device or a socket answers `Left(NotAFile)`, and
-/// is not opened.
+/// is not opened. A directory answers `Left(Invalid)`, and any other answer is
+/// as `load`'s.
 ///
 /// ### Examples
 ///

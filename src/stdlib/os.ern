@@ -181,20 +181,24 @@ let reference : Address(OsMsg) = system(Foreign.atom("os"))
 foreign fn system(name : Foreign.Term) : Address(OsMsg) =
     "ern_rt:system_process/1"
 
-// Report Appendix E.23, E.21: `Tcp`'s `callLimited` (tcp.ern), where its
-// comment stands, as the three after it are `Tcp`'s of their names.
+// Report Appendix E.23, E.21: a call whose request carries the time its
+// callee answers within, and whose wait `Process.status` reads as limited;
+// `None` where the callee ended before it answered.
 foreign fn callLimited(address : Address(m), request : (Reply(a)) -> m) : Option(a) =
     "ern_rt:call_limited/2"
 
-// Report Appendix E.23, E.21: as `Tcp`'s `callUnlimited`.
+// Report Appendix E.23, E.21: the same for a request that takes no time,
+// whose wait `Process.status` reads as not limited.
 foreign fn callUnlimited(address : Address(m), request : (Reply(a)) -> m) : Option(a) =
     "ern_rt:call_unlimited/2"
 
-// Report Appendix E.23, E.21, §6.9: as `Tcp`'s `takeLimited`, for a read.
+// Report Appendix E.23, E.21, §6.9: the same limited call for a read, whose
+// callee drops the request where a restart ends the wait.
 foreign fn takeLimited(address : Address(m), request : (Reply(a)) -> m) : Option(a) =
     "ern_rt:take_limited/2"
 
-// Report Appendix E.23, E.21, §6.9: as `Tcp`'s `takeUnlimited`.
+// Report Appendix E.23, E.21, §6.9: the same for a read that takes no time,
+// whose wait `Process.status` reads as not limited.
 foreign fn takeUnlimited(address : Address(m), request : (Reply(a)) -> m) : Option(a) =
     "ern_rt:take_unlimited/2"
 

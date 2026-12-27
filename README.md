@@ -12,8 +12,8 @@
 
 [Ernest](https://ernest-lang.org) is a small language on the BEAM, the Erlang runtime, built around code that travels. It exists for two things Erlang does not quite give:
 
-- A process started on another node brings its Ernest code along, even where that node has none of the program installed. Code is known by its hash, much as in [Unison](https://www.unison-lang.org/).
-- A module is not limited to two versions: a new version loads without disturbing the processes that run older versions, where Erlang kills the processes still running the oldest version.
+- A process started on another *node*, a running program that others may reach, brings its Ernest code along, even where that node has none of the program installed. Code is known by its hash, much as in [Unison](https://www.unison-lang.org/).
+- Every version of a module stays loaded beside the others, so a new version loads without disturbing the processes that run older ones. Erlang keeps two versions, and the load of a third kills the processes that still run the oldest.
 
 Mailboxes have types as well. The mailbox type of a process is part of the type of the function it runs, so the compiler checks every send against the mailbox the send reaches. A message that is not of the mailbox's type is a compile error, and not, as in Erlang, a message that sits in the mailbox forever. The types are Hindley-Milner, as in ML.
 
@@ -48,7 +48,9 @@ far : Address(Counter.CounterMsg)
 Some(5) : Option(Int)
 ```
 
-`Peer.spawn` waits up to `5000` milliseconds for `foo` and returns the address in a `Right`, or the reason it could not in a `Left`, and `let far <-` binds the address. `foo` compiled `count` and its type before the process started. `Address.call` makes a `Reply`, gives it to `Counter.Get`, sends the request and waits up to `1000` milliseconds for the answer, a `Some`, or `None` where none comes. Each input runs in a process of its own, so nothing promises that the `Inc` reaches the counter before the `Get`. The two nodes are two configuration directories, `a` for the shell and `foo` for the bare node. Each names the other's public key. They share one TLS connection: no shared secret, no port mapper, no mesh. [The tour](tour/README.md#2-two-bare-nodes)'s chapter 2 makes the directories and starts `foo`.
+`Peer.spawn` waits up to `5000` milliseconds for `foo`. It returns the address in a `Right`, or the reason it could not spawn in a `Left`, and `let far <-` binds the address. `foo` compiled `count` and its type before the process started. `Address.call` makes a `Reply`, gives it to `Counter.Get`, sends the request and waits up to `1000` milliseconds for the answer. It returns the answer in a `Some`, or `None` where no answer comes. Each input runs in a process of its own, so nothing promises that the `Inc` reaches the counter before the `Get`. Written in one input, `{ send(far, Counter.Inc(5)); Address.call(far, Counter.Get, 1000) }`, the two are sent by one process, and keep their order.
+
+The two nodes are two configuration directories, `a` for the shell and `foo` for the bare node. Each names the other's public key. They share one TLS connection: no shared secret, no port mapper, no mesh. [The tour](tour/README.md#2-two-bare-nodes)'s chapter 2 makes the directories and starts `foo`.
 
 You can run this in your browser. The front page of [ernest-lang.org](https://ernest-lang.org) has the same counter with a Try it button, and each visitor gets a shell and a bare `foo` of their own. The site and its shell are served by [a web server written in Ernest](https://github.com/joagre/ernest-httpd).
 
@@ -114,7 +116,7 @@ cd ern-0.16.1
 make
 sudo make install           # into /usr/local
 cp /usr/local/share/doc/ernest/examples/hello.ern .
-ern build hello.ern
+ern build hello.ern         # writes hello.erc, the compiled module
 ern run hello.erc           # hello, world
 ern shell                   # :quit to leave
 man ern                     # the toolchain

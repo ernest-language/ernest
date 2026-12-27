@@ -185,8 +185,8 @@ fn atLastDot(named : String) : #(String, Option(String)) = {
 
 /// The path with `extension`, after a dot, in place of any extension it had; an
 /// empty `extension` leaves the dot. The rest of the path stays as it was
-/// written. The root, `.` and `..` have no name to extend, and are answered as
-/// they are.
+/// written. The root, `.`, `..` and the empty path have no name to extend, and
+/// are answered as they are.
 ///
 /// ### Examples
 ///
@@ -198,8 +198,9 @@ fn atLastDot(named : String) : #(String, Option(String)) = {
 export fn withExtension(path : Path, extension : String) : Path =
     if hasStem(path) then extended(path, ".\{extension}") else path
 
-/// The path without its extension, the rest as it was written. The root, `.`
-/// and `..` have no name to shorten, and are answered as they are.
+/// The path without its extension, the rest as it was written. The root, `.`,
+/// `..` and the empty path have no name to shorten, and are answered as they
+/// are.
 ///
 /// ### Examples
 ///

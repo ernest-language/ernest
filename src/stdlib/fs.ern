@@ -40,8 +40,8 @@
 //! So is a regular file's path that a separator ends, `index.html/`, but to
 //! a function that makes an entry. `makeDir`, `makeSymlink` and
 //! `makeHardLink` answer `Left(Io.Exists)` for it, and `makeFile` answers
-//! `Left(Io.NotAFile)`. `write`, `append`, `makeFile` and `copy` answer the
-//! last where nothing has the name.
+//! `Left(Io.NotAFile)`. `write`, `append`, `makeFile` and `copy` answer
+//! `Left(Io.NotAFile)` too where nothing has the name.
 //!
 //! A function follows symbolic links, but not in a path's last name when the
 //! function is about the link itself: `list` describes a link as a `Link`, and
@@ -116,9 +116,9 @@ export type Kind = File | Directory | Link | Other
 /// time, its size in bytes, its kind, its permission bits, and the host's
 /// number for the user it belongs to. The modification time is in
 /// milliseconds since the epoch, as `Clock.now`, read to the second and so a
-/// multiple of 1000. The permission bits are as `Fs.setMode` takes them, and
-/// the user is numbered as in `Os.user`, the number of the user the program
-/// runs as.
+/// multiple of 1000. The permission bits are 0 to 0o7777 as the host holds
+/// them, of which `Fs.setMode` takes all but 0o1000, and the user is numbered
+/// as in `Os.user`, the number of the user the program runs as.
 ///
 /// A modification time before the year 1902 or past the year 9999 is read
 /// as the first second of 1902 or the last of 9999, as the host reads it.
@@ -455,10 +455,13 @@ export fn rename(source : Path, destination : Path, ms : Int) : Either(Io.Error,
 /// Copies the regular file at the first path to the second. A file already at
 /// the second path is written over and keeps its permission bits. A new file
 /// takes the permission bits of the first file below `0o1000`, less the bits
-/// that the file mode mask of the program takes away. They are set before a
-/// byte is written, and no other user can open the file before they are set
-/// where they refuse it. A file copied onto itself, by the same path or by another, keeps
-/// its content.
+/// that the file mode mask of the program takes away. The bits are set before a
+/// byte is written, so a user whom the bits refuse can open the file at no
+/// moment.
+///
+/// A file copied onto itself, by the same path or by another, keeps its
+/// content where the program may open it to read and to write at once. Where
+/// the program may do each and not both, the file is emptied.
 ///
 /// ### Examples
 ///

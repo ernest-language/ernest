@@ -17,15 +17,15 @@
 //! - Randomness is a seed passed from step to step, so every step is pure and
 //!   no hidden source decides where an apple lands (`Random`, report Appendix
 //!   E.13). The first seed is the clock's time, or the number the command
-//!   line gives (`Os.arguments`, report Appendix E.23), with which every
-//!   game places the same apples.
+//!   line gives (`Os.arguments`, report Appendix E.23). With one number,
+//!   every game places the same apples.
 //! - The program's own tests, `ern test`, check two of its rules.
 //!
 //! It draws with the library `libs/ansi`, which is on the load path already,
 //! as every library of the toolchain is. Run it at a terminal, from
 //! `examples/`. The board is the terminal's window, here 12 rows and 60
-//! columns, and this is its frame after 20 ticks with no key pressed, the
-//! seed 42:
+//! columns, and this is its frame after 20 ticks with the seed 42 and no key
+//! pressed:
 //!
 //!     $ ern build snake.ern
 //!     $ ern run snake.erc 42

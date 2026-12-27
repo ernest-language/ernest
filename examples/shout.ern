@@ -14,8 +14,8 @@
 //! - `serve` reads a line at a time with `Tcp.readLine`, which answers the
 //!   bytes through the next line feed, the line feed among them, however the
 //!   line arrived. A line longer than `longestLine`, 4096 bytes, comes in
-//!   parts of 4096 bytes, each shouted as it comes, so a client cannot make
-//!   the server hold more than 4096 bytes.
+//!   parts of 4096 bytes, each shouted as it comes, so the server holds no
+//!   more than 4096 bytes of a line.
 //! - The process that accepts a connection owns the connection's socket.
 //!   `Tcp.give` hands the socket to the process that serves the connection,
 //!   so that the socket is closed when the serving process ends, however

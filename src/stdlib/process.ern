@@ -123,8 +123,8 @@ export type Activity =
 /// `callee was killed`. A callee has no site where it is a process of another
 /// node, one the runtime did not start, or one that had ended before the call.
 /// An ended callee with no site is named as `Io.show` writes it,
-/// `Ended("<process.84>")`. It is `None` where neither holds, and where a
-/// callee whose fault the call carried has no site.
+/// `Ended(site = "<process.84>")`. It is `None` where neither holds, and where
+/// a callee whose fault the call carried has no site.
 ///
 /// The trace is the host's stack where the fault was met, the innermost frame
 /// first. Each frame takes a line, and a run of identical lines takes one line.

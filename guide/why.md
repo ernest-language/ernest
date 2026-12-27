@@ -70,7 +70,7 @@ send(counter, Upgrade(next = countTwice))
 
 `=next` is `next = next`, the field bound to a variable of its own name. `next` is of the counter's own type, `receiving CounterMsg`, so the loop that a message may install reads this mailbox and no other. A message that carries a loop changes the loop and not the messages. A process keeps its mailbox type for life, so changing the messages takes a new process, started beside the old one or in its place.
 
-Erlang keeps two versions of a module. A third loads only once the oldest is purged, and the purge kills the processes still running it. Ernest keeps each version beside the others, and no load ends a process. The cost is memory, since a version stays loaded while its node lives.
+Ernest keeps each version of a module beside the others, and no load ends a process. The cost is memory, since a version stays loaded while its node lives. Erlang keeps two versions of a module: a third loads only once the oldest is purged, and the purge kills the processes still running it.
 
 In the shell the versions are visible. `:reload` recompiles every module edited since it was loaded. A binding made before the reload keeps the old version.
 
@@ -188,7 +188,7 @@ A whole program: [`examples/services.ern`](../examples/services.ern).
 
 ### Distribution needs no trusted network
 
-Every running Ernest program is a node. A node started from a configuration directory has peers, whether it runs a program or none. What passes between two nodes is the host's: Erlang's own distribution, with its protocol and its way of finding that a peer is lost ([the questions](faq.md#what-does-needs-no-trusted-network-mean)). As Erlang sets the distribution up, it assumes a trusted network: a shared cookie guards a node, the port mapper answers anyone, and every node connects to every other. What is Ernest's is who connects, and when. There is no shared secret, no port mapper and no mesh. A node's `ernest.conf` lists the peers it knows, each by a name, a public key and an address. A node accepts a connection only from a listed key, under the name that key gives. It dials the one connection to a peer over TLS when an operation first needs that connection:
+Every running Ernest program is a node. A node started from a configuration directory has peers, whether it runs a program or none. What passes between two nodes is the host's: Erlang's own distribution, with its protocol and its way of finding that a peer is lost ([the questions](faq.md#what-does-needs-no-trusted-network-mean)). What is Ernest's is who connects, and when. There is no shared secret, no port mapper and no mesh. The distribution as Erlang sets it up assumes a trusted network: a shared cookie guards a node, the port mapper answers anyone, and every node connects to every other. A node's `ernest.conf` lists the peers it knows, each by a name, a public key and an address. A node accepts a connection only from a listed key, under the name that key gives. It dials the one connection to a peer over TLS when an operation first needs that connection:
 
 ```json
 {
@@ -308,15 +308,15 @@ A process stuck while another can still run or deliver is not found: two workers
 
 Finding a deadlock rests on a count, and the count costs a running program a message at each spawn, at each monitor and when each process ends. The check itself runs only once the program has been quiet. A program started with `--config-dir`, by `ern run` or `ern test`, looks for no deadlock, since a peer can always deliver to it (report §8.6). It still sends the same message at each spawn, for the record that `Process.live` and `Process.status` read.
 
-In a checkout of the repository, `make bench` measures a counted spawn and a counted monitor against the host's own spawn and monitor. Measured on one scheduler of a machine of twelve cores on 2026-12-25, a counted spawn took 3.5 microseconds where the host's took 0.8. In the same run, a counted spawn with its monitor and its `Down` received took 7.0 where the host's took 1.3. A send and its receive took 98 nanoseconds where the host's took 88, and an `Address.call` 1.5 microseconds where a call made as `gen_server:call` makes one took 0.9. A `foreign fn` took 6.4 to 34 nanoseconds by the type of the result it checks, `Int` to `Option(Int)`, where the host's call took 6.3.
+In a checkout of the repository, `make bench` measures a counted spawn and a counted monitor against the host's own spawn and monitor. Measured on one scheduler of a machine of twelve cores on 2026-12-25, a counted spawn took 3.5 microseconds where the host's took 0.8. In the same run, a counted spawn with its monitor and its `Down` received took 7.0 where the host's took 1.3. The same run measured what a program pays for typed messages and for foreign calls whose results are checked. A send and its receive took 98 nanoseconds where the host's took 88. An `Address.call` took 1.5 microseconds, and a call made the way `gen_server:call` makes one took 0.9. A `foreign fn` took from 6.4 nanoseconds where the result it checks is an `Int` to 34 where it is an `Option(Int)`, and the host's call took 6.3.
 
 A whole program: [`examples/philosophers.ern`](../examples/philosophers.ern).
 
 ### A restart keeps the address
 
-In OTP, a supervisor starts a new process in place of one that crashed, with a new pid. A pid that a program kept is then stale, so a server that must be reached after a crash is reached by a registered name.
+A process started under `restarting` runs its function again when it faults, in the same process. In OTP, a supervisor starts a new process with a new pid instead: a pid that a program kept is then stale, and a server that must be reached after a crash is reached by a registered name.
 
-In Ernest, a process started under `restarting` runs its function again when it faults, in the same process. Its address holds wherever it was kept, in a variable, in a message or on another node:
+The address of the restarted process holds wherever it was kept, in a variable, in a message or on another node:
 
 ```ernest
 type CounterMsg = Inc(Int) | Share(ways : Int, reply : Reply(Int))
@@ -355,15 +355,15 @@ Some(0)
 
 `share(counter, 0)` faults the counter. The call that waits on the counter ends at once with `None`, and the next call reaches the same address. What the loop held is gone, so the count begins at zero again. What waited in the counter's mailbox is gone too. The runtime cancels what the faulted run asked it for, its alarms and its monitors among them. What the faulted run spawned lives on (report §6.9). `RestartLimit` in place of `Unlimited` ends the process after too many faults. The children of a `Supervisor` are restarted in place too (the guide's §6.5, §6.6).
 
-The claim has a cost. A new pid tells whoever kept the old one that the state is gone, and a kept address tells nothing. A process that watches with `monitor` hears when the watched process ends, and hears of no restart. A `None` from a call may be a timeout. A process that must know asks with `monitorRestarts`, which is told of each restart. And a restart waits for each peer whose process monitors or calls the process, so a silent peer holds the restart until the peer is lost (the deployment guide's §2.3).
+The claim has a cost. A new pid tells whoever kept the old one that the state is gone, and a kept address tells nothing. A process that watches with `monitor` hears when the watched process ends, and hears of no restart. A `None` from a call may be a timeout. A process that must know of a restart asks with `monitorRestarts`, which is told of each restart. And a restart waits for each peer that has a process monitoring or calling the restarted process, so a silent peer holds the restart until that peer is lost (the deployment guide's §2.3).
 
 A whole program: [`examples/services.ern`](../examples/services.ern).
 
 ### Little else
 
-The report's first sentence says it: Ernest has two concepts, functions and processes, and everything else is a rule for how the two show up in each other. The report's §2.4 lists the reserved words. No program declares a type class, an interface or a trait. Three forms answer the reader who then asks how generic code is written.
+The report's first sentence says it: Ernest has two concepts, functions and processes, and everything else is a rule for how the two show up in each other. The report's §2.4 lists the reserved words. No program declares a type class, an interface or a trait. Two forms answer the reader who then asks how generic code is written, a requirement and an operations record. An abstract type stands beside them.
 
-A *requirement* names what a generic function needs of its type, and the compiler supplies it at each call. A requirement is the constraint of a type class, and each generic caller declares the requirement again. A requirement differs from such a constraint in two things: its set is closed, and a member is declared in the module of its type. The closed set is a limit chosen on purpose, and it is less than a class or a trait gives. The second form follows it here, an *operations record*, a record of functions as Gleam writes one. Last comes an *abstract type*, which keeps a type's representation to its module as Gleam's opaque type does; another module compares its values only where the type's declaration ends in `derives equality` or `derives compare`.
+A *requirement* names what a generic function needs of its type, and the compiler supplies it at each call. A requirement is the constraint of a type class, and each generic caller declares the requirement again. A requirement differs from such a constraint in two things: its set is closed, and a member is declared in the module of its type. The closed set is a limit chosen on purpose, and it is less than a class or a trait gives. The second form shown here is an *operations record*, a record of functions as Gleam writes one. An *abstract type* keeps a type's representation to its module, as Gleam's opaque type does. Another module compares an abstract type's values only where the type's declaration ends in `derives equality` or `derives compare`.
 
 A requirement may name a type's `compare`, `negate`, one of the six operators `+`, `-`, `*`, `/`, `%` and `<>`, or `show`. One `needs` names several, separated by commas. `sorted` needs a `compare` of `a`, the type of the list's elements, since `List.sort` needs one. Written over `List(Int)` it would sort integers alone. When `sorted` is written with `needs`, the caller writes nothing more, and the compiler finds the `compare` declared under the name of the element type.
 

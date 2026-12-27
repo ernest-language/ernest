@@ -213,9 +213,10 @@ export foreign fn isControl(char : Char) : Bool =
     "ern_char:is_control/1"
 
 /// `true` for a format character, Unicode's category Cf: a character that
-/// draws nothing and changes how the text around it is shown, such as a
-/// bidirectional control, the zero-width joiner of an emoji, U+200D, and
-/// the byte-order mark, U+FEFF.
+/// says how the text around it is shown, such as a bidirectional control, the
+/// zero-width joiner of an emoji, U+200D, and the byte-order mark, U+FEFF.
+/// Most of them draw nothing. A few do, such as the Arabic number sign,
+/// U+0600.
 ///
 /// ### Examples
 ///
