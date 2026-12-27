@@ -1479,7 +1479,7 @@ No earlier report of this was found on the tracker.
 
 ### 26. `erlang:disconnect_node/1` holds `net_kernel`, and every connection's tick, while the connection's controller cannot take its exit
 
-Filed 2026-11-22 as [erlang/otp#12266](https://github.com/erlang/otp/issues/12266). Found on 2026-11-19 by the reading of MVP 4.16's item 108; the log's *What a Peer's Worker Waits On*. Ernest's nodes no longer meet it. A reload that removes a peer, a frame a node cannot read and the gateway's refusal at a full table of processes end the connection by `net_kernel:async_disconnect/1`, which does not wait (§12.5, §12.6). The code's comment at each says why.
+Filed 2026-11-22 as [erlang/otp#12266](https://github.com/erlang/otp/issues/12266). Found on 2026-11-19 by the reading of MVP 4.16's item 108; the log's *What a Peer's Worker Waits On*. Ernest's nodes no longer meet it. A reload that removes a peer and a frame a node cannot read end the connection by `net_kernel:async_disconnect/1`, which does not wait (§12.5, §12.6). The code's comment at each says why.
 
 **Title:** erlang:disconnect_node/1 blocks net_kernel, and every tick and connection with it, until the connection's controller handles its exit
 

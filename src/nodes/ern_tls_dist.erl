@@ -5,7 +5,7 @@
 %% full table of processes leaves no room for, and spins at the limit of
 %% open files (docs/otp_bugs.md, 12 and 14); this one closes such a
 %% connection and says so, and waits at the limit. It holds at most 128
-%% handshakes (ern_carrier:waiting/0), where the host's holds one for each
+%% handshakes (ern_carrier:most_waiting/0), where the host's holds one for each
 %% scheduler online, and closes the oldest for a later one. Everything else
 %% is the host's, over the node's family of addresses (family/0).
 %%
@@ -16,6 +16,11 @@
 %% it came from before the TLS handshake gives its key, and by the peer
 %% after. The host's check of a peer's address, `check_ip`, and its kernel
 %% TLS, `ktls`, are not made, since the carrier sets neither.
+%%
+%% The rule looks a peer's key up as TLS shakes hands. The connection's
+%% process looks it up again once the gateway watches the host's handshake,
+%% and lets the handshake go only then (handed/4), so that a reload that
+%% removes the peer at any moment ends it (ern_gateway:reloaded/0).
 -module(ern_tls_dist).
 
 -export([childspecs/0, select/1, address/0, is_node_name/1, listen/2, setup/5, close/1,
@@ -38,9 +43,17 @@
 childspecs() ->
     inet_tls_dist:childspecs().
 
+%% Whether the module carries a connection to Node, by its name's form
+%% alone. The host's own looks the node's address up too, in a process that
+%% `net_kernel` kills once it has answered, and the process that dials asks
+%% for the address again. Report §12.5: so a dial looks a peer's name up
+%% once, in the process whose end the gateway says (ern_gateway:dialing/1).
 -spec select(node()) -> boolean().
 select(Node) ->
-    inet_tls_dist:fam_select(family(), Node).
+    case dist_util:split_node(Node) of
+        {node, _, _} -> true;
+        _ -> false
+    end.
 
 -spec address() -> term().
 address() ->
@@ -100,8 +113,8 @@ accepting(Listener, Kernel, Family, Pending) ->
     Socket = taken(Listener, unsaid),
     case inet:peername(Socket) of
         {ok, Peer} ->
-            Waiting = room(settled(Pending)),
-            accepting(Listener, Kernel, Family, opened(Socket, Peer, Kernel, Family, Waiting));
+            Roomy = room(settled(Pending)),
+            accepting(Listener, Kernel, Family, opened(Socket, Peer, Kernel, Family, Roomy));
         {error, _} ->
             _ = gen_tcp:close(Socket),
             accepting(Listener, Kernel, Family, Pending)
@@ -140,8 +153,8 @@ taken(Listener, Said) ->
 %% process it serves. The node says the first it closes by the address that
 %% connection came from, and counts those after it (ern_carrier:counted/2).
 room(Pending) ->
-    Waiting = ern_carrier:waiting(),
-    case map_size(Pending) < Waiting of
+    MostWaiting = ern_carrier:most_waiting(),
+    case map_size(Pending) < MostWaiting of
         true ->
             Pending;
         false ->
@@ -150,7 +163,7 @@ room(Pending) ->
             erlang:demonitor(MonitorRef, [flush]),
             exit(Process, kill),
             ern_carrier:counted(closed, ["a connection from ", ern_node:listen_text(Peer),
-                                         " was closed: ", integer_to_list(Waiting),
+                                         " was closed: ", integer_to_list(MostWaiting),
                                          " connections wait to shake hands"]),
             maps:remove(Process, Pending)
     end.
@@ -223,15 +236,14 @@ given(Acceptor, Kernel, Family) ->
 no_room({dtls_upgrade, notsup}) -> true;
 no_room(_) -> false.
 
-%% The connection handed to the host's `net_kernel`, the peer its
-%% certificate names read first, as a line names it, for the line its
-%% refusal would be said by; a connection that has closed since has no
-%% certificate, and nothing to hand.
+%% The connection handed to the host's `net_kernel`, the host its peer's
+%% key gives read first from its certificate; a connection that has closed
+%% since has no certificate, and nothing to hand.
 certified(Acceptor, Kernel, Family, TlsSocket) ->
     case ssl:peercert(TlsSocket) of
         {ok, Der} ->
             Kernel ! {accept, self(), TlsSocket, Family, ?TRANSPORT},
-            handed(Acceptor, Kernel, TlsSocket, ern_carrier:certified(Der));
+            handed(Acceptor, Kernel, TlsSocket, ern_carrier:certified_host(Der));
         {error, _} ->
             ssl:close(TlsSocket)
     end.
@@ -239,23 +251,28 @@ certified(Acceptor, Kernel, Family, TlsSocket) ->
 %% Report §12.5: the connection handed to the host's handshake, a process
 %% `net_kernel` makes for it (accept_connection/5), or closed where the
 %% full table leaves no room for that process, the node saying so by the
-%% peer its certificate names.
-handed(Acceptor, Kernel, TlsSocket, Peer) ->
+%% peer's host. The gateway watches the handshake first, and the peer is
+%% looked up then, so that one a reload has removed since the rule took its
+%% key is refused here, and one removed later has its handshake ended by the
+%% gateway (ern_gateway:accepting/2).
+handed(Acceptor, Kernel, TlsSocket, Host) ->
     receive
         {Kernel, controller, Handshake} when is_pid(Handshake) ->
             MonitorRef = erlang:monitor(process, Handshake),
-            case ssl:controlling_process(TlsSocket, Handshake) of
-                ok ->
+            ok = ern_gateway:accepting(Handshake, Host),
+            case {ern_carrier:peer(Host), ssl:controlling_process(TlsSocket, Handshake)} of
+                {#peer{}, ok} ->
                     Handshake ! {self(), controller},
                     Acceptor ! {handed, self()},
-                    watched(MonitorRef, Peer);
-                {error, _} ->
+                    watched(MonitorRef, Host);
+                {Peer, _} ->
                     erlang:demonitor(MonitorRef, [flush]),
-                    Handshake ! {self(), exit}
+                    Handshake ! {self(), exit},
+                    Peer =:= none andalso ern_carrier:unlisted(Host)
             end;
         {Kernel, controller, limited} ->
             _ = ssl:close(TlsSocket),
-            ern_carrier:table_full(Peer);
+            ern_carrier:table_full(ern_carrier:host_named(Host));
         {Kernel, unsupported_protocol} ->
             ssl:close(TlsSocket)
     end.
@@ -266,9 +283,10 @@ handed(Acceptor, Kernel, TlsSocket, Peer) ->
 %% says so. The wait is the host's time for a connection's setup, which the
 %% timer ends the handshake by: after it the handshake has ended or lives
 %% as the connection.
-watched(MonitorRef, Peer) ->
+watched(MonitorRef, Host) ->
     receive
-        {'DOWN', MonitorRef, process, _, {system_limit, _}} -> ern_carrier:table_full(Peer);
+        {'DOWN', MonitorRef, process, _, {system_limit, _}} ->
+            ern_carrier:table_full(ern_carrier:host_named(Host));
         {'DOWN', MonitorRef, process, _, _} -> ok
     after net_kernel:connecttime() ->
         erlang:demonitor(MonitorRef, [flush])

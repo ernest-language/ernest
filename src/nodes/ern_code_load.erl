@@ -356,15 +356,14 @@ made(#placed{found = #found{namespace = Namespace, beam = Beam, chunk = Chunk,
 %% Report §8.5, Appendix E.28: the bindings of each unit of the load whose
 %% bindings have no value, those of the units it uses first, evaluated in
 %% one evaluator, each at its turn (ern_rt:has_values/1), at Code.load's
-%% site until a binding names its own;
-%% `Right(Unit)`, or the end of one, the load undone: every process the
-%% evaluation started killed, and the values of the units it evaluated gone
-%% (§8.5), so that a unit the node held and had not evaluated is without
-%% them as before. The units it brought stay loaded and in the code table,
-%% as a refused load of the shell's leaves them, their names in no
-%% program's reach. The runtime makes the load whole or undoes it, however
-%% the caller ends (ern_rt:evaluate_load/2). A load with no binding to
-%% evaluate starts no evaluator.
+%% site until a binding names its own; `Right(Unit)`, or the end of one, the
+%% load undone: every process the evaluation started killed, and the values
+%% of the units it evaluated gone (§8.5), so that a unit the node held and
+%% had not evaluated is without them as before. The units it brought stay
+%% loaded and in the code table, as a refused load of the shell's leaves
+%% them, their names in no program's reach. The runtime makes the load whole
+%% or undoes it, however the caller ends (ern_rt:evaluate_load/2). A load
+%% with no binding to evaluate starts no evaluator.
 evaluated(Placed) ->
     Units = [Unit || #placed{unit = Unit} <- Placed],
     evaluated_by([Unit || Unit <- ern_rt:ordered(Units),

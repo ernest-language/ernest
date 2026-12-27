@@ -1150,7 +1150,7 @@ timed_out_test() ->
            end,
     {Said, Options} = stderr_kept(),
     ?assertEqual(ok, run(Main, Options)),
-    Text = <<"its time ran out before the function's reach arrived">>,
+    Text = <<"its time ran out before the function's reach and code arrived">>,
     ?assertEqual({timed, [], [<<12:256>>]}, receive {timed, _, _} = Got -> Got end),
     ?assertEqual([<<"the node nohost's spawn at M.f:1 was not loaded: ", Text/binary, "\n">>],
                  Said()).

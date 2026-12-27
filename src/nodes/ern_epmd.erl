@@ -56,10 +56,11 @@ port_please(_Name, Host, _Timeout) ->
 %% family; none for a peer listed without one, or for a node listed by no
 %% peer, which is never dialed. A name that resolves only to the other
 %% family fails as a dial refused does, and the node says why. The host
-%% asks it in the process that dials, which records the host dialed, so
-%% that the certificate that answers is bound to it (ern_carrier:dialing/1),
-%% and which the gateway watches from here, the dial of a peer with an
-%% address, so that it says a dial that fails (ern_gateway:dialing/1).
+%% asks it once a dial, in the process that dials (ern_tls_dist:select/1),
+%% which records the host dialed, so that the certificate that answers is
+%% bound to it (ern_carrier:dialing/1), and which the gateway watches from
+%% here, the dial of a peer with an address, so that it says a dial that
+%% fails (ern_gateway:dialing/1).
 -spec address_please(term(), term(), inet:address_family()) ->
           {ok, inet:ip_address(), inet:port_number(), pos_integer()} | {error, term()}.
 address_please(_Name, Host, Family) ->
@@ -73,8 +74,8 @@ address_please(_Name, Host, Family) ->
             case looked_up(Name, Named, Family) of
                 {ok, Address} ->
                     {ok, Address, Port, ?DISTRIBUTION};
-                {Error, Said} ->
-                    ok = ern_gateway:dial_failed(self(), Said),
+                {Error, Failure} ->
+                    ok = ern_gateway:dial_failed(self(), Failure),
                     Error
             end;
         _ ->
@@ -82,8 +83,8 @@ address_please(_Name, Host, Family) ->
     end.
 
 %% A peer's name looked up in the node's family once the host's resolver
-%% runs (ern_host_resolver), or the host's reason and what the node says of
-%% the dial (ern_gateway:dial_failed/2).
+%% runs (ern_host_resolver), or the host's reason and why the dial failed as
+%% the gateway is told it (ern_gateway:dial_failed/2).
 looked_up(Name, Named, Family) ->
     case ern_host_resolver:started() of
         ok ->
@@ -96,17 +97,16 @@ looked_up(Name, Named, Family) ->
     end.
 
 %% Report §12.5: where a peer's name resolves only to the other family, the
-%% node says so, and the dial is said; a name that resolves to neither is a
+%% dial is said by a line that says so; a name that resolves to neither is a
 %% dial refused, Error the host's reason.
 other_family(Name, Named, Family, Error) ->
     Other = case Family of inet -> inet6; inet6 -> inet end,
     case inet:getaddr(Named, Other) of
         {ok, _} ->
             {Own, Its} = case Family of inet -> {"IPv4", "IPv6"}; inet6 -> {"IPv6", "IPv4"} end,
-            ern_carrier:say_later(["the peer ", Name, " was not dialed: its network-address"
-                                   " names ", Named, ", which resolves only to ", Its,
-                                   ", and this node runs over ", Own]),
-            said;
+            {refused, {other_family, Named},
+             ["the peer ", Name, " was not dialed: its network-address names ", Named,
+              ", which resolves only to ", Its, ", and this node runs over ", Own]};
         {error, _} ->
             Error
     end.

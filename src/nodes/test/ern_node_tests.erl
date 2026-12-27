@@ -699,25 +699,39 @@ undecodable_key_test() ->
 
 %% report §12.5: a peer's public key that is no ed25519 key, which no node
 %% holds, is refused, an RSA key's and one of another curve alike, in the
-%% words the node's own key of that kind is. A regression test: the peer
-%% was taken, and never connected
+%% words the node's own key of that kind is; and so is one whose algorithm
+%% is ed25519's and whose bytes are not the one form a node's own key has,
+%% of 31 bytes or of none, with parameters, with its length in the long
+%% form, or with bytes after the key. A regression test: the peer was
+%% taken, and never connected, and an x25519 key's was said to be no public
+%% key
 not_ed25519_key_test() ->
     Dir = made(),
     Conf = filename:join(Dir, "ernest.conf"),
     Key = filename:join(Dir, "private-key.pem"),
     {ok, Own} = file:read_file(Key),
     RsaKey = public_key:generate_key({rsa, 2048, 65537}),
-    CurveKeys = [public_key:generate_key({namedCurve, Curve}) || Curve <- [secp256r1, ed448]],
+    CurveKeys = [public_key:generate_key({namedCurve, Curve})
+                 || Curve <- [secp256r1, ed448, x25519]],
     Publics = [#'RSAPublicKey'{modulus = RsaKey#'RSAPrivateKey'.modulus,
                                publicExponent = RsaKey#'RSAPrivateKey'.publicExponent}
                | [{#'ECPoint'{point = Point}, Curve}
                   || #'ECPrivateKey'{publicKey = Point, parameters = Curve} <- CurveKeys]],
+    Point = binary:copy(<<7>>, 32),
+    Algorithm = <<48, 5, 6, 3, 43, 101, 112>>,
+    Malformed = [<<48, 41, Algorithm/binary, 3, 32, 0, (binary:part(Point, 0, 31))/binary>>,
+                 <<48, 10, Algorithm/binary, 3, 1, 0>>,
+                 <<48, 44, 48, 7, 6, 3, 43, 101, 112, 5, 0, 3, 33, 0, Point/binary>>,
+                 <<48, 129, 42, Algorithm/binary, 3, 33, 0, Point/binary>>,
+                 <<48, 42, Algorithm/binary, 3, 33, 0, Point/binary, 0, 0>>],
+    Entries = [public_key:pem_entry_encode('SubjectPublicKeyInfo', Public) || Public <- Publics]
+        ++ [{'SubjectPublicKeyInfo', Der, not_encrypted} || Der <- Malformed],
     [begin
-         Pem = public_key:pem_encode([public_key:pem_entry_encode('SubjectPublicKeyInfo', Public)]),
+         Pem = public_key:pem_encode([Entry]),
          with(Dir, #{<<"peers">> => [#{<<"name">> => <<"store">>, <<"public-key">> => Pem}]}),
          ?assertEqual(Conf ++ ": peer \"store\"'s public-key is not an ed25519 key",
                       refusal(fun() -> ern_node:read(Dir) end))
-     end || Public <- Publics],
+     end || Entry <- Entries],
     with(Dir, #{}),
     [begin
          Entry = public_key:pem_entry_encode('PrivateKeyInfo', Private),

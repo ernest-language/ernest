@@ -4,7 +4,7 @@
 %% test/ern_nodes_tests.erl's.
 -module(ern_carrier_tests).
 
--export([dialed_at_a_full_port_table/0]).
+-export([counted_at_a_full_table/0, dialed_at_a_full_port_table/0]).
 
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("public_key/include/public_key.hrl").
@@ -191,14 +191,18 @@ listed_test() ->
 %% host the process that dialed recorded as it asked the peer's address,
 %% the process the connection's own monitors, and refuses another listed
 %% key, the node saying which peer answered the dial of which, and a key
-%% not listed, the node saying whose dial it answered; a check that finds
-%% no process that dialed refuses the key, saying so, and fails in nothing
-%% of the host's. A regression test: a listed key was taken for any peer
-%% dialed, a check that found none that had dialed raised a badmatch, and
-%% the line of a key not listed named no peer; test/ern_nodes_tests.erl's
-%% answered_by_another_key_test_ dials through the host's TLS
+%% not listed, the node saying whose dial it answered, once where the next
+%% dial fails for the same. A check that finds a process that dialed no
+%% host refuses the key, saying so, and fails in nothing of the host's; and
+%% one whose dial has ended, as the host ends one of two nodes' dials of
+%% each other, refuses it and says nothing.
+%%
+%% A regression test: a listed key was taken for any peer dialed, a check
+%% that found none that had dialed raised a badmatch, the line of a key not
+%% listed named no peer, and a dial that had ended was said to be not known;
+%% test/ern_nodes_tests.erl's answered_by_another_key_test_ dials through
+%% the host's TLS
 dialed_test() ->
-    Own = configured(),
     Peer = configured(),
     Other = configured(),
     Stranger = configured(),
@@ -207,43 +211,55 @@ dialed_test() ->
                    address = {{127, 0, 0, 1}, 8654}},
              #peer{name = <<"desk">>, public_key = Other#configuration.public_key,
                    address = {{127, 0, 0, 1}, 8655}}],
-    ok = ern_carrier:list(Own#configuration{peers = Peers}),
     Dialed = ern_carrier:host(Peer#configuration.public_key),
-    %% the process that dials, outside the run, waits until the run ends
-    Dialer = spawn(fun() ->
-                       {ok, _, 8654, _} = ern_epmd:address_please("ernest", Dialed, inet),
-                       Self ! dialing,
-                       receive done -> ok end
-                   end),
-    receive dialing -> ok end,
-    Main = fun() ->
-                   Checked = fun(Certificate) ->
-                                 MonitorRef = erlang:monitor(process, Dialer),
-                                 Verified = ern_carrier:verify(Certificate,
-                                                               {bad_cert, selfsigned_peer},
-                                                               client),
-                                 erlang:demonitor(MonitorRef),
-                                 Verified
-                             end,
-                   Self ! {verified, [Checked(certificate(Node))
-                                      || Node <- [Peer, Other, Stranger]]},
-                   Self ! {unknown, [ern_carrier:verify(certificate(Node),
-                                                        {bad_cert, selfsigned_peer}, client)
-                                     || Node <- [Peer, Stranger]]}
-           end,
-    Said = fun(Bytes) -> Self ! {said, Bytes} end,
-    ?assertEqual(ok, ern_rt:run_main(Main, <<"main">>, #{stdout => Said, stderr => Said})),
-    Dialer ! done,
-    ?assertEqual({verified, [{valid, client}, {fail, not_dialed}, {fail, not_listed}]},
-                 receive {verified, _} = Verified -> Verified end),
-    ?assertEqual({unknown, [{fail, not_dialed}, {fail, not_listed}]},
-                 receive {unknown, _} = Unknown -> Unknown end),
+    Dials = fun() -> {ok, _, 8654, _} = ern_epmd:address_please("ernest", Dialed, inet) end,
+    DialsNone = fun() -> ok end,
+    Lines = ern_gateway_tests:lines(
+              Peers,
+              fun() ->
+                  Self ! {verified,
+                          [verified(Dials, living, Node) || Node <- [Peer, Other, Stranger,
+                                                                     Stranger]],
+                          [verified(DialsNone, living, Node) || Node <- [Peer, Stranger]],
+                          [verified(Dials, ended, Node) || Node <- [Peer, Other, Stranger]]}
+              end),
+    {verified, Known, Unknown, Ended} = receive {verified, _, _, _} = Verified -> Verified end,
+    ?assertEqual([{valid, client}, {fail, not_dialed}, {fail, not_listed}, {fail, not_listed}],
+                 Known),
+    ?assertEqual([{fail, not_dialed}, {fail, not_listed}], Unknown),
+    ?assertEqual([{fail, not_dialed}, {fail, not_dialed}, {fail, not_listed}], Ended),
     Unlisted = "a node with the key " ++ digest(Stranger#configuration.public_key)
                ++ " was refused: no peer has its key",
-    [?assertEqual({said, iolist_to_binary([Line, "\n"])}, receive {said, _} = Heard -> Heard end)
-     || Line <- ["the peer desk was refused: it answered the dial of the peer store",
-                 Unlisted ++ "; it answered the dial of the peer store",
-                 "the peer store was refused: the dial it answered is not known", Unlisted]].
+    ?assertEqual([iolist_to_binary(Line)
+                  || Line <- ["the peer desk was refused: it answered the dial of the peer store",
+                              Unlisted ++ "; it answered the dial of the peer store",
+                              "the peer store was refused: the dial it answered is not known",
+                              Unlisted]],
+                 Lines).
+
+%% What the rule answers of Node's certificate on the client's side, run as
+%% the host's TLS runs it, in a process that monitors the one that ran
+%% Dials, which lives or has ended.
+verified(Dials, State, Node) ->
+    Self = self(),
+    Dialer = spawn(fun() ->
+                       _ = Dials(),
+                       Self ! {dialing, erlang:self()},
+                       receive done -> ok end
+                   end),
+    receive {dialing, Dialer} -> ok end,
+    spawn(fun() ->
+              MonitorRef = erlang:monitor(process, Dialer),
+              case State of
+                  living -> ok;
+                  ended -> Dialer ! done, receive {'DOWN', MonitorRef, process, _, _} -> ok end
+              end,
+              Self ! {answered, ern_carrier:verify(certificate(Node), {bad_cert, selfsigned_peer},
+                                                   client)}
+          end),
+    Answer = receive {answered, Answered} -> Answered end,
+    Dialer ! done,
+    Answer.
 
 %% report §12.5: the lines a node says of its connections: a peer connected,
 %% by its name, or by its key's digest where it is not listed; a peer lost,
@@ -325,10 +341,36 @@ handshake_name_escaped_test() ->
                    " release or build of ern or another major release of OTP\n">>,
                  iolist_to_binary(?capturedOutput)).
 
+%% report §12.5: the host's own report of a process that crashed as it shook
+%% hands with a peer is not written, and one of any other process is. A
+%% dial that a full table of processes left no room to time, the host's
+%% first step, ends before the gateway watches it, and is said by a line
+%% that names no peer. Written with the code
+handshake_crash_test() ->
+    Timer = {dist_util, start_timer, 1, []},
+    Filtered = fun(Reason) ->
+                   ern_carrier:filter(#{msg => {"Error in process ~p on node ~p with exit value:~n"
+                                                "~p~n", [self(), node(), Reason]}}, [])
+               end,
+    Dial = {inet_tls_dist, do_setup, 7, []},
+    Lines = ern_gateway_tests:lines(
+              [],
+              fun() ->
+                  ?assertEqual(stop, Filtered({{badmatch, {error, enotconn}}, [Dial]})),
+                  ?assertEqual(stop, Filtered({system_limit,
+                                               [Timer, {inet_tls_dist, do_accept, 7, []}]})),
+                  ?assertEqual(ignore, Filtered({system_limit, [{erlang, spawn, 1, []}]})),
+                  ?assertEqual(ignore, Filtered(shutdown)),
+                  ?assertEqual(stop, Filtered({system_limit, [Timer, Dial]}))
+              end),
+    ?assertEqual([<<"a connection was refused: this node's table of processes is full">>], Lines).
+
 %% report §12.5, §8.7: a reload says that it read the file, and then each
-%% peer removed, each added and each renamed, so that a peer whose key
-%% changed is said removed and then added under its one name. A regression
-%% test: it was said added and then removed, as if it were gone
+%% peer removed, each renamed and each added, so that a peer whose key
+%% changed is said removed and then added under its one name, and one added
+%% under the name another left is said after that one's new name. A
+%% regression test: a peer whose key changed was said added and then
+%% removed, as if it were gone, and the renames came last
 reload_lines_test() ->
     #configuration{config_dir = Dir} = Own = configured(),
     [Store, StoreAgain, Desk, Till, Gate] =
@@ -340,7 +382,7 @@ reload_lines_test() ->
                 <<"public-key">> =>
                     public_key:pem_encode([{'SubjectPublicKeyInfo', Key, not_encrypted}])}
               || {Name, Key} <- [{<<"store">>, StoreAgain}, {<<"counter">>, Till},
-                                 {<<"gate">>, Gate}]],
+                                 {<<"till">>, Gate}]],
     ok = file:write_file(filename:join(Dir, "ernest.conf"),
                          json:encode(#{<<"listen">> => <<"0.0.0.0:8654">>, <<"peers">> => Listed})),
     Self = self(),
@@ -352,8 +394,8 @@ reload_lines_test() ->
     ?assertEqual(ok, ern_rt:run_main(Main, <<"main">>, #{stdout => Said, stderr => Said})),
     [?assertEqual({said, <<Line/binary, "\n">>}, receive {said, _} = Got -> Got end)
      || Line <- [<<"ernest.conf was read again">>, <<"the peer store was removed">>,
-                 <<"the peer desk was removed">>, <<"the peer store was added">>,
-                 <<"the peer gate was added">>, <<"the peer till is now named counter">>]].
+                 <<"the peer desk was removed">>, <<"the peer till is now named counter">>,
+                 <<"the peer store was added">>, <<"the peer till was added">>]].
 
 %% report §12.5: a reload whose reading fails with anything but a refusal,
 %% as a failure of the runtime's helper would, is refused, the node saying
@@ -479,6 +521,42 @@ counted_lines_test() ->
     ?assertEqual(Lines([First(unlisted)]), Heard(1)),
     ?assertEqual(none, receive {said, _} = Late -> Late after 0 -> none end).
 
+%% report §12.5: at a full table of processes, which leaves no room for the
+%% process that ends a count, each line of a kind is said and none counted;
+%% once there is room, the next is said and those after it counted. A
+%% regression test, written after the code
+counted_at_a_full_table_test_() ->
+    {timeout, 60,
+     fun() ->
+         ?assertEqual({[uncounted, uncounted, counting, counted],
+                       <<"the table fills\nat a full table\nstill full\nwith room\n">>},
+                      ern_helpers:in_a_small_host(?MODULE, counted_at_a_full_table, []))
+     end}.
+
+%% The program of counted_at_a_full_table_test_, run in its host: what each
+%% call answers, and the lines said.
+-spec counted_at_a_full_table() -> {[atom()], binary()}.
+counted_at_a_full_table() ->
+    Device = ern_helpers:device(),
+    ok = ern_job_line:set_error_device(Device),
+    Counts = ern_carrier:counts(),
+    Count = fun(Line) ->
+                case ern_carrier:counted(unlisted, Line, Counts, 60000) of
+                    {counting, _} -> counting;
+                    Answer -> Answer
+                end
+            end,
+    %% the process that says the lines, started while there is room
+    ok = ern_carrier:say_later("the table fills"),
+    Filling = ern_helpers:filled_table(),
+    Full = [Count(Line) || Line <- ["at a full table", "still full"]],
+    MonitorRefs = [erlang:monitor(process, Process) || Process <- Filling],
+    [exit(Process, kill) || Process <- Filling],
+    [receive {'DOWN', MonitorRef, process, _, _} -> ok end || MonitorRef <- MonitorRefs],
+    Roomy = [Count(Line) || Line <- ["with room", "counted"]],
+    ok = ern_rt:wait_for_later(),
+    {Full ++ Roomy, ern_helpers:device_bytes(Device)}.
+
 %% report §12.5: a peer's name is resolved at each dial, where its family is
 %% checked: a name that resolves only to the other family fails the dial
 %% as a refused one does, and the node says why; an address is given as it
@@ -486,7 +564,6 @@ counted_lines_test() ->
 %% from the reading of the configuration. The host's own table of hosts
 %% gives the name, for the test's run alone
 dial_family_test() ->
-    Own = configured(),
     Peer = configured(),
     Other = configured(),
     Peers = [#peer{name = <<"store">>, public_key = Peer#configuration.public_key,
@@ -497,31 +574,26 @@ dial_family_test() ->
     ok = inet_db:add_host({0, 0, 0, 0, 0, 0, 0, 1}, ["only6.ernest.invalid"]),
     ok = inet_db:set_lookup([file | Lookup]),
     Self = self(),
-    Main = fun() ->
-                   ok = ern_carrier:list(Own#configuration{peers = Peers}),
-                   %% the host's distribution dials from a process of its own; here
-                   %% the entry process waits on the host's resolver, the host's
-                   %% work, which the deadlock detector reads on top of its stack
-                   %% (report §8.6)
-                   Dial = fun(#configuration{public_key = Key}, Family) ->
-                                  ern_epmd:address_please("ernest", ern_carrier:host(Key), Family)
-                          end,
-                   Self ! {dialed, Dial(Peer, inet), Dial(Peer, inet6), Dial(Other, inet)}
+    Dial = fun(#configuration{public_key = Key}, Family) ->
+               ern_epmd:address_please("ernest", ern_carrier:host(Key), Family)
            end,
-    Said = fun(Bytes) -> Self ! {said, Bytes} end,
-    try
-        ?assertEqual(ok, ern_rt:run_main(Main, <<"main">>, #{stdout => Said, stderr => Said}))
-    after
-        ok = inet_db:set_lookup(Lookup),
-        ok = inet_db:del_host({0, 0, 0, 0, 0, 0, 0, 1})
-    end,
+    Lines = try
+                ern_gateway_tests:lines(
+                  Peers,
+                  fun() ->
+                      Self ! {dialed, Dial(Peer, inet), Dial(Peer, inet6), Dial(Other, inet)}
+                  end)
+            after
+                ok = inet_db:set_lookup(Lookup),
+                ok = inet_db:del_host({0, 0, 0, 0, 0, 0, 0, 1})
+            end,
     ?assertMatch({dialed, {error, _}, {ok, {0, 0, 0, 0, 0, 0, 0, 1}, 8654, _},
                   {ok, {127, 0, 0, 1}, 8655, _}},
                  receive {dialed, _, _, _} = Dialed -> Dialed end),
-    ?assertEqual({said, <<"the peer store was not dialed: its network-address names"
-                          " only6.ernest.invalid, which resolves only to IPv6, and this node runs"
-                          " over IPv4\n">>},
-                 receive {said, _} = Line -> Line end).
+    ?assertEqual([<<"the peer store was not dialed: its network-address names"
+                    " only6.ernest.invalid, which resolves only to IPv6, and this node runs"
+                    " over IPv4">>],
+                 Lines).
 
 %% report §12.5: a peer's name looked up first at a full table of ports
 %% fails the dial with the limit, and once there is room the name is looked

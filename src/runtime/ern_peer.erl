@@ -821,8 +821,8 @@ started_here(Kind, Unit, Foreigns, Site, Asked) ->
                 {answered, system_limit} -> {{failed, ern_io:limited()}, ok};
                 none -> {{failed, 'Unreachable'}, ok}
             end;
-        Lacked ->
-            not_loaded(Kind, Site, Lacked)
+        Lack ->
+            not_loaded(Kind, Site, Lack)
     end.
 
 %% Report §8.7, §12.5, §11.2: the `NotLoaded` that carries what this node
@@ -938,8 +938,8 @@ reach_lacked(Bindings, Foreigns) ->
                 [] -> none;
                 [Binding | _] -> absent(Binding)
             end;
-        Lacked ->
-            Lacked
+        Lack ->
+            Lack
     end.
 
 %% Report §12.7: what this node lacks of a foreign declaration's
@@ -1112,7 +1112,7 @@ lacked_host_function(Called, QualifiedName) ->
 
 %% The first of what was asked after that this node lacks, or none.
 first_lacked(Asked) ->
-    case [Lacked || Lacked <- Asked, Lacked =/= none] of
+    case [Lack || Lack <- Asked, Lack =/= none] of
         [] -> none;
         [First | _] -> First
     end.
@@ -1125,7 +1125,7 @@ first_lacked(Asked) ->
 linked_to_fault(#foreign_function{host_module = HostModule} = Declaration, Named) ->
     case foreign_lacked(Declaration) of
         none -> {arrived_without, Named, host_name(HostModule)};
-        Lacked -> Lacked
+        Lack -> Lack
     end.
 
 %% A binding of the reach without its value here, as what this node lacked.

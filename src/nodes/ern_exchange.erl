@@ -87,8 +87,8 @@
 -define(NO_LONGER_HELD, <<"the spawner's node no longer holds the function's reach">>).
 
 %% Report §12.7: why the node did not start a spawn whose time ran out before
-%% the reach of its function arrived.
--define(TIMED_OUT, <<"its time ran out before the function's reach arrived">>).
+%% the reach of its function and the code it lacked had arrived.
+-define(TIMED_OUT, <<"its time ran out before the function's reach and code arrived">>).
 
 %% An exchange this node asked a peer for, under the reference its frames
 %% carry: the identity it asks the reach of; the node asked, the spawner's

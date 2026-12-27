@@ -244,7 +244,7 @@ It follows no link at `ernest.pid`, and one that starts and finds a link there r
 - that a living connection was replaced by another from the same node;
 - what a reload did.
 
-An attached shell's own node says nothing of the end or the loss of the node its session runs on, nor of a dial of it that fails (§11.2).
+An attached shell's own node says nothing of the end or the loss of the node its session runs on, nor of a dial of it that fails (§11.2). A dial of it that a refusal of its own tells of is said by that line.
 
 Each line names the peer by its name in `ernest.conf`, by its key's digest where it is not listed, and by the address its connection came from where the node refused the connection before the TLS handshake gave the key: `a connection from 10.0.0.7:53114 was refused: this node's table of processes is full`. A node refused for a name its key does not give is named by the name it gave, `a node named ghost@node.ernest was refused: its key gives another name`.
 

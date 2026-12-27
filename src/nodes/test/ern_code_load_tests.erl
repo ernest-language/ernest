@@ -446,17 +446,22 @@ latched(Site, Said) ->
     "    Io.println(\"" ++ Said ++ "\")\n"
     "}\n".
 
-%% The first lines of a main that spawns loads: `loading`, a load whose
-%% answer it prints, and `waiting`, whether each process waits for a load,
-%% for its turn or its evaluator. Main's latch is spawned on line 11.
-loads_head() ->
-    "fn loading(path : String) : Unit =\n"
-    "    Io.println(Io.show(Code.load(Path(path))))\n\n"
+%% An Ernest function of `Test.reaches`: whether each process waits for a
+%% load, for its turn or its evaluator, Calling with no callee and no limit
+%% (Appendix E.21).
+waiting() ->
     "fn waiting(statuses : List(Process.Status)) : Bool =\n"
     "    List.all(statuses, fn(status) = match status.activity {\n"
     "        Process.Calling(callee = None, limited = false) -> true\n"
     "      | _ -> false\n"
-    "    })\n\n"
+    "    })\n\n".
+
+%% The first lines of a main that spawns loads: `loading`, a load whose
+%% answer it prints, and waiting/0. Main's latch is spawned on line 11.
+loads_head() ->
+    "fn loading(path : String) : Unit =\n"
+    "    Io.println(Io.show(Code.load(Path(path))))\n\n" ++
+    waiting() ++
     "export fn main() : Unit = {\n"
     "    let latch = Process.fromAddress(spawn(fn() : Unit receiving Unit ="
     " receive { _ -> Unit }));\n".
@@ -580,12 +585,8 @@ load_caller_restarts_waiting_test() ->
                  "fn faulting() : Unit receiving FailMsg =\n"
                  "    receive {\n"
                  "        Fail -> fault(\"asked to fault\")\n"
-                 "    }\n\n"
-                 "fn waiting(statuses : List(Process.Status)) : Bool =\n"
-                 "    List.all(statuses, fn(status) = match status.activity {\n"
-                 "        Process.Calling(callee = None, limited = false) -> true\n"
-                 "      | _ -> false\n"
-                 "    })\n\n"
+                 "    }\n\n" ++
+                 waiting() ++
                  "fn loading(entry : Address(Msg)) : Unit = {\n"
                  "    send(entry, Asking);\n"
                  "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/asked.erc\"))));\n"
@@ -641,12 +642,8 @@ load_fault_frees_the_next_test() ->
                          ++ Lib ++ "/turn/" ++ Module ++ ".erc\")))))"
              end,
     Main = write(Dir, "main.ern",
-                 "type Msg = First(Either(Io.Error, Unit)) | Second(Either(Io.Error, Unit))\n\n"
-                 "fn waiting(statuses : List(Process.Status)) : Bool =\n"
-                 "    List.all(statuses, fn(status) = match status.activity {\n"
-                 "        Process.Calling(callee = None, limited = false) -> true\n"
-                 "      | _ -> false\n"
-                 "    })\n\n"
+                 "type Msg = First(Either(Io.Error, Unit)) | Second(Either(Io.Error, Unit))\n\n" ++
+                 waiting() ++
                  "export fn main() : Unit receiving Msg = {\n"
                  "    let latch = Process.fromAddress(spawn(fn() : Unit receiving Unit ="
                  " receive { _ -> Unit }));\n"
@@ -852,6 +849,42 @@ load_within_made_again_test() ->
                      <<"Right(8)">>],
                  ran(filename:rootname(Main) ++ ".erc", ["--load-path", Lib])).
 
+%% Appendix E.28, report §8.5: a load within a load that faults leaves each
+%% binding it evaluated without a value, and the load around it goes on and
+%% evaluates it at its module's turn: Top uses Early and Low, Early's
+%% binding loads Mid, which uses Low, and Mid's binding faults, so that
+%% Low's binding is evaluated within Mid's load and again at Low's turn. A
+%% regression test, written after the code
+load_within_faulted_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "turn/low.ern",
+          "export let base : Int = {\n"
+          "    Io.println(\"Low's bindings evaluated\");\n"
+          "    7\n"
+          "}\n"),
+    write(Lib, "turn/mid.ern", "export let value : Int = Low.base / List.size([])\n"),
+    write(Lib, "turn/early.ern",
+          "export let loaded : Unit =\n"
+          "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/mid.erc\"))))\n"),
+    write(Lib, "turn/top.ern",
+          "let said : Unit = {\n"
+          "    let _ = Early.loaded;\n"
+          "    Io.println(\"Top: \" <> Int.toString(Low.base))\n"
+          "}\n"),
+    [built(Lib, Module) || Module <- ["turn/low.ern", "turn/mid.ern", "turn/early.ern",
+                                      "turn/top.ern"]],
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit =\n"
+                 "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/top.erc\"))))\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual([<<"Low's bindings evaluated">>,
+                  <<"Left(Io.Other(\"Turn.Mid.value:1 faulted: division by zero\"))">>,
+                  <<"Low's bindings evaluated">>,
+                  <<"Top: 7">>,
+                  <<"Right(Unit)">>],
+                 ran(filename:rootname(Main) ++ ".erc")).
+
 %% Appendix E.28: a binding that loads its own module's file is refused
 %% `NotLoaded`, since the module's bindings are being evaluated, and the
 %% load around it goes on. Written before the fix: each load within
@@ -885,11 +918,7 @@ load_by_a_process_a_binding_started_test() ->
           "let started : Unit = Io.println(\"Inner's bindings evaluated\")\n"),
     Inner = "Code.load(Path(\"" ++ Lib ++ "/turn/inner.erc\"))",
     write(Lib, "turn/spawner.ern",
-          "fn waiting(statuses : List(Process.Status)) : Bool =\n"
-          "    List.all(statuses, fn(status) = match status.activity {\n"
-          "        Process.Calling(callee = None, limited = false) -> true\n"
-          "      | _ -> false\n"
-          "    })\n\n"
+          waiting() ++
           "let started : Unit = {\n"
           "    let loader = Process.fromAddress(spawn(fn() = Io.println(Io.show(" ++ Inner
           ++ "))));\n"
@@ -970,11 +999,7 @@ start_is_a_load_test() ->
     built(Dir, "base.ern"),
     built(Dir, "user.ern"),
     write(Dir, "starts.ern",
-          "fn waiting(statuses : List(Process.Status)) : Bool =\n"
-          "    List.all(statuses, fn(status) = match status.activity {\n"
-          "        Process.Calling(callee = None, limited = false) -> true\n"
-          "      | _ -> false\n"
-          "    })\n\n"
+          waiting() ++
           "fn loading() : Unit = {\n"
           "    let answer = Io.show(" ++ Later ++ ");\n"
           "    Io.println(\"the process: \\{answer}\")\n"

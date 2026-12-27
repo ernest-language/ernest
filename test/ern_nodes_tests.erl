@@ -576,7 +576,8 @@ private_mailbox_reached(Base) ->
 %% report §12.5: where both dial at once, one connection is kept. Nodes a
 %% and b, each listing the other with its address, are told to dial at
 %% once; each dial answers that the peer connected, and each node says the
-%% other connected once, and nothing of a connection replaced
+%% other connected once, and nothing of a connection replaced, nor of the
+%% dial that was not kept, which is no refusal
 dialed_at_once_test_() ->
     ern_harness:nodes_test({waits, 9}, fun dialed_at_once/1).
 
@@ -598,7 +599,85 @@ dialed_at_once(Base) ->
      || Out <- [OutA, OutB]],
     [?assertEqual(1, length(string:split(Err, Line, all)) - 1)
      || {Err, Line} <- [{ErrA, "the peer b connected"}, {ErrB, "the peer a connected"}]],
-    [?assertEqual(nomatch, string:find(Err, "replaced")) || Err <- [ErrA, ErrB]].
+    [?assertEqual(nomatch, string:find(Err, Words))
+     || Err <- [ErrA, ErrB], Words <- ["replaced", "was refused", "was not reached"]].
+
+%% report §12.5: a peer's name is resolved once at each dial, in the
+%% process that dials, and a lookup that nothing answers fails the dial as a
+%% peer that does not answer does, the node saying so. The host's resolver
+%% asks a server of the test's, on the loopback: one that answers with the
+%% loopback, where nothing listens on the port, is asked once by one dial;
+%% and one that takes each question and answers none is given up. A
+%% regression test, written after the code: one dial asked twice
+looked_up_test_() ->
+    ern_harness:nodes_test({waits, 5, ?DIAL_MS}, fun looked_up/1).
+
+looked_up(Base) ->
+    Port = ern_harness:free_port(),
+    A = ern_harness:made(Base, "a", none),
+    B = ern_harness:made(Base, "b", none),
+    ern_harness:lists(A, [{"b", B, Port}]),
+    Named = "b.peers.test:" ++ integer_to_list(Port),
+    ern_harness:edit(A, fun(#{<<"peers">> := [Peer]} = Conf) ->
+                            Conf#{<<"peers">> := [Peer#{<<"network-address">> =>
+                                                            list_to_binary(Named)}]}
+                        end),
+    Program = ern_harness:program(filename:join(Base, "build")),
+    Lookups = fun(IsAnswering) ->
+                  {ok, Server} = gen_udp:open(0, [binary, {ip, {127, 0, 0, 1}}, {active, false}]),
+                  {ok, ServerPort} = inet:port(Server),
+                  Asked = names_served(Server, IsAnswering),
+                  Settings = filename:join(Base, "inetrc"),
+                  ok = file:write_file(Settings, ["{lookup, [dns]}.\n{resolv_conf, \"\"}.\n"
+                                                  "{hosts_file, \"\"}.\n"
+                                                  "{nameserver, {127, 0, 0, 1}, ",
+                                                  integer_to_list(ServerPort), "}.\n"]),
+                  {_, Wait} = ern_harness:launched(A, ["ERL_INETRC=", Settings, " ", ?ERN,
+                                                       " run --config-dir ", A, " ", Program,
+                                                       " utilization b"]),
+                  ?assertEqual(0, Wait()),
+                  {Out, Err} = ern_harness:said(A),
+                  ?assertEqual("utilization: Left(Io.Unreachable)\n", Out),
+                  {Asked(), re:replace(Err, ern_helpers:line_stamp(), "", [{return, list}])}
+              end,
+    ?assertEqual({1, "the peer b was not reached: connection refused\n"}, Lookups(true)),
+    {Asked, Said} = Lookups(false),
+    ?assert(Asked > 0),
+    ?assertEqual("the peer b was not reached: it did not answer\n", Said).
+
+%% A server of names on the socket Server, which answers each question with
+%% the loopback's address, the host's for the machine's own name among them,
+%% but one for the peer's name with nothing where not IsAnswering. It serves
+%% until the function answered is called, which answers how many times the
+%% peer's name was asked for, and closes the socket. The server begins once
+%% the socket is its own, since the host ends the handover by making the
+%% socket passive again.
+names_served(Server, IsAnswering) ->
+    Self = self(),
+    Serving = spawn(fun() -> receive go -> named(Server, IsAnswering, 0) end end),
+    ok = gen_udp:controlling_process(Server, Serving),
+    Serving ! go,
+    fun() ->
+        Serving ! {asked, Self},
+        receive {asked, Serving, Count} -> Count end
+    end.
+
+named(Server, IsAnswering, Count) ->
+    ok = inet:setopts(Server, [{active, once}]),
+    receive
+        {udp, Server, Address, Port, <<Id:16, _:80, Asked/binary>>} ->
+            [Name, _] = binary:split(Asked, <<0>>),
+            IsPeer = Name =:= <<1, "b", 5, "peers", 4, "test">>,
+            Question = binary:part(Asked, 0, byte_size(Name) + 5),
+            (IsAnswering orelse not IsPeer) andalso
+                gen_udp:send(Server, Address, Port,
+                             <<Id:16, 16#8180:16, 1:16, 1:16, 0:16, 0:16, Question/binary,
+                               16#C00C:16, 1:16, 1:16, 0:32, 4:16, 127, 0, 0, 1>>),
+            named(Server, IsAnswering, case IsPeer of true -> Count + 1; false -> Count end);
+        {asked, Test} ->
+            ok = gen_udp:close(Server),
+            Test ! {asked, self(), Count}
+    end.
 
 %% report §12.5: a node says the address and the port it listens on, once
 %% at every start: one whose `listen` names port 0 the port the host picks,
@@ -3148,11 +3227,12 @@ spawn_on_peer(Base) ->
 %% report Appendix E.0 rule 8, E.27: a spawn, a monitored spawn, a compute
 %% on a peer named or picked and a utilization given 0 or less have run out
 %% as they begin: each answers `Left(Timeout)`, and nothing is sent, so
-%% that the peer runs none of the functions; a name that is no peer's
-%% answers `Left(NotListed)` first. A regression test: each was sent, and
-%% the peer started what it was asked
+%% that the peer runs none of the functions, and a node that asks nothing
+%% else dials no peer; a name that is no peer's answers `Left(NotListed)`
+%% first. A regression test: each was sent, and the peer started what it was
+%% asked
 given_no_time_test_() ->
-    ern_harness:nodes_test({waits, 6}, fun given_no_time/1).
+    ern_harness:nodes_test({waits, 8}, fun given_no_time/1).
 
 given_no_time(Base) ->
     PortStore = ern_harness:free_port(),
@@ -3185,9 +3265,32 @@ fn asked(name : String, ms : Int) : Unit receiving Msg = {
     Io.println(\"utilization: \" <> Io.show(Peer.utilization(name, ms)))
 }
 
+// The connections the host holds or has begun, once it has taken every dial
+// this process asked it for: the process that makes them answers a call after
+// what came before it.
+fn connections() : Int = {
+    let _ = ticktime();
+    tableInfo(Foreign.atom(\"sys_dist\"), Foreign.atom(\"size\"))
+}
+
+foreign fn ticktime() : Foreign.Term = \"net_kernel:get_net_ticktime/0\"
+
+foreign fn tableInfo(table : Foreign.Term, item : Foreign.Term) : Int = \"ets:info/2\"
+
+// Given `unasked`, all of it with no time and nothing else.
+export fn main() : Unit receiving Msg =
+    match Os.arguments {
+        [\"unasked\"] -> {
+            let before = connections();
+            asked(\"store\", 0);
+            Io.println(\"dialed: \" <> Int.toString(connections() - before))
+        }
+      | _ -> timed()
+    }
+
 // Once the desk holds the store's utilization, which a picked compute needs,
 // all of it with no time, and then a compute that has some.
-export fn main() : Unit receiving Msg = {
+fn timed() : Unit receiving Msg = {
     match Peer.utilization(\"store\", waitMs()) {
         Right(_) -> Unit
       | Left(error) -> Io.println(\"no store: \" <> Io.show(error))
@@ -3204,7 +3307,10 @@ export fn main() : Unit receiving Msg = {
     0 = ern_harness:built(["--build-root", filename:join(Base, "build"), Source]),
     WaitStore = ern_harness:start(Store, filename:join([Base, "build", "store.erc"]), []),
     ern_harness:prints(Store, "ready"),
-    ?assertEqual(0, (ern_harness:start(Desk, filename:join([Base, "build", "desk.erc"]), []))()),
+    DeskProgram = filename:join([Base, "build", "desk.erc"]),
+    ?assertEqual(0, (ern_harness:start(Desk, DeskProgram, ["unasked"]))()),
+    {Unasked, _} = ern_harness:said(Desk),
+    ?assertEqual(0, (ern_harness:start(Desk, DeskProgram, []))()),
     ern_harness:stop(Store, WaitStore),
     {Out, _} = ern_harness:said(Desk),
     {StoreOut, _} = ern_harness:said(Store),
@@ -3212,6 +3318,7 @@ export fn main() : Unit receiving Msg = {
                 [Asking ++ ": Left(Io." ++ Error ++ ")"
                  || Asking <- ["spawn", "monitored", "compute", "utilization"]]
             end,
+    ?assertEqual(Asked("Timeout") ++ ["dialed: 0", ""], string:split(Unasked, "\n", all)),
     ?assertEqual(Asked("Timeout") ++ Asked("Timeout") ++ Asked("NotListed")
                  ++ ["picked: Left(Io.Timeout)", "last: Right(Unit)", ""],
                  string:split(Out, "\n", all)),
@@ -4928,6 +5035,119 @@ reload_key(Base) ->
                                           ".*the peer b was added\n")),
     ?assertMatch({match, _}, re:run(ErrA, "the node [0-9a-f]+ was lost: it closed\n")).
 
+%% report §8.7, §12.5: a peer that a reload removes, or whose key it
+%% replaces, as the peer shakes hands with the node is refused, and nothing
+%% it sends then is answered. The test holds b's key and shakes hands in b's
+%% place: b dials a, a sends its challenge, and a's reload, once a has said
+%% that b was removed, has ended the connection before b answers the
+%% challenge. Node a says that no peer has b's key, and of no node that it
+%% connected. Written with the code
+reload_shaking_accepted_test_() ->
+    ern_harness:nodes_test({waits, 12}, fun reload_shaking_accepted/1).
+
+reload_shaking_accepted(Base) ->
+    PortA = ern_harness:free_port(),
+    {A, B, Changes} = shaking_nodes(Base, PortA, none),
+    WaitA = ern_harness:start(A, ern_harness:program(filename:join(Base, "build")), []),
+    ern_harness:prints(A, "waiting"),
+    [begin
+         {ok, Socket} = ssl:connect({127, 0, 0, 1}, PortA, shaking_options(B), ?WAIT_MS),
+         ok = ssl:send(Socket, shaking_name(B)),
+         {ok, <<"sok">>} = ssl:recv(Socket, 0, ?WAIT_MS),
+         {ok, <<$N, _:64, Challenge:32, _/binary>>} = ssl:recv(Socket, 0, ?WAIT_MS),
+         reloaded_shaking(A, Changed, Round),
+         _ = ssl:send(Socket, [<<$r, 1:32>>, erlang:md5([ern_carrier:cookie(),
+                                                       integer_to_list(Challenge)])]),
+         not_answered(Socket),
+         reloaded_again(A, B, none, Round)
+     end || {Round, Changed} <- Changes],
+    ern_harness:stop(A, WaitA),
+    {_, ErrA} = ern_harness:said(A),
+    ern_harness:has(ErrA, "a node with the key " ++ digest(B) ++ " was refused: no peer has its"
+                          " key"),
+    ?assertEqual(nomatch, string:find(ErrA, "connected")).
+
+%% report §8.7, §12.5: the same where a dials b: a has sent its name, and
+%% a's reload has ended the connection before b answers it. The dial
+%% answers that b was not reached, and a says nothing of it but that b was
+%% removed. Written with the code
+reload_shaking_dialed_test_() ->
+    ern_harness:nodes_test({waits, 14}, fun reload_shaking_dialed/1).
+
+reload_shaking_dialed(Base) ->
+    {ok, _} = application:ensure_all_started(ssl),
+    B = ern_harness:made(Base, "b", none),
+    {ok, Listener} = ssl:listen(0, [{ip, {127, 0, 0, 1}}, {reuseaddr, true} | shaking_options(B)]),
+    {ok, {_, PortB}} = ssl:sockname(Listener),
+    {A, B, Changes} = shaking_nodes(Base, none, PortB),
+    {InputA, WaitA} = ern_harness:started(A, ern_harness:program(filename:join(Base, "build")),
+                                          ["dial", ern_harness:name(B)]),
+    ern_harness:prints(A, "waiting"),
+    [begin
+         true = port_command(InputA, "\n"),
+         {ok, Accepted} = ssl:transport_accept(Listener, ?WAIT_MS),
+         {ok, Socket} = ssl:handshake(Accepted, ?WAIT_MS),
+         {ok, <<$N, _/binary>>} = ssl:recv(Socket, 0, ?WAIT_MS),
+         reloaded_shaking(A, Changed, Round),
+         <<$N, Flags:8/binary, Creation:4/binary, Name/binary>> = shaking_name(B),
+         _ = ssl:send(Socket, <<"sok">>),
+         _ = ssl:send(Socket, <<$N, Flags/binary, 1:32, Creation/binary, Name/binary>>),
+         not_answered(Socket),
+         ern_harness:prints(A, "connect: false", Round, ?WAIT_MS),
+         reloaded_again(A, B, PortB, Round)
+     end || {Round, Changed} <- Changes],
+    ok = ssl:close(Listener),
+    ern_harness:stop(A, WaitA),
+    {_, ErrA} = ern_harness:said(A),
+    [?assertEqual(nomatch, string:find(ErrA, Words))
+     || Words <- ["connected", "was refused", "was not reached"]].
+
+%% Node a, listening on PortA or on none, that lists b at PortB, and what
+%% each round's reload makes of a's peers: none, and then b with the key of
+%% a node c that never runs.
+shaking_nodes(Base, PortA, PortB) ->
+    {ok, _} = application:ensure_all_started(ssl),
+    A = ern_harness:made(Base, "a", PortA),
+    B = ern_harness:made(Base, "b", none),
+    C = ern_harness:made(Base, "c", none),
+    ern_harness:lists(A, [{"b", B, PortB}]),
+    {A, B, [{1, []}, {2, [{"b", C, PortB}]}]}.
+
+%% The TLS of the carrier with the key of the node of Dir, as the host's
+%% distribution frames the handshake.
+shaking_options(Dir) ->
+    {Certificate, Key} = ern_harness:key_files(Dir),
+    [{certfile, Certificate}, {keyfile, Key}, {verify, verify_none}, {versions, ['tlsv1.3']},
+     {packet, 4}, binary, {active, false}, {log_level, none}].
+
+%% The host's first message of the handshake: the flags a host of this
+%% release has, a creation, and the name of the node of Dir.
+shaking_name(Dir) ->
+    Name = list_to_binary(ern_harness:name(Dir)),
+    Flags = element(2, erts_internal:get_dflags()),
+    <<$N, Flags:64, 1:32, (byte_size(Name)):16, Name/binary>>.
+
+%% The reload of the round that makes Peers a's, ended.
+reloaded_shaking(A, Peers, Round) ->
+    ern_harness:lists(A, Peers),
+    ?assertMatch({0, _}, signaled("reload", A)),
+    ern_harness:seen(A, err, "the peer b was removed", Round, ?WAIT_MS).
+
+%% The reload after the round's, which lists b again, ended: where b was
+%% removed, it is added again, and where its key was replaced, it is first
+%% removed.
+reloaded_again(A, B, PortB, Round) ->
+    ern_harness:lists(A, [{"b", B, PortB}]),
+    ?assertMatch({0, _}, signaled("reload", A)),
+    ern_harness:seen(A, err, "ernest.conf was read again", 2 * Round, ?WAIT_MS).
+
+%% The connection ended by the node at its other side, in place of an
+%% answer.
+not_answered(Socket) ->
+    {error, Reason} = ssl:recv(Socket, 0, ?WAIT_MS),
+    ?assertNotEqual(timeout, Reason),
+    ssl:close(Socket).
+
 %% report §12.5, Appendix G.4: a change to `measures` at a reload starts
 %% the host's services it names, and a change that names none stops them:
 %% the node's readings answer none before, each after the first reload, and
@@ -6561,7 +6781,8 @@ lost(Dir, Wait) ->
 %% each line as the deployment guide's section 5 quotes it. Written after
 %% the code, a regression test of the refusal, and of the dial that waits
 %% (the log's *The Shell's Own Node*), whose answer was a race between the
-%% two
+%% two. The refusal is the one line: the shell's node says nothing of a dial
+%% of the node it attaches to that fails
 attach_refused_test_() ->
     ern_harness:nodes_test({waits, 6, ?DIAL_MS}, fun attach_refused/1).
 
@@ -6578,6 +6799,7 @@ attach_refused(Base) ->
                   ?assertEqual(1, Wait()),
                   {Out, Err} = ern_harness:said(Ops),
                   ?assertEqual("", Out),
+                  ?assertMatch([_, ""], string:split(Err, "\n", all)),
                   Err
               end,
     Began = erlang:monotonic_time(millisecond),
@@ -8671,7 +8893,8 @@ broken_exchange(Base) ->
     ern_harness:says(B,
                      "the peer a's spawn at Lost.late:" ++ integer_to_list(line_of(Source,
                                                                                    "late: "))
-                     ++ " was not loaded: its time ran out before the function's reach arrived"),
+                     ++ " was not loaded: its time ran out before the function's reach and code"
+                        " arrived"),
     true = port_command(InputA, "dropped\n"),
     ?assertEqual(0, WaitA()),
     Site = "Lost.late:" ++ integer_to_list(line_of(Source, "let again")),

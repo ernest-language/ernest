@@ -6,16 +6,16 @@
 %% that accepts a peer by its listed key, under the name that key gives
 %% and, on a dial, under the name dialed (verify/3, which the host's TLS
 %% calls, and dialing/1, which the port map calls); the listener started
-%% once the bindings have their values (start/2); a reload, which hangup
+%% once the bindings have their values (start/1); a reload, which hangup
 %% asks for (reload/0); the end in order, told to the peers (depart/0); and
 %% the lines a node says of its peers, one each on its standard error.
 -module(ern_carrier).
 
--export([dial_ms/0, waiting/0, boot_flags/1, name/1, host/1, cookie/0, cookie/2, start/1, list/1,
-         booted/0, configuration/0, has_config_dir/0, attaching/1, tells/0, reload/0, depart/0,
-         peer/1, verify/3, counts/0, counted/2, counted/4, dialing/1, listed/1, names_own_host/1,
-         say/1, say_later/1, say_limits/0, named/1, certified/1, table_full/1, said/1, unreached/2,
-         dial_words/1, filter/2]).
+-export([dial_ms/0, most_waiting/0, boot_flags/1, name/1, host/1, cookie/0, cookie/2, start/1,
+         list/1, booted/0, configuration/0, has_config_dir/0, attaching/1, tells/0, reload/0,
+         depart/0, peer/1, verify/3, unlisted/1, counts/0, counted/2, counted/4, dialing/1,
+         listed/1, names_own_host/1, say/1, say_later/1, say_limits/0, named/1, certified_host/1,
+         table_full/1, host_named/1, said/1, unreached/2, filter/2]).
 
 -include_lib("public_key/include/public_key.hrl").
 -include_lib("nodes/include/ern_node.hrl").
@@ -62,8 +62,8 @@ dial_ms() ->
 %% Report §12.5: the most connections whose handshake has not ended that a
 %% node holds: the one statement of it, which the acceptor reads
 %% (ern_tls_dist) and the count of those it closed says (counted/4).
--spec waiting() -> pos_integer().
-waiting() ->
+-spec most_waiting() -> pos_integer().
+most_waiting() ->
     128.
 
 %%
@@ -302,8 +302,9 @@ has_config_dir() ->
 %% on the carrier, none where no peer is listed so: it tells no peer how
 %% busy it is, so that no compute that names no node runs on it (tells/0),
 %% and says nothing of the end or the loss of the node its session runs on,
-%% which the shell's own line says (said/1). Put once, by the shell's job,
-%% once the node's configuration is listed and before anything dials.
+%% nor of a dial of it that fails, which the shell's own line says (said/1,
+%% unreached/2). Put once, by the shell's job, once the node's configuration
+%% is listed and before anything dials.
 -spec attaching(binary()) -> ok.
 attaching(Name) ->
     #configuration{peers = Peers} = configuration(),
@@ -344,6 +345,10 @@ tells() ->
 %% checks end: a missing certificate, which is the key's and stays, and the
 %% measures, which are restored where theirs fails
 %% (ern_node:measures_changed/3).
+%%
+%% A peer removed may be shaking hands as the reload comes. The gateway ends
+%% each such handshake as it takes the reload, and a connection that stands
+%% by then the host is asked to end after it (ern_gateway:reloaded/0).
 -spec reload() -> ok.
 reload() ->
     #configuration{config_dir = ConfigDir} = Running = configuration(),
@@ -374,6 +379,8 @@ changed(#configuration{config_dir = ConfigDir, public_key = Key, listen = Listen
     ern_node:measures_changed(ConfigDir, Measures, NewMeasures),
     ok = allow([Added || #peer{public_key = Added} <- NewPeers]),
     ok = list(New#configuration{limits = Limits}),
+    %% report §12.5: before the host is asked to end a connection, since it
+    %% passes over the ask for one that is not up yet, which the gateway ends
     ok = ern_gateway:reloaded(),
     Removed = [Peer || #peer{public_key = Old} = Peer <- Peers,
                        not lists:keymember(Old, #peer.public_key, NewPeers)],
@@ -388,15 +395,16 @@ changed(#configuration{config_dir = ConfigDir, public_key = Key, listen = Listen
     lists:foreach(fun(#peer{public_key = Old}) -> net_kernel:async_disconnect(name(Old)) end,
                   Removed),
     %% the removals first, since a peer whose key changed is one removed and
-    %% one added under one name
+    %% one added under one name; and the renames before the additions, since a
+    %% peer added may take the name another has left
     [["the peer ", Name, " was removed"] || #peer{name = Name} <- Removed]
-        ++ [["the peer ", Name, " was added"]
-            || #peer{name = Name, public_key = Added} <- NewPeers,
-               not lists:keymember(Added, #peer.public_key, Peers)]
         ++ [["the peer ", Name, " is now named ", NewName]
             || #peer{name = Name, public_key = PeerKey} <- Peers,
                #peer{name = NewName, public_key = NewPeerKey} <- NewPeers,
                PeerKey =:= NewPeerKey, Name =/= NewName]
+        ++ [["the peer ", Name, " was added"]
+            || #peer{name = Name, public_key = Added} <- NewPeers,
+               not lists:keymember(Added, #peer.public_key, Peers)]
         ++ ["the change to limits holds from the node's next start" || NewLimits =/= Limits].
 
 %% Report §8.7, §12.6: a node stops in order, and tells the peers connected
@@ -469,32 +477,29 @@ verify(Certificate, _Event, Side) ->
     case {listed(Certificate), names_own_host(Certificate)} of
         {{listed, Peer}, true} ->
             answered(Side, Peer);
-        {{listed, #peer{name = Name}}, false} ->
-            refused(Side, other_host, ["the peer ", Name, " was refused: its certificate names"
-                                                          " another host than its key gives"]),
+        {{listed, #peer{name = Name, public_key = Key}}, false} ->
+            refused(Side, {other_host, Key},
+                    ["the peer ", Name, " was refused: its certificate names another host than"
+                                        " its key gives"]),
             {fail, other_host};
         {{unlisted, Digest}, _} ->
-            refused(Side, unlisted, ["a node with the key ", Digest,
-                                     " was refused: no peer has its key", dial_answered(Side)]),
+            refused(Side, {unlisted, Digest}, [unlisted_line(Digest), dial_answered(Side)]),
             {fail, not_listed}
     end.
 
-%% Report §12.5: a node refused, Line saying so: on the server's side said
-%% the first time at once and then counted, Kind's count (counted/2); on
-%% the client's said at each dial (refused_dial/1).
-refused(server, Kind, Line) ->
+%% Report §12.5: a node refused, Line saying so, for its kind and the key it
+%% gave: on the server's side said the first time at once and then counted,
+%% the kind's count (counted/2). On the client's the dial it answered failed
+%% for that, which the gateway says as it says a dial that fails, the line
+%% alone (ern_gateway:dial_failed/2); one whose process has ended meanwhile
+%% is said by nothing here.
+refused(server, {Kind, _}, Line) ->
     counted(Kind, Line);
-refused(client, _, Line) ->
-    refused_dial(Line).
-
-%% Report §12.5: a node that answered this node's dial refused, Line said;
-%% the dial it answered is said by that line alone
-%% (ern_gateway:dial_failed/2).
-refused_dial(Line) ->
-    say_later(Line),
+refused(client, Why, Line) ->
     case dialed() of
-        {dialed, Dial, _} -> ern_gateway:dial_failed(Dial, said);
-        unknown -> ok
+        {dialed, Dial, _} -> ern_gateway:dial_failed(Dial, {refused, Why, Line});
+        unknown -> say_later(Line);
+        ended -> ok
     end.
 
 %% What the line of a node refused for its key adds where this node dialed
@@ -504,8 +509,18 @@ dial_answered(server) ->
 dial_answered(client) ->
     case dialed() of
         {dialed, _, Host} -> ["; it answered the dial of ", host_named(Host)];
-        unknown -> []
+        _ -> []
     end.
+
+%% Report §12.5: a peer's connection refused as it opens, since a reload has
+%% removed the peer while the two shook hands, by the host its key gives:
+%% said and counted as the rule's refusal of a key no peer has is.
+-spec unlisted(string()) -> ok.
+unlisted(Host) ->
+    counted(unlisted, unlisted_line(ern_peer:digest(Host))).
+
+unlisted_line(Digest) ->
+    ["a node with the key ", Digest, " was refused: no peer has its key"].
 
 %% Report §12.5: the node's counts, one for each kind of line said the
 %% first time at once and then counted, which the node holds from its
@@ -536,11 +551,11 @@ counted(Kind, Line) ->
 %% nothing for none, so that the node holds a count and a time for each
 %% kind and no table of keys, addresses or peers, and the next after it is
 %% said at once again. Answers the count's process where it started one,
-%% which a test waits on; `counted` where a count ran; and `said` where the
-%% full table of processes left no room for the count's process, which ends
-%% the count as it begins, so that each line is said.
+%% which a test waits on; `counted` where a count ran; and `uncounted` where
+%% the full table of processes left no room for the count's process, which
+%% ends the count as it begins, so that each line is said.
 -spec counted(counted(), iodata(), atomics:atomics_ref(), pos_integer()) ->
-          {counting, pid()} | counted | said.
+          {counting, pid()} | counted | uncounted.
 counted(Kind, Line, Counts, Ms) ->
     case atomics:add_get(Counts, place(Kind), 1) of
         0 ->
@@ -548,7 +563,7 @@ counted(Kind, Line, Counts, Ms) ->
             try spawn(fun() -> count_ended(Kind, Counts, Ms) end) of
                 Counting -> {counting, Counting}
             catch
-                error:system_limit -> more_said(Kind, Counts), said
+                error:system_limit -> more_said(Kind, Counts), uncounted
             end;
         _ ->
             counted
@@ -582,12 +597,14 @@ more(other_host, More) ->
      " more dials were refused: a certificate names another host than its key gives"].
 
 waited() ->
-    [integer_to_list(waiting()), " connections waited to shake hands"].
+    [integer_to_list(most_waiting()), " connections waited to shake hands"].
 
 %% A listed key whose certificate names its own host: taken on the server's
 %% side, and on the client's where it gives the host dialed; refused, the
 %% node saying why, where it gives another, or where the dial it answers is
-%% not known, which fails the dial with no failure of the host's.
+%% not known, which fails the dial with no failure of the host's; and
+%% refused unsaid where the dial has ended meanwhile, as one of two nodes'
+%% dials of each other does that the other's connection was kept over.
 answered(server, #peer{public_key = Key}) ->
     ok = allow([Key]),
     {valid, server};
@@ -598,11 +615,13 @@ answered(client, #peer{name = Name, public_key = Key}) ->
             ok = allow([Key]),
             {valid, client};
         {dialed, _, Dialed} ->
-            refused_dial(["the peer ", Name, " was refused: it answered the dial of ",
-                          host_named(Dialed)]),
+            refused(client, {not_dialed, Key}, ["the peer ", Name, " was refused: it answered the"
+                                                " dial of ", host_named(Dialed)]),
             {fail, not_dialed};
         unknown ->
             say_later(["the peer ", Name, " was refused: the dial it answered is not known"]),
+            {fail, not_dialed};
+        ended ->
             {fail, not_dialed}
     end.
 
@@ -617,23 +636,26 @@ dialing(Host) ->
     ok.
 
 %% The process that dialed the connection whose certificate the rule checks
-%% on the client's side and the host it dialed, or unknown where no process,
-%% or more than one, holds one. The host's TLS gives the check nothing of its connection but the
+%% on the client's side and the host it dialed; unknown where that process
+%% lives and holds no host, or more than one does; and ended where it has
+%% ended, as the host ends it once the other node's dial of this one was
+%% kept. The host's TLS gives the check nothing of its connection but the
 %% certificate, and runs it in the connection's own process, which monitors
 %% the process that dialed, its user, the one process it monitors that
-%% holds a host dialed (dialing/1). That monitor is ssl's own and
-%% undocumented, read from OTP 29's ssl 11.7, its connection's
-%% `user_application` monitor (ssl_gen_statem), where the host's
-%% distribution dials and connects in one process (inet_tls_dist's
-%% do_setup/7); a release that drops it leaves every dial unknown, and so
-%% refused, saying so.
+%% holds a host dialed (dialing/1).
+%%
+%% That monitor is ssl's own and undocumented, read from OTP 29's ssl 11.7,
+%% its connection's `user_application` monitor (ssl_gen_statem), where the
+%% host's distribution dials and connects in one process (inet_tls_dist's
+%% do_setup/7); a release that drops it leaves every dial refused.
 dialed() ->
     {monitors, Monitored} = process_info(self(), monitors),
-    case [{Pid, Host} || {process, Pid} <- Monitored, is_pid(Pid),
-                         {_, Host} <- [process_info(Pid, {dictionary, ?DIALED})],
-                         Host =/= undefined] of
-        [{Pid, Host}] -> {dialed, Pid, Host};
-        _ -> unknown
+    Living = [{Pid, Host} || {process, Pid} <- Monitored, is_pid(Pid),
+                             {_, Host} <- [process_info(Pid, {dictionary, ?DIALED})]],
+    case {Living, [Dialed || {_, Host} = Dialed <- Living, Host =/= undefined]} of
+        {_, [{Pid, Host}]} -> {dialed, Pid, Host};
+        {[], []} -> ended;
+        {_, _} -> unknown
     end.
 
 %% The peer a certificate's key is listed for, or the key's digest where it
@@ -712,25 +734,29 @@ say_limits() ->
 named(Node) ->
     host_named(ern_peer:host_of(Node)).
 
-%% A peer as a line names it by the certificate it gave, the DER the host's
-%% TLS answers, before the host's handshake has given its name.
--spec certified(binary()) -> iolist().
-certified(Der) ->
-    host_named(host(certificate_key(Der))).
+%% The host that the key of a certificate gives, the DER the host's TLS
+%% answers, before the host's handshake has given the peer's name.
+-spec certified_host(binary()) -> string().
+certified_host(Der) ->
+    host(certificate_key(Der)).
 
 %% Report §12.5: the line of a connection refused as it opens, since the
 %% full table of processes leaves no room to serve it, Named: by its peer
-%% as a line names one (named/1, certified/1), or, before the TLS handshake
+%% as a line names one (named/1, host_named/1), or, before the TLS handshake
 %% gives the peer's key, as `a connection` from the address it came from
 %% (ern_tls_dist).
 -spec table_full(iodata()) -> ok.
 table_full(Named) ->
-    say_later([Named, " was refused: this node's table of processes is full"]).
+    say_later(table_full_line(Named)).
+
+table_full_line(Named) ->
+    [Named, " was refused: this node's table of processes is full"].
 
 %% A peer as a line names it by the host of its name on the carrier; one
 %% not listed by the digest that name gives (ern_peer:digest/1), as the node
 %% gave it, which may be any text where its handshake was refused, its
 %% control characters escaped (§11.2).
+-spec host_named(string()) -> iolist().
 host_named(Host) ->
     case peer(Host) of
         #peer{name = Name} -> ["the peer ", Name];
@@ -760,25 +786,35 @@ said({nodedown, Node, Info}) ->
 said(_) ->
     none.
 
-%% Report §12.5: the line of a dial of Host that failed, Words why
-%% (dial_words/1), or none: for a host no peer is listed under, and for the
-%% node an attached shell's session runs on (attaching/1).
--spec unreached(string(), binary()) -> iolist() | none.
-unreached(Host, Words) ->
-    case {peer(Host), persistent_term:get({?MODULE, attached}, none)} of
-        {none, _} ->
-            none;
-        {#peer{public_key = Key}, {attached, Node}} when is_atom(Node) ->
-            case ern_peer:host_of(Node) =:= host(Key) of
-                true -> none;
-                false -> unreached_line(Host, Words)
-            end;
-        {#peer{}, _} ->
-            unreached_line(Host, Words)
+%% Report §12.5: what a dial of Host that failed is said by, Failure why:
+%% the reason and the line. The gateway says the line only where the reason
+%% is another than the one it last said, so the reason holds no name of a
+%% peer, which a reload may change. A dial that one of the node's own lines
+%% tells of, its rule's or its port map's, is given with that line (`refused`).
+%% Any other gives the reason the host ended it with or did not resolve the
+%% peer's name for (dial_words/1). It is said by nothing for a host no peer
+%% is listed under and for the node an attached shell's session runs on
+%% (attaching/1).
+-spec unreached(string(), {refused, term(), iodata()} | term()) -> {term(), iodata()} | none.
+unreached(_Host, {refused, Why, Line}) ->
+    {Why, Line};
+unreached(Host, Reason) ->
+    IsAttached = case persistent_term:get({?MODULE, attached}, none) of
+                     {attached, Node} -> ern_peer:host_of(Node) =:= Host;
+                     none -> false
+                 end,
+    case dial_words(Reason) of
+        _ when IsAttached -> none;
+        none -> none;
+        Words -> unreached(Host, peer(Host), Words)
     end.
 
-unreached_line(Host, Words) ->
-    [host_named(Host), " was not reached: ", Words].
+unreached(_Host, none, _Words) ->
+    none;
+unreached(Host, #peer{}, limited) ->
+    {limited, table_full_line(host_named(Host))};
+unreached(Host, #peer{}, Words) ->
+    {Words, [host_named(Host), " was not reached: ", Words]}.
 
 %% Report §12.5, Appendix E.1: why a dial failed, in a line's words, from
 %% the reason the host's process that dialed ended with (inet_tls_dist's
@@ -786,22 +822,55 @@ unreached_line(Host, Words) ->
 %% answer` where nothing answered before the dial was given up, `it closed
 %% the connection` where the node dialed ended the connection before it
 %% stood, as one that refuses the key does, and otherwise the reason in
-%% the words of `Io.errorText`; none for a reason that says no why, as a
-%% dial the host killed or ended because another connection stands.
--spec dial_words(term()) -> binary() | none.
+%% the words of `Io.errorText`; `limited` where the full table of processes
+%% left no room to serve the connection.
+%%
+%% None for a dial that is no failure or that another node's line tells of.
+%% Of two nodes' dials of each other the host keeps one connection, and ends
+%% the other's process on the node that dialed it with `remarked`, and with
+%% nothing else. And a node dialed that ends the connection at the last step
+%% of the host's handshake refuses the floor, and alone says so.
+-spec dial_words(term()) -> binary() | limited | none.
+dial_words(remarked) ->
+    none;
+dial_words({recv_challenge_ack_failed, _}) ->
+    none;
 dial_words(setup_timer_timeout) ->
     <<"it did not answer">>;
 dial_words({ssl_connect_failed, _, _, {error, Reason}}) ->
     reason_words(Reason);
 dial_words({error, Reason}) ->
     reason_words(Reason);
-%% the first answer after TLS stands, which a refusal of this node's key
-%% that TLS 1.3 sends once the client has finished its part ends; a node
-%% dialed that ends the connection later, for the floor, says so alone
-dial_words({recv_status_failed, {error, Reason}}) ->
-    reason_words(Reason);
+%% once TLS stands: a refusal of this node's key, which TLS 1.3 sends once
+%% the client has finished its part, comes as a step of the host's handshake
+%% runs, or before its first, where the match on the socket's address or the
+%% link to the connection's sender then fails, or with that sender's end
+dial_words({Step, {error, Reason}}) when Step =:= f_send_failed; Step =:= recv_status_failed;
+                                         Step =:= recv_challenge_failed ->
+    closed_words(Reason);
+dial_words({{badmatch, {error, Reason}}, _Stack}) ->
+    closed_words(Reason);
+dial_words({recv_status_failed, not_allowed}) ->
+    closed_words(closed);
+dial_words(shutdown) ->
+    closed_words(closed);
+dial_words({Ended, _}) when Ended =:= shutdown; Ended =:= noproc ->
+    closed_words(closed);
+dial_words({system_limit, _Stack}) ->
+    limited;
 dial_words(_) ->
     none.
+
+%% Why a dial failed once its TLS stood: the words of a socket that has
+%% closed are the far end's.
+closed_words(Reason) when Reason =:= einval; Reason =:= enotconn; Reason =:= econnreset ->
+    reason_words(closed);
+closed_words({'EXIT', {system_limit, _}}) ->
+    limited;
+closed_words({shutdown, {failed_to_start_child, _, {'EXIT', {system_limit, _}}}}) ->
+    limited;
+closed_words(Reason) ->
+    reason_words(Reason).
 
 reason_words(timeout) ->
     <<"it did not answer">>;
@@ -835,7 +904,10 @@ ended_line(Node, Line) ->
 %% name its key does not give, which the node says in its own words. Its
 %% reports of a distribution that could not start, the crash of
 %% `net_kernel` and the start error of `net_sup`, are among them: the
-%% job's line says it (§12.5).
+%% job's line says it (§12.5). So is the report of a process of the host's
+%% that shook hands with a peer and crashed (is_handshake/1): the gateway
+%% says a dial's failure, but for one that a full table of processes ended
+%% before the gateway watched it, which is said here and names no peer.
 -spec filter(logger:log_event(), term()) -> logger:filter_return().
 filter(#{msg := {report, #{label := {error_logger, _}, format := Format, args := Args}}}, _) ->
     host_message(Format, Args);
@@ -864,6 +936,13 @@ host_message("** Connection attempt from disallowed node ~s" ++ _, [Node]) ->
     say_later(["a node named ", controls(io_lib:format("~ts", [Node])),
                " was refused: its key gives another name"]),
     stop;
+host_message("Error in process " ++ _, Args) ->
+    Crash = lists:last(Args),
+    is_untimed_dial(Crash) andalso table_full("a connection"),
+    case is_handshake(Crash) of
+        true -> stop;
+        false -> ignore
+    end;
 host_message(Format, Args) when is_list(Format) ->
     case {string:find(Format, "Invalid challenge"), Args} of
         {nomatch, _} ->
@@ -882,6 +961,25 @@ host_message(Format, Args) when is_list(Format) ->
     end;
 host_message(_, _) ->
     ignore.
+
+%% Report §12.5: whether the process that crashed dialed a peer and the full
+%% table of processes left no room for the dial's timer, the host's first
+%% step, before it asks for the peer's address and the gateway watches it
+%% (ern_gateway:dialing/1).
+is_untimed_dial({system_limit, Stack}) ->
+    lists:keymember(start_timer, 2, Stack) andalso lists:keymember(do_setup, 2, Stack);
+is_untimed_dial(_) ->
+    false.
+
+%% Whether a process crashed, as the host reports its reason and its stack,
+%% shaking hands with a peer, by the host's modules the stack names.
+is_handshake({_, [_ | _] = Stack}) ->
+    lists:any(fun(Frame) ->
+                  is_tuple(Frame) andalso lists:member(element(1, Frame),
+                                                       [inet_tls_dist, dist_util])
+              end, Stack);
+is_handshake(_) ->
+    false.
 
 %% Report §12.5, §11.2: a name a node gave in its handshake, which a line
 %% writes with each control character escaped, as a cause's are.

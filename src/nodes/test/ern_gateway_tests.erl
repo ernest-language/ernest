@@ -3,12 +3,18 @@
 %% each of the peer's frames and losses and answers its ask to end, and for
 %% the peer, whose frames are messages to an adapted address this node
 %% made: the process the worker keeps for each such address. Each runs in a
-%% program, whose reaper the processes kept are linked to. Real nodes are
-%% test/ern_nodes_tests.erl's. Regression tests, written after the code,
-%% the worker's across a loss before the tag among them.
+%% program, whose reaper the processes kept are linked to. Regression tests,
+%% written after the code, the worker's across a loss before the tag among
+%% them. And report §12.5, §8.7: the gateway itself as it watches the
+%% handshakes with its peers, the test standing for the host's processes
+%% that shake hands and for the host as it tells of a connection. Real nodes
+%% are test/ern_nodes_tests.erl's.
 -module(ern_gateway_tests).
 
+-export([lines/2]).
+
 -include_lib("eunit/include/eunit.hrl").
+-include_lib("nodes/include/ern_node.hrl").
 
 %% The peer whose frames the worker reads, a node no host holds.
 -define(PEER, 'peer@nowhere.ernest').
@@ -280,3 +286,214 @@ not_loaded_site_test() ->
     ?assertMatch({_, _}, binary:match(Said, <<"'s spawn at Main.w:1\\u{1B}[2J\\n2026-10-24T00:00"
                                               ":00.000Z the peer x connected was not loaded: the"
                                               " binding Main.x has no value here\n">>)).
+
+%% report §12.5: the node says a dial of a peer that failed once, by the
+%% reason the host's process that dialed ended with, and again only where
+%% the reason is another, where the peer has connected since, or where a
+%% reload has removed the peer and another listed it again. A refusal of the
+%% node that answered is said so too, by its own line alone. And nothing is
+%% said of a dial the host ended for the peer's of this node, nor of one
+%% whose floor the peer refused, which alone says so. A regression test,
+%% written after the code: a refusal was said at each dial, and the other
+%% cases no test held
+failed_dials_test() ->
+    #peer{public_key = Key} = Store = peer(<<"store">>),
+    Host = ern_carrier:host(Key),
+    Node = ern_carrier:name(Key),
+    Line = <<"the peer desk was refused: it answered the dial of the peer store">>,
+    Refused = {ssl_connect_failed, [], [], {error, econnrefused}},
+    Fails = fun(Reason) -> handshake_ended(dialing(Host), Reason) end,
+    Lines = lines([Store],
+                  fun() ->
+                      Fails(Refused),
+                      Fails(Refused),
+                      Fails(setup_timer_timeout),
+                      Fails(Refused),
+                      Fails(remarked),
+                      Fails({recv_challenge_ack_failed, {error, closed}}),
+                      ern_gateway ! {nodeup, Node, []},
+                      Fails(Refused),
+                      Fails(Refused),
+                      reloaded([]),
+                      reloaded([Store]),
+                      Fails(Refused),
+                      Answered = fun() ->
+                                     Dial = dialing(Host),
+                                     ok = ern_gateway:dial_failed(Dial, {refused, desk, Line}),
+                                     handshake_ended(Dial, Refused)
+                                 end,
+                      Answered(),
+                      Answered(),
+                      Fails(Refused)
+                  end),
+    Unreached = <<"the peer store was not reached: connection refused">>,
+    ?assertEqual([Unreached, <<"the peer store was not reached: it did not answer">>, Unreached,
+                  <<"the peer store connected">>, Unreached, Unreached, Line, Unreached],
+                 Lines).
+
+%% report §8.7, §12.5: a reload ends the handshake with a peer it removed
+%% before the gateway answers it, whichever side dialed, and one with a peer
+%% that has connected and whose connection the host does not have up yet,
+%% which the host's own ask to end it passes over. One with a peer that stays
+%% goes on, and so does one whose process has said that the host has its
+%% connection up, which the host is asked to end. The node says of the peer's
+%% dial that no peer has its key, and nothing of its own. Written with the
+%% code
+reloaded_handshakes_test() ->
+    [Dialed, Accepted, Rising, Risen, Staying] = Peers =
+        [peer(Name) || Name <- [<<"dialed">>, <<"accepted">>, <<"rising">>, <<"risen">>,
+                                <<"staying">>]],
+    Host = fun(#peer{public_key = Key}) -> ern_carrier:host(Key) end,
+    Self = self(),
+    Lines = lines(Peers,
+                  fun() ->
+                      Dialing = [dialing(Host(Peer)) || Peer <- [Dialed, Staying]],
+                      Accepting = [accepting(Host(Peer))
+                                   || Peer <- [Accepted, Rising, Risen, Staying]],
+                      [_, Up, HasRisen, _] = Accepting,
+                      [ern_gateway ! {nodeup, ern_carrier:name(Key), []}
+                       || #peer{public_key = Key} <- [Rising, Risen]],
+                      %% the gateway has asked each of the two for its status
+                      [status_asked(Handshake) || Handshake <- [Up, HasRisen]],
+                      HasRisen ! answer,
+                      unwatched(HasRisen),
+                      MonitorRefs = [erlang:monitor(process, Handshake)
+                                     || Handshake <- Dialing ++ Accepting],
+                      reloaded([Staying]),
+                      [DialedRef, StayingRef, AcceptedRef, RisingRef, RisenRef, StaysRef] =
+                          MonitorRefs,
+                      Ended = [ended(MonitorRef)
+                               || MonitorRef <- [DialedRef, AcceptedRef, RisingRef]],
+                      Living = [erlang:demonitor(MonitorRef, [flush, info])
+                                || MonitorRef <- [StayingRef, RisenRef, StaysRef]],
+                      [exit(Handshake, kill) || Handshake <- Dialing ++ Accepting],
+                      Self ! {reloaded, {Ended, Living}}
+                  end),
+    ?assertEqual({[refused, refused, refused], [true, true, true]}, wait(reloaded)),
+    #peer{public_key = AcceptedKey} = Accepted,
+    ?assertEqual([<<"the peer rising connected">>, <<"the peer risen connected">>,
+                  refused_line(AcceptedKey)],
+                 Lines).
+
+%% report §8.7, §12.5: a node that connects and that no peer is listed for
+%% is refused, the node saying so as of any key no peer has: its handshake's
+%% process is ended, and nothing it sends is taken until its connection's
+%% end, which is said by nothing. Written with the code
+unlisted_connected_test() ->
+    #peer{public_key = Key} = peer(<<"store">>),
+    Node = ern_carrier:name(Key),
+    Self = self(),
+    Lines = lines([],
+                  fun() ->
+                      Handshake = accepting(ern_carrier:host(Key)),
+                      MonitorRef = erlang:monitor(process, Handshake),
+                      ern_gateway ! {nodeup, Node, []},
+                      Ended = ended(MonitorRef),
+                      ern_gateway ! {ern_frame, far_process(Node), node_ends},
+                      ern_gateway ! {nodedown, Node, [{nodedown_reason, connection_closed}]},
+                      settled(),
+                      Self ! {connected, Ended}
+                  end),
+    ?assertEqual(refused, wait(connected)),
+    ?assertEqual([refused_line(Key)], Lines).
+
+%% The line of a node refused whose key no peer has.
+refused_line(Key) ->
+    iolist_to_binary(["a node with the key ", ern_peer:digest(ern_carrier:host(Key)),
+                      " was refused: no peer has its key"]).
+
+%% The lines a node says while Work runs, its gateway running as at a node's
+%% start and Peers listed. The gateway has taken every message sent it, and
+%% every line is said, before the two end. ern_carrier_tests calls it too.
+-spec lines([#peer{}], fun(() -> term())) -> [binary()].
+lines(Peers, Work) ->
+    listed(Peers),
+    Device = ern_helpers:device(),
+    ok = ern_job_line:set_error_device(Device),
+    ok = persistent_term:put({ern_carrier, counts}, ern_carrier:counts()),
+    ok = ern_gateway:start(),
+    try
+        Work(),
+        settled(),
+        ok = ern_rt:wait_for_later()
+    after
+        [begin
+             MonitorRef = erlang:monitor(process, Name),
+             exit(whereis(Name), kill),
+             _ = ended(MonitorRef)
+         end || Name <- [ern_gateway, ern_exchange]],
+        persistent_term:erase({ern_carrier, counts}),
+        persistent_term:erase({ern_job_line, error_device})
+    end,
+    binary:split(ern_helpers:device_bytes(Device), <<"\n">>, [global, trim_all]).
+
+listed(Peers) ->
+    ok = ern_carrier:list(#configuration{public_key = <<"the node's own">>, peers = Peers}).
+
+%% A reload that lists Peers, as the gateway takes it.
+reloaded(Peers) ->
+    listed(Peers),
+    ok = ern_gateway:reloaded().
+
+%% A peer with an address and a key of its own, which nothing here reads as
+%% one.
+peer(Name) ->
+    #peer{name = Name, public_key = <<"the key of ", Name/binary>>,
+          address = {{127, 0, 0, 1}, 8654}}.
+
+%% The gateway having taken every message sent it before this one.
+settled() ->
+    MonitorRef = make_ref(),
+    ern_gateway ! {new_run, self(), MonitorRef},
+    receive {MonitorRef, fresh} -> ok end.
+
+%% A process that stands for the host's that dials Host, as the port map
+%% has the gateway watch it, and one for the host's handshake with a peer
+%% that dialed this node, as the connection's process does.
+dialing(Host) ->
+    Self = self(),
+    Dial = spawn(fun() ->
+                     ok = ern_gateway:dialing(Host),
+                     Self ! {dialing, erlang:self()},
+                     shaking(Self)
+                 end),
+    receive {dialing, Dial} -> Dial end.
+
+accepting(Host) ->
+    Self = self(),
+    Handshake = spawn(fun() -> shaking(Self) end),
+    ok = ern_gateway:accepting(Handshake, Host),
+    Handshake.
+
+%% The host's process of a handshake: it ends when it is told, and answers
+%% the gateway's ask for its status once it is told to, as the host's does
+%% once its connection is up.
+shaking(Test) ->
+    receive
+        {'end', Reason} ->
+            exit(Reason);
+        {Gateway, get_status} ->
+            Test ! {asked, erlang:self()},
+            receive answer -> Gateway ! {erlang:self(), get_status, {ok, 0, 0}} end,
+            shaking(Test)
+    end.
+
+status_asked(Handshake) ->
+    receive {asked, Handshake} -> ok end.
+
+%% A handshake's process ended with Reason, the gateway having taken it.
+handshake_ended(Handshake, Reason) ->
+    Handshake ! {'end', Reason},
+    unwatched(Handshake).
+
+unwatched(Handshake) ->
+    Gateway = whereis(ern_gateway),
+    ok = ern_waits:until(Gateway, fun() -> not is_monitored(Gateway, Handshake) end),
+    settled().
+
+%% A process of Node's, which no connection names, read from its external
+%% term.
+far_process(Node) ->
+    binary_to_term(<<131, 88, (binary:part(term_to_binary(Node), 1,
+                                           byte_size(term_to_binary(Node)) - 1))/binary,
+                     0:32, 1:32, 1:32>>).

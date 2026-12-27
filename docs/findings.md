@@ -2,7 +2,7 @@
 
 Found on 2026-12-27 over commit `d44f8d42`, by the release review of [`reviews/release.md`](reviews/release.md), with item 384 inside it: K read the whole report cold and G its register. The lines sorted from the readers' lists come first, and the lists stand whole below, but for G's. A finding is named by its list's letter and its number, as its list writes it.
 
-Three lines stand outside the repository until each fix is made, as [`reviews/full.md`](reviews/full.md)'s *The findings* says. They are C6-1, C4-2 and C4-3.
+Two lines stand outside the repository until each fix is made, as [`reviews/full.md`](reviews/full.md)'s *The findings* says. They are C4-2 and C4-3.
 
 The readers' briefs, their scratch directories and the checklist are kept outside the repository, in the session's probes directory, `release_0170/`. The lists of G1 to G3 stand there too, since they are item 384's working paper: 402 sentences of the report, each quoted beside its rewrite.
 
@@ -114,7 +114,7 @@ Each build is one agent's, from a brief that names its lines and what is decided
 - **The checker**: C2 1 to C2 3 (*new*); C2 4; C2 5; C2 6; C2 7; C2 8; C2 9; K1-2 (*new*); K1-3; K3-17. N4, a help for a type that a named module exports; N17, a help that names `Int.toFloat`; KI 8's helps of lines 15, 19, 20, 21, 87 and 92. P4; C2 10 to C2 18. Done 2026-12-27.
 - **The command line, the builder and the launcher**: C5-1 (*new*); C5-2 and C5-3 (*new*); C5-4; C5-5 a; C5-6 to C5-9; W3 (*new*); C7-2; K2-8. N16, the cycle's line with a place for each module; P13, the command that compiles the module; KI 8's help of line 107; C5-11 to C5-23. Done 2026-12-27.
 - **The runtime**: C3.1 (*new*); C3.2; C3.5; E2 3; C3.7; C3.8; E2 9; E2 16; E2 20; C3.12 to C3.21. E2 1 goes with it. Done 2026-12-27.
-- **The nodes**: C6-2 to C6-7; C6-9 to C6-19. One held line goes with it.
+- **The nodes**: C6-1 to C6-19. Done 2026-12-27.
 - **The shell and the installation**: C4-1; C4-4; E3 1 to E3 3; KI 2 where E3 1's mend reaches it; C4-6 to C4-13; E3 7 to E3 20. Two held lines go with it.
 - **The site, the tests and the tools**: C7-1 (*new*); C7-3 to C7-9; C7-11 to C7-15; E3 6.
 - **The known issues' file**: KI 3's head, KI 4 to KI 6, KI 9 to KI 11, E1 8. Done 2026-12-27.
@@ -2967,7 +2967,13 @@ I edited nothing in the clone or a repository. My large files are removed and no
 
 ##### Defects
 
-*This line stands outside the repository until its fix is made.*
+**C6-1. A peer that a reload removes while its handshake is under way is let in.**
+
+1. `src/nodes/ern_carrier.erl`, `verify/3`, and `src/nodes/ern_gateway.erl`, its `nodeup`.
+2. The key is checked only as TLS shakes hands. The removal's `net_kernel:async_disconnect/1` does nothing for a connection still in its handshake, and the `nodeup` does not ask whether a peer is listed for the node.
+3. §8.7 and §12.5 say that a peer a reload removed is refused. The holder of the key being removed is the one who meets it, and can hold the handshake open for up to 7 s.
+4. `removed.sh`, whose dialing node waits 4 s between TLS and its name. The removed peer connected, its compute ran on the node, and it stayed after a second reload. 0.16.1 does the same.
+5. Fix: the connection of a node that no peer is listed for ended at its `nodeup`, and given no worker.
 
 **C6-2. A dial of a peer listed by name says nothing where the name server does not answer.**
 

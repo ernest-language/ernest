@@ -340,7 +340,7 @@ A unit declares a function where its `'$code'/0` lists a function or a foreign f
 
 The node's row of what detached sessions left is written under the node's lock, as a load is, since every session's start and collection reads it. The process that holds the front end's table keeps the lock: it grants it in the order asked, the next as the holder lets it go or ends (`ern_shell:node_locked/1`).
 
-**The shell's own node.** As the node starts, before anything dials, the runner tells the carrier which peer the session attaches to. The node then tells no peer how busy it is, so that no compute that names no node runs on the operator's machine. It says nothing of that peer's end or loss, which the shell's line says (§11.2, Appendix E.27; `ern_carrier:attaching/1`; the log's *The Attached Shell's Own Node, Quiet*).
+**The shell's own node.** As the node starts, before anything dials, the runner tells the carrier which peer the session attaches to. The node then tells no peer how busy it is, so that no compute that names no node runs on the operator's machine. It says nothing of that peer's end or loss, nor of a dial of it that fails, which the shell's line says (§11.2, Appendix E.27; `ern_carrier:attaching/1`; the log's *The Attached Shell's Own Node, Quiet*).
 
 **The end.** The local half ends with the session. It says the line of the session's end on the job's standard error, and ends the shell with its status by `Os.exit`. A process of the shell's own ends the shell's run with `Os.exit`, as under `ern run` (Appendix E.23; the log's *The Library's Lines*). The end decides the line and the status:
 

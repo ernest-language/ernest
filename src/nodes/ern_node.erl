@@ -842,21 +842,20 @@ same_family(ConfigDir, Shown, Text, PeerFamily, Listen) ->
                                    ++ Other ++ ", and this node runs over " ++ Own ++ Why)
     end.
 
-%% Report §12.5: an ed25519 public key in PEM, as every node's is: the DER
-%% of its SubjectPublicKeyInfo, which the host's decoder reads; one it
-%% cannot read is no public key, and one of another kind no node holds.
+%% Report §12.5: an ed25519 public key in PEM: the DER of its
+%% SubjectPublicKeyInfo, the one every node writes, whose digest is the name
+%% the peer connects under. One the host's decoder cannot read is no public
+%% key, and one of another algorithm, or written another way, no node holds.
 public_key_der(ConfigDir, Shown, Pem) when is_binary(Pem) ->
-    Decoded = try
-                  [{Entry, public_key:pem_entry_decode(Entry)}
-                   || Entry <- public_key:pem_decode(Pem)]
+    Decoded = try [{Der, public_key:der_decode(Type, Der)}
+                   || {Type, Der, _} <- public_key:pem_decode(Pem)]
               catch _:_ -> none
               end,
     case Decoded of
-        [{{'SubjectPublicKeyInfo', Der, not_encrypted},
-          {#'ECPoint'{}, {namedCurve, ?'id-Ed25519'}}}] ->
+        [{Der, #'SubjectPublicKeyInfo'{subjectPublicKey = Point}}] ->
+            byte_size(Point) =:= 32 andalso point_der(Point) =:= Der
+                orelse fail(ConfigDir, ?CONF, Shown ++ " is not an ed25519 key"),
             Der;
-        [{{'SubjectPublicKeyInfo', _, not_encrypted}, _}] ->
-            fail(ConfigDir, ?CONF, Shown ++ " is not an ed25519 key");
         _ ->
             fail(ConfigDir, ?CONF, Shown ++ " is not one public key in PEM")
     end;
