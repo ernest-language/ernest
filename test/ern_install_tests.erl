@@ -411,16 +411,18 @@ packaged(Package, Name, Version) ->
 %% docs/design/install.md's *What git tracks*: a tracked link, and a
 %% tracked name with a space, a `;` or a line feed, are each refused by
 %% tools/tracked.sh over the index and over a revision, and by each of its
-%% callers, install.sh's stage and release, the Makefile's `format`, an
-%% Emacs test and `site`, with the script's line; nothing is staged,
-%% archived or exported, no recipe's command runs, and no part of a name
-%% runs as one. Once the entry has left the index, the index passes and the
-%% revision is still refused, so that `site` reads its TAG. Each is run over
-%% a checkout of the test's own making (checkout/1). A regression test of
-%% the script and of each caller. `make install` and `make release` are not
-%% run whole, which build the toolchain first; that install runs the stage
-%% is installation_test_'s, and neither is run as root over another user's
-%% checkout.
+%% callers, install.sh's stage and release, version.sh, the Makefile's
+%% `format`, an Emacs test and `site`, with the script's line; nothing is
+%% staged, archived or exported, VERSION stands as it was, no recipe's
+%% command runs, and no part of a name runs as one. Once the entry has
+%% left the index, the index passes and the revision is still refused, so
+%% that `site` reads its TAG.
+%%
+%% Each is run over a checkout of the test's own making (checkout/1). A
+%% regression test of the script and of each caller. `make install` and
+%% `make release` are not run whole, which build the toolchain first; that
+%% install runs the stage is installation_test_'s, and neither is run as
+%% root over another user's checkout.
 tracked_refused_test_() ->
     [{Kind, {timeout, 60, fun() -> refused(Entry) end}}
      || {Kind, Entry} <- [{"a link", link}, {"a space", space}, {"a semicolon", semicolon},
@@ -442,6 +444,8 @@ refused(Entry) ->
                         ?assertEqual({1, Tracked}, in(Root, "sh tools/install.sh stage stage")),
                         ?assertEqual({1, Tracked},
                                      in(Root, "sh tools/install.sh release archive 1.0.0")),
+                        ?assertEqual({1, Tracked}, in(Root, "sh tools/version.sh 1.0.1")),
+                        ?assertEqual({ok, <<"1.0.0\n">>}, file:read_file(Root ++ "/VERSION")),
                         [begin
                              {2, Output} = in(Root, Make),
                              ?assertMatch({Make, {0, _}}, {Make, binary:match(Output, Tracked)})
@@ -482,11 +486,12 @@ refused_entry(Entry, Base, Root) ->
 
 %% docs/design/install.md's *What git tracks*: a checkout of plain names,
 %% each kind of character the rule allows among them, passes the script and
-%% each of its callers. Its files are staged, and `format`, an Emacs test
-%% and `site` go on to give their program what git tracks. A regression
-%% test, that the rule refuses no more than it says. The programs are
-%% stand-ins (checkout/1), so what each does with a source is not tested
-%% here, and the release past its stage is release/0's.
+%% each of its callers but version.sh, whose run past the rule is
+%% ern_docs_tests' version_test's. Its files are staged, and `format`, an
+%% Emacs test and `site` go on to give their program what git tracks. A
+%% regression test, that the rule refuses no more than it says. The
+%% programs are stand-ins (checkout/1), so what each does with a source is
+%% not tested here, and the release past its stage is release/0's.
 tracked_plain_test_() ->
     {timeout, 60, fun() -> ern_helpers:tmp("ern_install_plain_", fun plain/1) end}.
 
@@ -507,16 +512,20 @@ plain(Base) ->
     ?assert(filelib:is_regular(Root ++ "/build/site-source/examples/plain")).
 
 %% docs/design/install.md's *What git tracks*: tools/tracked.sh refuses a
-%% submodule and a path that begins with `-`, writes a line for each fault,
-%% two for an entry with two, and prints a path's control characters and
-%% its bytes past ASCII as `?`. A revision git does not know is refused, so
-%% that git's failure is no pass. A regression test; a git that fails after
-%% it has written some entries is not covered.
+%% submodule, a path that begins with `-` and one that holds a backslash,
+%% writes a line for each fault, two for an entry with two, and prints a
+%% path's control characters and its bytes past ASCII as `?`. A revision
+%% git does not know is refused, so that git's failure is no pass, and so
+%% is a checkout of which no entry was read, its index a file that is not
+%% there or its `tr` one that fails. A regression test; a git that fails
+%% after it has written some entries is not covered, and the backslash
+%% passed under busybox's awk alone.
 tracked_faults_test() ->
     ern_helpers:tmp("ern_install_faults_",
                     fun(Base) ->
                         Root = checkout(Base),
                         written(Root, "-dash", <<>>),
+                        written(Root, "a\\b", <<>>),
                         written(Root, <<"examples/\e[31m", 16#C3, 16#A9>>, <<>>),
                         _ = git(Root, "add -A"),
                         Commit = string:trim(git(Root, "rev-parse HEAD")),
@@ -529,12 +538,20 @@ tracked_faults_test() ->
                                             "tracked.sh: git tracks 'a b', a submodule; each"
                                             " entry must be a regular file\n",
                                             "tracked.sh: git tracks 'a b'", Only,
+                                            "tracked.sh: git tracks 'a\\b'", Only,
                                             "tracked.sh: git tracks 'examples/?[31m??'", Only])},
                                      in(Root, "sh tools/tracked.sh")),
+                        {0, Directory} = in(Root, "pwd -P"),
+                        Unread = <<"tracked.sh: git cannot list the files of ", Directory/binary>>,
                         {1, Unknown} = in(Root, "sh tools/tracked.sh unknown"),
-                        ?assertEqual("tracked.sh: git cannot list the files of "
-                                     ++ string:trim(binary_to_list(element(2, in(Root, "pwd -P")))),
-                                     lists:last(lines(Unknown)))
+                        ?assertEqual(string:trim(binary_to_list(Unread)),
+                                     lists:last(lines(Unknown))),
+                        ?assertEqual({1, Unread},
+                                     in(Root, "env GIT_INDEX_FILE=none sh tools/tracked.sh")),
+                        written(Base, "failing/tr", <<"#!/bin/sh\ncat > /dev/null\nexit 1\n">>),
+                        ok = file:change_mode(Base ++ "/failing/tr", 8#755),
+                        ?assertEqual({1, Unread}, in(Root, "env PATH=" ++ Base ++ "/failing:$PATH"
+                                                           " sh tools/tracked.sh"))
                     end).
 
 %% A checkout under Base whose names are all plain, committed: the
@@ -558,8 +575,8 @@ checkout(Base) ->
                                                      "assets/ernest-combined-light.svg",
                                                      "assets/ernest-combined-dark.svg"]]]],
     ok = file:change_mode(Root ++ "/bin/ern", 8#755),
-    [copied(Root, File) || File <- ["tools/install.sh", "tools/tracked.sh", "tools/code_path.sh",
-                                    "test/run.mk"]],
+    [copied(Root, File) || File <- ["tools/install.sh", "tools/tracked.sh", "tools/version.sh",
+                                    "tools/code_path.sh", "test/run.mk"]],
     _ = git(Root, "init -q"),
     _ = git(Root, "add -A"),
     _ = git(Root, "commit -q -m plain"),

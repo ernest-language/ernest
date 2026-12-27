@@ -127,13 +127,28 @@ no_part_cited_by_number() ->
 cited(Dir, Files) ->
     Run = ern_helpers:launcher() ++ " run "
         ++ ern_helpers:quoted(filename:absname("../build/tools/citations.erc")),
-    Output = ern_helpers:succeed(Run ++ " " ++ lists:join(" ", Files), [{cd, Dir}]),
+    Quoted = [ern_helpers:quoted(File) || File <- Files],
+    Output = ern_helpers:succeed(Run ++ " " ++ lists:join(" ", Quoted), [{cd, Dir}]),
     [{File, list_to_atom(Document), appendix_section(Section)}
      || Line <- string:lexemes(binary_to_list(Output), "\n"),
         [File, Document, Section] <- [string:split(Line, "\t", all)]].
 
 appendix_section([Letter]) when Letter >= $A, Letter =< $Z -> "Appendix " ++ [Letter];
 appendix_section(Section) -> Section.
+
+%% docs/design/install.md's *What git tracks*: cited/2 gives the shell each
+%% file's name as one word, so that a name that holds a command is read as
+%% a file and the command does not run. A regression test: the names git
+%% lists were joined into the command as they stood, beside the test that
+%% refuses such a name (tracked_test).
+cited_names_test_() ->
+    {timeout, 60, fun() -> ern_helpers:tmp("ern_docs_names_", fun cited_names/1) end}.
+
+cited_names(Dir) ->
+    File = "docs/a$(touch ran)b.md",
+    _ = ern_helpers:write(Dir, File, <<"report §4.6\n"/utf8>>),
+    ?assertEqual([{File, report, "4.6"}], cited(Dir, [File])),
+    ?assertEqual({ok, ["docs"]}, file:list_dir(Dir)).
 
 %% The citations of Text where it stands as the guide, its bare `§` the
 %% guide's own.

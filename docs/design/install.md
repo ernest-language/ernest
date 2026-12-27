@@ -49,15 +49,18 @@ In each `.md` of those paths, as it is staged, a link into the checkout to a fil
 
 ## What git tracks
 
-Every entry git tracks is a regular file, and its path holds only ASCII letters, digits and `_ . / @ + -` and begins with no `-`. A symbolic link and a submodule are refused. The jobs below copy a tracked file with a copy that follows a link, or give its path to the shell unquoted. Under the rule no commit brings a file from outside the checkout into an installation, the archive or the site, and the shell reads each path as one plain word. A link that replaces a tracked file in the working tree alone is an uncommitted change, and is followed.
+Every entry git tracks is a regular file, and its path holds only ASCII letters, digits and `_ . / @ + -` and begins with no `-`. A symbolic link and a submodule are refused. The jobs below copy a tracked file with a copy that follows a link, write it through one, or give its path to the shell unquoted. Past the refusal, no commit has brought a file from outside the checkout into the installation, the archive or the site, and the shell reads each path as one plain word. A link that replaces a tracked file in the working tree alone is an uncommitted change, and is followed.
 
-`tools/tracked.sh` holds the rule, over the checkout's index, or over what a revision holds where it is given one. It writes a line on standard error for each fault and exits with status 1. These run it, and stop at its refusal:
+`tools/tracked.sh` holds the rule, over the checkout's index, or over what a revision holds where it is given one. It writes a line on standard error for each fault and exits with status 1, and it refuses a checkout of which it read no entry. These run it, and stop at its refusal:
 
 - `tools/install.sh` before it stages, so `make install` and `make release`, before either writes a file of the installation or the archive;
 - `make site`, over its `TAG`, before the export;
-- `make format` and the Emacs mode's tests, before they name a source to the shell.
+- `make format` and the Emacs mode's tests, before they name a source to the shell;
+- `make version`, before it rewrites a document.
 
-`make test` runs it over the checkout, so that every commit holds the rule.
+`make install`, `make release` and `make format` build first. The build and the tests run the checkout's own code, and give a source's path to the shell as it stands, so the rule is no guard against a commit whose code is not trusted.
+
+`make test` runs it over the checkout, so that every commit holds the rule. The other targets that write a tracked file, `make contents` and `make diagnostics` among them, would write through a link, so `make test` passes on a commit from elsewhere before one of them runs.
 
 ## The launcher
 

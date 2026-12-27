@@ -14,6 +14,10 @@
 # Given a directory, the checkout's files are rewritten under it instead,
 # as ern_docs_tests' version_test does. VERSION is written last, so that a
 # run that stopped is run again with the same version.
+#
+# It writes each document through whatever link stands there, and names
+# them unquoted in a command of the shell, so tools/tracked.sh first holds
+# what git tracks to its rule (docs/design/install.md, *What git tracks*).
 
 set -euf
 # a cd goes where it names, whatever CDPATH the environment holds
@@ -32,6 +36,7 @@ is_version "$new" || { echo "usage: make version V=x.y.z" >&2; exit 2; }
 old=$(cat "$dir/VERSION")
 is_version "$old" || { echo "version.sh: $dir/VERSION holds no x.y.z" >&2; exit 1; }
 [ "$new" != "$old" ] || exit 0
+sh "$repo/tools/tracked.sh" || exit 1
 
 was=$(printf '%s' "$old" | sed 's/\./\\./g')
 start=', session \([1-9][0-9]*\)\. :help for help\.$'

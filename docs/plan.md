@@ -63,6 +63,9 @@ listing, no type of the standard library's, not the form's version and not the p
   whose `src` is missing or holds two namespaces does not know which package it was given. Where
   that package is installed, a second line then calls its own `.beam` another package's (§11.9).
   Without a name the job leaves out that test, and the first line stands alone.
+- **397. `make install` over a link left behind.** Where `lib/ernest` under the prefix was removed
+  by hand and `bin/ern` was not, `make install` stops at `ln`'s own error with the tree half
+  installed. The link is Ernest's own, as the job has just tested, so it is written again.
 - **389. `each` names `forEach`** (#147). An unknown name `each` under a namespace that exports
   `forEach` gets a help as `length` has one under a namespace that exports `size` (§11.5). It is
   this one name, and no table of other languages' names (the log's *The First Hour Decided*).
