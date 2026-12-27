@@ -4,29 +4,33 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 ## 0.17.1, 2026-12-27
 
-Ernest 0.17.1 is a patch of 0.17.0 for how the release's archive is made, and for what git may track in a checkout. The language, the library and `ern` are 0.17.0's but for the version they name.
+Ernest 0.17.1 is a patch of 0.17.0 for how the release's archive is made, and for which tracked files the build of a checkout refuses. The language, the library and `ern` are 0.17.0's but for the version they name.
 
-Every file of the archive now names root as its owner. Where another user than root unpacked an earlier archive, as the README's steps do, the files are that user's, and there is nothing to do.
+Every file of the archive now names root as its owner. Where a user other than root unpacked an earlier archive, as the README's steps have you do, the files are that user's, and there is nothing to do.
 
-Where root unpacked an earlier archive, on a machine or in the build of an image, the files can belong to another user. Each earlier archive names the user who made it. Root's `tar` gives the files to the machine's user of that name, and where there is none to the number beside the name, 1000 since 0.11.0 and 1001 before. User 1000 is often a machine's first. `ls -l` in the directory shows the owner. The owner can change the files for as long as the directory stands, and with them what root runs there. A number that no user has yet goes to the next user made with it.
+Where root unpacked an earlier archive, on a machine or in the build of an image, the files can belong to another user. For as long as the directory stands, that user can change them, and root runs the changed files at the next `make` there. Root's `tar` gives the files to the machine's user of the name the archive holds. Where the machine has no such user, the files get the number beside the name, 1000 since 0.11.0 and 1001 before. User 1000 is often a machine's first.
+
+`ls -l` in the directory the archive unpacked to, `ern-0.17.0` for 0.17.0, shows the owner. Where the directory is gone, `tar tvf` of the archive shows the name. Where the owner is a number that no user has, remove the directory, since the next user made with that number gets the files.
+
+If another user changed a file there before root ran `make`, root has run that user's code. Nothing shows for certain whether it happened, and no install undoes it. A machine where it did is to be handled as one broken into.
 
 Where the owner is a user you would not let act as root:
 
 1. Remove the directory, and run no `make uninstall` in it.
 2. Note the installed packages, the names under `lib/ernest/build/package/lib` beneath the prefix.
-3. Remove `bin/ern` and `lib/ernest` beneath the prefix, since they were copied from the directory.
-4. Install 0.17.1 from its own archive. It writes its pages, its documents and its Emacs mode over the old ones.
-5. Install each package again with `ern install`.
+3. Remove `bin/ern` and `lib/ernest` beneath the prefix. They are root's, but were copied from the directory.
+4. Install 0.17.1 from its own archive, or the earlier release again, its archive unpacked by a user other than root. `make install` writes the manual pages, the documents and the Emacs mode over the old ones.
+5. Install each package again, with `ern install` of its directory or its archive.
 
-If that user changed a file before root ran `make` or `make install`, root has run that user's code. No install undoes that, and the machine is to be handled as one broken into.
+`make test`, `make install`, `make release`, `make format` and `make version` refuse a checkout where git tracks a symbolic link or a submodule. They refuse a tracked path that begins with `-` or holds anything but ASCII letters, digits and `_ . / @ + -`. `make site` refuses a tag whose tree holds such an entry. A copy follows a link, and would take in a file from outside the checkout. The shell would split a path with another character, run a part of it, or read it as an option. Ernest's own repository has never held such an entry, so only a checkout that adds one meets the refusal.
 
-`make test`, `make install`, `make release`, `make format` and `make version` refuse a checkout where git tracks a symbolic link or a submodule. They refuse a tracked path that begins with `-` or holds anything but ASCII letters, digits and `_ . / @ + -`. `make site` refuses a tag whose tree holds such an entry. A copy of a link would take in a file from outside the checkout, and the shell would split such a path or run a part of it. Ernest's own repository has never held such an entry, so only a fork can meet the refusal.
+`make install`, `make release` and `make format` build before they refuse, and a build runs the checkout's own code. So the refusal is no guard against a checkout whose code is not trusted.
 
-`make install`, `make release` and `make format` build before they refuse, and a build runs the checkout's own code. So the refusal is no guard against a checkout whose code is not trusted. An archive that a fork made with an earlier `make release` names its maker as Ernest's did.
+An archive that a fork made with an earlier `make release` names the user who made it in the same way, and is made again with 0.17.1's.
 
-A program written for 0.17.0 needs no change but to be built again, since `ern run`, `ern test` and `Code.load` refuse a compiled form another build of `ern` wrote. A node of 0.17.1 and one of 0.17.0 connect, as two patches of one minor do.
+A program written for 0.17.0 needs no change but to be built again, since `ern run`, `ern test` and `Code.load` refuse a compiled form another build of `ern` wrote. `make install` keeps the installed packages, and `ern install` builds them again. A node of 0.17.1 and one of 0.17.0 connect, as two patches of one minor do.
 
-Until 1.0 a release may refuse a program the previous release accepted. The report of this release is what holds. The report's diff since 0.17.0, `git diff v0.17.0 v0.17.1 -- report/`, is the version each file names.
+Until 1.0 a release may refuse a program the previous release accepted. The report of this release is what holds. The report's diff since 0.17.0, `git diff v0.17.0 v0.17.1 -- report/`, changes only the version each file names.
 
 ## 0.17.0, 2026-12-27
 
