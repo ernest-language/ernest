@@ -43,9 +43,28 @@ together once the five projects have released on 0.17, on the user's word.
 
 What the projects meet as they release on 0.17, where a patch may change it: no library's
 listing, no type of the standard library's, not the form's version and not the protocol's
-(§12.5). It holds no item yet.
+(§12.5).
 
-## Milestone 0.18.0 (the map's square)
+- **387. Where a release's digest stands** (#156). The guide's *A release* has a package's README
+  give its archive's own digest, and that README stands in the archive, so the steps cannot be
+  completed. The digest stands beside the archive, in `leaf-1.3.0.tar.gz.sha256`, and the page
+  says how the README's entry points at it.
+- **388. `ern install` names the command that opens a checkout's files** (#149). A checkout made
+  under a mask of 077 is refused with a line for each file and no remedy (§11.9). The refusal
+  stays, since it keeps a private file from every user, and a last line names the `chmod`.
+- **389. `each` names `forEach`** (#147). An unknown name `each` under a namespace that exports
+  `forEach` gets a help as `length` has one under a namespace that exports `size` (§11.5). It is
+  this one name, and no table of other languages' names (the log's *The First Hour Decided*).
+- **390. A misplaced compiled module's refusal names its path** (#148). `ern run`, `ern test` and
+  `ern shell` say which file they would take (§11.1).
+- **391. The words of `shallow-heading`** (#150). The message says `the level of the page's title`,
+  and Appendix E.0's rule 6 gives the level of `Examples`.
+- **392. Where a file of data stands** (#152). `ern build` and `ern format` of a directory take
+  every `.ern` file under it but in a directory whose name begins with a dot (§11.1). The guide
+  says that a file that is data goes there, and the error at such a file says so where that can
+  be done without a guess.
+
+## Milestone 0.18.0 (the map's square, a block's place, a package's archive)
 
 - **167. The map's square** (the log's *The Raise's Walk Reported* and *The Sentence Alone
   for the Square*). A raise reads a recursion beneath it whole, OTP's defect
@@ -62,3 +81,15 @@ listing, no type of the standard library's, not the form's version and not the p
   leaves a program's own recursion. Item 303 made `partition`, `splitWhile` and `tryMap`
   loops. Neither closes the square, and each is weighed against E.0 rule 1 and against keeping
   no code only for speed.
+
+- **393. `Markdown` says what a block stands in** (#151). `Markdown.located` answers the blocks in
+  a quote or a list among the others, with each one's line and not its place (Appendix G.2). A
+  tool that holds a document's sections then reads the heading's source line again. To decide
+  with the user: `located` says of each block what it stands in, or a second function answers the
+  blocks at the top alone. The first changes a type that programs match.
+
+- **394. A job that writes a package's archive** (#155). `ern unpack` and `ern install` hold an
+  archive to §11.9's rules, and no job writes one. A package of Ernest alone is packed by
+  `git archive`, as the guide has it, and one with Erlang or C by ernest-template's `make release`,
+  which states the rules a second time. It needs a proposal first. To decide with the user: that
+  the job is built at all, what it packs, and what it leaves to a package's own build.
