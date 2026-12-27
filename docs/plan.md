@@ -29,7 +29,8 @@ has no date (the log's *Ernest Stays at 0.x*).
 
 ernest-lang.org shows 0.16.1's site and runs 0.16.1 in the visitor's shell, its server
 ernest-httpd 0.7.0 on Ernest 0.16.0. The site, the server and the shell's image move to 0.17.1
-together once the five projects have released on 0.17, on the user's word.
+together once ernest-httpd has released on 0.17, on the user's word. The pages of ernest-epx,
+ernest-matrix and ernest-libsodium follow as each releases.
 
 ---
 
