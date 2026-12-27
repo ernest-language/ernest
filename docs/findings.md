@@ -63,7 +63,7 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 ### To decide with the user
 
 - **D1. A directory above packages** (C5-5 b). Decided 2026-12-27: `ern build`, `ern doc` and `ern test` refuse it (the log's *A Directory That Holds a Package the Job Did Not Read, Decided*), and the report says so. The command line's build makes it. In a directory that holds packages and is none itself, `ern build .` compiles `chart/src/chart.ern` as `Chart.Src.Chart` into `chart/src/`, status 0, and `ern doc .` writes its pages there. *A Path in a Package the Job Did Not Read* refused the same slip where the command line names the path, and says nothing of a package found below it.
-- **D2. Language feedback 382 to 385** (E1 23, E1 24 with E1 25, E2 24, E3's fifth). Each is decided before the tag, as `reviews/release.md` has it.
+- **D2. Language feedback 382 to 385** (E1 23, E1 24 with E1 25, E2 24, E3's fifth). 382 is dropped, 2026-12-27, and the guide shows a constructor's own record. Each is decided before the tag, as `reviews/release.md` has it.
 
 ### Settled by the log, the code or a run, and to fix
 
@@ -138,7 +138,7 @@ Each has its line in [`known_issues.md`](known_issues.md), done 2026-12-27.
 
 Entries 382 to 385 of [`language_feedback.md`](language_feedback.md), which D2 decides.
 
-- **E1 23**: `..` is refused on a value whose constructor was just matched, so an arm writes every field again.
+- **E1 23**: `..` is refused on a value whose constructor was just matched, so an arm writes every field again. Dropped 2026-12-27 (the log's *Entries of the Language Feedback from the Review*).
 - **E1 24, E1 25**: `Bytes` has no function that takes a test of a byte, and the ASCII tests take a `Char`.
 - **E2 24**: styled text is measured in columns and cannot be cut to a number of them.
 - **E3's fifth**: an `Io.Error` does not name its path, which 40 sites add.

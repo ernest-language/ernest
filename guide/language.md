@@ -347,6 +347,20 @@ Person(name = "Alice", age = 31) : Person
 
 `..alice` copies the fields not listed, and `age = 31` overrides one. `..` works on a type with one constructor, since otherwise the value might have been built by another constructor. `alice` is unchanged; `older` is a second `Person` value.
 
+Where one constructor of several holds many fields, give it a record of its own. `..` then updates the record:
+
+```ernest
+type Card = Card(number : String, holder : String, limit : Int)
+
+type Payment = Cash | ByCard(Card)
+
+fn raised(payment : Payment, amount : Int) : Payment =
+    match payment {
+        ByCard(card) -> ByCard(Card(..card, limit = card.limit + amount))
+      | Cash -> Cash
+    }
+```
+
 A field of a field is updated through a path:
 
 ```console
