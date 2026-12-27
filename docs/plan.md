@@ -62,11 +62,27 @@ at a commit, by the release the review came before:
   Built*).
 
 - **363. A `use` reaches the type of its target's name** (issue 126, the log's *A `use` Reaches
-  the Type of Its Target's Name, Decided*). A `use` whose target shares its namespace with a
-  type reaches that type in a type's place, so `use Epx.Window` lets `Window` name `Epx.Window`
-  there. §4.2's sentence is written first, with where a type of that name already in scope
-  stands, and read cold once. Its build reads the type's module, which closes the known issue
-  of item 362's help.
+  the Type of Its Target's Name, Decided* and *The Sentences for a `use` That Reaches a Type*).
+  The sentences stand in §4.2, §11.1, §11.5 and the shell's **Scope**, read cold once.
+
+  **To decide with the user before the build: the type beside a nearer namespace.** In
+  `shop/cart.ern`, a sibling of `shop/order.ern`, `Order.id` names the module with no `use`, and
+  `order : Order` is `unknown type Order` with `the nearest name is Ordering`. A `use` there is
+  refused as one that shortens nothing. `shop/order.ern` itself reads the same. Three answers
+  stand. The type is written `Shop.Order` there, and the refusal gains the help that writes it.
+  Or a type's name is looked up as a qualified name's first segment is, among the `use`s and
+  then outward, before the prelude, which is one rule for a `use` and a nearer namespace and
+  rewrites the sentences. Or the `use` is accepted in such a module where it reaches a type.
+
+  The build, as the sentences stand. The checker looks an unqualified type's name up in the
+  module's declarations, the session's, what the `use`s reach and the prelude, in that order.
+  It takes `Prelude.` before a prelude type that a reached type hides, prints that type so,
+  and refuses a private type of the target's name as the private name. Item 362's help goes,
+  with its two tests. The build has a module depend on the module before the target's last
+  segment where the module writes the segment unqualified in a type and declares none of that
+  name, at the prompt too, which closes the known issue of item 362's help. A test of §4.2
+  holds each case of the log's entry. The guide's paragraph on `use` gains the type, and
+  issue 126's program compiles.
 
 - **366. A fault's cause tested, not matched whole**, built (issue 133, the log's *The
   Standard Library's Findings, Built*).
