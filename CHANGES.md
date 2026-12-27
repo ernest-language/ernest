@@ -2,7 +2,7 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
-## 0.17.1, unreleased
+## 0.17.1, 2026-12-27
 
 Ernest 0.17.1 is a patch of 0.17.0 for how the release's archive is made. The language, the library and `ern` are 0.17.0's but for the version they name.
 
