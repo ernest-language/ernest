@@ -58,6 +58,7 @@ What changed:
 - `ern install` of a directory naming a file of the package by its path under that directory in an error and in a fault of the manifest, `epx/src/epx.ern:5:25`. It named the copy in the installation, which the job had removed: §11.9.
 - `ern install` of another version saying as its last line which one it replaced, `ern install: epx 0.3.0 is installed in place of 0.4.0`: §11.9.
 - `ern install` with no argument naming the installed packages, with status 0, for a user who may not write the installation where each package is built. It was refused, `permission denied`: §11.9.
+- The line that names the older release of a module that does not compile, `ern build: package.conf: written for ern 0.16.0, and this is ern 0.16.1`, written only where the package's `ernest` names an earlier minor than the running `ern`'s: §11.9.
 - A value whose type is a type variable, which a foreign type's own variable leaves open at the prompt, printed as the host writes its term, `[1,2] : a`, as `Foreign.term` of it is. It was read by its shape, `[1, 2] : a`: §11.2, Appendix E.1.
 - A node's start that the host refuses to write `ernest.pid` for, on a full disk, leaving no file, where it left an empty one: §12.5.
 - A node refusing to start where `ernest.conf` gives a peer a `public-key` that is no ed25519 key, `ernest.conf: peer "store"'s public-key is not an ed25519 key`, where it started and that peer could never connect. A reload refuses such a file too: §12.5, Appendix C.

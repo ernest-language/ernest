@@ -30,7 +30,7 @@
 -export([read/4, release_held/1, is_sticky_open/1, written_earlier/1, packages/1, entries/1,
          entries_read/1, installed_versions/0, named_in/1, built_order/1, said/1, version_held/1,
          version_of/1, version_limit/0, is_name/1, taken_by/1, segments_taken/0,
-         running_release/0]).
+         running_release/0, earlier_line/4]).
 
 -include_lib("kernel/include/file.hrl").
 -include_lib("builder/include/ern_build.hrl").
@@ -50,9 +50,9 @@
 %% of its form, in the manifest's order, each as the job's load path holds
 %% it, its entries with their `url` and their `sha256`, and, in `ern build`,
 %% their names in the order it builds them; and, where its manifest's
-%% `ernest` names a release earlier than the running `ern`'s and it is not
-%% the installation's package, the line the job says where a module of it
-%% does not compile.
+%% `ernest` names a release of an earlier minor than the running `ern`'s
+%% and it is not the installation's package, the line the job says where
+%% a module of it does not compile.
 -record(package, {manifest :: file:filename(),
                   lib :: file:filename(),
                   installation = false :: boolean(),
@@ -214,9 +214,9 @@ release_held(Dir) ->
 
 %% Report §11.9: the line a job says where a module of the root package,
 %% its manifest Shown, does not compile and the manifest's `ernest`,
-%% Ernest, names a release earlier than the running `ern`'s, which names
-%% the manifest and ends with no remedy; none for the installation's
-%% package, whose `ernest` `ern install` writes.
+%% Ernest, names a release of an earlier minor than the running `ern`'s,
+%% which names the manifest and ends with no remedy; none for the
+%% installation's package, whose `ernest` `ern install` writes.
 root_written_earlier(true, _Shown, _Ernest) ->
     none;
 root_written_earlier(false, Shown, Ernest) ->
@@ -285,7 +285,7 @@ is_sticky_open(Dir) ->
 %% the installation's package, its build whether it is there or not, and
 %% the named packages its own manifest names, as Manifests read it, and
 %% the line said where a module of it does not compile and its manifest
-%% names an earlier release, which names the package and ends with its
+%% names an earlier minor, which names the package and ends with its
 %% remedy (earlier_remedy/2). Each says whether its manifest is the
 %% installation's package's, Installed.
 named_packages(Manifest, Packages, Builds, Job, Manifests, Installed) ->
@@ -320,8 +320,8 @@ named_packages(Manifest, Packages, Builds, Job, Manifests, Installed) ->
         Placed <- [lists:keyfind(Name, #placed_package.name, Manifests)]].
 
 %% Report §11.9: the line a job says where a module of the root package
-%% does not compile and its manifest's `ernest` names a release earlier
-%% than the running `ern`'s, which the job's options carry as
+%% does not compile and its manifest's `ernest` names a release of an
+%% earlier minor than the running `ern`'s, which the job's options carry as
 %% `{written_earlier, Line}`; none where it names none such, and for the
 %% installation's package.
 -spec written_earlier(package()) -> string() | none.
@@ -782,21 +782,27 @@ written_for(Said, Ernest, {Release, Text}) ->
     [lists:flatten([Said, Ernest, ", and this is ern ", Text])
      || ern_release:release(Ernest) > Release].
 
-%% Report §11.9: the line of a manifest whose `ernest`, Ernest, names an
-%% earlier release than the running `ern`'s, after Said and before Remedy,
-%% which a job says where a module of its package does not compile; none
-%% where it names the running release, a later one or none of its form.
+%% Report §11.9: the line of a manifest whose `ernest`, Ernest, names a
+%% release of an earlier minor than the running `ern`'s, by their major
+%% and minor, after Said and before Remedy, which a job says where a module
+%% of its package does not compile; none where it names a release of the
+%% running minor, an earlier patch among them, a later one or none of its
+%% form. Running is the running `ern`'s release and its version text whole.
+-spec earlier_line(string(), string() | none, string(),
+                   {{non_neg_integer(), non_neg_integer(), non_neg_integer()}, string()}) ->
+          string() | none.
 earlier_line(_Said, none, _Remedy, _Running) ->
     none;
-earlier_line(Said, Ernest, Remedy, {Release, Text}) ->
-    case ern_release:release(Ernest) < Release of
+earlier_line(Said, Ernest, Remedy, {{Major, Minor, _}, Text}) ->
+    {WrittenMajor, WrittenMinor, _} = ern_release:release(Ernest),
+    case {WrittenMajor, WrittenMinor} < {Major, Minor} of
         true -> ern_job:control_free(lists:flatten([Said, Ernest, ", and this is ern ", Text,
                                                     Remedy]));
         false -> none
     end.
 
 %% Report §11.9: what the program can do of a named package Name written
-%% for an earlier release, the ending of its line: an installed package's,
+%% for an earlier minor, the ending of its line: an installed package's,
 %% one of the installation's package, Installed, is installed again in a
 %% later release, and any other's is named so in its root package's
 %% manifest.

@@ -27,9 +27,9 @@
 %% failed or left uncompiled, `failed`, which a module that uses one is not
 %% compiled for (ern_build:compile/4), and of those the ones it left
 %% uncompiled, `left_uncompiled`, which the line of such a module names so
-%% (§11.1); and, where its own manifest's `ernest` names a release earlier
-%% than the running `ern`'s, the line the job says where a module of it
-%% does not compile, `written_earlier`, and none otherwise.
+%% (§11.1); and, where its own manifest's `ernest` names a release of an
+%% earlier minor than the running `ern`'s, the line the job says where a
+%% module of it does not compile, `written_earlier`, and none otherwise.
 -record(named_package, {name, version, build, src, roots = [], manifest, installation = false,
                         uses = [], failed = [], left_uncompiled = [], written_earlier = none}).
 

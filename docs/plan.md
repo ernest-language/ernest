@@ -79,14 +79,8 @@ at a commit, by the release the review came before:
 
 - **381. A name too long matched by its type**, built (issue 146, the same entry).
 
-- **382. A failed build's release line across a minor** (the log's *A Failed Build's Release
-  Line Across a Minor, Decided*). §11.9 writes a line where a module does not compile and its
-  package's `ernest` names a release earlier than the running `ern`'s. So under 0.16.1 every
-  failed build of a project whose manifest names 0.16.0, the template's among them, ends
-  `ern build: package.conf: written for ern 0.16.0, and this is ern 0.16.1`, an unlikely cause.
-  The line, the root package's and a named or an installed package's, is written only where
-  the `ernest` names an earlier minor, by its first two numbers. §11.9's sentence is written
-  first.
+- **382. A failed build's release line across a minor**, built (the log's *A Failed Build's
+  Release Line Across a Minor, Built*).
 
 - **384. The report read whole** (the log's *The Report Read Whole Before 0.17.0, Decided*). In
   the release review before 0.17.0, K of [`reviews/full.md`](reviews/full.md) reads the whole

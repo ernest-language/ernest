@@ -508,7 +508,7 @@ reads_manifest(Job) ->
 %% package, which has none; its named packages, as the load path holds them
 %% (ern_build:load_path/1), under `ern build` the order it builds them in,
 %% under `ern unpack` the entries with their `url` and their `sha256`, the
-%% line said of an earlier release where a module does not compile, and,
+%% line said of an earlier minor where a module does not compile, and,
 %% where `--verbose` asks, what it says of them, as data, since the build,
 %% which is in the compiler's hash, calls no module of the package's
 %% (ern_build:load_path/1).

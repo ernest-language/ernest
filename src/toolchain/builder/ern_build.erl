@@ -92,7 +92,7 @@ compile(Job, Options, Path, ErrorDevice) ->
         _ -> ok
     end,
     %% report §11.9: the line said where a module of the root package does
-    %% not compile and its manifest names an earlier release
+    %% not compile and its manifest names a release of an earlier minor
     {Status, _, _, _} = built_tree(Job, Given, Roots, load_path(with_built(Options, Built)),
                                    Emit, proplists:get_value(written_earlier, Options, none),
                                    ErrorDevice, Say),

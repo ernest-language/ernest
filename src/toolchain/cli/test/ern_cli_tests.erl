@@ -15328,8 +15328,8 @@ later_release() ->
     {Major, Minor, _} = ern_release:release(element(1, running_release())),
     lists:flatten(io_lib:format("~B.~B.0", [Major, Minor + 1])).
 
-%% A release before the running `ern`'s, which the running `ern` is a
-%% later one than.
+%% A release of the minor before the running `ern`'s, which the running
+%% `ern` is a later one than.
 earlier_release() ->
     earlier_than(element(1, running_release())).
 
@@ -17898,10 +17898,10 @@ package_build_failure_passes_on() ->
     ?assert(filelib:is_regular("lib/fp_leaf/build/fp_leaf/util.erc")).
 
 %% report §11.9: a module of a named package that does not compile, the
-%% package's `ernest` naming a release earlier than the running `ern`'s:
-%% the line that says so names the package and the version text whole,
-%% ends with naming a later release of it, and stands after the build's
-%% errors and before the line of a module left uncompiled; with its
+%% package's `ernest` naming a release of an earlier minor than the running
+%% `ern`'s: the line that says so names the package and the version text
+%% whole, ends with naming a later release of it, and stands after the
+%% build's errors and before the line of a module left uncompiled; with its
 %% `ernest` at the running release, none
 package_earlier_release_test_() ->
     {timeout, 60, fun() -> in_directory(tmp(), fun package_earlier_release/0) end}.
@@ -17931,10 +17931,10 @@ package_earlier_release() ->
     ?assertEqual(list_to_binary(Uncompiled), After()).
 
 %% report §11.9: a module of the root package that does not compile, its
-%% manifest's `ernest` naming a release earlier than the running `ern`'s:
-%% the line that says so names the manifest, after the build's errors and
-%% before the line of a module left uncompiled, in `ern build` and in `ern
-%% doc`
+%% manifest's `ernest` naming a release of an earlier minor than the
+%% running `ern`'s: the line that says so names the manifest, after the
+%% build's errors and before the line of a module left uncompiled, in `ern
+%% build` and in `ern doc`
 package_root_earlier_release_test_() ->
     {timeout, 60, fun() -> in_directory(tmp(), fun package_root_earlier_release/0) end}.
 

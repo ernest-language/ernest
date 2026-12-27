@@ -745,12 +745,12 @@ needs_later_than_entered() ->
     ?assertEqual({0, "", lines(["leaf 1.0.0 and mid 0.1.0 are installed"])},
                  ern(Tree, Work, "install")).
 
-%% report §11.9: a package whose `ernest` names a release earlier than the
-%% running `ern`'s and whose module does not compile, entered over the
-%% installed one of its version: after the build's errors the line that
-%% says so, naming the package and the version text whole and ending with
-%% installing a later release of it, then the last line, what stays, the
-%% installed package as it stood
+%% report §11.9: a package whose `ernest` names a release of an earlier
+%% minor than the running `ern`'s and whose module does not compile,
+%% entered over the installed one of its version: after the build's errors
+%% the line that says so, naming the package and the version text whole
+%% and ending with installing a later release of it, then the last line,
+%% what stays, the installed package as it stood
 earlier_package_test_() ->
     {timeout, 120, fun earlier_package/0}.
 
@@ -2078,8 +2078,8 @@ later() ->
 later_manifest_text() ->
     iolist_to_binary(["{\"ernest\": \"", later(), "\", \"packages\": []}\n"]).
 
-%% A release before the running one, and a manifest naming no package
-%% written for it.
+%% A release of the minor before the running one, and a manifest naming
+%% no package written for it.
 earlier() ->
     case ern_release:release(release()) of
         {Major, 0, _} -> lists:flatten(io_lib:format("~B.0.0", [Major - 1]));
