@@ -63,6 +63,9 @@
 %% declarations a session holds before the inputs of the grown row.
 -define(INPUTS, 200).
 -define(DECLARATIONS, 1000).
+%% A line of a session's output that says an input was refused, the first of
+%% its error's report, or faulted (report §11.2, §11.3).
+-define(REFUSED, "^(> )*(input [0-9:]+: \\[|fault: )").
 %% The time of a receive with an `after`, which no receive here reaches.
 -define(MS, 1000).
 %% A spawn site, as the compiler supplies one (report §6.9).
@@ -530,17 +533,20 @@ run_shell(Directory, [None, It, Let, Declared, Grown]) ->
     {Cycle, (session(Directory, It) - Bare) / ?INPUTS, (session(Directory, Let) - Bare) / ?INPUTS,
      (session(Directory, Grown) - Held) / ?INPUTS}.
 
-%% A session fed File, in microseconds, its output let go; one that ends
-%% with a status other than 0 stops the part with what it wrote on its
-%% standard error.
+%% A session fed File, in microseconds; one that ends with a status other
+%% than 0, or whose output says that an input was refused or faulted, stops
+%% the part with what it wrote. The output is a file's, read once the time
+%% is taken.
 session(Directory, File) ->
+    Out = filename:rootname(File) ++ ".out",
     Started = erlang:monotonic_time(nanosecond),
-    Said = os:cmd("HOME=" ++ filename:join(Directory, "home") ++ " ../bin/ern shell < " ++ File
-                  ++ " > /dev/null; echo \"ended $?\""),
+    Status = os:cmd("HOME=" ++ filename:join(Directory, "home") ++ " ../bin/ern shell < " ++ File
+                    ++ " > " ++ Out ++ " 2>&1; echo $?"),
     Ended = erlang:monotonic_time(nanosecond),
-    case lists:suffix("ended 0\n", Said) of
-        true -> (Ended - Started) / 1000;
-        false -> erlang:error({session_failed, File, Said})
+    {ok, Said} = file:read_file(Out),
+    case {Status, re:run(Said, ?REFUSED, [multiline])} of
+        {"0\n", nomatch} -> (Ended - Started) / 1000;
+        _ -> erlang:error({session_failed, File, Status, Said})
     end.
 
 %% The host's work for an input's unit: a module of one function compiled

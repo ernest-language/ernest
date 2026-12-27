@@ -720,7 +720,7 @@ target_form(Namespace, {OwnNamespace, _Uses, IsNamespace}) ->
 %% Report §11.5: a target that names a type, an alias or a constructor, by
 %% its whole name, the module's own by its plain name, with the help that
 %% writes the name that names it where the `use` stands
-%% (declaration_help/4).
+%% (declaration_help/3).
 names_declaration(Span, Namespace, Kind, {OwnNamespace, _Uses, _IsNamespace} = Place, Declared) ->
     Named = case lists:droplast(Namespace) of
                 OwnNamespace -> [lists:last(Namespace)];

@@ -167,7 +167,7 @@ zeros_text(Count) ->
 
 %% The bytes the host's allocators of binaries and of process heaps hold,
 %% and the most they held since this was last asked, each summed over their
-%% instances, as ern_os_tests:binaries_held/0 sums the first's.
+%% instances, as ern_os_tests:allocated/0 sums those it asks of.
 allocated() ->
     Sizes = [Size || Allocator <- [binary_alloc, eheap_alloc],
                      {instance, _, Info} <- erlang:system_info({allocator, Allocator}),
@@ -267,7 +267,7 @@ foreign_nif_test() ->
                              "export fn main() : Unit = Io.println(Int.toString(f()))\n">>),
         ?assertEqual({0, <<>>}, printed(["build", "given.ern"])),
         {ok, Root} = file:get_cwd(),
-        Written = os:cmd(filename:join(ern_tree:tree(), "bin/ern")
+        Written = os:cmd(ern_helpers:launcher()
                          ++ " run given.erc 2>&1 >/dev/null; echo $?"),
         Unstamped = re:replace(Written, "^\\d{4}-\\d\\d-\\d\\dT[0-9:.]{12}Z", "Z",
                                [multiline, global, {return, binary}]),
@@ -411,8 +411,8 @@ refused_modes_test() ->
         manifest([{"leaf", "1.2.0", none, digest(Archive)}]),
         {ok, Root} = file:get_cwd(),
         Run = fun(Refused) ->
-                  os:cmd(modes_refused(Root, Refused) ++ " '"
-                         ++ filename:join(ern_tree:tree(), "bin/ern") ++ "' unpack 2>&1; echo $?")
+                  os:cmd(modes_refused(Root, Refused) ++ " " ++ ern_helpers:launcher()
+                         ++ " unpack 2>&1; echo $?")
               end,
         ?assertEqual("ern unpack: lib/.leaf-1.2.0.private: permission denied\n1\n", Run(all)),
         ?assertEqual([".unpack", "leaf-1.2.0.tar.gz"], names("lib")),

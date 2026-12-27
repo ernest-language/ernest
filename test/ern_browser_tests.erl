@@ -79,14 +79,22 @@ checks() ->
      {"a back to an anchor that loads whole", fun whole_back/1},
      {"a page that does not answer in time", fun slow_page/1},
      {"the reader's place kept as the layout changes", fun place_kept/1},
+     {"a page's top kept as the layout changes", fun top_kept/1},
+     {"the focus given back below the page's top", fun focus_given_back/1},
      {"the layout a Paste in a narrow window opens", fun kept_layout/1},
+     {"the layout where the browser keeps nothing", fun unkept_layout/1},
      {"an address whose fragment is no percent-encoding", fun unencoded/1},
      {"a page still on its way", fun on_its_way/1},
+     {"a scroll that ends while a page is fetched", fun scrolled_on_the_way/1},
+     {"back to the top a page was put in place at", fun back_to_top/1},
      {"a whole load and a joined session", fun joined/1},
      {"Hide, the handle and F6", fun keyboard/1},
      {"Stop, Start and Restart", fun ends/1},
      {"a stop the client never answers", fun silent_stop/1},
+     {"a Stop after a Restart", fun stop_after_restart/1},
+     {"a Paste while a session stops", fun paste_while_stopping/1},
      {"pastes after an end", fun dropped_pastes/1},
+     {"pastes after a terminal that does not load", fun unloaded_pastes/1},
      {"the handle's drag", fun dragged/1},
      {"the sidebar beside the panel below", fun sidebar_below/1},
      {"a page printed with the panel open", fun printed/1},
@@ -585,6 +593,68 @@ on_its_way(#{page := Page, url := Url}) ->
                 " && document.title.startsWith('2.') && shown === '/guide/2.html'"),
     ?assert(eval(Page, "location.pathname === '/guide/2.html' && window.stayed === true")).
 
+%% docs/design/site.md *A page kept under the panel*: the scroll of the
+%% page still in view is not kept for the page back is fetching, whose
+%% entry the history has moved to already, neither as a scroll ends nor at
+%% a link pressed meanwhile: the page opens where the reader left it,
+%% loaded whole where its fetch fails and put in place where it does not.
+%% The fetches are held here. A regression test, written after the code:
+%% the page opened where the other was scrolled to.
+scrolled_on_the_way(#{page := Page, repository := Url}) ->
+    fresh(Page, Url ++ "/guide/4.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    column_scrolled(Page, 500),
+    Next = fun(Number) ->
+               eval(Page, "document.querySelector('.page-nav [rel=\"next\"]').click()"),
+               until(Page, "location.pathname === '/guide/" ++ Number ++ ".html'"
+                           " && document.title.startsWith('" ++ Number ++ ".')")
+           end,
+    Back = fun() ->
+               eval(Page, "window.stayed = true; window.held = []; window.real = window.fetch;"
+                          " window.fetch = (...args) => new Promise((resolve, reject) =>"
+                          " held.push({ args, resolve, reject })); history.back()"),
+               until(Page, "location.pathname === '/guide/4.html' && held.length === 1"),
+               column_scrolled(Page, 900),
+               ?assertEqual(500, eval(Page, "history.state.scroll"))
+           end,
+    Next("5"),
+    Back(),
+    eval(Page, "held[0].reject(new Error('down'))"),
+    arrived(Page, "window.stayed === undefined && document.readyState === 'complete'"
+                  " && typeof panel === 'object' && document.title.startsWith('4.')"),
+    ?assertEqual(500, eval(Page, "document.querySelector('.page').scrollTop")),
+    Next("5"),
+    Back(),
+    eval(Page, "document.querySelector('.page-nav [rel=\"next\"]').click();"
+               " window.fetch = real; real(...held[1].args).then(held[1].resolve)"),
+    until(Page, "location.pathname === '/guide/6.html' && document.title.startsWith('6.')"),
+    eval(Page, "history.back()"),
+    until(Page, "location.pathname === '/guide/4.html' && document.title.startsWith('4.')"),
+    ?assertEqual(500, eval(Page, "document.querySelector('.page').scrollTop")).
+
+%% The page's column scrolled to a place other than its own, once the
+%% scroll has ended and the page's own listener has heard it.
+column_scrolled(Page, Top) ->
+    ?assertEqual(Top, eval(Page, "new Promise((resolve) => { const page ="
+                                 " document.querySelector('.page'); page.addEventListener("
+                                 "'scrollend', () => resolve(page.scrollTop), { once: true });"
+                                 " page.scrollTop = " ++ integer_to_list(Top) ++ "; })")).
+
+%% docs/design/site.md *A page kept under the panel*: a page put in place at
+%% its top keeps that place in the history's entry though no scroll ended
+%% there, so that back from an anchor of its own finds the top. A regression
+%% test, written after the code it holds.
+back_to_top(#{page := Page, repository := Url}) ->
+    fresh(Page, Url ++ "/guide/3.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    eval(Page, "document.querySelector('.page-nav [rel=\"next\"]').click()"),
+    until(Page, "location.pathname === '/guide/4.html' && document.title.startsWith('4.')"),
+    ?assertEqual(0, eval(Page, "document.querySelector('.page').scrollTop")),
+    eval(Page, "location.hash = '#4.2'"),
+    until(Page, "document.querySelector('.page').scrollTop > 0"),
+    eval(Page, "history.back()"),
+    until(Page, "location.hash === '' && document.querySelector('.page').scrollTop === 0").
+
 %% docs/design/site.md *The live shell*, ernest-httpd's design
 %% *The client*: a page loaded whole opens the panel as it was kept; a
 %% session the client says this browser joined is asked to draw its line
@@ -732,9 +802,7 @@ waiting(#{page := Page, url := Url}) ->
 unloaded(#{page := Page, url := Url, site := Site}) ->
     fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
     eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
-    eval(Page, "document.head.append = function (element) { if (element.src?.includes('xterm'))"
-               " { setTimeout(() => element.onerror(new Event('error'))); } else"
-               " { Element.prototype.append.call(this, element); } }"),
+    unloading(Page),
     eval(Page, "panel.start.click()"),
     until(Page, state() ++ " === 'disconnected'"),
     eval(Page, "delete document.head.append"),
@@ -754,6 +822,13 @@ unloaded(#{page := Page, url := Url, site := Site}) ->
     Again = start(Page),
     until(Page, rows() ++ ".includes('session 1')"),
     stop(Page, Again).
+
+%% The page's head made to fail the terminal's script, until its own
+%% `append` is deleted.
+unloading(Page) ->
+    eval(Page, "document.head.append = function (element) { if (element.src?.includes('xterm'))"
+               " { setTimeout(() => element.onerror(new Event('error'))); } else"
+               " { Element.prototype.append.call(this, element); } }").
 
 %% docs/design/site.md *The live shell*: a second Start made
 %% while the terminal still loads starts no second session.
@@ -932,6 +1007,52 @@ at_view_top() ->
     " y < top + 200; y += 4) { const found = document.elementFromPoint(left, y); if (found"
     " !== article && article.contains(found)) { return found; } } return null; }".
 
+%% docs/design/site.md *The panel*: a page read from its very top is at its
+%% top still, its header in view, as the panel opens, moves and closes, in
+%% either layout, and as a session that expires closes it. A regression
+%% test, written after the code: closing put the header above the window.
+top_kept(#{page := Page, url := Url, repository := Repository}) ->
+    Header = "(() => { const box = document.querySelector('.site-header')"
+             ".getBoundingClientRect(); return [box.top, document.scrollingElement.scrollTop,"
+             " panel.layout === null ? 0 : document.querySelector('.page').scrollTop]; })()",
+    Beside = "document.querySelector('.panel-toggle .beside').click()",
+    Below = "document.querySelector('.panel-toggle button:not(.beside)').click()",
+    Hide = "panel.hide.click()",
+    lists:foreach(fun({Path, Clicks}) ->
+                      fresh(Page, Repository ++ Path, {1440, 900}),
+                      ?assertEqual([[0, 0, 0] || _ <- Clicks],
+                                   [begin eval(Page, Click), eval(Page, Header) end
+                                    || Click <- Clicks])
+                  end,
+                  [{Path, Clicks} || Path <- ["/", "/guide/4.html"],
+                                     Clicks <- [[Beside, Hide], [Below, Hide],
+                                                [Beside, Below, Hide]]]),
+    lists:foreach(fun(Open) ->
+                      fresh(Page, Url ++ "/guide/1.html", {1440, 400}),
+                      eval(Page, Open),
+                      Session = start(Page),
+                      until(Page, rows() ++ ".includes('session 1')"),
+                      told(Page, Session, "end('expired')"),
+                      until(Page, state() ++ " === 'expired'"),
+                      ?assert(eval(Page, "document.querySelector('.shell-panel').hidden")),
+                      ?assertEqual([0, 0, 0], eval(Page, Header))
+                  end, [Beside, Below]).
+
+%% docs/design/site.md *The panel*: closing the panel gives the focus back
+%% to the header's button that opened it, by the keyboard here, and leaves
+%% the page where the reader is, though the button stands at the page's top.
+%% A regression test, written after the code it holds.
+focus_given_back(#{page := Page, repository := Url}) ->
+    fresh(Page, Url ++ "/guide/4.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').focus();"
+               " document.activeElement.click()"),
+    column_scrolled(Page, 4000),
+    eval(Page, "window.read = (" ++ at_view_top() ++ ")(); panel.hide.focus();"
+               " panel.hide.click()"),
+    ?assert(eval(Page, "document.activeElement === panel.buttons.beside")),
+    ?assert(eval(Page, "(() => { const box = read.getBoundingClientRect(); return scrollY > 0"
+                       " && box.top < 40 && box.bottom > 0; })()")).
+
 %% docs/design/site.md *The panel*: the layout kept is the one the visitor
 %% pressed, and a Paste in a window too narrow for beside opens the panel
 %% below and keeps beside, which the panel takes again once the window is
@@ -949,6 +1070,26 @@ kept_layout(#{page := Page, url := Url}) ->
     until(Page, "document.body.classList.contains('panel-beside')"),
     stop(Page, Session).
 
+%% docs/design/site.md *The panel*: in a browser whose storage is refused
+%% the layout pressed last holds as long as the page stands: a panel put
+%% below is below still once the window has been narrowed and widened, and a
+%% size set by the arrow keys is the one the handle says. A regression test,
+%% written after the code: the panel went beside.
+unkept_layout(#{page := Page, url := Url}) ->
+    fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
+    eval(Page, "Object.defineProperty(window, 'localStorage', { configurable: true,"
+               " get() { throw new DOMException('refused', 'SecurityError'); } }); true"),
+    eval(Page, "document.querySelector('.panel-toggle button:not(.beside)').click()"),
+    [begin
+         resized(Page, {Width, 900}),
+         until(Page, "wide.matches === " ++ atom_to_list(Wide)),
+         drawn(Page),
+         ?assertEqual({Width, <<"below">>}, {Width, eval(Page, "panel.layout")})
+     end || {Width, Wide} <- [{950, false}, {1440, true}]],
+    eval(Page, "panel.handle.focus()"),
+    key(Page, "ArrowUp", 38),
+    ?assertEqual(<<"45">>, eval(Page, "panel.handle.getAttribute('aria-valuenow')")).
+
 %% docs/design/site.md *The session's states*: a stop the client never
 %% says the end of is let go after 5 seconds, as a lost session,
 %% `disconnected`, and the end the client says later is dropped; a Restart
@@ -960,11 +1101,7 @@ silent_stop(#{page := Page, url := Url}) ->
     eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
     First = start(Page),
     until(Page, rows() ++ ".includes('session 1')"),
-    Silenced = fun(Index) ->
-                   told(Page, Index, "held = " ++ stubbed(Index) ++ ".end; "
-                                     ++ stubbed(Index) ++ ".end = () => {}")
-               end,
-    Silenced(First),
+    silenced(Page, First),
     Asked = erlang:monotonic_time(millisecond),
     eval(Page, "panel.stop.click()"),
     until(Page, state() ++ " === 'disconnected'"),
@@ -975,12 +1112,84 @@ silent_stop(#{page := Page, url := Url}) ->
     ?assertNot(eval(Page, rows() ++ ".includes('stopped')")),
     Second = start(Page),
     until(Page, state() ++ " === 'running'"),
-    Silenced(Second),
+    silenced(Page, Second),
     eval(Page, "panel.start.click()"),
     asked(Page, Second, "stop"),
     Third = connected(Page, Second + 1),
     until(Page, state() ++ " === 'running'"),
     stop(Page, Third).
+
+%% The stub's end of the session held, so that a stop is not answered until
+%% the test calls the session's `held` with the end.
+silenced(Page, Index) ->
+    told(Page, Index, "held = " ++ stubbed(Index) ++ ".end; "
+                      ++ stubbed(Index) ++ ".end = () => {}").
+
+%% docs/design/site.md *The session's states*: a Stop pressed while a
+%% Restart waits for the old session's end is the visitor's last word, and
+%% no session follows that end. A regression test, written after the code: a
+%% second session began.
+stop_after_restart(#{page := Page, url := Url}) ->
+    fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    Session = start(Page),
+    until(Page, rows() ++ ".includes('session 1')"),
+    silenced(Page, Session),
+    eval(Page, "panel.start.click(); panel.stop.click()"),
+    told(Page, Session, "held('stopped')"),
+    ?assertEqual(<<"stopped">>, eval(Page, state())),
+    until(Page, rows() ++ ".endsWith('stopped |')"),
+    ?assertEqual(1, eval(Page, "stub.sessions.length")).
+
+%% docs/design/site.md *A Paste*: a Paste made while a session stops, after
+%% a Stop or a Restart, is not sent to that session: the bar says
+%% connecting, and the session that follows its end is sent it, below the
+%% ended screen after a Stop. A Stop after the Paste takes it back. A
+%% regression test, written after the code: the session that stopped was
+%% sent the Paste, which was lost, and the bar said running.
+paste_while_stopping(#{page := Page, url := Url}) ->
+    fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    Paste = fun() ->
+                click_tool(Page, "pre.code[data-shell=\"paste\"]", "Paste into the shell")
+            end,
+    First = start(Page),
+    until(Page, rows() ++ ".includes('session 1')"),
+    silenced(Page, First),
+    eval(Page, "panel.stop.click()"),
+    Paste(),
+    ?assertEqual(<<"connecting">>, eval(Page, state())),
+    told(Page, First, "prompt()"),
+    drawn(Page),
+    ?assertEqual(<<>>, eval(Page, stubbed(First) ++ ".keys")),
+    told(Page, First, "held('stopped')"),
+    Second = connected(Page, First + 1),
+    ?assertMatch(<<"\e[200~fn double", _/binary>>, keys(Page, Second, <<"\e[201~">>)),
+    ?assertEqual(<<"running">>, eval(Page, state())),
+    until(Page, rows() ++ ".includes('stopped')"),
+    silenced(Page, Second),
+    eval(Page, "panel.start.click()"),
+    Paste(),
+    ?assertEqual(<<>>, eval(Page, stubbed(Second) ++ ".keys")),
+    told(Page, Second, "held('stopped')"),
+    Third = connected(Page, Second + 1),
+    ?assertMatch(<<"\e[200~fn double", _/binary>>, keys(Page, Third, <<"\e[201~">>)),
+    until(Page, "!" ++ rows() ++ ".includes('stopped')"),
+    silenced(Page, Third),
+    eval(Page, "panel.stop.click()"),
+    Paste(),
+    eval(Page, "panel.stop.click()"),
+    Paste(),
+    told(Page, Third, "held('stopped')"),
+    Fourth = connected(Page, Third + 1),
+    ?assertEqual(1, length(binary:matches(keys(Page, Fourth, <<"\e[201~">>), <<"\e[200~">>))),
+    silenced(Page, Fourth),
+    eval(Page, "panel.stop.click()"),
+    Paste(),
+    eval(Page, "panel.stop.click()"),
+    told(Page, Fourth, "held('stopped')"),
+    ?assertEqual([<<"stopped">>, 4, 0],
+                 eval(Page, "[" ++ state() ++ ", stub.sessions.length, session.pastes.length]")).
 
 %% docs/design/site.md *A Paste*: a session that ends before its first
 %% output, turned away as `unavailable`, takes the Paste that waited for it
@@ -1001,6 +1210,22 @@ dropped_pastes(#{page := Page, url := Url}) ->
     Second = connected(Page, First + 1),
     ?assertEqual(bracketed(Code), keys(Page, Second, <<"\e[201~">>)),
     stop(Page, Second).
+
+%% docs/design/site.md *A Paste*: a terminal that does not load takes the
+%% Paste that waited for it along, so that the next one is sent once. The
+%% failure is made in the page, as `unloaded` makes it. A regression test,
+%% written after the code it holds.
+unloaded_pastes(#{page := Page, url := Url}) ->
+    fresh(Page, Url ++ "/", {1440, 900}),
+    Code = eval(Page, "document.querySelector('.home-use pre.code').textContent"),
+    unloading(Page),
+    eval(Page, "document.querySelector('.opening .run button').click()"),
+    until(Page, state() ++ " === 'disconnected'"),
+    eval(Page, "delete document.head.append"),
+    eval(Page, "document.querySelector('.opening .run button').click()"),
+    Session = connected(Page, 0),
+    ?assertEqual(bracketed(Code), keys(Page, Session, <<"\e[201~">>)),
+    stop(Page, Session).
 
 %% docs/design/site.md *The panel*: the handle is dragged by the main
 %% button, a touch or a pen, and a drag ends however its pointer is let
@@ -1066,8 +1291,9 @@ sidebar_below(#{page := Page, repository := Url}) ->
 
 %% docs/design/site.md *The look*: a page printed with the panel open is
 %% printed as with the panel closed, its text alone on as many pages,
-%% without the panel, the notice or a line's Paste. Read on the
-%% repository's guide, whose chapter is long. A regression test, written
+%% without the panel, the notice or a line's Paste, and the page's column is
+%% as high as what it holds, which prints there and over nothing. Read on
+%% the repository's guide, whose chapter is long. A regression test, written
 %% after the code: the panel and blank pages were printed.
 printed(#{page := Page, repository := Url}) ->
     fresh(Page, Url ++ "/guide/2.html", {1440, 900}),
@@ -1077,8 +1303,11 @@ printed(#{page := Page, repository := Url}) ->
     call(Page, <<"Emulation.setEmulatedMedia">>, #{media => <<"print">>}),
     Shown = eval(Page, "['.shell-panel', '.notice', '.line-paste']"
                        ".map((part) => document.querySelector(part).checkVisibility())"),
+    Holds = eval(Page, "document.querySelector('.page').getBoundingClientRect().bottom >="
+                       " document.querySelector('main').getBoundingClientRect().bottom"),
     call(Page, <<"Emulation.setEmulatedMedia">>, #{media => <<>>}),
-    ?assertEqual([false, false, false], Shown).
+    ?assertEqual([false, false, false], Shown),
+    ?assert(Holds).
 
 %% The pages the page prints on, each an object of the PDF Chrome makes of
 %% it, `/Type /Page` on a line of its own.

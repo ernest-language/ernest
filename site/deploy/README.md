@@ -206,7 +206,7 @@ A `systemctl --user` without the run directory says `Failed to connect to user s
 
 The image holds the two nodes' configuration directories, `a` and `foo`, under `/usr/local/share/ernest-shell/`. Its command is the start, `/usr/local/bin/shell-start`, which copies both into the home, starts `foo` and, once `foo` listens, runs the shell on `a`. A build whose `ernest.conf` did not take the limits stops at that `RUN` step, which exits with 1.
 
-Run the image twice. First give it lines of Ernest from standard input, which it answers. Then run the shell's command through the wrapper, at a terminal of the operator's, as a visitor's session does. At that terminal:
+Run the image twice. First give it lines of Ernest from standard input, which it answers. Then run the shell's command through the wrapper, at a terminal, as a visitor's session does. At that terminal:
 
 - `1 + 2` answers `3 : Int`.
 - `Peer.compute("foo", fn() = 3 + 4, 5000)` answers `Right(7)` from the second node, after `the peer foo connected`.

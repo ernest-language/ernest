@@ -29,12 +29,13 @@ code_path_test() ->
 %% quote in its name among them
 code_path_script_test() ->
     Tree = ern_tree:tree(),
-    Script = filename:join(Tree, "tools/code_path.sh"),
-    Expanded = os:cmd("eval \"set -- $(sh '" ++ Script ++ "' '" ++ Tree ++ "')\";"
+    Script = ern_helpers:quoted(filename:join(Tree, "tools/code_path.sh")),
+    Expanded = os:cmd("eval \"set -- $(sh " ++ Script ++ " "
+                      ++ ern_helpers:quoted(Tree) ++ ")\";"
                       " printf '%s\\n' \"$@\""),
     Lines = string:split(string:trim(Expanded, trailing), "\n", all),
     ?assertEqual(ern_tree:code_path(), [Arg || Arg <- Lines, Arg =/= "-pa"]),
-    Named = os:cmd("sh '" ++ Script ++ "' \"/a b/it's\""),
+    Named = os:cmd("sh " ++ Script ++ " \"/a b/it's\""),
     ?assertMatch({_, _}, binary:match(list_to_binary(Named),
                                       <<"-pa '/a b/it'\\''s'/build/shared/ebin ">>)).
 
@@ -54,9 +55,10 @@ makefile_code_path(Base) ->
     ok = filelib:ensure_path(Dir),
     [ok = file:make_symlink(filename:join(Tree, Part), filename:join(Dir, Part))
      || Part <- ["Makefile", "test", "tools"]],
-    Quoted = "'" ++ lists:flatten(string:replace(Dir, "'", "'\\''", all)) ++ "'",
+    Quoted = ern_helpers:quoted(Dir),
+    Script = ern_helpers:quoted(filename:join(Tree, "tools/code_path.sh")),
     Shown = os:cmd("make -s --no-print-directory -C " ++ Quoted ++ " --eval"
                    " 'shown: ; @printf \"%s\\n\" $(HERE) $(CODE_PATH)' shown 2>/dev/null"),
-    Expanded = os:cmd("eval \"set -- $(sh '" ++ filename:join(Tree, "tools/code_path.sh")
-                      ++ "' " ++ Quoted ++ ")\"; printf '%s\\n' \"$@\""),
+    Expanded = os:cmd("eval \"set -- $(sh " ++ Script ++ " " ++ Quoted ++ ")\";"
+                      " printf '%s\\n' \"$@\""),
     ?assertEqual(Dir ++ "\n" ++ Expanded, Shown).

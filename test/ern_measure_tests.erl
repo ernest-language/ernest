@@ -49,12 +49,14 @@ every_host_compiled_test() ->
     ?assertEqual([], [Display || Display := Host <- ern_measure:hosts(),
                                  erlang:fun_info(Host, type) =/= {type, local}]).
 
-%% report Appendix E.0 rule 1: each function the host's table names is an
-%% exported function of the library, so that no row loses the host it was
-%% given to a name that is not its own
-every_host_an_entry_test() ->
+%% report Appendix E.0 rule 1: each function a table of the machine names,
+%% the host's, the scenarios', the arguments' or the sizes', is an exported
+%% function of the library, so that nothing written for a row is lost to a
+%% name that is not its own. A regression test: a scenario of the prelude's
+%% `kill`, which no library exports, never ran
+every_name_an_entry_test() ->
     Displays = [iolist_to_binary(Display) || #{display := Display} <- ern_measure:entries()],
-    ?assertEqual([], maps:keys(ern_measure:hosts()) -- Displays).
+    ?assertEqual([], [Name || Name <- ern_measure:named(), not lists:member(Name, Displays)]).
 
 %% A function the machine timed, in a scenario or with another's, or one
 %% that is no function or that no measurement can reach.

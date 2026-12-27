@@ -537,7 +537,7 @@ earlier_error(Tokens, {AboveLine, AboveColumn, _}, DocDiagnostic) ->
 %% `fn` before a bracket opens a lambda, not a declaration. Report §2.4: a
 %% word a declaration begins with begins one directly under a doc block at
 %% the top level, whatever follows it, as it does at a declaration's place
-%% (declaration/2), so that the declaration is refused where it is wrong.
+%% (declaration/4), so that the declaration is refused where it is wrong.
 is_declaration_start({fn, _}, [{'(', _} | _]) -> false;
 is_declaration_start(Token, _) -> lists:member(ern_lexer:symbol(Token), ?DECLARATION_STARTS).
 

@@ -662,7 +662,7 @@ is_terminal(Stream) ->
 
 %% Report §12.1: the keys' reader. Told to open, once the terminal is
 %% claimed for keys, it opens its first input and says whether it could
-%% (claimed/2), and told to read, once the mode is set, it reads. It traps
+%% (claimed/1), and told to read, once the mode is set, it reads. It traps
 %% exits, so that its input's failure is the end of the keys, and the
 %% terminal's process ending is its own end.
 reader(Tty, Open) ->

@@ -203,9 +203,7 @@ helper_says_input_was_dropped_test() ->
 %% descriptors of its own as the helper ends, is off for this run alone,
 %% since where it was on it starved, and the helper hung as it failed
 helper_gives_the_hosts_reason_test() ->
-    Helper = open_port({spawn, "sh -c \"ulimit -n 7; ASAN_OPTIONS=$ASAN_OPTIONS:detect_leaks=0"
-                        " exec " ++ helper_path() ++ " run\""},
-                       [{packet, 4}, binary, exit_status]),
+    Helper = under_file_limit(7, ["run"]),
     true = port_command(Helper, command(["true"])),
     ?assertEqual(<<"femfile">>,
                  receive {Helper, {data, Frame}} -> Frame after 5000 -> none end),
@@ -2859,9 +2857,7 @@ killed_in_a_read(Program, Read) ->
 %% be let go. Under `make sanitize` the leak checker is off for this run
 %% alone, as helper_gives_the_hosts_reason_test says
 helper_says_the_terminal_could_not_be_opened_test() ->
-    Helper = open_port({spawn, "sh -c \"ulimit -n 5; ASAN_OPTIONS=$ASAN_OPTIONS:detect_leaks=0"
-                        " exec " ++ helper_path() ++ " terminal 24 80\""},
-                       [{packet, 4}, binary, exit_status]),
+    Helper = under_file_limit(5, ["terminal", "24", "80"]),
     true = port_command(Helper, command(["true"])),
     ?assertEqual(<<"temfile">>,
                  receive {Helper, {data, Frame}} -> Frame after 5000 -> none end),
@@ -2897,6 +2893,15 @@ helper(Command) ->
                        [{args, ["run"]}, {packet, 4}, binary, exit_status]),
     true = port_command(Helper, command(Command)),
     Helper.
+
+%% The helper run with Arguments under a limit of Files file descriptors,
+%% the leak checker off, which needs some of its own.
+under_file_limit(Files, Arguments) ->
+    open_port({spawn_executable, "/bin/sh"},
+              [{args, ["-c", "ulimit -n " ++ integer_to_list(Files) ++ ";"
+                       " ASAN_OPTIONS=$ASAN_OPTIONS:detect_leaks=0 exec \"$0\" \"$@\"",
+                       helper_path() | Arguments]},
+               {packet, 4}, binary, exit_status]).
 
 helper_path() ->
     filename:join([filename:dirname(code:which(ern_os)), "..", "priv", "ern_exec"]).

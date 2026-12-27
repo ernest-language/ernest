@@ -5,7 +5,7 @@
 %% root package's entries, which the command read (ern_cli:unpack/3); an
 %% archive's members, a regular file's bytes and its regular files written
 %% under a directory, as the host's `erl_tar` reads them, a piece at a time
-%% (read/2); the job's lock on `lib/.unpack`, held by the helper
+%% (read/3); the job's lock on `lib/.unpack`, held by the helper
 %% (ern_os:job_locked/1); whether a `.beam` is named as a module §11.2 finds
 %% first; and a `VERSION`'s form, by the one test `ern build` holds a named
 %% package to (ern_package).

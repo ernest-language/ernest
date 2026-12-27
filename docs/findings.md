@@ -116,7 +116,7 @@ Each build is one agent's, from a brief that names its lines and what is decided
 - **The runtime**: C3.1 (*new*); C3.2; C3.5; E2 3; C3.7; C3.8; E2 9; E2 16; E2 20; C3.12 to C3.21. E2 1 goes with it. Done 2026-12-27.
 - **The nodes**: C6-1 to C6-19. Done 2026-12-27.
 - **The shell and the installation**: C4-1; C4-4; E3 1 to E3 3; KI 2 where E3 1's mend reaches it; C4-6 to C4-13; E3 7 to E3 20. C4-2 and C4-3 go with it. Done 2026-12-27.
-- **The site, the tests and the tools**: C7-1 (*new*); C7-3 to C7-9; C7-11 to C7-15; E3 6.
+- **The site, the tests and the tools**: C7-1 (*new*); C7-3 to C7-9; C7-11 to C7-15; E3 6. Done 2026-12-27.
 - **The known issues' file**: KI 3's head, KI 4 to KI 6, KI 9 to KI 11, E1 8. Done 2026-12-27.
 
 ### Known

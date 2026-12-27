@@ -819,7 +819,7 @@ modes_quote_the_path_test() ->
     _ = create(Dir, "127.0.0.1:0"),
     Conf = filename:join(Dir, "ernest.conf"),
     Key = filename:join(Dir, "private-key.pem"),
-    Quoted = fun(Path) -> "'" ++ lists:flatten(string:replace(Path, "'", "'\\''", all)) ++ "'" end,
+    Quoted = fun ern_helpers:quoted/1,
     ok = file:change_mode(Dir, 8#777),
     ?assertEqual(Dir ++ " may be written by others than its owner; chmod go-w " ++ Quoted(Dir),
                  refusal(fun() -> ern_node:read(Dir) end)),

@@ -2026,12 +2026,12 @@ command_line_test() ->
     ?assertEqual({1, <<"ern install: --load-path is not an option of ern install; ern build, ern"
                        " doc, ern run, ern test and ern shell take it\n">>},
                  said(["install", "--load-path", "x"])),
-    Usage = os:cmd(filename:join(ern_tree:tree(), "bin/ern") ++ " --help"),
+    Usage = os:cmd(ern_helpers:launcher() ++ " --help"),
     ?assertNotEqual(nomatch, string:find(Usage, "\n  install    enter a package into the"
                                                 " installation, or build the installed packages"
                                                 " and list them\n")),
     ?assertNotEqual(nomatch, string:find(Usage, "\n  uninstall  take a package out")),
-    InstallHelp = os:cmd(filename:join(ern_tree:tree(), "bin/ern") ++ " install --help"),
+    InstallHelp = os:cmd(ern_helpers:launcher() ++ " install --help"),
     ?assert(lists:prefix("Usage: ern install [--verbose] [dir | name-version.tar.gz]\n",
                          InstallHelp)).
 
@@ -2214,8 +2214,9 @@ run(Ern, Dir, Words) ->
 
 run(Ern, Dir, Words, Before) ->
     Err = filename:join(tmp(), "err"),
-    Said = os:cmd(lists:flatten(["cd '", Dir, "' && ", Before, " && '", Ern, "' ", Words,
-                                 " < /dev/null 2> '", Err, "'; echo \"status:$?\""])),
+    Said = os:cmd(lists:flatten(["cd '", Dir, "' && ", Before, " && ",
+                                 ern_helpers:quoted(Ern), " ", Words, " < /dev/null 2> '",
+                                 Err, "'; echo \"status:$?\""])),
     [Out, Status] = string:split(Said, "status:", trailing),
     {list_to_integer(string:trim(Status)), Out, binary_to_list(read(Err))}.
 

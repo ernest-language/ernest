@@ -4199,7 +4199,7 @@ subscribed_to_termination(Subscriber, Address) ->
 %% the process, which its line names (§8.7), or none. The fields are in
 %% declared order: process, site, cause, restarted, trace, the peer's name
 %% as the configuration lists it (§8.7), the callee by its site, of the
-%% kind its cause gives (§6.6, callee_fault/3, callee_ended/2), the name
+%% kind its cause gives (§6.6, callee_fault/3, callee_ended/3), the name
 %% of the peer a compute, or a call of a callee on that peer, carried it
 %% from (§6.6, §8.7), and the moment it was met (Appendix E.15).
 %%

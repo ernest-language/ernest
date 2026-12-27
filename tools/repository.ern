@@ -145,10 +145,16 @@ fn ended(tool : String, read : Either(String, a)) : a =
 // Tests
 //
 
-/// git's own reason ends the line where git fails.
-let saysGitsReason =
-    Test.Case(name = "says why git failed",
-              run = fn() =
-                  Test.equal(gitOutput(["-C", "no/such/directory", "status"]),
-                             Left("git -C no/such/directory status failed: fatal: cannot change to "
-                                      <> "'no/such/directory': No such file or directory")))
+/// git's own reason ends the line where git fails, in the language git
+/// speaks, which names the directory in each.
+let saysGitsReason = Test.Case(name = "says why git failed", run = fn() = {
+    let output = gitOutput(["-C", "no/such/directory", "status"]);
+    let reason = match output {
+        Left(line) -> String.stripPrefix(line, "git -C no/such/directory status failed: ")
+      | Right(_) -> None
+    };
+    match reason {
+        Some(text) when String.contains(text, "no/such/directory") -> Test.Passed
+      | _ -> Test.Failed(Io.show(output))
+    }
+})

@@ -4,7 +4,10 @@
 # written in Ernest; `make test` runs every test by area; docs/development.md
 # names every other target and what it is for.
 
-# A recipe's `cd` goes where it names, whatever CDPATH the environment holds.
+# A recipe's `cd` goes where it names, whatever CDPATH the environment
+# holds, and so does one of a script a recipe runs. tools/install.sh,
+# tools/version.sh and test/machines/nodes.sh clear CDPATH themselves too,
+# since each may be run without make.
 unexport CDPATH
 
 # The roots of the toolchain's Erlang under src/, each a directory of modules
@@ -31,7 +34,8 @@ test_beams = $(patsubst src/%.erl,build/%.beam,$(wildcard src/$(1)/test/*.erl))
 include test/run.mk
 
 # The checkout's path as one word of a command, so that a checkout whose
-# path holds a space or a quote builds and tests as any other.
+# path holds a space or a quote builds, and passes `make test`, as any
+# other. The areas `make test-full` adds write the path unquoted.
 HERE := $(call quoted,$(CURDIR))
 # The toolchain on a host's code path, as bin/ern gives it (tools/code_path.sh).
 CODE_PATH := $(shell sh tools/code_path.sh $(HERE))
@@ -42,8 +46,10 @@ JOBS := $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 # Every Ernest source of the repository, which `make format` lays out and
 # the Emacs mode's tests read (report §11.6, docs/design/emacs_mode.md):
 # every one git tracks, less the proposals' experiments and the Emacs
-# mode's half-typed cases, which are not laid out on purpose.
-ERNEST_SOURCES := $(shell git ls-files -- '*.ern' ':(exclude)docs/proposals/' \
+# mode's half-typed cases, which are not laid out on purpose. git runs
+# only for a recipe that names them, so that a tree without git builds in
+# silence.
+ERNEST_SOURCES = $(shell git ls-files -- '*.ern' ':(exclude)docs/proposals/' \
 		':(exclude)editors/emacs/test/half_typed/')
 
 # The Ernest trees, src/stdlib/, src/libs/, src/shell/ and tools/, are

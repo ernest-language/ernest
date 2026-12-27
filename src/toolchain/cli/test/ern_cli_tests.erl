@@ -531,7 +531,7 @@ cannot_load_named_test() ->
     {ok, Beam} = file:read_file(Erc),
     ok = file:write_file(Erc, damaged(zeros, Beam)),
     ?assertEqual("ern run: top.erc is not a compiled module\n1\n",
-                 os:cmd("cd " ++ Dir ++ " && " ++ filename:absname("bin/ern")
+                 os:cmd("cd " ++ Dir ++ " && " ++ ern_helpers:launcher()
                         ++ " run top.erc 2>&1; echo $?")).
 
 %% report §11, §12.3: the host's report of a `.erc` whose code it refuses,
@@ -558,7 +558,7 @@ unloadable_erc_unreported() ->
     Ern = fun(Command) ->
               os:cmd("cd " ++ Dir ++ " && " ++ Command ++ " 2>&1; echo $?")
           end,
-    Bin = filename:absname("bin/ern"),
+    Bin = ern_helpers:launcher(),
     ?assertEqual("ern test: build/top.erc is not a compiled module\n1\n",
                  Ern(Bin ++ " test build/top.erc")),
     ?assertEqual("Left(Io.Invalid)\n0\n", Ern(Bin ++ " run loader.erc")),
@@ -639,7 +639,7 @@ code_not_loadable_build_test() ->
                           ?assertEqual(1, ern_err(["run", "--load-path", "lib", "app/top.erc"]))
                       end),
     ?assertMatch({_, _}, said_text(<<"ern run: lib/dep.erc: not a compiled module\n">>)),
-    Said = os:cmd("cd " ++ Dir ++ " && " ++ filename:absname("bin/ern")
+    Said = os:cmd("cd " ++ Dir ++ " && " ++ ern_helpers:launcher()
                   ++ " build --verbose src 2>&1; echo $?"),
     ?assertEqual("source root src\nbuild root src\n"
                  "compiled Dep from src/dep.ern to src/dep.erc\n0\n", Said),
@@ -2145,7 +2145,9 @@ directory_above_a_beam_test() ->
           "foreign fn dir() : String = \"ern_cli_above:dir/0\"\n"
           "export fn main() : Unit = Io.println(dir())\n"),
     ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
-    ?assertEqual({0, iolist_to_binary([Dir, "\n"])}, said(["run", Dir ++ "/build/main.erc"])).
+    Said = said(["run", Dir ++ "/build/main.erc"]),
+    ern_helpers:unloaded(ern_cli_above),
+    ?assertEqual({0, iolist_to_binary([Dir, "\n"])}, Said).
 
 %% report §11.1, §11.2, Appendix G: the build of each library of the
 %% toolchain's own ends the load path, so that a program using
@@ -16925,7 +16927,7 @@ package_namespace_lookup() ->
 %% a file, before anything runs; under the root of the module built or run,
 %% which is the build root too, and under a `--load-path` root. Each source
 %% it was compiled from stands where it records it, so that it is not stale
-%% (package_namespace_stale_passed_over/0).
+%% (package_namespace_stale_removed/0).
 %%
 %% report §11.9, §11.5: where a `--load-path` alone puts the root there,
 %% the refusal first names leaving that option out, the root written as
@@ -18116,7 +18118,7 @@ package_build_modes_test_() ->
     {timeout, 60, fun package_build_modes/0}.
 
 package_build_modes() ->
-    Ern = filename:absname("bin/ern"),
+    Ern = ern_helpers:launcher(),
     Dir = tmp(),
     in_directory(Dir,
                  fun() ->
@@ -18888,8 +18890,9 @@ installed_ern(Tree, Dir, Words, Input) ->
     Home = tmp(),
     Given = write(Home, "input", Input),
     Err = filename:join(Home, "err"),
-    Said = os:cmd(lists:flatten(["cd '", Dir, "' && HOME='", Home, "' '", Tree, "/bin/ern' ",
-                                 Words, " < '", Given, "' 2> '", Err, "'; echo \"status:$?\""])),
+    Said = os:cmd(lists:flatten(["cd '", Dir, "' && HOME='", Home, "' ",
+                                 ern_helpers:quoted(Tree ++ "/bin/ern"), " ", Words,
+                                 " < '", Given, "' 2> '", Err, "'; echo \"status:$?\""])),
     [Out, Status] = string:split(Said, "status:", trailing),
     {ok, Errors} = file:read_file(Err),
     {list_to_integer(string:trim(Status)), Out, binary_to_list(Errors)}.

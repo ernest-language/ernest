@@ -486,7 +486,7 @@ unrefused(Overqualified, Diagnostics) ->
 %% names in the namespace before it, the module's own, an interface's or
 %% the prelude's; none otherwise. Report §11.5: one that another module
 %% keeps private is answered with its refusal as a private name
-%% (private_target/4). The namespaces of the modules that stand are made
+%% (private_target/5). The namespaces of the modules that stand are made
 %% once, each with those above it, so that each target is looked for in
 %% time that does not grow with their count.
 target_kind(OwnNamespace, Declarations, Interfaces, #env{modules = Modules} = Env,
@@ -2005,7 +2005,7 @@ start_of(Span) ->
     {Line, Column}.
 
 %% Report §3.12: the module's aliases' bodies, each after the aliases it
-%% names, which alias_errors/1 has found to name none in a cycle. An error
+%% names, which alias_errors/2 has found to name none in a cycle. An error
 %% in a body is collected, and the alias holds no expansion, so that its
 %% uses draw no error of their own (§11.5); so does an alias whose body
 %% names such an alias.
@@ -8733,7 +8733,7 @@ infer_list(Exprs, Place, Env) ->
 
 %% Report §4.9: a name's requirement, needed where the name is taken as a
 %% value, is needed by the call where the name is called, whose error names
-%% the callee's parameter type that holds the variable (holder_text/5).
+%% the callee's parameter type that holds the variable (holder_text/4).
 as_called(#e_var{supplies = Supplies} = Callee) ->
     Callee#e_var{supplies = [case Need of
                                  {value, Name, Type} -> Supply#pending_member{
@@ -8977,7 +8977,7 @@ is_under_inference(_, _) ->
 %% Report §11.5: a use of a definition under inference, its placeholder a
 %% variable, recorded with whether its result type is still undetermined,
 %% so that the use that gave it, the last of those, labels a body that
-%% disagrees (checked_body/5).
+%% disagrees (checked_body/4).
 used(Typed, #scheme{quantified = [], type = {tvar, Id}}, #env{uses = Uses} = Env) ->
     case is_under_inference(Typed, Env) of
         true ->

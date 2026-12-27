@@ -49,8 +49,15 @@ function copy(text) {
 }
 
 // The panel's layout and sizes are the visitor's, kept in the browser,
-// and the page works without them: storage may be missing or refused.
+// whose storage may be missing or refused: what it does not take is held
+// here, so that the page as it stands keeps it, and the next page opens as
+// the default.
+const unkept = new Map();
+
 function remembered(key, fallback) {
+    if (unkept.has(key)) {
+        return unkept.get(key);
+    }
     try {
         return localStorage.getItem(key) ?? fallback;
     } catch {
@@ -61,8 +68,9 @@ function remembered(key, fallback) {
 function remember(key, value) {
     try {
         localStorage.setItem(key, value);
+        unkept.delete(key);
     } catch {
-        // Not kept; the next page opens as the default.
+        unkept.set(key, value);
     }
 }
 
@@ -113,8 +121,13 @@ function showLayout(layout) {
 // distance below that top, and the function that puts it back there. It is
 // found from the page's main down: at each level the first element whose
 // lower edge is below the view's top, until one that begins below it or
-// holds no other. The sidebar, which stays in view, is passed over.
+// holds no other. The sidebar, which stays in view, is passed over. A view
+// at its very top stays there: the window's holds the header above main,
+// and the column's does not.
 function readingPlace() {
+    if (scroller().scrollTop === 0) {
+        return () => { scroller().scrollTop = 0; };
+    }
     const top = viewTop(scroller());
     let element = document.querySelector("main");
     for (;;) {
@@ -223,17 +236,24 @@ const endings = {
 const patience = 5000;
 
 const encoder = new TextEncoder();
+
+// The session: the client and the handle of the one that runs, the
+// terminal, and the pastes that wait for its first output; whether it is
+// asked to stop, and what then follows its end, nothing, a "start" below
+// its screen or a "restart" on a clear one; and whether this browser
+// joined it, whether it has written, and whether the next attach clears
+// the screen.
 const session = {
     client: null,
     handle: null,
     terminal: null,
     fit: null,
     pastes: [],
-    restarting: false,
+    stopping: false,
+    next: null,
     joined: false,
     spoken: false,
     clear: false,
-    stopped: null,
 };
 
 function loadScript(src) {
@@ -355,18 +375,18 @@ async function startSession() {
 }
 
 // A session started at the terminal's size, its handle kept until it ends.
-// What the client says of a session the page has let go is dropped.
+// What the client says of a session the page has let go is dropped. The
+// client says nothing before its start has answered the handle.
 function connect() {
     session.joined = false;
     session.spoken = false;
     setState("connecting");
-    let handle = null;
     const current = (heard) => (...said) => {
-        if (handle === null || session.handle === handle) {
+        if (session.handle === handle) {
             heard(...said);
         }
     };
-    handle = session.client.start(session.terminal.rows, session.terminal.cols, {
+    const handle = session.client.start(session.terminal.rows, session.terminal.cols, {
         output: current((bytes) => {
             session.spoken = true;
             session.terminal.write(bytes, pasteWaiting);
@@ -381,14 +401,17 @@ function connect() {
 // A restart starts on a clear screen; a start after an end keeps the ended
 // session's screen above the new one. A session this browser joined, after
 // a whole page's load or in another tab, has a shell that drew its prompt
-// on an earlier terminal, so it is asked to draw its line again, C-l.
+// on an earlier terminal, so it is asked to draw its line again, C-l. One
+// that another is to follow is not said to run.
 function attached(joined) {
     if (session.clear) {
         session.terminal.reset();
         session.clear = false;
     }
     session.terminal.options.disableStdin = false;
-    setState("running");
+    if (session.next === null) {
+        setState("running");
+    }
     focusTerminal();
     if (joined) {
         session.joined = true;
@@ -396,21 +419,23 @@ function attached(joined) {
     }
 }
 
-// A session's end. One that is no restart drops the pastes that waited for
-// its first output, so that the next session is not sent them twice.
+// A session's end. One that no other follows drops the pastes that waited
+// for its first output, so that the next session is not sent them twice.
 function ended(reason) {
-    session.handle = null;
-    clearTimeout(session.stopped);
+    const next = session.next;
+    Object.assign(session, { handle: null, stopping: false, next: null });
     panel.warning.hidden = true;
     const ending = endings[reason];
     setState(ending);
-    if (session.restarting) {
-        session.restarting = false;
+    if (next === "restart") {
         session.clear = true;
+    } else {
+        markEnd(ending);
+    }
+    if (next !== null) {
         connect();
     } else {
         session.pastes.length = 0;
-        markEnd(ending);
         if (ending === "expired") {
             expired();
         }
@@ -446,9 +471,10 @@ function warn(left) {
 // the terminal is sent before the shell claims it, it echoes (report
 // §11.2 keeps the keys themselves for the first prompt). A joined
 // session's shell asked an earlier terminal, so its pastes are bracketed
-// here. A Load's typed line follows its paste's Enter.
+// here. A Load's typed line follows its paste's Enter. A session asked to
+// stop is sent none: what waits is the next one's.
 function pasteWaiting() {
-    if (!session.spoken) {
+    if (!session.spoken || session.stopping) {
         return;
     }
     const asked = session.terminal.modes.bracketedPasteMode;
@@ -464,21 +490,32 @@ function pasteWaiting() {
     }
 }
 
-// A stop asked for before the session is attached is the client's to
-// order. A session whose end the client has not said within the patience
-// is let go as lost, and what its handle says later is dropped.
-function stopSession() {
-    const handle = session.handle;
-    if (handle === null) {
+// The session that runs asked to stop, once. A stop asked for before the
+// session is attached is the client's to order. A session whose end the
+// client has not said within the patience is let go as lost, and what its
+// handle says later is dropped.
+function askStop() {
+    if (session.stopping) {
         return;
     }
+    const handle = session.handle;
+    session.stopping = true;
     handle.stop();
-    clearTimeout(session.stopped);
-    session.stopped = setTimeout(() => {
+    setTimeout(() => {
         if (session.handle === handle) {
             ended("lost");
         }
     }, patience);
+}
+
+// Stop is the visitor's last word: no session follows the end, whatever
+// was asked for before it, and the pastes that waited go.
+function stopSession() {
+    if (session.handle !== null) {
+        session.next = null;
+        session.pastes.length = 0;
+        askStop();
+    }
 }
 
 // A restart stops the session and starts anew at its end, or at once where
@@ -487,8 +524,8 @@ function restartSession() {
     if (session.handle === null) {
         startSession();
     } else {
-        session.restarting = true;
-        stopSession();
+        session.next = "restart";
+        askStop();
     }
 }
 
@@ -513,8 +550,9 @@ function setState(state) {
 }
 
 // A Paste or a Load is the visitor asking for the shell: it opens the
-// panel where none shows and starts a session where none runs. On a phone
-// the input waits on the shell's own page.
+// panel where none shows and starts a session where none runs. One made
+// while a session stops waits for the session that follows its end. On a
+// phone the input waits on the shell's own page.
 function pasteIntoShell(text, typed = "") {
     if (phone.matches && !panel.onPage) {
         remember("ernest.paste", text);
@@ -528,6 +566,9 @@ function pasteIntoShell(text, typed = "") {
     session.pastes.push({ text: text.trimEnd(), typed });
     if (!panel.running) {
         startSession();
+    } else if (session.stopping) {
+        session.next ??= "start";
+        setState("connecting");
     } else {
         pasteWaiting();
     }
@@ -1012,8 +1053,9 @@ function addToPage() {
 // stylesheet, a newer site's, is loaded whole. No page counts as shown while
 // one is on its way, so that a link or a move through the history made
 // meanwhile fetches its own page, even the one still in view, and the
-// visitor's last word holds.
+// visitor's last word holds; `inView` names the page still in view.
 let shown = location.pathname;
+let inView = location.pathname;
 let navigations = 0;
 
 function keepsPanel() {
@@ -1028,9 +1070,13 @@ function scroller() {
 }
 
 // The scroll is kept in the history's entry as the reader scrolls, and at
-// a link, so that back and forward find it where the reader left it.
+// a link, so that back and forward find it where the reader left it. While
+// back or forward fetches its page the entry is that page's already, and
+// the scroll of the one still in view is not written there.
 function keepScroll() {
-    history.replaceState({ ...history.state, scroll: scroller().scrollTop }, "");
+    if (location.pathname === inView) {
+        history.replaceState({ ...history.state, scroll: scroller().scrollTop }, "");
+    }
 }
 
 function pageLink(event) {
@@ -1102,6 +1148,7 @@ async function navigate(url, state, pushed) {
     }
     history.scrollRestoration = "manual";
     shown = url.pathname;
+    inView = shown;
     putInPlace(page);
     arrive(url, state);
     keepScroll();

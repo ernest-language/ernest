@@ -28,7 +28,7 @@
 %% the reason it is not, and that each call made here runs.
 -module(ern_measure).
 
--export([main/1, entries/0, measured/2, hosts/0, answers/1]).
+-export([main/1, entries/0, named/0, measured/2, hosts/0, answers/1]).
 
 -include_lib("kernel/include/file.hrl").
 -include_lib("checker/include/ern_types.hrl").
@@ -116,6 +116,14 @@ effect_kind({tvar, Id}, Quantified) ->
         false -> none
     end;
 effect_kind(_, _) -> process.
+
+%% Every function the tables name: the hosts', the sizes' and the reached
+%% arguments' (hosts/0, extra_sizes/0, reaching/0), and the scenarios', of
+%% which listing makes nothing. One no entry has is never measured.
+-spec named() -> [binary()].
+named() ->
+    lists:append([maps:keys(Table) || Table <- [hosts(), extra_sizes(), reaching()]])
+        ++ [Name || {Name, _} <- scenarios(scratch())].
 
 %% A value's qualified name as a report prints it, a prelude type's member
 %% as `List.<>` (Appendix H).
@@ -1281,7 +1289,6 @@ process_scenarios() ->
     %% a call's reply as the runtime makes it, a reference and the caller
     %% (report §12.2)
     Reply = fun() -> {erlang:make_ref(), erlang:self()} end,
-    Waiting = fun() -> receive _ -> ok end end,
     [{<<"Process.fromAddress">>,
       {fun() -> ProcessFromAddress(ern_rt:self()) end, fun() -> erlang:self() end}},
      %% the host's own part of the read, the caller beside the reference
@@ -1294,10 +1301,6 @@ process_scenarios() ->
                                                            garbage_collection_info])
                              end}},
      {<<"Process.live">>, {fun() -> ProcessLive() end, fun() -> erlang:processes() end}},
-     %% each side kills a process of the host's spawned for it, whose spawn
-     %% both pay
-     {<<"kill">>, {fun() -> ern_rt:kill(spawn(Waiting)) end,
-                   fun() -> exit(spawn(Waiting), kill) end}},
      %% what watches the process, the host's own part of the read
      {<<"Process.owned">>, {made(Me, fun(Mine) -> fun() -> ProcessOwned(Mine) end end),
                             fun() -> erlang:process_info(erlang:self(), monitored_by) end}},

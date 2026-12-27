@@ -53,7 +53,7 @@
 -define(KILL_ROUNDS, 10).
 
 %% Report Appendix E.18: what a listener answers once a file of its is
-%% broken under it (refused_at_the_handshake/4): the broken file, what a
+%% broken under it (refused_at_the_handshake/3): the broken file, what a
 %% client's connect answers, what the first read or write on the socket
 %% the listener accepted answers and the read after it, what a `listenTls`
 %% over the two files answers then, and which side the listener's port is.
@@ -1015,10 +1015,12 @@ accept_at_the_file_limit() ->
     %% the repository's code, which the tests run from its root, after the
     %% host's own, as a run puts it (report §11.2, ern_cli:host_path/1)
     Build = filename:absname("build") ++ "/",
-    Paths = [" -pz " ++ Dir || Dir <- code:get_path(), lists:prefix(Build, filename:absname(Dir))],
-    Erl = open_port({spawn, "sh -c 'ulimit -n 64; exec erl -noshell" ++ lists:append(Paths) ++
-                         " -eval \"ern_tcp_tests:at_the_file_limit(), erlang:halt(0)\"'"},
-                    [binary, exit_status, stderr_to_stdout, {line, 200}]),
+    Paths = [["-pz", Dir] || Dir <- code:get_path(), lists:prefix(Build, filename:absname(Dir))],
+    Erl = open_port({spawn_executable, "/bin/sh"},
+                    [{args, ["-c", "ulimit -n 64; exec erl -noshell \"$@\"", "sh"]
+                      ++ lists:append(Paths)
+                      ++ ["-eval", "ern_tcp_tests:at_the_file_limit(), erlang:halt(0)"]},
+                     binary, exit_status, stderr_to_stdout, {line, 200}]),
     true = port_command(Erl, "go\n"),
     <<"port: ", PortText/binary>> = next_line(Erl, <<"port: ">>),
     _ = next_line(Erl, <<"filled">>),

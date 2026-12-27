@@ -125,8 +125,8 @@ no_part_cited_by_number() ->
 %% file's path names, and an appendix's section as section_numbers/1 names
 %% it, `Appendix E`.
 cited(Dir, Files) ->
-    Run = filename:absname("../bin/ern") ++ " run "
-        ++ filename:absname("../build/tools/citations.erc"),
+    Run = ern_helpers:launcher() ++ " run "
+        ++ ern_helpers:quoted(filename:absname("../build/tools/citations.erc")),
     Output = ern_helpers:succeed(Run ++ " " ++ lists:join(" ", Files), [{cd, Dir}]),
     [{File, list_to_atom(Document), appendix_section(Section)}
      || Line <- string:lexemes(binary_to_list(Output), "\n"),
@@ -944,7 +944,7 @@ subdirectories(Dir) ->
 %% The path is one shell word whatever it holds: a `'` left open had the
 %% shell os:cmd starts read on past the end it writes, and wait for ever
 exists(Relative) ->
-    Quoted = "'" ++ lists:flatten(string:replace(Relative, "'", "'\\''", all)) ++ "'",
+    Quoted = ern_helpers:quoted(Relative),
     filelib:is_file(filename:join(?ROOT, Relative)) orelse
         os:cmd("git -C " ++ ?ROOT ++ " check-ignore -q -- " ++ Quoted ++ " && echo ignored")
             =:= "ignored\n".
