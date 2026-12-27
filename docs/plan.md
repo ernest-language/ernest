@@ -62,10 +62,11 @@ at a commit, by the release the review came before:
   Built*).
 
 - **363. A `use` reaches the type of its target's name** (issue 126, the log's *A `use` Reaches
-  the Type of Its Target's Name, Decided*, *The Sentences for a `use` That Reaches a Type* and
-  *The `use`'s Sentences Read Against the Principles*). The sentences stand in §4.2, §11.1,
-  §11.5 and the shell's **Scope**, read cold twice. The build is left, in the checker and the
-  build's dependencies.
+  the Type of Its Target's Name, Decided*). The sentences stand in §4.2, §11.1, §11.5 and the
+  shell's **Scope**, read cold twice. Three entries of 2026-12-27 hold their reasons: *The
+  Sentences for a `use` That Reaches a Type*, *The `use`'s Sentences Read Against the
+  Principles* and *A Help for the Type a Module of Its Name Declares*. The build is left, in
+  the checker and the build's dependencies.
 
   The checker looks an unqualified type's name up in the module's declarations and the
   session's, then among the prelude's types and what the `use`s reach. A name found among both
@@ -76,21 +77,16 @@ at a commit, by the release the review came before:
   printed type write the segment.
 
   An unknown type whose name, looked up as a first segment, names a namespace with the whole
-  name of a type has the help that writes the type, or the private name's refusal. The help
-  of item 362 goes, with its two tests. The nearest name's set gains the segments that name
-  a reached type.
+  name of a type has the help that writes the type, or the private name's refusal. Where no
+  type has that name and the namespace's module exports a type of the name written, the help
+  writes that one, `Order.Order`. The help of item 362 goes, with its two tests. The nearest
+  name's set gains the segments that name a reached type.
 
   The build has a module depend on the module that exports what a `use` reaches where the
   module writes the segment so, at the prompt too. It reads that module for the help and the
   refusals as well, which closes the known issue of item 362's help. A test of §4.2 holds
   each case of the two cold readings. The guide's paragraph on `use` gains the type, and
   issue 126's program compiles.
-
-  **To decide with the user: the help for a type that the module of its name declares.**
-  Under `use Shop.Order`, where `shop/order.ern` itself exports `type Order`, `order : Order`
-  is `unknown type Order` with `the nearest name is Ordering`. The type is written
-  `Order.Order`. The answer weighed is one more help of the same lookup,
-  ``write `Order.Order` ``. The build does not wait for it.
 
 - **366. A fault's cause tested, not matched whole**, built (issue 133, the log's *The
   Standard Library's Findings, Built*).
