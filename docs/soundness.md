@@ -156,7 +156,7 @@ The call may run in the process a node keeps for an adapted address whose target
 
 The process a wrap or an adapted address's function is applied for may be a resource's (§6.9). There `self` answers the address of the resource's process at the variable. Nothing the program wrote receives there, and I2 asks nothing of that address either.
 
-**Steps.** Within a process an expression steps as in any strict language, left to right (§5.1). A call of a closure puts the arguments for its parameters. A `match` takes the first clause, and in it the first alternative, whose pattern matches and whose guard holds. Every alternative of a clause binds the same variables at the same types (§5.9), so (match) types the clause once for all of them. A block evaluates its statements in order. A segment that does not fit may fault after later segments are evaluated (§5.11). The steps that reach outside the expression are these.
+**Steps.** Within a process an expression steps as in any strict language, left to right (§5.1). A call of a closure puts the arguments for its parameters. A `match` takes the first clause, and in it the first alternative, whose pattern matches and whose guard holds. Every alternative of a clause binds the same variables at the same types (§5.9), so (match) and (receive) type the clause once for all of them. A block evaluates its statements in order. A segment that does not fit may fault after later segments are evaluated (§5.11). The steps that reach outside the expression are these.
 
 ```
 (send)     a: E[send(b, v)]              a goes on with Unit; v joins the mailbox of b, or of b′ as f(v)
@@ -199,7 +199,7 @@ Claims 1 and 2 follow from I1 with the rules of section 3, claim 3 from the shap
 
 **The functional steps.** These are the steps of Hindley-Milner's calculus with sum types, and the usual argument holds: a step replaces an expression by one of the same type. The count of arguments is part of a function's type (§3.4), so a call has as many as the closure takes (§5.2). A pattern in a parameter or a `let` is irrefutable (§5.10), so its binding cannot fail. The unguarded clauses of a `match` cover its type (§5.9), so a clause matches whatever the guards answer.
 
-`let p <- e` is a `match` on `e`, whose sum type is `Either(τ₁, τ)` or `Option(τ)` (§5.5). It goes on with the value inside, or ends its block with the `Left(err)` or the `None` it met. Every `<-` of a block resolves to one sum type, and the block's type is of it too (§5.5), so what ends the block has the block's type.
+`let p <- e` is a `match` on `e`, of type `Either(τ₁, τ)` or `Option(τ)` (§5.5). It goes on with the value inside, or ends its block with the `Left(err)` or the `None` it met. Every `<-` of a block is at `Either` with one `τ₁`, or every one at `Option`. The block's type is then `Either(τ₁, τ′)` or `Option(τ′)` (§5.5), so the `Left(err)` or the `None` has the block's type.
 
 A selection `e.f` is typed only where every constructor of the type has the field (§3.5), and a record update only on a type with one constructor (§5.6).
 
@@ -308,11 +308,15 @@ The rule applies to the expression's own type and to no type inside another: `Li
 A spawned function's mailbox type is `Never` where it is a variable that nothing has fixed and that no definition keeps (§6.2, §3.11):
 
 - Nothing has fixed it by the end of the definition the spawn is written in, or of that definition's group (§3.9). A local `fn` and a lambda a `let` binds are such definitions too. Where a name in scope around the definition holds the variable, the end that counts is the end of the definition around it.
-- The definition whose end counts keeps a variable that is its own mailbox type, for each call of it to instantiate. It keeps too a variable that a parameter's type holds, a parameter of its own or of a function it answers, at any depth, and one that its annotation names, a `fn`'s result annotation or a `let`'s.
+- The definition whose end counts keeps a variable that is its own mailbox type, for each use of it to instantiate. It keeps too a variable that a parameter's type holds, a parameter of its own or of a function it answers, at any depth, and one that its annotation names, a `fn`'s result annotation or a `let`'s.
 
 `Never` has no values, so no message is ever sent through the address of such a process, and none reaches the process. So I1 holds of the process with nothing to check, whatever its function reads. No use of the address at another type can come later, since the inference of every definition that holds the variable has ended and the type is fixed in it.
 
-A variable that a definition keeps is, at each call, the mailbox type of a process that this call starts. Another call starts another process (6.1), so two calls at two types give no process two mailbox types. Where the calling definition is generalized over the call's variable in turn, the same holds of its own calls. Where nothing fixes the variable and the calling definition's type does not hold it, no value is sent to the process: a `send` would fix the variable to the type of what it sends. So I1 holds of the process's empty mailbox.
+A variable that a definition keeps is, at each use of the definition, the mailbox type of the processes that this use's calls start. Each call starts a process of its own (6.1), so two uses at two types give no process two mailbox types. Where the definition that the use stands in is generalized over the use's variable in turn, the same holds of its own uses.
+
+One definition starts a process with no call, a top-level `let` whose initializer is no value. It is generalized only where its type holds no address (§4.6), so no use of it sends to that process, and a `send` in the initializer would fix the variable.
+
+Where nothing fixes the variable and the type of the definition that the use stands in does not hold it, no value is sent to the process: a `send` would fix the variable to the type of what it sends. So I1 holds of the process's empty mailbox.
 
 ### 6.3 Process-only
 

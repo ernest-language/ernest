@@ -913,6 +913,7 @@ When `main` returns, or its process ends in any other way, the program ends. Eve
 - The first `send` to the address fixes it: in `{ let worker = spawn(fn() = Unit); send(worker, 5); worker }`, `worker` is an `Address(Int)`.
 - A call of the definition fixes `n` where `n` stands in a parameter's type: `fn start(f) = spawn(f)` is an `(() -> Unit receiving n) -> Address(n)`, and `start(fn() = count(0))` an `Address(CounterMsg)`.
 - Where `n` is also the mailbox type of the definition itself, the process that runs the definition fixes `n`. `fn standIn(here : Bool) = if here then self() else spawn(fn() = Unit)` answers its own address or a new process's, so the two addresses have one type. It is a `(Bool) -> Address(a) receiving a`, and a call of `standIn` in the counter answers an `Address(CounterMsg)`.
+- A result annotation that names `n` leaves it for each call to fix: `fn idle() : Address(n) = spawn(fn() = Unit)` is a `() -> Address(n)`.
 
 Where nothing fixes it by the end of that definition, or of the input at the prompt, the process receives nothing and its mailbox type is `Never`. The same rule holds for every process: one spawned here, one spawned on a peer (§8.1), and `main`. The address of a process whose mailbox type is `Never` is an `Address(Never)`, to which nothing can be sent:
 

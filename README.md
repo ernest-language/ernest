@@ -13,7 +13,7 @@
 [Ernest](https://ernest-lang.org) is a small language on the BEAM, the Erlang runtime, built around code that travels. It exists for two things Erlang does not quite give:
 
 - A process started on another *node*, a running program that others may reach, brings its Ernest code along, even where that node has none of the program installed. Code is known by its hash, much as in [Unison](https://www.unison-lang.org/).
-- Every version of a module stays loaded beside the others, so a new version loads without disturbing the processes that run older ones. Erlang keeps two versions, and the load of a third kills the processes that still run the oldest.
+- Every version of a module stays loaded beside the others, so a new version loads without disturbing the processes that run older ones. Erlang keeps two versions, and a third loads only once the processes that still run the oldest are killed.
 
 Mailboxes have types as well. The mailbox type of a process is part of the type of the function it runs, so the compiler checks every send against the mailbox the send reaches. A message that is not of the mailbox's type is a compile error, and not, as in Erlang, a message that sits in the mailbox forever. The types are Hindley-Milner, as in ML.
 

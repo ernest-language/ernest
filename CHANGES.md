@@ -16,6 +16,11 @@ A match on `Io.Error` that names each constructor names the four new ones. These
 - `Left(Other("file name too long"))` becomes `Left(NameTooLong)`: Appendix E.1.
 - `Left(Other(text))` for a TLS key's or certificate's file, or for the directory `Os.start` starts a program in, becomes `Left(BadFile(text))`: Appendix E.18, E.23.
 - `Left(Other("too many open files"))`, and any other limit of the host, becomes `Left(AtLimit(text))`: §12, Appendix E.1.
+- `Left(Other("illegal operation on a directory"))` from `Fs`, and `Left(NotFound)` from `Fs.rename` of a directory onto a file, become `Left(NotAFile)`: Appendix E.17.
+
+Under a `use` that reaches a type, three names change. `Shop.Order` under `use Shop.Order` is written `Order`, and the prelude's `Unit` under `use Game.Unit` is written `Prelude.Unit`. `type Handle = Window` under `use Epx.Window` declared a new type, and is now refused. A comparison of two functions or of two addresses that the compiler had passed is refused too. Each refusal's help says what to write.
+
+Three answers change that no refusal shows. `String.split(text, "\n")` cuts a text from Windows into its lines, each of which keeps its `\r`. `ern test` of a directory that holds sources and no `.erc` exits with 1. `Peer.compute` of a process that was killed answers `Left(Other("the process was killed"))`, where the text was `Killed`.
 
 `ern build .` in a package that has a `src` becomes `ern build src`, and a package is built, documented and tested from its own directory. The shell's `:set rows` is gone.
 
@@ -140,7 +145,7 @@ What changed:
 - `Tab` offering types after the `:`, and patterns after the `{`, in `let #(a, b) : `, `let x <- foo(fn(x : ` and `let x <- match y { `, where it offered values: §11.2.
 - A deadlock's line of the processes it left waiting counting the messages their mailboxes hold, `5 processes of Philosophers.layFork:77 wait in Philosophers.held:90, 5 messages queued`, and so does the faulting process's first line where it waits in a call. A request no clause takes now shows there: §12.4.
 - `:processes` writing each process's waiting frame and the messages its mailbox holds, `Counter.serve receiving in Counter.count:37, 1 message queued, 2904 bytes`: §11.2.
-- A waiting frame, a deadlock's, `:processes`' and an interrupted input's, naming the program's own frame where the wait is in a library's function, `Killed, waiting in Waits.accepting:12 on Tcp.listen`, where it named `Tcp.acceptForever`'s line. An interrupted input that ran names the frame it ran in, `Killed, in Loops.collatz:4`, where it said `Killed` alone: §11.2, Appendix E.21.
+- A waiting frame naming the program's own frame where the wait is in a library's function, `Killed, waiting in Waits.accepting:12 on Tcp.listen`, where a deadlock's and an interrupted input's named `Tcp.acceptForever`'s line. An interrupted input that ran names the frame it ran in, `Killed, in Loops.collatz:4`, where it said `Killed` alone: §11.2, Appendix E.21.
 - A fault's trace of more than twelve lines keeping its nine innermost, the count and its three outermost, so that `main` and the calls into a deep recursion show. A trace the host cut at its 64 frames keeps its twelve innermost and the count: Appendix E.21.
 - A process the host ended, by foreign code's exit or the end of a host process it is linked to, said `Shim.b2 ended by the host: boom` by `ern run`, `ern test` and the shell. It read as the program's own fault, `faulted: boom`: §6.9, §11.2.
 - A call whose callee had ended before it, which has no site, naming the callee as `Io.show` writes it, `callee had ended, the callee <process.84>`, where the line named none, or named the site in some runs and not in others: §11.2, Appendix E.21.
