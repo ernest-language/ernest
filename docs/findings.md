@@ -63,7 +63,7 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 ### To decide with the user
 
 - **D1. A directory above packages** (C5-5 b). Decided 2026-12-27: `ern build`, `ern doc` and `ern test` refuse it (the log's *A Directory That Holds a Package the Job Did Not Read, Decided*), and the report says so. The command line's build makes it. In a directory that holds packages and is none itself, `ern build .` compiles `chart/src/chart.ern` as `Chart.Src.Chart` into `chart/src/`, status 0, and `ern doc .` writes its pages there. *A Path in a Package the Job Did Not Read* refused the same slip where the command line names the path, and says nothing of a package found below it.
-- **D2. Language feedback 382 to 385** (E1 23, E1 24 with E1 25, E2 24, E3's fifth). 382 is dropped, 2026-12-27, and the guide shows a constructor's own record. Each is decided before the tag, as `reviews/release.md` has it.
+- **D2. Language feedback 382 to 385** (E1 23, E1 24 with E1 25, E2 24, E3's fifth). 382 is dropped, 2026-12-27, and the guide shows a constructor's own record. 383 is dropped the same day, and `Markdown`'s `allBytes` goes. Each is decided before the tag, as `reviews/release.md` has it.
 
 ### Settled by the log, the code or a run, and to fix
 
@@ -109,7 +109,7 @@ Each with the sentence its list gives, and with item 384's marks of the same fil
 
 Each build is one agent's, from a brief that names its lines and what is decided.
 
-- **The libraries**: E1 1 and E1 2 (*new*); E1 5; E1 6, CommonMark keeps the spaces; E1 10 to E1 18; E1 4's test. Two held lines go with it.
+- **The libraries**: E1 1 and E1 2 (*new*); E1 5; E1 6, CommonMark keeps the spaces; E1 10 to E1 18; E1 4's test. `allBytes` and `allFrom` of `markdown.ern` become `List.all(Bytes.toList(bytes), test)` at their three sites. Two held lines go with it.
 - **The front end, the formatter, the emitter and the Emacs mode**: C1-1; C1-2; W2 (*new*); C1-3; C1-4; C1-5; C1-7 to C1-9; K2-1. N6, `the name Io cannot follow an expression`; KI 12, one help for a type alias written wrongly; the help for `\(n)`; C1-10 to C1-21.
 - **The checker**: C2 1 to C2 3 (*new*); C2 4; C2 5; C2 6; C2 7; C2 8; C2 9; K1-2 (*new*); K1-3; K3-17. N4, a help for a type that a named module exports; N17, a help that names `Int.toFloat`; KI 8's helps of lines 15, 19, 20, 21, 87 and 92. P4; C2 10 to C2 18.
 - **The command line, the builder and the launcher**: C5-1 (*new*); C5-2 and C5-3 (*new*); C5-4; C5-5 a; C5-6 to C5-9; W3 (*new*); C7-2; K2-8. N16, the cycle's line with a place for each module; P13, the command that compiles the module; KI 8's help of line 107; C5-11 to C5-23.
@@ -139,7 +139,7 @@ Each has its line in [`known_issues.md`](known_issues.md), done 2026-12-27.
 Entries 382 to 385 of [`language_feedback.md`](language_feedback.md), which D2 decides.
 
 - **E1 23**: `..` is refused on a value whose constructor was just matched, so an arm writes every field again. Dropped 2026-12-27 (the log's *Entries of the Language Feedback from the Review*).
-- **E1 24, E1 25**: `Bytes` has no function that takes a test of a byte, and the ASCII tests take a `Char`.
+- **E1 24, E1 25**: `Bytes` has no function that takes a test of a byte, and the ASCII tests take a `Char`. Dropped 2026-12-27 (the same entry).
 - **E2 24**: styled text is measured in columns and cannot be cut to a number of them.
 - **E3's fifth**: an `Io.Error` does not name its path, which 40 sites add.
 
