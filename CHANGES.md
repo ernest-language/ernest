@@ -2,7 +2,24 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
-## 0.17.0, unreleased
+## 0.17.0, 2026-12-27
+
+Ernest 0.17.0 holds what the first projects written in it asked for, and many mends of the compiler, the node, the shell and `Markdown`. A failure that a program acts on has a constructor of its own in `Io.Error`: `NotEmpty`, `NameTooLong`, `BadFile(text)` and `AtLimit(text)`. A `use` reaches the type its target names, so that under `use Epx.Window` the type `Window` is the one that `epx.ern` exports. A qualified name written whole is accepted beside its shortest form, so that a constructor `Io.show` prints reads back as code.
+
+The shell writes each line a program ends above the input, and `:reload` brings in a package's module that `ern build` has built again. A node says why a listed peer was not reached, and bounds the connections that wait to shake hands. A deadlock's line and `:processes` count the messages left waiting. `Markdown.parse` follows CommonMark in more places, in time that grows with the text. `Test.faultsWith`, `Char.isFormat` and `Code.docBlocks` are new.
+
+A program written for 0.16.1 changes these things. Its modules are built again, since `ern run`, `ern test` and `Code.load` refuse a compiled form another build of `ern` wrote. A node of 0.17.0 and one of 0.16.1 do not connect, as two minor releases never do. Its modules are formatted again, since `ern format` lays a few forms out anew, comments among them. A line of `-` or `=` directly under a line of a doc block takes an empty line above it.
+
+A match on `Io.Error` that names each constructor names the four new ones. These matches change:
+
+- `Left(Exists)` from `Fs.remove` or `Fs.rename` for a directory that is not empty becomes `Left(NotEmpty)`: Appendix E.17.
+- `Left(Other("file name too long"))` becomes `Left(NameTooLong)`: Appendix E.1.
+- `Left(Other(text))` for a TLS key's or certificate's file, or for the directory `Os.start` starts a program in, becomes `Left(BadFile(text))`: Appendix E.18, E.23.
+- `Left(Other("too many open files"))`, and any other limit of the host, becomes `Left(AtLimit(text))`: §12, Appendix E.1.
+
+`ern build .` in a package that has a `src` becomes `ern build src`, and a package is built, documented and tested from its own directory. The shell's `:set rows` is gone.
+
+Until 1.0 a release may refuse a program the previous release accepted. The report of this release is what holds. What changed since 0.16.1 is the report's diff, `git diff v0.16.1 v0.17.0 -- report/`.
 
 What changed:
 
@@ -238,7 +255,7 @@ What changed:
 - `examples/snake.ern` placing its apples from the clock's time, or from the seed the command line gives, `ern run snake.erc 42`, where every game placed the same apples: Appendix E.13, `examples/snake.ern`.
 - `examples/interpreter.ern` writing `error: ` before each mistake of a line, `error: unexpected end of input`, as it wrote one before an evaluation's: §7.1, `examples/interpreter.ern`.
 - The site's shell panel keeping in view what was being read as it opens, closes and moves, and a page's scroll across back, forward and a reload, where each could put the page at its top. A window narrowed and widened again gives back the layout the visitor chose: §11.2, `site/`.
-- The site's shell taking a session whose stop is not answered in 5 seconds as lost, so that Restart starts a new one, where the panel said running and Restart did nothing. A paste waiting for a session that ends is dropped, where the next session was sent it twice: §11.2, `site/`.
+- The site's shell taking a session whose stop is not answered in 5 seconds as lost, so that Restart starts a new one, where the panel said running and Restart did nothing. A paste waiting for a session that ends is dropped, where the next session was sent it twice. One made while a session stops goes to the next session, where it was lost, and a Stop pressed after a Restart starts none: §11.2, `site/`.
 - The site loading whole a page that does not answer in 5 seconds, and a move of the history to a page that must load whole, where the page stayed or the address and the page parted. The bar says that the shell is loading while its scripts load: §11.2, `site/`.
 - The site's panel handle dragged by the main button alone, a drag ending however its pointer is let go; the sidebar beside the panel below kept within the page's column; and a page printed with the panel open printing as with it closed: §11.2, `site/`.
 - The deployment guide's shell attaching to a service's node as the service's user, from a directory of that user's own, where the superuser made a directory for the operator: `guide/deployment.md`.

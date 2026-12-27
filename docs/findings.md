@@ -54,7 +54,7 @@ Step 2 ran in the clone after W, one check after another. `make sanitize` passed
 
 The projects' tests, over the same commit: ernest-template, ernest-http, ernest-epx, ernest-matrix and ernest-libsodium pass. ernest-httpd fails one case of 219, *answers a path that leads nowhere*. It matches `Left(Io.Other("file name too long"))` at two places of `static.ern`, and a name too long now answers `Left(NameTooLong)`. That break was decided on 2026-12-25 (*A Name Too Long Matched by Its Type*) and `CHANGES.md` names it, so the release stands and httpd takes the constructor with it. Until then its server on 0.17.0 answers such a path with 500 where it answered 404.
 
-The panel against a real shell is run once the site's lines below are fixed, since they change the panel.
+The panel ran against a real shell on 2026-12-27, once the site's lines below were fixed, on ernest-httpd 0.7.0 and this checkout's `ern`. Every step passed, and three were new: the page's top, a Stop after a Restart, and a Paste while a session stops.
 
 ## The lines
 
