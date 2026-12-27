@@ -49,7 +49,7 @@ In each `.md` of those paths, as it is staged, a link into the checkout to a fil
 
 ## The launcher
 
-`bin/ern` is a POSIX sh script, the same in the repository and in an installation. It follows its own links to the tree it stands in, however many lead to it, and enters that tree with `CDPATH` cleared for the `cd` alone, so that the program's environment keeps it. Before the host starts, it refuses a working directory that `pwd -P` cannot name by an absolute path, as one removed, and one whose name `iconv` does not read as UTF-8 (report §11), and, of its own, a `PATH` without `iconv` and one without `erl`. `ern --help` and `ern --version`, which start the host in the root directory, are spared the first three.
+`bin/ern` is a POSIX sh script, the same in the repository and in an installation. It follows its own links to the tree it stands in, however many lead to it, and enters that tree with `CDPATH` cleared for the `cd` alone, so that the program's environment keeps it. Before the host starts, it refuses a working directory that `pwd -P` cannot name by an absolute path, as one removed, one the user may not enter, which `[ -x . ]` tells, and one whose name `iconv` does not read as UTF-8 (report §11). Of its own it refuses a `PATH` without `iconv` and one without `erl`. `ern --help` and `ern --version`, which start the host in the root directory, are refused only for a `PATH` without `erl`.
 
 The system shell itself writes a line of its own in a removed directory before the launcher runs, as dash's `getcwd() failed`, which the launcher cannot keep back. It exits with status 141 where standard output or standard error is closed, since the host would open `/dev/null` in its place (report §11.8).
 

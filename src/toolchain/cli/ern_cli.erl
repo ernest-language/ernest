@@ -345,7 +345,7 @@ job(Job, Spec, Positional, Args, Work, ErrorDevice) ->
                 counted(Job, Resolved, Arguments),
                 file_options(Job, Spec, Resolved, Arguments),
                 Packaged = root_package(Job, Resolved, Arguments),
-                in_package_read(Job, Packaged, Arguments),
+                unread_package_refused(Job, Packaged, Arguments),
                 Work(Packaged, Arguments ++ Program, ErrorDevice)
         end
     catch
@@ -532,7 +532,10 @@ packaged(Options, Dir, Place, Job, Arguments) ->
                                    Key =:= build_root orelse Key =:= doc_root],
             Package = ern_package:read(Dir, Place, Job, Given),
             Root = ern_job:absolute(Dir),
-            Options ++ [{root_package, Root} || Place =/= installation]
+            Options ++ [case Place of
+                            installation -> {installation_package, Root};
+                            _ -> {root_package, Root}
+                        end]
                 ++ [{versions_installed, fun ern_package:installed_versions/0}
                     || Place =/= installation]
                 ++ [{root_ebin, Ebin} || Place =/= installation,
@@ -556,78 +559,126 @@ packaged(Options, Dir, Place, Job, Arguments) ->
             ern_job:refused(Manifest, Error)
     end.
 
-%% Report §11.1, §11.2, §11.4: a path a job is given that stands in a
-%% package the job did not read is refused, as a build's is where the root
-%% package's `src` is not built from it: before the job reads the path. An
-%% attached shell takes none, `ern build` and `ern doc` given
-%% `--source-root` are told what is meant, and `ern doc` takes a `.erc`
-%% in any package.
-in_package_read(Job, Options, [Path | _]) ->
-    IsSources = lists:member(Job, ["build", "doc"]),
-    IsRun = lists:member(Job, ["run", "test"])
+%% Report §11.1, §11.2, §11.4: the path a job is given is refused, before
+%% the job reads it, where it stands in a package the job did not read, or,
+%% given to `ern build` or `ern doc`, where the root package's `src` is not
+%% built from it, but where the command says it is meant (is_path_meant/2).
+%% An attached shell takes no path, `ern doc` takes a `.erc` in any
+%% package, and an empty path names nothing, which the job itself refuses.
+unread_package_refused(Job, Options, [[_ | _] = Path | _]) ->
+    IsSources = is_sources_job(Job),
+    IsTaken = IsSources orelse lists:member(Job, ["run", "test"])
         orelse Job =:= "shell" andalso not lists:keymember(attach, 1, Options),
-    IsTold = IsSources andalso (lists:keymember(source_root, 1, Options)
-                                orelse Job =:= "doc" andalso filename:extension(Path) =:= ".erc"),
-    case {IsSources orelse IsRun, IsTold, proplists:get_value(root_package, Options)} of
-        {true, false, undefined} -> in_no_package(Job, IsSources, Path);
-        {true, false, Dir} when IsSources -> beside_no_src(Job, Path, Dir);
-        _ -> ok
+    IsMeant = is_path_meant(Job, Options)
+        orelse Job =:= "doc" andalso filename:extension(Path) =:= ".erc",
+    case IsTaken andalso not IsMeant of
+        true ->
+            [beside_no_src(Job, Path, Dir) || IsSources, {root_package, Dir} <- Options],
+            in_no_package(Job, Options, Path);
+        false ->
+            ok
     end;
-in_package_read(_Job, _Options, []) ->
+unread_package_refused(_Job, _Options, _Arguments) ->
     ok.
 
-%% Report §11.1, §11.2: the path Path, of a job that read no root package of
-%% its own, refused where it stands in a package or is one's directory
-%% (package_above/1): with the command to start in the package where the job
-%% IsSources, which takes no `--package-dir`, a package's `src` named for
-%% its directory, and with `--package-dir` otherwise.
-in_no_package(Job, IsSources, Path) ->
-    case package_above(ern_job:absolute(Path)) of
-        none ->
+%% Report §11.1, §11.2, §11.4: whether a job's options say that the path
+%% it is given is meant, whatever package holds it: `--source-root` of a
+%% job of sources, and `--package-dir` of one that runs what is compiled.
+is_path_meant(Job, Options) ->
+    Option = case is_sources_job(Job) of
+                 true -> source_root;
+                 false -> package_dir
+             end,
+    lists:keymember(Option, 1, Options).
+
+is_sources_job(Job) ->
+    lists:member(Job, ["build", "doc"]).
+
+%% Report §11.1, §11.2: the path Path refused where the nearest package
+%% above it (package_above/1) is one the job did not read: with the command
+%% to start in the package for a job of sources, which takes no
+%% `--package-dir`, and with `--package-dir` otherwise.
+in_no_package(Job, Options, Path) ->
+    Dir = package_above(ern_job:absolute(Path)),
+    case Dir =:= none orelse is_package_read(Dir, Options) of
+        true ->
             ok;
-        Dir ->
-            Package = ern_job:shown(Dir),
-            Mended = case IsSources of
-                         true ->
-                             ern_job:command_clause("; start it in " ++ Package ++ ": ern "
-                                                    ++ Job ++ " ", there(Path, Dir), "");
-                         false ->
-                             ern_job:command_clause("; --package-dir ", Package, " reads it")
+        false ->
+            Remedy = case is_sources_job(Job) of
+                         true -> start_in(Job, Path, Dir);
+                         false -> ern_job:command_clause("; --package-dir ", ern_job:shown(Dir),
+                                                         " reads it")
                      end,
-            ern_job:fail([ern_job:shown(Path), " stands in the package ", Package, ", which ern ",
-                          Job, " did not read", Mended])
+            unread_fail(Job, Path, " stands in the package ", Dir, Remedy)
     end.
 
-%% The path Path as a job started in the package's directory Dir is given
-%% it, the package's `src` for the directory that holds it.
-there(Path, Dir) ->
-    case ern_job:relative(Path, Dir) of
-        "." ->
-            case filelib:is_dir(filename:join(Dir, "src")) of
-                true -> "src";
-                false -> "."
-            end;
-        Relative ->
-            Relative
+%% Report §11.1, §11.2, §11.4: what the walk of the directory Path calls
+%% with each directory it meets beneath it that holds `package.conf`
+%% (ern_job:sources/2): the first whose package the job did not read
+%% refuses Path, with the command to start in the package, but where the
+%% command says the path is meant.
+package_met(Job, Options, Path) ->
+    IsMeant = is_path_meant(Job, Options),
+    fun(Dir) ->
+        Absolute = ern_job:absolute(Dir),
+        IsMeant orelse ern_package:is_sticky_open(Dir) orelse is_package_read(Absolute, Options)
+            orelse unread_fail(Job, Path, " holds the package ", Absolute,
+                               start_in(Job, Absolute, Absolute)),
+        ok
+    end.
+
+%% Report §11.2: whether the job read the package of the directory Dir: its
+%% root package, but the installation's, which no path is given to be in,
+%% or one under the `lib` of either.
+is_package_read(Dir, Options) ->
+    IsUnderLib = fun(Root) ->
+                     not lists:member(ern_job:relative(Dir, filename:join(Root, "lib")),
+                                      [outside, "."])
+                 end,
+    lists:any(fun({root_package, Root}) -> Dir =:= Root orelse IsUnderLib(Root);
+                 ({installation_package, Root}) -> IsUnderLib(Root);
+                 (_) -> false
+              end, Options).
+
+-spec unread_fail(string(), file:filename(), string(), file:filename(), string()) -> no_return().
+unread_fail(Job, Path, Relation, Dir, Remedy) ->
+    ern_job:fail([ern_job:shown(Path), Relation, ern_job:shown(Dir), ", which ern ", Job,
+                  " did not read", Remedy]).
+
+start_in(Job, Path, Dir) ->
+    ern_job:command_clause("; start it in " ++ ern_job:shown(Dir) ++ ": ern " ++ Job ++ " ",
+                           path_from_package(Job, Path, Dir), "").
+
+%% The path Path as the job Job, started in the package's directory Dir, is
+%% given it: for the directory itself, where it holds a `src`, that, or the
+%% `build` it is built into for `ern test`.
+path_from_package(Job, Path, Dir) ->
+    case {ern_job:relative(Path, Dir), filelib:is_dir(filename:join(Dir, "src"))} of
+        {".", true} when Job =:= "test" -> "build";
+        {".", true} -> "src";
+        {Relative, _} -> Relative
     end.
 
 %% Report §11.1, §11.4: the directory Path refused where it holds the `src`
 %% of the root package Dir, whose modules would be built under `src`'s name.
 beside_no_src(Job, Path, Dir) ->
     Src = filename:join(Dir, "src"),
-    case ern_job:relative(Src, Path) of
-        Relative when Relative =/= outside, Relative =/= "." ->
+    case is_holding(Path, Src) andalso filelib:is_dir(Src) of
+        true ->
             Makes = case Job of
                         "build" -> " builds it";
                         "doc" -> " documents it"
                     end,
-            not filelib:is_dir(Src)
-                orelse ern_job:fail([ern_job:shown(Path), " holds the package's src",
-                                     ern_job:command_clause("; ern " ++ Job ++ " ",
-                                                            ern_job:shown(Src), Makes)]);
-        _ ->
+            ern_job:fail([ern_job:shown(Path), " holds the package's src",
+                          ern_job:command_clause("; ern " ++ Job ++ " ", ern_job:shown(Src),
+                                                 Makes)]);
+        false ->
             ok
     end.
+
+%% Whether the path Below lies under the directory Path, and is not it.
+is_holding(Path, Below) ->
+    not lists:member(ern_job:relative(Below, Path), [outside, "."]).
 
 %% Report §11.2: the nearest of Dir and the directories above it, to the
 %% file system's root, that holds the name `package.conf`, whatever it
@@ -938,7 +989,8 @@ doc_options() ->
           end || {Key, _, _, _, _} = Option <- build_options(), Key =/= emit_erl])].
 
 build(Options, [Path], ErrorDevice) ->
-    ern_build:compile("ern build", Options, Path, ErrorDevice).
+    ern_build:compile("ern build", [{package_met, package_met("build", Options, Path)} | Options],
+                      Path, ErrorDevice).
 
 %% Report §11: the refusal of a job's words that are not the one it takes:
 %% none, which names what is required, or several, which counts them.
@@ -1129,7 +1181,7 @@ doc_dir(Options, Path, ErrorDevice) ->
     SourceRoot = ern_build:source_root(Options, Path, Path),
     BuildRoot = ern_build:build_root(Options, SourceRoot),
     DocRoot = ern_build:doc_root(Options, BuildRoot),
-    case ern_job:sources(Path) of
+    case ern_job:sources(Path, package_met("doc", Options, Path)) of
         [] -> no_source_documented(Options, Path, {SourceRoot, BuildRoot, DocRoot}, ErrorDevice);
         Sources -> documented(Options, Path, {SourceRoot, BuildRoot, DocRoot}, Sources, ErrorDevice)
     end.
@@ -1586,7 +1638,7 @@ test(Options, [Path], ErrorDevice) ->
         directory ->
             %% report §11.2: each `.erc` read once for the job, here, and
             %% the module each holds named before any runs
-            Files = ern_job:compiled_under(Path),
+            Files = ern_job:compiled_under(Path, package_met("test", Options, Path)),
             Files =/= [] orelse ern_job:sources(Path) =:= [] orelse not_built(Path, Options),
             Read = [{File, ern_job:absolute(File), ern_job:regular_bytes(File)} || File <- Files],
             Held = [{File, Absolute, held_namespace(Bytes)} || {File, Absolute, Bytes} <- Read],
@@ -1621,40 +1673,82 @@ test(Options, [Path], ErrorDevice) ->
 %% refused with what builds it.
 -spec not_built(file:filename(), [term()]) -> no_return().
 not_built(Path, Options) ->
-    Shown = ern_job:shown(Path),
-    ern_job:fail([Shown, " holds no .erc", built_first("test", Shown, Options)]).
+    ern_job:fail([ern_job:shown(Path), " holds no .erc", built_first("test", Path, Options)]).
 
 %% Report §11.2: the ending of a refusal of sources given to the job Job,
 %% the file or the directory Path: the command that builds them and, where
-%% the build writes elsewhere, the command that takes what it writes
-%% (written_to/2), each path a word of its command, and nothing where one
+%% the build writes elsewhere than beside them, the command that takes what
+%% it writes, both given in a package's directory where `--package-dir` is
+%% (build_commands/2), each path a word of its command, and nothing where one
 %% can be none (§11.7, ern_job:command_clause/3).
 built_first(Job, Path, Options) ->
-    Then = case written_to(Path, Options) of
+    {Place, Source, Compiled} = build_commands(Path, Options),
+    Then = case Compiled of
                beside -> "";
-               Built -> ern_job:command_clause(", then ern " ++ Job ++ " ", Built, "")
+               _ -> ern_job:command_clause(", then ern " ++ Job ++ " ", Compiled, "")
            end,
-    ern_job:command_clause("; build it first: ern build ", Path, Then).
+    ern_job:command_clause("; build it first" ++ Place ++ ": ern build ", Source, Then).
 
-%% Report §11.2, §11.9: where `ern build` writes what it compiles of the
-%% file or the directory Path: at its place in the root package's `build`
-%% where Path is the package's `src` or lies in it, the package read from
-%% the working directory, and otherwise beside the sources.
-written_to(Path, Options) ->
-    case {proplists:get_value(root_package, Options), lists:keymember(package_dir, 1, Options)} of
-        {Root, false} when Root =/= undefined ->
-            case ern_job:relative(Path, filename:join(Root, "src")) of
-                outside -> beside;
-                "." -> ern_job:shown(filename:join(Root, "build"));
-                Relative ->
-                    Compiled = case filename:extension(Relative) of
-                                   ".ern" -> filename:rootname(Relative) ++ ".erc";
-                                   _ -> Relative
-                               end,
-                    ern_job:shown(filename:join([Root, "build", Compiled]))
+%% Report §11.2, §11.9: where `ern build` of the file or the directory Path
+%% is started, ` in chart` or nothing for the working directory, the path it
+%% is given there, and the path there of what it writes, `beside` where that
+%% is beside the sources. A build reads no `--package-dir`,
+%% and refuses a path in a package it did not read (§11.1), so under that
+%% option it is started in the package: the root package where Path holds
+%% its `src`, and else the one Path stands in.
+build_commands(Path, Options) ->
+    Beside = {"", ern_job:shown(Path), beside},
+    Root = proplists:get_value(root_package, Options),
+    case lists:keymember(package_dir, 1, Options) of
+        false when Root =:= undefined ->
+            Beside;
+        false ->
+            case built_from_src(Path, Root) of
+                none -> Beside;
+                {Source, Compiled} -> {"", Source, Compiled}
             end;
-        _ ->
-            beside
+        true ->
+            Dir = case is_holding(Path, filename:join(Root, "src")) of
+                      true -> Root;
+                      false -> package_above(ern_job:absolute(Path))
+                  end,
+            case Dir =/= none andalso built_from_src(Path, Dir) of
+                false ->
+                    Beside;
+                none ->
+                    Source = ern_job:relative(Path, Dir),
+                    {in_directory(Dir), Source, compiled_path(Source)};
+                {Source, Compiled} ->
+                    {in_directory(Dir), Source, Compiled}
+            end
+    end.
+
+in_directory(Dir) ->
+    case ern_job:shown(Dir) of
+        "." -> "";
+        Shown -> " in " ++ Shown
+    end.
+
+%% Report §11.9: where the build of the package of the directory Dir takes
+%% Path from its `src`, whole where Path is that or holds it, into its
+%% `build`: the source and what is compiled of it, from Dir; none where it
+%% does not.
+built_from_src(Path, Dir) ->
+    Src = filename:join(Dir, "src"),
+    case {ern_job:relative(Path, Src), is_holding(Path, Src) andalso filelib:is_dir(Src)} of
+        {outside, false} -> none;
+        {outside, true} -> {"src", "build"};
+        {".", _} -> {"src", "build"};
+        {Relative, _} ->
+            {filename:join("src", Relative), filename:join("build", compiled_path(Relative))}
+    end.
+
+%% The path of what a build compiles of a source at Path, or of the sources
+%% of a directory there.
+compiled_path(Path) ->
+    case filename:extension(Path) of
+        ".ern" -> filename:rootname(Path) ++ ".erc";
+        _ -> Path
     end.
 
 %% The namespace of the module a `.erc` read holds, or none where it was
@@ -1923,7 +2017,7 @@ shell(Options, Rest, ErrorDevice) ->
     end,
     %% report §11.7: the shell takes no --verbose, and says nothing of what
     %% it reads
-    Say = fun(_) -> ok end,
+    Say = fun ern_build:unsaid/1,
     %% report §11.2, §4.2: the shell's modules, `Ernest.Shell` and those
     %% under it, are loaded from build/shell as each is first called
     %% (ern_code:ensure_loaded/1), and a node's start loads them whole
@@ -3255,7 +3349,7 @@ read_and_load(Namespace, Waiting, LoadPath, #loading{read = Read} = Given, Readi
     #reading{reader = Reader, stdlib_hash = StdlibHash, say = Say, package = Package,
              takes = Takes} = Reading,
     ErlangModule = ern_namespace:erlang_module(Namespace),
-    no_cycle(Namespace, Waiting),
+    no_cycle(Namespace, Waiting, LoadPath),
     File = compiled_file(Namespace, Waiting, LoadPath, Reader, Package),
     %% report §11.2: a file the job read before is taken, and only its
     %% module's namespace held from then on
@@ -3280,7 +3374,13 @@ read_and_load(Namespace, Waiting, LoadPath, #loading{read = Read} = Given, Readi
                       same_interface(Namespace, Dependency, Hash, LoadPath, Taking)
                   end, DependencyHashes),
     same_stdlib(Namespace, Chunk, StdlibHash),
-    Absent = ern_code:absent_calls(Beam),
+    %% report §11.2: the modules its code calls that the host holds none of
+    %% yet, for --verbose's lines; a file that does not say them is one the
+    %% host will not load, whose refusal stands
+    Absent = case ern_build:is_saying(Say) andalso ern_chunk:is_loadable(ErlangModule, Beam) of
+                 true -> ern_code:absent_calls(Beam);
+                 false -> []
+             end,
     loaded_unit(ErlangModule, File, Beam, Chunk, {Reader, Waiting} =:= {program, []}),
     say_loaded(Say, Absent, LoadPath),
     #loading{held = Held} = Loading2 = reached_unit(ErlangModule, Loading1),
@@ -3312,12 +3412,16 @@ loaded_unit(ErlangModule, File, Beam, Chunk, IsGiven) ->
 %% itself through the modules between, a cycle, which no build holds and
 %% which a build's files may hold all the same where each was compiled
 %% against another form of the other; it is refused as `ern build`
-%% refuses one, naming its modules, before anything runs.
-no_cycle(Namespace, Waiting) ->
+%% refuses one, naming its modules and the `.erc` each was read from,
+%% before anything runs.
+no_cycle(Namespace, Waiting, LoadPath) ->
     case lists:member(Namespace, Waiting) of
         true ->
             {Between, _} = lists:splitwith(fun(User) -> User =/= Namespace end, Waiting),
-            ern_job:fail(ern_build:module_cycle([Namespace | Between]));
+            Cycle = [Namespace | Between],
+            Taken = ern_build:taken_from(Cycle, LoadPath),
+            Member = fun(Used) -> lists:keyfind(Used, #taken_form.namespace, Taken) end,
+            ern_job:fail(ern_build:module_cycle(Cycle, Member, {none, LoadPath}));
         false ->
             ok
     end.
@@ -3326,7 +3430,8 @@ no_cycle(Namespace, Waiting) ->
 %% build/main.erc`, the standard library's aside, whose modules the host
 %% holds for every run.
 say_read(Say, Namespace, File) ->
-    filename:dirname(File) =:= ern_prelude:stdlib_directory()
+    not ern_build:is_saying(Say)
+        orelse filename:dirname(File) =:= ern_prelude:stdlib_directory()
         orelse Say(["read ", ern_namespace:text(Namespace), " from ", ern_job:shown(File)]).
 
 %% Report §11.2, §12.3: --verbose's line of an Erlang module a `foreign fn`
@@ -3336,6 +3441,8 @@ say_read(Say, Namespace, File) ->
 %% directory of the load path. The host's own stand in none, and the
 %% toolchain's libraries' directories, which end every load path, are left
 %% out.
+say_loaded(_Say, [], _LoadPath) ->
+    ok;
 say_loaded(Say, Absent, LoadPath) ->
     Directories = [ern_job:absolute(Directory)
                    || Directory <- ern_build:directories(LoadPath) -- ern_tree:libraries()],
@@ -3517,7 +3624,7 @@ chunk_refused(Named, Beam, Error) ->
 
 %% Report §11.2, §11.1: a compiled form another build of `ern` wrote,
 %% another version or the same version's code changed, is refused, naming
-%% the file, since `ern build` compiles it again (ern_build:current/6) and
+%% the file, since `ern build` compiles it again (ern_build:current/5) and
 %% a run cannot.
 same_build(File, Chunk) ->
     Recorded = maps:get(compiler, Chunk, none),

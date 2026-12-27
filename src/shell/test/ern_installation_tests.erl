@@ -724,6 +724,36 @@ needs() ->
     ?assertEqual(Manifest, read(manifest(Tree))),
     ?assertEqual([".unpack", "leaf"], names(lib(Tree))).
 
+%% report §11.9: a package of the installation that is not under its `lib` is
+%% refused by `ern install` and `ern uninstall` in the two jobs' words, with
+%% no manifest and with the command that takes its entry out; that command
+%% does so though the package is not there, and `ern install` of the
+%% package's directory puts it back. A regression test: the line named the
+%% manifest, and `ern install`, the job that had refused, as the way out
+not_under_lib_test_() ->
+    {timeout, 120, fun not_under_lib/0}.
+
+not_under_lib() ->
+    Tree = installation(),
+    Work = tmp(),
+    [begin
+         package(Work, Name, "0.3.0", [], "export fn one() : Int =\n    1\n"),
+         ?assertEqual({0, "", ""}, ern(Tree, Work, "install " ++ Name))
+     end || Name <- ["leaf", "zeta"]],
+    Moved = fun() ->
+                ok = file:rename(lib(Tree) ++ "/zeta", filename:join(tmp(), "zeta")),
+                [?assertEqual({1, "", "ern install: zeta 0.3.0 is not under " ++ lib(Tree)
+                                      ++ "; ern uninstall zeta\n"},
+                              ern(Tree, Work, Words)) || Words <- ["install", "install leaf"]]
+            end,
+    Moved(),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "install zeta")),
+    ?assertEqual({0, "", lines(["leaf 0.3.0 and zeta 0.3.0 are installed"])},
+                 ern(Tree, Work, "install")),
+    Moved(),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "uninstall zeta")),
+    ?assertEqual({0, "", lines(["leaf 0.3.0 is installed"])}, ern(Tree, Work, "install")).
+
 %% report §11.9, a regression test: a version of an installed package
 %% earlier than the one an installed package needs is refused by one line,
 %% which says what stays and not that the version refused is installed, and

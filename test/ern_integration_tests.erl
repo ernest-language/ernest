@@ -1598,6 +1598,30 @@ removed_working_directory(Dir) ->
     {0, Usage} = Ern("--help"),
     ?assertMatch({_, _}, binary:match(Usage, <<"Usage: ern <job> [options] ...\n">>)).
 
+%% report §11: ern refuses to start in a working directory its user may not
+%% enter, as one of another user's of mode 0700 reached by `sudo -u`, with
+%% its own line alone, and `ern --version` and `ern --help` answer there. A
+%% regression test: the host failed as it booted, with a report of its own.
+%% Its steps: the three commands.
+closed_working_directory_test_() ->
+    ern_harness:counted_test({waits, 3}, fun closed_working_directory/0).
+
+closed_working_directory() ->
+    ern_helpers:tmp("ern_closed_cwd_", fun closed_working_directory/1).
+
+closed_working_directory(Dir) ->
+    Closed = filename:join(Dir, "closed"),
+    ok = file:make_dir(Closed),
+    Ern = fun(Words) ->
+              ern_helpers:sh("sh -c 'cd " ++ Closed ++ " && chmod 600 " ++ Closed ++ " && "
+                 ++ filename:absname("../bin/ern") ++ " " ++ Words ++ "; status=$?; chmod 700 "
+                 ++ Closed ++ "; exit $status'")
+          end,
+    ?assertEqual({1, <<"ern: the working directory cannot be read\n">>}, Ern("run x.erc")),
+    ?assertEqual({0, iolist_to_binary(["ern ", ern_release:version_text(), "\n"])},
+                 Ern("--version")),
+    ?assertMatch({0, <<"Usage: ern <job> [options] ...\n", _/binary>>}, Ern("--help")).
+
 %% report §11, Appendix E.23: ern started by a relative path finds its tree
 %% whatever CDPATH holds, a directory holding a `bin` of its own among it,
 %% and the program's environment is the one ern was started in, CDPATH

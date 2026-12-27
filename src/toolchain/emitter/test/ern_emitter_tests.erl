@@ -776,7 +776,7 @@ units_from_forms(Root, Files, LoadPath) ->
                   same_but_the_source(Sourced, Sourced#unit{definitions = Alone}),
                   {Interfaces#{Namespace => ern_canonical:interface(Interface, Canonical)},
                    [Namespace | Acc]}
-          end, {#{}, []}, ern_build:order(Parsed)),
+          end, {#{}, []}, ern_build:order(Parsed, {SourceRoot, Roots})),
     length(Made).
 
 %% The unit made with the source and from its forms alone, the same code but

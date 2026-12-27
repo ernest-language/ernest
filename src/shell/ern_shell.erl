@@ -197,9 +197,12 @@
 %% use was not loaded, `left`, which the line of a module that uses one
 %% names so (used_placed/3); the unit of each module the load has placed,
 %% by namespace; the modules it takes from their compiled forms on the
-%% load path, in the order placed; and the modules whose placing waits on
-%% what they use, the latest first, each using the one before it, so that
-%% a module that uses one of them in turn is a cycle (report §11.1).
+%% load path, in the order placed.
+%%
+%% The modules whose placing waits on what they use, the latest first, each
+%% using the one before it, so that a module that uses one of them in turn
+%% is a cycle (report §11.1): each `{Namespace, Member}`, its source or its
+%% compiled form as the cycle's refusal takes it (ern_build:module_cycle/3).
 -record(placing, {interfaces, units, sources = #{}, forms = #{}, compiled = [], failed = [],
                   left = [], placed = #{}, needed = [], waiting = []}).
 %% A value with the descriptor of its type, so it prints as E.1 prints it.
@@ -4620,13 +4623,16 @@ needed_placed(Session, Dependencies, Placing) ->
 dependency_placed(#session{source_hashes = Loaded} = Session, Dependency,
                   #placing{sources = Sources, forms = Forms, placed = Placed, failed = Failed,
                            waiting = Waiting} = Placing) ->
-    case {lists:member(Dependency, Failed), lists:member(Dependency, Waiting), Sources} of
+    case {lists:member(Dependency, Failed), lists:keymember(Dependency, 1, Waiting), Sources} of
         {true, _, _} ->
             Placing;
         {false, true, _} ->
-            {Cycle, _} = lists:splitwith(fun(Namespace) -> Namespace =/= Dependency end, Waiting),
-            Text = unicode:characters_to_binary([ern_build:module_cycle([Dependency | Cycle]),
-                                                 "\n"]),
+            {Users, _} = lists:splitwith(fun({User, _}) -> User =/= Dependency end, Waiting),
+            Cycle = [User || {User, _} <- Users],
+            Member = fun(Namespace) -> proplists:get_value(Namespace, Waiting) end,
+            Text = unicode:characters_to_binary(
+                     [ern_build:module_cycle([Dependency | Cycle], Member, build_roots(Session)),
+                      "\n"]),
             #placing{failed = Failed1} = Placing1 = failed(Dependency, Text, Placing),
             Placing1#placing{failed = Cycle ++ Failed1};
         {false, false, #{Dependency := Module}} ->
@@ -4638,6 +4644,10 @@ dependency_placed(#session{source_hashes = Loaded} = Session, Dependency,
         _ ->
             needed_one(Session, Dependency, Placing)
     end.
+
+%% The source root and the load path a load's names resolve on.
+build_roots(#session{source_root = SourceRoot} = Session) ->
+    {SourceRoot, load_path(Session)}.
 
 %% A module the load found no source of placed from its compiled form, as
 %% found/3 took it, which found every module a placing reaches that the
@@ -4671,7 +4681,9 @@ compiled_placed(Session, Namespace, File, Beam, Chunk, Placing) ->
 
 same_build_placed(Session, Namespace, File, Beam, Chunk, #placing{waiting = Waiting} = Placing) ->
     Dependencies = chunk_uses(Chunk),
-    Used = needed_placed(Session, Dependencies, Placing#placing{waiting = [Namespace | Waiting]}),
+    Form = #taken_form{namespace = Namespace, file = File, uses = Dependencies},
+    Used = needed_placed(Session, Dependencies,
+                         Placing#placing{waiting = [{Namespace, Form} | Waiting]}),
     case used_placed(Namespace, Dependencies, Used#placing{waiting = Waiting}) of
         {placeable, Placeable} ->
             Unfiled = #compiled{namespace = Namespace, beam = Beam, erc = File, chunk = Chunk},
@@ -5329,7 +5341,7 @@ load_refusals(Session, {Sources, Forms}) ->
 %% the walk refused and has the same answer.
 compiled_set(Session, {Sources, Forms}, Roots) ->
     Unparsed = [Failure || {_, _, {failed, Failure}} <- Sources],
-    try ern_build:order([Module || {_, _, {ok, Module}} <- Sources]) of
+    try ern_build:order([Module || {_, _, {ok, Module}} <- Sources], build_roots(Session)) of
         Ordered ->
             Modules = #{Namespace => Module
                         || #build_module{namespace = Namespace} = Module <- Ordered},
@@ -5401,7 +5413,7 @@ compiled_in_order(Session, #build_module{namespace = Namespace,
     Used = needed_placed(Session, Dependencies,
                          Placing#placing{sources = maps:remove(Namespace, Sources),
                                          placed = Placed#{Namespace => unknown},
-                                         waiting = [Namespace | Waiting]}),
+                                         waiting = [{Namespace, Module} | Waiting]}),
     case used_placed(Namespace, Dependencies, Used#placing{waiting = Waiting}) of
         {placeable, Placeable} ->
             case taken_or_compiled(Session, Module, Placeable) of

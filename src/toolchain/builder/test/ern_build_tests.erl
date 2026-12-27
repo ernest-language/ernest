@@ -60,7 +60,8 @@ missing_interface_dependency_names_its_namer_test() ->
         ?assertEqual(1, Status),
         ?assertMatch(<<"ern build: no module B, which A names: ", _/binary>>, Said),
         ?assertMatch({_, _}, binary:match(Said, <<"b.erc: no such file or directory;"
-                                                  " compile B first\n">>))
+                                                  " ern build compiles ">>)),
+        ?assertMatch({_, _}, binary:match(Said, <<"/b.ern\n">>))
     end).
 
 %% report §11.1: a directory's build holds one module's parse at a time,

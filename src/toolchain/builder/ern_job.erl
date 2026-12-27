@@ -13,10 +13,10 @@
 -export([fail/1, form_fail/1, refused/2, refusal/2, reason/1, path_kind/1, given_refused/2,
          control_free/1, bytes_text/1, shown/1, named_as_given/3, shown_in_place/1, path_text/1,
          command_word/1, command_clause/3, absolute/1, relative/2, root_of/2, regular_bytes/1,
-         regular_bytes/2, read/1, sources/1, found_path/1, compiled_under/1, outputs/2,
-         write_whole/2, write_output/2, write_output/3, make_dirs/1, make_private_dir/1, delete/1,
-         read_through/2, source_read/1, is_source/1, source_bytes/1, entries/2,
-         is_source_directory/1]).
+         regular_bytes/2, read/1, sources/1, sources/2, found_path/1, compiled_under/1,
+         compiled_under/2, outputs/2, write_whole/2, write_output/2, write_output/3, make_dirs/1,
+         make_private_dir/1, delete/1, read_through/2, source_read/1, is_source/1, source_bytes/1,
+         entries/2, is_source_directory/1]).
 
 -include_lib("kernel/include/file.hrl").
 
@@ -30,7 +30,7 @@
 -define(COPY, '$ern_copy').
 
 %% Report §11, §11.1: a file a walk found, or one it found that reaches no
-%% regular file, which no job opens (files_under/2).
+%% regular file, which no job opens (files_under/3).
 -type found() :: file:filename() | {unopened, file:filename()}.
 -export_type([found/0]).
 
@@ -185,8 +185,10 @@ named_as_given(Copy, Given, Work) ->
         erase(?COPY)
     end.
 
-%% Report §11.5: a file where it stands, as a line of `--verbose` names it:
-%% from the working directory, the operator's for a shell's load
+%% Report §11.5: a file where it stands, as `--verbose` names the roots, the
+%% files a build reads and writes and a package's directory, so that where
+%% `ern install` builds a copy they are the copy's (named_as_given/3): from
+%% the working directory, the operator's for a shell's load
 %% (read_through/2), where it lies under it, and by its absolute path where
 %% it lies outside or the working directory is the root, from which a path
 %% without its leading `/` would read as relative.
@@ -359,7 +361,16 @@ read(File) ->
 %% reaches no regular file (§11), which no job opens.
 -spec sources(file:filename()) -> [found()].
 sources(Dir) ->
-    files_under(Dir, ".ern").
+    sources(Dir, fun passed_over/1).
+
+%% The same, PackageMet called with each directory beneath Dir that holds
+%% `package.conf`, as the walk meets it, before it is walked, for a job that
+%% refuses a package it did not read (report §11.1, §11.2, §11.4).
+-spec sources(file:filename(), fun((file:filename()) -> ok)) -> [found()].
+sources(Dir, PackageMet) ->
+    files_under(Dir, ".ern", PackageMet).
+
+passed_over(_Package) -> ok.
 
 %% The path of a file a walk found, which a job that reads it reads through
 %% regular_bytes/1, as any file it reads.
@@ -373,27 +384,42 @@ found_path(Path) -> Path.
 %% the job cannot read, which its read refuses (read/1).
 -spec compiled_under(file:filename()) -> [file:filename()].
 compiled_under(Dir) ->
-    lists:sort([found_path(Found) || Found <- files_under(Dir, ".erc")]).
+    compiled_under(Dir, fun passed_over/1).
 
-files_under(Dir, Extension) ->
+%% The same, PackageMet called as sources/2 calls it.
+-spec compiled_under(file:filename(), fun((file:filename()) -> ok)) -> [file:filename()].
+compiled_under(Dir, PackageMet) ->
+    lists:sort([found_path(Found) || Found <- files_under(Dir, ".erc", PackageMet)]).
+
+files_under(Dir, Extension, PackageMet) ->
+    files_among(walked_entries(Dir), Dir, Extension, PackageMet).
+
+%% What files_under/3 finds under a directory it met beneath the one given.
+files_beneath(Dir, Extension, PackageMet) ->
+    Entries = walked_entries(Dir),
+    lists:keymember("package.conf", 1, Entries) andalso PackageMet(Dir),
+    files_among(Entries, Dir, Extension, PackageMet).
+
+files_among(Entries, Dir, Extension, PackageMet) ->
+    lists:append([file_under(filename:join(Dir, Name), Name, Kind, Extension, PackageMet)
+                  || {Name, Kind} <- Entries]).
+
+walked_entries(Dir) ->
     case walked(Dir, followed) of
-        {ok, Entries} ->
-            lists:append([file_under(filename:join(Dir, Name), Name, Kind, Extension)
-                          || {Name, Kind} <- Entries]);
-        {error, Error} ->
-            refused(Dir, Error)
+        {ok, Entries} -> Entries;
+        {error, Error} -> refused(Dir, Error)
     end.
 
-file_under(Path, Name, Kind, Extension) when is_binary(Name) ->
+file_under(Path, Name, Kind, Extension, _PackageMet) when is_binary(Name) ->
     IsModule = case Kind of
-                   directory -> files_under(Path, Extension) =/= [];
+                   directory -> files_beneath(Path, Extension, fun passed_over/1) =/= [];
                    _ -> filename:extension(Name) =:= list_to_binary(Extension)
                end,
     IsModule andalso fail("a name that is not UTF-8: " ++ undecoded_text(Path)),
     [];
-file_under(Path, _Name, directory, Extension) ->
-    files_under(Path, Extension);
-file_under(Path, Name, Kind, Extension) ->
+file_under(Path, _Name, directory, Extension, PackageMet) ->
+    files_beneath(Path, Extension, PackageMet);
+file_under(Path, Name, Kind, Extension, _PackageMet) ->
     [case Kind of
          unopened -> {unopened, Path};
          _ -> Path
@@ -516,7 +542,7 @@ write_at(File, Place, Data, Mode) ->
         true ->
             renamed(File, Place, Place, Data, Kept);
         false ->
-            Own = made_own_directory(File, Place),
+            Own = made_own_directory(File, Place, 0),
             try
                 renamed(File, Place, filename:join(Own, filename:basename(Place)), Data, Kept)
             after
@@ -547,12 +573,14 @@ is_read_by_all(Mode) when is_integer(Mode) -> Mode band 8#044 =:= 8#044;
 is_read_by_all(_) -> true.
 
 %% A directory of this writer's own beside Place, which no other user can
-%% enter.
-made_own_directory(File, Place) ->
+%% enter; a name that is taken is passed over for the next, as
+%% made_beside/4 passes over a file's.
+made_own_directory(File, Place, Tries) ->
     Dir = own_name(Place),
     case make_private_dir(Dir) of
         ok -> Dir;
-        exists -> made_own_directory(File, Place);
+        exists when Tries < 16 -> made_own_directory(File, Place, Tries + 1);
+        exists -> unwritable(File, Place, file:format_error(eexist));
         {error, Reason} ->
             _ = file:del_dir(Dir),
             unwritable(File, Place, Reason)

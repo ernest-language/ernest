@@ -150,7 +150,7 @@ listening(Listen) ->
         {ok, _} -> [{<<"listen">>, Text}];
         not_endpoint -> ern_job:form_fail("--listen is not address:port: " ++ Listen);
         no_address -> ern_job:form_fail("--listen names no address: " ++ Listen);
-        {mapped, Mapped} -> ern_job:fail("--listen names " ++ mapped_text(Mapped))
+        {mapped, Mapped} -> ern_job:form_fail("--listen names " ++ mapped_text(Mapped))
     end.
 
 %% Report §12.5: a node's public key in PEM, the DER of its

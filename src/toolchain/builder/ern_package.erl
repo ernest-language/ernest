@@ -136,8 +136,8 @@ read(Dir, Place, Job, Given) ->
             end,
     {Placed, Unplaced} = lists:partition(fun({_, _, Package}) -> filelib:is_dir(Package) end,
                                          Packages),
-    Absent = [lists:flatten([Shown, ": ", Name, " ", Version, " is not under ",
-                             ern_job:shown(Lib), "; ", placer(Installed), " puts it there"])
+    Absent = [absent(Job, Installed, Shown, [Name, " ", Version, " is not under ",
+                                             ern_job:shown(Lib)], Name)
               || Job =/= "unpack", {Name, Version, _} <- Unplaced],
     Under = [Line || Job =:= "build" orelse Job =:= "doc", GivenPath <- Given,
                      Line <- given_under_lib(Job, GivenPath, Lib, Named, builder(Installed))],
@@ -167,6 +167,17 @@ read(Dir, Place, Job, Given) ->
                        written_earlier = root_written_earlier(Installed, Shown, Ernest)};
         Lines -> throw({cli_errors, [ern_job:control_free(Line) || Line <- Lines]})
     end.
+
+%% Report §11.9: the refusal of the named package Name that is not under
+%% `lib`, which Said says, with the way out: after the root package's
+%% manifest, Shown, the job that puts the package there; and, in the two
+%% jobs that build the installation's packages, no manifest and the
+%% command that removes the package's entry.
+absent(Job, Installed, Shown, Said, Name) ->
+    lists:flatten(case Installed andalso is_installing(Job) of
+                      true -> [Said, "; ern uninstall ", Name];
+                      false -> [Shown, ": ", Said, "; ", placer(Installed), " puts it there"]
+                  end).
 
 %% Report §11.9: the job that puts a named package under `lib`, `ern
 %% install` in the installation's package and `ern unpack` in any other,
@@ -264,12 +275,11 @@ text(Manifest) ->
 %% the sticky bit: its mode lets those write it who are neither its owner
 %% nor of its group, and its owner is not tested. One stat, made only where
 %% Dir holds the name `package.conf`: the working directory where the job
-%% has a root package there, and, report §11.2, the directory whose
-%% manifest the ending of a module found nowhere would read
-%% (ern_cli:finder/4). A directory whose mode the host will not give
-%% refuses the job with the host's reason, as one whose manifest's name
-%% cannot be looked for does: only a directory changed since that look
-%% gives it.
+%% has a root package there, and, report §11.1, §11.2, one above or below
+%% a path the job is given (ern_cli:package_above/1, ern_cli:package_met/3).
+%% A directory whose mode the host will not give refuses the job with the
+%% host's reason, as one whose manifest's name cannot be looked for does:
+%% only a directory changed since that look gives it.
 -spec is_sticky_open(file:filename()) -> boolean().
 is_sticky_open(Dir) ->
     case file:read_file_info(Dir) of
@@ -884,8 +894,8 @@ named_manifest(Words, Package) ->
 %% Report §11.9: a named package's `VERSION` of its form, whose numbers are
 %% its entry's version. Where the package's directory under `lib` holds
 %% another version, the line names it as it is written and asks for a
-%% directory to be removed and put there by the job a refusal of a package
-%% not under `lib` names; for a link, which the job did not put there, it
+%% directory to be removed and put there by the job that puts a package
+%% there (placer/1); for a link, which the job did not put there, it
 %% names the version the entry says to build the link, the numbers the
 %% link holds, in every job's words alike.
 version_rule(Words, Name, Version, Package) ->

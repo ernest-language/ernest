@@ -7215,7 +7215,7 @@ forms(Dir, Files) ->
     {Parsed, []} = ern_build:parse_all([ern_build:module_of(Source, SourceRoot)
                                         || Source <- Sources],
                                        SourceRoot, ern_build:load_path_of([SourceRoot])),
-    Order = ern_build:order(Parsed),
+    Order = ern_build:order(Parsed, {SourceRoot, ern_build:load_path_of([SourceRoot])}),
     {[], Beams} = ern_build:compiled_in_order(Order, SourceRoot, SourceRoot),
     [ok = file:write_file(filename:rootname(File) ++ ".erc", maps:get(Namespace, Beams))
      || #build_module{namespace = Namespace, file = File} <- Order],
@@ -7751,7 +7751,9 @@ load_forms_sources_to_any_depth() ->
     ok = file:write_file(filename:join(Cycle, "util.ern"),
                          [Util, "\nexport fn again() : String = Main.greet()\n"]),
     {0, CycleOutput} = source_root_session(Cycle, ":load Main\nMain.greet()\n"),
-    has(CycleOutput, <<"> module cycle: Main, Util\n"
+    has(CycleOutput, <<"> module cycle: Main, Util; ",
+                       (shown(Cycle, "main.erc"))/binary, " names Util; ",
+                       (shown(Cycle, "util.ern"))/binary, ":3:30 names Main\n"
                        "> input 2:1:1: [unknown-name] unknown name Main.greet\n">>).
 
 %% report §11.2, §11.1: a module a reload loads for the first time through
@@ -8030,7 +8032,9 @@ load_names_users_of_a_cycle() ->
                          [Util, "\nexport fn again() : String = Main.greet()\n"]),
     ok = file:write_file(filename:join(Dir, "top.ern"), "export fn top() : String = Util.name()\n"),
     {0, Output} = source_root_session(Dir, ":load Top\nTop.top()\n"),
-    has(Output, <<"> module cycle: Main, Util\n"
+    has(Output, <<"> module cycle: Main, Util; ",
+                  (shown(Dir, "main.erc"))/binary, " names Util; ",
+                  (shown(Dir, "util.ern"))/binary, ":3:30 names Main\n"
                   "Top is not loaded, since it names Util, which"
                   " failed\n> input 2:1:1: [unknown-name] unknown name"
                   " Top.top\n">>).
@@ -8125,7 +8129,9 @@ load_path_cycle() ->
                         ++ " " ++ Library),
     {0, Output} = source_root_session(Source, [Library, Build],
                                       ":load A\nA.four()\n:load B\nB.eight()\n1 + 1\n"),
-    ?assertEqual(2, length(binary:matches(Output, <<"> module cycle: A, B\n">>))),
+    has(Output, <<"> module cycle: A, B; ", (shown(Source, "a.ern"))/binary, ":1:26 names B; ",
+                  (shown(Library, "b.erc"))/binary, " names A\n">>),
+    ?assertEqual(2, length(binary:matches(Output, <<"> module cycle: A, B; ">>))),
     [has(Output, Text)
      || Text <- [<<"unknown name A.four">>, <<"unknown name B.eight">>, <<"> 2 : Int">>]].
 

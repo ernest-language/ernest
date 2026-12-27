@@ -286,7 +286,7 @@ The walk reads each source once and parses it as a build does. It keeps of the p
 
 A compiled form's interface chunk, decoded where the walk or the test of a current form reads the form, goes with the module to its install. What the module's forms record is decoded once, at the install, so that a load of many modules holds no module's decoded forms.
 
-The load orders the set (`ern_build:order/1`) and places every module of it, a module after those it uses. A module that fails is recorded once, with its text, and the placing goes on. One rule says what comes of a module once what it uses is placed, for a source and a compiled form alike. The module is not loaded where one it uses failed, and has the build's line (`used_placed/3`; §11.2; the log's *Each Failure Once*). A compiled form's interfaces are tested as it is placed, in a load and in a reload, so that a module that uses a refused form has its line.
+The load orders the set (`ern_build:order/2`) and places every module of it, a module after those it uses. A module that fails is recorded once, with its text, and the placing goes on. One rule says what comes of a module once what it uses is placed, for a source and a compiled form alike. The module is not loaded where one it uses failed, and has the build's line (`used_placed/3`; §11.2; the log's *Each Failure Once*). A compiled form's interfaces are tested as it is placed, in a load and in a reload, so that a module that uses a refused form has its line.
 
 Each evaluator is the root of what its evaluation started. So a refused load kills what each started, whatever code it runs, and erases what its bindings stored, while the units it brought stay loaded out of scope (§11.2).
 
