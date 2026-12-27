@@ -4831,6 +4831,252 @@ recompiled_on_shorter_form_test() ->
         ?assertEqual({0, <<>>}, Build("build"))
     end).
 
+%% What `ern build` says of a source root of Files, each a path under it
+%% and its text: its status and each refusal's first line and help line,
+%% the help's gutter left out.
+reach_built(Files) ->
+    Dir = tmp(),
+    lists:foreach(fun({Path, Text}) -> write(Dir, "src/" ++ Path, Text) end, Files),
+    {Status, Said} = in_directory(Dir, fun() -> said(["build", "src"]) end),
+    {Status, [refusal_line(Line) || Line <- binary:split(Said, <<"\n">>, [global]),
+                                    binary:match(Line, [<<": [">>, <<"= help: ">>]) =/= nomatch]}.
+
+refusal_line(Line) ->
+    case binary:split(Line, <<"= help: ">>) of
+        [_, Help] -> <<"help: ", Help/binary>>;
+        [_] -> Line
+    end.
+
+%% report §4.2's **`use`** and **Qualified lookup**, §11.5: a `use`
+%% reaches the exported type or alias whose whole name is its target, and
+%% its last segment unqualified in a type names it where the module
+%% declares no type or alias of that name and the prelude no type; the
+%% segment is then a form of that name. Unless a case says otherwise,
+%% `epx.ern` exports `type Window`, `epx/window.ern` exports `open`, and
+%% `main.ern` writes `use Epx.Window`
+use_reaches_a_type_test() ->
+    Epx = {"epx.ern", "export type Window = Window(id : Int)\n"},
+    Open = {"epx/window.ern", "export fn open() : Epx.Window = Epx.Window(id = 1)\n"},
+    Main = fun(Text) -> {"main.ern", "use Epx.Window\n\n" ++ Text} end,
+    Built = fun(Text) -> reach_built([Epx, Open, Main(Text)]) end,
+    %% the type through the segment, and whole
+    ?assertEqual({0, []}, Built("fn f() : Int = {\n    let w : Window = Window.open();\n"
+                                "    let v : Epx.Window = w;\n    1\n}\n")),
+    %% an alias is reached as a type is
+    ?assertEqual({0, []}, reach_built([{"epx.ern", "export type alias Window = Int\n"},
+                                       {"epx/window.ern", "export fn open() : Int = 1\n"},
+                                       Main("fn f(w : Window) : Int = w + Window.open()\n")])),
+    %% a type its module keeps private is refused as a private name
+    ?assertEqual({1, [<<"src/main.ern:3:10: [private-name] Epx.Window is a type Epx keeps"
+                        " private">>,
+                      <<"help: `export type Window` in Epx exports it">>]},
+                 reach_built([{"epx.ern", "type Window = Window(id : Int)\n\n"
+                                          "export fn make() : Int = 1\n"},
+                              {"epx/window.ern", "export fn open() : Int = 1\n"},
+                              Main("fn f(w : Window) : Int = 1\n")])),
+    %% none, and the type of the name that the namespace's module exports
+    ?assertEqual({1, [<<"src/main.ern:3:10: [unknown-name] unknown type Window">>]},
+                 reach_built([{"epx.ern", "export fn make() : Int = 1\n"},
+                              {"epx/window.ern", "export fn open() : Int = 1\n"},
+                              Main("fn f(w : Window) : Int = 1\n")])),
+    ?assertEqual({1, [<<"src/main.ern:3:10: [unknown-name] unknown type Window">>,
+                      <<"help: write `Window.Window`; Window here is the namespace Epx.Window">>]},
+                 reach_built([{"epx.ern", "export fn make() : Int = 1\n"},
+                              {"epx/window.ern", "export type Window = Window(id : Int)\n"},
+                              Main("fn f(w : Window) : Int = 1\n")])),
+    %% the module's own type, beside the `use`, which still names the
+    %% module
+    Own = "type Window = Mine\n\nfn f(w : Epx.Window, m : Window) : Int = 1\n\n"
+          "fn g() : Epx.Window = Window.open()\n\nfn h() : Window = Mine\n",
+    ?assertEqual({0, []}, Built(Own)),
+    ?assertEqual({1, [<<"src/main.ern:5:19: [type-mismatch] the body does not have the declared"
+                        " result type: expected Window, found Epx.Window">>]},
+                 Built("type Window = Mine\n\nfn g() : Window = Window.open()\n")),
+    %% the module's own alias
+    ?assertEqual({0, []}, Built("type alias Window = String\n\nfn f(w : Window) : String = w\n\n"
+                                "fn g() : Epx.Window = Window.open()\n")),
+    %% the segment is the type's shortest form, and a form between
+    %% it and the whole name is refused
+    Shop = {"foo/shop.ern", "export type Order = Order(id : Int)\n"},
+    Parse = {"foo/shop/order.ern", "export fn parse() : Foo.Shop.Order = Foo.Shop.Order(id = 1)\n"},
+    ?assertEqual({0, []}, reach_built([Shop, Parse,
+                                       {"foo/x.ern", "use Shop.Order\n\n"
+                                                     "fn a(o : Order) : Foo.Shop.Order = o\n\n"
+                                                     "fn b() : Order = Order.parse()\n"}])),
+    ?assertEqual({1, [<<"src/foo/x.ern:3:10: [overqualified-name] Shop.Order is written longer"
+                        " than its shortest resolving form">>,
+                      <<"help: write `Order`">>]},
+                 reach_built([Shop, Parse,
+                              {"foo/x.ern", "use Shop.Order\n\n"
+                                            "fn b(o : Shop.Order) : Int = 1\n"}])),
+    %% with a type of its own of the name, the segment is no form of it
+    ?assertEqual({0, []},
+                 reach_built([Shop, Parse,
+                              {"foo/x.ern", "use Shop.Order\n\ntype Order = Mine\n\n"
+                                            "fn a(o : Order, p : Foo.Shop.Order) : Int = 1\n\n"
+                                            "fn b(q : Shop.Order) : Foo.Shop.Order = q\n\n"
+                                            "fn c() : Order = Mine\n"}])),
+    %% the segment names the type in a type alone, with its
+    %% arguments, and no constructor and no member through the `use`
+    ?assertEqual({1, [<<"src/main.ern:3:19: [unknown-name] unknown constructor Window">>,
+                      <<"help: write `Epx.Window`">>]},
+                 Built("fn f() : Window = Window(id = 1)\n")),
+    ?assertEqual({1, [<<"src/main.ern:4:5: [unknown-name] unknown constructor Window">>,
+                      <<"help: write `Epx.Window`">>]},
+                 Built("fn f(w : Window) : Int = match w {\n    Window(id = n) -> n\n}\n")),
+    ?assertEqual({1, [<<"src/main.ern:3:4: [member-of-undeclared-type] Window is not a type"
+                        " declared in this module">>]},
+                 Built("fn Window.+(a : Window, b : Window) : Window = a\n")),
+    ?assertEqual({0, []},
+                 reach_built([Epx, {"epx/window.ern", "export type Event = Click\n"},
+                              Main("fn f(e : Window.Event, w : Window) : Window = w\n")])),
+    ?assertEqual({0, []},
+                 reach_built([{"epx.ern", "export type Window(a) = Window(id : a)\n"},
+                              {"epx/window.ern", "export fn open() : Epx.Window(Int) ="
+                                                 " Epx.Window(id = 1)\n"},
+                              Main("fn f() : Window(Int) = Window.open()\n")])),
+    %% a prelude type's name that a `use` reaches a type by is
+    %% an error unqualified in a type, the prelude's written and printed
+    %% with `Prelude.`, and the reached one in its shortest form but the
+    %% segment
+    Game = {"game.ern", "export type Unit = Soldier | Tank\n"},
+    First = {"game/unit.ern", "export fn first() : Int = 1\n"},
+    Units = fun(Text) -> reach_built([Game, First, {"main.ern", "use Game.Unit\n\n" ++ Text}]) end,
+    ?assertEqual({1, [<<"src/main.ern:3:10: [ambiguous-type] Unit is the prelude's type and"
+                        " Game.Unit, which this module's `use` reaches">>,
+                      <<"help: write `Prelude.Unit` or `Game.Unit`">>]},
+                 Units("fn f(u : Unit) : Int = 1\n")),
+    ?assertEqual({0, []},
+                 Units("fn f(u : Game.Unit, p : Prelude.Unit) : Prelude.Unit = p\n\n"
+                       "fn g() : Prelude.Unit = Unit\n\n"
+                       "fn h(x : Prelude.Unit) : Int = match x {\n    Unit -> Unit.first()\n}\n")),
+    ?assertEqual({1, [<<"src/main.ern:3:25: [overqualified-name] Prelude.Unit is written only"
+                        " where the module hides the prelude's Unit">>,
+                      <<"help: write `Unit`">>]},
+                 Units("fn f() : Prelude.Unit = Prelude.Unit\n")),
+    ?assertEqual({1, [<<"src/main.ern:3:25: [type-mismatch] the body does not have the declared"
+                        " result type: expected Prelude.Unit, found Int">>]},
+                 Units("fn f() : Prelude.Unit = 1\n")),
+    ?assertEqual({1, [<<"src/main.ern:7:25: [no-mailbox] g needs a mailbox, and f receives"
+                        " nothing">>,
+                      <<"help: give f its mailbox type, `receiving Game.Unit`">>]},
+                 Units("fn g() : Prelude.Unit receiving Game.Unit = receive {\n"
+                       "    _ -> Unit\n}\n\nfn f() : Prelude.Unit = g()\n")),
+    %% where the module reaches no type, or declares its own, the
+    %% prelude's is written plain, and `Prelude.` only before a name the
+    %% module hides
+    NoUnit = {"game.ern", "export fn g() : Int = 1\n"},
+    ?assertEqual({0, []}, reach_built([NoUnit, First,
+                                       {"main.ern", "use Game.Unit\n\n"
+                                                    "fn f(u : Unit) : Unit = u\n"}])),
+    ?assertEqual({1, [<<"src/main.ern:3:10: [overqualified-name] Prelude.Unit is written only"
+                        " where the module hides the prelude's Unit">>,
+                      <<"help: write `Unit`">>]},
+                 reach_built([NoUnit, First,
+                              {"main.ern", "use Game.Unit\n\n"
+                                           "fn f(u : Prelude.Unit) : Int = 1\n"}])),
+    ?assertEqual({0, []},
+                 Units("type Unit = Mine\n\n"
+                       "fn f(u : Unit, p : Prelude.Unit, g : Game.Unit) : Int = 1\n")),
+    %% a target that names a directory's namespace reaches the type
+    ?assertEqual({0, []},
+                 reach_built([Epx, {"epx/window/event.ern", "export type Event = Click\n"},
+                              Main("fn f(w : Window, e : Window.Event.Event) : Int = 1\n")])),
+    %% a name looked up as a first segment that names a namespace
+    %% whose whole name a type has, where no `use` shortens it
+    ?assertEqual({1, [<<"src/epx/gc.ern:3:10: [unknown-name] unknown type Window">>,
+                      <<"help: write `Epx.Window`; Window here is the namespace Epx.Window">>]},
+                 reach_built([Epx, Open, {"epx/gc.ern", "fn f() : Epx.Window = Window.open()\n\n"
+                                                        "fn g(w : Window) : Int = 1\n"}])),
+    ?assertEqual({1, [<<"src/epx/gc.ern:1:5: [use-shortens-nothing] a `use` of Epx.Window"
+                        " shortens nothing">>,
+                      <<"help: `Window` names it already">>]},
+                 reach_built([Epx, Open, {"epx/gc.ern", "use Epx.Window\n\n"
+                                                        "fn f() : Epx.Window = Window.open()\n"}])),
+    Order = {"shop.ern", "export type Order = Order(id : Int)\n"},
+    Id = {"shop/order.ern", "export fn id(o : Shop.Order) : Int = 1\n"},
+    ?assertEqual({1, [<<"src/shop/cart.ern:3:10: [unknown-name] unknown type Order">>,
+                      <<"help: write `Shop.Order`; Order here is the namespace Shop.Order">>]},
+                 reach_built([Order, Id, {"shop/cart.ern", "fn f(o : Shop.Order) : Int ="
+                                                           " Order.id(o)\n\n"
+                                                           "fn g(o : Order) : Int = 1\n"}])),
+    ?assertEqual({1, [<<"src/shop/order.ern:1:11: [unknown-name] unknown type Order">>,
+                      <<"help: write `Shop.Order`; Order here is the namespace Shop.Order">>]},
+                 reach_built([Order, {"shop/order.ern", "fn id(o : Order) : Int = 1\n"}])),
+    %% a type of that whole name its module keeps private
+    ?assertEqual({1, [<<"src/shop/cart.ern:1:10: [private-name] Shop.Order is a type Shop keeps"
+                        " private">>,
+                      <<"help: `export type Order` in Shop exports it">>]},
+                 reach_built([{"shop.ern", "type Order = Order(id : Int)\n\n"
+                                           "export fn n() : Int = 1\n"},
+                              {"shop/order.ern", "export fn id() : Int = 1\n"},
+                              {"shop/cart.ern", "fn g(o : Order) : Int = 1\n"}])),
+    %% the nearest name is the segment, where it names what is
+    %% reached, whose module the build reads though the writer depends on
+    %% none of it
+    ?assertEqual({1, [<<"src/main.ern:3:10: [unknown-name] unknown type Windw">>,
+                      <<"help: the nearest name is `Window`">>]},
+                 Built("fn f(w : Windw) : Int = 1\n")),
+    %% a diagnostic prints the type whole, and code it writes as the
+    %% segment
+    ?assertEqual({1, [<<"src/main.ern:3:26: [type-mismatch] the body does not have the declared"
+                        " result type: expected Int, found Epx.Window">>]},
+                 Built("fn f(w : Window) : Int = w\n")),
+    ?assertEqual({1, [<<"src/main.ern:7:17: [no-mailbox] g needs a mailbox, and f receives"
+                        " nothing">>,
+                      <<"help: give f its mailbox type, `receiving Window`">>]},
+                 Built("fn g() : Unit receiving Window = receive {\n    _ -> Unit\n}\n\n"
+                       "fn f() : Unit = g()\n")).
+
+%% report §11.1, §4.2: a module that writes a `use`'s last segment
+%% unqualified in a type, where it names what the `use` reaches, depends
+%% on the module that exports it, a source or a compiled form on the load
+%% path, and is compiled again, and refused, where that type goes
+%% private; the `use` alone, or a type of its own of the name, adds no such
+%% dependency
+use_reached_type_dependency_test() ->
+    Dir = tmp(),
+    Exported = "export type Window = Window(id : Int)\n",
+    Private = "type Window = Window(id : Int)\n\nexport fn make() : Int = 1\n",
+    write(Dir, "src/epx.ern", Exported),
+    write(Dir, "src/epx/window.ern", "export fn open() : Int = 1\n"),
+    write(Dir, "src/main.ern", "use Epx.Window\n\nexport fn f(w : Window) : Int = 1\n"),
+    write(Dir, "src/alone.ern", "use Epx.Window\n\nexport fn f() : Int = Window.open()\n"),
+    write(Dir, "src/own.ern", "use Epx.Window\n\ntype Window = Mine\n\n"
+                              "export fn f() : Int = Window.open()\n\n"
+                              "fn g(w : Window) : Int = 1\n"),
+    Depends = fun(Erc) ->
+                  {ok, Bytes} = file:read_file(Erc),
+                  {ok, #{deps := Deps}} = ern_interface:read(Bytes),
+                  [Namespace || {Namespace, _} <- Deps]
+              end,
+    Args = ["build", "--build-root", "build", "src"],
+    in_directory(Dir, fun() ->
+        ?assertEqual({0, <<>>}, said(Args)),
+        ?assertEqual([['Epx'], ['Epx', 'Window']], Depends("build/main.erc")),
+        ?assertEqual([['Epx', 'Window']], Depends("build/alone.erc")),
+        ?assertEqual([['Epx', 'Window']], Depends("build/own.erc")),
+        write(".", "src/epx.ern", Private),
+        {1, Refused} = said(Args),
+        ?assertMatch({_, _}, binary:match(Refused, <<"src/main.ern:3:17: [private-name] Epx.Window"
+                                                      " is a type Epx keeps private\n">>)),
+        write(".", "src/epx.ern", Exported),
+        ?assertEqual({0, <<>>}, said(Args)),
+        %% the module that exports the type found on the load path
+        write(".", "app/main.ern", "use Epx.Window\n\nexport fn f(w : Window) : Int = 1\n"),
+        AppArgs = ["build", "--build-root", "appbuild", "--load-path", "build", "app"],
+        ?assertEqual({0, <<>>}, said(AppArgs)),
+        ?assertEqual([['Epx'], ['Epx', 'Window']], Depends("appbuild/main.erc")),
+        write(".", "src/epx.ern", Private),
+        {1, _} = said(Args),
+        ok = file:delete("src/main.ern"),
+        ?assertEqual({0, <<"removed build/main.erc\n">>}, said(Args)),
+        {1, AppRefused} = said(AppArgs),
+        ?assertMatch({_, _}, binary:match(AppRefused, <<"app/main.ern:3:17: [private-name]"
+                                                         " Epx.Window is a type Epx keeps"
+                                                         " private\n">>))
+    end).
+
 %% report §4.4, §3.5: an abstract type's constructor is not visible
 %% outside its module, and its fields have no selector there
 abstract_outside_its_module_test() ->

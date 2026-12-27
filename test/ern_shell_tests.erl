@@ -249,26 +249,47 @@ use_of_a_type_under_the_sessions() ->
     has(Output, <<"[use-of-declaration] Lib.Box.Key is a type, which no `use` names\n">>),
     has(Output, <<"= help: `Box.Key` names it\n">>).
 
-%% report §11.5, §11.2's **Scope**: an unknown type that is the last
-%% segment of a `use` of the session's, whose target names a type another
-%% module exports too, has the help that writes that type
-use_shares_a_type_name_test_() ->
-    ern_harness:counted_test({waits, 1}, fun use_shares_a_type_name/0).
+%% report §11.2's **Scope** and **Printing**, §4.2: a type's name written
+%% unqualified is looked up in the input's declarations, the session's,
+%% and then as a module's is, under the session's `use`s and the input's
+%% own; a type a `use` reaches prints as its last segment, a prelude type
+%% whose name is an error unqualified as `Prelude.Unit`, and one a later
+%% declaration of the session's takes the segment from whole; the
+%% refusal of that name says the session's
+use_reaches_a_type_test_() ->
+    ern_harness:counted_test({waits, 1}, fun use_reaches_a_type/0).
 
-use_shares_a_type_name() ->
+use_reaches_a_type() ->
     Dir = ern_helpers:tmp("ern_use_"),
-    Files = [{"shop.ern", "export type Order = Order(id : Int)\n"},
-             {"shop/order.ern", "export fn parse(text : String) : Shop.Order ="
-                                " Shop.Order(id = String.size(text))\n"}],
+    Files = [{"epx.ern", "export type Window = Window(id : Int)\n"},
+             {"epx/window.ern", "export fn open() : Epx.Window = Epx.Window(id = 1)\n"},
+             {"game.ern", "export type Unit = Soldier | Tank\n"},
+             {"game/unit.ern", "export fn first() : Int = 1\n"}],
     lists:foreach(fun({File, Text}) ->
                           Path = filename:join(Dir, File),
                           ok = filelib:ensure_dir(Path),
                           ok = file:write_file(Path, Text)
                   end, Files),
-    {0, Output} = source_root_session(Dir, [":load Shop.Order\n", "use Shop.Order\n",
-                                            "let order : Order = Order.parse(\"x\")\n"]),
-    has(Output, <<"input 3:1:13: [unknown-name] unknown type Order\n">>),
-    has(Output, <<"= help: write `Shop.Order`; the `use` names the module\n">>).
+    {0, Output} = source_root_session(Dir, [":load Epx.Window\n:load Game.Unit\n:load Game\n",
+                                            "use Game.Unit fn h(w : Unit) : Int = 1\n",
+                                            "use Epx.Window fn k(w : Window) : Window = w\n",
+                                            "let w : Window = Window.open()\n",
+                                            ":type Window.open\n",
+                                            "use Game.Unit\n",
+                                            "let u : Unit = Io.println(\"x\")\n",
+                                            ":type Io.println\n",
+                                            "type Window = Mine\n",
+                                            "w\n"]),
+    has(Output, <<"input 4:1:24: [ambiguous-type] Unit is the prelude's type and Game.Unit,"
+                  " which the session's `use` reaches\n">>),
+    has(Output, <<"= help: write `Prelude.Unit` or `Game.Unit`\n">>),
+    has(Output, <<"k : (Window) -> Window\n">>),
+    has(Output, <<"w : Window\n">>),
+    has(Output, <<"Window.open : () -> Window\n">>),
+    has(Output, <<"input 9:1:9: [ambiguous-type] Unit is the prelude's type and Game.Unit,"
+                  " which the session's `use` reaches\n">>),
+    has(Output, <<"Io.println : (String) -> Prelude.Unit\n">>),
+    has(Output, <<"Epx.Window(id = 1) : Epx.Window\n">>).
 
 %% report §11.2's **Commands** and **Scope**: `:doc` of a type the session
 %% declares beside a `use` of its name shows the type and the head of the

@@ -30,7 +30,7 @@ all() ->
      'type-mismatch', 'unbound-type-variable', 'ungeneralized-type-variable', 'missing-member',
      'no-equality', 'crossing-type-variable', 'node-bound-value', 'uncalled-primitive',
      'unseen-captures', 'alias-member', 'alias-namespace', 'recursive-alias',
-     'unused-alias-parameter', 'duplicate-use', 'exposed-private-type',
+     'unused-alias-parameter', 'ambiguous-type', 'duplicate-use', 'exposed-private-type',
      'member-of-undeclared-type', 'overqualified-name', 'prelude-as-name', 'prelude-namespace',
      'private-name', 'toolchain-namespace', 'unknown-module', 'unknown-name', 'use-of-declaration',
      'use-shortens-nothing', 'duplicate-variable',

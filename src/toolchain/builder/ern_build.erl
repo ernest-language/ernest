@@ -44,8 +44,11 @@
                       {read, file:filename()} => binary()}.
 %% The names a qualified name reaches in a module (names_in/4): its values,
 %% its types' members and the names it declares a type, an alias or a
-%% constructor, any where they cannot be read.
--type reached() :: {[atom()], [{atom(), atom()}], [atom()] | any}.
+%% constructor, any where they cannot be read; and its types and aliases,
+%% each with whether it is exported and its kind, which a `use` reaches
+%% (report §4.2), any where they cannot be read.
+-type reached() :: {[atom()], [{atom(), atom()}], [atom()] | any,
+                    ern_typecheck:module_types() | any}.
 %% What may depend on a library's module that another hides (dependents/5):
 %% a named package's build or a library's, or a compiled module of neither.
 -type dependent() :: {package, #named_package{}} | {library, file:filename()}
@@ -1278,7 +1281,7 @@ parse_all(Modules, SourceRoot, DependencyRoots, Removed) ->
     Read = [read_module(Module, SourceRoot, DependencyRoots, Skip) || Module <- Modules],
     [stale_removed(Namespace, DependencyRoots, Removed)
      || Namespace <- lists:usort([lists:sublist(Path, Length)
-                                  || {_, _, {ok, _, {_, References, Targets}}} <- Read,
+                                  || {_, _, {ok, _, {_, References, Targets, _}}} <- Read,
                                      Path <- [Path || {Path, _} <- References] ++ Targets,
                                      Length <- lists:seq(1, length(Path))])],
     Declared = maps:from_list([{File, Names} || {#build_module{file = File}, Names, _} <- Read,
@@ -1618,9 +1621,9 @@ names_in(Namespace, SourceRoot, LoadPath, Declared) ->
         _ ->
             File = ern_job:absolute(filename:join(SourceRoot, Path ++ ".ern")),
             Unparsed = fun() ->
-                           {Values, Members, _} =
+                           {Values, Members, _, _} =
                                interface_names_in(Namespace, LoadPath, SourceRoot),
-                           {Values, Members, any}
+                           {Values, Members, any, any}
                        end,
             case Declared of
                 #{File := Names} ->
@@ -1664,7 +1667,8 @@ exported_names(Declarations) ->
 %% Report §4.2, §11.5: what a module's declarations give a qualified name
 %% to reach: each value, exported or kept private, a private one being
 %% refused as private in another module, each member exported_names/1
-%% gives, and each type, alias and constructor, exported or kept private.
+%% gives, and each type, alias and constructor, exported or kept private;
+%% and its types and aliases by their kinds (type_kinds/1).
 reached_names(Declarations) ->
     {_, Members} = exported_names(Declarations),
     Values = [Name || #fn_declaration{member_of = undefined, name = Name} <- Declarations]
@@ -1678,7 +1682,30 @@ reached_names(Declarations) ->
                     #type_declaration{constructors = Constructors}
                         <- [type_declaration(Declaration)],
                     #constructor{name = Name} <- Constructors],
-    {Values, Members, Types}.
+    {Values, Members, Types, type_kinds(Declarations)}.
+
+%% Report §4.2, §11.5: the types and aliases a module's declarations
+%% declare, each by its name with whether it is exported and its kind,
+%% `foreign` for a foreign type, which a `use` reaches where it is
+%% exported and which a refusal names as private where it is not.
+type_kinds(Declarations) ->
+    maps:from_list([{Name, {case Export of
+                                true -> exported;
+                                false -> private
+                            end, Kind}}
+                    || Declaration <- Declarations,
+                       {Export, Name, Kind} <- type_kind(Declaration)]).
+
+type_kind(#type_declaration{export = Export, name = Name}) ->
+    [{Export, Name, type}];
+type_kind(#abstract_declaration{export = Export, declaration = Declaration}) ->
+    [{Export, Name, Kind} || {_, Name, Kind} <- type_kind(Declaration)];
+type_kind(#foreign_type_declaration{export = Export, name = Name}) ->
+    [{Export, Name, foreign}];
+type_kind(#alias_declaration{export = Export, name = Name}) ->
+    [{Export, Name, alias}];
+type_kind(_) ->
+    [].
 
 %% The declaration of a type with constructors, an abstract one's among
 %% them; none of any other.
@@ -1735,12 +1762,13 @@ interface_names_in(Namespace, DependencyRoots, SourceRoot) ->
                                                private_values = Private} = Interface}} ->
                     {Exported, Members} = interface_names(Namespace, maps:keys(Values), Types),
                     {PrivateNames, _} = interface_names(Namespace, maps:keys(Private), #{}),
-                    {Exported ++ PrivateNames, Members, interface_declared(Namespace, Interface)};
+                    {Exported ++ PrivateNames, Members, interface_declared(Namespace, Interface),
+                     interface_kinds(Namespace, Interface)};
                 {error, _} ->
-                    {[], [], any}
+                    {[], [], any, any}
             end;
         none ->
-            {[], [], any}
+            {[], [], any, any}
     end.
 
 %% The names of the types, aliases and constructors an interface of the
@@ -1754,6 +1782,25 @@ interface_declared(Namespace, #interface{types = Types, private_types = PrivateT
                              #constructor_info{qualified_name = QualifiedName} <- Constructors],
     lists:usort([lists:last(QualifiedName) || QualifiedName <- Named,
                                               lists:droplast(QualifiedName) =:= Namespace]).
+
+%% The types and aliases an interface of the module Namespace holds, as
+%% type_kinds/1 gives them of a source: an exported one where the
+%% interface carries it so, and else a private one, by the kind its
+%% private names hold.
+interface_kinds(Namespace, #interface{types = Types, private_types = PrivateTypes,
+                                      aliases = Aliases, private_names = PrivateNames}) ->
+    Kind = fun(#type_info{foreign = true}) -> foreign;
+              (#type_info{}) -> type
+           end,
+    Own = fun(QualifiedName) -> lists:droplast(QualifiedName) =:= Namespace end,
+    maps:from_list([{lists:last(QualifiedName), {private, Private}}
+                    || {type, QualifiedName} := Private <- PrivateNames, Own(QualifiedName)]
+                   ++ [{lists:last(QualifiedName), {private, Kind(Info)}}
+                       || QualifiedName := Info <- PrivateTypes, Own(QualifiedName)]
+                   ++ [{lists:last(QualifiedName), {exported, alias}}
+                       || QualifiedName := _ <- Aliases, Own(QualifiedName)]
+                   ++ [{lists:last(QualifiedName), {exported, Kind(Info)}}
+                       || QualifiedName := Info <- Types, Own(QualifiedName)]).
 
 interface_names(Namespace, QualifiedNames, Types) ->
     Values = [lists:last(QualifiedName)
@@ -1824,14 +1871,30 @@ compiled_dependencies(LoadPath) ->
 
 %% What finding a module's dependencies reads of its declarations: every
 %% member they declare (members/1), each qualified reference, its
-%% namespace and its last name, and each namespace a `use`'s target
-%% resolved to, whose first segment Skip does not hold.
+%% namespace and its last name, each namespace a `use`'s target resolved
+%% to, whose first segment Skip does not hold, and of those each whose last
+%% segment may name what the `use` reaches (reaching/2).
 naming(Declarations, Skip) ->
+    Targets = lists:usort([Target || #use{namespace = Target} <- Declarations,
+                                     not lists:member(hd(Target), Skip)]),
     {members(Declarations),
      lists:usort([{Path, Name} || {Path, Name} <- references(Declarations),
                                   Path =/= [], not lists:member(hd(Path), Skip)]),
-     lists:usort([Target || #use{namespace = Target} <- Declarations,
-                            not lists:member(hd(Target), Skip)])}.
+     Targets, reaching(Targets, Declarations)}.
+
+%% Report §4.2, §11.1: of a module's `use`s' Targets, each whose last
+%% segment its Declarations write unqualified in a type, and declare no
+%% type or alias of, where the segment names what the `use` reaches, if it
+%% reaches anything. The declarations are walked only where a `use` stands.
+reaching([], _Declarations) ->
+    [];
+reaching(Targets, Declarations) ->
+    Written = ern_ast:walk(fun(#t_named{namespace = [], name = Name}, Acc) -> [Name | Acc];
+                              (_, Acc) -> Acc
+                           end, Declarations, []),
+    Declared = type_kinds(Declarations),
+    [Target || [_, _ | _] = Target <- Targets, Segment <- [lists:last(Target)],
+               lists:member(Segment, Written), not is_map_key(Segment, Declared)].
 
 %% The modules a source refers to, the module Namespace whose declarations
 %% name Naming (naming/2): each the longest prefix of a qualified name
@@ -1858,10 +1921,16 @@ naming(Declarations, Skip) ->
 %% member's name stands in no expression, and the checker refuses it as the
 %% member's.
 %%
+%% Report §11.1, §4.2: the module before a `use`'s last segment, where the
+%% source writes the segment unqualified in a type (reaching/2), is named
+%% where Reached says it exports a type or an alias of the segment's name
+%% and the prelude declares no type of it, or its names cannot be read:
+%% the segment then names what the `use` reaches.
+%%
 %% Reached answers a module's names with Read, what it has read, which it
 %% is given and gives again (names_in/4); beside the modules, Read as the
 %% last ask gave it.
-named_modules(Namespace, {Members, References, Targets}, {IsModule, IsNamespace},
+named_modules(Namespace, {Members, References, Targets, Reaching}, {IsModule, IsNamespace},
               {Reached, Read}) ->
     OwnMembers = [{Path, Name} || {Type, Name} <- Members, Path <- [[Type], Namespace ++ [Type]]],
     Found = maps:from_list([{Path, Module}
@@ -1873,19 +1942,30 @@ named_modules(Namespace, {Members, References, Targets}, {IsModule, IsNamespace}
     Declaring = [{Module, lists:nth(length(Module) + 1, Path)}
                  || Path := Module <- Found, Module =/= Path, Module =/= Namespace]
         ++ [{Module, Segment} || {_, {declaring, Module, Segment}} <- Used],
+    Exporting = [{Module, lists:last(Target)}
+                 || Target <- Reaching, Module <- [lists:droplast(Target)],
+                    not ern_typecheck:is_prelude_type(lists:last(Target)),
+                    IsModule(ern_namespace:module_path(Module))],
     Asked = lists:usort([Module || {Path, _} <- Shared, Module <- [Path | parent(Path)]]
-                        ++ [Module || {Module, _} <- Declaring]),
-    {Reaching, Read1} = lists:mapfoldl(fun(Module, Acc) ->
+                        ++ [Module || {Module, _} <- Declaring ++ Exporting]),
+    {Answered, Read1} = lists:mapfoldl(fun(Module, Acc) ->
                                            {Names, Acc1} = Reached(Module, Acc),
                                            {{Module, Names}, Acc1}
                                        end, Read, Asked),
-    Names = maps:from_list(Reaching),
+    Names = maps:from_list(Answered),
     Declares = fun(Module, Segment) ->
                        case maps:get(Module, Names) of
-                           {_, _, any} -> true;
-                           {_, _, Declared} -> lists:member(Segment, Declared)
+                           {_, _, any, _} -> true;
+                           {_, _, Declared, _} -> lists:member(Segment, Declared)
                        end
                end,
+    Exports = fun(Module, Segment) ->
+                      case maps:get(Module, Names) of
+                          {_, _, _, any} -> true;
+                          {_, _, _, #{Segment := {exported, _}}} -> true;
+                          {_, _, _, _} -> false
+                      end
+              end,
     {lists:usort([case lists:member({Path, Name}, Shared) of
                       true -> named_module(Path, Name, Names, OwnMembers);
                       false -> Module
@@ -1900,7 +1980,8 @@ named_modules(Namespace, {Members, References, Targets}, {IsModule, IsNamespace}
                              end;
                          _ ->
                              Dependency
-                     end || {_, Dependency} <- Used])
+                     end || {_, Dependency} <- Used]
+                 ++ [Module || {Module, Segment} <- Exporting, Exports(Module, Segment)])
      -- [none, Namespace],
      Read1}.
 
@@ -1928,8 +2009,8 @@ use_dependency(Target, IsModule, IsNamespace) ->
 %% The module `M.T.f` names where the module M.T stands (named_modules/4),
 %% none where it is a member of the module's own type.
 named_module(Path, Name, Names, OwnMembers) ->
-    {Values, _, _} = maps:get(Path, Names),
-    {_, ParentMembers, _} = maps:get(lists:droplast(Path), Names, {[], [], []}),
+    {Values, _, _, _} = maps:get(Path, Names),
+    {_, ParentMembers, _, _} = maps:get(lists:droplast(Path), Names, {[], [], [], #{}}),
     case {lists:member(Name, Values), lists:member({Path, Name}, OwnMembers),
           parent(Path) =/= [] andalso lists:member({lists:last(Path), Name}, ParentMembers)} of
         {true, _, _} -> Path;
@@ -2252,6 +2333,12 @@ checked(Module, Interfaces, SourceRoot, LoadPath) ->
 %% the interfaces Interfaces, added to Env, the prelude's environment or one
 %% seeded from it (ern_typecheck:check_resolved/7), as `ern test` checks a
 %% module's doc examples.
+%%
+%% Report §4.2, §11.5: the check reads the types and aliases of a module
+%% whose interface it is not given from its source or its compiled form,
+%% as finding the dependencies reads them (names_in/4): whether a `use`
+%% reaches a type whose prelude type of its name makes the segment an
+%% error, and the help or the refusal of an unknown type.
 -spec checked(#build_module{}, [#interface{}], ern_typecheck:env(), file:filename() | none,
               load_path()) ->
           {ok, [tuple()], #interface{}, ern_typecheck:env()}
@@ -2262,8 +2349,15 @@ checked(#build_module{namespace = Namespace, declarations = Declarations, shorte
     IsNamespace = fun(Candidate) ->
                       (namespace_test(hd(Namespace), SourceRoot, LoadPath))(Candidate)
                   end,
-    case ern_typecheck:check_resolved(Namespace, Declarations, Interfaces, Env, Shortest, TooLong,
-                                      IsNamespace) of
+    ModuleTypes = fun(Module) ->
+                          case names_in(Module, SourceRoot, LoadPath, #{}) of
+                              {{_, _, _, any}, _} -> none;
+                              {{_, _, _, Kinds}, _} -> Kinds
+                          end
+                  end,
+    case ern_typecheck:check_resolved(Namespace, Declarations, Interfaces,
+                                      ern_typecheck:with_module_types(ModuleTypes, Env), Shortest,
+                                      TooLong, IsNamespace) of
         {error, Diagnostics} ->
             AtRoot = fun(Segment) -> at_root(Segment, SourceRoot, LoadPath) end,
             Took = fun(Root) -> module_taken(Root, SourceRoot, LoadPath) end,

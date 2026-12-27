@@ -2130,6 +2130,8 @@ A name is written in its shortest form, `Order.parse` in `shop/cart.ern`, or who
 
 **A `use` names a module by its last segment.** The `use`s stand at the head of the file, after the module's doc block and before its first declaration. Under `use Shop.Order`, an `Order` that is the first segment of a qualified name names `Shop.Order`, throughout the module. A `use` names the module and none of its names, so `parse` alone names nothing of `Shop.Order`. Under the `use`, `Order.parse` is the shortest form of `Shop.Order.parse`, and either is written. Two `use`s of one last segment, `use Shop.Order` and `use Billing.Order`, are an error. Report §4.2 has the rest: the module a `use` hides, a directory as a target, and the help that tells two modules of one last segment apart.
 
+**A `use` reaches the type of its name.** Where `shop.ern` exports a type `Order`, `use Shop.Order` reaches that type too: `Order` alone in a type, `let order : Order`, names `Shop.Order`, unless the module declares an `Order` of its own. Its constructor is still written `Shop.Order(...)`. Where the prelude has a type of the name too, `Unit` alone is an error. Under `use Game.Unit`, where `game.ern` exports `type Unit`, the two are written `Prelude.Unit` and `Game.Unit` (report §4.2).
+
 **`export` marks the boundary.** A declaration with `export` is visible from other modules, and one without is the module's own. There is no export list. The constructors of an exported type are exported with it; an abstract type's constructors are visible only in its own module (§7.2). An exported declaration's type, and the fields of an exported type that is not abstract, may name only exported types. A function's mailbox type is exempt, so an exported `main` may receive a private message type (report §4.2).
 
 **A module's own name hides the prelude's.** A module may declare its own `Unknown`, and throughout the module `Unknown` then names that declaration. `Prelude.Unknown` still names the prelude's `Unknown`.
@@ -3504,7 +3506,7 @@ An input runs in a process of its own. At a terminal `C-c` abandons the input be
 
 A `let` at the prompt binds a name on the node where the session's inputs run. No peer has that name, so a function that captures it is not started on a peer. After `let below = 2000`, `Peer.compute("foo", fn() = below + 1, 5000)` answers `Left(Io.NotLoaded("the binding $Session1.below has no value on the peer foo"))`, and the peer writes the reason on its standard error too, with `here` for the peer. A local of a block that the lambda captures crosses with it, as a value: `{ let n = below; Peer.compute("foo", fn() = n + 1, 5000) }` answers `Right(2001)` (§8.1; report §11.2, *Inputs*).
 
-A `use` at the prompt is the session's. After `:load Shop.Order` and `use Shop.Order`, every later input writes `Order.parse`, and `Shop.Order.parse` is refused for its shorter form, as in a module (§7.1). `:bindings` lists the `use`, and `:forget Order` drops it.
+A `use` at the prompt is the session's. After `:load Shop.Order` and `use Shop.Order`, every later input writes `Order.parse`, or `Shop.Order.parse` whole, as in a module (§7.1). `:bindings` lists the `use`, and `:forget Order` drops it.
 
 A command may be shortened to a prefix of its name that begins no other command's name, such as `:br` for `:browse`. `:b` begins `:bindings` too, and the shell says so.
 

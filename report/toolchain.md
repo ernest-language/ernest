@@ -982,6 +982,7 @@ The error codes of §11.5, each with the sections whose rules it names, ordered 
 | `alias-namespace` | §3.12 |
 | `recursive-alias` | §3.12 |
 | `unused-alias-parameter` | §3.12 |
+| `ambiguous-type` | §4.2 |
 | `duplicate-use` | §4.2 |
 | `exposed-private-type` | §4.2 |
 | `member-of-undeclared-type` | §4.2, §4.5 |

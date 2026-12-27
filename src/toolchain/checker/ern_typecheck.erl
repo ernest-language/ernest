@@ -20,11 +20,13 @@
 %% are collected per group; checking continues with the next.
 -module(ern_typecheck).
 
--export([check/3, check_resolved/6, check_resolved/7, check/5, check/7, hidden_prelude_types/2,
+-export([check/3, check_resolved/6, check_resolved/7, check/5, check/7, used_types/3,
+         hidden_prelude_types/2,
          check_string/2, type_state/1, scope_state/2, set_type_state/2, prelude_names/1,
          prelude_values/1, prelude_constructor/2, prelude_constructors/1, held_prelude_env/0,
          prelude_env/0, seeded/2,
-         without_interface/2, with_interfaces/2, lookup_type/2, identity/2, position/2, reach/2,
+         without_interface/2, with_interfaces/2, with_module_types/2, is_prelude_type/1,
+         lookup_type/2, identity/2, position/2, reach/2,
          ground_term/2, shim/2,
          global_scheme/2,
          is_provided/2, described_type/2, let_order/1, settled/2, declared_member/2,
@@ -37,7 +39,7 @@
          constructor_info/2, param_names/1, is_value/2, resolve_type/2, node_type/1,
          plain_nearest_help/2, nearest/2]).
 
--export_type([env/0, session_scope/0]).
+-export_type([env/0, session_scope/0, module_types/0]).
 
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("checker/include/ern_types.hrl").
@@ -118,7 +120,8 @@
               let_locals = #{}, lambda_parameters = [], function, exported = [],
               declared_params = #{}, local_fn_params = #{}, place = none, generalized = #{},
               aliases = #{}, local_aliases = #{}, alias_bodies = #{}, private_names = #{},
-              modules = #{}, own_declarations = #{}, functions = [], use_namespaces = #{}}).
+              modules = #{}, own_declarations = #{}, functions = [], use_namespaces = #{},
+              is_namespace = none, module_types = none, ambiguous = []}).
 %% aliases: every alias in scope by its qualified name, the module's own,
 %% the session's and those the interfaces given export, an #alias_info{}
 %% (report §3.12); local_aliases: the module's own by their names, as
@@ -220,9 +223,25 @@
 %%
 %% use_namespaces: by the last segment of each `use`, the module's and at
 %% the prompt the session's, the namespace its target resolved to
-%% (ern_resolve:uses/1), by which the help of an unknown type names the
-%% type a target names (used_type_help/2, report §11.5)
+%% (ern_resolve:uses/1), by which a type's name written unqualified names
+%% the type or the alias a `use` reaches (report §4.2, used_type/2);
+%% ambiguous: the segments among them that name a prelude type too, each
+%% an error unqualified, the prelude's type written and printed with
+%% `Prelude.` (used_types/3)
+%%
+%% is_namespace: the build's or the shell's answer to whether a namespace
+%% holds a module (ern_resolve:is_namespace()), or none, by which an
+%% unknown type's name is looked up as a first segment for its help
+%% (unknown_plain_type/3, report §11.5); module_types: the build's reader
+%% of the types and aliases a module declares whose interface the check is
+%% not given, from its source or its compiled form, or none
+%% (declared_type/2)
 -opaque env() :: #env{}.
+
+%% Report §4.2, §11.5: the types and aliases a module declares, each by its
+%% name with whether it is exported and its kind, `foreign` for a foreign
+%% type, as the build reads them from a source or a compiled form.
+-type module_types() :: #{atom() => {exported | private, type | alias | foreign}}.
 
 %% The fields of the scope of the definition being checked, which a name
 %% demanded before its group ran sets aside whole (demand/2). The uses of
@@ -433,15 +452,27 @@ used_checked(Namespace, Declarations, Interfaces, SessionScope, Env, Shortest, T
             Declared = [Declaration || Declaration <- Declarations,
                                        not is_record(Declaration, use)],
             case {checked(Namespace, Declared, Interfaces, SessionScope,
-                          Env#env{use_namespaces = Uses}, Shortest, Forms),
+                          Env#env{use_namespaces = Uses, is_namespace = IsNamespace}, Shortest,
+                          Forms),
                   TooLong} of
                 {{ok, _, _, _} = Checked, []} -> Checked;
                 {{ok, _, _, _}, _} -> {error, TooLong};
-                {{error, Diagnostics}, _} -> {error, lists:sort(TooLong ++ Diagnostics)}
+                {{error, Diagnostics}, _} -> {error, lists:sort(longer(TooLong, Diagnostics)
+                                                                ++ Diagnostics)}
             end;
         Refused ->
             {error, [Refused]}
     end.
+
+%% Report §4.2, §11.5: of the names the resolver refused as longer than
+%% their shortest resolving form, TooLong, those the check did not refuse
+%% at their spans, where a `use`'s last segment is the shortest form of
+%% the type it names (reached_forms/2), whose help writes the segment in
+%% place of the resolver's form.
+longer(TooLong, Diagnostics) ->
+    Refused = [Span || #diagnostic{span = Span, code = 'overqualified-name'} <- Diagnostics],
+    [Diagnostic || #diagnostic{span = Span} = Diagnostic <- TooLong,
+                   not lists:member(Span, Refused)].
 
 %% Report §4.2: the function that answers what a `use`'s target, Target,
 %% written at Span, names, for the refusal of one that names no namespace
@@ -550,11 +581,13 @@ kind_of([false, false, false]) -> none.
 %% host holds (held_prelude_env/0) seeded as the session seeds it, and not
 %% built for each input.
 %% An input stands directly under the root and its names resolve there
-%% (§11.2), as written.
+%% (§11.2), as written; a type's name written unqualified names what the
+%% session's `use`s reach (§4.2).
 -spec check([atom()], [tuple()], [#interface{}], session_scope(), env()) ->
           {ok, [tuple()], #interface{}, env()} | {error, [ern_diagnostic:diagnostic()]}.
 check(Namespace, Parsed, Interfaces, SessionScope, Prelude) ->
-    checked(Namespace, Parsed, Interfaces, SessionScope, Prelude, Namespace, undefined).
+    checked(Namespace, Parsed, Interfaces, SessionScope,
+            Prelude#env{use_namespaces = maps:get(uses, SessionScope, #{})}, Namespace, undefined).
 
 %% Report §11.2, §4.2: an input at the prompt whose names the shell
 %% resolved through the session's `use`s, its scope's `uses`, and its own,
@@ -576,25 +609,34 @@ check(Namespace, Declarations, Interfaces, SessionScope, Prelude, TooLong, IsNam
 
 checked(Namespace, Declarations, Interfaces, SessionScope, Prelude, Shortest, Forms) ->
     Seeded = (seeded(Interfaces, Prelude))#env{namespace = Namespace, shortest = Shortest},
+    %% report §11.2: a session type prints unqualified, except one a later
+    %% input has shadowed, which prints as the input that declared it
+    SessionTypes = maps:values(maps:get(types, SessionScope, #{})),
+    %% report §4.2: what the `use`s reach, and the forms of its names that
+    %% are written longer than the `use`'s last segment
+    TypeNames = own_type_names(Declarations) ++ [lists:last(Session) || Session <- SessionTypes],
+    {Reached, Ambiguous} = used_types(Seeded#env.use_namespaces, TypeNames, Seeded),
+    Overlong = reached_forms(Declarations, Reached),
     try
         %% Appendix H: a member's qualified name names its member by its
         %% Erlang name, which host_names/1 has checked first
         host_names(Declarations),
         %% report §11.5: the code a diagnostic writes takes its forms from
-        %% the start, an unknown type's help in a declaration's among it
-        %% report §11.2: a session type prints unqualified, except one a
-        %% later input has shadowed, which prints as the input that declared it
-        SessionTypes = maps:values(maps:get(types, SessionScope, #{})),
-        %% report §11.5: the module's types and aliases and the session's
-        %% print unqualified, and a prelude type one of them hides as
-        %% `Prelude.x`, in a declaration's error too (arity/5)
-        Shadows = hidden_prelude_types(own_type_names(Declarations)
-                                       ++ [lists:last(Session) || Session <- SessionTypes],
-                                       Seeded),
+        %% the start, an unknown type's help in a declaration's among it;
+        %% the module's types and aliases and the session's print
+        %% unqualified, and a prelude type one of them hides as
+        %% `Prelude.x`, in a declaration's error too (arity/5); report
+        %% §4.2: so does a prelude type whose name is an error unqualified,
+        %% and code a diagnostic writes writes a type a `use` reaches as
+        %% the `use`'s last segment
+        Shadows = lists:usort(hidden_prelude_types(TypeNames, Seeded) ++ Ambiguous),
         InputNames = maps:get(input_names, SessionScope, #{}),
         Scoped = ern_types:set_scope(Namespace, SessionTypes, Shadows, InputNames,
-                                     ern_types:set_forms(Forms, Seeded#env.type_state)),
+                                     ern_types:set_reached(Reached,
+                                                           ern_types:set_forms(
+                                                             Forms, Seeded#env.type_state))),
         Env = Seeded#env{session_scope = SessionScope, exported = exported(Declarations, Seeded),
+                         ambiguous = Ambiguous,
                          type_state = Scoped,
                          declared_params = maps:merge(Seeded#env.declared_params,
                                                       declared_params(Declarations, Seeded)),
@@ -615,7 +657,7 @@ checked(Namespace, Declarations, Interfaces, SessionScope, Prelude, Shortest, Fo
         WithDerived = derived_members(Declarations, Failed, Env2),
         {Typed, Env3, ValueDiagnostics} = check_values(WithDerived, Env2),
         ExportDiagnostics = check_abstract(Declarations) ++ check_exports(WithDerived, Env3),
-        case lists:sort(TypeDiagnostics ++ ValueDiagnostics ++ ExportDiagnostics) of
+        case lists:sort(Overlong ++ TypeDiagnostics ++ ValueDiagnostics ++ ExportDiagnostics) of
             [] ->
                 %% the forms are the check's, and the environment kept
                 %% after it holds none
@@ -626,10 +668,49 @@ checked(Namespace, Declarations, Interfaces, SessionScope, Prelude, Shortest, Fo
         end
     catch
         throw:{type_error, #diagnostic{} = Diagnostic} ->
-            {error, hidden_notes(Declarations, [Diagnostic], Seeded)};
+            {error, hidden_notes(Declarations, lists:sort(Overlong ++ [Diagnostic]), Seeded)};
         throw:{type_errors, Diagnostics} ->
-            {error, hidden_notes(Declarations, lists:sort(Diagnostics), Seeded)}
+            {error, hidden_notes(Declarations, lists:sort(Overlong ++ Diagnostics), Seeded)}
     end.
+
+%% Report §4.2, §11.5: each type's name in Declarations that names what a
+%% `use` reaches, Reached, by its whole name, and is written in a form
+%% longer than the `use`'s last segment and not whole, `Shop.Order` under
+%% `use Shop.Order` in `foo/x.ern`, refused at the name with the help that
+%% writes the segment. The declarations are walked only where a `use`
+%% reaches a type.
+reached_forms(_Declarations, Reached) when map_size(Reached) =:= 0 ->
+    [];
+reached_forms(Declarations, Reached) ->
+    Refused = fun(#t_named{span = Span, namespace = [_ | _] = Namespace,
+                           written = [_ | _] = Written, name = Name}, Acc)
+                    when Written =/= Namespace ->
+                      case maps:get(Namespace ++ [Name], Reached, none) of
+                          Name -> [ern_resolve:too_long(Span, Written ++ [Name], [Name]) | Acc];
+                          _ -> Acc
+                      end;
+                 (_, Acc) ->
+                      Acc
+              end,
+    lists:reverse(ern_ast:walk(Refused, Declarations, [])).
+
+%% Report §4.2, §11.5, §11.2: of the `use`s, Uses, by their last segments,
+%% each segment that TypeNames, the type names the module or the input and
+%% the session declare, does not hold: the type or the alias whose whole
+%% name is its target, as the interfaces given export it, by the segment
+%% that names it, Reached, which code a diagnostic writes and the shell
+%% prints as the segment; and the segments that name a prelude type too,
+%% Ambiguous, each an error unqualified in a type, whose target's module
+%% may be one whose interface is not given, read as declared_type/2 reads
+%% it.
+-spec used_types(ern_resolve:uses(), [atom()], env()) -> {#{[atom()] => atom()}, [atom()]}.
+used_types(Uses, TypeNames, #env{types = Types, aliases = Aliases} = Env) ->
+    Free = [{Segment, Target} || Segment := Target <- Uses, not lists:member(Segment, TypeNames)],
+    {maps:from_list([{Target, Segment}
+                     || {Segment, Target} <- Free, not is_map_key([Segment], Types),
+                        is_map_key(Target, Types) orelse is_map_key(Target, Aliases)]),
+     lists:sort([Segment || {Segment, Target} <- Free, is_map_key([Segment], Types),
+                            {exported, _} <- [declared_type(Target, Env)]])}.
 
 %% Report §11.5: the names among Names of a prelude type, which a type of
 %% the module or the session of that name hides, so that the prelude's
@@ -1447,22 +1528,28 @@ annotation_types(Syntaxes, AnnotationVariables, Env) ->
 %% Report §4.2, §3.12: the type or the alias a type name names, a type by
 %% its qualified name and the number of its parameters, an alias as {alias,
 %% QualifiedName, #alias_info{}}: unqualified, the module's own, then the
-%% session's at the prompt, then the prelude's. Report §11.5: one that
-%% names none of them has the help that names the nearest of them, or the
-%% type a `use` of its name reaches (used_type_help/2).
-lookup_type_name(Span, [], Name, #env{types = Types} = Env) ->
+%% session's at the prompt, then the prelude's or the one a `use` of its
+%% name reaches, a name of both an error (ambiguous_type/3). Report
+%% §11.5: one that names none of them is refused as unknown_plain_type/3
+%% says.
+lookup_type_name(Span, [], Name, #env{types = Types, ambiguous = Ambiguous} = Env) ->
     case own_type_name(Name, Env) of
         {ok, QualifiedName} ->
             type_or_alias(QualifiedName, Env);
         error ->
-            case Types of
-                #{[Name] := #type_info{params = Params}} -> {[Name], length(Params)};
-                _ -> fail(Span, 'unknown-name', "unknown type " ++ atom_to_list(Name), [],
-                          used_type_help(Name, Env))
+            case {Types, lists:member(Name, Ambiguous)} of
+                {_, true} -> ambiguous_type(Span, Name, Env);
+                {#{[Name] := #type_info{params = Params}}, false} -> {[Name], length(Params)};
+                _ ->
+                    case used_type(Name, Env) of
+                        {ok, Reached} -> type_or_alias(Reached, Env);
+                        none -> unknown_plain_type(Span, Name, Env)
+                    end
             end
     end;
 lookup_type_name(Span, ['Prelude'], Name, #env{types = Types} = Env) ->
     %% report §4.2: `Prelude.T` is the prelude's T, where the module hides it
+    %% or a `use` reaches a type by its name
     case Types of
         #{[Name] := #type_info{params = Params}} ->
             hidden(Span, [Name], is_prelude_hidden("type", Name, Env)),
@@ -1480,6 +1567,139 @@ lookup_type_name(Span, Namespace, Name, #env{types = Types, aliases = Aliases} =
         {_, #{QualifiedName := AliasInfo}} -> {alias, QualifiedName, AliasInfo};
         _ -> unknown_type(Span, QualifiedName, Env)
     end.
+
+%% Report §4.2: the type or the alias whose whole name is the target of the
+%% `use` whose last segment is Name, where the interfaces given export it,
+%% or none; it is the one an unqualified Name names where neither the
+%% module, the session nor the prelude declares a type of that name.
+used_type(Name, #env{use_namespaces = Uses, types = Types, aliases = Aliases}) ->
+    case Uses of
+        #{Name := Target} when is_map_key(Target, Types); is_map_key(Target, Aliases) ->
+            {ok, Target};
+        _ ->
+            none
+    end.
+
+%% Report §4.2, §11.5: a type's name written unqualified that names the
+%% prelude's type and the one a `use` reaches is refused, the help writing
+%% each qualified, the reached one in its shortest resolving form there.
+%% At the prompt, where a session's scope is given, the `use` is the
+%% session's.
+-spec ambiguous_type(ern_diagnostic:position() | ern_diagnostic:span(), atom(), env()) ->
+          no_return().
+ambiguous_type(Span, Name, #env{use_namespaces = Uses, session_scope = SessionScope,
+                                type_state = TypeState}) ->
+    Target = maps:get(Name, Uses),
+    Whose = case map_size(SessionScope) of
+                0 -> "this module's";
+                _ -> "the session's"
+            end,
+    Code = ern_types:as_code(TypeState),
+    fail(Span, 'ambiguous-type',
+         atom_to_list(Name) ++ " is the prelude's type and " ++ ern_namespace:text(Target)
+         ++ ", which " ++ Whose ++ " `use` reaches", [],
+         "write `" ++ ern_types:type_name_text([Name], Code) ++ "` or `"
+         ++ ern_types:type_name_text(Target, Code) ++ "`").
+
+%% Report §11.5: an unknown type written unqualified. Where its name,
+%% looked up as a qualified name's first segment (ern_resolve:first_segment/4),
+%% names a namespace, and a type or an alias has that namespace's whole
+%% name, the help writes it in its shortest resolving form, or the refusal
+%% is the private name's where its module keeps it private; where none has,
+%% and the namespace's module exports a type or an alias of the name, the
+%% help writes that one. Otherwise the help names the nearest of the types
+%% in scope, the segments that name what a `use` reaches among them.
+-spec unknown_plain_type(ern_diagnostic:position() | ern_diagnostic:span(), atom(), env()) ->
+          no_return().
+unknown_plain_type(Span, Name, #env{namespace = Own, use_namespaces = Uses,
+                                    is_namespace = IsNamespace} = Env) ->
+    Unknown = "unknown type " ++ atom_to_list(Name),
+    Namespace = case IsNamespace of
+                    none -> maps:get(Name, Uses, none);
+                    _ -> ern_resolve:first_segment(Name, Own, Uses, IsNamespace)
+                end,
+    Code = fun(QualifiedName) ->
+                   "write `" ++ ern_types:type_name_text(QualifiedName,
+                                                         ern_types:as_code(Env#env.type_state))
+                   ++ "`; " ++ atom_to_list(Name) ++ " here is the namespace "
+                   ++ ern_namespace:text(Namespace)
+           end,
+    case Namespace =/= none andalso declared_type(Namespace, Env) of
+        {exported, _} ->
+            fail(Span, 'unknown-name', Unknown, [], Code(Namespace));
+        {private, Kind} ->
+            private_type(Span, Namespace, Kind);
+        _ when Namespace =/= none ->
+            case declared_type(Namespace ++ [Name], Env) of
+                {exported, _} -> fail(Span, 'unknown-name', Unknown, [], Code(Namespace ++ [Name]));
+                _ -> fail(Span, 'unknown-name', Unknown, [], plain_type_help(Name, Env))
+            end;
+        _ ->
+            fail(Span, 'unknown-name', Unknown, [], plain_type_help(Name, Env))
+    end.
+
+%% Report §11.5: the help that names the nearest of the types in scope to
+%% Name, the module's, the session's and the prelude's, and the last
+%% segment of each `use` near it that names what the `use` reaches.
+plain_type_help(Name, #env{use_namespaces = Uses} = Env) ->
+    Names = plain_names(types, Env),
+    Reaching = [Segment || Segment := Target <- Uses, not lists:member(Segment, Names),
+                           nearest(Name, [Segment]) =:= Segment,
+                           {exported, _} <- [declared_type(Target, Env)]],
+    plain_nearest_help(Name, Names ++ Reaching).
+
+%% Report §4.2, §11.5: whether a type or an alias QualifiedName is declared,
+%% {exported, Kind} or {private, Kind}, its Kind `type`, `alias` or
+%% `foreign` for a foreign type, or none: of a module whose interface the
+%% check is given, the module's own among them, as the environment holds
+%% it, and of any other as the build reads it (module_types), none where
+%% there is no reader, as at the shell's prompt, whose modules are those
+%% in scope.
+-spec declared_type([atom()], env()) -> {exported | private, type | alias | foreign} | none.
+declared_type(QualifiedName, #env{namespace = Own, modules = Modules,
+                                  module_types = ModuleTypes} = Env) ->
+    Module = lists:droplast(QualifiedName),
+    case Module =:= Own orelse Module =:= [] orelse is_map_key(Module, Modules)
+         orelse ModuleTypes =:= none of
+        true ->
+            given_type(QualifiedName, Env);
+        false ->
+            case ModuleTypes(Module) of
+                none -> none;
+                Declared -> maps:get(lists:last(QualifiedName), Declared, none)
+            end
+    end.
+
+given_type(QualifiedName, #env{types = Types, aliases = Aliases, private_types = PrivateTypes,
+                               private_names = PrivateNames}) ->
+    case {Types, Aliases, PrivateTypes, maps:get({type, QualifiedName}, PrivateNames, none)} of
+        {#{QualifiedName := TypeInfo}, _, _, _} -> {exported, type_kind(TypeInfo)};
+        {_, #{QualifiedName := _}, _, _} -> {exported, alias};
+        {_, _, #{QualifiedName := TypeInfo}, _} -> {private, type_kind(TypeInfo)};
+        {_, _, _, none} -> none;
+        {_, _, _, Kind} -> {private, Kind}
+    end.
+
+type_kind(#type_info{foreign = true}) -> foreign;
+type_kind(#type_info{}) -> type.
+
+%% Report §11.5: the keyword that exports a type, `foreign type` for a
+%% foreign type's declaration.
+type_keyword(#type_info{foreign = true}) -> "foreign type";
+type_keyword(#type_info{}) -> "type".
+
+%% Report §4.2, §11.5: Env with the build's reader of the types and
+%% aliases of a module whose interface the check is not given, ModuleTypes,
+%% which answers none where it reads none (declared_type/2).
+-spec with_module_types(fun(([atom()]) -> module_types() | none), env()) -> env().
+with_module_types(ModuleTypes, Env) ->
+    Env#env{module_types = ModuleTypes}.
+
+%% Report §4.2, §11.1: whether the prelude declares a type of the name
+%% Name, which a `use`'s last segment then names no type by.
+-spec is_prelude_type(atom()) -> boolean().
+is_prelude_type(Name) ->
+    is_map_key([Name], (held_prelude_env())#env.types).
 
 %% The qualified name of the type or the alias an unqualified type name
 %% names in the module or, at the prompt, in the session, or error.
@@ -1513,31 +1733,28 @@ own_alias(Name, #env{aliases = Aliases} = Env) ->
 %% is refused as private, with the help that writes its declaration's
 %% export, `export foreign type` for a foreign type.
 -spec unknown_type(ern_diagnostic:span(), [atom()], env()) -> no_return().
-unknown_type(Span, QualifiedName, #env{private_types = PrivateTypes,
-                                        private_names = PrivateNames} = Env) ->
-    Module = lists:droplast(QualifiedName),
-    Private = case {maps:get(QualifiedName, PrivateTypes, none),
-                    maps:get({type, QualifiedName}, PrivateNames, none)} of
-                  {#type_info{} = TypeInfo, _} -> {"a type", type_keyword(TypeInfo)};
-                  {none, foreign} -> {"a type", "foreign type"};
-                  {none, type} -> {"a type", "type"};
-                  {none, alias} -> {"an alias", "type alias"};
-                  {none, none} -> none
-              end,
-    case Private of
-        {Kind, Keyword} ->
-            fail(Span, 'private-name',
-                 ern_namespace:text(QualifiedName) ++ " is " ++ Kind ++ " "
-                 ++ ern_namespace:text(Module) ++ " keeps private", [],
-                 export_help(Keyword, QualifiedName, Module));
-        none ->
-            unknown(Span, "type", QualifiedName, Env)
+unknown_type(Span, QualifiedName, Env) ->
+    case given_type(QualifiedName, Env) of
+        {private, Kind} -> private_type(Span, QualifiedName, Kind);
+        _ -> unknown(Span, "type", QualifiedName, Env)
     end.
 
-%% Report §11.5: the keyword that exports a type, `foreign type` for a
-%% foreign type's declaration.
-type_keyword(#type_info{foreign = true}) -> "foreign type";
-type_keyword(#type_info{}) -> "type".
+%% Report §11.5: a type or an alias its module keeps private, of Kind,
+%% refused as private, with the help that writes its declaration's export,
+%% `export foreign type` for a foreign type.
+-spec private_type(ern_diagnostic:position() | ern_diagnostic:span(), [atom()],
+                   type | alias | foreign) -> no_return().
+private_type(Span, QualifiedName, Kind) ->
+    Module = lists:droplast(QualifiedName),
+    {Article, Keyword} = case Kind of
+                             type -> {"a type", "type"};
+                             foreign -> {"a type", "foreign type"};
+                             alias -> {"an alias", "type alias"}
+                         end,
+    fail(Span, 'private-name',
+         ern_namespace:text(QualifiedName) ++ " is " ++ Article ++ " "
+         ++ ern_namespace:text(Module) ++ " keeps private", [],
+         export_help(Keyword, QualifiedName, Module)).
 
 %% Report §11.5: the help of a refused private name writes its export in
 %% the module that declares it, `export fn start` in Plain.
@@ -10675,12 +10892,13 @@ own_shortest(_, _) ->
 
 %% Report §4.2: whether the prelude's Name of What's kind is hidden here, a
 %% value's by a binding, a declaration of the module's or the session's,
-%% and a type's and a constructor's by a declaration.
+%% and a type's and a constructor's by a declaration; a type's also where
+%% its name is an error unqualified, a `use` reaching a type by it.
 is_prelude_hidden("name", Name, #env{locals = Locals, local_values = LocalValues} = Env) ->
     is_map_key(Name, Locals) orelse is_map_key(Name, LocalValues)
         orelse session_name(values, Name, Env) =/= error;
-is_prelude_hidden("type", Name, Env) ->
-    own_type_name(Name, Env) =/= error;
+is_prelude_hidden("type", Name, #env{ambiguous = Ambiguous} = Env) ->
+    own_type_name(Name, Env) =/= error orelse lists:member(Name, Ambiguous);
 is_prelude_hidden("constructor", Name, #env{local_constructors = LocalConstructors} = Env) ->
     is_map_key(Name, LocalConstructors) orelse session_name(constructors, Name, Env) =/= error.
 
@@ -12325,23 +12543,6 @@ nearest_help(What, Namespace, Name, Env) ->
             {Help, Help}
     end.
 
-%% Report §11.5, §4.2: the help of an unknown type written unqualified,
-%% Name, that is the last segment of a `use`, the module's or the
-%% session's, whose target names a type the code there may write, the
-%% module's own or one another module exports, which Env's types hold:
-%% the help that writes that type in its shortest form there. A type
-%% another module keeps private, an alias, which §11.5 names apart from
-%% the types, and a target that names no type keep the help of the
-%% nearest name (plain_nearest_help/2).
-used_type_help(Name, #env{use_namespaces = UseNamespaces, types = Types} = Env) ->
-    case UseNamespaces of
-        #{Name := Target} when is_map_key(Target, Types) ->
-            "write `" ++ ern_namespace:text(code_name("type", lists:droplast(Target), Name, Env))
-            ++ "`; the `use` names the module";
-        _ ->
-            plain_nearest_help(Name, plain_names(types, Env))
-    end.
-
 %% Report §11.5: the help that names after `the nearest name is` the name
 %% of Names nearest to Written (nearest/2), of an unknown type or
 %% constructor written unqualified and of a first segment found nowhere
@@ -12441,8 +12642,9 @@ is_exported(_Namespace, _QualifiedName, _Env) ->
 %% Namespace.Name in its shortest resolving form where the error stands,
 %% as ern_types:code_namespace/2 writes a type's: the module's own name
 %% plain, but where a local hides it, the prelude's plain, but where the
-%% module hides it (§4.2), and another module's in its namespace's
-%% shortest form (report §11.5).
+%% module hides it (§4.2), a type a `use`'s last segment names as the
+%% segment, and another module's in its namespace's shortest form (report
+%% §11.5).
 code_name(_What, Own, Name, #env{namespace = Own, shortest = Shortest, locals = Locals}) ->
     case is_map_key(Name, Locals) of
         true -> Shortest ++ [Name];
@@ -12453,5 +12655,9 @@ code_name(What, ['Prelude'] = Namespace, Name, Env) ->
         true -> Namespace ++ [Name];
         false -> [Name]
     end;
-code_name(_What, Namespace, Name, #env{type_state = TypeState}) ->
-    ern_types:code_namespace(Namespace, TypeState) ++ [Name].
+code_name(What, Namespace, Name, #env{types = Types, type_state = TypeState} = Env) ->
+    case What =:= "type" andalso used_type(Name, Env) =:= {ok, Namespace ++ [Name]}
+         andalso own_type_name(Name, Env) =:= error andalso not is_map_key([Name], Types) of
+        true -> [Name];
+        false -> ern_types:code_namespace(Namespace, TypeState) ++ [Name]
+    end.

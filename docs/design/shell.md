@@ -197,6 +197,8 @@ Before the check the front end resolves the input as `ern build` resolves a modu
 
 A namespace holds a module where a module in scope stands at it or under it, and an input's own namespace holds none (`namespace_test/1`). What the input prints is in the session's names, the type state printing code through the shortest form under both kinds of `use` (`in_session_names/3`). The check refuses an input's own `use` as §4.2 refuses a module's, the session's having been checked at their own inputs.
 
+A type a `use` reaches (§4.2) is found among the interfaces in scope alone, since the shell gives the checker no reader of a module it has not loaded. The check marks the type state with what each `use` reaches and with the prelude's type names that a reached type makes an error unqualified. What the session prints outside an input, `:type` and `:browse` among them, takes the same marks from the session's `use`s (`session_reached/3`). So a reached type prints as the `use`'s last segment, and such a prelude type as `Prelude.Unit`.
+
 A command's argument and the reader's questions read a first segment through the same map (`routed/2`, `read_name/2`). A name the session declares, a member `T.f` among them, is read as it is, and any other through the `use`s. But `:load`'s argument, and the whole names the front end makes itself, a module's signature among them, are read from the root. `:type` reads its one name as an input reads it, so a name in a form §4.2 refuses falls to the check that refuses it.
 
 The session keeps the environment of the fifth argument between inputs, so that an input's check adds no interface again:

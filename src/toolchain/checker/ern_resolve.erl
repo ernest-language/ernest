@@ -29,7 +29,8 @@
 -module(ern_resolve).
 
 -export([resolved/3, resolved/4, uses/1, is_resolved_as/3, is_use_long/3, shortest/4,
-         use_form/3, too_long/3, out_of_reach/6, refused_use/4, toolchain_named/3, name_span/2]).
+         use_form/3, first_segment/4, too_long/3, out_of_reach/6, refused_use/4,
+         toolchain_named/3, name_span/2]).
 
 -export_type([is_namespace/0, uses/0, resolution/0, named/0, writer/0]).
 
@@ -186,6 +187,28 @@ use_form(Namespace, OwnNamespace, IsNamespace) ->
     case looked_up(Form, OwnNamespace, IsNamespace, #{}) of
         {Namespace, _} -> Form;
         _ -> none
+    end.
+
+%% Report §4.2, §11.5: the namespace a name, Segment, names looked up as a
+%% qualified name's first segment from OwnNamespace: the target of the
+%% `use` of Uses it is the last segment of, else the nearest namespace
+%% outward that IsNamespace says holds a module, the root's among them;
+%% none where none does. An unknown type's help reads it.
+-spec first_segment(atom(), [atom()], uses(), is_namespace()) -> [atom(), ...] | none.
+first_segment(Segment, OwnNamespace, Uses, IsNamespace) ->
+    case Uses of
+        #{Segment := Target} ->
+            Target;
+        #{} ->
+            case looked_up([Segment], OwnNamespace, IsNamespace, #{}) of
+                {[_, _ | _] = Namespace, _} ->
+                    Namespace;
+                {Root, _} ->
+                    case IsNamespace(Root) of
+                        true -> Root;
+                        false -> none
+                    end
+            end
     end.
 
 %%

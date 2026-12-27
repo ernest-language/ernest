@@ -2440,18 +2440,34 @@ scheme_among(QualifiedName, Interfaces) ->
 
 %% The state a session name's type is printed under: the session's types
 %% print unqualified, as they do in an input (report §11.2), and a prelude
-%% type one of them hides as `Prelude.x` (§11.5).
+%% type one of them hides, or whose name a session's `use` makes an error
+%% unqualified, as `Prelude.x` (§11.5, §4.2); a type a session's `use`
+%% reaches prints as the `use`'s last segment (session_reached/3).
 session_type_state(Session) ->
     TypeState = ern_typecheck:scope_state(checked_interfaces(Session), prelude()),
     session_printing(Session, TypeState).
 
 session_printing(#session{scope = Scope} = Session, TypeState) ->
     SessionTypes = maps:values(maps:get(types, Scope, #{})),
-    Hidden = ern_typecheck:hidden_prelude_types([lists:last(Type) || Type <- SessionTypes],
-                                                prelude()),
-    in_session_names(Session, maps:get(uses, Scope, #{}),
-                     ern_types:set_scope([], SessionTypes, Hidden, input_names(Session),
-                                         TypeState)).
+    SessionUses = maps:get(uses, Scope, #{}),
+    TypeNames = [lists:last(Type) || Type <- SessionTypes],
+    {Reached, Ambiguous} = session_reached(Session, SessionUses, TypeNames),
+    Hidden = lists:usort(ern_typecheck:hidden_prelude_types(TypeNames, prelude()) ++ Ambiguous),
+    in_session_names(Session, SessionUses,
+                     ern_types:set_reached(Reached,
+                                           ern_types:set_scope([], SessionTypes, Hidden,
+                                                               input_names(Session),
+                                                               TypeState))).
+
+%% Report §4.2, §11.2's **Scope**: the types and aliases the session's
+%% `use`s, SessionUses, reach, by the segment that names each, and the
+%% segments that name a prelude type too (ern_typecheck:used_types/3), in
+%% the session's environment; none where the session writes no `use`.
+session_reached(_Session, SessionUses, _TypeNames) when map_size(SessionUses) =:= 0 ->
+    {#{}, []};
+session_reached(Session, SessionUses, TypeNames) ->
+    {_, Env} = session_env(Session),
+    ern_typecheck:used_types(SessionUses, TypeNames, Env).
 
 %% Report §11.2's **Printing**: the state a type prints under in the
 %% session's names, another module's type under its shortest form at the

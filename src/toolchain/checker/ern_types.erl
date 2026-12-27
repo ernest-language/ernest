@@ -12,7 +12,8 @@
          mismatch_pair/3, format/2, format_annotation/2, format_pair/4, format_pair/5,
          instance_names/3, named_as_declared/2, value_variables/2, equality_variables/2,
          value_args/3, value_positions/2, set_scope/5, printing/1, from_root/2, set_forms/2,
-         code_namespace/2, as_code/1, set_effect_params/2, set_held_params/2, with_in_scope/2,
+         code_namespace/2, set_reached/2, as_code/1, set_effect_params/2, set_held_params/2,
+         with_in_scope/2,
          type_name_text/2, format_scheme/2, format_with_requirement/3, format_call/4,
          format_params/3, format_error/1]).
 
@@ -31,22 +32,26 @@
 
 -record(type_state, {next = 1, level = 0, substitution = #{}, variables = #{}, namespace = [],
                      session_types = [], shadows = [], input_names = #{}, effect_params = #{},
-                     held_params = #{}, forms = undefined, code = false, in_scope = []}).
+                     held_params = #{}, forms = undefined, code = false, reached = #{},
+                     in_scope = []}).
 %% namespace, session_types, shadows: the module being checked, whose
 %% types print unqualified; the session's types that print so too, each
 %% the latest declaration of its name (report §11.2); and the prelude's
-%% type names that a type of the module or the session hides, which print
-%% as `Prelude.x` (§11.5)
+%% type names that a type of the module or the session hides, or that are
+%% an error unqualified (§4.2), which print as `Prelude.x` (§11.5)
 %% input_names: the name each module of the session's inputs prints
 %% with, `$Input4` for the fourth input's (report §11.2)
 %% effect_params: for each type with a parameter that is no value position
 %% (report §3.9), whether each of its arguments is one; held_params: for
 %% each declared type with a parameter no field holds, whether each of its
 %% arguments is held (report §3.10)
+%%
 %% forms: while a module is checked, the shortest resolving form of a
 %% namespace from it (ern_resolve:shortest/4), or undefined; code: whether
 %% a type prints as code a diagnostic writes, another module's type in
-%% that form (report §11.5)
+%% that form (report §11.5); reached: each type or alias a `use`'s last
+%% segment names (report §4.2), by its qualified name, which code prints
+%% as the segment
 %%
 %% in_scope: the variables the annotations around the definition being
 %% checked write, each with its name, which a type printed takes no name
@@ -866,6 +871,14 @@ set_forms(Forms, TypeState) ->
 code_namespace(Namespace, #type_state{forms = undefined}) -> Namespace;
 code_namespace(Namespace, #type_state{forms = Forms}) -> Forms(Namespace).
 
+%% Report §4.2, §11.5: the types and aliases a `use`'s last segment names
+%% where the module or the input is checked, or at the prompt, each by its
+%% qualified name, which code a diagnostic writes and the shell prints as
+%% the segment, its shortest resolving form.
+-spec set_reached(#{qualified_name() => atom()}, type_state()) -> type_state().
+set_reached(Reached, TypeState) ->
+    TypeState#type_state{reached = Reached}.
+
 %% Report §11.5: the state a type prints under as code a diagnostic writes,
 %% in its message or its help: another module's type in its shortest
 %% resolving form where the error stands.
@@ -901,15 +914,18 @@ type_name_text(QualifiedName, TypeState) ->
     type_name(QualifiedName, TypeState).
 
 %% Report §11.5: a type name plain where the module or the session
-%% declares it, a prelude type that one of theirs hides as `Prelude.x`, and
-%% another module's whole, from the root.
+%% declares it, a prelude type that one of theirs hides, or whose name is
+%% an error unqualified, as `Prelude.x`, and another module's whole, from
+%% the root, but in code, where a `use`'s last segment names it, as the
+%% segment (§4.2).
 type_name([Name], #type_state{shadows = Shadows}) ->
     case lists:member(Name, Shadows) of
         true -> "Prelude." ++ atom_to_list(Name);
         false -> atom_to_list(Name)
     end;
 type_name(QualifiedName, #type_state{namespace = Namespace, session_types = SessionTypes,
-                                     input_names = InputNames, forms = Forms, code = Code}) ->
+                                     input_names = InputNames, forms = Forms, code = Code,
+                                     reached = Reached}) ->
     Name = lists:last(QualifiedName),
     IsOwn = lists:droplast(QualifiedName) =:= Namespace
         orelse lists:member(QualifiedName, SessionTypes),
@@ -918,6 +934,7 @@ type_name(QualifiedName, #type_state{namespace = Namespace, session_types = Sess
         %% report §11.2: a session type a later input shadowed prints under
         %% the input that declared it
         {false, {ok, InputName}} -> InputName ++ "." ++ atom_to_list(Name);
+        {false, error} when Code, is_map_key(QualifiedName, Reached) -> atom_to_list(Name);
         {false, error} when Code, Forms =/= undefined ->
             ern_namespace:text(Forms(lists:droplast(QualifiedName)) ++ [Name]);
         {false, error} -> ern_namespace:text(QualifiedName)

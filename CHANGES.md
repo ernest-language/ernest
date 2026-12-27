@@ -19,6 +19,8 @@ What changed:
 - A qualified name written whole, every segment from the root, accepted as well as its shortest resolving form, `Shop.Order.Closed` under `use Shop.Order` and in a sibling module. A module's own names are accepted whole in it too, `Net.Http.parse` in `net/http.ern`, so that what `Io.show` prints of a constructor reads back as code there. A form between the two is still refused: §4.2, Appendix E.1.
 - The refusal of a name for its form naming it as the source writes it, `Http.parse is written only where a binding hides parse` in `net/http.ern`, where it named the declaration whole, `Net.Http.parse`: §4.2, §11.5.
 - A fill from the module's own namespace, `Ops(..Order)` or `Ops(..Shop.Order)` in `shop/order.ern`, taking the module's declarations, exported or not. It was refused, `` `Ops(..Order)` lacks twice: Shop.Order has no twice``. A form between the two is refused as a qualified name so written is: §5.6, §4.2.
+- A `use` reaching the exported type or alias whose whole name is its target: under `use Epx.Window`, `Window` alone in a type names the `Window` that `epx.ern` exports, where the module declares no type or alias `Window` and the prelude no type. Its constructor is still written `Epx.Window(...)`. The segment is the type's shortest form, so a longer form that is not whole is refused, `Shop.Order` under `use Shop.Order` in `foo/x.ern`, where it was accepted: §4.2.
+- A prelude type's name that a `use` reaches a type by refused unqualified in a type, ``Unit is the prelude's type and Game.Unit, which this module's `use` reaches``, under `use Game.Unit` where `game.ern` exports `type Unit`. `Unit` there named the prelude's type, which is now written `Prelude.Unit`, and a diagnostic prints it so: §4.2, §11.5, Appendix I.
 
 ### The toolchain and the shell
 
@@ -137,6 +139,9 @@ What changed:
 - `ern` refusing to start in a working directory the host cannot name, as one removed, `ern: the working directory cannot be read`, where the host failed as it booted. `ern --help` and `ern --version` answer there: §11.
 - `ern` finding its own tree whatever `CDPATH` holds, where one that held a directory with a `bin` of its own led it there. The program's environment keeps `CDPATH`: §11, Appendix E.23.
 - `make install` making every directory of the installation readable by every user, whatever the mask it runs under, where a mask of `077` closed `bin`, `lib` and `share` to the others. It finds the checkout whatever `CDPATH` holds: §11, `README.md`.
+- An unknown type written unqualified whose name is also a namespace's, as `Order` is of `Shop.Order`, helped with the type to write. It had the nearest name's help alone, `Ordering` for `Order`. In `shop/cart.ern` the help is ``write `Shop.Order`; Order here is the namespace Shop.Order``. Where only `shop/order.ern` exports an `Order`, it is ``write `Order.Order`; Order here is the namespace Shop.Order`` under `use Shop.Order`. A type kept private is refused as a private name, `Shop.Order is a type Shop keeps private`. The nearest name's help names a `use`'s last segment that reaches a type: §11.5.
+- A module that writes a `use`'s last segment in a type depending on the module that exports what the segment names there. That module is a source or a compiled form on the load path. It is compiled first, and its change compiles the dependent again: §11.1.
+- The shell printing a type that a `use` of the session's reaches as the `use`'s last segment, `w : Window` under `use Epx.Window`. Under `use Game.Unit` it prints the prelude's type with `Prelude.`, `Io.println : (String) -> Prelude.Unit`: §11.2, §11.5.
 
 ### The library
 

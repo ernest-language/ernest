@@ -2938,6 +2938,34 @@ main.ern:3:5: [duplicate-use] the `use`s of Shop.Order and Billing.Order both gi
   | = help: name them `Shop.Order` and `Billing.Order`
 ```
 
+### `ambiguous-type`: A prelude type's name by which a `use` reaches a type (§4.2, §11.5)
+
+```ernest
+// game.ern
+export type Unit = Soldier | Tank
+```
+
+```ernest
+// game/unit.ern
+export fn count() : Int = 2
+```
+
+```ernest-rejected
+// main.ern
+use Game.Unit
+
+export fn main() : Unit = Io.println(Int.toString(Unit.count()))
+```
+
+```console
+$ ern build .
+main.ern:4:20: [ambiguous-type] Unit is the prelude's type and Game.Unit, which this module's `use` reaches
+3 |
+4 | export fn main() : Unit = Io.println(Int.toString(Unit.count()))
+  |                    ^^^^
+  | = help: write `Prelude.Unit` or `Game.Unit`
+```
+
 ## Fields and construction (report §3.5, §5.6)
 
 ### `empty-parentheses`: Empty parentheses after a nullary constructor (§5.6)
