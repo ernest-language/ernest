@@ -11998,8 +11998,10 @@ crafted_module_test() ->
 %% report §11.4, §11.2: `ern doc` given a compiled form of another format,
 %% which another build of `ern` wrote, refuses it naming the build it
 %% records, as `ern run` does, with a version and with none; one of this
-%% format that another build wrote is read as it stands. Written with the
-%% code
+%% format that another build wrote is read as it stands, and where its
+%% documentation alone does not read it is refused the same way, and one of
+%% this build's by its documentation. Written with the code, the case of
+%% the documentation alone as a regression test: it named no build
 doc_another_build_test() ->
     Dir = tmp(),
     File = write(Dir, "shapes.ern", "export fn one() : Int = 1\n"),
@@ -12022,7 +12024,23 @@ doc_another_build_test() ->
                                                           Chunk#{compiler => <<"0.14.0+0a1b">>}
                                                       end)),
     ?assertEqual(0, ern(["doc", Erc])),
-    ?assertMatch({_, _}, said_text(<<"one">>)).
+    ?assertMatch({_, _}, said_text(<<"one">>)),
+    Damaged = fun(Written) ->
+                  {ok, _, Chunks} = beam_lib:all_chunks(Written),
+                  {ok, Built} = beam_lib:build_module(
+                                    lists:keyreplace("Docs", 1, Chunks, {"Docs", <<"none">>})),
+                  Built
+              end,
+    ok = file:write_file(Erc, Damaged(ern_helpers:forge(Beam, fun(Chunk) ->
+                                                                  Chunk#{compiler =>
+                                                                             <<"0.14.0+0a1b">>}
+                                                              end))),
+    ?assertEqual({1, Refusal("compiled by ern 0.14.0, and this is ern " ?VERSION)},
+                 said(["doc", Erc])),
+    ok = file:write_file(Erc, Damaged(Beam)),
+    ?assertEqual({1, iolist_to_binary(["ern doc: ", Erc, ": the documentation chunk is of another"
+                                       " compiler version\n"])},
+                 said(["doc", Erc])).
 
 %% report §11.4: `ern doc --man src-dir` writes every page into `man3`
 %% under the doc root, the build root without `--doc-root`, a module's in a
@@ -12216,7 +12234,8 @@ doc_man_keeps_earlier_places_test() ->
 %% single file, whose document goes to standard output, it is refused,
 %% `--verbose` or not, and nothing is written there (doc_file_options_test);
 %% a doc root that is not there is made; and one that is a file, or under
-%% one, is refused as a document is written there
+%% one, is refused as a document is written there, as a build root that is
+%% the source itself is, which ended in an internal error
 doc_root_cases_test() ->
     in_directory(pair(tmp()), fun() ->
         ?assertEqual({"ern doc: --doc-root is not taken with a file: its document goes to"
@@ -12230,7 +12249,10 @@ doc_root_cases_test() ->
         ?assertEqual(refusal("doc", "file: file already exists"),
                      said(["doc", "--doc-root", "file", "src"])),
         ?assertEqual(refusal("doc", "file/docs: not a directory"),
-                     said(["doc", "--doc-root", "file/docs", "src"]))
+                     said(["doc", "--doc-root", "file/docs", "src"])),
+        write(".", "one.ern", "export fn one() : Int = 1\n"),
+        ?assertEqual(refusal("build", "one.ern: file already exists"),
+                     said(["build", "--build-root", "one.ern", "one.ern"]))
     end).
 
 %% report §11.4: a doc root that is not there is made where every module

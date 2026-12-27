@@ -908,14 +908,14 @@ The count is 8 because messages from one sender arrive in the order sent: both `
 
 When `main` returns, or its process ends in any other way, the program ends. Every process on the node ends with the reason `ProgramEnd`, one of the reasons a `Down` carries (§5.2) and not a fault. Output still on its way is written before the program ends. A termination signal from outside ends a program the same way. So does a hangup signal, for a program run without `--config-dir`, the option that names a node's configuration directory (§8.1). A node started with `--config-dir` takes a hangup as a reload (§9.2). The terminal's interrupt ends a program at once, and output still on its way may be lost. A program that reads the terminal's keys is given the interrupt as a key instead (report §8.6, §12.1).
 
-**A process that receives nothing.** A process with no `receive` has nothing in it that says what its mailbox takes. The type of `spawn` ties the function it runs to the address it returns: the function is a `() -> Unit receiving n`, and the address an `Address(n)`. A function that receives nothing fits wherever one with a mailbox type is expected, so it is spawned as any other. The definition that the spawn is written in fixes `n`:
+**A process that receives nothing.** A process with no `receive` has nothing in it that says what its mailbox takes. The type of `spawn` ties the function it runs to the address it returns: the function is a `() -> Unit receiving n`, and the address an `Address(n)`. A function that receives nothing fits wherever one with a mailbox type is expected, so it is spawned as any other. The definition that the spawn is written in fixes `n`, or leaves it for each call to fix:
 
 - The first `send` to the address fixes it: in `{ let worker = spawn(fn() = Unit); send(worker, 5); worker }`, `worker` is an `Address(Int)`.
 - A call of the definition fixes `n` where `n` stands in a parameter's type: `fn start(f) = spawn(f)` is an `(() -> Unit receiving n) -> Address(n)`, and `start(fn() = count(0))` an `Address(CounterMsg)`.
 - Where `n` is also the mailbox type of the definition itself, the process that runs the definition fixes `n`. `fn standIn(here : Bool) = if here then self() else spawn(fn() = Unit)` answers its own address or a new process's, so the two addresses have one type. It is a `(Bool) -> Address(a) receiving a`, and a call of `standIn` in the counter answers an `Address(CounterMsg)`.
 - A result annotation that names `n` leaves it for each call to fix: `fn idle() : Address(n) = spawn(fn() = Unit)` is a `() -> Address(n)`.
 
-Where nothing fixes it by the end of that definition, or of the input at the prompt, the process receives nothing and its mailbox type is `Never`. The same rule holds for every process: one spawned here, one spawned on a peer (§8.1), and `main`. The address of a process whose mailbox type is `Never` is an `Address(Never)`, to which nothing can be sent:
+Where nothing fixes it by the end of that definition, or of the input at the prompt, and the definition does not leave it to its calls, the process receives nothing and its mailbox type is `Never`. The same rule holds for every process: one spawned here, one spawned on a peer (§8.1), and `main`. The address of a process whose mailbox type is `Never` is an `Address(Never)`, to which nothing can be sent:
 
 ```console
 $ ern shell

@@ -205,7 +205,7 @@ A reloaded module's top-level bindings are evaluated again, as `:load` evaluates
 
 A binding among them whose hash the reload changed, or which the previous version did not have, is then without a value, and a use of it faults as a use of one a refused load left does (above); a constant (§4.6) has its value (§11.1).
 
-A module a reload loads for the first time is loaded as `:load` loads it. Where a binding of it faults, its evaluator is killed, or an earlier fault or kill leaves one of its bindings unevaluated, nothing is reloaded, and the reload is undone as a refused `:load` is (above).
+A module a reload loads for the first time is loaded as `:load` loads it. Where a binding of it faults, a binding's evaluator is killed, or an earlier fault or kill leaves one of its bindings unevaluated, nothing is reloaded, and the reload is undone as a refused `:load` is (above).
 
 A service binding (§6.5) evaluated again starts a service of the new version.
 

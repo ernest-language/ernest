@@ -199,7 +199,7 @@ Claims 1 and 2 follow from I1 with the rules of section 3, claim 3 from the shap
 
 **The functional steps.** These are the steps of Hindley-Milner's calculus with sum types, and the usual argument holds: a step replaces an expression by one of the same type. The count of arguments is part of a function's type (§3.4), so a call has as many as the closure takes (§5.2). A pattern in a parameter or a `let` is irrefutable (§5.10), so its binding cannot fail. The unguarded clauses of a `match` cover its type (§5.9), so a clause matches whatever the guards answer.
 
-`let p <- e` is a `match` on `e`, of type `Either(τ₁, τ)` or `Option(τ)` (§5.5). It goes on with the value inside, or ends its block with the `Left(err)` or the `None` it met. Every `<-` of a block is at `Either` with one `τ₁`, or every one at `Option`. The block's type is then `Either(τ₁, τ′)` or `Option(τ′)` (§5.5), so the `Left(err)` or the `None` has the block's type.
+`let p <- e` is a `match` on `e`, and `e` has the type `Either(τ₁, τ)` or `Option(τ)` (§5.5). It goes on with the value inside, or ends its block with the `Left(err)` or the `None` it met. Every `<-` of a block is at `Either` with one `τ₁`, or every one at `Option`. The block's type is then `Either(τ₁, τ′)` or `Option(τ′)` (§5.5), so the `Left(err)` or the `None` has the block's type.
 
 A selection `e.f` is typed only where every constructor of the type has the field (§3.5), and a record update only on a type with one constructor (§5.6).
 
@@ -314,7 +314,7 @@ A spawned function's mailbox type is `Never` where it is a variable that nothing
 
 A variable that a definition keeps is, at each use of the definition, the mailbox type of the processes that this use's calls start. Each call starts a process of its own (6.1), so two uses at two types give no process two mailbox types. Where the definition that the use stands in is generalized over the use's variable in turn, the same holds of its own uses.
 
-One definition starts a process with no call, a top-level `let` whose initializer is no value. It is generalized only where its type holds no address (§4.6), so no use of it sends to that process, and a `send` in the initializer would fix the variable.
+One definition starts a process with no call, a top-level `let` whose initializer is no value. It is generalized only where its type holds no address, no function type, no reply, no foreign type and no abstract type of another module (§4.6), so no use of it holds a way to that process. The variable is then one that the `let`'s annotation names, which is rigid (§3.9), and the initializer has no value of it to send.
 
 Where nothing fixes the variable and the type of the definition that the use stands in does not hold it, no value is sent to the process: a `send` would fix the variable to the type of what it sends. So I1 holds of the process's empty mailbox.
 

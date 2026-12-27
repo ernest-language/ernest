@@ -4167,10 +4167,12 @@ compile_source(#build_module{namespace = Namespace, file = File, relative = Rela
 %%
 
 %% The path from the directory Base to Path, a `..` for each segment of Base
-%% the two do not share, as the ErnI chunk records it.
+%% the two do not share, as the ErnI chunk records it; `.` where the two
+%% are one, which no build writes, its build root being the file.
 path_from(Base, Path) ->
     unicode:characters_to_binary(unshared(filename:split(ern_job:absolute(Base)),
                                           filename:split(ern_job:absolute(Path)))).
 
+unshared([], []) -> ".";
 unshared([Segment | Base], [Segment | Path]) -> unshared(Base, Path);
 unshared(Base, Path) -> filename:join([".." || _ <- Base] ++ Path).

@@ -1067,14 +1067,18 @@ beam_of(Options, Path, ErrorDevice) ->
             %% chunks are not the compiler's is refused and no page begun;
             %% report §11.2: an interface chunk that does not read first,
             %% one whose records are not of their kinds among them, naming
-            %% the build it records as a run does (chunk_refused/3)
+            %% the build it records as a run does (chunk_refused/3), and
+            %% documentation that does not read so too, where another build
+            %% wrote the file (same_build/2)
             case {ern_build:interface_chunk(Compiled), ern_docs:read(Compiled)} of
                 {{ok, #{interface := #interface{namespace = Namespace}}}, {ok, _}} ->
                     Say(["read ", ern_namespace:text(Namespace), " from ",
                          ern_job:shown(Path)]),
                     {ok, Compiled};
                 {{error, Error}, _} -> chunk_refused(Path, Compiled, Error);
-                {_, {error, Error}} -> ern_job:fail(Path ++ ": " ++ Error)
+                {{ok, Chunk}, {error, Error}} ->
+                    same_build(Path, Chunk),
+                    ern_job:fail(ern_job:shown(Path) ++ ": " ++ Error)
             end;
         _ ->
             case ern_build:compile_in_memory("ern doc", Options, {file, Path}, ErrorDevice,
