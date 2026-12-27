@@ -28,22 +28,8 @@ patch. The tag is `v0.17.0` at `72f235c9`, published on GitHub with its archive 
 log's *Ernest Stays at 0.x*).
 
 ernest-lang.org shows 0.16.1's site and runs 0.16.1 in the visitor's shell, its server
-ernest-httpd 0.7.0 on Ernest 0.16.0. The site, the server and the shell's image move to 0.17.0
-together once the five projects have released on it, on the user's word.
-
-A finding that an item names as a release review's is a line of `docs/findings.md` as it stood
-at a commit, by the release the review came before:
-
-| Before | The commit |
-|---|---|
-| 0.14.0 | `530da03b` |
-| 0.14.1 | `40e1dfad` |
-| 0.14.2 | `06517cf9` |
-| 0.15.0 | `4c10fbde` |
-| 0.16.0 | `dd77f6de` |
-| 0.16.1 | `09233b93` |
-| 0.17.0, the code half of the full review | `3db4dbec` |
-| 0.17.0 | `c52fd7b7` |
+ernest-httpd 0.7.0 on Ernest 0.16.0. The site, the server and the shell's image move to 0.17.1
+together once the five projects have released on 0.17, on the user's word.
 
 ---
 
