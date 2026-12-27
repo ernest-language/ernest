@@ -113,6 +113,31 @@ suffix_test() ->
                  ern_pretty:render({group, [<<"[">>, {align, [<<"1,">>, {suffix, <<" // one">>},
                                                               line, <<"2">>]}, <<"]">>]})).
 
+%% report §11.6: a comment, and the space after it, count in the width
+%% where code follows them on the line, and not where the line ends
+comment_test() ->
+    Long = binary:copy(<<"y">>, 95),
+    Commented = [Long, {comment, <<" /* c */">>}, <<" ">>],
+    ?assertEqual(<<Long/binary, " /* c */\n">>,
+                 ern_pretty:render([{group, [Commented, hardline]}])),
+    ?assertEqual(<<"x\n", Long/binary, " /* c */\n+ 1\n">>,
+                 ern_pretty:render({group, [<<"x">>, line, Commented, line, <<"+ 1">>]})),
+    ?assertEqual(<<"x = ", (binary:copy(<<"y">>, 96))/binary, " /* c */\nz\n">>,
+                 ern_pretty:render([<<"x =">>, {choice, body,
+                                                [<<" ">>, binary:copy(<<"y">>, 96)],
+                                                [hardline, <<"no">>]},
+                                    {comment, <<" /* c */">>}, <<" ">>, hardline, <<"z">>])).
+
+%% report §11.6: a group that holds a text of several lines is not on one
+%% line, and every break of it is taken; a text after the group ends the
+%% line at its own first line break
+text_of_several_lines_test() ->
+    Text = <<"`one\ntwo`">>,
+    ?assertEqual(<<"f(\n`one\ntwo`)\n">>,
+                 ern_pretty:render({group, [<<"f(">>, line, Text, <<")">>]})),
+    ?assertEqual(<<"a b`one\ntwo`\n">>,
+                 ern_pretty:render([{group, [<<"a">>, line, <<"b">>]}, Text])).
+
 %% report §11.6: a blank line where a line break falls, none mid-line; no
 %% space the layout wrote at a line's end, and a text's own spaces kept
 blank_test() ->

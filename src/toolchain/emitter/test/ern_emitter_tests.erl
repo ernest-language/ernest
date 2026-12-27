@@ -1491,19 +1491,9 @@ docs_chunk_test() ->
 %% test: the outer shape alone was looked at, and `ern doc` ended with an
 %% internal error on the part
 docs_chunk_shape_test() ->
-    Source = <<"//! The module.\n\n"
-               "/// A shape.\n"
-               "export type Shape = Dot | At(\n"
-               "    /// across\n"
-               "    x : Int)\n"
-               "export fn Shape.negate(shape : Shape) : Shape = shape\n">>,
-    {Docs, Read} = docs_rewritten(Source),
-    {docs_v1, _, ernest, _, _, _, [Type, Negate]} = Docs,
-    {_, _, _, _, #{items := [Dot, #{fields := [Field]} = At]} = TypeMeta} = Type,
-    {_, _, _, _, #{member := Member} = NegateMeta} = Negate,
-    Entry = fun(Changed) -> setelement(7, Docs, [Changed]) end,
-    Item = fun(Changed) -> Entry(setelement(5, Type, TypeMeta#{items := [Dot, Changed]})) end,
-    ?assertEqual({ok, Docs}, Read(Docs)),
+    #{docs := Docs, read := Read, type := Type, item := #{fields := [Field]} = At,
+      member := {_, _, _, _, #{member := Member} = NegateMeta} = Negate, with_entry := Entry,
+      with_item := Item} = shape_docs(<<"//! The module.\n\n">>),
     Other = {error, "the documentation chunk is of another compiler version"},
     [?assertEqual({Written, Other}, {Written, Read(Written)})
      || Written <- [setelement(5, Docs, #{<<"em">> => <<"The module.">>}),
@@ -1528,20 +1518,11 @@ docs_chunk_shape_test() ->
 %% is this compiler's. Written before the code, which wrote each to the
 %% terminal as it stood
 docs_chunk_characters_test() ->
-    Source = <<"//! The module, größe\tand\n"
-               "//! `日本`.\n\n"
-               "/// A shape.\n"
-               "export type Shape = Dot | At(\n"
-               "    /// across\n"
-               "    x : Int)\n"
-               "export fn Shape.negate(shape : Shape) : Shape = shape\n"/utf8>>,
-    {Docs, Read} = docs_rewritten(Source),
-    {docs_v1, _, ernest, _, _, _, [Type, Negate]} = Docs,
-    {Key, _, _, _, #{items := [Dot, #{fields := [Field]} = At]} = TypeMeta} = Type,
-    {_, _, _, _, #{member := Member} = NegateMeta} = Negate,
-    Entry = fun(Changed) -> setelement(7, Docs, [Changed]) end,
-    Item = fun(Changed) -> Entry(setelement(5, Type, TypeMeta#{items := [Dot, Changed]})) end,
-    ?assertEqual({ok, Docs}, Read(Docs)),
+    #{docs := Docs, read := Read, type := {Key, _, _, _, _} = Type,
+      item := #{fields := [Field]} = At,
+      member := {_, _, _, _, #{member := Member} = NegateMeta} = Negate, with_entry := Entry,
+      with_item := Item} =
+        shape_docs(<<"//! The module, größe\tand\n//! `日本`.\n\n"/utf8>>),
     Other = {error, "the documentation chunk is of another compiler version"},
     [begin
          Text = <<"a", Char/utf8, "b">>,
@@ -1560,6 +1541,47 @@ docs_chunk_characters_test() ->
                          Entry(setelement(5, Negate,
                                           NegateMeta#{member := Member#{heading := Text}}))]]
      end || Char <- [0, 7, $\e, 16#7F, 16#9B, 16#202E, 16#2028]].
+
+%% The documentation of a module whose doc block is ModuleDoc, with a type
+%% and a member of it, which reads as itself, what reads another's in its
+%% place (docs_rewritten/1), its parts, `item` the type's constructor with
+%% a field, and what puts another entry in place of both, or another item
+%% in place of that one.
+shape_docs(ModuleDoc) ->
+    {Docs, Read} = docs_rewritten(<<ModuleDoc/binary,
+                                    "/// A shape.\n"
+                                    "export type Shape = Dot | At(\n"
+                                    "    /// across\n"
+                                    "    x : Int)\n"
+                                    "export fn Shape.negate(shape : Shape) : Shape = shape\n">>),
+    ?assertEqual({ok, Docs}, Read(Docs)),
+    {docs_v1, _, ernest, _, _, _, [Type, Negate]} = Docs,
+    {_, _, _, _, #{items := [Dot, At]} = TypeMeta} = Type,
+    WithEntry = fun(Changed) -> setelement(7, Docs, [Changed]) end,
+    #{docs => Docs, read => Read, type => Type, item => At, member => Negate,
+      with_entry => WithEntry,
+      with_item => fun(Changed) ->
+                       WithEntry(setelement(5, Type, TypeMeta#{items := [Dot, Changed]}))
+                   end}.
+
+%% report §11.1, §11.4: a function named as the host names one of every
+%% module's is marked in the chunk with a `$`, so that the host's tools
+%% take it for none of its own, and read back under its own name, by which
+%% every reader finds it. A regression test: `ern doc` headed it
+%% `Shapes.module_info$`, and `:doc` found no documentation of it
+docs_chunk_host_names_test() ->
+    Source = <<"/// Info.\nexport fn module_info() : Int = 1\n"
+               "/// Size.\nexport fn record_info(name : String) : Int = 2\n">>,
+    {ok, Typed, Interface, Env} = ern_typecheck:check_string(['Shapes'], Source),
+    {ok, _, Beam} = ern_compile:compile(['Shapes'], Typed, Interface, Env, #{}),
+    Keys = fun(Docs) -> [Key || {Key, _, _, _, _} <- element(7, Docs)] end,
+    {ok, {_, [{"Docs", Chunk}]}} = beam_lib:chunks(Beam, ["Docs"]),
+    ?assertEqual([{function, 'module_info$', 0}, {function, 'record_info$', 1}],
+                 Keys(binary_to_term(Chunk))),
+    {ok, Docs} = ern_docs:read(Beam),
+    ?assertEqual([{function, module_info, 0}, {function, record_info, 1}], Keys(Docs)),
+    ?assertEqual([{"Shapes.module_info", [{1, <<"Info.">>}]},
+                  {"Shapes.record_info", [{3, <<"Size.">>}]}], ern_docs:blocks(['Shapes'], Docs)).
 
 %% The documentation of the module of Source, compiled as `Shapes`, and
 %% what reads another's in its place, given as the term its chunk holds.
@@ -2710,6 +2732,41 @@ guard_fallthrough_traced_test() ->
                         "    };\n"
                         "    g(n) + 1\n"
                         "}\n")).
+
+%% report §5.9, Appendix E.21: every frame of a fault's trace has its line
+%% where the `match` is not in tail position: that of the call to the
+%% clauses a guard falls through to, that of the call to a later
+%% alternative, whose guard faults here, and that of the call to the body
+%% alternatives share. A regression test: the first two had a frame of
+%% `f` without a line
+clause_function_frames_have_lines_test() ->
+    Traced = fun(Clauses) ->
+                 {{fault, <<"division by zero">>, Trace}, _} =
+                     ern_program:run(
+                         ['Framed'],
+                         ["type Side = Left(Int) | Right(Int)\n"
+                          "fn small(n : Int) : Bool = 10 / (n - 7) < 0\n"
+                          "fn f(side : Side, n : Int) : Int = {\n"
+                          "    let found = match side {\n", Clauses,
+                          "    };\n"
+                          "    found + 1\n"
+                          "}\n"
+                          "export fn main() : Unit = Io.println(Int.toString(f(Right(7), 7)))\n"],
+                         #{}),
+                 frames(Trace)
+             end,
+    ?assertEqual([<<"erlang:'div'/2">>, <<"Framed.f:7">>, <<"Framed.f:6">>, <<"Framed.main:11">>],
+                 Traced("        Left(k) when small(k) -> 0\n"
+                        "      | _ ->\n"
+                        "            10 / (n - 7)\n")),
+    ?assertEqual([<<"erlang:'div'/2">>, <<"Framed.small:2">>, <<"Framed.f:6">>, <<"Framed.f:5">>,
+                  <<"Framed.main:11">>],
+                 Traced("        Left(k) or Right(k)\n"
+                        "          when small(k) -> 0\n"
+                        "      | _ -> 1\n")),
+    ?assertEqual([<<"erlang:'div'/2">>, <<"Framed.f:6">>, <<"Framed.f:5">>, <<"Framed.main:11">>],
+                 Traced("        Left(k) or Right(k) ->\n"
+                        "            10 / (k - 7)\n\n")).
 
 %% report §5.9, §10: the clauses a guard falls through to are in tail
 %% position where the match is, so that a loop through the fallthrough

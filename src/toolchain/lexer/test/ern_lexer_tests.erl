@@ -430,7 +430,10 @@ unknown_escape_help_test() ->
     {error, #diagnostic{help = Help}} = ern_lexer:tokenize("\"\\a\""),
     ?assertEqual("the escapes are `\\'`, `\\\"`, `\\\\`, `\\n`, `\\r`, `\\t` and `\\u{...}`, which"
                  " writes any code point, a bell as `\\u{7}`; a raw string, between backticks,"
-                 " takes a backslash as written", Help).
+                 " takes a backslash as written", Help),
+    %% report §11.5: a `\(` was meant as a hole
+    {error, #diagnostic{message = Message, help = Hole}} = ern_lexer:tokenize("\"n is \\(n)\""),
+    ?assertEqual({"unknown escape `\\(`", "a hole is written `\\{...}`"}, {Message, Hole}).
 
 %% report §2.5: a char literal holds one code point and closes on its line
 char_literal_errors_test() ->

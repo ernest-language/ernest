@@ -1583,7 +1583,7 @@ supplied(SupplyForms) ->
 %% itself, a fun of its unit, which keeps the code it was taken from
 %% (§11.2).
 declared_value(Reference, #emit_context{own = #own{grounds = Grounds}} = Context) ->
-    case placed(Reference, Context) of
+    case declaration_place(Reference, Context) of
         {own, Position, value, _} when is_map_key(Position, Grounds) ->
             term_form(maps:get(Position, Grounds));
         {own, Position, value, _} ->
@@ -1603,7 +1603,7 @@ declared_value(Reference, #emit_context{own = #own{grounds = Grounds}} = Context
 %% Report §11.1: where a declaration a form references is: own, a function
 %% of this unit, with its position, or another unit's, with its function,
 %% named by its position there; and its kind and its function's arity.
-placed(Reference, #emit_context{own = #own{forms = Forms}} = Context) ->
+declaration_place(Reference, #emit_context{own = #own{forms = Forms}} = Context) ->
     case own_position(Reference, Context) of
         {ok, Position} when is_map_key(Position, Forms) ->
             {_, Form} = Prepared = maps:get(Position, Forms),
@@ -1680,7 +1680,7 @@ value_arity({local, Number}, #emit_context{locals = Locals}) ->
     #{Number := #local_fn{function = Function}} = Locals,
     local_arity(Function);
 value_arity(Reference, Context) ->
-    {_, _, _, Arity} = placed(Reference, Context),
+    {_, _, _, Arity} = declaration_place(Reference, Context),
     Arity.
 
 %% Report §11.2: whether a name is one of the prelude's primitives, which
@@ -1823,7 +1823,7 @@ caller_site(_, _, _) ->
     [].
 
 placed_call(Reference, ArgForms, Context) ->
-    case placed(Reference, Context) of
+    case declaration_place(Reference, Context) of
         {own, Position, value, _} ->
             Get = erl_syntax:application(erl_syntax:atom(function_name(Position)), []),
             erl_syntax:application(Get, ArgForms);
@@ -1958,7 +1958,7 @@ member_arity(_) -> 2.
 %% A member of a declared type as a function value: a local function of
 %% this unit's, or another unit's (report §11.2).
 member_fun(Reference, Arity, Context) ->
-    case placed(Reference, Context) of
+    case declaration_place(Reference, Context) of
         {own, Position, _, _} ->
             erl_syntax:implicit_fun(erl_syntax:atom(function_name(Position)),
                                     erl_syntax:integer(Arity));
@@ -1969,7 +1969,7 @@ member_fun(Reference, Arity, Context) ->
 %% Report §4.6: a call of a type's member, a local call when the type is
 %% this module's, otherwise a call into the unit that owns it (report §4.2).
 member_call(Reference, Args, Context) ->
-    case placed(Reference, Context) of
+    case declaration_place(Reference, Context) of
         {own, Position, _, _} ->
             erl_syntax:application(erl_syntax:atom(function_name(Position)), Args);
         {Unit, Function, _, _} ->
@@ -3442,13 +3442,14 @@ guarded_clause(Scrutinee, Clause, Fallthrough, Context) ->
 %% alternatives share, Call, where it holds, and the tail call Next where
 %% it does not.
 guarded_alternative(Source, Alternative, Guard, Call, Next, Context) ->
-    Made = fun(PatternForm, Bound) ->
-                   {GuardForm, Bound1} = expr(Guard, Bound),
-                   Test = guard_test(GuardForm, [Call(Bound)], Next),
-                   {at(Source, erl_syntax:clause([PatternForm], joined_guard(none, Bound), [Test])),
-                    Bound1}
-           end,
-    alternative_clause(Alternative, Made, Context).
+    MakeClause = fun(PatternForm, Bound) ->
+                         {GuardForm, Bound1} = expr(Guard, Bound),
+                         Test = guard_test(GuardForm, [Call(Bound)], Next),
+                         {at(Source, erl_syntax:clause([PatternForm], joined_guard(none, Bound),
+                                                       [Test])),
+                          Bound1}
+                 end,
+    alternative_clause(Alternative, MakeClause, Context).
 
 %% The tail call of a later alternative, its Erlang clause Form, made a
 %% function of the unit given the matched value and what the clause reads
@@ -3460,7 +3461,7 @@ later_alternative(Source, Scrutinee, Form, After, Context) ->
     {Outer, Context2} = clause_function(Source, Name, [Scrutinee],
                                         [erl_syntax:case_expr(Scrutinee, [Form, Otherwise])],
                                         "the alternatives a guard falls through to", Context1),
-    {erl_syntax:application(erl_syntax:atom(Name), [Scrutinee | Outer]), Context2}.
+    {clause_function_call(Source, Name, [Scrutinee | Outer]), Context2}.
 
 %% A guard that is no Erlang guard and the body it guards, which falls
 %% through to Fallthrough where the guard is false.
@@ -3483,7 +3484,7 @@ fallthrough(Scrutinee, [First | _] = After, InScope, Context) ->
     {Source, _} = sourced(First),
     {Outer, Context3} = clause_function(Source, Name, [Scrutinee], [Body],
                                         "the clauses a guard falls through to", Context2),
-    {erl_syntax:application(erl_syntax:atom(Name), [Scrutinee | Outer]), Context3}.
+    {clause_function_call(Source, Name, [Scrutinee | Outer]), Context3}.
 
 %% The function Name of the unit, made of clauses of the definition being
 %% compiled, as Text says. It takes the Parameters given and then every
@@ -3498,6 +3499,12 @@ clause_function(Source, Name, Parameters, BodyForms, Text,
     Function = at(Source, erl_syntax:function(erl_syntax:atom(Name), [Clause])),
     Comment = Text ++ " in " ++ ern_namespace:text(QualifiedName),
     {Outer, Context#emit_context{lifted = [with_comment(Function, Comment) | Lifted]}}.
+
+%% The call of the function Name that clause_function/6 made, at the place
+%% of the clause it was made of, whose line a fault's trace gives its frame
+%% where the call is not the last (Appendix E.21).
+clause_function_call(Source, Name, Args) ->
+    at(Source, erl_syntax:application(erl_syntax:atom(Name), Args)).
 
 %% The variables a form reads from the scope it stands in, in the order it
 %% first names them, which is the form's and not its names', so that a
@@ -3586,18 +3593,19 @@ simple_clauses(Clause, Context) ->
     case sourced(Pattern) of
         {_, {alternatives, [First | _] = Alternatives}} ->
             {Call, Context1} = shared_body(Source, First, ClauseBody, Context),
-            Made = fun(PatternForm, Bound) ->
-                           {OwnGuard, Bound1} = case Guard of
-                                                    none -> {none, Bound};
-                                                    _ -> guard_expr(Guard, Bound)
-                                                end,
-                           {at(Source, erl_syntax:clause([PatternForm],
-                                                         joined_guard(OwnGuard, Bound1),
-                                                         [Call(Bound)])),
-                            Bound1}
-                   end,
-            lists:mapfoldl(fun(Alternative, Acc) -> alternative_clause(Alternative, Made, Acc) end,
-                           Context1, Alternatives);
+            MakeClause = fun(PatternForm, Bound) ->
+                                 {OwnGuard, Bound1} = case Guard of
+                                                          none -> {none, Bound};
+                                                          _ -> guard_expr(Guard, Bound)
+                                                      end,
+                                 {at(Source, erl_syntax:clause([PatternForm],
+                                                               joined_guard(OwnGuard, Bound1),
+                                                               [Call(Bound)])),
+                                  Bound1}
+                         end,
+            lists:mapfoldl(fun(Alternative, Acc) ->
+                                   alternative_clause(Alternative, MakeClause, Acc)
+                           end, Context1, Alternatives);
         _ ->
             {Form, Context1} = simple_clause(Source, Pattern, Guard, ClauseBody, Context),
             {[Form], Context1}
@@ -3606,15 +3614,15 @@ simple_clauses(Clause, Context) ->
 with_bindings([], Form) -> Form;
 with_bindings(Bindings, Form) -> erl_syntax:block_expr(Bindings ++ [Form]).
 
-%% Report §5.9: an alternative of a clause as an Erlang clause, which Made
-%% makes of the alternative's pattern form in the context its pattern
-%% binds. The clause's body is compiled once, to a function of the unit
-%% (shared_body/4), and each alternative's clause calls it last, so that a
-%% loop through the body keeps constant stack (§10).
-alternative_clause(Alternative, Made,
+%% Report §5.9: an alternative of a clause as an Erlang clause, which
+%% MakeClause makes of the alternative's pattern form in the context its
+%% pattern binds. The clause's body is compiled once, to a function of the
+%% unit (shared_body/4), and each alternative's clause calls it last, so
+%% that a loop through the body keeps constant stack (§10).
+alternative_clause(Alternative, MakeClause,
                    #emit_context{variables = Variables, pattern_guards = Guards} = Context) ->
     {PatternForm, Context1} = pattern(Alternative, Context#emit_context{pattern_guards = []}),
-    {Form, Context2} = Made(PatternForm, Context1),
+    {Form, Context2} = MakeClause(PatternForm, Context1),
     {Form, Context2#emit_context{variables = Variables, pattern_guards = Guards}}.
 
 %% The body a clause's alternatives share, as a function of the unit of the
@@ -3635,15 +3643,14 @@ shared_body(Source, First, ClauseBody,
                                         "a body alternatives share", Context3),
     Call = fun(#emit_context{variables = InForce}) ->
                    Given = [variable_form(maps:get(Number, InForce)) || Number <- Numbers],
-                   at(Source, erl_syntax:application(erl_syntax:atom(Name), Given ++ Outer))
+                   clause_function_call(Source, Name, Given ++ Outer)
            end,
     {Call, Context4#emit_context{variables = Variables}}.
 
 %% Report §6.3's guard expression over the locals in Bound, the clause's
-%% and the enclosing function's: it is an Erlang guard. A name bound at top
-%% level, a computed binding's read through its getter, a call (§11.1), is
-%% taken for none, a constant's with it, but where it was read before the
-%% clauses (read_before/2).
+%% and the enclosing function's: it is an Erlang guard. A read of a
+%% top-level name is a call (§11.1), so a guard that holds one is no Erlang
+%% guard, unless the name was read before the clauses (read_before/2).
 is_erlang_guard(Guard, Bound) ->
     {_, Node} = sourced(Guard),
     is_guard_node(Node, Bound).

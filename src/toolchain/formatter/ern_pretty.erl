@@ -22,15 +22,8 @@
 %%   {group, Inner}     Inner on one line when that fits, else every break taken
 %%   {bracket, Inner}   a group, which a fit after it takes flat, so that of
 %%                      two brackets on a line the first breaks
-%%   {choice, Kind, First, Second}  First when its first line fits and, for
-%%                    hug and branch, ends in a brace, or, for body, holds
-%%                    First whole or ends in a brace or `then`, or, for
-%%                    lambda_body, holds First whole or ends in a brace,
-%%                    or, for alternative, holds First whole or ends in
-%%                    `(`, or, for result, holds First whole, or, for
-%%                    block_result, holds First whole and ends in a brace;
-%%                    for clauses, First when each whole in it is; else
-%%                    Second
+%%   {choice, Kind, First, Second}  First when its first line fits and ends
+%%                    as the Kind asks (accept/3), else Second
 %%   {whole, Inner}   Inner, which a clauses choice's First holds whole on
 %%                    the line it begins
 %%
@@ -41,6 +34,8 @@
 %%                    that brace and Following fits flat on the line of
 %%                    its closing; else Otherwise
 %%   {suffix, Text}   Text at the end of the line, which then ends
+%%   {comment, Text}  a comment, not counted in the line's width where the
+%%                    line ends after it
 -module(ern_pretty).
 
 -export([render/1, render/2]).
@@ -60,20 +55,26 @@
                    layout(), layout()}
                 | {whole, layout()}
                 | {hug_first, layout(), layout(), layout()}
-                | {suffix, unicode:unicode_binary()}.
+                | {suffix, unicode:unicode_binary()}
+                | {comment, unicode:unicode_binary()}.
 
 -define(WIDTH, 100).
 
-%% The printer's state: the columns a line may fill, the column, a line
-%% break not yet written (its indentation, and whether a blank line goes
-%% with it), the line being written, reversed, the lines finished,
-%% reversed, whether anything was written, the trailing comments waiting
-%% for the line's end, and, in a choice's trial, whether its mark was
-%% reached: the mark is not a layout but what the trial puts after the
-%% choice's first layout, so that a choice inside it, whose own trial is
-%% over, marks nothing.
--record(printer, {width = ?WIDTH, column = 0, pending = none, line = [], lines = [],
-                  started = false, suffixes = [], trial = false, marked = false}).
+%% The printer's state: the columns a line may fill; the column, and the
+%% one the line's last code ended at, which is what a line that ends in a
+%% comment is measured by (report §11.6); a line break not yet written (its
+%% indentation, and whether a blank line goes with it); the line being
+%% written, reversed, the lines finished, reversed, and whether anything
+%% was written; the trailing comments waiting for the line's end; and, in
+%% a choice's trial, whether the first line of a text of several passed the
+%% width, and whether its mark was reached.
+%%
+%% The mark is not a layout but what the trial puts after the choice's
+%% first layout, so that a choice inside it, whose own trial is over, marks
+%% nothing.
+-record(printer, {width = ?WIDTH, column = 0, code = 0, pending = none, line = [], lines = [],
+                  started = false, suffixes = [], trial = false, passed = false,
+                  marked = false}).
 
 %% The text a layout lays out, each line without the spaces the layout
 %% wrote at its end, ending in a line feed.
@@ -99,7 +100,12 @@ print([], Printer) ->
     Printer;
 print([{Indent, Mode, Layout} | Rest], Printer) ->
     case Layout of
-        Text when is_binary(Text) -> print(Rest, text(Text, Indent, Printer));
+        Text when is_binary(Text) ->
+            Written = text(Text, Indent, Printer),
+            print(Rest, case is_space(Text) of
+                            true -> Written;
+                            false -> Written#printer{code = Written#printer.column}
+                        end);
         Layouts when is_list(Layouts) ->
             print([{Indent, Mode, Part} || Part <- Layouts] ++ Rest, Printer);
         line when Mode =:= flat -> print(Rest, text(<<" ">>, Indent, Printer));
@@ -140,7 +146,11 @@ print([{Indent, Mode, Layout} | Rest], Printer) ->
                 true -> print([{Indent, Mode, Inner} | Rest], Printer);
                 false -> throw(not_whole)
             end;
-        {suffix, Text} -> print(Rest, Printer#printer{suffixes = [Text | Printer#printer.suffixes]})
+        {suffix, Text} ->
+            print(Rest, Printer#printer{suffixes = [Text | Printer#printer.suffixes]});
+        {comment, Text} ->
+            Written = text(Text, Indent, Printer),
+            print(Rest, Written#printer{passed = Printer#printer.passed})
     end.
 
 %% Report §11.6: a first item that opens a brace keeps the bracket's line
@@ -175,8 +185,8 @@ last_line(hardline, Indent, After) ->
     {broken, Indent, After};
 last_line(blank, _Indent, After) ->
     {whole, After};
-last_line({suffix, _} = Suffix, _Indent, After) ->
-    {whole, [Suffix | After]};
+last_line({Kind, _} = Comment, _Indent, After) when Kind =:= suffix; Kind =:= comment ->
+    {whole, [Comment | After]};
 last_line({nest, More, Inner}, Indent, After) ->
     last_line(Inner, Indent + More, After);
 last_line({choice, _, First, _}, Indent, After) ->
@@ -217,7 +227,7 @@ text(Text, _Indent, #printer{pending = {BreakIndent, Blank}} = Printer) ->
                     end,
             Printer1 = Printer#printer{pending = none, lines = Lines, suffixes = [],
                                        line = [binary:copy(<<" ">>, BreakIndent)],
-                                       column = BreakIndent},
+                                       column = BreakIndent, code = BreakIndent},
             append(Text, Printer1)
     end;
 text(Text, _Indent, #printer{started = false} = Printer) ->
@@ -234,12 +244,13 @@ text(Text, _Indent, #printer{line = [Last | _]} = Printer)
 text(Text, _Indent, Printer) ->
     append(Text, Printer).
 
-append(Text, Printer) ->
-    Column = case binary:split(Text, <<"\n">>, [global]) of
-                 [One] -> Printer#printer.column + columns(One);
-                 Parts -> columns(lists:last(Parts))
-             end,
-    Printer#printer{line = [Text | Printer#printer.line], column = Column, started = true}.
+append(Text, #printer{width = Width, column = Column, passed = Passed} = Printer) ->
+    Appended = Printer#printer{line = [Text | Printer#printer.line], started = true},
+    case binary:split(Text, <<"\n">>, [global]) of
+        [One] -> Appended#printer{column = Column + columns(One)};
+        [First | Later] -> Appended#printer{column = columns(lists:last(Later)),
+                                            passed = Passed orelse Column + columns(First) > Width}
+    end.
 
 %% A line break, not written until text follows it, so that two in a row
 %% make one, the later's indentation winning, and one at the very end
@@ -270,8 +281,9 @@ without_laid_spaces([Text | Rest] = Line) ->
 without_laid_spaces([]) ->
     [].
 
-is_space(Text) ->
-    string:trim(Text, both, " ") =:= <<>>.
+is_space(<<>>) -> true;
+is_space(<<" ", Rest/binary>>) -> is_space(Rest);
+is_space(_) -> false.
 
 %% The columns a text takes, one a code point (report §11.5).
 columns(Text) ->
@@ -285,52 +297,76 @@ columns(Text) ->
 %% columns: the group asked about flat, what follows it in the mode it has,
 %% so that a group after it, which may yet break, ends the line at its
 %% first break, as Prettier's printer has it; a bracket after it is taken
-%% flat, since the first of two brackets on a line breaks first. A hard
-%% line break inside a flat group cannot be; code after a trailing comment
-%% on the same line cannot be. A body, a branch or a result choice after
-%% the group may begin the next line, so the line may end there; a head's
-%% result choice stands inside its parameters' bracket (ern_format), whose
-%% own fit, taken flat, reads it flat.
+%% flat, since the first of two brackets on a line breaks first.
+%%
+%% No line ends inside a flat group, at a hard line break, within a text or
+%% at a comment that the group goes on after. A body, a branch or a result
+%% choice after the group may begin the next line, so the line may end
+%% there; a head's result choice stands inside its parameters' bracket
+%% (ern_format), whose own fit, taken flat, reads it flat.
+%%
+%% After is what the stack wrote since the line's last code: the columns of
+%% the comments and the spaces, which count where code follows them on the
+%% line, and whether a space came last, which another joins; or ended,
+%% after a comment that ends the line or holds a line break.
 fits(Room, Stack) ->
-    fits(Room, Stack, false).
+    fits(Room, Stack, {0, false}).
 
 fits(Room, _, _) when Room < 0 -> false;
 fits(_, [], _) -> true;
-fits(Room, [{Indent, Mode, Layout} | Rest], Ended) ->
+fits(Room, [{Indent, Mode, Layout} | Rest], After) ->
     case Layout of
         Text when is_binary(Text) ->
-            case {Ended andalso not is_space(Text), binary:split(Text, <<"\n">>)} of
-                {true, _} -> false;
-                {false, [One]} -> fits(Room - columns(One), Rest, Ended);
-                {false, [First, _]} -> Room - columns(First) >= 0
+            case is_space(Text) of
+                true -> fits(Room, Rest, spaced(After));
+                false -> fits_code(Room, Text, Mode, Rest, After)
             end;
         Layouts when is_list(Layouts) ->
-            fits(Room, [{Indent, Mode, Part} || Part <- Layouts] ++ Rest, Ended);
-        line when Mode =:= flat ->
-            case Ended of
-                true -> false;
-                false -> fits(Room - 1, Rest, Ended)
-            end;
+            fits(Room, [{Indent, Mode, Part} || Part <- Layouts] ++ Rest, After);
+        line when Mode =:= flat -> After =/= ended andalso fits(Room, Rest, spaced(After));
         hardline when Mode =:= flat -> false;
         _ when Layout =:= line; Layout =:= hardline -> true;
-        _ when Layout =:= blank; Layout =:= mark -> fits(Room, Rest, Ended);
-        {nest, More, Inner} -> fits(Room, [{Indent + More, Mode, Inner} | Rest], Ended);
-        {align, Inner} -> fits(Room, [{Indent, Mode, Inner} | Rest], Ended);
-        {nesting, LayoutOf} -> fits(Room, [{Indent, Mode, LayoutOf(Indent)} | Rest], Ended);
-        {group, Inner} -> fits(Room, [{Indent, Mode, Inner} | Rest], Ended);
-        {bracket, Inner} -> fits(Room, [{Indent, flat, Inner} | Rest], Ended);
-        {choice, hug, First, _} -> fits(Room, [{Indent, Mode, First} | Rest], Ended);
+        _ when Layout =:= blank; Layout =:= mark -> fits(Room, Rest, After);
+        {nest, More, Inner} -> fits(Room, [{Indent + More, Mode, Inner} | Rest], After);
+        {align, Inner} -> fits(Room, [{Indent, Mode, Inner} | Rest], After);
+        {nesting, LayoutOf} -> fits(Room, [{Indent, Mode, LayoutOf(Indent)} | Rest], After);
+        {group, Inner} -> fits(Room, [{Indent, Mode, Inner} | Rest], After);
+        {bracket, Inner} -> fits(Room, [{Indent, flat, Inner} | Rest], After);
+        {choice, hug, First, _} -> fits(Room, [{Indent, Mode, First} | Rest], After);
         {choice, _, First, _} when Mode =:= flat ->
-            fits(Room, [{Indent, Mode, First} | Rest], Ended);
+            fits(Room, [{Indent, Mode, First} | Rest], After);
         {choice, _, _, _} -> true;
-        {whole, Inner} when Mode =:= flat -> fits(Room, [{Indent, Mode, Inner} | Rest], Ended);
+        {whole, Inner} when Mode =:= flat -> fits(Room, [{Indent, Mode, Inner} | Rest], After);
         %% a clause's head is laid out up to its arrow, as it is where the
         %% body begins the next line
         {whole, _} -> true;
         {hug_first, Opening, Following, _} ->
-            fits(Room, [{Indent, Mode, [Opening, Following]} | Rest], Ended);
-        {suffix, _} -> fits(Room, Rest, true)
+            fits(Room, [{Indent, Mode, [Opening, Following]} | Rest], After);
+        {comment, Text} ->
+            case binary:match(Text, <<"\n">>) of
+                nomatch -> fits(Room, Rest, commented(After, columns(Text)));
+                _ -> fits(Room, Rest, ended)
+            end;
+        {suffix, _} -> fits(Room, Rest, ended)
     end.
+
+%% The same from a text of code, with which the comments and the spaces
+%% before it on the line count; one that holds a line break ends the line
+%% there.
+fits_code(_Room, _Text, Mode, _Rest, ended) ->
+    Mode =/= flat;
+fits_code(Room, Text, Mode, Rest, {Columns, _}) ->
+    case binary:split(Text, <<"\n">>) of
+        [One] -> fits(Room - Columns - columns(One), Rest, {0, false});
+        [First, _] -> Mode =/= flat andalso Room - Columns - columns(First) >= 0
+    end.
+
+spaced(ended) -> ended;
+spaced({Columns, true}) -> {Columns, true};
+spaced({Columns, false}) -> {Columns + 1, true}.
+
+commented(ended, _More) -> ended;
+commented({Columns, _}, More) -> {Columns + More, false}.
 
 %% A construct's clauses are a table where a trial of the table holds
 %% every body whole on its arrow's line (report §11.6). What follows the
@@ -342,27 +378,35 @@ accept(clauses, [Table | _], Printer) ->
         throw:not_whole -> false
     end;
 %% A choice takes its first layout when a trial of it, written up to its
-%% first line break, fits, and: for hug and branch, ends in the brace that
-%% opens what runs over lines; for body, a `let`'s, reaches the mark after
-%% the body or ends in a brace or `then`; for lambda_body, reaches the mark
-%% or ends in a brace, since an `else` at the lambda's line would read as
-%% what follows the lambda; for alternative, reaches the mark or ends in
-%% `(`; for result, a head's result type, reaches the mark, the type whole
-%% on the line that fits up to the head's `=`, and for block_result, a
-%% lambda's whose body is a block, reaches it and ends in that block's
-%% brace; and a whole layout reaches its mark.
+%% first line break, fits, and ends as its kind asks. It reaches the mark
+%% where it holds the first layout whole.
+%%
+%%   hug, branch   it ends in the brace that opens what runs over lines
+%%   body          a `let`'s: it reaches the mark, or ends in a brace or
+%%                 `then`
+%%   lambda_body   it reaches the mark or ends in a brace; not in `then`,
+%%                 since an `else` at the lambda's line would read as what
+%%                 follows the lambda
+%%   alternative   a type's one alternative: it reaches the mark, or ends
+%%                 in `(`, where a doc block breaks its bracket
+%%   result        a head's result type: it reaches the mark, on a line
+%%                 that fits up to the head's `=`
+%%   block_result  a lambda's result type before a block: it reaches the
+%%                 mark and ends in the block's brace
+%%   whole         no choice, a layout of its own: it reaches its mark
 accept(Kind, Stack, Printer) ->
     Start = case Printer#printer.pending of
                 {Indent, _} ->
-                    Printer#printer{pending = none, column = Indent, line = [], started = true};
+                    Printer#printer{pending = none, column = Indent, code = Indent, line = [],
+                                    started = true};
                 none ->
                     Printer#printer{line = []}
             end,
-    Trial = Start#printer{trial = true, marked = false},
+    Trial = Start#printer{trial = true, passed = false, marked = false},
     Tried = try print(Stack, Trial) catch throw:{first_line, Stopped} -> Stopped end,
     Written = string:trim(unicode:characters_to_binary(lists:reverse(Tried#printer.line)),
                           trailing, " "),
-    Tried#printer.column =< Tried#printer.width andalso
+    Tried#printer.code =< Tried#printer.width andalso not Tried#printer.passed andalso
         case Kind of
             _ when Kind =:= hug; Kind =:= branch -> ends_with(Written, <<"{">>);
             _ when Kind =:= whole; Kind =:= result -> Tried#printer.marked;
@@ -370,8 +414,6 @@ accept(Kind, Stack, Printer) ->
             body -> Tried#printer.marked orelse ends_with(Written, <<"{">>)
                         orelse ends_with(Written, <<" then">>);
             lambda_body -> Tried#printer.marked orelse ends_with(Written, <<"{">>);
-            %% a type's one alternative stays after its `=` where it fits
-            %% whole, or where a doc block breaks its bracket after `(`
             alternative -> Tried#printer.marked orelse ends_with(Written, <<"(">>)
         end.
 

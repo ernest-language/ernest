@@ -69,7 +69,7 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 
 These were questions until they were read against what stands. Each is reported to the user.
 
-- **K2-1**: a setext heading is a heading (§2.2, CommonMark), and §11.4 refuses one shallower than its level allows. The check reads `#` alone, so the check is mended and the report stands.
+- **K2-1**: a setext heading is a heading (§2.2, CommonMark), and §11.4 refuses one shallower than its level allows. The check read `#` alone and is mended, and §11.4 now says which lines it reads.
 - **E2 3, K3-4**: `Fs.rename` of a directory onto one that holds an entry answers `Left(NotEmpty)`, by *`Io.Error` Gains `NotEmpty`*, which took `Exists` from `Fs.remove` for the same cause. E.17 and the page say so.
 - **C3.5**: `Os.start` at the host's limit of processes answers `Left(AtLimit(text))`, by *A Host's Limit Is `AtLimit`*.
 - **C6-6**: a dialing node's refusal of the node that answered is said once for a reason until the peer has connected, by *Why a Dial Failed*: a line for each dial floods. §12.5, the design note and the deployment guide say so.
@@ -110,7 +110,7 @@ Each with the sentence its list gives, and with item 384's marks of the same fil
 Each build is one agent's, from a brief that names its lines and what is decided.
 
 - **The libraries**: E1 1 and E1 2 (*new*); E1 5; E1 6, CommonMark keeps the spaces; E1 10 to E1 18; E1 4's test. `allBytes` and `allFrom` of `markdown.ern` become `List.all(Bytes.toList(bytes), test)` at their three sites. E1 3 and W1 go with it. Done 2026-12-27.
-- **The front end, the formatter, the emitter and the Emacs mode**: C1-1; C1-2; W2 (*new*); C1-3; C1-4; C1-5; C1-7 to C1-9; K2-1. N6, `the name Io cannot follow an expression`; KI 12, one help for a type alias written wrongly; the help for `\(n)`; C1-10 to C1-21.
+- **The front end, the formatter, the emitter and the Emacs mode**: C1-1; C1-2; W2 (*new*); C1-3; C1-4; C1-5; C1-7 to C1-9; K2-1. N6, `the name Io cannot follow an expression`; KI 12, one help for a type alias written wrongly; the help for `\(n)`; C1-10 to C1-21. Done 2026-12-27.
 - **The checker**: C2 1 to C2 3 (*new*); C2 4; C2 5; C2 6; C2 7; C2 8; C2 9; K1-2 (*new*); K1-3; K3-17. N4, a help for a type that a named module exports; N17, a help that names `Int.toFloat`; KI 8's helps of lines 15, 19, 20, 21, 87 and 92. P4; C2 10 to C2 18.
 - **The command line, the builder and the launcher**: C5-1 (*new*); C5-2 and C5-3 (*new*); C5-4; C5-5 a; C5-6 to C5-9; W3 (*new*); C7-2; K2-8. N16, the cycle's line with a place for each module; P13, the command that compiles the module; KI 8's help of line 107; C5-11 to C5-23.
 - **The runtime**: C3.1 (*new*); C3.2; C3.5; E2 3; C3.7; C3.8; E2 9; E2 16; E2 20; C3.12 to C3.21. One held line goes with it.

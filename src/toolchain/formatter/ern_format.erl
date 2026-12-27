@@ -73,7 +73,7 @@ laid_module(Declarations, CodeTokens, Trivia, SourceLines, Before) ->
     Code = code(CodeTokens, SourceLines),
     Template = module(Declarations, Code),
     {Layout, Cursor} = resolve(Template, Code, #cursor{trivia = Trivia}),
-    {Tail, Cursor1} = lead_trivia(Cursor, Code),
+    {Tail, _Break, Cursor1} = lead_trivia(Cursor, Code),
     case {tuple_size(Code#code.tokens) =:= Cursor1#cursor.index, Cursor1#cursor.trivia} of
         {true, []} -> ok;
         _ -> error({not_all_written, Cursor1#cursor.index, Cursor1#cursor.trivia})
@@ -824,19 +824,20 @@ bracketed(Call, Callee, Code) ->
     Next =< last_index(Call, Code)
         andalso ern_lexer:symbol(element(Next, Code#code.tokens)) =:= '('.
 
-%% A chain of one operator, written as one: `a <> b <> c` breaks before
-%% every `<>` or none. `::` groups to the right, every other to the left,
-%% whose chain is gathered from its last operand back to its first.
+%% A chain of the operators of one level, written as one: `a + b - c`
+%% breaks before every operator of it or none (report §11.6, §2.6). `::`
+%% groups to the right, every other to the left, whose chain is gathered
+%% from its last operand back to its first.
 operands(#e_binop{operator = '::', left = Left, right = Right}, Code) ->
     [Left | right_chain(Right, Code)];
 operands(#e_binop{operator = Operator, left = Left, right = Right}, Code) ->
-    left_chain(Left, Operator, Code, [{Operator, Right}]).
+    left_chain(Left, ern_parser:precedence(Operator), Code, [{Operator, Right}]).
 
-left_chain(#e_binop{operator = Operator, left = Left, right = Right} = Node, Operator, Code,
+left_chain(#e_binop{operator = Operator, left = Left, right = Right} = Node, Precedence, Code,
            Acc) ->
-    case is_parenthesized(Node, Code) of
-        false -> left_chain(Left, Operator, Code, [{Operator, Right} | Acc]);
-        true -> [Node | Acc]
+    case ern_parser:precedence(Operator) =:= Precedence andalso not is_parenthesized(Node, Code) of
+        true -> left_chain(Left, Precedence, Code, [{Operator, Right} | Acc]);
+        false -> [Node | Acc]
     end;
 left_chain(Node, _, _, Acc) ->
     [Node | Acc].
@@ -855,7 +856,7 @@ right_chain(Node, _) ->
 ladder(#e_if{condition = Condition, then_branch = ThenBranch, else_branch = ElseBranch}, Code) ->
     Else = [token('else'), else_branch(ElseBranch, Code)],
     Then = case ending(ThenBranch, Code) of
-               block -> {block_body, expr(ThenBranch, Code), [space(), Else]};
+               block -> {block_body, expr(ThenBranch, Code), Else};
                brace -> [{hug_then, expr(ThenBranch, Code)}, Else];
                other -> [{nest, 4, [line, expr(ThenBranch, Code)]}, line, Else]
            end,
@@ -968,17 +969,18 @@ resolve({tight, Template}, Code, Cursor) ->
     {Layout, Cursor1} = resolve(Template, Code, Cursor#cursor{tight = true}),
     {Layout, Cursor1#cursor{tight = false}};
 resolve(lead_trivia, Code, Cursor) ->
-    lead_trivia(Cursor, Code);
+    {Lead, _Break, Cursor1} = lead_trivia(Cursor, Code),
+    {Lead, Cursor1};
 resolve({nest, More, Template}, Code, Cursor) ->
     {Layout, Cursor1} = resolve(Template, Code, Cursor),
     {{nest, More, Layout}, Cursor1};
 resolve({group, Template}, Code, Cursor) ->
     %% the comments on lines before a group's first token stand before the
     %% group, which they would otherwise break
-    {Lead, Cursor1} = case leading_break(Template) of
-                          true -> {[], Cursor};
-                          false -> lead_trivia(Cursor, Code)
-                      end,
+    {Lead, _Break, Cursor1} = case leading_break(Template) of
+                                  true -> {[], [], Cursor};
+                                  false -> lead_trivia(Cursor, Code)
+                              end,
     {Layout, Cursor2} = resolve(Template, Code, Cursor1),
     {[Lead, {group, Layout}], Cursor2};
 resolve({token, Expected}, Code, Cursor) ->
@@ -1007,16 +1009,18 @@ resolve({Kind, Template}, Code, Cursor)
     {Layout, Cursor1} = resolve(Template, Code, Cursor),
     {{choice, Kind, [space(), Layout], {nest, 4, [hardline, Layout]}}, Cursor1};
 %% Report §11.6: a block after a function head's `=`, a `then` or an
-%% `else` opens its brace on that line, but where a comment ends the line
-%% before the brace, the block begins the next line a step in, and what
-%% follows its closing brace on its line, After, an `else` and its branch,
-%% stands there with it.
-resolve({block_body, Template, After}, Code, Cursor) ->
-    {Layout, Cursor1} = resolve([Template, After], Code, Cursor),
-    case comment_ends_line(Cursor, Code) of
-        true -> {{nest, 4, [hardline, Layout]}, Cursor1};
-        false -> {[space(), Layout], Cursor1}
-    end;
+%% `else` opens its brace on that line, and what follows its closing brace,
+%% Else, an `else` and its branch, follows it there. Where a comment ends
+%% the line before the brace, the block begins the next line a step in, and
+%% the `else` begins the line after the block, at the `if`'s.
+resolve({block_body, Template, Else}, Code, Cursor) ->
+    {Layout, Cursor1} = resolve(Template, Code, Cursor),
+    {ElseLayout, Cursor2} = resolve(Else, Code, Cursor1),
+    {Block, Break} = case is_line_commented(Cursor, Code) of
+                         true -> {{nest, 4, [hardline, Layout]}, hardline};
+                         false -> {[space(), Layout], space()}
+                     end,
+    {[Block, [[Break, ElseLayout] || Else =/= []]], Cursor2};
 resolve({hug_then, Template}, Code, Cursor) ->
     {Layout, Cursor1} = resolve(Template, Code, Cursor),
     {{choice, branch, [space(), Layout, space()], [{nest, 4, [line, Layout]}, line]}, Cursor1};
@@ -1041,7 +1045,7 @@ pun(Pair, Code, #cursor{index = Index, trivia = Trivia} = Cursor) ->
         [_ | _] ->
             resolve(Pair, Code, Cursor);
         [] ->
-            {Lead, Cursor1} = lead_trivia(Cursor, Code),
+            {Lead, _Break, Cursor1} = lead_trivia(Cursor, Code),
             Blank = blank_before(Cursor1, Line, ident),
             Cursor2 = Cursor1#cursor{index = Index + 3, last_line = EndLine, previous = ident,
                                      force_blank = false, after_doc = false,
@@ -1057,7 +1061,7 @@ pun(Pair, Code, #cursor{index = Index, trivia = Trivia} = Cursor) ->
 clause_parts({Head, Body, IsBlock}, Code, Cursor) ->
     {HeadLayout, Cursor1} = resolve(Head, Code, Cursor),
     {BodyLayout, Cursor2} = resolve(Body, Code, Cursor1),
-    {{HeadLayout, BodyLayout, IsBlock andalso not comment_ends_line(Cursor1, Code)}, Cursor2}.
+    {{HeadLayout, BodyLayout, IsBlock andalso not is_line_commented(Cursor1, Code)}, Cursor2}.
 
 barred_parts(Clause, Code, Cursor) ->
     {Bar, Cursor1} = consume('|', Code, Cursor),
@@ -1114,29 +1118,29 @@ opens(Last, Code, #cursor{index = Index} = Cursor, Acc) ->
 %% the bracket's line, and a comment in an empty bracket a step in.
 items(Open, [], Close, _Hug, After, Code, Cursor) ->
     {OpenLayout, Cursor1} = resolve(Open, Code, Cursor),
-    {Lead, Cursor2} = lead_trivia(Cursor1, Code),
+    {Lead, Break, Cursor2} = lead_trivia(Cursor1, Code),
     {CloseLayout, Cursor3} = consume(Close, Code, Cursor2),
     {AfterLayout, Cursor4} = resolve(After, Code, Cursor3),
-    {[OpenLayout, {nest, 4, Lead}, closing_break(Lead), CloseLayout, AfterLayout], Cursor4};
+    {[OpenLayout, {nest, 4, Lead}, Break, CloseLayout, AfterLayout], Cursor4};
 items(Open, [First | Rest], Close, Hug, After, Code, Cursor) ->
-    {Before, Cursor1} = lead_trivia(Cursor, Code),
+    {Before, _Break, Cursor1} = lead_trivia(Cursor, Code),
     {OpenLayout, Cursor2} = resolve(Open, Code, Cursor1),
     %% a comment the bracket's line ends in, after the bracket, is the
     %% bracket's trailing comment and ends its line, a block comment as a
     %% line comment does
-    EndsInComment = ends_in_comment(Cursor2, Code),
-    {Above, Cursor3} = lead_trivia(Cursor2, Code),
+    EndsInComment = has_ending_comment(Cursor2, Code),
+    {Above, _AboveBreak, Cursor3} = lead_trivia(Cursor2, Code),
     {FirstItem, Cursor4} = resolve(First, Code, Cursor3),
     FirstLayout = [Above, FirstItem],
     {Pairs, Cursor5} = lists:mapfoldl(fun(Item, Acc) -> comma_and_item(Item, Code, Acc) end,
                                       Cursor4, Rest),
-    {Lead, Cursor6} = lead_trivia(Cursor5, Code),
+    {Lead, Break, Cursor6} = lead_trivia(Cursor5, Code),
     {CloseLayout, Cursor7} = consume(Close, Code, Cursor6),
     {AfterLayout, Cursor8} = resolve(After, Code, Cursor7),
     Closed = [CloseLayout, AfterLayout],
     Following = [[[Comma, space(), Layout] || {Comma, Layout} <- Pairs], Lead, Closed],
     Items = [FirstLayout, [[Comma, line, Layout] || {Comma, Layout} <- Pairs], Lead],
-    Closing = [closing_break(Lead), Closed],
+    Closing = [Break, Closed],
     Broken = {bracket, [OpenLayout, {align, Items}, Closing]},
     Laid = case {Pairs, Hug} of
                %% a comment or a doc block before the first item puts it on a
@@ -1159,8 +1163,8 @@ comma_and_item(Item, Code, Cursor) ->
     {Layout, Cursor2} = resolve(Item, Code, Cursor1),
     {{Comma, Layout}, Cursor2}.
 
-%% The next code token, with the comments on lines of their own before
-%% it and those after it on its line. A blank line in the source before a
+%% The next code token, with the comments before it that belong to it and
+%% those after it on its line that do. A blank line in the source before a
 %% token or a comment is kept, but not after an opening bracket or before
 %% a closing one, and one comes before a declaration after the first.
 consume(Expected, Code, Cursor) ->
@@ -1170,7 +1174,7 @@ consume(Expected, Code, Cursor) ->
         {Symbol, Symbol} -> ok;
         _ -> error({formatter_expected, Expected, Token})
     end,
-    {Lead, Cursor1} = lead_trivia(Cursor, Code),
+    {Lead, _Break, Cursor1} = lead_trivia(Cursor, Code),
     {Line, _, {EndLine, _}, _} = ern_lexer:position(Token),
     Blank = blank_before(Cursor1, Line, ern_lexer:symbol(Token)),
     Cursor2 = Cursor1#cursor{index = Cursor1#cursor.index + 1, last_line = EndLine,
@@ -1179,9 +1183,16 @@ consume(Expected, Code, Cursor) ->
     {Trailing, Cursor3} = trailing(Cursor2, Code, EndLine),
     {[Lead, Blank, element(Cursor#cursor.index, Code#code.texts), Trailing], Cursor3}.
 
+%% The comments and doc blocks that stand before the cursor's next code
+%% token and belong to it, with the line break the last of them ends in,
+%% which, put outside an alignment or a nesting, puts what follows at the
+%% line the construct began on; none where it stays beside what follows.
+lead_trivia(Cursor, Code) ->
+    lead_trivia(Cursor, Code, []).
+
 lead_trivia(#cursor{trivia = [#trivium{kind = Kind, line = Line, column = Column,
                                        end_line = EndLine, text = Text} | Rest]} = Cursor,
-            Code) ->
+            Code, Break) ->
     {NextLine, NextColumn, _, _} = ern_lexer:position(next_token(Cursor, Code)),
     case {Line, Column} < {NextLine, NextColumn} of
         true ->
@@ -1207,42 +1218,49 @@ lead_trivia(#cursor{trivia = [#trivium{kind = Kind, line = Line, column = Column
                                                 orelse (Cursor#cursor.after_doc
                                                         andalso not IsDoc),
                                     comment_above = not IsDoc},
-            {More, Cursor2} = lead_trivia(Cursor1, Code),
-            %% report §11.6: a block comment that ends on the line of what
-            %% follows it, a comment or a token, stays beside it, a space
-            %% apart but for none before a closing bracket or a separator
-            Opening = case Cursor#cursor.previous =:= block
-                          andalso Line =:= Cursor#cursor.last_line of
-                          true -> [];
-                          false -> hardline
+            Opening = lead_opening(Cursor, Line),
+            Closing = lead_closing(Kind, EndLine, Cursor1, Code),
+            {More, MoreBreak, Cursor2} =
+                lead_trivia(Cursor1, Code, [hardline || Closing =:= hardline]),
+            Written = case IsDoc of
+                          true -> Text;
+                          false -> {comment, Text}
                       end,
-            Closing = case Kind =:= block andalso followed_on_line(EndLine, Rest, Cursor, Code) of
-                          {true, Symbol} ->
-                              case is_closing(Symbol) orelse Symbol =:= ','
-                                  orelse Symbol =:= ';' of
-                                  true -> [];
-                                  false -> space()
-                              end;
-                          _ -> hardline
-                      end,
-            {[Opening, Blank, Text, Closing, More], Cursor2};
-        false -> {[], Cursor}
+            {[Opening, Blank, Written, Closing, More], MoreBreak, Cursor2};
+        false -> {[], Break, Cursor}
     end;
-lead_trivia(Cursor, _Code) ->
-    {[], Cursor}.
+lead_trivia(Cursor, _Code, Break) ->
+    {[], Break, Cursor}.
 
-%% The line break a lead of comments (lead_trivia/2) ends in, which, put
-%% outside an alignment or a nesting, puts what follows at the line the
-%% construct began on; none where its last comment stays beside what
-%% follows.
-closing_break([]) -> [];
-closing_break([_Opening, _Blank, _Text, Closing, []]) when Closing =:= hardline -> hardline;
-closing_break([_Opening, _Blank, _Text, _Closing, []]) -> [];
-closing_break([_Opening, _Blank, _Text, _Closing, More]) -> closing_break(More).
+%% What stands before a comment that begins on Line and belongs to the
+%% token after it: a line break, or a space where it stands on the line of
+%% the token before, and none where another comment there has written it.
+lead_opening(#cursor{last_line = Last, previous = Previous}, Line) ->
+    case {Line =:= Last, Previous} of
+        {true, block} -> [];
+        {true, _} -> space();
+        {false, _} -> hardline
+    end.
 
-%% Whether the line was ended by a comment after the code token before the
-%% cursor, a line comment or a block comment no token follows on its line.
-ends_in_comment(Cursor, Code) ->
+%% What stands after it (report §11.6): a block comment that ends on the
+%% line of what follows it, a comment or a token, stays beside it, a space
+%% apart but for none before a closing bracket or a separator; after any
+%% other comment and after a doc block, a line break.
+lead_closing(block, EndLine, Cursor, Code) ->
+    case followed_on_line(EndLine, Cursor, Code) of
+        {true, Symbol} -> [space() || not is_tight_before(Symbol)];
+        {false, _} -> hardline
+    end;
+lead_closing(_Kind, _EndLine, _Cursor, _Code) ->
+    hardline.
+
+%% Report §11.6: whether a block comment before the token stands against it.
+is_tight_before(Symbol) -> is_closing(Symbol) orelse Symbol =:= ',' orelse Symbol =:= ';'.
+
+%% Whether the code token before the cursor has a comment after it that
+%% ends its line, a line comment or a block comment no token follows on its
+%% line.
+has_ending_comment(Cursor, Code) ->
     {NextLine, _, _, _} = ern_lexer:position(next_token(Cursor, Code)),
     case Cursor#cursor.previous of
         line -> true;
@@ -1250,21 +1268,21 @@ ends_in_comment(Cursor, Code) ->
         _ -> false
     end.
 
-%% Whether a comment ends a line before the cursor's next code token: one
-%% that ends the line of the token before, or one on a line of its own.
-comment_ends_line(#cursor{trivia = Trivia} = Cursor, Code) ->
+%% Whether a comment parts the cursor's next code token from the line of
+%% the token before it, by ending that line or by beginning a later one.
+is_line_commented(#cursor{trivia = Trivia, last_line = Last} = Cursor, Code) ->
     {NextLine, NextColumn, _, _} = ern_lexer:position(next_token(Cursor, Code)),
-    ends_in_comment(Cursor, Code)
+    has_ending_comment(Cursor, Code)
         orelse case Trivia of
                    [#trivium{line = Line, column = Column} | _] ->
-                       {Line, Column} < {NextLine, NextColumn};
+                       Line > Last andalso {Line, Column} < {NextLine, NextColumn};
                    [] -> false
                end.
 
 %% Whether what follows a comment that ends on line EndLine begins on that
-%% line, a comment of Trivia before the cursor's next token or the token,
-%% with what it is: a comment's kind or the token's symbol.
-followed_on_line(EndLine, Trivia, Cursor, Code) ->
+%% line, the cursor's next comment or its next token, with what it is: a
+%% comment's kind or the token's symbol.
+followed_on_line(EndLine, #cursor{trivia = Trivia} = Cursor, Code) ->
     Next = next_token(Cursor, Code),
     {NextLine, NextColumn, _, _} = ern_lexer:position(Next),
     case Trivia of
@@ -1287,45 +1305,63 @@ ends_before_gap(Last, [#trivium{line = Line, column = Column, end_line = EndLine
 ends_before_gap(Last, _, {NextLine, _}, IsFirst) ->
     not IsFirst andalso NextLine - Last >= 2.
 
-%% Comments that begin on the line a token ended on, before the next
-%% token: a line comment ends the line, a block comment need not, and is
-%% kept apart by a space from a token after it on its line but a closing
-%% bracket or a separator, and from the token before it but an opening
-%% bracket. A comment that ends its line, a block comment no token follows
-%% on its line among them, is not counted in the line's width, and neither
-%% is a block comment after an opening brace, whose line the brace's
-%% contents never share (report §11.6).
-trailing(#cursor{trivia = [#trivium{kind = Kind, line = Line, column = Column,
-                                    end_line = EndLine, text = Text} | Rest]} = Cursor,
+%% The comments after a token on its line that belong to it: those that end
+%% the line, and those the next token follows on theirs, but where what
+%% follows the token may begin the next line. There they belong to the next
+%% token, which leads with them and takes them with it (lead_trivia/2,
+%% report §11.6).
+trailing(#cursor{previous = Previous, trivia = [#trivium{line = Line, kind = Kind} | _]} = Cursor,
          Code, TokenLine)
   when Line =:= TokenLine, Kind =/= doc, Kind =/= module_doc ->
-    Next = next_token(Cursor, Code),
-    {NextLine, NextColumn, _, _} = ern_lexer:position(Next),
-    case {Line, Column} < {NextLine, NextColumn} of
-        true ->
-            NextSymbol = ern_lexer:symbol(Next),
-            Apart = NextLine =:= EndLine andalso not is_closing(NextSymbol)
-                andalso NextSymbol =/= ',' andalso NextSymbol =/= ';',
-            EndsLine = NextLine > EndLine orelse Cursor#cursor.previous =:= '{',
-            %% the space after a block comment is one with a space the
-            %% layout puts there (ern_pretty)
-            Before = case is_opening_bracket(Cursor#cursor.previous) of
-                         true -> [];
-                         false -> [space()]
-                     end,
-            Comment = case {Kind, EndsLine, Apart} of
-                          {line, _, _} -> {suffix, <<" ", Text/binary>>};
-                          {block, true, _} -> {suffix, iolist_to_binary([Before, Text])};
-                          {block, false, true} -> [Before, Text, space()];
-                          {block, false, false} -> [Before, Text]
-                      end,
-            {More, Cursor1} = trailing(Cursor#cursor{trivia = Rest, last_line = EndLine,
-                                                     previous = Kind}, Code, EndLine),
-            {[Comment, More], Cursor1};
+    EndsLine = not are_followed_on_line(Cursor, Code),
+    case EndsLine orelse not is_followed_down(Previous) of
+        true -> trailing(Cursor, Code, TokenLine, EndsLine);
         false -> {[], Cursor}
     end;
 trailing(Cursor, _Code, _TokenLine) ->
     {[], Cursor}.
+
+%% The same, where they end the line or not. One is kept apart by a space
+%% from the token before it but an opening bracket, and from the token
+%% after it on its line but a closing bracket or a separator. Comments that
+%% end the line are not counted in its width (report §11.6).
+trailing(#cursor{trivia = [#trivium{line = Line, column = Column, end_line = EndLine, kind = Kind,
+                                    text = Text} | Rest]} = Cursor,
+         Code, PreviousLine, EndsLine)
+  when Line =:= PreviousLine ->
+    Next = next_token(Cursor, Code),
+    {NextLine, NextColumn, _, _} = ern_lexer:position(Next),
+    case {Line, Column} < {NextLine, NextColumn} of
+        true ->
+            Apart = Kind =:= line orelse not is_opening_bracket(Cursor#cursor.previous),
+            Placed = iolist_to_binary([[space() || Apart], Text]),
+            Comment = case EndsLine of
+                          true -> {suffix, Placed};
+                          false -> {comment, Placed}
+                      end,
+            {More, Cursor1} = trailing(Cursor#cursor{trivia = Rest, last_line = EndLine,
+                                                     previous = Kind}, Code, EndLine, EndsLine),
+            After = [space() || not EndsLine, More =:= [],
+                                not is_tight_before(ern_lexer:symbol(Next))],
+            {[Comment, More, After], Cursor1};
+        false -> {[], Cursor}
+    end;
+trailing(Cursor, _Code, _PreviousLine, _EndsLine) ->
+    {[], Cursor}.
+
+%% Whether the next code token follows the cursor's comments on their line,
+%% each beginning where the one before it ended.
+are_followed_on_line(#cursor{trivia = [#trivium{end_line = EndLine} | Rest]} = Cursor, Code) ->
+    Cursor1 = Cursor#cursor{trivia = Rest},
+    case followed_on_line(EndLine, Cursor1, Code) of
+        {true, block} -> are_followed_on_line(Cursor1, Code);
+        {IsFollowed, Symbol} -> IsFollowed andalso Symbol =/= line andalso Symbol =/= eof
+    end.
+
+%% Report §11.6: whether what follows the token may begin the next line,
+%% an item, a statement, a body, a branch or a type's first alternative.
+is_followed_down(Symbol) ->
+    lists:member(Symbol, [',', ';', '{', '=', '<-', '->', then, 'else']).
 
 blank_before(#cursor{force_blank = true}, _Line, _Symbol) ->
     blank;

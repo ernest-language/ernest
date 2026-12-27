@@ -207,6 +207,17 @@ member_page_test() ->
     ?assertEqual(<<"## -M.Point\n\n```ernest\n-point : Point\n```\n\n">>,
                  unicode:characters_to_binary(Alone)).
 
+%% report §11.4, §11.2: a function that has the name of one the host gives
+%% every module is headed by its name, on its module's page and alone, as
+%% `:doc` writes it. A regression test: it was headed `M.module_info$`
+host_named_function_test() ->
+    Beam = compiled(['M'], "/// Info.\nexport fn module_info() : Int = 1\n"),
+    ?assertEqual([<<"## M.module_info">>],
+                 headings(unicode:characters_to_binary(ern_page:page(Beam, "m.ern")))),
+    {ok, Alone} = ern_page:declaration(Beam, <<"module_info">>, entry),
+    ?assertEqual(<<"## M.module_info\n\n```ernest\nM.module_info() : Int\n```\n\nInfo.\n\n">>,
+                 unicode:characters_to_binary(Alone)).
+
 %% report §11.4: a member of a type at an instance of it, a `+` that
 %% `geo.ern` declares on `Vec(Int)`, is headed by its operands' own type,
 %% the module's name before it, and its code block's line keeps the

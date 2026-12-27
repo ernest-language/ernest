@@ -421,6 +421,57 @@ shallow_heading_across_blank_lines_test() ->
     ?assertMatch({error, #diagnostic{code = 'shallow-heading', span = {8, 1, _}}},
                  ern_parser:parse_string(list_to_binary(Declaration))).
 
+%% report §11.4, §2.2: a line of `=` alone or of `-` alone, after at most
+%% three spaces and directly under a line that is not blank, whatever that
+%% line holds, is a heading of level one or two, refused at that line where
+%% a `#` or a `##` is, with a help of its own for a `-`, which is likely
+%% meant as a rule; a line after a fence, in a quote or after a list item's
+%% marker is none. A regression test: it passed, and the page got the
+%% heading
+setext_heading_level_test() ->
+    Refused = fun(Opener, Lines) ->
+                      Text = [[Opener, " ", Line, "\n"] || Line <- Lines],
+                      case ern_parser:parse_string(["fn a() = 1\n" || Opener =:= "///"]
+                                                   ++ [Text, "fn b() = 1\n"]) of
+                          {ok, _} ->
+                              none;
+                          {error, #diagnostic{code = 'shallow-heading', span = {Line, 1, _},
+                                              message = Message, help = Help}} ->
+                              {Line - length([Opener || Opener =:= "///"]), Message, Help}
+                      end
+              end,
+    ?assertEqual({4, "a heading of level 1 in a declaration's doc block, which the page's sections"
+                     " are",
+                  "write it `###` or deeper: each declaration is a section of level 2"},
+                 Refused("///", ["F.", "", "Setext", "======"])),
+    ?assertEqual({3, "a heading of level 2 in a declaration's doc block, which the page's sections"
+                     " are",
+                  "a `---` under a line makes the line a heading: write the heading `###` or"
+                  " deeper, or leave an empty line above a rule"},
+                 Refused("///", ["Some text,", "and more", "  ---  "])),
+    ?assertEqual({2, "a heading of level 1 in the module's doc block, which the page's title is",
+                  "write it `##` or deeper: the module's page has its title at level 1"},
+                 Refused("//!", ["Title", "="])),
+    ?assertEqual(none, Refused("//!", ["The module.", "", "Examples", "---"])),
+    [?assertMatch({Lines, {Line, _, _}}, {Lines, Refused("///", Lines)})
+     || {Line, Lines} <- [{2, ["F.", "-"]},
+                          {2, ["F.", "   =\t"]},
+                          {2, ["- a", "---"]},
+                          {2, ["### G", "---"]},
+                          {3, ["F.", "***", "---"]},
+                          {3, ["| a |", "| - |", "---"]},
+                          {2, ["    a", "---"]}]],
+    [?assertEqual({Lines, none}, {Lines, Refused("///", Lines)})
+     || Lines <- [["F.", "", "---", "G."],
+                  ["F.", " \t", "==="],
+                  ["---", "F."],
+                  ["F.", "```yaml", "a", "---", "```", "---"],
+                  ["F.", "    ---"],
+                  ["F.", "=== =="],
+                  ["F.", "- -"],
+                  ["> a", "> ---"],
+                  ["- # a"]]].
+
 %% report §2.2: the one reader of a doc block's fenced code, CommonMark's:
 %% a fence of three or more backticks or tildes after up to three spaces,
 %% its info string's first word its language, its content's lines without
@@ -1337,6 +1388,19 @@ doc_block_across_blank_lines_test() ->
                      constructors = [#constructor{fields = {named, [#field{doc = <<"x.">>}]}}]}],
                  declarations("type T = T(\n    /// x.\n\n    x : Int)")).
 
+%% report §2.2: a doc block above the `|` before a constructor documents
+%% the constructor, and one after the `|` does where none stands above it;
+%% a second is refused as any that documents nothing is. A regression test:
+%% it was refused as `expected a type name instead of a doc block`
+doc_blocks_beside_a_bar_test() ->
+    ?assertMatch([#type_declaration{constructors = [#constructor{}, #constructor{doc = <<"C.">>}]}],
+                 declarations("type T = B\n  |\n  /// C.\n  C")),
+    ?assertMatch({error, #diagnostic{span = {4, 3, _}, code = 'detached-doc-block',
+                                     message = "a doc block documents nothing here",
+                                     help = "a doc block stands directly above a top-level "
+                                            ++ _}},
+                 ern_parser:parse_string("type T = B\n  /// one\n  |\n  /// two\n  C\n")).
+
 %% report §2.2, §11.1: a doc block keeps the line each of its lines stands
 %% on, whatever blank lines and comments, a block comment among them, stand
 %% between its lines: the module's, a declaration's, a constructor's and a
@@ -1475,7 +1539,12 @@ juxtaposition_test() ->
     ?assertEqual("a call is written `f(x)`, and statements are separated by `;`",
                  help("fn g() = f x")),
     ?assertEqual("the integer `1` cannot follow an expression",
-                 expression_refusal("{ let a = f 1; a }")).
+                 expression_refusal("{ let a = f 1; a }")),
+    %% a module's name or a constructor's is a name there, no type's
+    ?assertEqual("the name `Io` cannot follow an expression",
+                 expression_refusal("{ let x = 1 Io.println(x) }")),
+    ?assertEqual("expected `:`, `=` or `<-` instead of the type name `Some`",
+                 expression_refusal("{ let x Some }")).
 
 %% report §2.5, §5.2, §11.5: an interpolation is an operand, and one
 %% directly after an expression is refused as a literal is
@@ -2595,11 +2664,11 @@ there_is_no_import_test() ->
     ?assertEqual({"expected a `use` or a declaration (`export`, `type`, `abstract`, `fn`, `let`,"
                   " `foreign`) instead of the name `import`", Help},
                  refusal_and_help("import List\nfn f() : Int = 1")),
-    ?assertEqual({"the type name `List` cannot follow an expression", Help},
+    ?assertEqual({"the name `List` cannot follow an expression", Help},
                  refusal_and_help("fn f() : Int = { import List; 1 }")),
     {error, #diagnostic{message = AtPrompt, help = PromptHelp}} =
         ern_parser:parse_statement("import List"),
-    ?assertEqual({"the type name `List` cannot follow an expression", Help},
+    ?assertEqual({"the name `List` cannot follow an expression", Help},
                  {AtPrompt, PromptHelp}),
     ?assertEqual({"the name `import` cannot follow an expression", Help},
                  expression_refusal_and_help("f() import List")),
@@ -2647,7 +2716,7 @@ there_is_no_open_test() ->
     ?assertEqual({"expected a `use` or a declaration (`export`, `type`, `abstract`, `fn`, `let`,"
                   " `foreign`) instead of the name `open`", Help},
                  refusal_and_help("open List\nfn f() : Int = 1")),
-    ?assertEqual({"the type name `List` cannot follow an expression", Help},
+    ?assertEqual({"the name `List` cannot follow an expression", Help},
                  refusal_and_help("fn f() : Int = { let open = 1; open List }")),
     ?assertEqual({"the name `open` cannot follow an expression", Help},
                  expression_refusal_and_help("f() open List")),
@@ -2663,7 +2732,7 @@ there_is_no_open_test() ->
 %% `open`, as it has where it stands alone. A regression test: `1 + import
 %% List` had the help for a call
 import_after_an_operator_test() ->
-    Refusal = "the type name `List` cannot follow an expression",
+    Refusal = "the name `List` cannot follow an expression",
     ?assertEqual({Refusal, "there is no `import`: a module is named where it is used, as"
                            " `List.map`"},
                  refusal_and_help("fn f() : Int = { let a = 1 + import List; a }")),
@@ -2871,7 +2940,7 @@ a_semicolon_after_a_clause_test() ->
 %% report §11.5, §5.9: a type name after a clause's body that begins no
 %% pattern, since what follows it parses as none, keeps the help of a call
 a_clause_start_that_is_no_pattern_test() ->
-    ?assertEqual({"the type name `B` cannot follow an expression",
+    ?assertEqual({"the name `B` cannot follow an expression",
                   "a call is written `f(x)`, and statements are separated by `;`"},
                  expression_refusal_and_help("match x {\n  A -> 1\n  B(=) -> 2\n}")).
 
@@ -2889,12 +2958,12 @@ a_clause_without_its_bar_test() ->
            " `p -> { a; b }`",
     Call = "a call is written `f(x)`, and statements are separated by `;`",
     Clauses = fun(First, Second) -> "match x {\n  " ++ First ++ "\n  " ++ Second ++ "\n}" end,
-    ?assertEqual({"the type name `None` cannot follow an expression", Help},
+    ?assertEqual({"the name `None` cannot follow an expression", Help},
                  expression_refusal_and_help(Clauses("Some(n) -> \"some\"", "None -> \"none\""))),
-    ?assertEqual({"the type name `None` cannot follow an expression", Help},
+    ?assertEqual({"the name `None` cannot follow an expression", Help},
                  refusal_and_help("fn f(x : Option(Int)) : Int = " ++
                                   Clauses("Some(n) -> n", "None -> 0"))),
-    ?assertEqual({"the type name `None` cannot follow an expression", Help},
+    ?assertEqual({"the name `None` cannot follow an expression", Help},
                  expression_refusal_and_help("receive {\n  Some(n) -> n\n  None -> 0\n}")),
     ?assertEqual({"the name `n` cannot follow an expression", Help},
                  expression_refusal_and_help(Clauses("1 -> 2", "n -> n"))),
@@ -2908,14 +2977,14 @@ a_clause_without_its_bar_test() ->
                  expression_refusal_and_help(Clauses("#(1, n) -> n", "#(_, _) -> 0"))),
     ?assertEqual({"expected `}` instead of `[`", Help},
                  expression_refusal_and_help(Clauses("[] -> 0", "[_] -> 1"))),
-    ?assertEqual({"the type name `None` cannot follow an expression", Help},
+    ?assertEqual({"the name `None` cannot follow an expression", Help},
                  expression_refusal_and_help(Clauses("Some(n) -> if n > 0 then 1 else 2",
                                                      "None -> 0"))),
-    ?assertEqual({"the type name `None` cannot follow an expression", Help},
+    ?assertEqual({"the name `None` cannot follow an expression", Help},
                  expression_refusal_and_help(Clauses("Some(n) -> fn() = n", "None -> fn() = 0"))),
     ?assertEqual({"expected `}` instead of `_`", Help},
                  expression_refusal_and_help(Clauses("Some(n) -> fn() = n", "_ -> fn() = 0"))),
-    ?assertEqual({"the type name `B` cannot follow an expression", Help},
+    ?assertEqual({"the name `B` cannot follow an expression", Help},
                  expression_refusal_and_help("receive {\n  A -> 1\n  | after 10 -> 2\n"
                                              "  B -> 3\n}")),
     ?assertEqual({"the name `end` cannot follow an expression",
@@ -2943,7 +3012,7 @@ a_clause_without_its_bar_test() ->
                  expression_refusal_and_help(Clauses("Some(n) -> return", "0"))),
     ?assertEqual({"the name `n` cannot follow an expression", Call},
                  expression_refusal_and_help("match x { Some(n) -> show n }")),
-    ?assertEqual({"the type name `None` cannot follow an expression", Help},
+    ?assertEqual({"the name `None` cannot follow an expression", Help},
                  expression_refusal_and_help("match x { Some(n) -> n None -> 0 }")),
     ?assertEqual({"the integer `2` cannot follow an expression", Help},
                  expression_refusal_and_help("match x { 1 -> 10 2 -> 20 }")),
@@ -2953,7 +3022,7 @@ a_clause_without_its_bar_test() ->
                  expression_refusal_and_help("match x { 1 -> 2 3 or 4 -> 5 }")),
     ?assertEqual({"the name `n` cannot follow an expression", Help},
                  expression_refusal_and_help("match x { 1 -> 2 n when n > 0 -> 3 }")),
-    ?assertEqual({"the type name `Some` cannot follow an expression", Help},
+    ?assertEqual({"the name `Some` cannot follow an expression", Help},
                  expression_refusal_and_help("receive { None -> 0 Some(#(a, [b])) -> b }")),
     ?assertEqual({"expected `}` instead of `_`", Help},
                  expression_refusal_and_help("match x { 1 -> 2 _ -> 3 }")),
@@ -2963,7 +3032,7 @@ a_clause_without_its_bar_test() ->
                  expression_refusal_and_help("match x { 1 -> 2 [_] -> 3 }")),
     ?assertEqual({"the name `n` cannot follow an expression", Call},
                  expression_refusal_and_help("match x {\n  Some(m) -> show\n  n\n}")),
-    ?assertEqual({"the type name `None` cannot follow an expression", Call},
+    ?assertEqual({"the name `None` cannot follow an expression", Call},
                  expression_refusal_and_help("match x { Some(n) -> n None + 0 }")),
     ?assertEqual({"expected `}` instead of `_`", undefined},
                  expression_refusal_and_help("match x { 1 -> 2 _ }")),
@@ -3506,13 +3575,13 @@ a_use_out_of_place_test() ->
                       refusal_and_help("fn f() = {" ++ Gap ++ "1" ++ Gap ++ "use A.B" ++ Gap
                                        ++ "}"))
      end || Gap <- [" ", "\n"]],
-    ?assertEqual({"the type name `A` cannot follow an expression", Placed},
+    ?assertEqual({"the name `A` cannot follow an expression", Placed},
                  refusal_and_help("fn f() = {\n    use A.B;\n    1\n}")),
-    ?assertEqual({"the type name `A` cannot follow an expression", Placed},
+    ?assertEqual({"the name `A` cannot follow an expression", Placed},
                  expression_refusal_and_help("{ 1; use A; 2 }")),
-    ?assertEqual({"the type name `A` cannot follow an expression", Placed},
+    ?assertEqual({"the name `A` cannot follow an expression", Placed},
                  expression_refusal_and_help("1 + use A")),
-    ?assertEqual({"the type name `Lib` cannot follow an expression", Placed},
+    ?assertEqual({"the name `Lib` cannot follow an expression", Placed},
                  refusal_and_help("let x = use Lib.Box")),
     ?assertMatch({error, #diagnostic{span = {1, 13, _}, help = Placed, misplaced_use = true}},
                  ern_parser:parse_string("let x = use Lib.Box")),
@@ -3540,7 +3609,7 @@ import_before_a_namespace_test() ->
     ?assertEqual(Import, help("-import Libsodium.SecretBox")),
     ?assertEqual("there is no `open`: write `use A.B.C`, and `C` then names it",
                  help("open A.B.C")),
-    ?assertEqual({"the type name `Libsodium` cannot follow an expression", Import},
+    ?assertEqual({"the name `Libsodium` cannot follow an expression", Import},
                  expression_refusal_and_help("import Libsodium.SecretBox")),
     %% report §11.5: the help that writes a `use` holds its target, for the
     %% shell to write the `:load` first, at the prompt and where a
@@ -3568,7 +3637,7 @@ alias_before_a_namespace_test() ->
                   " `foreign`) instead of the name `alias`", Alias},
                  refusal_and_help("alias Libsodium.SecretBox\n\nfn f() = 1")),
     ?assertEqual(Alias, help("fn f() = 1\nalias Libsodium.SecretBox")),
-    ?assertEqual({"the type name `Libsodium` cannot follow an expression", Alias},
+    ?assertEqual({"the name `Libsodium` cannot follow an expression", Alias},
                  expression_refusal_and_help("alias Libsodium.SecretBox")),
     {error, #diagnostic{help = StatementHelp}} =
         ern_parser:parse_statement("alias Libsodium.SecretBox"),
@@ -3576,6 +3645,30 @@ alias_before_a_namespace_test() ->
     ?assertEqual(undefined, help("alias SecretBox")),
     ?assertEqual("a call is written `f(x)`, and statements are separated by `;`",
                  help("fn f() = { alias A.B; 1 }")).
+
+%% report §11.5, §3.12: an alias written without its `type`, where a
+%% declaration stands, after one and at the start of an input, and a `type`
+%% whose body is a function type or a tuple type, have the help that writes
+%% `type alias`, with the name and the parameters as written; an `alias`
+%% without a `=` has none, and neither has a `(` that begins neither type
+type_alias_written_otherwise_test() ->
+    Callback = "a type alias is written `type alias Callback = ...`",
+    Pair = "a type alias is written `type alias Pair(a, b) = ...`",
+    ?assertEqual({"expected a `use` or a declaration (`export`, `type`, `abstract`, `fn`, `let`,"
+                  " `foreign`) instead of the name `alias`", Callback},
+                 refusal_and_help("alias Callback = (Int) -> Int")),
+    ?assertEqual(Callback, help("fn f() = 1\nexport alias Callback = Int")),
+    ?assertEqual({"the name `alias` cannot follow an expression", Pair},
+                 refusal_and_help("fn f() = 1\nalias Pair(a, b) = #(a, b)")),
+    ?assertEqual({"the name `Callback` cannot follow an expression", Callback},
+                 expression_refusal_and_help("alias Callback = (Int) -> Int")),
+    ?assertEqual({"expected a type name instead of `(`", Callback},
+                 refusal_and_help("type Callback = (Int) -> Int")),
+    ?assertEqual({"expected a type name instead of `#(`", Pair},
+                 refusal_and_help("export type Pair(a, b) = #(a, b)")),
+    ?assertEqual(undefined, help("alias Callback")),
+    ?assertEqual({"expected a type name instead of `(`", undefined},
+                 refusal_and_help("type Shape = (Circle | Square)")).
 
 %% report §11.5: the name `alias` after a declaration's body, on its line
 %% or the next, before no type names joined by `.`, has the help any other

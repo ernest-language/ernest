@@ -365,13 +365,22 @@ follow, `x + /* a */ // b', is trailing too."
 Return non-nil when there is one."
   (let ((found nil))
     (while (and (not found) (zerop (forward-line step)))
-      (unless (or (ernest--line-empty-p)
-                  (save-excursion
-                    (back-to-indentation)
-                    (or (looking-at-p "//")
-                        (nth 8 (syntax-ppss (point))))))
-        (setq found t)))
+      (setq found (not (ernest--no-code-p))))
     found))
+
+(defun ernest--no-code-p ()
+  "Whether this line is empty, or comments alone, or begins inside one.
+A line that begins inside a string is no code either.  Code that follows
+a comment of several lines on its last line begins where the comment
+does."
+  (save-excursion
+    (back-to-indentation)
+    (let ((none (nth 8 (syntax-ppss (point)))))
+      (while (and (not none) (not (setq none (eolp))) (forward-comment 1))
+        ;; a `//' comment ends at the start of the line after it
+        (setq none (bolp))
+        (skip-chars-forward " \t"))
+      none)))
 
 (defun ernest--previous-code-line ()
   "Move to the previous line holding code, and return non-nil when there is one."
@@ -480,19 +489,20 @@ on a line of its own where it does not fit beside them (report §11.6)."
 
 (defun ernest--head-equals-column (open)
   "The column of the head's `=' this line opens with, or nil.
-A line opening with a lone `=' after a line whose code ends in a `//'
-comment, where the construct that line belongs to inside OPEN begins
+A line opening with a lone `=' after a line that a comment ends,
+where the construct that line belongs to inside OPEN begins
 with a head whose `=' is not yet written, a declaration's, a local
 function's, a `let''s or a lambda's, holds the head's `=', which `ern
 format' puts in the column the head began in (report §11.6)."
   (save-excursion
     (back-to-indentation)
     (when (and (looking-at-p "=\\(?:[^=]\\|$\\)")
+               (not (ernest--after-separator-p))
                (ernest--previous-code-line)
                (save-excursion
                  (goto-char (ernest--code-line-end))
                  (skip-chars-forward " \t")
-                 (looking-at-p "//")))
+                 (looking-at-p "/[/*]")))
       (let ((end (ernest--code-line-end)))
         (ernest--climb open)
         (back-to-indentation)
@@ -854,9 +864,10 @@ regexps here match it whatever `case-fold-search' the user has."
        ;; line's indentation is the author's business
        ((nth 3 state) nil)
        ((nth 4 state) nil)
-       ;; a comment goes where the code it introduces goes; before a
-       ;; closing bracket it stays with the content it follows
-       ((and (looking-at-p "//")
+       ;; a line of comments alone goes where the code it introduces goes;
+       ;; before a closing bracket it stays with the content it follows
+       ((and (looking-at-p "/[/*]")
+             (ernest--no-code-p)
              (save-excursion
                (and (ernest--next-code-line) (not (ernest--closer-p)))))
         (save-excursion (ernest--next-code-line) (ernest-calculate-indent)))
@@ -993,11 +1004,15 @@ not to this one."
 (defconst ernest--format-name "[a-z_][A-Za-z0-9_]*"
   "A field's name, which `ern format' writes as a pun where its value is it.")
 
+(defconst ernest--format-opener "//!\\|///\\(?:[^/]\\|$\\)"
+  "A doc line's opener (report §2.2).")
+
 (defun ernest-format-buffer ()
   "Lay out the buffer as `ern format' does, keeping point on its text.
-Only the white space that differs is replaced, and a field given by
-its own name, `seen = seen', is written `=seen' (report §11.6), so
-point, the mark and every window stay where they were in the text.
+Only the white space that differs is replaced, in a doc example with
+the openers of the lines it breaks, and a field given by its own name,
+`seen = seen', is written `=seen' (report §11.6), so point, the mark
+and every window stay where they were in the text.
 A buffer that does not parse is left as it is, and the formatter's
 diagnostic is shown in the buffer `*ern format*'."
   (interactive)
@@ -1025,11 +1040,12 @@ diagnostic is shown in the buffer `*ern format*'."
 
 (defun ernest--format-apply (out)
   "Make the buffer's text the text of the buffer OUT, the formatter's.
-The two hold the same characters but for white space and the pun, so
-both are walked together, and each run of white space that differs is
-replaced, and each field given by its own name that OUT writes as a
-pun.  Anything else that differs is an error, and the buffer is left as
-it was."
+The two hold the same characters but for white space, the openers of a
+doc block's lines (`ernest--format-skip-space') and the pun, so both are
+walked together, and each run of white space that differs is replaced,
+and each field given by its own name that OUT writes as a pun.
+Anything else that differs is an error, and the buffer is left as it
+was."
   (let ((word (concat "^" ernest--format-space))
         (edits nil))
     (save-excursion
@@ -1038,8 +1054,11 @@ it was."
       ;; a run of white space, which may differ, then a run of the rest,
       ;; which may not but for a pun
       (while (let ((start (point))
-                   (want (ernest--format-take out ernest--format-space)))
-               (skip-chars-forward ernest--format-space)
+                   (want (with-current-buffer out
+                           (let ((start (point)))
+                             (ernest--format-skip-space)
+                             (buffer-substring-no-properties start (point))))))
+               (ernest--format-skip-space)
                (unless (string= (buffer-substring-no-properties start (point)) want)
                  (push (list start (point) want) edits))
                (not (and (eobp) (with-current-buffer out (eobp)))))
@@ -1066,14 +1085,35 @@ it was."
       (dolist (edit edits)
         (apply #'ernest--format-replace edit)))))
 
+(defun ernest--format-skip-space ()
+  "Move past white space, and in a doc block past its next lines' openers.
+`ern format' breaks and joins the lines of a doc example (report §11.6),
+so a line break inside a doc block goes with the `///' or the `//!' that
+opens the line after it.  A doc block's first opener is no white space,
+since its line before is none of its block's."
+  (let ((more t))
+    (while more
+      (let ((start (point)))
+        (skip-chars-forward ernest--format-space)
+        (setq more (and (looking-at-p ernest--format-opener)
+                        (let ((opener (buffer-substring-no-properties (point) (+ (point) 3))))
+                          (and (> (line-beginning-position) start)
+                               (save-excursion
+                                 (goto-char start)
+                                 (beginning-of-line)
+                                 (looking-at-p (concat "[ \t]*" opener)))))))
+        (when more
+          (forward-char 3))))))
+
 (defun ernest--format-pun (out)
   "The edit that writes the field at point as the pun at point in OUT.
 The field is a name, `=' and the name again, white space between them,
-and OUT holds `=' and the name (report §11.6).  The edit is a list of
-the field's start, its end and the pun, and point in OUT is left past
-the pun; nil where the two are not so."
+a doc line's opener after a line break among it, and OUT holds `=' and
+the name (report §11.6).  The edit is a list of the field's start, its
+end and the pun, and point in OUT is left past the pun; nil where the
+two are not so."
   (let ((case-fold-search nil)
-        (space (concat "[" ernest--format-space "]*")))
+        (space (concat "\\(?:\n[ \t]*//[/!]\\|[" ernest--format-space "]\\)*")))
     (and (not (ernest--format-name-char-p (char-before)))
          (looking-at (concat "\\(" ernest--format-name "\\)" space "=" space "\\1"))
          (not (ernest--format-name-char-p (char-after (match-end 0))))
@@ -1090,13 +1130,6 @@ the pun; nil where the two are not so."
 (defun ernest--format-name-char-p (char)
   "Whether CHAR may stand in a name, so that a name does not end before it."
   (and char (or (<= ?a char ?z) (<= ?A char ?Z) (<= ?0 char ?9) (eq char ?_))))
-
-(defun ernest--format-take (out chars)
-  "The run of CHARS at point in the buffer OUT, with point left past it."
-  (with-current-buffer out
-    (let ((start (point)))
-      (skip-chars-forward chars)
-      (buffer-substring-no-properties start (point)))))
 
 (defun ernest--format-replace (start end want)
   "Make the text from START to END WANT, changing only what differs.

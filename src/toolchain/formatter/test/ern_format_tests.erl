@@ -224,6 +224,20 @@ result_type_on_one_line_test() ->
     fixed(["fn parse(tokens : List(Token)) : Either(ParseError, #(Expression, List(Token))) =",
            "    go(tokens)"]).
 
+%% report §11.6: a head whose line a comment ends fits as any other does,
+%% the comment not counted. A regression test: its brackets broke, though
+%% they fit
+head_before_a_comment_test() ->
+    fixed(["fn f(alpha : Int, beta : Int) : Int // c",
+           "=",
+           "    alpha + beta",
+           "",
+           "fn g() = {",
+           "    let #(a, b) // c",
+           "    = f(1, 2);",
+           "    a",
+           "}"]).
+
 %% report §11.6: a head too long for one line breaks between its
 %% parameters, and its result type stays after the closing parenthesis
 %% where that line still holds the `=`, and a block body's `{` with it
@@ -1479,35 +1493,39 @@ long_line(Size) ->
                               || Index <- lists:seq(1, Size div 8)]),
     iolist_to_binary(["fn f() : List(Int) = [", Items, "]\n"]).
 
-%% report §11.6, §5.7: a chain of one operator is laid out in time that
-%% grows with its operands and not with their square: a function whose
-%% body is a chain of `<>` of strings, of `|>` of calls or of `+` of
-%% integers, of 1,000 operands and of 4,000, takes under eight times the
-%% host's count of reductions at four times the operands. A regression
-%% test: each operand's first token was found by a walk down the chain to
-%% its first operand, and the operands gathered by copying those before
-%% each, so the work grew about N times.
+%% report §11.6, §5.7: a chain of the operators of one level is laid out in
+%% time that grows with its operands and not with their square: a function
+%% whose body is a chain of `<>` of strings, of `|>` of calls, of `+` of
+%% integers or of `+` and `-` in turn, of 1,000 operands and of 4,000,
+%% takes under eight times the host's count of reductions at four times the
+%% operands. A regression test: each operand's first token was found by a
+%% walk down the chain to its first operand, and the operands gathered by
+%% copying those before each, so the work grew about N times; and each of
+%% `+` and `-` in turn kept a group of its own.
 chain_without_a_square_test_() ->
     {timeout, 60, fun() ->
                       Over = [{Operator, One, Four}
-                              || Operator <- ["<>", "|>", "+"],
+                              || Operator <- ["<>", "|>", "+", "+ -"],
                                  One <- [format_reductions(chain(Operator, 1000))],
                                  Four <- [format_reductions(chain(Operator, 4000))],
                                  Four >= 8 * One],
                       ?assertEqual([], Over)
                   end}.
 
-%% A function whose body is a chain of Operator of Count operands after the
-%% first, each on a line of its own, as the layout writes it.
+%% A function whose body is a chain of Operator, or of the operators it
+%% names in turn, of Count operands after the first, each on a line of its
+%% own, as the layout writes it.
 chain(Operator, Count) ->
     {Head, Operand} = case Operator of
                           "<>" -> {"fn f() : String =\n    \"0\"",
                                    fun(Index) -> ["\"", integer_to_list(Index), "\""] end};
                           "|>" -> {"fn f(n : Int) : Int =\n    n",
                                    fun(Index) -> ["inc(", integer_to_list(Index), ")"] end};
-                          "+" -> {"fn f(n : Int) : Int =\n    n", fun integer_to_list/1}
+                          _ -> {"fn f(n : Int) : Int =\n    n", fun integer_to_list/1}
                       end,
-    iolist_to_binary([Head, [["\n        ", Operator, " ", Operand(Index)]
+    Turns = list_to_tuple(string:lexemes(Operator, " ")),
+    iolist_to_binary([Head, [["\n        ", element(Index rem tuple_size(Turns) + 1, Turns), " ",
+                              Operand(Index)]
                              || Index <- lists:seq(1, Count)], "\n"]).
 
 %% The reductions of laying out Text.
@@ -1622,31 +1640,176 @@ block_comment_before_separator_test() ->
             ["fn f(x) = {", "    let y = g(x /* a */ , x /* b */);", "    y /* c */ ;", "    y",
              "}"]).
 
-%% report §11.6: a comment after an opening brace is one space from it, and
-%% the brace keeps its place, as after a line comment
+%% report §11.6: a comment after an opening brace that shares its line with
+%% the statement after it stays beside the statement, one that ends the
+%% brace's line ends it, a space from the brace, and the brace keeps its
+%% place
 comment_after_brace_test() ->
+    laid_as(["fn f(m) =",
+             "    List.each(m, fn(x) = {",
+             "        /* c */ h(x);",
+             "        g(x)",
+             "    })"],
+            ["fn f(m) = List.each(m, fn(x) = { /* c */ h(x); g(x) })"]),
     laid_as(["fn f(m) =",
              "    List.each(m, fn(x) = { /* c */",
              "        h(x);",
              "        g(x)",
              "    })"],
-            ["fn f(m) = List.each(m, fn(x) = { /* c */ h(x); g(x) })"]),
+            ["fn f(m) = List.each(m, fn(x) = { /* c */", "h(x); g(x) })"]),
     fixed(["fn f(m) =",
            "    List.each(m, fn(x) = { // c",
            "        h(x);",
            "        g(x)",
            "    })"]).
 
+%% report §11.6: a block comment that shares its line with what follows
+%% stays beside it, after a `,`, a `;`, a `=`, a `<-`, an arrow, a `then`,
+%% an `else` or a type's `=`, and goes with it to the next line where the
+%% layout breaks there. A regression test: it was tied to the token before
+%% it and labeled the wrong argument, and it was counted in the line's
+%% width once and not again, so a second layout moved what the first had
+%% written
+comment_beside_what_follows_test() ->
+    laid_as(["fn start() =",
+             "    Http.get(\"http://example.com/a/long/address/indeed/that/is/long\",",
+             "             /* retries */ 3,",
+             "             /* timeout in ms */ 5000)"],
+            ["fn start() = Http.get(\"http://example.com/a/long/address/indeed/that/is/long\","
+             " /* retries */ 3, /* timeout in ms */ 5000)"]),
+    Long = fun(Char, Count) -> lists:duplicate(Count, Char) end,
+    laid_as(["fn f() =",
+             "    run([" ++ Long($a, 40) ++ ", " ++ Long($b, 35) ++ "],",
+             "        /* seconds */ limit)"],
+            ["fn f() = run([" ++ Long($a, 40) ++ ", " ++ Long($b, 35)
+             ++ "], /* seconds */ limit)"]),
+    laid_as(["fn g(x) = {",
+             "    let y = /* why */ x;",
+             "    /* how */ let z <- /* what */ h(y);",
+             "    match z {",
+             "        Some(a) ->",
+             "            /* a",
+             "   note */ /* on it */ a",
+             "      | None -> /* none */ {",
+             "            0",
+             "        }",
+             "    }",
+             "}"],
+            ["fn g(x) = { let y = /* why */ x; /* how */ let z <- /* what */ h(y); match z {"
+             " Some(a) -> /* a\n   note */ /* on it */ a | None -> /* none */ { 0 } } }"]),
+    laid_as(["fn i(x) =",
+             "    /* c */ if x then",
+             "        /* one */ " ++ Long($a, 50),
+             "    else",
+             "        /* two */ " ++ Long($b, 40)],
+            ["fn i(x) = /* c */ if x then /* one */ " ++ Long($a, 50) ++ " else /* two */ "
+             ++ Long($b, 40)]),
+    fixed(["fn j(x) =",
+           "    if x then /* one */ {",
+           "        1",
+           "    } else /* two */ {",
+           "        2",
+           "    }"]),
+    laid_as(["type T =",
+             "    /* one */ " ++ [$A | Long($a, 40)] ++ "(Int)",
+             "  | /* two */ " ++ [$B | Long($b, 40)] ++ "(Int)"],
+            ["type T = /* one */ " ++ [$A | Long($a, 40)] ++ "(Int) | /* two */ "
+             ++ [$B | Long($b, 40)] ++ "(Int)"]).
+
+%% report §11.6: a block comment before an operator, an `else`, a bar or a
+%% closing brace stays beside what stands before it, and is not counted in
+%% the width of a line that the layout ends after it, but in one that goes
+%% on
+comment_before_a_break_test() ->
+    Long = fun(Char, Count) -> lists:duplicate(Count, Char) end,
+    laid_as(["fn f(x) =",
+             "    g(" ++ Long($a, 45) ++ ", " ++ Long($b, 45) ++ ") /* one */",
+             "        |> h /* two */"],
+            ["fn f(x) = g(" ++ Long($a, 45) ++ ", " ++ Long($b, 45)
+             ++ ") /* one */ |> h /* two */"]),
+    laid_as(["fn f(x) = {",
+             "    g(" ++ Long($a, 45) ++ ", " ++ Long($b, 45) ++ ") /* one */",
+             "}"],
+            ["fn f(x) = { g(" ++ Long($a, 45) ++ ", " ++ Long($b, 45) ++ ") /* one */ }"]),
+    laid_as(["fn f(x) = {",
+             "    g(" ++ Long($a, 45) ++ ",",
+             "      " ++ Long($b, 45) ++ ") /* one */;",
+             "    x",
+             "}"],
+            ["fn f(x) = { g(" ++ Long($a, 45) ++ ", " ++ Long($b, 45) ++ ") /* one */; x }"]),
+    fixed(["fn f(x) =", "    " ++ Long($a, 84) ++ " /* a */ + 1"]),
+    laid_as(["fn f(x) =", "    " ++ Long($a, 85) ++ " /* a */", "        + 1"],
+            ["fn f(x) = " ++ Long($a, 85) ++ " /* a */ + 1"]).
+
+%% report §11.6: a comment in each of 16 forms before each token of each
+%% production is laid out among the tokens it was among, every comment and
+%% token once and in order, and what the layout wrote is laid out already.
+%% A regression test: a comment after a `,` was counted in the width of the
+%% line before it, and a second layout did not count it
+comment_at_every_token_test_() ->
+    {timeout, 60,
+     fun() ->
+         Forms = [" /* c */ ", "/* c */", " /* c */\n", "\n/* c */ ", "\n/* c */\n", " // c\n",
+                  "\n// c\n", "\n\n// c\n\n", " /* c\nd */ ", " /* c */ /* d */ ",
+                  " /* c */ // d\n", "\n/* c */ /* d */\n", " // c\n// d\n", "\n/* c */ // d\n",
+                  " /* c */\n/* d */ ", " /* c\nd */\n"],
+         ?assertEqual([], [{Form, Commented}
+                           || Text <- productions(),
+                              {ok, Laid} <- [ern_format:format(Text)],
+                              Place <- token_places(Laid), Form <- Forms,
+                              Commented <- [commented(Laid, Place, Form)],
+                              not is_laid_once(Commented)])
+     end}.
+
+%% Modules that hold the productions that break, with lines that a
+%% comment's width, counted or not, puts on either side of the 100 columns.
+productions() ->
+    Long = fun(Char, Count) -> lists:duplicate(Count, Char) end,
+    [iolist_to_binary(Text)
+     || Text <- ["use Net.Http use Io let x = 1 type alias Pair(a) = #(a, a)",
+                 "type Shape = Circle(r : Float) | Two(a : Int, b : Int) derives equality",
+                 "foreign fn open(a : String, b : Int) : Socket receiving Int = \"mod:fun\"",
+                 "fn area(shape : Shape, #(x, y) as p : #(Int, Int)) : Float needs a.show = {"
+                 " let Two(=a, b = c) = shape; let z <- f(1); a }",
+                 "fn f(shape) = match shape {"
+                 " Circle(r = 0.0) or Circle(r = 1.0) when r > 2 && !x -> -r"
+                 " | [] or x :: y -> <<a:size(8)-unsigned, b>>"
+                 " | Two(=a, b = _) -> if a then b else if c then { d } else e }",
+                 ["fn f() = xs |> f(fn(x) = { x + 1 }, \"", Long($t, 80), "\") |> (g(2))"],
+                 ["fn f(a) = g([", Long($a, 40), ", ", Long($b, 44), "], a)"],
+                 ["fn f(a) = { g(", Long($a, 40), ", ", Long($b, 46), "); a }"],
+                 "fn f() = receive { x -> 1 | after 10 -> f(#(1, [2, 3]), `a\nb`) }"]].
+
+%% Where each token of an ASCII Text begins, in bytes from its start.
+token_places(Text) ->
+    {ok, Tokens} = ern_lexer:tokenize(Text, []),
+    {Starts, _} = lists:mapfoldl(fun(Line, Start) -> {Start, Start + byte_size(Line) + 1} end, 0,
+                                 binary:split(Text, <<"\n">>, [global])),
+    [lists:nth(Line, Starts) + Column - 1
+     || Token <- Tokens, {Line, Column, _, _} <- [ern_lexer:position(Token)]].
+
+commented(Text, Place, Comment) ->
+    <<Before:Place/binary, After/binary>> = Text,
+    iolist_to_binary([Before, Comment, After]).
+
+%% Whether Text is laid out with its tokens and comments as they were, and
+%% the layout to itself.
+is_laid_once(Text) ->
+    {ok, Laid} = ern_format:format(Text),
+    punned(lexed(Laid)) =:= punned(lexed(Text)) andalso ern_format:format(Laid) =:= {ok, Laid}.
+
 %% report §11.6: a block after a head's `=`, a `then`, an `else` or an
 %% arrow whose line a comment ends begins the next line a step in, as any
-%% other body there does, and what follows its closing brace with it
+%% other body there does, and the `else` after it begins a line at its
+%% `if`'s
 block_after_comment_test() ->
     laid_as(["fn h(x) =",
              "    if x then // why",
              "        {",
              "            1",
-             "        } else",
-             "            2"],
+             "        }",
+             "    else",
+             "        2"],
             ["fn h(x) =", "    if x then // why", "    {", "        1", "    } else 2"]),
     fixed(["fn g() = // c",
            "    {",
@@ -1667,8 +1830,9 @@ block_after_comment_test() ->
            "        // above",
            "        {",
            "            1",
-           "        } else",
-           "            2",
+           "        }",
+           "    else",
+           "        2",
            "",
            "fn m(x) =",
            "    match x {",
@@ -1680,6 +1844,133 @@ block_after_comment_test() ->
            "      | _ ->",
            "            3",
            "    }"]).
+
+%% report §11.6: the branches of an `else if` chain stand at one column
+%% where a comment ends the line of each `then`, 40 of them as one. A
+%% regression test: each `else` stood a step further in, with the block
+%% before it, so that the layout grew with the square of the branches
+commented_branches_test() ->
+    Branch = fun(Index) ->
+                 ["x == " ++ integer_to_list(Index) ++ " then // none",
+                  "        {",
+                  "            0",
+                  "        }"]
+             end,
+    [First | Later] = [Branch(Index) || Index <- lists:seq(1, 40)],
+    fixed(["fn f(x) ="]
+          ++ ["    if " ++ hd(First) | tl(First)]
+          ++ lists:append([["    else if " ++ hd(Lines) | tl(Lines)] || Lines <- Later])
+          ++ ["    else", "        1"]).
+
+%% report §11.6: a line ends where a token or a comment of several lines
+%% holds a line break, so what holds one stays on no line whole: an
+%% operator's expression, a bracket or an `if` around it breaks, whatever
+%% follows it. A regression test: the first line was taken for the whole,
+%% so that a `match` after it was laid out on one line, which ended the job
+%% in an internal error, and an `if` over several lines kept its `then` and
+%% its `else`
+token_of_several_lines_test() ->
+    laid_as(["fn f(x) =",
+             "    if x",
+             "        == `one",
+             "two` then",
+             "        g()",
+             "    else match x {",
+             "        A -> {",
+             "            a();",
+             "            b()",
+             "        }",
+             "      | B ->",
+             "            2",
+             "    }"],
+            ["fn f(x) = if x == `one",
+             "two` then g() else match x { A -> { a(); b() } | B -> 2 }"]),
+    laid_as(["fn f(x) =",
+             "    if (/* why",
+             "  so */ x) then",
+             "        g()",
+             "    else match x {",
+             "        A -> 1",
+             "      | B -> 2",
+             "    }"],
+            ["fn f(x) = if (/* why", "  so */ x) then g() else match x { A -> 1 | B -> 2 }"]),
+    laid_as(["fn f(x) =",
+             "    Io.println(`one",
+             "two`)",
+             "        |> g(fn(y) = match y {",
+             "            A -> 1",
+             "          | B -> 2",
+             "        })"],
+            ["fn f(x) = Io.println(`one", "two`) |> g(fn(y) = match y { A -> 1 | B -> 2 })"]),
+    laid_as(["fn f(x) =",
+             "    `one",
+             "two`",
+             "        <> match y {",
+             "            A -> 1",
+             "          | B -> 2",
+             "        }"],
+            ["fn f(x) = `one", "two` <> match y { A -> 1 | B -> 2 }"]),
+    laid_as(["fn f(x) =",
+             "    if x then",
+             "        Io.println(`one",
+             "two`)",
+             "    else {",
+             "        a();",
+             "        b()",
+             "    }"],
+            ["fn f(x) = if x then Io.println(`one", "two`) else { a(); b() }"]),
+    laid_as(["fn f(x) =", "    g(h(x, 1),", "      `one", "two`)"],
+            ["fn f(x) = g(h(x, 1), `one", "two`)"]),
+    fixed(["let usage = `one", "two`"]).
+
+%% report §11.6: the body after a `let`'s `=` begins the next line where
+%% the first line of a raw string would pass the 100 columns after it. A
+%% regression test: the string's last line was measured
+first_line_of_a_text_test() ->
+    Wide = lists:duplicate(80, $a),
+    laid_as(["fn f() = {",
+             "    let usageOfTheProgram =",
+             "        `" ++ Wide,
+             "b`;",
+             "    usageOfTheProgram",
+             "}"],
+            ["fn f() = { let usageOfTheProgram = `" ++ Wide, "b`; usageOfTheProgram }"]).
+
+%% report §11.6: a line of 100 columns fits, whatever begins the next: a
+%% clause's head whose arrow ends at the last column keeps its pattern on
+%% its line. A regression test: the space a body on that line would have
+%% had before it was counted
+line_of_100_columns_test() ->
+    Pattern = fun(Count) -> "Pair(" ++ lists:duplicate(Count, $a) ++ ", b)" end,
+    fixed(["fn f(x) =",
+           "    match x {",
+           "        " ++ Pattern(80) ++ " ->",
+           "            1",
+           "    }"]),
+    laid_as(["fn f(x) =",
+             "    match x {",
+             "        Pair(" ++ lists:duplicate(81, $a) ++ ",",
+             "             b) -> 1",
+             "    }"],
+            ["fn f(x) = match x { " ++ Pattern(81) ++ " -> 1 }"]).
+
+%% report §11.6, §2.6: an operator's expression that does not fit breaks
+%% before each operator of its loosest level, `+` and `-` alike, and one
+%% that binds more tightly stays with its operand. A regression test: it
+%% broke before one of the two
+operators_of_one_level_test() ->
+    Long = fun(Char, Count) -> lists:duplicate(Count, Char) end,
+    laid_as(["fn f() =",
+             "    " ++ Long($a, 40) ++ " * 2",
+             "        + " ++ Long($b, 30),
+             "        - " ++ Long($c, 30)],
+            ["fn f() = " ++ Long($a, 40) ++ " * 2 + " ++ Long($b, 30) ++ " - " ++ Long($c, 30)]).
+
+%% report §11.6, §2.2: a block comment of several lines loses the carriage
+%% return at the end of each, as every other line does
+comment_carriage_return_test() ->
+    ?assertEqual({ok, <<"/* x\n   y */\nfn f() =\n    1\n">>},
+                 ern_format:format(<<"/* x\r\n   y */\r\nfn f() =\r\n    1\r\n">>)).
 
 %% report §11.6: an `if` after a `then` begins the next line, and a branch
 %% that opens a brace stays beside its `then` or `else`, `then match x {`

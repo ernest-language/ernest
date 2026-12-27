@@ -5,19 +5,20 @@
 %% Appendix A's grammar decides. Errors are thrown and returned as
 %% {error, #diagnostic{}}.
 %%
-%% A trial parse, whose refusal is caught, after which the parser goes on
-%% from the token the trial began at, decides two things only. Report §11.2: where
-%% a doc example's body begins (is_example_declaration/1). Report §11.5:
-%% which refusal to report and with which help (earlier_error/3,
-%% is_block_let/2, is_clause_start/1, specs_to_end/1). No tree a module
+%% A trial parse reads ahead, and the parser goes on from the token the
+%% trial began at. A trial decides where a doc example's body begins
+%% (report §11.2, is_example_declaration/1), and which refusal to report
+%% and with which help (report §11.5, earlier_error/3, is_block_let/2,
+%% is_clause_start/1, is_alias_body/1, specs_to_end/1). No tree a module
 %% parses to is chosen so.
+%%
 %% Every node's span runs from its first token to the end of the token
 %% before the rest, set by spanned/1.
 -module(ern_parser).
 
 -export([parse/1, parse_string/1, parse_string/2, parse_example/1, example_parts/1, parse_expr/1,
          parse_expr/2, parse_statement/1, parse_statement/2, parse_type/1, fenced/1, line_count/1,
-         is_use_expression/1, is_declaration_word/1, pattern_text/1]).
+         is_use_expression/1, is_declaration_word/1, precedence/1, pattern_text/1]).
 
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("parser/include/ern_fence.hrl").
@@ -238,9 +239,10 @@ module_doc(Tokens) ->
 %% Report §11.4: a heading in the module's doc block is of level two or
 %% deeper, and one in a declaration's, a constructor's or a field's of
 %% level three or deeper, the levels above being the page's own; one above
-%% is an error at its `///` or `//!` line. A heading in fenced code is code.
-%% A `///` block first in a module's file was likely meant as its module's
-%% doc block, and the help names `//!`.
+%% is an error at its `///` or `//!` line, and one that a line of `=` or of
+%% `-` makes at that line. A heading in fenced code is code. A `///` block
+%% first in a module's file was likely meant as its module's doc block, and
+%% the help names `//!`.
 doc_headings([{doc, _, DocLines} | Rest], module) ->
     helped(module_doc_help(), fun() -> headings(DocLines, 3) end),
     doc_headings(Rest, other);
@@ -251,16 +253,24 @@ doc_headings(Tokens, _Reading) ->
                   end, Tokens).
 
 headings(DocLines, Lowest) ->
-    headings(fenced([Text || {_, _, Text} <- DocLines]), DocLines, Lowest).
+    headings(fenced([Text || {_, _, Text} <- DocLines]), DocLines, false, Lowest).
 
-headings([#fence{} = Fence | Parts], DocLines, Lowest) ->
-    headings(Parts, lists:nthtail(line_count(Fence), DocLines), Lowest);
-headings([Text | Parts], [{Line, Column, _} | DocLines], Lowest) ->
-    Level = heading_level(binary_to_list(unindented(Text, 3))),
+%% IsUnderText is whether the line before is one outside fenced code that is
+%% not blank, which a line of `=` or of `-` makes a heading.
+headings([#fence{} = Fence | Parts], DocLines, _IsUnderText, Lowest) ->
+    headings(Parts, lists:nthtail(line_count(Fence), DocLines), false, Lowest);
+headings([Text | Parts], [{Line, Column, _} | DocLines], IsUnderText, Lowest) ->
+    Body = unindented(Text, 3),
+    Underline = case IsUnderText of
+                    true -> underline_level(Body);
+                    false -> 0
+                end,
+    Level = max(heading_level(binary_to_list(Body)), Underline),
     Level =:= 0 orelse Level >= Lowest
-        orelse throw({parse_error, heading_too_high(Line, Column, Level, Lowest)}),
-    headings(Parts, DocLines, Lowest);
-headings([], [], _Lowest) ->
+        orelse throw({parse_error, underline_helped(heading_too_high(Line, Column, Level, Lowest),
+                                                    Underline)}),
+    headings(Parts, DocLines, string:trim(Body, leading, " \t") =/= <<>>, Lowest);
+headings([], [], _IsUnderText, _Lowest) ->
     ok.
 
 %% Report §2.2: a CommonMark text's lines as its fenced code blocks part
@@ -354,6 +364,25 @@ heading_level(Line) ->
         {Level, [Next | _]} when Level >= 1, Level =< 6, Next =:= $\s orelse Next =:= $\t -> Level;
         _ -> 0
     end.
+
+%% The level of the heading that a line of `=` alone, or of `-` alone, makes
+%% of the line above it, spaces and tabs after its marks or none; 0 for any
+%% other line.
+underline_level(<<Mark, _/binary>> = Line) when Mark =:= $=; Mark =:= $- ->
+    case string:trim(string:trim(Line, leading, [Mark]), leading, " \t") of
+        <<>> when Mark =:= $= -> 1;
+        <<>> -> 2;
+        _ -> 0
+    end;
+underline_level(_) ->
+    0.
+
+%% Report §11.5: a line of `-` was likely meant as a rule.
+underline_helped(Diagnostic, 2) ->
+    Diagnostic#diagnostic{help = "a `---` under a line makes the line a heading: write the heading"
+                                 " `###` or deeper, or leave an empty line above a rule"};
+underline_helped(Diagnostic, _) ->
+    Diagnostic.
 
 heading_too_high(Line, Column, Level, 2) ->
     #diagnostic{span = {Line, Column, {Line, Column + 3}}, code = 'shallow-heading',
@@ -581,10 +610,7 @@ type_brace_help() ->
     "a type's constructors follow `=`, as in `type Msg = Inc(Int) | Reset`".
 
 %% Report §11.2: a doc example's `use`s and declarations, and the place of
-%% the first token of its body, the statements of a block. An example whose
-%% first token is `use` is read as an expression or as a `use` by the rule
-%% for an input at the prompt (**Inputs**), and a `=` or a `!` after it has
-%% the help it has there, after a name (§11.5).
+%% the first token of its body, the statements of a block.
 example_body([{ident, _, use} = Use | Rest] = Tokens) ->
     case is_use_expression(Tokens) of
         true ->
@@ -915,14 +941,31 @@ no_module_word_help(Word) ->
     "there is no `" ++ atom_to_list(Word) ++ "`: a module is named where it is used, as"
     " `List.map`".
 
-%% Report §11.5, §4.2: the name `alias` before two or more type names
-%% joined by `.`, Tokens, writes OCaml's or Elixir's alias of a module,
-%% which their `use` gives; undefined before anything else.
+%% Report §11.5, §4.2, §3.12: the name `alias` before two or more type
+%% names joined by `.`, Tokens, writes OCaml's or Elixir's alias of a
+%% module, which their `use` gives, and before a type's name, its
+%% parameters and a `=`, a type alias without its `type`; undefined before
+%% anything else.
 alias_help(Tokens) ->
     case joined_typenames(Tokens) of
-        [_, _ | _] = Target -> {use, "", Target};
-        _ -> undefined
+        [_, _ | _] = Target ->
+            {use, "", Target};
+        [Name] ->
+            try type_head(Tokens) of
+                {{_, _, {Params, _}}, [{'=', _} | _]} -> type_alias_help(Name, Params);
+                _ -> undefined
+            catch
+                throw:{parse_error, _} -> undefined
+            end;
+        [] ->
+            undefined
     end.
+
+type_alias_help(Name, Params) ->
+    lists:flatten(["a type alias is written `type alias ", atom_to_list(Name),
+                   [["(", lists:join(", ", [atom_to_list(Param) || Param <- Params]), ")"]
+                    || Params =/= []],
+                   " = ...`"]).
 
 %% Report §11.5, §4.2: the help of a `use` after the module's first
 %% declaration, or as a statement of a block, which a help names as
@@ -949,8 +992,11 @@ comment_help() ->
 %% Report §2.2: the doc block first in Tokens, its text and the line each
 %% of its lines stands on, and the tokens after it; `undefined` and no line
 %% where none stands there.
-doc([{doc, _, DocLines} | Rest]) -> {{ern_lexer:doc_text(DocLines), doc_lines(DocLines)}, Rest};
+doc([{doc, _, _} = Block | Rest]) -> {documented(Block), Rest};
 doc(Tokens) -> {{undefined, []}, Tokens}.
+
+documented({doc, _, DocLines}) ->
+    {ern_lexer:doc_text(DocLines), doc_lines(DocLines)}.
 
 doc_lines(DocLines) ->
     [Line || {Line, _, _} <- DocLines].
@@ -958,25 +1004,11 @@ doc_lines(DocLines) ->
 %% Report §2.2, §11.1: a declaration, with the rest of the tokens, given the
 %% lines its doc block stands on, which the documentation chunk records.
 lined({Declaration, Rest}, Lines) ->
-    {doc_lined(Declaration, Lines), Rest}.
+    {ern_ast:with_doc_lines(Declaration, Lines), Rest}.
 
-doc_lined(#type_declaration{} = Declaration, Lines) ->
-    Declaration#type_declaration{doc_lines = Lines};
-doc_lined(#alias_declaration{} = Declaration, Lines) ->
-    Declaration#alias_declaration{doc_lines = Lines};
-doc_lined(#abstract_declaration{} = Declaration, Lines) ->
-    Declaration#abstract_declaration{doc_lines = Lines};
-doc_lined(#fn_declaration{} = Declaration, Lines) ->
-    Declaration#fn_declaration{doc_lines = Lines};
-doc_lined(#let_declaration{} = Declaration, Lines) ->
-    Declaration#let_declaration{doc_lines = Lines};
-doc_lined(#foreign_type_declaration{} = Declaration, Lines) ->
-    Declaration#foreign_type_declaration{doc_lines = Lines};
-doc_lined(#foreign_fn_declaration{} = Declaration, Lines) ->
-    Declaration#foreign_fn_declaration{doc_lines = Lines}.
-
-%% Report §2.2: a doc block after `export`, `abstract` or `foreign`, the
-%% first of Tokens, stands inside its declaration and documents nothing.
+%% Report §2.2: a doc block that stands inside what it might document, the
+%% first of Tokens, documents nothing: after `export`, `abstract` or
+%% `foreign`, or after the `|` its constructor's block stands above.
 no_doc_after([{doc, Position, _} | _]) -> throw({parse_error, doc_documents_nothing(Position)});
 no_doc_after(Tokens) -> Tokens.
 
@@ -989,7 +1021,11 @@ type_declaration([{type, Position} | Rest], Doc, Export) ->
     {{Name, NameSpan, {Params, ParamSpans}}, Rest2} = type_head(Rest),
     {Constructors, Derives, Rest5} =
         case Rest2 of
-            [{'=', _} | Rest3] ->
+            [{'=', _} | [First | _] = Rest3] ->
+                %% report §11.5, §3.12: a function type or a tuple type
+                %% there is an alias's body
+                not is_alias_body(Rest3)
+                    orelse expected_instead("a type name", First, type_alias_help(Name, Params)),
                 {Declared, Rest4} = constructors(Rest3),
                 {Derived, AfterDerives} = optional_derives(Rest4),
                 {Declared, Derived, AfterDerives};
@@ -1010,6 +1046,17 @@ type_declaration([{type, Position} | Rest], Doc, Export) ->
                                constructors = Constructors, derives = Derives,
                                name_span = NameSpan},
              Rest5}).
+
+%% Whether a function type or a tuple type begins Tokens, which no
+%% constructor does.
+is_alias_body([{Open, _} | _] = Tokens) when Open =:= '('; Open =:= '#(' ->
+    try type(Tokens) of
+        {Type, _} -> is_record(Type, t_fn) orelse is_record(Type, t_tuple)
+    catch
+        throw:{parse_error, _} -> false
+    end;
+is_alias_body(_) ->
+    false.
 
 %% Report §3.12, Appendix A's AliasDecl: an alias's name, its parameters
 %% and its body, which is an annotation as a field's type is (§4.7). An
@@ -1079,9 +1126,8 @@ constructors(Tokens) ->
     {Constructor, Rest} = constructor(Tokens),
     constructors_rest(Rest, [Constructor]).
 
-constructors_rest([{doc, _, _} = Doc, {'|', _} | Rest], Acc) ->
-    {Documented, []} = doc([Doc]),
-    {Constructor, Rest1} = constructor(Rest, Documented),
+constructors_rest([{doc, _, _} = Block, {'|', _} | Rest], Acc) ->
+    {Constructor, Rest1} = constructor(no_doc_after(Rest), documented(Block)),
     constructors_rest(Rest1, [Constructor | Acc]);
 constructors_rest([{'|', _} | Rest], Acc) ->
     {Constructor, Rest1} = constructor(Rest),
@@ -1708,11 +1754,17 @@ refuse_juxtaposition(After, [Token | _] = Tokens) ->
     end.
 
 %% The first of Tokens, an operand, refused after the expression After
-%% holds, with the help it has there.
+%% holds, with the help it has there. A name that begins with a capital is
+%% called a name, since one here is most often a module's or a
+%% constructor's.
 -spec refuse_operand({atom(), tuple()}, [tuple()]) -> no_return().
 refuse_operand(After, [Token | _] = Tokens) ->
+    Described = case Token of
+                    {typename, _, Name} -> "the name `" ++ atom_to_list(Name) ++ "`";
+                    _ -> describe(Token)
+                end,
     fail(ern_lexer:position(Token), 'unexpected-token',
-         describe(Token) ++ " cannot follow an expression",
+         Described ++ " cannot follow an expression",
          after_expression_help(After, Tokens)).
 
 %% Report §2.4: whether Token is `export`, `type`, `abstract` or
@@ -1879,6 +1931,9 @@ continues_name(Token) ->
     Symbol = ern_lexer:symbol(Token),
     Symbol =:= '(' orelse Symbol =:= '.' orelse precedence(Symbol) =/= none.
 
+%% Report §2.6: how tightly a binary operator binds and the side it groups
+%% to; none for any other token.
+-spec precedence(atom()) -> {pos_integer(), left | right} | none.
 precedence('*') -> {7, left};
 precedence('/') -> {7, left};
 precedence('%') -> {7, left};

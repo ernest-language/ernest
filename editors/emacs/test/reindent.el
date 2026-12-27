@@ -33,8 +33,12 @@ fn f() : Int // c
 =
     1
 
-fn long(alpha : Int,
-        beta : Int) : Int // l
+fn long(theFirstOfTheTwoNumbersToBeAddedTogether : Int,
+        theSecondOfTheTwoNumbersToBeAddedTogether : Int) : Int // l
+=
+    theFirstOfTheTwoNumbersToBeAddedTogether + theSecondOfTheTwoNumbersToBeAddedTogether
+
+fn short(alpha : Int, beta : Int) : Int // s
 =
     alpha + beta
 
@@ -120,8 +124,9 @@ fn h(x) =
     if x then // why
         {
             1
-        } else
-            2
+        }
+    else
+        2
 
 fn k() = // c
     {
@@ -139,6 +144,58 @@ fn n(x) =
       | _ ->
             3
     }
+")
+    ;; a line of block comments alone is no code, as a line of `//' is
+    ;; none: it goes where the code after it goes, and the line after it
+    ;; steps in from the code before it (report §11.6).  A regression
+    ;; case: the line after each but the `match''s last moved out
+    ("comments-alone.ern" . "type T =
+    /* why */
+    A(Int)
+
+let x =
+    /* why */ /* and how */
+    1
+
+fn f(x) =
+    /* why */
+    // more
+    1
+
+fn g(x) = {
+    let y =
+        /* why,
+         * at length */
+        1;
+    /* then */
+    if x then
+        /* why */
+        1
+    else
+        /* no */
+        2
+}
+
+fn h(x) =
+    match x {
+        A ->
+            /* why */
+            1
+      | B ->
+            g(x,
+              /* force */
+              y)
+    }
+
+fn k(x) =
+    x
+        /* why */
+        + 1
+
+fn m(x) /* why */
+= /* and how */
+    /* two
+     * lines */ x
 "))
   "Texts as `ern format' lays them out, each its name and its text.")
 

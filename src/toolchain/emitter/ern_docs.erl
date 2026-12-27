@@ -13,9 +13,11 @@
 chunk_name() ->
     <<"Docs">>.
 
-%% A compiled module's documentation. A chunk of another format or of
-%% another shape, from another version of the compiler, reads as an error,
-%% and so does a module without the chunk.
+%% A compiled module's documentation, each entry under its name as the
+%% program writes it, the host's names that function_atom/1 marks without
+%% their `$`. A chunk of another format or of another shape, from another
+%% version of the compiler, reads as an error, and so does a module without
+%% the chunk.
 -spec read(binary()) -> {ok, tuple()} | {error, string()}.
 read(Beam) ->
     case ern_chunk:read(Beam, chunk_name()) of
@@ -37,15 +39,22 @@ read(Beam) ->
 %% `Code.docBlocks` pairs (E.28).
 of_shape(Docs) ->
     case is_documentation(Docs) of
-        true -> {ok, Docs};
+        true -> {ok, setelement(7, Docs, [as_written(Entry) || Entry <- element(7, Docs)])};
         false -> another_version()
     end.
+
+as_written({{function, 'module_info$', Arity}, _, _, _, _} = Entry) ->
+    setelement(1, Entry, {function, module_info, Arity});
+as_written({{function, 'record_info$', Arity}, _, _, _, _} = Entry) ->
+    setelement(1, Entry, {function, record_info, Arity});
+as_written(Entry) ->
+    Entry.
 
 another_version() ->
     {error, "the documentation chunk is of another compiler version"}.
 
 is_documentation({docs_v1, _, ernest, _, ModuleDoc, #{} = ModuleMeta, Entries}) ->
-    is_doc(ModuleDoc) andalso is_lined(ModuleDoc, ModuleMeta)
+    is_doc(ModuleDoc) andalso are_lines_numbered(ModuleDoc, ModuleMeta)
         andalso is_list_of(fun is_entry/1, Entries);
 is_documentation(_) ->
     false.
@@ -53,7 +62,7 @@ is_documentation(_) ->
 is_entry({{Kind, Name, Arity}, _, Signature, Doc, Meta}) ->
     lists:member(Kind, [type, function]) andalso is_name(Name) andalso is_integer(Arity)
         andalso is_list_of(fun is_text/1, Signature) andalso is_doc(Doc) andalso is_meta(Meta)
-        andalso is_lined(Doc, Meta);
+        andalso are_lines_numbered(Doc, Meta);
 is_entry(_) ->
     false.
 
@@ -64,16 +73,16 @@ is_meta(#{} = Meta) ->
 is_meta(_) ->
     false.
 
-%% Report §2.2, §11.1: a doc's lines' numbers, in the metadata beside it,
-%% one for each line of its text, or none for documentation that stands in
-%% no doc block, a derived member's (§3.5); no numbers where there is no
-%% doc.
-is_lined(#{<<"en">> := Text}, #{lines := Lines}) ->
+%% Report §2.2, §11.1: whether the metadata beside a doc numbers each line
+%% of its text, one number for each, or none for documentation that stands
+%% in no doc block, a derived member's (§3.5); it holds no numbers where
+%% there is no doc.
+are_lines_numbered(#{<<"en">> := Text}, #{lines := Lines}) ->
     is_list_of(fun(Line) -> is_integer(Line) andalso Line > 0 end, Lines)
         andalso (Lines =:= [] orelse length(Lines) =:= length(text_lines(Text)));
-is_lined(#{<<"en">> := _}, _) ->
+are_lines_numbered(#{<<"en">> := _}, _) ->
     false;
-is_lined(_, Meta) ->
+are_lines_numbered(_, Meta) ->
     not is_map_key(lines, Meta).
 
 %% Report §2.2: a doc block's lines, its text parted at its line feeds.
@@ -86,21 +95,21 @@ is_member(Member) ->
     Member =:= none.
 
 is_item(#{kind := constructor, name := Name, doc := Doc, fields := Fields} = Item) ->
-    is_name(Name) andalso is_text_or_none(Doc) andalso is_item_lined(Doc, Item)
+    is_name(Name) andalso is_text_or_none(Doc) andalso are_item_lines_numbered(Doc, Item)
         andalso is_list_of(fun is_field/1, Fields);
 is_item(_) ->
     false.
 
 is_field(#{name := Name, type := Type, doc := Doc} = Field) ->
     is_name(Name) andalso is_text(Type) andalso is_text_or_none(Doc)
-        andalso is_item_lined(Doc, Field);
+        andalso are_item_lines_numbered(Doc, Field);
 is_field(_) ->
     false.
 
 %% A constructor's or a field's doc, its text or none, with its lines'
-%% numbers as is_lined/2 holds a declaration's.
-is_item_lined(none, Item) -> is_lined(none, Item);
-is_item_lined(Text, Item) -> is_lined(#{<<"en">> => Text}, Item).
+%% numbers, as are_lines_numbered/2 has a declaration's.
+are_item_lines_numbered(none, Item) -> are_lines_numbered(none, Item);
+are_item_lines_numbered(Text, Item) -> are_lines_numbered(#{<<"en">> => Text}, Item).
 
 is_doc(#{<<"en">> := Text}) -> is_text(Text);
 is_doc(Doc) -> Doc =:= none.
@@ -132,7 +141,7 @@ blocks(Namespace, {docs_v1, _, ernest, _, ModuleDoc, ModuleMeta, Entries}) ->
         ++ lists:append([entry_blocks(Prefix, Entry) || Entry <- Entries]).
 
 entry_blocks(Prefix, {{_, Name, _}, _, _, Doc, Meta}) ->
-    block(Prefix ++ "." ++ entry_name(Name), Doc, Meta)
+    block(Prefix ++ "." ++ atom_to_list(Name), Doc, Meta)
         ++ lists:append([item_blocks(Prefix, Item) || Item <- maps:get(items, Meta, [])]).
 
 item_blocks(Prefix, #{name := Name, doc := Doc, fields := Fields} = Item) ->
@@ -149,12 +158,6 @@ block(_Name, _Doc, _Meta) ->
 
 item_text(none) -> none;
 item_text(Text) -> #{<<"en">> => Text}.
-
-%% An entry's name as the program writes it, the host's names that
-%% function_atom/1 marks without their `$`.
-entry_name('module_info$') -> "module_info";
-entry_name('record_info$') -> "record_info";
-entry_name(Name) -> atom_to_list(Name).
 
 %% Whether List is a proper list, each element of which Is holds of.
 is_list_of(Is, [Element | Rest]) -> Is(Element) andalso is_list_of(Is, Rest);
@@ -194,7 +197,7 @@ doc_entry(Declaration, Namespace, Env) ->
                true -> doc_meta(Declaration, Declared, Env);
                false -> (doc_meta(Declaration, Declared, Env))#{private => true}
            end,
-    {Doc, Lined} = case doc_of(Declaration) of
+    {Doc, Lined} = case ern_ast:doc(Declaration) of
                        {undefined, _} -> {none, Meta};
                        {Text, Lines} -> {#{<<"en">> => Text}, Meta#{lines => Lines}}
                    end,
@@ -353,7 +356,7 @@ text(IoList) -> unicode:characters_to_binary(IoList).
 documented(#module_doc{}) -> false;
 documented(#use{}) -> false;
 documented(Declaration) ->
-    {Doc, _} = doc_of(Declaration),
+    {Doc, _} = ern_ast:doc(Declaration),
     doc_exported(Declaration) orelse Doc =/= undefined.
 
 doc_exported(#type_declaration{export = Export}) -> Export;
@@ -363,16 +366,6 @@ doc_exported(#let_declaration{export = Export}) -> Export;
 doc_exported(#foreign_type_declaration{export = Export}) -> Export;
 doc_exported(#alias_declaration{export = Export}) -> Export;
 doc_exported(#foreign_fn_declaration{export = Export}) -> Export.
-
-%% A declaration's doc block, its text or undefined, and its lines'
-%% numbers.
-doc_of(#type_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
-doc_of(#abstract_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
-doc_of(#fn_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
-doc_of(#let_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
-doc_of(#foreign_type_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
-doc_of(#alias_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
-doc_of(#foreign_fn_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines}.
 
 %% The declaration as its page shows it (report §11.4): a function's head,
 %% each parameter named beside its type, and a `let`'s type, from their

@@ -42,6 +42,24 @@
                     "type S = S(seen : Int)\n\nfn f(seen : Int) : S =\n    S(=seen)\n")
   (ernest-test-want "point, after a pun" (looking-at-p "seen)\n") t))
 
+;; report §11.6, §2.2: the lines of a doc example are broken and joined as
+;; code is, each with the block's opener, `///' or `//!', a pun broken over
+;; two among them, and point stays on its token
+(with-temp-buffer
+  (ernest-mode)
+  (insert "//! ```ernest\n//! f( 1,\n//!  2 )\n//! ```\n\n"
+          "/// Text.\n///\n/// ```ernest\n/// let s = S(seen =\n///     seen);\n"
+          "/// match f(s) { Some(x) -> x | None -> 0 }\n/// ```\nfn f(x) = x\n")
+  (search-backward "None")
+  (ernest-format-buffer)
+  (ernest-test-want "doc examples whose lines are broken and joined" (buffer-string)
+                    (concat "//! ```ernest\n//! f(1, 2)\n//! ```\n\n"
+                            "/// Text.\n///\n/// ```ernest\n/// let s = S(=seen);\n"
+                            "/// match f(s) {\n///     Some(x) -> x\n"
+                            "///   | None -> 0\n/// }\n/// ```\n"
+                            "fn f(x) =\n    x\n"))
+  (ernest-test-want "point, after a doc example" (looking-at-p "None -> 0\n") t))
+
 ;; a large source, its indentation taken away, comes back as it was, and
 ;; point stays where it was in the text
 (let ((source (with-temp-buffer
@@ -67,19 +85,23 @@
     (ernest-test-want "the mark in shell.ern"
                       (save-excursion (goto-char (mark t)) (looking-at-p "type State =")) t)))
 
-;; a formatter's text that differs in more than white space and a pun
-;; is refused, and the buffer left as it was; a pun of another name, or of
-;; a field whose value is another name, among them
+;; a formatter's text that differs in more than white space, a doc line's
+;; opener and a pun is refused, and the buffer left as it was; a pun of
+;; another name, or of a field whose value is another name, among them, and
+;; an opener that no line of the block stands above, or of the other block
 (dolist (case '(("fn f(x) = x+1\n" "fn f(y) =\n    y + 1\n")
                 ("fn f(x) = S(seen = other)\n" "fn f(x) =\n    S(=seen)\n")
                 ("fn f(x) = S(seen = seen)\n" "fn f(x) =\n    S(=see)\n")
-                ("fn f(x) = S(seen = seen1)\n" "fn f(x) =\n    S(=seen)1\n")))
+                ("fn f(x) = S(seen = seen1)\n" "fn f(x) =\n    S(=seen)1\n")
+                ("fn f(x) = x\n" "/// fn f(x) =\n    x\n")
+                ("/// a b\nfn f(x) =\n    x\n" "/// a\n//! b\nfn f(x) =\n    x\n")
+                ("/// a b\nfn f(x) =\n    x\n" "/// a\n//// b\nfn f(x) =\n    x\n")))
   (with-temp-buffer
     (insert (nth 0 case))
     (let ((out (generate-new-buffer " *out*" t)))
       (with-current-buffer out
         (insert (nth 1 case)))
-      (ernest-test-want (concat "a difference beyond white space and a pun, " (nth 1 case))
+      (ernest-test-want (concat "a difference the formatter makes nowhere, " (nth 1 case))
                         (condition-case nil
                             (progn
                               (ernest--format-apply out)

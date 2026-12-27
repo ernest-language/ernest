@@ -7810,7 +7810,7 @@ doc_example_unfinished_body_test() ->
 %% before its body passes. A regression test, written after the code: the
 %% case's line of an example in a module of its own gave no help; and,
 %% written with the message of a `use` inside its module, which was the
-%% parser's, ``the type name `Lib` cannot follow an expression``
+%% parser's, ``the name `Lib` cannot follow an expression``
 doc_example_use_has_its_help_test() ->
     Dir = tmp(),
     write(Dir, "src/lib/deep/box.ern", "export fn wrap(n : Int) : Int = n + 1\n"),
@@ -7852,10 +7852,10 @@ doc_example_use_has_its_help_test() ->
           "fn twice(n : Int) : Int = n * 2\n"),
     ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
     ?assertEqual(1, ern(["test", Dir ++ "/build/main.erc"])),
-    ?assertEqual(<<"module Main example 1: failed: 5:5: [unexpected-token] the type name `Lib`"
+    ?assertEqual(<<"module Main example 1: failed: 5:5: [unexpected-token] the name `Lib`"
                    " cannot follow an expression; a `use` stands before its module's first"
                    " declaration\n"
-                   "Main.wrapped example 1: failed: 14:5: [unexpected-token] the type name `Lib`"
+                   "Main.wrapped example 1: failed: 14:5: [unexpected-token] the name `Lib`"
                    " cannot follow an expression; a `use` stands before its module's first"
                    " declaration\n"
                    "Main.wrapped example 2: passed\n"

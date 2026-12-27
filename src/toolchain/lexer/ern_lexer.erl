@@ -335,7 +335,8 @@ doc_text(DocLines) ->
     iolist_to_binary(lists:join(<<"\n">>, [Text || {_, _, Text} <- DocLines])).
 
 %% A block comment's text, from its `/*` to its `*/`, gathered reversed in
-%% Seen as it is read, and what follows it.
+%% Seen as it is read, each of its lines without a carriage return at its
+%% end, as a doc block's and a raw string's are, and what follows it.
 block_comment([], _Depth, _Line, _Column, StartLine, StartColumn, _Seen) ->
     unfinished_at(StartLine, StartColumn, 'unclosed-delimiter', "the block comment never closes");
 block_comment("*/" ++ Rest, 1, Line, Column, _StartLine, _StartColumn, Seen) ->
@@ -344,6 +345,8 @@ block_comment("*/" ++ Rest, Depth, Line, Column, StartLine, StartColumn, Seen) -
     block_comment(Rest, Depth - 1, Line, Column + 2, StartLine, StartColumn, "/*" ++ Seen);
 block_comment("/*" ++ Rest, Depth, Line, Column, StartLine, StartColumn, Seen) ->
     block_comment(Rest, Depth + 1, Line, Column + 2, StartLine, StartColumn, "*/" ++ Seen);
+block_comment([$\r, $\n | Rest], Depth, Line, Column, StartLine, StartColumn, Seen) ->
+    block_comment([$\n | Rest], Depth, Line, Column + 1, StartLine, StartColumn, Seen);
 block_comment([$\n | Rest], Depth, Line, _Column, StartLine, StartColumn, Seen) ->
     block_comment(Rest, Depth, Line + 1, 1, StartLine, StartColumn, [$\n | Seen]);
 block_comment([Char | Rest], Depth, Line, Column, StartLine, StartColumn, Seen) ->
@@ -651,6 +654,9 @@ escape([$u, ${ | Rest], Line, Column) ->
     end;
 escape([Char | _], Line, Column) when Char =:= $\n; Char =:= $\r ->
     error_at(Line, Column, 'line-break-in-literal', "a line break cannot follow `\\`", "use `\\n`");
+escape([$( | _], Line, Column) ->
+    %% report §11.5, §2.5: Swift's interpolation
+    error_at(Line, Column, 'unknown-escape', "unknown escape `\\(`", "a hole is written `\\{...}`");
 escape([Char | _], Line, Column) ->
     %% report §2.5: the help lists the escapes, and the one that writes any
     %% code point, and names the raw string, which takes a backslash as written

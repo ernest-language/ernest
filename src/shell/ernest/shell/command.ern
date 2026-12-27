@@ -282,10 +282,10 @@ fn counted(what : String, text : String, made : (Int) -> Setting) : Either(Strin
 let prefixes =
     Test.Case(name = "a prefix that begins one name selects it, two are refused",
               run = fn() = match #(pick("br"), pick("b"), pick("zz")) {
-                  #(Picked(Command(name = "browse")),
-                    Ambiguous(["bindings", "browse"]),
-                    Unknown) -> Test.Passed
-                | _ -> Test.Failed("pick")
+                  #(Picked(Command(name = "browse")), Ambiguous(["bindings", "browse"]), Unknown) ->
+                      Test.Passed
+                | _ ->
+                      Test.Failed("pick")
               })
 
 let whole = Test.Case(name = "a whole name selects its command", run = fn() = match pick("set") {

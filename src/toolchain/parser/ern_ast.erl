@@ -1,16 +1,17 @@
 %% What more than one stage reads of the AST the parser builds, typed or
-%% not: a node's span; every node in pre-order; what a pattern binds; the
-%% type variables a declaration's signature names; the unqualified names
-%% free in an expression; an expression as a help writes it, and a type
-%% as a help or a module's page writes it; the words that refuse a mark
-%% where none is written; and the help of another language's word. The
-%% parser, the formatter, the checker, the
-%% reply check, the exhaustiveness check and the emitter each use them
-%% rather than a copy of their own, since copies of one rule drift.
+%% not: a node's span; a declaration's doc block; every node in
+%% pre-order; what a pattern binds; the type variables a declaration's
+%% signature names; the unqualified names free in an expression; an
+%% expression as a help writes it, and a type as a help or a module's page
+%% writes it; the words that refuse a mark where none is written; and the
+%% help of another language's word. The parser, the formatter, the
+%% checker, the reply check, the exhaustiveness check and the emitter each
+%% use them rather than a copy of their own, since copies of one rule
+%% drift.
 -module(ern_ast).
 
--export([span/1, walk/3, pattern_binders/1, pattern_bindings/1, free_names/2,
-         free_uses/2, help_text/1, type_text/2, mark_refusal/2, word_help/1]).
+-export([span/1, doc/1, with_doc_lines/2, walk/3, pattern_binders/1, pattern_bindings/1,
+         free_names/2, free_uses/2, help_text/1, type_text/2, mark_refusal/2, word_help/1]).
 
 -include_lib("parser/include/ern_ast.hrl").
 
@@ -19,6 +20,35 @@
 -spec span(tuple()) -> ern_diagnostic:span() | ern_diagnostic:position().
 span(Node) ->
     element(2, Node).
+
+%% Report §2.2, §11.1: a top-level declaration's doc block, its text, or
+%% undefined where it has none, and the line in the source each of the
+%% text's lines stands on.
+-spec doc(tuple()) -> {binary() | undefined, [pos_integer()]}.
+doc(#type_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc(#alias_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc(#abstract_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc(#fn_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc(#let_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc(#foreign_type_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines};
+doc(#foreign_fn_declaration{doc = Doc, doc_lines = Lines}) -> {Doc, Lines}.
+
+%% The declaration with the lines its doc block's stand on.
+-spec with_doc_lines(tuple(), [pos_integer()]) -> tuple().
+with_doc_lines(#type_declaration{} = Declaration, Lines) ->
+    Declaration#type_declaration{doc_lines = Lines};
+with_doc_lines(#alias_declaration{} = Declaration, Lines) ->
+    Declaration#alias_declaration{doc_lines = Lines};
+with_doc_lines(#abstract_declaration{} = Declaration, Lines) ->
+    Declaration#abstract_declaration{doc_lines = Lines};
+with_doc_lines(#fn_declaration{} = Declaration, Lines) ->
+    Declaration#fn_declaration{doc_lines = Lines};
+with_doc_lines(#let_declaration{} = Declaration, Lines) ->
+    Declaration#let_declaration{doc_lines = Lines};
+with_doc_lines(#foreign_type_declaration{} = Declaration, Lines) ->
+    Declaration#foreign_type_declaration{doc_lines = Lines};
+with_doc_lines(#foreign_fn_declaration{} = Declaration, Lines) ->
+    Declaration#foreign_fn_declaration{doc_lines = Lines}.
 
 %% Every node in pre-order, with an accumulator threaded through: every
 %% tuple whose first element is an atom, a record or a tagged part of one,
