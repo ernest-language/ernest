@@ -156,7 +156,7 @@ The call may run in the process a node keeps for an adapted address whose target
 
 The process a wrap or an adapted address's function is applied for may be a resource's (§6.9). There `self` answers the address of the resource's process at the variable. Nothing the program wrote receives there, and I2 asks nothing of that address either.
 
-**Steps.** Within a process an expression steps as in any strict language, left to right (§5.1). A call of a closure puts the arguments for its parameters. A `match` takes the first clause, and in it the first alternative, whose pattern matches and whose guard holds. A block evaluates its statements in order. A segment that does not fit may fault after later segments are evaluated (§5.11). The steps that reach outside the expression are these.
+**Steps.** Within a process an expression steps as in any strict language, left to right (§5.1). A call of a closure puts the arguments for its parameters. A `match` takes the first clause, and in it the first alternative, whose pattern matches and whose guard holds. Every alternative of a clause binds the same variables at the same types (§5.9), so (match) types the clause once for all of them. A block evaluates its statements in order. A segment that does not fit may fault after later segments are evaluated (§5.11). The steps that reach outside the expression are these.
 
 ```
 (send)     a: E[send(b, v)]              a goes on with Unit; v joins the mailbox of b, or of b′ as f(v)
@@ -197,7 +197,11 @@ Claims 1 and 2 follow from I1 with the rules of section 3, claim 3 from the shap
 
 ## 5. Each step keeps them
 
-**The functional steps.** These are the steps of Hindley-Milner's calculus with sum types, and the usual argument holds: a step replaces an expression by one of the same type. The count of arguments is part of a function's type (§3.4), so a call has as many as the closure takes (§5.2). A pattern in a parameter or a `let` is irrefutable (§5.10), so its binding cannot fail. The unguarded clauses of a `match` cover its type (§5.9), so a clause matches whatever the guards answer. A selection `e.f` is typed only where every constructor of the type has the field (§3.5), and a record update only on a type with one constructor (§5.6).
+**The functional steps.** These are the steps of Hindley-Milner's calculus with sum types, and the usual argument holds: a step replaces an expression by one of the same type. The count of arguments is part of a function's type (§3.4), so a call has as many as the closure takes (§5.2). A pattern in a parameter or a `let` is irrefutable (§5.10), so its binding cannot fail. The unguarded clauses of a `match` cover its type (§5.9), so a clause matches whatever the guards answer.
+
+`let p <- e` is a `match` on `e`, whose sum type is `Either(τ₁, τ)` or `Option(τ)` (§5.5). It goes on with the value inside, or ends its block with the `Left(err)` or the `None` it met. Every `<-` of a block resolves to one sum type, and the block's type is of it too (§5.5), so what ends the block has the block's type.
+
+A selection `e.f` is typed only where every constructor of the type has the field (§3.5), and a record update only on a type with one constructor (§5.6).
 
 An operator is a call of a member chosen when the program is compiled (6.6). `==` takes two values of one type and is defined on every pair of them (6.10). Division by zero, a float out of range, a bitstring that does not fit and `fault` are faults, which claim 1 counts as defined (§7.4).
 
@@ -233,7 +237,7 @@ No coverage is asked: a message no clause matches stays, and the process waits.
 
 **`send`.** `send(b, v)` is typed with `b : Address(τ)` and `v : τ`. By I2 one of three holds. `b` is an address of a process with mailbox type `τ`, and the message keeps I1 there. Or `τ` has no constructor, so no value `v` is ever made and the step is never taken. Or `b` is `adapted(b′, f)` with `b′ : Address(M′)`, and `f(v) : M′` goes on to `b′` by this step. Where `M′` has no constructor, `f(v)` never returns and nothing goes on; a fault in `f` reaches the process `b′` ends at as a fault, which is no message (§6.5). `f` receives nothing, so it may run in the sender or on delivery (6.3).
 
-**`spawn`.** `spawn(v)` with `v : () -> Unit receiving N` makes a process of mailbox type `N` whose expression `v()` has type `Unit` at mailbox type `N`, which is I1. The process's address has type `Address(N)`, which is I2. Where `v` receives nothing, `N` is what the context makes it; any type serves, since the body reads no mailbox, and what is sent to the address waits unread. `Process.run`, `Process.runEach` and `Test.faults` are Ernest over a monitored spawn of a function of type `Unit`, which sends the value of their `f` as a message, so this step is theirs too ([`src/stdlib/process.ern`](../src/stdlib/process.ern), [`src/stdlib/test.ern`](../src/stdlib/test.ern)).
+**`spawn`.** `spawn(v)` with `v : () -> Unit receiving N` makes a process of mailbox type `N` whose expression `v()` has type `Unit` at mailbox type `N`, which is I1. The process's address has type `Address(N)`, which is I2. Where `v` receives nothing, `N` is what the context makes it; any type serves, since the body reads no mailbox, and what is sent to the address waits unread. `Process.run`, `Process.runEach`, `Test.faults` and `Test.faultsWith` are Ernest over a monitored spawn of a function of type `Unit`, which sends the value of their `f` as a message, so this step is theirs too ([`src/stdlib/process.ern`](../src/stdlib/process.ern), [`src/stdlib/test.ern`](../src/stdlib/test.ern)).
 
 **`self`.** `self` has the effect `m` and answers `Address(m)`. By claim 3 it runs in a process of mailbox type `m`, so I2 holds of what it answers.
 
@@ -301,12 +305,14 @@ The rule (stands) of section 3 is §3.9's: an expression whose type is a functio
 
 The rule applies to the expression's own type and to no type inside another: `List(() -> Unit)` is not `List(() -> Unit receiving M)`. That is a restriction, and needs no argument. The converse is refused, and 6.3 says why it must be.
 
-A spawned function's mailbox type is `Never` where it is a variable that nothing has fixed and that no call fixes (§6.2, §3.11):
+A spawned function's mailbox type is `Never` where it is a variable that nothing has fixed and that no definition keeps (§6.2, §3.11):
 
 - Nothing has fixed it by the end of the definition the spawn is written in, or of that definition's group (§3.9). A local `fn` and a lambda a `let` binds are such definitions too. Where a name in scope around the definition holds the variable, the end that counts is the end of the definition around it.
-- Each call fixes a variable that is the mailbox type of the definition whose end counts. Each call fixes too a variable that a parameter's type holds, a parameter of that definition or of a function it answers, at any depth.
+- The definition whose end counts keeps a variable that is its own mailbox type, for each call of it to instantiate. It keeps too a variable that a parameter's type holds, a parameter of its own or of a function it answers, at any depth, and one that its annotation names, a `fn`'s result annotation or a `let`'s.
 
 `Never` has no values, so no message is ever sent through the address of such a process, and none reaches the process. So I1 holds of the process with nothing to check, whatever its function reads. No use of the address at another type can come later, since the inference of every definition that holds the variable has ended and the type is fixed in it.
+
+A variable that a definition keeps is, at each call, the mailbox type of a process that this call starts. Another call starts another process (6.1), so two calls at two types give no process two mailbox types. Where the calling definition is generalized over the call's variable in turn, the same holds of its own calls. Where nothing fixes the variable and the calling definition's type does not hold it, no value is sent to the process: a `send` would fix the variable to the type of what it sends. So I1 holds of the process's empty mailbox.
 
 ### 6.3 Process-only
 
@@ -326,7 +332,7 @@ The standard library has nine such functions, which call their function and touc
 - the private one beneath `List.sort` (Appendix E.2);
 - the private ones beneath `Map.map`, `Map.filter`, `Map.fold`, `Map.forEach` and `Map.mergeWith` (Appendix E.3).
 
-The private function beneath `Test.faults` (Appendix E.24) answers a function of its argument's type, which runs the argument and touches no mailbox. `Peer.compute` and `Peer.computeAnywhere` run their function in a process the peer starts, as a spawn does (section 7).
+The private function beneath `Test.faultsWith`, over which `Test.faults` is written (Appendix E.24), answers a function of its argument's type, which runs the argument and touches no mailbox. `Peer.compute` and `Peer.computeAnywhere` run their function in a process the peer starts, as a spawn does (section 7).
 
 `restarting` needs no restriction: a function that receives nothing may restart. A restart empties the mailbox of whichever process runs the function, the one it was spawned in or, for an adapted address's function, the sender's. The restart also ends every call waiting on that process (§6.9). Emptying binds nothing, so no mailbox is read at another's type.
 

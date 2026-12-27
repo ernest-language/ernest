@@ -82,13 +82,8 @@ at a commit, by the release the review came before:
 - **382. A failed build's release line across a minor**, built (the log's *A Failed Build's
   Release Line Across a Minor, Built*).
 
-- **384. The report read whole** (the log's *The Report Read Whole Before 0.17.0, Decided*). In
-  the release review before 0.17.0, K of [`reviews/full.md`](reviews/full.md) reads the whole
-  report cold, in place of its reading of the diff, and G reads its register. P reads the diff,
-  as [`reviews/release.md`](reviews/release.md) has it. The reading waits for the sentences of
-  item 383 and for items 354 and 363, which change §4.2. The report is too long for one reader,
-  so the session cuts it into parts before the briefs are written, and says how many agents
-  run. A sentence is cut where G marks it, and not by its length alone.
+- **384. The report read whole**, done (the log's *The Report Read Whole Before 0.17.0,
+  Decided* and *The Report's Sentences from the Review*).
 
 - **385. The language feedback decided**, done (the log's *The Language Feedback Is Decided Before
   a Minor's Review* and *Six Entries of the Language Feedback, Dropped*). The six entries are
