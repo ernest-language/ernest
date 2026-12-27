@@ -71,6 +71,31 @@ listing, no type of the standard library's, not the form's version and not the p
   every `.ern` file under it but in a directory whose name begins with a dot (§11.1). The guide
   says that a file that is data goes there, and the error at such a file says so where that can
   be done without a guess.
+- **398. The advice where a package's example is built** (#159). Of a file in a package's
+  `examples`, `ern build` gives three refusals in turn, and what each advises leads to the next:
+  to start in the package, to write `use Src.Leaf`, and to build `src/leaf.ern`, which writes no
+  `src/leaf.erc`. Each gives advice that works when it is followed, a command with the source
+  root, the build root and the load path in it, and none names a module of the package under
+  `Src` (§11.2, §11.5).
+- **399. A package's own examples in the guide** (#160). §9.6 gains a paragraph with the commands
+  that build and run a program of `examples` against the package it stands in, item 398's.
+- **402. A failed `Test.equal` says which element differs** (#164). Over two tuples or two lists
+  the failure names the first element that differs and its two values (Appendix E.24). A case of
+  several checks compares two tuples, as item 395's help will say, and its failure now gives a
+  character to count to. The failure's words go to the user before the build.
+- **400. What a failed `Fs.write` leaves** (#161). A write that fails partway leaves the beginning
+  of the new bytes and nothing of the old. Appendix E.17 and the page say so, and that a program
+  that must keep the old file writes another beside it and renames it over the first.
+- **401. A reset over TLS** (#169). Appendix E.18 says that what had arrived before a reset is read
+  first. Over TLS the host's `ssl` drops what it had not yet handed over, so the promise is
+  narrowed to what the host keeps, in the report and on the page of `Tcp.read`.
+- **403. `split` and `splitOnce` say "as whole graphemes"** (#162), as `contains` does, with an
+  example, and name `Bytes.split` for a protocol's separator (Appendix E.5).
+- **404. A part of a `Bytes` keeps the whole** (#165). Appendix E.20 and the page of `Bytes` say so,
+  and that `Bytes.repeat(part, 1)` answers the same bytes in memory of their own.
+- **405. A deadline over several reads** (#168). The guide's *Sockets* shows the form for a message
+  that comes in several reads, the time taken from `Clock.monotonic` once and what is left of it
+  given to each read.
 
 ## Milestone 0.18.0 (the map's square, a block's place, a package's archive)
 
@@ -101,3 +126,14 @@ listing, no type of the standard library's, not the form's version and not the p
   `git archive`, as the guide has it, and one with Erlang or C by ernest-template's `make release`,
   which states the rules a second time. It needs a proposal first. To decide with the user: that
   the job is built at all, what it packs, and what it leaves to a package's own build.
+- **406. A string in a bitstring** (#166). A `utf8` segment takes a `Char`, so a word in a pattern
+  is written a character at a time (§5.11). Erlang's `<<"HTTP/"/utf8, Rest/binary>>` is what a
+  reader who knows the host predicts (principle 1), and the parser takes the string already. A
+  string literal would stand for its characters' segments, in a pattern and in an expression, for
+  `utf16` and `utf32` too. To decide with the user: that it is built, which is recommended, or
+  that the refusal's help writes the characters out.
+- **407. `ern test` runs one case** (#163). The log dropped such an option, since a test runs at the
+  prompt (*N 17*, 2026-12-04), and that holds only of a test its module exports: the shell refuses a
+  private one, and nearly every test is private. To decide with the user: that an option
+  names the cases to run, which is recommended, and whether it takes a binding's name or the
+  case's text.
