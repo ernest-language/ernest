@@ -17482,8 +17482,11 @@ package_build_linked_version_test() ->
 %% at 1.2.0-dev stands at the entry's 1.2.0, and `--verbose` writes its
 %% version whole; one at 1.3.0-dev is refused, its version written whole
 %% and the entry's way out its numbers; a directory at 1.3.0-dev is refused
-%% so too. No other mark after the numbers is of the form, and an entry
-%% never holds `-dev`. Written before the code
+%% so too. The line of a package written for an earlier release, one of
+%% whose modules does not compile, writes the version whole, and so does
+%% the ending of a module of a package not built; a rule's line names the
+%% package by its entry's version. No other mark after the numbers is of
+%% the form, and an entry never holds `-dev`. Written before the code
 package_build_dev_version_test_() ->
     {timeout, 60, fun package_build_dev_version/0}.
 
@@ -17502,6 +17505,7 @@ package_build_dev_version() ->
                      ?assertMatch({_, _}, binary:match(Built, iolist_to_binary(
                                                                   ["\npackage leaf 1.2.0-dev at ",
                                                                    Checkout, "\n"]))),
+                     package_build_dev_lines(Checkout),
                      write(Checkout, "VERSION", "1.3.0-dev\n"),
                      ?assertEqual(refusal("build", "package.conf: the entry for leaf says 1.2.0,"
                                                    " and lib/leaf holds 1.3.0-dev; change the"
@@ -17526,6 +17530,32 @@ package_build_dev_version() ->
                                                    " written with a leading zero: \"1.3.0-dev\""),
                                   said(["build", "main.ern"]))
                  end).
+
+%% The lines of package_build_dev_version/0 that name the package leaf at
+%% Checkout, whose `VERSION` says 1.2.0-dev, its build made and main.erc
+%% with it.
+package_build_dev_lines(Checkout) ->
+    Build = filename:join(Checkout, "build"),
+    ok = file:del_dir_r(Build),
+    ?assertEqual({1, <<"ern run: no module Leaf, which Main names, on the load path; leaf"
+                       " 1.2.0-dev is under lib and not built; ern build builds it\n">>},
+                 said(["run", "main.erc"])),
+    Earlier = earlier_release(),
+    {_, Running} = running_release(),
+    {ok, Source} = file:read_file(filename:join(Checkout, "src/leaf.ern")),
+    write(Checkout, "src/leaf.ern", "export fn hello() : String =\n    1\n"),
+    write(Checkout, "package.conf", manifest_for(Earlier, [])),
+    {1, Said} = said(["build", "main.ern"]),
+    ?assertMatch({_, _}, binary:match(Said, iolist_to_binary(
+                                              ["\nern build: leaf 1.2.0-dev is written for ern ",
+                                               Earlier, ", and this is ern ", Running,
+                                               "; name a later release of leaf\n"]))),
+    write(Checkout, "src/leaf.ern", Source),
+    write(Checkout, "package.conf", manifest_of([{"codec", "1.0.0"}])),
+    ?assertEqual(refusal("build", "package.conf: leaf 1.2.0 needs codec from 1.0.0, and no entry"
+                                  " names codec"),
+                 said(["build", "main.ern"])),
+    write(Checkout, "package.conf", manifest_of([])).
 
 %% report §11.9: an entry whose package no module uses is accepted; a named
 %% package with no `src` breaks no rule, and no source of a named package is
@@ -19205,7 +19235,7 @@ installation_package_stale_removed() ->
 %% report §11.9, §11.5, §11.2: where the root package is the installation's,
 %% a refusal of a module found nowhere at the namespace of a named package
 %% whose build is not there gains the ending that names `ern install`, with
-%% the version its entry gives: §11.5's in `ern build` and `ern doc`, and
+%% the version its `VERSION` writes: §11.5's in `ern build` and `ern doc`, and
 %% in `ern build` of a fill's namespace (§5.6) as of a call, and a run's in
 %% `ern run`, `ern test` and `ern shell` given a file, after the module that
 %% uses it

@@ -10,7 +10,7 @@
 //! a time, holds the lock and knows its own modules; the rest is Ernest
 //! over `Fs`.
 
-use Shell.Refusal
+use Shell.Job
 
 /// An entry of a manifest, of its form and the first of its name, as the
 /// toolchain's reader read it, with its `url` and its `sha256` where it has
@@ -32,7 +32,7 @@ type Member = Member(name : String, kind : Kind, mode : Int, size : Int)
 /// not one line that holds a version, or the version it holds, as its three
 /// numbers, which every rule compares, and as it is written, `-dev` after
 /// them or not, which a line writes (report §11.9).
-export type Held = NoVersion | NotOfForm | Version(numbers : String, written : String)
+export type Held = NoVersion | NotOfForm | Version(numbers : String, asWritten : String)
 
 /// What a package's directory holds, each by its segments under it: a
 /// directory made, or a file written, which may be run where its owner may
@@ -167,15 +167,15 @@ fn memberRefusals(member : Member, directory : String) : List(String) = {
 }
 
 // Report §11.9: a member of its kind and of its name as what it unpacks,
-// by its segments under the archive's directory, and nothing of the
-// directory's `build` or under it, in any case of its letters, which `ern
-// build` writes from `src`; a file may be run where its member's mode lets
-// its owner run it.
+// by its segments under the archive's directory, and nothing for a member
+// that is the directory's `build`, a file or a directory, or stands under
+// it, since `ern build` writes one there from `src`; a file may be run
+// where its member's mode lets its owner run it.
 fn unpackedMember(member : Member, directory : String) : Option(Unpacked) =
     match #(member.kind, segments(member.name)) {
         #(_, named) when List.contains(named, "..") ->
             None
-      | #(_, _ :: top :: _) when isDirectory(top, "build") ->
+      | #(_, _ :: top :: _) when foldsTo(top, "build") ->
             None
       | #(Directory, first :: rest) when first == directory ->
             Some(Made(segments = rest))
@@ -185,10 +185,10 @@ fn unpackedMember(member : Member, directory : String) : Option(Unpacked) =
             None
     }
 
-// Report §11.9: whether a segment under the archive's directory is the
-// directory `name` there, `build` or `ebin`, which it is in any case of its
-// letters, since a file system may fold them.
-fn isDirectory(segment : String, name : String) : Bool =
+/// Report §11.9: whether a name in a package's directory is `name`, `build`
+/// or `ebin`, which it is in any case of its letters, since a file system
+/// may fold them.
+export fn foldsTo(segment : String, name : String) : Bool =
     String.toAsciiLower(segment) == name
 
 fn segmentsOf(unpacked : Unpacked) : List(String) =
@@ -215,7 +215,7 @@ fn lastOfEach(unpacked : List(#(String, Unpacked))) : List(#(String, Unpacked)) 
 /// end so, each once.
 export fn ebinOf(unpacked : List(Unpacked)) : List(String) =
     List.unique(List.filterMap(unpacked, fn(one) = match one {
-        Written(segments = [top, name]) when isDirectory(top, "ebin")
+        Written(segments = [top, name]) when foldsTo(top, "ebin")
             && String.endsWith(name, ".beam") -> Some(name)
       | _ -> None
     }))
@@ -240,8 +240,8 @@ fn packageRefusals(name : String,
             ["holds no VERSION"]
       | NotOfForm ->
             ["\{directory}/VERSION is not one line that holds a version"]
-      | Version(=written) when written != version ->
-            ["holds \{name} \{written}, and \{whose} says \{version}"]
+      | Version(=asWritten) when asWritten != version ->
+            ["holds \{name} \{asWritten}, and \{whose} says \{version}"]
       | Version() ->
             []
     };
@@ -278,7 +278,7 @@ export fn sharedBeams(named : String,
 /// Report §11.9: the `.beam` files directly under the `ebin` of a package
 /// that stands at `package`, none where it has no `ebin`.
 export fn ebinIn(package : Path) : List(String) =
-    match Fs.list(package <> Path("ebin"), Refusal.fileMs) {
+    match Fs.list(package <> Path("ebin"), Job.fileMs) {
         Right(entries) ->
             List.filter(List.filterMap(entries, fn(entry) = Path.name(entry.path)),
                         fn(name) = String.endsWith(name, ".beam"))
@@ -294,7 +294,7 @@ export fn ebinIn(package : Path) : List(String) =
 /// left beside the package's name, removed, a link removed and not
 /// followed.
 export fn leftoversRemoved(lib : Path, name : String) : Either(String, Unit) = {
-    let left <- refusedAt(lib, Fs.list(lib, Refusal.fileMs));
+    let left <- refusedAt(lib, Fs.list(lib, Job.fileMs));
     let begun = ".\{name}-";
     List.tryForEach(List.filter(left, fn(found) = match Path.name(found.path) {
         Some(given) -> String.startsWith(given, begun)
@@ -307,13 +307,13 @@ export fn leftoversRemoved(lib : Path, name : String) : Either(String, Unit) = {
 export fn removed(found : Fs.Entry) : Either(String, Unit) = {
     let _ <- match found.kind {
         Fs.Directory -> {
-            let held <- refusedAt(found.path, Fs.list(found.path, Refusal.fileMs));
+            let held <- refusedAt(found.path, Fs.list(found.path, Job.fileMs));
             List.tryForEach(held, removed)
         }
       | _ ->
             Right(Unit)
     };
-    refusedAt(found.path, Fs.remove(found.path, Refusal.fileMs))
+    refusedAt(found.path, Fs.remove(found.path, Job.fileMs))
 }
 
 /// Report §11.9: a package's directory, `unpacked`, its files read from
@@ -329,20 +329,20 @@ export fn staged(staging : Path,
                  modes : Modes) : Either(List(String), Unit) = {
     let private = Path("\{staging}.private");
     let _ <-
-        Either.mapLeft(refusedAt(private, Fs.makeDir(private, Refusal.fileMs)),
+        Either.mapLeft(refusedAt(private, Fs.makeDir(private, Job.fileMs)),
                        fn(refusal) = [refusal]);
     let _ <- withdrawnUnless(private, {
         // The bits the mask leaves a new file are those it leaves a new
         // directory but the bits to run it, and a directory closed to
         // others while it holds nothing keeps from them what is written in
         // it (`Fs.setMode`), so a host that refuses to close it is refused.
-        let made <- refusedAt(private, Fs.stat(private, Refusal.fileMs));
-        let _ <- refusedAt(private, Fs.setMode(private, 0o700, Refusal.fileMs));
+        let made <- refusedAt(private, Fs.stat(private, Job.fileMs));
+        let _ <- refusedAt(private, Fs.setMode(private, 0o700, Job.fileMs));
         let root = match source {
             FromArchive(=directory) -> private <> Path(directory)
           | FromDirectory(_) -> private <> Path("package")
         };
-        let _ <- refusedAt(root, Fs.makeDir(root, Refusal.fileMs));
+        let _ <- refusedAt(root, Fs.makeDir(root, Job.fileMs));
         let _ <- match source {
             FromArchive(=bytes, =names) ->
                 refusedAt(private, extracted(bytes, names, private))
@@ -355,9 +355,9 @@ export fn staged(staging : Path,
             Masked -> Unit
           | Open -> opened(root)
         };
-        refusedAt(staging, Fs.rename(root, staging, Refusal.fileMs))
+        refusedAt(staging, Fs.rename(root, staging, Job.fileMs))
     });
-    withdrawnUnless(staging, refusedAt(private, Fs.remove(private, Refusal.fileMs)))
+    withdrawnUnless(staging, refusedAt(private, Fs.remove(private, Job.fileMs)))
 }
 
 /// A step's result, and where it failed, what it staged at `staging`
@@ -368,7 +368,7 @@ export fn withdrawnUnless(staging : Path,
         Right(_) ->
             Right(Unit)
       | Left(refusal) ->
-            match Either.andThen(refusedAt(staging, Fs.stat(staging, Refusal.fileMs)), removed) {
+            match Either.andThen(refusedAt(staging, Fs.stat(staging, Job.fileMs)), removed) {
                 Right(_) -> Left([refusal])
               | Left(withdrawal) -> Left([refusal, withdrawal])
             }
@@ -388,7 +388,7 @@ fn copied(directory : Path, root : Path, unpacked : Unpacked) : Either(String, U
                 Some(parent) -> parent
               | None -> fault("a path under a package's directory has a parent")
             };
-            let _ <- refusedAt(parent, Fs.makeDir(parent, Refusal.fileMs));
+            let _ <- refusedAt(parent, Fs.makeDir(parent, Job.fileMs));
             refusedAt(path, contentCopied(under(directory, segments), path))
         }
     }
@@ -398,14 +398,14 @@ fn copied(directory : Path, root : Path, unpacked : Unpacked) : Either(String, U
 /// mode, which the host may refuse: the job sets the mode itself
 /// (`modeSet`).
 export fn contentCopied(source : Path, destination : Path) : Either(Io.Error, Unit) = {
-    let _ <- Fs.write(destination, <<>>, Refusal.fileMs);
-    Fs.copy(source, destination, Refusal.fileMs)
+    let _ <- Fs.write(destination, <<>>, Job.fileMs);
+    Fs.copy(source, destination, Job.fileMs)
 }
 
 /// Report §11.9: a file or a directory given its mode, or left with the one
 /// it has where the host refuses to change it, saying nothing.
 export fn modeSet(path : Path, mode : Int) : Unit = {
-    let _ = Fs.setMode(path, mode, Refusal.fileMs);
+    let _ = Fs.setMode(path, mode, Job.fileMs);
     Unit
 }
 
@@ -418,7 +418,7 @@ fn given(root : Path, unpacked : Unpacked, modes : Modes, plain : Int) : Either(
     match unpacked {
         Made(=segments) -> {
             let path = under(root, segments);
-            refusedAt(path, Fs.makeDir(path, Refusal.fileMs))
+            refusedAt(path, Fs.makeDir(path, Job.fileMs))
         }
       | Written(=segments, =runs) -> {
             let path = under(root, segments);
@@ -439,7 +439,7 @@ fn given(root : Path, unpacked : Unpacked, modes : Modes, plain : Int) : Either(
 // keep their modes.
 fn opened(directory : Path) : Unit = {
     modeSet(directory, 0o755);
-    match Fs.list(directory, Refusal.fileMs) {
+    match Fs.list(directory, Job.fileMs) {
         Right(held) ->
             List.forEach(List.filter(held, fn(found) = found.kind == Fs.Directory),
                          fn(found) = opened(found.path))
@@ -470,18 +470,9 @@ export fn refusal(path : Path, error : Io.Error) : String = {
 export fn locked(lock : Path) : Either(String, Unit) =
     Either.mapLeft(hold(lock), fn(error) = "\{lock}: \{error}")
 
-/// Report §11.9: a line `--verbose` writes on standard error, as a job
-/// writes a text, and nothing without it.
-export fn sayVerbose(line : String) : Unit =
-    if isVerbose() then Io.printlnError(Refusal.controlFree(line)) else Unit
-
 //
 // The host
 //
-
-// Report §11.9: whether the job was given `--verbose`.
-foreign fn isVerbose() : Bool =
-    "ern_unpack:is_verbose/0"
 
 // Report §11.9: the archive's members as the host's `erl_tar` lists them,
 // or the host's reason for an archive it cannot read.

@@ -196,7 +196,7 @@ manifest_written(Entries) ->
 %% current compiled again. The build's errors and `--verbose`'s lines, the
 %% root package's and each package's, go where `ern build` writes them, and
 %% nowhere where the build is silent. What it writes every user may read,
-%% whatever the host's mask (opened/1).
+%% whatever the host's mask (made_readable/1).
 %%
 %% Entered is the package the job entered, its name, what stays where it is
 %% refused, which the refusal of it as too early says (ern_package:read/4),
@@ -261,7 +261,7 @@ built(Job, Given, IsVerbose, ErrorDevice) ->
                   || #named_package{failed = Failed} <- maps:values(Built),
                      Namespace <- Failed]}
         after
-            lists:foreach(fun(#named_package{build = Build}) -> opened(Build) end, Named)
+            lists:foreach(fun(#named_package{build = Build}) -> made_readable(Build) end, Named)
         end
     catch
         throw:{cli_errors, Lines} -> {'Refused', [text(Line) || Line <- Lines]};
@@ -272,13 +272,14 @@ built(Job, Given, IsVerbose, ErrorDevice) ->
 %% directory and file one every user may read and its owner alone write,
 %% and a file its owner may run one every user may run, whatever the host's
 %% mask, which made it; no link is followed.
-opened(Path) ->
+made_readable(Path) ->
     case file:read_link_info(Path, [raw]) of
         {ok, #file_info{type = directory, mode = Mode}} ->
             given_mode(Path, Mode, 8#755),
             case file:list_dir_all(Path) of
-                {ok, Names} -> lists:foreach(fun(Name) -> opened(filename:join(Path, Name)) end,
-                                             Names);
+                {ok, Names} ->
+                    lists:foreach(fun(Name) -> made_readable(filename:join(Path, Name)) end,
+                                  Names);
                 {error, _} -> ok
             end;
         {ok, #file_info{type = regular, mode = Mode}} when Mode band 8#100 =/= 0 ->
@@ -339,10 +340,6 @@ manual_pages(Broken, Uncompiled) ->
 
 package_pages(#named_package{version = Version, src = Src, build = Build}, Uncompiled, Code) ->
     Package = filename:dirname(Src),
-    Written = case ern_package:version_held(Package) of
-                  {version, _, Held} -> Held;
-                  _ -> Version
-              end,
     {Found, _} = ern_build:modules_of(ern_job:sources(Src), Src, tree,
                                       ern_build:load_path([])),
     Modules = lists:sort([Module || #build_module{namespace = Namespace} = Module <- Found,
@@ -352,7 +349,7 @@ package_pages(#named_package{version = Version, src = Src, build = Build}, Uncom
                            fun(#build_module{relative = Relative}) ->
                                filename:join("src", Relative)
                            end,
-                           {filename:join(Package, "VERSION"), Written}),
+                           {filename:join(Package, "VERSION"), Version}),
     Outdated = ern_page:outdated(Pages, Code),
     Compiled = ern_page:read_compiled([Module || #build_module{namespace = Namespace} = Module
                                                      <- Modules,

@@ -1,0 +1,30 @@
+//! What a job of the toolchain's own written in Ernest has, whichever it is
+//! (report §11), the shell, `ern unpack`, `ern install` or `ern uninstall`:
+//! how long it waits for a file, and how it says a line on standard error,
+//! under `--verbose` alone or always, after its name or as it stands.
+
+/// How long a job waits for a call of the file system, on a local file.
+export let fileMs = 5000
+
+/// Report §11: a line on standard error, written as a job writes a text
+/// (`Refusal.controlFree`).
+export fn say(line : String) : Unit =
+    Io.printlnError(Refusal.controlFree(line))
+
+/// Report §11: a line of the job `job` on standard error, after its name,
+/// `ern install: no package is installed`.
+export fn sayAs(job : String, line : String) : Unit =
+    say("\{job}: \{line}")
+
+/// Report §11.9: a line `--verbose` writes on standard error, and nothing
+/// without it.
+export fn sayVerbose(line : String) : Unit =
+    if isVerbose() then say(line) else Unit
+
+//
+// The host
+//
+
+// Report §11.9: whether the job was given `--verbose`.
+foreign fn isVerbose() : Bool =
+    "ern_unpack:is_verbose/0"

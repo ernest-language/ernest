@@ -93,17 +93,16 @@ fn commandCompletion(line : String,
         // the command's word as far as the cursor, as a name's is: what
         // follows the cursor stays where it is
         let command = String.slice(line, 0, cursor);
-        #(commandWord(command, line), command)
+        #(wordCompletion(command, line), command)
     } else
         #(argument(line, cursor, typedWord, sourceRoot, listDirectory), typedWord)
 
 // Report §11.2: the names a word completes against, every one once
 // something is typed, with the fields a value before a `.` selects; with
-// nothing typed, the starting points: what the
-// session declares, the last segments of its `use`s, the modules in scope,
-// and the prelude's names that no module qualifies, its constructors aside,
-// which are mostly the messages of system processes and complete from a
-// letter.
+// nothing typed, the starting points: what the session declares, the last
+// segments of its `use`s, the modules in scope, and the prelude's names
+// that no module qualifies, its constructors aside, which are mostly the
+// messages of system processes and complete from a letter.
 fn namesFor(typedWord : String) : List(Name) = {
     let all = withNamespaces(names());
     if !String.isEmpty(typedWord) then
@@ -119,7 +118,9 @@ fn namesFor(typedWord : String) : List(Name) = {
     }
 }
 
-fn commandWord(typedWord : String, line : String) : Completion = {
+// Report §11.2: what completes a command's own word, followed by a space
+// where it is whole, nothing stands after it and it takes an argument.
+fn wordCompletion(typedWord : String, line : String) : Completion = {
     let completion = complete(typedWord, commandNames(), Anything);
     withSpace(completion,
               Command.wordEnd(line) == String.size(line)
@@ -238,7 +239,7 @@ fn loadableModules(typedWord : String, sourceRoot : Path, listDirectory : Lister
     let unpackaged = fn(name : Name) = !List.contains(packages, firstSegment(name.text));
     let sources = List.filter(namesUnder(sourceRoot, finished, "ern", listDirectory), unpackaged);
     let compiled = List.flatMap(roots, fn(#(root, package)) = {
-        let names = namesUnder(root, finished, "erc", fn(path) = Fs.list(path, Refusal.fileMs));
+        let names = namesUnder(root, finished, "erc", fn(path) = Fs.list(path, Job.fileMs));
         match package {
             Some(namespace) -> List.filter(names, fn(name) = firstSegment(name.text) == namespace)
           | None -> List.filter(names, unpackaged)
@@ -357,9 +358,9 @@ export fn isLone(completion : Completion) : Bool =
 /// in scope, segment by segment, so `Li` gives `List.` and `List.ma`
 /// gives `List.map`. Nothing typed is one segment, and reaches every name
 /// of one segment admitted there, which is what a `Tab` after a command
-/// lists. The word is the caller's
-/// to give, since only it knows what a word is where the cursor stands:
-/// the shell's own commands begin with a `:`, which is no part of a name.
+/// lists. The word is the caller's to give, since only it knows what a word
+/// is where the cursor stands: the shell's own commands begin with a `:`,
+/// which is no part of a name.
 export fn complete(typedWord : String, names : List(Name), slot : Slot) : Completion =
     match matches(typedWord, admitted(names, slot)) {
         #([], []) ->

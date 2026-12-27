@@ -960,10 +960,10 @@ package_at(Path, Named) ->
 %% 0.2.1 is under lib and not built; ern build builds it` of a project's;
 %% where the root package is a project's and it stands at the namespace of
 %% no package the project's manifest names, that of a package the
-%% installation's package holds (unnamed_installed/2); none, the empty text,
-%% for any other. A package whose build is not there and which the job
-%% itself builds, its build on the load path all the same, has none. The
-%% version is the one its entry gives.
+%% installation's package holds (unnamed_installed/2); the empty text for
+%% any other. A package whose build is not there and which the job itself
+%% builds, its build on the load path all the same, has none. The version is
+%% the one its `VERSION` writes, `-dev` with it.
 -spec installed_ending(file:filename(), load_path()) -> string().
 installed_ending(Path, #load_path{named = Named, versions_installed = VersionsInstalled}) ->
     case package_at(Path, Named) of

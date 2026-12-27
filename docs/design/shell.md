@@ -14,7 +14,7 @@ The tree holds beside the shell the Ernest of `ern unpack`, `ern install` and `e
 - `Ernest.Install`, over `ern_installation.erl`, is `ern install` and `ern uninstall`.
 - `Ernest.Unpack.Rules` is the rules `ern unpack` shares with `ern install`.
 
-These modules share `Ernest.Shell.Refusal` with the shell, and no node holds them (`ern_cli:is_shells/1`).
+These modules share `Ernest.Shell.Job` and `Ernest.Shell.Refusal` with the shell, and no node holds them (`ern_cli:is_shells/1`).
 
 The shell's modules, `Ernest.Shell` and those under it, stand under the toolchain's taken namespace. `src/shell/` as their source root gives them the paths `ernest/shell.ern` and `ernest/shell/` (§4.2, §11.1). `ern build` refuses `Ernest` to every other source root, so a program's module names none of the shell's units. A node holds those units beside the program from its start, read from its build of `ern` and in no scope (§8.7, §11.2; the log's *Four Lines From the Deployment*, *A Node Holds the Shell*).
 
@@ -30,7 +30,7 @@ The decisions are pure functions in modules of their own, each tested by its `Te
 - `Ernest.Shell.Style` decides how a line is colored.
 - `Ernest.Shell.Refusal` decides the words of a refusal, a path and a control character.
 
-`Ernest.Shell.History` reads and writes the history file.
+`Ernest.Shell.History` reads and writes the history file. `Ernest.Shell.Job` holds how long the shell waits for a file, and how the jobs that share it say a line.
 
 ## Processes
 
@@ -391,7 +391,11 @@ Only `C-l` clears the screen, and paints the region at the top. After it, and un
 
 A line a program writes is committed as the rows it fills at the screen's width. A line not yet ended keeps its last row back, so the region holds one row of it at most, drawn where the screen has a row for it beside the input's. The scrollback holds the rest, as the rows the terminal would have wrapped it into (the log's *An Unfinished Line Leaves the Region a Row at a Time*, *`:set rows` and the Kept Rows Go, Decided*).
 
-A line ends at a line feed, and a carriage return before it shows nothing. The text after any other carriage return takes the place of what its line held, so a progress line redrawn with `\r` stays one row. One that ends a write is kept with the row, since a line feed may follow it in the next. A carriage return and a line feed are one grapheme (E.5). A search for a line feed does not find it yet, so a write is split at the pair first and then at a line feed (the log's *A Line Feed Is Found After a Carriage Return, Decided*).
+A line ends at a line feed, and a carriage return before it shows nothing. The text after any other carriage return takes the place of what its line held, so a progress line redrawn with `\r` stays one row. One that ends a write is kept with the row, since a line feed may follow it in the next. A carriage return and a line feed are one grapheme (E.5), and a search for a line feed finds it there (the log's *A Line Feed Is Found After a Carriage Return, Decided*).
+
+The escape sequences of what a carriage return replaces hold for the text after it, as they do in the terminal, which keeps its style over the return. Text of sequences alone replaces nothing: its sequences follow what the row holds.
+
+A resize paints the row of the line not ended at the new width as a program's write does. A window made narrower commits the rows the text now fills but the last, so the text is drawn whole. A row already committed is the terminal's.
 
 Each of the input's lines is its prompt and its text, wrapped at the screen's width. A line whose width is a multiple of the screen's takes an empty row after it, where the cursor goes on.
 

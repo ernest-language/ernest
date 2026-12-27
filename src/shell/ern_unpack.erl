@@ -24,27 +24,42 @@
 %% the stream that inflates it, and none where the archive is read as it
 %% stands; the inflated bytes read and not yet given; where the reader
 %% stands, which is where `erl_tar` counts the first of them, a sparse
-%% file's map left out (sparse_refused/2); whether the stream has given all
-%% it will, and whether it broke; whether the archive is read to be judged
-%% or to be written; and whether the member whose header comes next is a
-%% sparse file by a pax record before it. The calling process's dictionary
-%% holds it under ?INFLATING while read/3 runs, since `erl_tar` gives its
-%% reader the same handle at each call.
+%% file's map left out (header_judged/2); whether the stream has given all
+%% it will, and whether it broke; and whether the archive is read to be
+%% judged or to be written. The calling process's dictionary holds it under
+%% ?INFLATING while read/3 runs, since `erl_tar` gives its reader the same
+%% handle at each call.
+%%
+%% Of an archive read to be judged it says too what `erl_tar` reads next
+%% (judged/2): a header, the pax records or the long name a header
+%% announced, or a member's bytes; the bytes of every such record and name
+%% read of the archive (counted/2); and whether the records read since the
+%% last member say that the next one is a sparse file.
 -record(inflating, {stream = none :: zlib:zstream() | none,
                     pending = <<>> :: binary(),
                     at = 0 :: non_neg_integer(),
                     ended = false :: boolean(),
                     broken = false :: boolean(),
                     purpose :: judging | writing,
+                    next = header :: header | records | name | contents,
+                    announced = 0 :: non_neg_integer(),
                     is_sparse_next = false :: boolean()}).
 
 -define(INFLATING, {?MODULE, inflating}).
 
-%% Report §11.9: the most `erl_tar` is given in one read, 1 MiB. It reads a
-%% header, and a file as it writes it, in pieces of 64 KiB or less, and a
-%% `VERSION` of at most 4 KiB whole; but a header's pax records and a long
-%% name it reads whole, whatever their length.
--define(READ_LIMIT, (1 bsl 20)).
+%% Report §11.9: the two bounds of an archive's names and records.
+%% ?ANNOUNCED_LIMIT bounds what `erl_tar` holds as it reads the archive: the
+%% most it is given of pax records and long names together, 4 MiB. It reads
+%% each of them whole, whatever its length, and keeps the records until
+%% their member and each name until the archive's end. What else it reads is
+%% small: a header, a file as it writes it in pieces of 64 KiB or less, and
+%% a `VERSION` of at most 4 KiB.
+%%
+%% ?NAME_LIMIT bounds what the job holds as it judges a name, many times the
+%% name's length: the longest a member's name may be, 4,096 bytes, past
+%% which Linux takes no path.
+-define(ANNOUNCED_LIMIT, (4 bsl 20)).
+-define(NAME_LIMIT, 4096).
 
 %% Report §11.9: the root package's entries, each of its form and the first
 %% of its name, in the manifest's order, which the job reads once its run
@@ -56,7 +71,7 @@ given(Entries) ->
 
 %% Report §11.9: whether the job, `ern unpack`, `ern install` or `ern
 %% uninstall`, was given `--verbose`, which the rules the jobs share read
-%% (`Ernest.Unpack.Rules.sayVerbose`). Set once a job, as given/1.
+%% (`Ernest.Shell.Job.sayVerbose`). Set once a job, as given/1.
 -spec verbose(boolean()) -> ok.
 verbose(IsVerbose) ->
     persistent_term:put({?MODULE, verbose}, IsVerbose).
@@ -81,7 +96,7 @@ is_verbose() ->
 %% its kind, its mode and the bytes its header says it holds: a directory, a
 %% regular file, tar's contiguous file among them, one of a kind the host
 %% does not know, a pax global header among them, and any other, a sparse
-%% file among them (sparse_refused/2). An archive the host cannot read is
+%% file among them (header_judged/2). An archive the host cannot read is
 %% answered with the host's reason, and so is one that holds a name the host
 %% could not decode, a pax record's that is not UTF-8, in the words of the
 %% header's that the host refuses (erl_tar:format_error/1).
@@ -92,11 +107,21 @@ is_verbose() ->
 members(Bytes) ->
     case read(judging, Bytes, fun(Archive) -> erl_tar:table(Archive, [verbose]) end) of
         {ok, Listed} ->
-            named(2, [{'Member', Name, kind(Kind), Mode, Size}
-                      || {Name, Kind, Size, _MTime, Mode, _Uid, _Gid} <- Listed]);
+            short_named(named(2, [{'Member', Name, kind(Kind), Mode, Size}
+                                  || {Name, Kind, Size, _MTime, Mode, _Uid, _Gid} <- Listed]));
         {error, Reason} ->
             {'Left', reason(Reason)}
     end.
+
+%% Report §11.9: Named, the archive's members as named/2 gives them, or the
+%% host's reason for a name too long where one's is longer than ?NAME_LIMIT.
+short_named({'Right', Members} = Named) ->
+    case lists:any(fun({'Member', Name, _, _, _}) -> byte_size(Name) > ?NAME_LIMIT end, Members) of
+        true -> {'Left', reason(enametoolong)};
+        false -> Named
+    end;
+short_named(Left) ->
+    Left.
 
 kind(directory) -> 'Directory';
 kind(regular) -> 'Regular';
@@ -177,8 +202,8 @@ answer(Read, Inflating) ->
 %% is at its end. `erl_tar` asks where the reader stands and for a position
 %% after it, which the reader reaches by reading on, and for none before it
 %% (skip_file/1, skip_unread/1), which is refused. A stream that breaks
-%% answers an error, and so does a read past ?READ_LIMIT, and `erl_tar`
-%% reads no further.
+%% answers an error, and so does a read that takes the archive's pax records
+%% and long names past ?ANNOUNCED_LIMIT, and `erl_tar` reads no further.
 inflating(position, {?INFLATING, {cur, 0}}) ->
     {ok, (get(?INFLATING))#inflating.at};
 inflating(position, {?INFLATING, To}) when is_integer(To) ->
@@ -187,72 +212,114 @@ inflating(position, {?INFLATING, To}) when is_integer(To) ->
             {error, einval};
         #inflating{at = At} = Inflating ->
             case passed(Inflating, To - At) of
-                #inflating{broken = true} = Passed -> put(?INFLATING, Passed), {error, eio};
-                Passed -> put(?INFLATING, Passed), {ok, To}
+                #inflating{broken = true} = Passed ->
+                    put(?INFLATING, Passed),
+                    {error, eio};
+                Passed ->
+                    put(?INFLATING, Passed#inflating{next = header}),
+                    {ok, To}
             end
     end;
 inflating(position, {?INFLATING, _}) ->
     {error, einval};
-inflating(read2, {?INFLATING, Count}) when Count > ?READ_LIMIT ->
-    {error, efbig};
 inflating(read2, {?INFLATING, Count}) ->
-    case holding(get(?INFLATING), Count) of
-        #inflating{broken = true} = Held ->
-            put(?INFLATING, Held),
-            {error, eio};
-        #inflating{pending = <<>>} = Held when Count > 0 ->
-            put(?INFLATING, Held),
-            eof;
-        #inflating{pending = Pending, at = At} = Held ->
-            Given = min(Count, byte_size(Pending)),
-            <<Bytes:Given/binary, Rest/binary>> = Pending,
-            Left = Held#inflating{pending = Rest, at = At + Given},
-            {Read, Inflating} = case Left#inflating.purpose of
-                                    judging -> sparse_refused(Bytes, Left);
-                                    writing -> {Bytes, Left}
-                                end,
-            put(?INFLATING, Inflating),
-            {ok, Read}
+    case counted(get(?INFLATING), Count) of
+        #inflating{announced = Announced} when Announced > ?ANNOUNCED_LIMIT ->
+            {error, efbig};
+        Inflating ->
+            {Answer, Left} = given_next(holding(Inflating, Count), Count),
+            put(?INFLATING, Left),
+            Answer
     end;
 inflating(close, ?INFLATING) ->
     ok.
 
+%% Report §11.9: Inflating with the Count bytes `erl_tar` reads next counted
+%% where they are pax records or a long name, which it reads in one read, as
+%% many as their header announces.
+counted(#inflating{next = Next, announced = Announced} = Inflating, Count)
+  when Next =:= records; Next =:= name ->
+    Inflating#inflating{announced = Announced + Count};
+counted(Inflating, _Count) ->
+    Inflating.
+
+%% What a read of Count bytes is answered of Inflating, which holds them or
+%% all that is left (holding/2), and what is left after it.
+given_next(#inflating{broken = true} = Inflating, _Count) ->
+    {{error, eio}, Inflating};
+given_next(#inflating{pending = <<>>} = Inflating, Count) when Count > 0 ->
+    {eof, Inflating};
+given_next(#inflating{pending = Pending, at = At, purpose = Purpose} = Inflating, Count) ->
+    Given = min(Count, byte_size(Pending)),
+    <<Bytes:Given/binary, Rest/binary>> = Pending,
+    Left = Inflating#inflating{pending = Rest, at = At + Given},
+    {Read, After} = case Purpose of
+                        judging -> judged(Bytes, Left);
+                        writing -> {Bytes, Left}
+                    end,
+    {{ok, Read}, After}.
+
 %% Report §11.9: Bytes, the next `erl_tar` is given of an archive read to be
-%% judged, and Inflating, what is left of it. A sparse file's header is
-%% given as a named pipe's, so that the host lists the member by its name as
+%% judged, and Inflating, what is left of it, with what `erl_tar` reads
+%% after them. A header is known by its place alone, since pax records, a
+%% name and a `VERSION` may be as long as one and hold any bytes. After a
+%% header `erl_tar` reads what it announces in one read, or passes over it,
+%% and then the next header.
+judged(<<Block:512/binary>>, #inflating{next = header} = Inflating) ->
+    header_judged(Block, Inflating);
+judged(Records, #inflating{next = records, is_sparse_next = IsSparse} = Inflating) ->
+    {Records, Inflating#inflating{next = header,
+                                  is_sparse_next = IsSparse orelse is_sparse_by(Records)}};
+judged(Bytes, Inflating) ->
+    {Bytes, Inflating#inflating{next = header}}.
+
+%% The header Block as `erl_tar` is given it, and Inflating, what is left
+%% after it. Pax records, `x`, and a long name, `L` or `K`, come before
+%% their member's header, and one of no byte is not read.
+%%
+%% A sparse file's header, GNU tar's own or one whose pax records say so, is
+%% given as a named pipe's. So the host lists the member by its name as
 %% neither a directory nor a regular file, and reads nothing of it: as a
 %% sparse file it would hold the whole of the file in memory, its holes with
 %% it (skip_file/1). An archive that is written was judged before and holds
-%% none, and a file's own bytes, which are read then, are given as they
-%% stand.
-sparse_refused(<<_:148/binary, Sum:8/binary, Type, _:355/binary>> = Block,
-               #inflating{is_sparse_next = IsSparseNext} = Inflating) ->
-    IsHeader = is_octal(Sum),
-    if
-        not IsHeader ->
-            {Block, sparse_by_records(Block, Inflating)};
-        Type =:= $S ->
-            {as_pipe(Block), without_map(binary:at(Block, 482),
-                                         Inflating#inflating{is_sparse_next = false})};
-        IsSparseNext, Type =/= $x, Type =/= $L, Type =/= $K ->
-            {as_pipe(Block), Inflating#inflating{is_sparse_next = false}};
-        true ->
-            {Block, Inflating}
-    end;
-sparse_refused(Bytes, Inflating) ->
-    {Bytes, sparse_by_records(Bytes, Inflating)}.
+%% none.
+header_judged(<<_:124/binary, Size:12/binary, _:20/binary, Type, _/binary>> = Block, Inflating)
+  when Type =:= $x; Type =:= $L; Type =:= $K ->
+    Next = case {is_zero(Size), Type} of
+               {true, _} -> header;
+               {false, $x} -> records;
+               {false, _} -> name
+           end,
+    {Block, Inflating#inflating{next = Next}};
+header_judged(<<_:156/binary, Type, _/binary>> = Block,
+              #inflating{is_sparse_next = IsSparse} = Inflating) ->
+    Left = Inflating#inflating{next = contents, is_sparse_next = false},
+    case Type of
+        $S -> {as_pipe(Block), without_map(binary:at(Block, 482), Left)};
+        _ when IsSparse -> {as_pipe(Block), Left};
+        _ -> {Block, Left}
+    end.
 
-%% Whether Sum may be a header's checksum, as `erl_tar` reads one
-%% (parse_octal/1), which tells a header from pax records as long as one.
-is_octal(Sum) ->
-    lists:all(fun(Byte) -> Byte >= $0 andalso Byte =< $7 orelse Byte =:= $\s orelse Byte =:= 0 end,
-              binary_to_list(Sum)).
+%% Whether a header's Size, octal digits among spaces and zero bytes, is 0,
+%% as `erl_tar` reads one (parse_numeric/1), which refuses one it writes in
+%% any other form.
+is_zero(Size) ->
+    lists:all(fun(Byte) -> lists:member(Byte, [$0, $\s, 0]) end, binary_to_list(Size)).
 
-%% The header Block with a named pipe's type, `6`, and its checksum.
-as_pipe(<<Before:148/binary, _:9/binary, After/binary>>) ->
-    Sum = lists:sum(binary_to_list(<<Before/binary, "        6", After/binary>>)),
-    Written = iolist_to_binary(io_lib:format("~6.8.0B", [Sum])),
-    <<Before/binary, Written/binary, 0, " 6", After/binary>>.
+%% The header Block with a named pipe's type, `6`, and its checksum changed
+%% by as much as its type. `erl_tar` compares it with the block's own sum,
+%% of its bytes unsigned or signed (do_get_format/2), and so refuses the
+%% header where the checksum that Block holds is not its sum. A checksum
+%% that holds no octal number is left as it is, which it refuses too.
+as_pipe(<<Before:148/binary, Sum:8/binary, Type, After/binary>> = Block) ->
+    Digits = [Byte || <<Byte>> <= Sum, Byte =/= $\s, Byte =/= 0],
+    try list_to_integer([$0 | Digits], 8) + $6 - Type of
+        Changed ->
+            Written = iolist_to_binary(io_lib:format("~8.8.0B", [Changed])),
+            <<Before/binary, Written/binary, $6, After/binary>>
+    catch
+        error:badarg -> Block
+    end.
 
 %% Inflating without the blocks that carry on the map of a sparse file's
 %% header, which stand between the header and the file's bytes and which the
@@ -268,22 +335,18 @@ without_map(1, Inflating) ->
 without_map(_, Inflating) ->
     Inflating.
 
-%% Inflating with whether the next member is a sparse file, where Records
-%% are the pax records before it, split as `erl_tar` splits them
-%% (parse_pax_record/1): a record of the name `GNU.sparse.`, which pax's
-%% sparse files carry, whose member the host takes for a regular file that
-%% holds the map and what stands between the holes.
-sparse_by_records(Records, Inflating) ->
-    IsSparse = fun(Record) ->
-                   case binary:split(Record, <<" ">>, [trim_all]) of
-                       [_, <<"GNU.sparse.", _/binary>>] -> true;
-                       _ -> false
-                   end
-               end,
-    case lists:any(IsSparse, binary:split(Records, <<"\n">>, [global])) of
-        true -> Inflating#inflating{is_sparse_next = true};
-        false -> Inflating
-    end.
+%% Whether Records, pax records split as `erl_tar` splits them
+%% (parse_pax_record/1), say that the member after them is a sparse file: a
+%% record of the name `GNU.sparse.`, which pax's sparse files carry, whose
+%% member the host takes for a regular file that holds the map and what
+%% stands between the holes.
+is_sparse_by(Records) ->
+    lists:any(fun(Record) ->
+                  case binary:split(Record, <<" ">>, [trim_all]) of
+                      [_, <<"GNU.sparse.", _/binary>>] -> true;
+                      _ -> false
+                  end
+              end, binary:split(Records, <<"\n">>, [global])).
 
 %% Inflating holding Count bytes of the inflated archive not yet given, or
 %% all that is left of it where it ends first.

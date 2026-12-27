@@ -16,21 +16,24 @@
                        source = none}).
 
 %% A named package as a job's load path holds it (report §11.9): its name,
-%% `epx`, which is its namespace's path, the version its entry gives, its
+%% `epx`, which is its namespace's path, the version its `VERSION` writes,
+%% `-dev` with it, or its entry's where that holds none of its form, its
 %% build and its `src`, absolute, the directories it puts on the load path,
 %% those of its build and its `ebin` that are there, its build alone under
 %% `ern build`, which makes it, the manifest that names it, which a refusal
 %% names, and whether that manifest is the installation's package's, whose
 %% refusals name the way out of it (ern_build:packages_namespace/3,
-%% installed_ending/2). Under `ern build`, beside them: the named packages its own
-%% manifest names, `uses`, by their names, whose builds its build's load
-%% path holds; and the namespaces of its modules that the job's build of it
-%% failed or left uncompiled, `failed`, which a module that uses one is not
-%% compiled for (ern_build:compile/4), and of those the ones it left
-%% uncompiled, `left_uncompiled`, which the line of such a module names so
-%% (§11.1); and, where its own manifest's `ernest` names a release of an
-%% earlier minor than the running `ern`'s, the line the job says where a
-%% module of it does not compile, `written_earlier`, and none otherwise.
+%% installed_ending/2).
+%%
+%% Under `ern build`, beside them: the named packages its own manifest
+%% names, `uses`, by their names, whose builds its build's load path holds;
+%% and the namespaces of its modules that the job's build of it failed or
+%% left uncompiled, `failed`, which a module that uses one is not compiled
+%% for (ern_build:compile/4), and of those the ones it left uncompiled,
+%% `left_uncompiled`, which the line of such a module names so (§11.1); and,
+%% where its own manifest's `ernest` names a release of an earlier minor
+%% than the running `ern`'s, the line the job says where a module of it does
+%% not compile, `written_earlier`, and none otherwise.
 -record(named_package, {name, version, build, src, roots = [], manifest, installation = false,
                         uses = [], failed = [], left_uncompiled = [], written_earlier = none}).
 

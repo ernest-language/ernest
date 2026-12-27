@@ -288,8 +288,8 @@ is_sticky_open(Dir) ->
     end.
 
 %% Report §11.9, §11.1, §11.2: each named package, in the manifest's
-%% order, with its entry's version, its build and its `src`, absolute, and
-%% the directories it puts on the job's load path: its build, and its
+%% order, with its version, its build and its `src`, absolute, and the
+%% directories it puts on the job's load path: its build, and its
 %% `ebin` where the job runs code, `ern run`, `ern test` and `ern shell`,
 %% each that is there; and where the job Builds them, `ern build` outside
 %% the installation's package, its build whether it is there or not, and
@@ -297,14 +297,15 @@ is_sticky_open(Dir) ->
 %% the line said where a module of it does not compile and its manifest
 %% names an earlier minor, which names the package and ends with its
 %% remedy (earlier_remedy/2). Each says whether its manifest is the
-%% installation's package's, Installed.
+%% installation's package's, Installed. A line that names the package names
+%% it by the version its `VERSION` writes (version_written/2).
 named_packages(Manifest, Packages, Builds, Job, Manifests, Installed) ->
     Directories = case lists:member(Job, ["run", "test", "shell"]) of
                       true -> ["build", "ebin"];
                       false -> ["build"]
                   end,
     [#named_package{name = Name,
-                    version = Version,
+                    version = Written,
                     build = ern_job:absolute(filename:join(Package, "build")),
                     src = ern_job:absolute(filename:join(Package, "src")),
                     roots = [Root || Directory <- Directories,
@@ -318,7 +319,7 @@ named_packages(Manifest, Packages, Builds, Job, Manifests, Installed) ->
                                     lists:keymember(Used, 1, Packages)],
                     written_earlier = case Placed of
                                           #placed_package{form = #form{ernest = Ernest}} ->
-                                              earlier_line(lists:flatten([Name, " ", Version,
+                                              earlier_line(lists:flatten([Name, " ", Written,
                                                                           " is written for ern "]),
                                                            Ernest,
                                                            earlier_remedy(Installed, Name),
@@ -326,7 +327,7 @@ named_packages(Manifest, Packages, Builds, Job, Manifests, Installed) ->
                                           false ->
                                               none
                                       end}
-     || {Name, Version, Package} <- Packages,
+     || {Name, Version, Package} <- Packages, Written <- [version_written(Package, Version)],
         Placed <- [lists:keyfind(Name, #placed_package.name, Manifests)]].
 
 %% Report §11.9: the line a job says where a module of the root package
@@ -471,6 +472,15 @@ version_held(Package) ->
                 {ok, Text} -> version_of(Text);
                 _ -> not_of_form
             end
+    end.
+
+%% Report §11.9: the version by which a line names the package that stands
+%% at Package: the one its `VERSION` holds, as it is written, `0.3.0-dev`,
+%% and Version, its entry's, where that holds none of its form.
+version_written(Package, Version) ->
+    case version_held(Package) of
+        {version, _, Written} -> Written;
+        _ -> Version
     end.
 
 %% Report §11.9: the version a `VERSION`'s bytes, Text, hold, one line that
@@ -827,15 +837,23 @@ earlier_remedy(false, Name) -> "; name a later release of " ++ Name.
 package_rules(Words, RootForm, #placed_package{name = Name, version = Version, directory = Package,
                                                form_lines = FormLines, form = Form},
               Running, Root) ->
-    Said = lists:flatten([said_by(Words), Name, " ", Version]),
+    Said = lists:flatten([said_by(Words), Name, " ", version_named(Words, Package, Version)]),
     Later = written_for(Said ++ " is written for ern from ", Form#form.ernest, Running),
     FormLines
         ++ version_rule(Words, Name, Version, Package)
         ++ [Line ++ removed_by(Words, Name) || Line <- Later]
         ++ [Line || {Named, Line} <- [Root], Named =:= Name]
         ++ [lists:flatten([Said, " needs ", Needed, " from ", Least, ", and ", Unmet])
-            || {Needed, Least} <- Form#form.named, Unmet <- unmet(Words, Needed, Least, RootForm)]
+            || {Needed, Least} <- Form#form.named,
+               Unmet <- unmet(Words, filename:dirname(Package), Needed, Least, RootForm)]
         ++ modules_outside(Name, Package).
+
+%% Report §11.9: the version by which a rule's line names the package at
+%% Package, whose entry's version is Version: the entry's in `ern build`'s
+%% words, which speak of the entries, and in the two jobs' the one its
+%% `VERSION` writes, since they speak of what is installed.
+version_named({manifest, _}, _Package, Version) -> Version;
+version_named({installed, _}, Package, Version) -> version_written(Package, Version).
 
 %% Report §11.9: the one line of a root package whose `ernest`, RootErnest,
 %% names an earlier release than the latest a named package's of Manifests
@@ -924,14 +942,15 @@ version_rule(Words, Name, Version, Package) ->
 %% entry of a named package's that names Needed from the version Least: an
 %% entry of that name whose version is Least or a later one, said of the
 %% manifest's entries, or, in the installation's package, of what is
-%% installed, with the way out, or, where the entry too early is the package
-%% the job entered, which it takes out again, of what stays. An entry of the
-%% name whose version is not of its form lacks nothing here, since its own
-%% fault is said.
-unmet(Words, Needed, Least, #form{named = Named, names = Names}) ->
+%% installed under its `lib`, Lib, with the way out, or, where the entry too
+%% early is the package the job entered, which it takes out again, of what
+%% stays. An entry of the name whose version is not of its form lacks
+%% nothing here, since its own fault is said.
+unmet(Words, Lib, Needed, Least, #form{named = Named, names = Names}) ->
     case lists:keyfind(Needed, 1, Named) of
         {_, Given} ->
-            [unmet_text(Words, Needed, {early, Given})
+            [unmet_text(Words, Needed,
+                        {early, version_named(Words, filename:join(Lib, Needed), Given)})
              || ern_release:release(Given) < ern_release:release(Least)];
         false ->
             [unmet_text(Words, Needed, none) || not lists:member(Needed, Names)]

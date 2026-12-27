@@ -5,10 +5,11 @@
 //! it is the transcript, written into the terminal and scrolled by it.
 //!
 //! Pure: each event takes the region and what happened, and gives the
-//! region after it and the bytes to write. The screen process in `shell.ern` writes
-//! them and holds nothing else of the drawing, which is what makes it testable:
-//! the tests at the foot of this file read the bytes. There is a region only
-//! at a terminal; elsewhere the screen writes what it is sent as it comes.
+//! region after it and the bytes to write. The screen process in
+//! `shell.ern` writes them and holds nothing else of the drawing, which is
+//! what makes it testable: the tests at the foot of this file read the
+//! bytes. There is a region only at a terminal; elsewhere the screen writes
+//! what it is sent as it comes.
 //!
 //! The region never addresses a row, and does not know where on the screen
 //! it sits: it moves up from the line being typed to its first row, erases
@@ -36,6 +37,11 @@ export abstract type Region =
            offered : List(String),
            resting : Int,
            size : Terminal.Size)
+
+// What a line programs write shows (`shown`): its text with its escape
+// sequences, and whether a carriage return stands after it, so that text
+// written next takes its place.
+type Shown = Shown(text : String, isReturned : Bool)
 
 // Report §11.2: the rows of an input after its first.
 let continuation = "... "
@@ -74,16 +80,17 @@ export fn noted(region : Region, text : String) : #(Region, String) =
 /// written. A line is committed as the rows it fills at the screen's width,
 /// as the terminal would wrap it, and one not yet ended keeps its last row
 /// back, since only that row can still change; so the region holds a row
-/// of it at most. A carriage return that came last is kept with that row,
-/// since a line feed may follow it in the next write.
+/// of it at most. A carriage return after the last text is kept with that
+/// row, since a line feed or more text may follow it in the next write.
 export fn wrote(region : Region, text : String) : #(Region, String) = {
     let #(lines, rest) = split(region.writing <> text);
     let ended = List.flatMap(lines, fn(line) = {
-        let #(rows, last) = filled(shown(line), region.size.columns);
+        let #(rows, last) = filled(shown(line).text, region.size.columns);
         rows <> [last]
     });
-    let #(rows, left) = filled(shown(rest), region.size.columns);
-    let returned = if String.endsWith(rest, "\r") then "\r" else "";
+    let unended = shown(rest);
+    let #(rows, left) = filled(unended.text, region.size.columns);
+    let returned = if unended.isReturned then "\r" else "";
     painted(Region(..region, writing = left <> returned), ended <> rows)
 }
 
@@ -132,9 +139,13 @@ export fn taken(region : Region) : #(Region, String) =
     else
         painted(Region(..region, prompt = ""), [])
 
-/// The screen's size has changed; the input may no longer fit.
+/// Report §11.2: the screen's size has changed. The row of the line not
+/// ended is cut again at the new width, and each row it fills now is
+/// written above the region, which keeps its last (`wrote`). The input
+/// wraps at the new width, in the window the new height leaves it, and
+/// what is shown under it takes the rows left.
 export fn resized(region : Region, size : Terminal.Size) : #(Region, String) =
-    painted(Region(..region, =size), [])
+    wrote(Region(..region, =size), "")
 
 /// Report §11.2: the columns of the terminal the region is painted on,
 /// which documentation is rendered to the width of.
@@ -151,10 +162,10 @@ export fn cleared(region : Region) : #(Region, String) = {
 /// Report §11.2: the bytes that take the region away where its last paint
 /// left it, for a session that ends without its screen: what was typed
 /// after the prompt and the rows shown under it go, and the row of a line
-/// not ended stays where it stands. Where the input's first row is drawn and a prompt
-/// stands on it, the prompt stays and the cursor goes to a fresh line
-/// under it. Otherwise the first row of the input that is drawn is erased
-/// as the region erases, and the cursor stays at its start.
+/// not ended stays where it stands. Where the input's first row is drawn
+/// and a prompt stands on it, the prompt stays and the cursor goes to a
+/// fresh line under it. Otherwise the first row of the input that is drawn
+/// is erased as the region erases, and the cursor stays at its start.
 export fn ending(region : Region) : String =
     if region.windowStart == 0 && !String.isEmpty(region.prompt) then {
         let kept = Region(..region, typed = "", cursor = 0);
@@ -199,9 +210,9 @@ fn paint(rows : List(String), row : Int, column : Int) : String =
     String.join(rows, "\n") <> Ansi.up(List.size(rows) - 1 - row) <> "\r" <> Ansi.right(column - 1)
 
 // The region's rows: the row of the line not ended, the input's rows its
-// window draws, and what is shown under them. Each is painted with its tabs already spaces,
-// since a row is placed by its columns and a tab's width depends on
-// where it falls.
+// window draws, and what is shown under them. Each is painted with its tabs
+// already spaces, since a row is placed by its columns and a tab's width
+// depends on where it falls.
 fn rowsOf(region : Region) : List(String) =
     writingRows(region) <> drawnInput(region) <> offeredRows(region)
 
@@ -331,7 +342,7 @@ fn isFinal(grapheme : String) : Bool =
 // none where it shows nothing, and drawn only where the screen has a row
 // for it beside the input's.
 fn writingRows(region : Region) : List(String) = {
-    let row = shown(region.writing);
+    let row = shown(region.writing).text;
     if String.isEmpty(row) || region.size.rows < 2 then
         []
     else
@@ -517,13 +528,42 @@ fn split(text : String) : #(List(String), String) = {
     }
 }
 
-// Report §11.2 *Printing*: what a line shows, the text after its last
-// carriage return that text follows, which takes the place of what the
-// line held before. A carriage return that ends the line shows nothing.
-fn shown(line : String) : String =
-    match List.reverse(List.filter(String.split(line, "\r"), fn(part) = !String.isEmpty(part))) {
-        last :: _ -> last
-      | [] -> ""
+// Report §11.2 *Printing*: what a line shows. The text after a carriage
+// return stands in place of what the line held before, whose escape
+// sequences still hold for it, those since the last reset. What stands
+// between two carriage returns and is sequences alone replaces nothing: they
+// hold where they stand, after the text before them.
+fn shown(line : String) : Shown =
+    match String.splitOnce(line, "\r") {
+        None ->
+            Shown(text = line, isReturned = false)
+      | Some(#(first, rest)) ->
+            List.foldLeft(String.split(rest, "\r"),
+                          Shown(text = first, isReturned = true),
+                          fn(before, part) = {
+                              let #(isText, _) = read(part);
+                              let #(_, style) = read(before.text);
+                              if isText then
+                                  Shown(text = style <> part, isReturned = false)
+                              else
+                                  Shown(text = before.text <> part, isReturned = true)
+                          })
+    }
+
+// Whether a text holds more than escape sequences, and the style in force
+// after it.
+fn read(text : String) : #(Bool, String) =
+    reading(String.graphemes(text), false, "")
+
+fn reading(graphemes : List(String), isText : Bool, style : String) : #(Bool, String) =
+    match sequence(graphemes) {
+        Some(#(escape, remaining)) ->
+            reading(remaining, isText, styled(style, escape))
+      | None ->
+            match graphemes {
+                [] -> #(isText, style)
+              | _ :: rest -> reading(rest, true, style)
+            }
     }
 
 //
@@ -748,6 +788,30 @@ let unendedRows = Test.Case(name = "a line not yet ended commits each row it fil
                #(true, ["uvwxy", ""], true, ["klm", ""]))
 })
 
+// Report §11.2 *Printing*: a line not ended is cut again where the screen is
+// made narrower, each row it now fills committed and its last kept, with
+// the style in force and a carriage return after it; made wider it is one
+// row, and an input that wraps is wrapped at the new width under it. A
+// regression test: the row was cut short at the new edge, and what was past
+// it was drawn nowhere.
+let narrowedUnended =
+    Test.Case(name = "a screen made narrower draws a line not ended whole", run = fn() = {
+        let narrow = Terminal.Size(rows = 24, columns = 10);
+        let #(region, _) = wrote(promptedOn(24, 40), "\u{1b}[31mabcdefghijklmnopqrstuvwxy\r");
+        let #(region, _) = edited(region, "123456789", 9, []);
+        let #(narrowed, bytes) = resized(region, narrow);
+        let #(widened, _) = resized(narrowed, Terminal.Size(rows = 24, columns = 40));
+        let #(next, _) = wrote(widened, "z");
+        Test.equal(#(bytes, rowsOf(widened), rowsOf(next)),
+                   #("\r\u{1b}[1A\u{1b}[2K\u{1b}[1C\u{1b}[J\r\u{1b}[31mabcdefghij\n"
+                         <> "\u{1b}[31mklmnopqrst\n"
+                         <> "\u{1b}[31muvwxy\n"
+                         <> "> 12345678\n"
+                         <> "9\r\u{1b}[1C",
+                     ["\u{1b}[31muvwxy", "> 123456789"],
+                     ["\u{1b}[31mz", "> 123456789"]))
+    })
+
 // A regression test: a tab on a row the input wrapped onto was counted
 // from the start of the line, where the terminal counts from the row's.
 let wrappedTab =
@@ -818,6 +882,41 @@ let carriageReturn =
                      11,
                      "\r\u{1b}[2K\u{1b}[1C\u{1b}[J\rdone\nabc\n> \r\u{1b}[2C"))
     })
+
+// Report §11.2 *Printing*: the escape sequences of what a carriage return
+// replaces still hold for the text after it, but those a reset ended, in
+// one write and in several, in a line ended and in one not ended. A
+// regression test: a color set once before a progress line was dropped with
+// the text that held it.
+let carriageReturnKeepsStyle =
+    Test.Case(name = "the text after a carriage return keeps the line's style", run = fn() = {
+        let #(once, _) = wrote(prompted(), "\u{1b}[31mred\rstill");
+        let #(begun, _) = wrote(prompted(), "\u{1b}[31mred\r");
+        let #(apart, _) = wrote(begun, "still");
+        let #(_, ended) = wrote(prompted(), "\u{1b}[31ma\u{1b}[0m\u{1b}[32mb\rc\u{1b}[0m\n");
+        let #(reset, _) = wrote(prompted(), "\u{1b}[31mred\u{1b}[0m\rplain");
+        Test.equal(#(rowsOf(once), rowsOf(apart), ended, rowsOf(reset)),
+                   #(["\u{1b}[31mstill", "> "],
+                     ["\u{1b}[31mstill", "> "],
+                     "\r\u{1b}[2K\u{1b}[1C\u{1b}[J\r\u{1b}[32mc\u{1b}[0m\n> \r\u{1b}[2C",
+                     ["plain", "> "]))
+    })
+
+// Report §11.2 *Printing*: a part of sequences alone after a carriage return
+// replaces nothing, and the text that comes next, in the same write or
+// another, stands in place of the line. A regression test: a reset after the
+// last carriage return left an empty row.
+let sequencesReplaceNothing =
+    Test.Case(name = "escape sequences alone after a carriage return replace nothing",
+              run = fn() = {
+                  let #(_, ended) = wrote(prompted(), "text\r\u{1b}[0m\n");
+                  let #(begun, _) = wrote(prompted(), "\u{1b}[32m10%\r\u{1b}[0m");
+                  let #(next, _) = wrote(begun, "20%");
+                  Test.equal(#(ended, rowsOf(begun), rowsOf(next)),
+                             #("\r\u{1b}[2K\u{1b}[1C\u{1b}[J\rtext\u{1b}[0m\n> \r\u{1b}[2C",
+                               ["\u{1b}[32m10%\u{1b}[0m", "> "],
+                               ["20%", "> "]))
+              })
 
 // A regression test: an ended line was cut off at the screen's edge.
 let endedRows = Test.Case(name = "an ended line is committed as each row it fills", run = fn() = {

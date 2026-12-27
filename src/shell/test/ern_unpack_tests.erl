@@ -379,14 +379,16 @@ build_test() ->
         ?assertEqual(["leaf.erc"], names("lib/leaf/build"))
     end).
 
-%% report §11.9: a member's `build` is that directory in any case of its
-%% letters, and nothing under it is unpacked, where a `build` further down
-%% and another name of its first letters are
+%% report §11.9: a member's `build` is that name in any case of its
+%% letters, and neither it, a directory or a file, nor anything under it is
+%% unpacked, where a `build` further down and another name of its first
+%% letters are
 build_case_test() ->
     in_root(fun() ->
         Archive = package_archive("leaf", "1.2.0",
                                   [{<<"leaf-1.2.0/Build/leaf.erc">>, $0, 8#644, <<"shipped">>},
                                    {<<"leaf-1.2.0/BUILD/">>, $5, 8#755, <<>>},
+                                   {<<"leaf-1.2.0/buILD">>, $0, 8#644, <<"file">>},
                                    {<<"leaf-1.2.0/priv/Build">>, $0, 8#644, <<"b">>},
                                    {<<"leaf-1.2.0/Builder">>, $0, 8#644, <<"b">>}]),
         put_archive("leaf", "1.2.0", Archive),
@@ -650,9 +652,9 @@ sparse() ->
 
 %% report §11.9: an archive the host raises on is refused with its reason in
 %% one line, a pax record whose value is no number and a long name of no
-%% byte, and so is one whose pax records are longer than 1 MiB, of which the
-%% job holds none; each stops no other package, one with a pax comment among
-%% them
+%% byte, and so is one with a header's pax records longer than 4 MiB, of
+%% which the job holds none; each stops no other package, one with a pax
+%% comment among them
 unreadable_records_test_() ->
     {timeout, 60, fun unreadable_records/0}.
 
@@ -669,7 +671,7 @@ unreadable_records() ->
                  end,
         Archives = [{"user", Before("user", Records(<<"uid">>, <<"abc">>))},
                     {"name", Before("name", {<<"././@LongLink">>, $L, 8#644, <<>>})},
-                    {"long", Before("long", Records(<<"comment">>, zeros_text(2 bsl 20)))},
+                    {"long", Before("long", Records(<<"comment">>, zeros_text(5 bsl 20)))},
                     {"good", Before("good", Records(<<"comment">>, zeros_text(4096)))}],
         [put_archive(Name, "1.0.0", Archive) || {Name, Archive} <- Archives],
         manifest([{Name, "1.0.0", none, digest(Archive)} || {Name, Archive} <- Archives]),
@@ -681,6 +683,162 @@ unreadable_records() ->
         ?assertEqual(lists:sort([".unpack", "good" | [Name ++ "-1.0.0.tar.gz"
                                                       || {Name, _} <- Archives]]),
                      names("lib"))
+    end).
+
+%% report §11.9: an archive whose pax records and long names come to more
+%% than 4 MiB together is refused `file too large`: one long name, one long
+%% link's, records in headers before one member, names of 4,096 bytes and
+%% records before many; and records and a name that come to a byte more,
+%% where an archive whose records and name come to 4 MiB is unpacked. The
+%% host's allocators grow by less than 32 MB over 200 MB of records
+long_names_and_records_test_() ->
+    {timeout, 60, fun long_names_and_records/0}.
+
+long_names_and_records() ->
+    in_root(fun() ->
+        Records = fun(Size) ->
+                      {<<"PaxHeader/x">>, $x, 8#644, pax_comment(Size)}
+                  end,
+        Long = fun(Type, Size) ->
+                   {<<"././@LongLink">>, Type, 8#644, <<(zeros_text(Size - 1))/binary, 0>>}
+               end,
+        Member = fun(Name) -> {Name, $0, 8#644, <<"x">>} end,
+        Short = 1000 bsl 10,
+        %% the long name of the package Name's file y, whose last byte is the
+        %% zero byte that ends it, and all but it of 4 MiB as records before
+        %% two members, with Beyond bytes more
+        Whole = fun(Name, Beyond) ->
+                    Named = <<Name/binary, "-1.0.0/", (zeros_text(120))/binary, "/y", 0>>,
+                    [Records(3 bsl 20), Member(<<Name/binary, "-1.0.0/x">>),
+                     Records((1 bsl 20) - byte_size(Named) + Beyond),
+                     {<<"././@LongLink">>, $L, 8#644, Named}, Member(<<"y">>)]
+                end,
+        Put = fun(Archives) ->
+                  Packed = [{Name, package_archive(Name, "1.0.0", Members)}
+                            || {Name, Members} <- Archives],
+                  [put_archive(Name, "1.0.0", Archive) || {Name, Archive} <- Packed],
+                  manifest([{Name, "1.0.0", none, digest(Archive)} || {Name, Archive} <- Packed]),
+                  erlang:garbage_collect()
+              end,
+        Refused = fun(Archives) ->
+                      {1, lines([["lib/", Name, "-1.0.0.tar.gz: file too large"]
+                                 || {Name, _} <- Archives])}
+                  end,
+        Before = [{"before", lists:duplicate(200, Records(Short)) ++ [Member(<<"x">>)]}],
+        Put(Before),
+        {Base, _} = allocated(),
+        ?assertEqual(Refused(Before), unpack()),
+        {_, Most} = allocated(),
+        ?assert(Most - Base < 32 bsl 20),
+        Beyond = [{"named", [Long($L, (4 bsl 20) + 1), Member(<<"x">>)]},
+                  {"linked", [Long($K, (4 bsl 20) + 1), Member(<<"x">>)]},
+                  %% each of 4,096 bytes and the zero byte that ends it
+                  {"names", lists:append(lists:duplicate(1024, [Long($L, 4097), Member(<<"x">>)]))},
+                  {"records", lists:append(lists:duplicate(5, [Records(Short),
+                                                               Member(<<"records-1.0.0/x">>)]))},
+                  {"past", Whole(<<"past">>, 1)}],
+        Put(Beyond),
+        ?assertEqual(Refused(Beyond), unpack()),
+        Put([{"whole", Whole(<<"whole">>, 0)}]),
+        ?assertEqual({0, <<>>}, unpack()),
+        ?assertEqual([binary_to_list(zeros_text(120)), "VERSION", "package.conf", "x"],
+                     names("lib/whole"))
+    end).
+
+%% report §11.9: an archive that holds a name longer than 4,096 bytes is
+%% refused `file name too long`, by a long name and by a pax record's
+%% `path`, its length counted in the bytes of its UTF-8, most of its
+%% characters of two; one whose name is 4,096 bytes long is unpacked, the
+%% name's member being one under `build`, which is not unpacked
+name_length_test() ->
+    in_root(fun() ->
+        Before = fun(Name, Size, Longed) ->
+                     Under = list_to_binary([Name, "-1.0.0/build/"]),
+                     Rest = Size - byte_size(Under),
+                     Path = <<Under/binary, (zeros_text(Rest rem 2))/binary,
+                              (binary:copy(<<"ä"/utf8>>, Rest div 2))/binary>>,
+                     Size = byte_size(Path),
+                     [Longed(Path), {<<"x">>, $0, 8#644, <<"x">>}]
+                 end,
+        Long = fun(Path) -> {<<"././@LongLink">>, $L, 8#644, <<Path/binary, 0>>} end,
+        Archives = [{Name, package_archive(Name, "1.0.0", Before(Name, Size, Longed))}
+                    || {Name, Size, Longed} <- [{"named", 4097, Long},
+                                                {"record", 4097, fun pax_name/1},
+                                                {"named_edge", 4096, Long},
+                                                {"record_edge", 4096, fun pax_name/1}]],
+        [put_archive(Name, "1.0.0", Archive) || {Name, Archive} <- Archives],
+        manifest([{Name, "1.0.0", none, digest(Archive)} || {Name, Archive} <- Archives]),
+        ?assertEqual({1, lines(["lib/named-1.0.0.tar.gz: file name too long",
+                                "lib/record-1.0.0.tar.gz: file name too long"])},
+                     unpack()),
+        [?assertEqual(["VERSION", "package.conf"], names("lib/" ++ Name))
+         || Name <- ["named_edge", "record_edge"]],
+        ?assertEqual([], [Name || Name <- ["named", "record"], filelib:is_dir("lib/" ++ Name)])
+    end).
+
+%% report §11.9: a member's header is known by its place in the archive and
+%% not by its bytes: pax records as long as a header, with a sparse file's
+%% type and a checksum at a header's places, are records, and the file after
+%% them, an empty one, is unpacked with the rest. The checksum is one that
+%% is not the records' sum and one that is
+records_as_header_test() ->
+    in_root(fun() ->
+        <<Before:148/binary, _:8/binary, _, Middle:325/binary, _, After/binary>>
+            = pax_record(<<"comment">>, binary:copy(<<"c">>, 499)),
+        Shaped = <<Before/binary, "        S", Middle/binary, 1, After/binary>>,
+        ?assertEqual(512, byte_size(Shaped)),
+        Other = <<Before/binary, "0000001", 0, "S", Middle/binary, 1, After/binary>>,
+        Members = fun(Dir, Records) ->
+                      [{<<"PaxHeader/x">>, $x, 8#644, Records},
+                       {<<Dir/binary, "/first">>, $0, 8#644, <<>>},
+                       {<<Dir/binary, "/second">>, $0, 8#644, <<"s">>}]
+                  end,
+        Archives = [{"summed", package_archive("summed", "1.0.0",
+                                               Members(<<"summed-1.0.0">>, summed(Shaped)))},
+                    {"other", package_archive("other", "1.0.0",
+                                              Members(<<"other-1.0.0">>, Other))}],
+        [put_archive(Name, "1.0.0", Archive) || {Name, Archive} <- Archives],
+        manifest([{Name, "1.0.0", none, digest(Archive)} || {Name, Archive} <- Archives]),
+        ?assertEqual({0, <<>>}, unpack()),
+        [?assertEqual({Name, ["VERSION", "first", "package.conf", "second"]},
+                      {Name, names(["lib/", Name])}) || {Name, _} <- Archives]
+    end).
+
+%% report §11.9: a member's header whose checksum is not the sum of its
+%% bytes is damaged, and the archive is refused with the host's reason, the
+%% header a regular file's, one of GNU tar's sparse file and one after pax
+%% records that say its file is sparse. A checksum is the sum of the bytes
+%% unsigned or, as old writers made it, signed: a file so summed is
+%% unpacked, and a sparse file so summed is refused by its name
+header_checksum_test() ->
+    in_root(fun() ->
+        Damaged = fun(Dir, Type) ->
+                      <<First, Rest/binary>> = header(<<Dir/binary, "/x">>, Type, 8#644, 0),
+                      <<(First + 1), Rest/binary>>
+                  end,
+        Sparse = {<<"PaxHeader/x">>, $x, 8#644, pax_record(<<"GNU.sparse.major">>, <<"1">>)},
+        Signed = fun(Dir, Type) ->
+                     summed_signed(header(<<Dir/binary, "/å"/utf8>>, Type, 8#644, 0))
+                 end,
+        Holding = fun(Name, Members) ->
+                      Dir = list_to_binary([Name, "-1.0.0"]),
+                      {Name, package_archive(Name, "1.0.0", Members(Dir))}
+                  end,
+        Archives = [Holding(Name, Members)
+                    || {Name, Members} <- [{"plain", fun(Dir) -> [Damaged(Dir, $0)] end},
+                                           {"gnu", fun(Dir) -> [Damaged(Dir, $S)] end},
+                                           {"pax", fun(Dir) -> [Sparse, Damaged(Dir, $0)] end},
+                                           {"hole", fun(Dir) -> [Signed(Dir, $S)] end},
+                                           {"old", fun(Dir) -> [Signed(Dir, $0)] end}]],
+        [put_archive(Name, "1.0.0", Archive) || {Name, Archive} <- Archives],
+        manifest([{Name, "1.0.0", none, digest(Archive)} || {Name, Archive} <- Archives]),
+        ?assertEqual({1, lines([["lib/", Name, "-1.0.0.tar.gz: Unrecognized tar header format"]
+                                || Name <- ["plain", "gnu", "pax"]]
+                               ++ [unicode:characters_to_binary(
+                                     "lib/hole-1.0.0.tar.gz: hole-1.0.0/å is neither a directory"
+                                     " nor a regular file")])},
+                     unpack()),
+        ?assertEqual(["VERSION", "package.conf", "å"], names("lib/old"))
     end).
 
 %% report §11.9: an archive whose earlier member keeps a later one from
@@ -1186,6 +1344,12 @@ summed(Blank) ->
     Sum = list_to_binary(io_lib:format("~6.8.0B", [lists:sum(binary_to_list(Blank))])),
     <<Before/binary, Sum/binary, 0, " ", After/binary>>.
 
+%% The header Header with the checksum an old writer made, the sum of its
+%% bytes signed.
+summed_signed(<<Before:148/binary, _:8/binary, After/binary>>) ->
+    Sum = lists:sum([Byte || <<Byte/signed>> <= <<Before/binary, "        ", After/binary>>]),
+    <<Before/binary, (octal(Sum, 7))/binary, " ", After/binary>>.
+
 %% The blocks of a sparse file of Size bytes as GNU tar writes one: its
 %% header, whose map of four pieces goes on in two blocks after it, and the
 %% one block of the file's bytes, the one piece that is not empty, which is
@@ -1215,6 +1379,13 @@ pax_name(Name) ->
     {<<"PaxHeader/x">>, $x, 8#644, pax_record(<<"path">>, Name)}.
 
 %% A pax record, its length counting its own digits.
+%% The pax record of a comment that is Size bytes in all.
+pax_comment(Size) ->
+    Record = pax_record(<<"comment">>,
+                        zeros_text(Size - 10 - byte_size(integer_to_binary(Size)))),
+    Size = byte_size(Record),
+    Record.
+
 pax_record(Key, Value) ->
     Body = <<" ", Key/binary, "=", Value/binary, "\n">>,
     Length = byte_size(Body) + byte_size(integer_to_binary(byte_size(Body) + 2)),

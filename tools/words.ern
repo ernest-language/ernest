@@ -125,7 +125,7 @@ export fn main() : Unit =
     match parsed(Os.arguments) {
         Right(#(Paragraphs, measure)) ->
             List.forEach(tracked(documents), fn(file) = {
-                let found = paragraphsOf(file, Repository.contents("words", file), measure);
+                let found = paragraphsOf(file, Repository.textOrQuit("words", Path(file)), measure);
                 List.forEach(found, fn(paragraph) = Io.println(shown(paragraph)))
             })
       | Right(#(Sentences, measure)) -> {
@@ -134,13 +134,14 @@ export fn main() : Unit =
                 List.forEach(found, fn(sentence) = Io.println(shown(sentence)))
             });
             List.forEach(tracked(modules), fn(file) = {
-                let found = docSentencesOf(file, Repository.contents("words", file), measure);
+                let found =
+                    docSentencesOf(file, Repository.textOrQuit("words", Path(file)), measure);
                 List.forEach(found, fn(sentence) = Io.println(shown(sentence)))
             })
         }
       | Right(#(Comments, measure)) ->
             List.forEach(commented(), fn(file) = {
-                let found = blocksOf(file, Repository.contents("words", file), measure);
+                let found = blocksOf(file, Repository.textOrQuit("words", Path(file)), measure);
                 List.forEach(found, fn(block) = Io.println(shownBlock(block)))
             })
       | Right(#(Restated, measure)) -> {
@@ -149,7 +150,7 @@ export fn main() : Unit =
                 List.flatMap(commented(),
                              fn(file) =
                                  restatedIn(file,
-                                            Repository.contents("words", file),
+                                            Repository.textOrQuit("words", Path(file)),
                                             windows,
                                             measure));
             List.forEach(longestFirst(found), fn(run) = Io.println(shownRestatement(run)))
@@ -196,12 +197,12 @@ fn measured(job : Job) : Int =
 
 // The files git tracks that the pathspecs name.
 fn tracked(pathspecs : List(String)) : List(String) =
-    String.lines(Repository.git("words", ["ls-files", "--"] <> pathspecs))
+    String.lines(Repository.gitTextOrQuit("words", ["ls-files", "--"] <> pathspecs))
 
 // The document's text whose sentences are read: that of CHANGES.md before
 // its releases, and any other's whole.
 fn writtenText(file : String) : String = {
-    let text = Repository.contents("words", file);
+    let text = Repository.textOrQuit("words", Path(file));
     if file == "CHANGES.md" then unreleased(text) else text
 }
 
@@ -211,7 +212,8 @@ fn commented() : List(String) =
 
 // The report's sections, its files' in order.
 fn reportSections() : List(#(String, String)) =
-    List.flatMap(Repository.reportFiles, fn(path) = sectionsOf(Repository.contents("words", path)))
+    List.flatMap(Repository.reportFiles,
+                 fn(path) = sectionsOf(Repository.textOrQuit("words", Path(path))))
 
 //
 // The paragraphs

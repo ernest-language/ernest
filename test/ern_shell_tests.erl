@@ -3687,23 +3687,12 @@ load_completion_of_the_load_path_test_() ->
 
 load_completion_of_the_load_path() ->
     Dir = ern_helpers:tmp("ern_load_tab_"),
-    Package = filename:join(Dir, "lib/sc_leaf"),
-    [Src, Build] = [filename:join(Package, Sub) || Sub <- ["src", "build"]],
-    Write = fun(Root, File, Text) ->
-                Path = filename:join(Root, File),
-                ok = filelib:ensure_dir(Path),
-                ok = file:write_file(Path, Text)
-            end,
-    Write(Src, "sc_leaf.ern", "export fn hello() : String = \"package\"\n"),
-    Write(Src, "sc_leaf/inner.ern", "export fn one() : Int = 1\n"),
-    {0, _} = ern_pty:sh("../bin/ern build --source-root " ++ Src ++ " --build-root " ++ Build
-                        ++ " " ++ Src),
-    Write(Dir, "package.conf",
-          "{\"ernest\": \"0.11.0\",\n"
-          " \"packages\": [{\"name\": \"sc_leaf\", \"version\": \"1.0.0\"}]}\n"),
-    Write(Dir, "src/sc_leaf/extra.ern", "export fn two() : Int = 2\n"),
-    Write(Dir, "src/sc_leaf2/other.ern", "export fn three() : Int = 3\n"),
-    Write(Dir, "src/sc_main.ern", "export fn main() : Unit = Unit\n"),
+    named_package(Dir, "sc_leaf",
+                  [{"sc_leaf.ern", "export fn hello() : String = \"package\"\n"},
+                   {"sc_leaf/inner.ern", "export fn one() : Int = 1\n"}]),
+    ern_helpers:write(Dir, "src/sc_leaf/extra.ern", "export fn two() : Int = 2\n"),
+    ern_helpers:write(Dir, "src/sc_leaf2/other.ern", "export fn three() : Int = 3\n"),
+    ern_helpers:write(Dir, "src/sc_main.ern", "export fn main() : Unit = Unit\n"),
     Bytes = pty(alone("../bin/ern shell --package-dir " ++ Dir ++ " --source-root "
                       ++ filename:join(Dir, "src")),
                 [{expect, "> "},
@@ -3870,15 +3859,17 @@ shift_tab_color() ->
     has(Raw, <<"type \e[1mDown\e[22m = Down(">>).
 
 %% report §11.2: `Tab` indents only where spaces alone stand before the
-%% cursor on its row; after `(`, with nothing to complete, it lists what may
-%% stand there, and with nothing typed that is the session's names, the
-%% modules, and the prelude's names but its constructors, alphabetically.
+%% cursor on its row, before a command's `:` as before an expression, and
+%% the command indented so runs; after `(`, with nothing to complete, it
+%% lists what may stand there, and with nothing typed that is the session's
+%% names, the modules, and the prelude's names but its constructors,
+%% alphabetically.
 %% A regression test for findings of the session of real use: `List.map(`
 %% and `Tab` put four spaces inside the call, and then listed every prelude
 %% constructor first. The screen holds the whole list, the session's
 %% name last, which a row fewer than the names would cut short
 tab_mid_row_test_() ->
-    ern_harness:counted_test({waits, 5}, fun tab_mid_row/0).
+    ern_harness:counted_test({waits, 7}, fun tab_mid_row/0).
 
 tab_mid_row() ->
     Bytes = pty(alone("../bin/ern shell"),
@@ -3889,6 +3880,11 @@ tab_mid_row() ->
                  {expect, "module Bool"},
                  {send, hex("[1], fn(n) = n)\r")},
                  {expect, "[1] : List(Int)"},
+                 %% C-a and Tab, and with two spaces before the `:` C-f too
+                 {send, hex(":type 2.5") ++ "0109" ++ hex("\r")},
+                 {expect, "2.5 : Float"},
+                 {send, hex("  :type 3.5") ++ "010609" ++ hex("\r")},
+                 {expect, "3.5 : Float"},
                  {send, "04"}],
                 {50, 80}),
     lacks(Bytes, <<"List.map(    ">>),
@@ -3896,7 +3892,9 @@ tab_mid_row() ->
     has(Bytes, <<"module Bool\r\nmodule Bytes\r\n">>),
     has(Bytes, <<"\r\nzeta : Int">>),
     has(Bytes, <<"\r\nspawn : (() -> Unit">>),
-    has(Bytes, <<"> List.map(\r\n">>).
+    has(Bytes, <<"> List.map(\r\n">>),
+    has(Bytes, <<"\r>     :type 2.5\r\n">>),
+    has(Bytes, <<"\r>       :type 3.5\r\n">>).
 
 %% report §11.2: with nothing typed, the candidates are the names the
 %% session declares, its constructors among them. A regression test, found
@@ -6657,22 +6655,11 @@ package_load_test_() ->
 package_load() ->
     Dir = ern_helpers:tmp("ern_package_load_"),
     [Pkg, Elsewhere] = [filename:join(Dir, Leaf) || Leaf <- ["pkg", "elsewhere"]],
-    Package = filename:join(Pkg, "lib/sl_leaf"),
-    [Src, Build] = [filename:join(Package, Sub) || Sub <- ["src", "build"]],
-    Write = fun(Root, File, Text) ->
-                Path = filename:join(Root, File),
-                ok = filelib:ensure_dir(Path),
-                ok = file:write_file(Path, Text)
-            end,
-    Write(Src, "sl_leaf.ern", "export fn hello() : String = \"package\"\n"),
-    {0, _} = ern_pty:sh("../bin/ern build --source-root " ++ Src ++ " --build-root " ++ Build
-                        ++ " " ++ Src),
-    Write(Pkg, "package.conf",
-          "{\"ernest\": \"0.11.0\",\n"
-          " \"packages\": [{\"name\": \"sl_leaf\", \"version\": \"1.0.0\"}]}\n"),
-    Write(Pkg, "src/sl_leaf/extra.ern", "export fn one() : Int = 1\n"),
-    Write(Pkg, "src/sl_leaf.ern", "export fn hello() : String = \"stray\"\n"),
-    Write(Elsewhere, "sl_other.ern", "export fn word() : String = \"other\"\n"),
+    Build = named_package(Pkg, "sl_leaf",
+                          [{"sl_leaf.ern", "export fn hello() : String = \"package\"\n"}]),
+    ern_helpers:write(Pkg, "src/sl_leaf/extra.ern", "export fn one() : Int = 1\n"),
+    ern_helpers:write(Pkg, "src/sl_leaf.ern", "export fn hello() : String = \"stray\"\n"),
+    ern_helpers:write(Elsewhere, "sl_other.ern", "export fn word() : String = \"other\"\n"),
     {0, _} = ern_pty:sh("../bin/ern build " ++ Elsewhere),
     {ok, _} = file:copy(filename:join(Elsewhere, "sl_other.erc"),
                         filename:join(Build, "sl_other.erc")),
@@ -6712,23 +6699,12 @@ package_load_found_elsewhere_test_() ->
 package_load_found_elsewhere() ->
     Dir = ern_helpers:tmp("ern_package_found_"),
     [Pkg, Elsewhere, Decoy] = [filename:join(Dir, Leaf) || Leaf <- ["pkg", "elsewhere", "decoy"]],
-    Package = filename:join(Pkg, "lib/sf_leaf"),
-    [Src, Build] = [filename:join(Package, Sub) || Sub <- ["src", "build"]],
-    Write = fun(Root, File, Text) ->
-                Path = filename:join(Root, File),
-                ok = filelib:ensure_dir(Path),
-                ok = file:write_file(Path, Text)
-            end,
-    Write(Src, "sf_leaf.ern", "export fn hello() : String = \"package\"\n"),
-    Write(Src, "sf_leaf/inner.ern", "export fn word() : String = \"inner\"\n"),
-    {0, _} = ern_pty:sh("../bin/ern build --source-root " ++ Src ++ " --build-root " ++ Build
-                        ++ " " ++ Src),
-    Write(Pkg, "package.conf",
-          "{\"ernest\": \"0.11.0\",\n"
-          " \"packages\": [{\"name\": \"sf_leaf\", \"version\": \"1.0.0\"}]}\n"),
-    Write(Pkg, "src/sf_user.ern", "export fn both() : String = SfLeaf.hello()\n"),
-    Write(Elsewhere, "sf_leaf.ern", "export fn hello() : String = \"decoy\"\n"),
-    Write(Elsewhere, "sf_leaf/inner.ern", "export fn word() : String = \"decoy\"\n"),
+    named_package(Pkg, "sf_leaf",
+                  [{"sf_leaf.ern", "export fn hello() : String = \"package\"\n"},
+                   {"sf_leaf/inner.ern", "export fn word() : String = \"inner\"\n"}]),
+    ern_helpers:write(Pkg, "src/sf_user.ern", "export fn both() : String = SfLeaf.hello()\n"),
+    ern_helpers:write(Elsewhere, "sf_leaf.ern", "export fn hello() : String = \"decoy\"\n"),
+    ern_helpers:write(Elsewhere, "sf_leaf/inner.ern", "export fn word() : String = \"decoy\"\n"),
     {0, _} = ern_pty:sh("../bin/ern build " ++ Elsewhere),
     Placed = [{Decoy, "sf_leaf.erc"}, {filename:join(Pkg, "src"), "sf_leaf/inner.erc"}],
     [begin
@@ -6752,6 +6728,19 @@ package_load_found_elsewhere() ->
                   "> ", Leaf/binary,
                   "SfUser is not loaded, since it names SfLeaf,"
                   " which failed\n">>).
+
+%% The root package Pkg, whose manifest names the package Name alone, and
+%% that package under its `lib`, its sources Sources, each its path from
+%% `src` and its text, built: its build.
+named_package(Pkg, Name, Sources) ->
+    [Src, Build] = [filename:join([Pkg, "lib", Name, Sub]) || Sub <- ["src", "build"]],
+    [ern_helpers:write(Src, File, Text) || {File, Text} <- Sources],
+    {0, _} = ern_pty:sh("../bin/ern build --source-root " ++ Src ++ " --build-root " ++ Build
+                        ++ " " ++ Src),
+    ern_helpers:write(Pkg, "package.conf",
+                      ["{\"ernest\": \"0.11.0\",\n"
+                       " \"packages\": [{\"name\": \"", Name, "\", \"version\": \"1.0.0\"}]}\n"]),
+    Build.
 
 %% report §11.9, §11.2, §11.5: the shell started where the working
 %% directory holds no manifest takes the installation's package: `:load` of

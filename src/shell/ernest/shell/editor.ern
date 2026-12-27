@@ -134,17 +134,16 @@ export fn isMidSequence(editing : Editing) : Bool =
       | _ -> true
     }
 
-/// What the reader shows and where the cursor stands in it: the input
-/// itself, or, while a search runs, Readline's search prompt
-/// with the match after it.
-export fn shown(editing : Editing) : String =
+/// What the reader has the screen show: the input itself, or, while a
+/// search runs, Readline's search prompt with the match after it.
+export fn displayed(editing : Editing) : String =
     match editing {
         Editing(search = None, =text) -> text
       | Editing(search = Some(search), =text) -> asked(search) <> text
     }
 
-/// Where the cursor stands in what `shown` answers.
-export fn shownCursor(editing : Editing) : Int =
+/// Where the cursor stands in what `displayed` answers.
+export fn displayedCursor(editing : Editing) : Int =
     match editing {
         Editing(search = None, =cursor) -> cursor
       | Editing(search = Some(search), =cursor) -> String.size(asked(search)) + cursor
@@ -430,16 +429,15 @@ fn goalColumn(before : Previous, current : Int) : Int =
       | _ -> current
     }
 
-// The start of the cursor's line, after the line feed before it, which a
-// search finds in a carriage return and line feed at the pair's index.
+// The start of the cursor's line, after the line feed before it.
 fn lineStart(text : String, cursor : Int) : Int =
     match String.lastIndexOf(String.slice(text, 0, cursor), "\n") {
         None -> 0
       | Some(index) -> index + 1
     }
 
-// The end of the cursor's line, at the line feed after it, or at the
-// carriage return and line feed it ends, or at the input's end.
+// The end of the cursor's line, at the line feed after it or at the
+// input's end.
 fn lineEnd(text : String, cursor : Int) : Int =
     match String.indexOf(String.drop(text, cursor), "\n") {
         None -> String.size(text)
@@ -1203,21 +1201,6 @@ let lineEnds =
                         "XabcY\ndef",
                         5))
 
-let carriageReturnLineEnds =
-    Test.Case(name = "a carriage return and line feed end a line as a line feed does",
-              run = fn() = {
-                  let typed = Terminal.Pasted("abc\r\ndef");
-                  Test.equal(#(reads(play([typed, Terminal.ArrowUp, ctrl('a')]
-                                              <> keys("X")
-                                              <> [ctrl('e')]
-                                              <> keys("Y")),
-                                     "XabcY\r\ndef",
-                                     5),
-                               reads(play([typed, Terminal.ArrowUp, ctrl('k')]), "abcdef", 3),
-                               reads(play([typed, ctrl('u')]), "abc\r\n", 4)),
-                             #(Test.Passed, Test.Passed, Test.Passed))
-              })
-
 let lastLineStart =
     Test.Case(name = "C-a on the last line goes to its start",
               run = fn() =
@@ -1826,7 +1809,7 @@ fn reads(edited : Edit, text : String, cursor : Int) : Test.Result =
 // and what it found.
 fn shows(edited : Edit) : String =
     match edited {
-        Edited(editing) -> shown(editing)
+        Edited(editing) -> displayed(editing)
       | other -> said(other)
     }
 

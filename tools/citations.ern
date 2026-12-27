@@ -23,7 +23,7 @@ export type Document = Report | Guide | Deployment
 export fn main() : Unit =
     List.forEach(Os.arguments,
                  fn(path) =
-                     List.forEach(pieces(Repository.contents("citations", path),
+                     List.forEach(pieces(Repository.textOrQuit("citations", Path(path)),
                                          Some(bareOf(path))),
                                   fn(piece) = match piece {
                                       Citation(=document, =section) ->

@@ -190,8 +190,10 @@ fn split(line : String) : #(String, String) = {
 export fn isCommand(line : String) : Bool =
     String.startsWith(String.trimStart(line), ":")
 
-/// Report §11.2: a command's own word is everything from its `:` up to the
-/// first space after it, which is where its argument begins.
+/// Report §11.2: the end of the first word of a line, after any spaces, at
+/// the first space after it or at the line's end: a command's own word,
+/// after which its argument begins, and in `:set`'s argument the setting's
+/// name, after which its value does.
 export fn wordEnd(line : String) : Int = {
     let command = String.trimStart(line);
     let spaces = String.size(line) - String.size(command);
@@ -379,23 +381,17 @@ let commandsAfterSpaces =
                              #(true, true, false, 7, 5)))
 
 // Report §11.2: `:set` sets the depth, the length and timing, and refuses
-// any other word as it refuses one it never had, `rows` among them.
+// any other word.
 let settingsRead =
     Test.Case(name = "a setting reads its value, and refuses what is not one",
               run = fn() =
                   match #(setting("depth 3"),
                           setting("timing on"),
                           setting("depth -1"),
-                          setting("width 2"),
-                          setting("rows 3")) {
-                      #(Right(Depth(3)),
-                        Right(Timing(true)),
-                        Left(negative),
-                        Left(unknown),
-                        Left(rows)) ->
-                          Test.equal(#(negative, unknown, rows),
+                          setting("width 2")) {
+                      #(Right(Depth(3)), Right(Timing(true)), Left(negative), Left(unknown)) ->
+                          Test.equal(#(negative, unknown),
                                      #(":set depth takes 0 or more",
-                                       ":set takes depth, length or timing",
                                        ":set takes depth, length or timing"))
                     | _ ->
                           Test.Failed("setting")

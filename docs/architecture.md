@@ -499,17 +499,18 @@ The shell is an Ernest program over `Terminal`: `src/shell/ernest/shell.ern`, th
 
 ### The unpacking
 
-`ern unpack` is an Ernest program beside the shell: `src/shell/ernest/unpack.ern`, the module `Ernest.Unpack`, compiled into `build/shell` with the shell and against `libs/crypto`, whose `sha256` checks an archive (§11.9). It shares `Ernest.Shell.Refusal`, the words of a refusal, with the shell, and no node holds it.
+`ern unpack` is an Ernest program beside the shell: `src/shell/ernest/unpack.ern`, the module `Ernest.Unpack`, compiled into `build/shell` with the shell and against `libs/crypto`, whose `sha256` checks an archive (§11.9). It shares two modules with the shell, `Ernest.Shell.Refusal`, the words of a refusal, and `Ernest.Shell.Job`, how a job says a line and waits for a file. No node holds it.
 
 `ern_package:read/4` reads the root package's manifest for the job, and `ern_package:entries/1` gives each entry of its form with its `url` and its `sha256`. `ern_cli:unpack/3` hands the entries to `ern_unpack:given/2`, with whether the job was given `--verbose`, before it runs the program.
 
 `ern_unpack` answers the program's `foreign fn`s:
 
 - the entries;
-- an archive's members and its regular files' bytes, as `erl_tar` reads them from memory, the regular files alone extracted (`members/1`, `files/2`). `erl_tar` reads through a reader of the module's own (`read/3`), which gives it a sparse file's header as a named pipe's (`sparse_refused/2`) and no read past 1 MiB, and what `erl_tar` raises is the archive's refusal;
+- an archive's members and its regular files' bytes, as `erl_tar` reads them from memory, the regular files alone extracted (`members/1`, `files/2`). `erl_tar` reads through a reader of the module's own (`read/3`), which gives it a sparse file's header as a named pipe's (`header_judged/2`) and at most 4 MiB of an archive's pax records and long names together (`counted/2`). A name longer than 4,096 bytes refuses the archive as its members are listed (`short_named/1`). What `erl_tar` raises is the archive's refusal;
 - the lock on `lib/.unpack`, which `ern_os:job_locked/1`'s helper holds for the program's process until that process ends (`hold/1`);
 - whether a `.beam` names a module the host finds first (`is_found_first/1`);
-- a `VERSION`'s form and its numbers without `-dev`, `ern_package`'s test (`held_version/1`, `version_of/1`).
+- a `VERSION`'s form and its numbers without `-dev`, `ern_package`'s test (`held_version/1`, `version_of/1`);
+- whether the job was given `--verbose` (`is_verbose/0`), which `Ernest.Shell.Job` asks.
 
 The rest is Ernest over `Fs`. It reads what stands under `lib`, and judges each archive whole before any is unpacked. It unpacks each into `lib/.<name>-<version>` and renames it, and by a walk over `Fs.list` and `Fs.remove` it removes what a run left. Its tests are `src/shell/test/ern_unpack_tests.erl`, which write each archive header by header.
 

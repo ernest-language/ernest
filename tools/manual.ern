@@ -30,7 +30,7 @@ fn manual(toolchainPath : String,
           shell : String,
           version : String,
           pages : String) : Either(String, List(String)) = {
-    let text = Repository.contents("manual", toolchainPath);
+    let text = Repository.textOrQuit("manual", Path(toolchainPath));
     let entries <- Either.mapLeft(Fs.list(Path(pages), Repository.fileMs), fn(error) = {
         let errorText = Io.errorText(error);
         "cannot list \{pages}: \{errorText}"
@@ -38,7 +38,7 @@ fn manual(toolchainPath : String,
     let chapter <-
         Either.fromOption(toolchain(Markdown.parse(text)),
                           "no section 11. Toolchain in \{toolchainPath}");
-    let parts = shellParts(Markdown.parse(Repository.contents("manual", shell)));
+    let parts = shellParts(Markdown.parse(Repository.textOrQuit("manual", Path(shell))));
     let _ <- if List.isEmpty(parts) then Left("no part of §11.2 in \{shell}") else Right(Unit);
     let chapter = withParts(chapter, parts);
     let #(description, rest) = List.splitWhile(chapter, fn(block) = !titled(block, "11.7 Options"));

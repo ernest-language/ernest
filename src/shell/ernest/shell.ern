@@ -545,13 +545,13 @@ fn unkept(why : String) : String =
 fn unkeptReason(failure : History.Unkept, file : String) : String =
     match failure {
         History.Unmade(=directory, error = Io.Exists) -> {
-            let shown = Refusal.textFromWorkingDirectory(directory);
-            "\{shown} is no directory"
+            let named = Refusal.textFromWorkingDirectory(directory);
+            "\{named} is no directory"
         }
       | History.Unmade(=directory, =error) -> {
-            let shown = Refusal.textFromWorkingDirectory(directory);
+            let named = Refusal.textFromWorkingDirectory(directory);
             let errorText = Io.errorText(error);
-            "\{shown} could not be made its owner's alone: \{errorText}"
+            "\{named} could not be made its owner's alone: \{errorText}"
         }
       | History.Unreadable(error) ->
             historyTrouble(file, "read", error)
@@ -620,12 +620,12 @@ fn readStartup(file : StartupFile) : #(List(StartupInput), List(String)) =
       | Configured ->
             if isWrittenByOthers(file.path) then {
                 let path = Path(file.path);
-                let shown = Refusal.textFromWorkingDirectory(path);
+                let named = Refusal.textFromWorkingDirectory(path);
                 let help = match commandWord(Refusal.fromWorkingDirectory(path)) {
                     Some(word) -> "; chmod go-w \{word}"
                   | None -> ""
                 };
-                #([], ["\{shown} may be written by others than its owner, and is not run\{help}"])
+                #([], ["\{named} may be written by others than its owner, and is not run\{help}"])
             } else
                 readFileInputs(file.path)
     }
@@ -634,7 +634,7 @@ fn readStartup(file : StartupFile) : #(List(StartupInput), List(String)) =
 // followed; a file that is not there, that cannot be asked or that is no
 // regular file, readFileInputs reads as any other.
 fn isWrittenByOthers(path : String) : Bool =
-    match Fs.stat(Path(path), Refusal.fileMs) {
+    match Fs.stat(Path(path), Job.fileMs) {
         Right(entry) -> entry.kind == Fs.File && Int.bitAnd(entry.mode, 0o022) != 0
       | Left(_) -> false
     }
@@ -646,20 +646,20 @@ fn isWrittenByOthers(path : String) : Bool =
 // on. Each input carries the line it is on.
 fn readFileInputs(file : String) : #(List(StartupInput), List(String)) = {
     let path = Path(file);
-    let shown = Refusal.textFromWorkingDirectory(path);
-    match Fs.read(path, Refusal.fileMs) {
+    let named = Refusal.textFromWorkingDirectory(path);
+    match Fs.read(path, Job.fileMs) {
         Left(Io.NotFound) ->
             #([], [])
       | Left(Io.NotAFile) ->
-            #([], ["\{shown} is no regular file"])
+            #([], ["\{named} is no regular file"])
       | Left(error) -> {
             let errorText = Io.errorText(error);
-            #([], ["\{shown} could not be read: \{errorText}"])
+            #([], ["\{named} could not be read: \{errorText}"])
         }
       | Right(bytes) ->
             match String.fromUtf8(bytes) {
                 Some(text) -> #(startupInputs(file, List.indexed(String.lines(text))), [])
-              | None -> #([], ["\{shown} is not UTF-8, and is not run"])
+              | None -> #([], ["\{named} is not UTF-8, and is not run"])
             }
     }
 }
@@ -685,7 +685,7 @@ fn startupInputs(file : String, lines : List(#(Int, String))) : List(StartupInpu
 fn gathered(input : String, lines : List(#(Int, String))) : #(String, List(#(Int, String))) =
     match lines {
         #(_, line) :: rest ->
-            if continues(input) && !String.isEmpty(String.trim(line)) then
+            if goesOn(input) && !String.isEmpty(String.trim(line)) then
                 gathered("\{input}\n\{line}", rest)
             else
                 #(input, lines)
@@ -1205,8 +1205,8 @@ fn origin(state : State, column : Int) : Origin =
 fn placed(state : State, text : String) : String =
     match state.startupLine {
         Some(#(file, line)) -> {
-            let shown = Refusal.textFromWorkingDirectory(Path(file));
-            "\{shown}:\{line}: \{text}"
+            let named = Refusal.textFromWorkingDirectory(Path(file));
+            "\{named}:\{line}: \{text}"
         }
       | None ->
             text
@@ -1380,10 +1380,10 @@ fn columnsOf(screen : Address(ScreenMsg)) : Int =
 
 // Report §11.2: the live processes by spawn site, each with its activity,
 // its waiting frame, its queued messages and its memory beside its site, as
-// `Process.status` and `frame` answer them, and the cycles of
-// calls without limit among them, as `Ernest.Shell.Listing` writes them: what
-// `Process.live()` lists at the prompt, which leaves every session's own out,
-// those its loads evaluated bindings in among them.
+// `statusFramed` answers them, and the cycles of calls without limit among
+// them, as `Ernest.Shell.Listing` writes them: what `Process.live()` lists
+// at the prompt, which leaves every session's own out, those its loads
+// evaluated bindings in among them.
 fn sessionProcesses() : List(String) = {
     let began = Clock.monotonic();
     let listed =
@@ -1811,9 +1811,9 @@ fn typedBefore(shell : Address(ShellMsg),
                event : Terminal.Event) : Unit receiving ReaderMsg =
     read(shell,
          screen,
-         shown(screen,
-               reading,
-               Editor.typed(reading.editing, String.fromList(List.reverse(chars)))),
+         readingAfter(screen,
+                      reading,
+                      Editor.typed(reading.editing, String.fromList(List.reverse(chars)))),
          event)
 
 // What the reader does after an edit.
@@ -1830,7 +1830,7 @@ fn act(shell : Address(ShellMsg),
       // report §11.2: another line where the parser cannot finish the
       // input, and the input where it can
       | Editor.Submit(edited) ->
-            if continues(Editor.text(edited)) then
+            if goesOn(Editor.text(edited)) then
                 showing(shell, screen, reading, Editor.newline(edited))
             else {
                 let historyFile = remember(screen, reading.local, edited, historyFile);
@@ -1886,7 +1886,10 @@ fn act(shell : Address(ShellMsg),
 fn searchEnded(screen : Address(ScreenMsg),
                before : Editor.Editing,
                ended : Editor.Editing) : Unit =
-    if Editor.shown(before) == Editor.shown(ended) then Unit else send(screen, shownInput(ended))
+    if Editor.displayed(before) == Editor.displayed(ended) then
+        Unit
+    else
+        send(screen, shownInput(ended))
 
 // Report §11.2: the bracket a closing one just typed closes is shown by
 // the cursor, which stands on it until the next key or for half a second.
@@ -1922,10 +1925,12 @@ fn showing(shell : Address(ShellMsg),
            screen : Address(ScreenMsg),
            reading : Reading,
            edited : Editor.Editing) : Unit receiving ReaderMsg =
-    readLoop(shell, screen, shown(screen, reading, edited))
+    readLoop(shell, screen, readingAfter(screen, reading, edited))
 
 // The reading after the screen is told what is being typed.
-fn shown(screen : Address(ScreenMsg), reading : Reading, edited : Editor.Editing) : Reading = {
+fn readingAfter(screen : Address(ScreenMsg),
+                reading : Reading,
+                edited : Editor.Editing) : Reading = {
     let hinted = hint(screen, reading, edited);
     send(screen, shownInput(edited));
     // a key that only begins a sequence, `Escape` and the `[` after
@@ -1955,16 +1960,18 @@ fn shownInput(editing : Editor.Editing) : ScreenMsg =
 // The line being typed with rows shown under it, which the next key
 // takes away (report §11.2).
 fn under(editing : Editor.Editing, rows : List(String)) : ScreenMsg =
-    ShowInput(text = Editor.shown(editing), cursor = Editor.shownCursor(editing), offered = rows)
+    ShowInput(text = Editor.displayed(editing),
+              cursor = Editor.displayedCursor(editing),
+              offered = rows)
 
 // Report §11.2: `Enter` takes another line where the parser cannot
 // finish the input, and runs what there is where the input's last line
 // is blank, whichever line the cursor is on, so that an input that cannot
-// parse is shown its error rather than asked for more.
-// An input with nothing in it runs, though the parser cannot finish it:
-// `Enter` at an empty prompt has always given a new one. A command is one
-// line, which `Enter` runs whatever its argument.
-fn continues(input : String) : Bool =
+// parse is shown its error rather than asked for more. An input with
+// nothing in it runs, though the parser cannot finish it: `Enter` at an
+// empty prompt has always given a new one. A command is one line, which
+// `Enter` runs whatever its argument.
+fn goesOn(input : String) : Bool =
     !String.isEmpty(String.trim(input))
         && !Command.isCommand(input)
         && !lastLineBlank(input)
@@ -2017,11 +2024,11 @@ fn completing(shell : Address(ShellMsg),
               editing : Editor.Editing) : Unit receiving ReaderMsg = {
     let line = Editor.text(editing);
     let cursor = Editor.cursor(editing);
-    if !Command.isCommand(line) && String.isEmpty(String.trim(rowBefore(line, cursor))) then
-        // report §11.2: only spaces before the cursor on its row, so `Tab`
-        // indents. Four spaces and no tab: the style guide's rule, and
-        // a tab in the line is invisible where spaces are what they
-        // look like (§0, principle 3)
+    if String.isEmpty(String.trim(rowBefore(line, cursor))) then
+        // report §11.2: only spaces before the cursor on its row, a
+        // command's too, so `Tab` indents. Four spaces and no tab: the
+        // style guide's rule, and a tab in the line is invisible where
+        // spaces are what they look like (§0, principle 3)
         showing(shell, screen, reading, Editor.insert(editing, indent))
     else {
         // report §11.2: a directory of the source root is listed by the
@@ -2246,7 +2253,7 @@ fn reportPending(state : State,
 fn moreLines(state : State,
              screen : Address(ScreenMsg),
              input : String) : String receiving ShellMsg =
-    if continues(input) then {
+    if goesOn(input) then {
         send(screen, Said("... "));
         match nextLine(state) {
             None -> input
@@ -2461,7 +2468,7 @@ fn served(serving : Serving) : Unit receiving LocalMsg =
       // which creates a file that is not there, and appended to from then
       // on, and no other
       | Output(=path, =reply) -> {
-            let tried = Fs.append(path, <<>>, Refusal.fileMs);
+            let tried = Fs.append(path, <<>>, Job.fileMs);
             answer(reply, tried);
             match tried {
                 Right(_) -> served(Serving(..serving, output = Some(path)))
@@ -2471,7 +2478,7 @@ fn served(serving : Serving) : Unit receiving LocalMsg =
       | Append(=path, =bytes, =reply) -> {
             answer(reply,
                    if serving.output == Some(path) then
-                       Fs.append(path, bytes, Refusal.fileMs)
+                       Fs.append(path, bytes, Job.fileMs)
                    else
                        Left(Io.Denied));
             served(serving)
@@ -2482,24 +2489,18 @@ fn served(serving : Serving) : Unit receiving LocalMsg =
         }
       | Read(=path, =reply) -> {
             answer(reply,
-                   if isRead(serving, path) then
-                       Fs.read(path, Refusal.fileMs)
-                   else
-                       Left(Io.Denied));
+                   if isRead(serving, path) then Fs.read(path, Job.fileMs) else Left(Io.Denied));
             served(serving)
         }
       | Stat(=path, =reply) -> {
             answer(reply,
-                   if isRead(serving, path) then
-                       Fs.stat(path, Refusal.fileMs)
-                   else
-                       Left(Io.Denied));
+                   if isRead(serving, path) then Fs.stat(path, Job.fileMs) else Left(Io.Denied));
             served(serving)
         }
       | ListEntries(=path, =reply) -> {
             answer(reply,
                    if isUnder(serving.sourceRoot, path) then
-                       Fs.list(path, Refusal.fileMs)
+                       Fs.list(path, Job.fileMs)
                    else
                        Left(Io.Denied));
             served(serving)
@@ -2619,7 +2620,7 @@ fn askLocal(local : Address(LocalMsg), request : (IoReply(a)) -> LocalMsg) : Eit
 // wait to reach the shell's own node (§8.7). A function of no parameters,
 // as `src/shell/README.md`'s *Idioms to notice* says.
 fn localMs() : Int =
-    Refusal.fileMs + dialMs()
+    Job.fileMs + dialMs()
 
 // Report §11.2: a path that names no terminal, other device or file, a
 // named pipe among them, is refused, as the file system refuses it (Appendix E.17);
@@ -2630,8 +2631,8 @@ fn cannotWrite(path : Path, error : Io.Error) : String = {
       | Io.NotFound -> "its directory is not there"
       | _ -> Io.errorText(error)
     };
-    let shown = Refusal.pathText(path);
-    "cannot write to \{shown}: \{why}"
+    let named = Refusal.pathText(path);
+    "cannot write to \{named}: \{why}"
 }
 
 //

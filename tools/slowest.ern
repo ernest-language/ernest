@@ -41,8 +41,7 @@ fn listed(directory : String) : List(String) = {
         }
     };
     let lines =
-        List.flatMap(files,
-                     fn(path) = String.lines(Repository.contents("slowest", Path.toString(path))));
+        List.flatMap(files, fn(path) = String.lines(Repository.textOrQuit("slowest", path)));
     let found = timedOf(lines);
     let tests = List.foldLeft(found, 0, fn(acc, timed) = acc + timed.tests);
     let ms = List.foldLeft(found, 0, fn(acc, timed) = acc + timed.ms);

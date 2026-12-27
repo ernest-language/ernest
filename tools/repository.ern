@@ -5,9 +5,10 @@
 //! tool that cannot go on, its line on standard error under the tool's
 //! name. Each read has two forms: one that answers why it failed, for a
 //! tool that says it in its own words, and one that ends the tool with
-//! that line. A path is a path from the repository's root, where make runs
-//! each tool. A file git tracks that the working tree lacks ends the tool
-//! that reads it, and the line names it.
+//! that line, whose name ends in `OrQuit`. A path is a path from the
+//! repository's root, where make runs each tool. A file git tracks that
+//! the working tree lacks ends the tool that reads it so, and the line
+//! names it.
 
 /// The milliseconds each request of a file, and each run of git or rm, is
 /// given.
@@ -43,13 +44,15 @@ export fn gitOutput(arguments : List(String)) : Either(String, Bytes) = {
 
 /// What git writes on its standard output for the arguments, the tool
 /// ended where git fails, the line ending with why (`gitOutput`).
-export fn gitBytes(tool : String, arguments : List(String)) : Bytes =
+export fn gitOutputOrQuit(tool : String, arguments : List(String)) : Bytes =
     ended(tool, gitOutput(arguments))
 
 /// What git writes for the arguments as text, its last line feeds and
-/// spaces trimmed.
-export fn git(tool : String, arguments : List(String)) : String =
-    String.trimEnd(text(tool, "git " <> String.join(arguments, " "), gitBytes(tool, arguments)))
+/// spaces trimmed, the tool ended where git fails or writes no UTF-8.
+export fn gitTextOrQuit(tool : String, arguments : List(String)) : String = {
+    let written = gitOutputOrQuit(tool, arguments);
+    String.trimEnd(decodedOrQuit(tool, "git " <> String.join(arguments, " "), written))
+}
 
 /// The bytes of the file at the path, or why they cannot be read, which
 /// names the path.
@@ -69,17 +72,17 @@ export fn textOf(path : Path) : Either(String, String) = {
 /// The bytes of the file at the path, the tool ended where it cannot read
 /// them, a file git tracks that the working tree lacks among them, the
 /// line naming the path.
-export fn bytes(tool : String, path : String) : Bytes =
-    ended(tool, bytesOf(Path(path)))
+export fn bytesOrQuit(tool : String, path : Path) : Bytes =
+    ended(tool, bytesOf(path))
 
 /// The text of the file at the path, the tool ended where it cannot read it
 /// or it is not UTF-8.
-export fn contents(tool : String, path : String) : String =
-    ended(tool, textOf(Path(path)))
+export fn textOrQuit(tool : String, path : Path) : String =
+    ended(tool, textOf(path))
 
 /// The bytes as text, the tool ended where they are not UTF-8, which names
 /// their source.
-export fn text(tool : String, source : String, read : Bytes) : String =
+export fn decodedOrQuit(tool : String, source : String, read : Bytes) : String =
     ended(tool, decoded(source, read))
 
 // The bytes as text, or why they are none, naming their source.
@@ -87,7 +90,7 @@ fn decoded(source : String, read : Bytes) : Either(String, String) =
     Either.fromOption(String.fromUtf8(read), "\{source} is not UTF-8")
 
 /// The paths, but those THIRD_PARTY_LICENSES says were copied from
-/// upstream.
+/// upstream, the tool ended where it cannot read that file.
 export fn withoutBorrowed(tool : String, paths : List(String)) : List(String) = {
     let copied = Set.fromList(borrowed(tool));
     List.filter(paths, fn(path) = !Set.contains(copied, path))
@@ -97,7 +100,7 @@ export fn withoutBorrowed(tool : String, paths : List(String)) : List(String) = 
 // entry's `Path:` where the entry names a `Copied:`; a table derived from
 // upstream's data is a file of ours, and its entry names none.
 fn borrowed(tool : String) : List(String) =
-    String.split(contents(tool, "THIRD_PARTY_LICENSES"), "\n\n")
+    String.split(textOrQuit(tool, Path("THIRD_PARTY_LICENSES")), "\n\n")
         |> List.filterMap(fn(entry) = copiedPath(String.lines(entry)))
 
 // The path of an entry whose fields name it `Copied:`.

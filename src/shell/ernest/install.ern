@@ -36,7 +36,7 @@
 //! package's name and namespace, the build, and each page laid out and
 //! written by `ern doc --man`'s rules; the rest is Ernest over `Fs`.
 
-use Shell.Refusal
+use Shell.Job
 use Unpack.Rules
 
 // The command the job was given: `ern install` with the path of a
@@ -76,7 +76,7 @@ type Unwritable = Denied(String) | ReadOnly(String)
 type Entering =
     Entering(name : String,
              version : String,
-             written : String,
+             asWritten : String,
              unpacked : List(Rules.Unpacked),
              source : Rules.Source)
 
@@ -108,11 +108,14 @@ type Entered = Entered(name : String, stays : String, directory : Option(Path))
 // compiled, and `ern uninstall` lets it stand, as where a module fails.
 type WhenRefused = PutBack(Entered) | LetStand
 
-// Report §11.9: what a job says of its change once it stands: under
-// `--verbose`, `verbose`; last where a package did not build, `done`; last
-// where a page is refused, `stands`; and last where every package built and
-// every page was written, `passed`, none where it says nothing then.
-type Lines = Lines(verbose : String, done : String, stands : String, passed : Option(String))
+// Report §11.9: what the job `job` says of its change once it stands.
+// Under `--verbose`, `verbose`. And, last, `change`, that the change was
+// made: where a package did not build; where a page is refused, `pagesLeft`
+// after it, how the pages are then written; and, where every package built
+// and every page was written, only where the change put a package in place
+// of another version of it, `isReplacing`.
+type Lines =
+    Lines(job : String, verbose : String, change : String, pagesLeft : String, isReplacing : Bool)
 
 /// Report §11.9, §11.8: the job, its refusals and its last lines said in
 /// the order they are made, and its status 1 where it refused anything or
@@ -127,18 +130,10 @@ export fn main() : Unit = {
         Right(_) ->
             Unit
       | Left(lines) -> {
-            List.forEach(lines, fn(line) = say(job, line));
+            List.forEach(lines, fn(line) = Job.sayAs(job, line));
             Os.exit(1)
         }
     }
-}
-
-// A line of the job on standard error after its name, a character in it
-// that every escape escapes written as `\xHH` (`Refusal.controlFree`), as
-// every line the job says after its name is.
-fn say(job : String, line : String) : Unit = {
-    let written = Refusal.controlFree(line);
-    Io.printlnError("\{job}: \{written}")
 }
 
 //
@@ -163,7 +158,7 @@ fn installed(given : Option(String)) : Either(List(String), Unit) =
                         Left(refusals) ->
                             listedAlone(package, refusals)
                       | Right(_) -> {
-                            let place <- held(package, "ern install");
+                            let place <- heldWritable(package);
                             if List.isEmpty(place.entries) then noneInstalled() else rebuilt(place)
                         }
                     }
@@ -180,7 +175,7 @@ fn holdsManifest(package : Path) : Bool =
     isThere(package <> Path("package.conf"))
 
 fn isThere(path : Path) : Bool =
-    match Fs.readLink(path, Refusal.fileMs) {
+    match Fs.readLink(path, Job.fileMs) {
         Left(Io.NotFound) -> false
       | _ -> true
     }
@@ -203,15 +198,20 @@ fn mayWriteAll(package : Path, job : String) : Either(List(String), Unit) = {
 fn libOf(package : Path) : Path =
     package <> Path("lib")
 
-// Report §11.9: the installation's package held for the job: refused
-// before it writes anything where it may not write it (`mayWriteAll`); then
-// the package and its `lib` made where they are not there, and its
+// Report §11.9: the installation's package held for the job, refused
+// before it writes anything where it may not write it (`mayWriteAll`).
+fn held(package : Path, job : String) : Either(List(String), Place) = {
+    let _ <- mayWriteAll(package, job);
+    heldWritable(package)
+}
+
+// Report §11.9: the installation's package, which the job may write, held
+// for it: the package and its `lib` made where they are not there, and its
 // `lib/.unpack` locked; then its manifest read, where it holds one, by the
 // toolchain's reader, every fault of its form refused.
-fn held(package : Path, job : String) : Either(List(String), Place) = {
+fn heldWritable(package : Path) : Either(List(String), Place) = {
     let lib = libOf(package);
     let manifest = package <> Path("package.conf");
-    let _ <- mayWriteAll(package, job);
     let _ <- asList(madeOpen(package));
     let _ <- asList(madeOpen(lib));
     let lock = lib <> Path(".unpack");
@@ -240,7 +240,7 @@ fn madeOpen(directory : Path) : Either(String, Unit) =
             Some(parent) -> madeOpen(parent)
           | None -> Right(Unit)
         };
-        let _ <- Rules.refusedAt(directory, Fs.makeDir(directory, Refusal.fileMs));
+        let _ <- Rules.refusedAt(directory, Fs.makeDir(directory, Job.fileMs));
         Rules.modeSet(directory, 0o755);
         Right(Unit)
     }
@@ -274,7 +274,7 @@ fn listedAlone(package : Path, refusals : List(String)) : Either(List(String), U
             if List.isEmpty(entries) then
                 noneInstalled()
             else {
-                say("ern install", installedLine(libOf(package), entries));
+                Job.sayAs("ern install", installedLine(libOf(package), entries));
                 Right(Unit)
             }
       | _ ->
@@ -283,7 +283,7 @@ fn listedAlone(package : Path, refusals : List(String)) : Either(List(String), U
 
 fn isBuilt(package : Path, entry : Rules.Entry) : Bool = {
     let build = libOf(package) <> Path(entry.name) <> Path("build");
-    match Fs.stat(build, Refusal.fileMs) {
+    match Fs.stat(build, Job.fileMs) {
         Right(found) -> found.kind == Fs.Directory
       | Left(_) -> false
     }
@@ -292,7 +292,7 @@ fn isBuilt(package : Path, entry : Rules.Entry) : Bool = {
 // Report §11.9: what `ern install` with no argument says where the
 // installation holds no package, under `--verbose` or not, its status 0.
 fn noneInstalled() : Either(List(String), Unit) = {
-    say("ern install", "no package is installed; ern install dir installs one");
+    Job.sayAs("ern install", "no package is installed; ern install dir installs one");
     Right(Unit)
 }
 
@@ -311,7 +311,7 @@ fn rebuilt(place : Place) : Either(List(String), Unit) = {
         Passed ->
             match manualsWritten(manualPages([], [])) {
                 Right(_) -> {
-                    say("ern install", installed);
+                    Job.sayAs("ern install", installed);
                     Right(Unit)
                 }
               | Left(refusals) ->
@@ -378,13 +378,13 @@ fn named(place : Place, name : String) : String =
 // `VERSION` under `lib/<name>` writes it, `-dev` after it or not, `epx
 // 0.3.0-dev`, or its entry's where that `VERSION` holds none of its form.
 fn installedAs(lib : Path, entry : Rules.Entry) : String = {
-    let version = writtenVersion(lib, entry);
+    let version = versionAsWritten(lib, entry);
     "\{entry.name} \{version}"
 }
 
-fn writtenVersion(lib : Path, entry : Rules.Entry) : String =
+fn versionAsWritten(lib : Path, entry : Rules.Entry) : String =
     match Rules.heldVersion(lib <> Path(entry.name)) {
-        Rules.Version(=written) -> written
+        Rules.Version(=asWritten) -> asWritten
       | _ -> entry.version
     }
 
@@ -396,7 +396,7 @@ fn writtenVersion(lib : Path, entry : Rules.Entry) : String =
 // the path reaches one, and else its archive, judged whole before anything
 // is written.
 fn entered(place : Place, path : String) : Either(List(String), Unit) = {
-    let given <- asList(Rules.refusedAt(Path(path), Fs.stat(Path(path), Refusal.fileMs)));
+    let given <- asList(Rules.refusedAt(Path(path), Fs.stat(Path(path), Job.fileMs)));
     let entering <- match given.kind {
         Fs.Directory -> fromDirectory(place, path)
       | Fs.File -> fromArchive(place, path)
@@ -409,16 +409,15 @@ fn entered(place : Place, path : String) : Either(List(String), Unit) = {
 // `VERSION` and `src`, its `package.conf` no directory, refused as §11
 // refuses a path to read that is no regular file; its version is its
 // `VERSION`'s, whose numbers its entry names, its name the one namespace at
-// the top of `src`, which no
-// entry may give where a library of the toolchain's own or §4.2 takes it;
-// what it copies, in the order of the names, passes over a name that
-// begins with a dot and holds directories and regular files alone; and its
-// `ebin` is held to `ern unpack`'s tests against every other installed
-// package. Every refusal is said, a line each, in that order, and nothing
-// is copied where one is.
+// the top of `src`, which no entry may give where a library of the
+// toolchain's own or §4.2 takes it; what it copies, in the order of the
+// names, passes over a name that begins with a dot and holds directories
+// and regular files alone; and its `ebin` is held to `ern unpack`'s tests
+// against every other installed package. Every refusal is said, a line
+// each, in that order, and nothing is copied where one is.
 fn fromDirectory(place : Place, path : String) : Either(List(String), Entering) = {
     let directory = Path(path);
-    let top <- asList(Rules.refusedAt(directory, Fs.list(directory, Refusal.fileMs)));
+    let top <- asList(Rules.refusedAt(directory, Fs.list(directory, Job.fileMs)));
     let found = fn(name) = List.find(top, fn(entry) = Path.name(entry.path) == Some(name));
     let lacking =
         List.filterMap(["package.conf", "VERSION", "src"],
@@ -434,8 +433,8 @@ fn fromDirectory(place : Place, path : String) : Either(List(String), Entering) 
     let #(held, unversioned) = match #(found("VERSION"), Rules.heldVersion(directory)) {
         #(None, _) ->
             #(None, [])
-      | #(_, Rules.Version(=numbers, =written)) ->
-            #(Some(#(numbers, written)), [])
+      | #(_, Rules.Version(=numbers, =asWritten)) ->
+            #(Some(#(numbers, asWritten)), [])
       | #(Some(entry), _) when isRead(entry) ->
             #(None, ["\{path}/VERSION is not one line that holds a version"])
       | _ ->
@@ -475,10 +474,10 @@ fn fromDirectory(place : Place, path : String) : Either(List(String), Entering) 
                         fn(refusal) = "\{path}: \{refusal}")
             <> Rules.sharedBeams(path, ebin, othersEbin(place, name));
     match #(refusals, name, held) {
-        #([], Some(name), Some(#(version, written))) ->
+        #([], Some(name), Some(#(version, asWritten))) ->
             Right(Entering(=name,
                            =version,
-                           =written,
+                           =asWritten,
                            =unpacked,
                            source = Rules.FromDirectory(directory)))
       | _ ->
@@ -495,7 +494,7 @@ fn isRead(entry : Fs.Entry) : Bool =
         Fs.Directory ->
             true
       | Fs.File ->
-            match Fs.open(entry.path, Refusal.fileMs) {
+            match Fs.open(entry.path, Job.fileMs) {
                 Right(file) -> {
                     Fs.close(file);
                     true
@@ -513,14 +512,15 @@ fn isRead(entry : Fs.Entry) : Bool =
 // them, so that each is refused there where it is not what it must be
 // (`copiedAtTop`), and every other regular file whose name begins with no
 // dot and that every user may read, the package's license and its notices
-// among them, but one named `build`, where the installation builds the
-// package. Any other entry there is passed over, saying nothing, so that
-// the copy makes no file readable that was not as the job listed it.
+// among them, but one named `build`, in any case of its letters, where the
+// installation builds the package. Any other entry there is passed over,
+// saying nothing, so that the copy makes no file readable that was not as
+// the job listed it.
 fn isCopiedAtTop(entry : Fs.Entry) : Bool =
     match Path.name(entry.path) {
         Some("package.conf") ->
             entry.kind != Fs.Directory
-      | Some("build") ->
+      | Some(name) when Rules.foldsTo(name, "build") ->
             false
       | Some(name) ->
             List.contains(["VERSION", "src", "ebin", "priv"], name)
@@ -562,7 +562,7 @@ fn copied(entry : Fs.Entry, segments : List(String)) : #(List(String), List(Rule
         Fs.File when List.size(segments) > 1 && Int.bitAnd(entry.mode, 0o004) == 0 ->
             #([unreadable(entry)], [])
       | Fs.File ->
-            match Fs.open(entry.path, Refusal.fileMs) {
+            match Fs.open(entry.path, Job.fileMs) {
                 Right(file) -> {
                     Fs.close(file);
                     #([], [Rules.Written(=segments, runs = Int.bitAnd(entry.mode, 0o100) != 0)])
@@ -572,7 +572,7 @@ fn copied(entry : Fs.Entry, segments : List(String)) : #(List(String), List(Rule
             }
       | Fs.Directory -> {
             let closed = if Int.bitAnd(entry.mode, 0o005) == 0o005 then [] else [unreadable(entry)];
-            match Fs.list(entry.path, Refusal.fileMs) {
+            match Fs.list(entry.path, Job.fileMs) {
                 Right(entries) ->
                     List.foldLeft(List.sortBy(List.filter(entries, fn(one) = !isDotNamed(one.path)),
                                               fn(one) = Path.toString(one.path)),
@@ -620,7 +620,7 @@ fn fromArchive(place : Place, path : String) : Either(List(String), Entering) =
               | None -> []
             };
             let bytes <-
-                Either.mapLeft(Rules.refusedAt(Path(path), Fs.read(Path(path), Refusal.fileMs)),
+                Either.mapLeft(Rules.refusedAt(Path(path), Fs.read(Path(path), Job.fileMs)),
                                fn(refusal) = untaken <> [refusal]);
             let #(refusals, archive) = Rules.judged(path, bytes, name, version, "its name");
             let shared = match archive {
@@ -633,7 +633,7 @@ fn fromArchive(place : Place, path : String) : Either(List(String), Entering) =
                 #([], Some(archive)) ->
                     Right(Entering(=name,
                                    =version,
-                                   written = version,
+                                   asWritten = version,
                                    unpacked = archive.unpacked,
                                    source = archive.source))
               | #(all, _) ->
@@ -685,13 +685,13 @@ fn othersEbin(place : Place, name : Option(String)) : List(#(String, List(String
 fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
     let name = entering.name;
     let version = entering.version;
-    let versionWritten = entering.written;
+    let asWritten = entering.asWritten;
     let package = place.lib <> Path(name);
     let staging = place.lib <> Path(".\{name}-\{version}");
     let archive = place.lib <> Path("\{name}-\{version}.tar.gz");
     let stagedArchive = place.lib <> Path(".\{name}-\{version}.tar.gz");
     let stood = List.find(place.entries, fn(entry) = entry.name == name);
-    let stoodWritten = Option.map(stood, fn(entry) = writtenVersion(place.lib, entry));
+    let stoodAsWritten = Option.map(stood, fn(entry) = versionAsWritten(place.lib, entry));
     let archiveBytes = match entering.source {
         Rules.FromArchive(=bytes) -> Some(bytes)
       | Rules.FromDirectory(_) -> None
@@ -710,7 +710,7 @@ fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
     let _ <- Rules.staged(staging, entering.source, entering.unpacked, Rules.Open);
     let _ <- Rules.withdrawnUnless(staging, match archiveBytes {
         Some(bytes) ->
-            Either.mapLeft(Fs.write(stagedArchive, bytes, Refusal.fileMs), fn(error) = {
+            Either.mapLeft(Fs.write(stagedArchive, bytes, Job.fileMs), fn(error) = {
                 let _ = removedAt(stagedArchive);
                 Rules.refusal(stagedArchive, error)
             })
@@ -723,17 +723,17 @@ fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
         let _ <- List.tryForEach(renames, fn(#(from, to)) = renamed(from, to));
         manifestWritten(replaced(place.entries, entry))
     };
-    let stays = match stoodWritten {
+    let stays = match stoodAsWritten {
         Some(previous) -> "the installed \{name} \{previous} stays"
       | None -> "no \{name} is installed"
     };
     let blocking =
         fn(other, uses) =
             if other == name then
-                Some("\{name} \{versionWritten} does not build, and \{stays}")
+                Some("\{name} \{asWritten} does not build, and \{stays}")
             else if List.contains(reached(uses, other), name) then {
                 let built = named(place, other);
-                Some("\{built} does not build over \{name} \{versionWritten}, and \{stays}; ern "
+                Some("\{built} does not build over \{name} \{asWritten}, and \{stays}; ern "
                          <> "uninstall \{other} first")
             } else
                 None;
@@ -742,22 +742,23 @@ fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
       | Rules.FromArchive() -> None
     };
     let installedAt = Path.toString(package);
-    let replacing = match stoodWritten {
-        Some(previous) when previous != versionWritten -> Some(previous)
+    let replacing = match stoodAsWritten {
+        Some(previous) when previous != asWritten -> Some(previous)
       | _ -> None
     };
-    let done = match replacing {
-        Some(previous) -> "\{name} \{versionWritten} is installed in place of \{previous}"
-      | None -> "\{name} \{versionWritten} is installed"
+    let change = match replacing {
+        Some(previous) -> "\{name} \{asWritten} is installed in place of \{previous}"
+      | None -> "\{name} \{asWritten} is installed"
     };
     finished(Kept(=place, =name, =stood, =renames),
              changed,
              PutBack(Entered(=name, =stays, =directory)),
              blocking,
-             Lines(verbose = "installed \{name} \{versionWritten} as \{installedAt}",
-                   =done,
-                   stands = "\{done}; ern install writes its pages",
-                   passed = Option.map(replacing, fn(_) = done)))
+             Lines(job = "ern install",
+                   verbose = "installed \{name} \{asWritten} as \{installedAt}",
+                   =change,
+                   pagesLeft = "ern install writes its pages",
+                   isReplacing = Option.isSome(replacing)))
 }
 
 // The entries with `entry` in place of one of its name, or after them
@@ -819,7 +820,7 @@ fn manifestCopied(place : Place, name : String) : Either(String, Unit) = {
     let copied = {
         let _ <- Rules.contentCopied(place.manifest, copy);
         Rules.modeSet(copy, 0o644);
-        Fs.rename(copy, kept, Refusal.fileMs)
+        Fs.rename(copy, kept, Job.fileMs)
     };
     Either.mapLeft(copied, fn(error) = {
         let _ = removedAt(copy);
@@ -851,7 +852,7 @@ fn nameOf(path : Path) : List(String) =
     }
 
 fn renamed(from : Path, to : Path) : Either(String, Unit) =
-    Rules.refusedAt(from, Fs.rename(from, to, Refusal.fileMs))
+    Rules.refusedAt(from, Fs.rename(from, to, Job.fileMs))
 
 // Report §11.9, §11.8: what follows the job's change, `changed`, once
 // made: the packages built, the package entered named to the build
@@ -930,10 +931,10 @@ fn withChanged(name : String,
 // module that compiled, written, and each page at the package's
 // namespace, or under it, that is none of them removed; and, under
 // `--verbose`, its line of `said`. Then `lines`, the build's refusals or the
-// lines of the packages that did not build, and last the line that says the
-// change was made, or where a page is refused, the refusals and then the
-// line that says what stands. Where every package built and every page was
-// written, the version replaced is said, and nothing else.
+// lines of the packages that did not build, the refusals of pages, and last
+// the line that says the change was made, with how the pages are written
+// where one is refused. Where every package built and every page was
+// written, that line is said of a version replaced, and nothing else.
 fn changeStands(kept : Kept,
                 pages : List(Page),
                 lines : List(String),
@@ -941,16 +942,16 @@ fn changeStands(kept : Kept,
     let _ <- asList(Rules.leftoversRemoved(kept.place.lib, kept.name));
     let unwritten = refusalsOf(manualsWritten(pages));
     let unremoved = refusalsOf(manualsRemoved(namespaceOf(kept.name), pages));
-    Rules.sayVerbose(said.verbose);
+    Job.sayVerbose(said.verbose);
     match #(lines, unwritten <> unremoved) {
         #([], []) -> {
-            Option.forEach(said.passed, fn(line) = say("ern install", line));
+            if said.isReplacing then Job.sayAs(said.job, said.change) else Unit;
             Right(Unit)
         }
       | #(_, []) ->
-            Left(lines <> [said.done])
+            Left(lines <> [said.change])
       | #(_, refusals) ->
-            Left(lines <> refusals <> [said.stands])
+            Left(lines <> refusals <> ["\{said.change}; \{said.pagesLeft}"])
     }
 }
 
@@ -988,7 +989,7 @@ fn putBack(kept : Kept) : List(String) = {
         if isThere(manifestKept) then
             renamed(manifestKept, place.manifest)
         else if !place.manifestStood && isThere(place.manifest) then
-            Rules.refusedAt(place.manifest, Fs.remove(place.manifest, Refusal.fileMs))
+            Rules.refusedAt(place.manifest, Fs.remove(place.manifest, Job.fileMs))
         else
             Right(Unit)
     };
@@ -1002,16 +1003,16 @@ fn putBack(kept : Kept) : List(String) = {
 // What stands at `path` removed, a directory with all it holds, and a link
 // removed and not followed; nothing where nothing stands there.
 fn removedAt(path : Path) : Either(String, Unit) =
-    match Fs.readLink(path, Refusal.fileMs) {
+    match Fs.readLink(path, Job.fileMs) {
         Left(Io.NotFound) ->
             Right(Unit)
       | Right(None) ->
-            match Fs.stat(path, Refusal.fileMs) {
+            match Fs.stat(path, Job.fileMs) {
                 Right(found) -> Rules.removed(found)
-              | Left(_) -> Rules.refusedAt(path, Fs.remove(path, Refusal.fileMs))
+              | Left(_) -> Rules.refusedAt(path, Fs.remove(path, Job.fileMs))
             }
       | _ ->
-            Rules.refusedAt(path, Fs.remove(path, Refusal.fileMs))
+            Rules.refusedAt(path, Fs.remove(path, Job.fileMs))
     }
 
 //
@@ -1056,10 +1057,11 @@ fn uninstalled(name : String) : Either(List(String), Unit) = {
              changed,
              LetStand,
              fn(_, _) = None,
-             Lines(verbose = "uninstalled \{gone}",
-                   done = "\{gone} is uninstalled",
-                   stands = "\{gone} is uninstalled; ern install writes the pages",
-                   passed = None))
+             Lines(job = "ern uninstall",
+                   verbose = "uninstalled \{gone}",
+                   change = "\{gone} is uninstalled",
+                   pagesLeft = "ern install writes the pages",
+                   isReplacing = false))
 }
 
 //
@@ -1075,7 +1077,7 @@ fn manualsWritten(pages : List(Page)) : Either(List(String), Unit) = {
     let _ <- if List.isEmpty(outdated) then Right(Unit) else asList(madeOpen(manualDirectory()));
     asList(List.tryForEach(outdated, fn(#(path, text)) = {
         let _ <- pageWritten(path, text);
-        Rules.sayVerbose("wrote \{path}");
+        Job.sayVerbose("wrote \{path}");
         Right(Unit)
     }))
 }
@@ -1098,7 +1100,7 @@ fn manualsRemoved(namespace : String, pages : List(Page)) : Either(List(String),
       | None ->
             false
     };
-    match Fs.list(directory, Refusal.fileMs) {
+    match Fs.list(directory, Job.fileMs) {
         Left(Io.NotFound) ->
             Right(Unit)
       | Left(error) ->
@@ -1113,8 +1115,8 @@ fn manualsRemoved(namespace : String, pages : List(Page)) : Either(List(String),
 
 // A page of `share/man/man3` removed, a line under `--verbose`.
 fn pageRemoved(entry : Fs.Entry) : Either(String, Unit) = {
-    let _ <- Rules.refusedAt(entry.path, Fs.remove(entry.path, Refusal.fileMs));
-    Rules.sayVerbose("removed \{entry.path}");
+    let _ <- Rules.refusedAt(entry.path, Fs.remove(entry.path, Job.fileMs));
+    Job.sayVerbose("removed \{entry.path}");
     Right(Unit)
 }
 

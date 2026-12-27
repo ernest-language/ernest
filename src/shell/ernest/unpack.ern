@@ -16,7 +16,7 @@
 //! one, holds the lock and knows its own modules; the rest is Ernest over
 //! `Fs` and `Crypto`.
 
-use Shell.Refusal
+use Shell.Job
 
 // What stands at an entry's name under `lib`: its package at the entry's
 // version, with that version as its `VERSION` writes it, nothing, a link
@@ -48,10 +48,7 @@ export fn main() : Unit = {
         Left(refusal) -> [refusal]
       | Right(_) -> passes(named)
     };
-    List.forEach(refusals, fn(refusal) = {
-        let written = Refusal.controlFree(refusal);
-        Io.printlnError("ern unpack: \{written}")
-    });
+    List.forEach(refusals, fn(refusal) = Job.sayAs("ern unpack", refusal));
     if List.isEmpty(refusals) then Unit else Os.exit(1)
 }
 
@@ -63,15 +60,15 @@ export fn main() : Unit = {
 // what stands there cannot be read, the job is refused with the host's
 // reason, as a write that fails is.
 fn libMade(named : List(Rules.Entry)) : Either(String, Unit) =
-    match Fs.readLink(Path(lib), Refusal.fileMs) {
+    match Fs.readLink(Path(lib), Job.fileMs) {
         Left(Io.NotFound) when List.isEmpty(named) ->
             Right(Unit)
       | Left(Io.NotFound) ->
-            Rules.refusedAt(Path(lib), Fs.makeDir(Path(lib), Refusal.fileMs))
+            Rules.refusedAt(Path(lib), Fs.makeDir(Path(lib), Job.fileMs))
       | Right(Some(_)) or Left(Io.NotUtf8(_)) ->
             Left("\{lib} is a link, which ern unpack does not follow")
       | Right(None) ->
-            match Fs.stat(Path(lib), Refusal.fileMs) {
+            match Fs.stat(Path(lib), Job.fileMs) {
                 Right(entry) when entry.kind == Fs.Directory -> Right(Unit)
               | Right(_) -> Left("\{lib} is no directory; remove it, and ern unpack makes \{lib}")
               | Left(error) -> Left(Rules.refusal(Path(lib), error))
@@ -85,7 +82,7 @@ fn libMade(named : List(Rules.Entry)) : Either(String, Unit) =
 // `lib`, whose manifest names no package, has nothing to unpack, and takes
 // no lock.
 fn locked() : Either(String, Unit) =
-    match Fs.stat(Path(lib), Refusal.fileMs) {
+    match Fs.stat(Path(lib), Job.fileMs) {
         Right(entry) when entry.kind == Fs.Directory -> Rules.locked(Path(lib) <> Path(".unpack"))
       | _ -> Right(Unit)
     }
@@ -112,16 +109,18 @@ fn passes(entries : List(Rules.Entry)) : List(String) = {
 // replaced otherwise; anything else there is refused and left as it is.
 fn standing(entry : Rules.Entry) : Standing = {
     let path = packagePath(entry);
-    match Fs.readLink(path, Refusal.fileMs) {
+    match Fs.readLink(path, Job.fileMs) {
         Left(Io.NotFound) ->
             Absent
       | Right(Some(_)) or Left(Io.NotUtf8(_)) ->
             match Rules.heldVersion(path) {
-                Rules.Version(=numbers, =written) when numbers == entry.version -> Stands(written)
-              | _ -> Linked
+                Rules.Version(=numbers, =asWritten) when numbers == entry.version ->
+                    Stands(asWritten)
+              | _ ->
+                    Linked
             }
       | Right(None) ->
-            match Fs.stat(path, Refusal.fileMs) {
+            match Fs.stat(path, Job.fileMs) {
                 Right(found) when found.kind == Fs.Directory -> directoryStanding(entry, path)
               | Right(_) -> Refused(heldOtherwise(entry, "\{path} is no directory"))
               | Left(error) -> Refused(Rules.refusal(path, error))
@@ -134,10 +133,10 @@ fn standing(entry : Rules.Entry) : Standing = {
 fn directoryStanding(entry : Rules.Entry, path : Path) : Standing = {
     let named = Path.toString(path);
     match Rules.heldVersion(path) {
-        Rules.Version(=numbers, =written) when numbers == entry.version ->
-            Stands(written)
-      | Rules.Version(=written) ->
-            Refused(heldOtherwise(entry, "\{named} holds \{written}"))
+        Rules.Version(=numbers, =asWritten) when numbers == entry.version ->
+            Stands(asWritten)
+      | Rules.Version(=asWritten) ->
+            Refused(heldOtherwise(entry, "\{named} holds \{asWritten}"))
       | Rules.NoVersion ->
             Refused(heldOtherwise(entry, "\{named} holds no VERSION"))
       | Rules.NotOfForm ->
@@ -177,7 +176,7 @@ fn judgedEntry(entry : Rules.Entry, standing : Standing) : Judged =
 // unpack`'s rules, which hold its `VERSION` to the entry's version.
 fn read(entry : Rules.Entry) : #(List(String), Option(Rules.Archive)) = {
     let path = archivePath(entry);
-    match #(Fs.read(Path(path), Refusal.fileMs), entry.sha256) {
+    match #(Fs.read(Path(path), Job.fileMs), entry.sha256) {
         #(Right(bytes), None) -> {
             let missing = noDigest(entry);
             let computed = digest(bytes);
@@ -287,25 +286,20 @@ fn unpackedOne(judged : Judged) : List(String) =
                 Right(_) -> {
                     let path = archivePath(judged.entry);
                     let package = packagePath(judged.entry);
-                    Rules.sayVerbose("unpacked \{path} as \{package}");
+                    Job.sayVerbose("unpacked \{path} as \{package}");
                     []
                 }
               | Left(refusals) ->
                     refusals
             }
-      | #(Stands(written), _, []) -> {
+      | #(Stands(asWritten), _, []) -> {
             let package = packagePath(judged.entry);
-            Rules.sayVerbose("\{package} stands at \{written}");
+            Job.sayVerbose("\{package} stands at \{asWritten}");
             []
         }
       | _ ->
             []
     }
-
-// Report §11.9, §11: a line of the job's on standard error, written as the
-// job writes a text.
-fn say(line : String) : Unit =
-    Io.printlnError(Refusal.controlFree(line))
 
 fn unpacking(entry : Rules.Entry,
              linked : Bool,
@@ -317,12 +311,12 @@ fn unpacking(entry : Rules.Entry,
     let _ <- Rules.staged(staging, archive.source, archive.unpacked, Rules.Masked);
     Rules.withdrawnUnless(staging, {
         let _ <- if linked then {
-            let _ <- Rules.refusedAt(target, Fs.remove(target, Refusal.fileMs));
-            say("removed the link \{target}");
+            let _ <- Rules.refusedAt(target, Fs.remove(target, Job.fileMs));
+            Job.say("removed the link \{target}");
             Right(Unit)
         } else
             Right(Unit);
-        Rules.refusedAt(staging, Fs.rename(staging, target, Refusal.fileMs))
+        Rules.refusedAt(staging, Fs.rename(staging, target, Job.fileMs))
     })
 }
 

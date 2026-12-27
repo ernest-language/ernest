@@ -91,7 +91,8 @@ fn listed() : List(String) = {
 
 // A language's clones, the longest first, each with its two paths.
 fn cloned(language : Language) : #(List(Module), List(Clone)) = {
-    let tracked = String.lines(Repository.git("clones", ["ls-files", "--"] <> language.files));
+    let tracked =
+        String.lines(Repository.gitTextOrQuit("clones", ["ls-files", "--"] <> language.files));
     let paths = Repository.withoutBorrowed("clones", tracked);
     let modules = read(paths, language);
     let found = clones(List.map(modules, fn(module) = module.codes), language.size);
@@ -132,7 +133,7 @@ fn read(paths : List(String), language : Language) : List(Module) = {
         List.mapFold(paths,
                      Map.empty,
                      fn(numbers, path) =
-                         match language.tokens(Repository.contents("clones", path)) {
+                         match language.tokens(Repository.textOrQuit("clones", Path(path))) {
                              Some(tokens) -> {
                                  let kept = if language.attributes then
                                      tokens

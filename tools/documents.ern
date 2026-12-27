@@ -82,7 +82,7 @@ fn listed(job : Job) : List(String) =
 
 // The guide's documents, as git tracks them.
 fn guideFiles() : List(String) =
-    String.lines(Repository.git("documents", ["ls-files", "--", "guide/*.md"]))
+    String.lines(Repository.gitTextOrQuit("documents", ["ls-files", "--", "guide/*.md"]))
 
 //
 // The reading
@@ -104,7 +104,7 @@ fn sectionsOf(located : List(#(Int, Markdown.Block))) : List(Section) = {
 }
 
 fn sectionsIn(path : String) : List(Section) =
-    sectionsOf(Markdown.located(Repository.contents("documents", path)))
+    sectionsOf(Markdown.located(Repository.textOrQuit("documents", Path(path))))
 
 // A section's title, its heading's text with each code span's code between
 // backticks.
@@ -264,7 +264,7 @@ fn citations() : List(String) = {
         List.flatMap(Repository.reportFiles, fn(path) = List.filterMap(sectionsIn(path), cited));
     let citing =
         List.flatMap(guideFiles() <> [tourFile],
-                     fn(path) = citingPlaces(path, Repository.contents("documents", path)));
+                     fn(path) = citingPlaces(path, Repository.textOrQuit("documents", Path(path))));
     let places =
         List.foldLeft(citing,
                       Map.empty,
@@ -406,7 +406,8 @@ fn terms() : List(String) = {
 
 // A document's blocks, in order.
 fn blocksIn(path : String) : List(Markdown.Block) =
-    List.map(Markdown.located(Repository.contents("documents", path)), fn(#(_, block)) = block)
+    List.map(Markdown.located(Repository.textOrQuit("documents", Path(path))),
+             fn(#(_, block)) = block)
 
 // Appendix F's terms, in its order: the bold words each paragraph begins
 // with, an item's.
@@ -560,7 +561,9 @@ fn unchecked() : List(String) = {
     let blocks =
         List.flatMap(files,
                      fn(path) =
-                         blocksOf(path, Markdown.located(Repository.contents("documents", path))));
+                         blocksOf(path,
+                                  Markdown.located(Repository.textOrQuit("documents",
+                                                                         Path(path)))));
     let readings =
         List.map(recordingTests(), fn(#(test, source)) = #(test, readingOf(test, source)));
     uncheckedRows(blocks, readings)
@@ -649,7 +652,8 @@ fn blocksOf(path : String, located : List(#(Int, Markdown.Block))) : List(Block)
 // Each test that records the blocks it checks, its name and its source:
 // each test file git tracks that calls the recorder, by its name.
 fn recordingTests() : List(#(String, String)) =
-    String.lines(Repository.git("documents", ["grep", "-l", "-F", recorder, "--", "*_tests.erl"]))
+    String.lines(Repository.gitTextOrQuit("documents",
+                                          ["grep", "-l", "-F", recorder, "--", "*_tests.erl"]))
         |> List.map(fn(source) = #(testOf(source), source))
         |> List.sortBy(fn(#(test, _)) = test)
 
@@ -665,7 +669,7 @@ fn readingOf(test : String, source : String) : Reading = {
     let path = "\{recordsDir}\{test}.txt";
     match Fs.read(Path(path), Repository.fileMs) {
         Right(bytes) ->
-            match recordOf(Repository.text("documents", path, bytes)) {
+            match recordOf(Repository.decodedOrQuit("documents", path, bytes)) {
                 Some(record) -> judged(record, source, modifiedOf)
               | None -> Unread(cause = "record unread, not one the tests write: run it again")
             }
@@ -793,7 +797,10 @@ fn edits() : List(String) = {
 // that touched it.
 fn editsOf(path : String) : #(Int, List(#(Int, String))) = {
     let shown = ["show", "HEAD:\{path}"];
-    let text = Repository.text("documents", "git show", Repository.gitBytes("documents", shown));
+    let text =
+        Repository.decodedOrQuit("documents",
+                                 "git show",
+                                 Repository.gitOutputOrQuit("documents", shown));
     let lineCount = List.size(String.lines(text));
     let sections = sectionsOf(Markdown.located(text));
     let table =
@@ -803,16 +810,16 @@ fn editsOf(path : String) : #(Int, List(#(Int, String))) = {
                                                fn(line) = #(line, index))));
     let sectionAt = fn(line) = Option.withDefault(Map.get(table, line), -1);
     let history =
-        diffsOf(Repository.gitBytes("documents",
-                                    ["log",
-                                     "--follow",
-                                     "--format=commit %H",
-                                     "-p",
-                                     "-U0",
-                                     "--no-color",
-                                     "--no-ext-diff",
-                                     "--",
-                                     path]));
+        diffsOf(Repository.gitOutputOrQuit("documents",
+                                           ["log",
+                                            "--follow",
+                                            "--format=commit %H",
+                                            "-p",
+                                            "-U0",
+                                            "--no-color",
+                                            "--no-ext-diff",
+                                            "--",
+                                            path]));
     let #(_, counts) =
         List.foldLeft(history,
                       #(List.range(1, lineCount), Map.empty),
@@ -856,7 +863,7 @@ fn diffsOf(bytes : Bytes) : List(Diff) = {
       | diff :: rest when Bytes.startsWith(line, copyLine) ->
             Diff(..diff, copied = true) :: rest
       | diff :: rest when Bytes.startsWith(line, hunkLine) ->
-            match hunkOf(Repository.text("documents", "git log", line)) {
+            match hunkOf(Repository.decodedOrQuit("documents", "git log", line)) {
                 Some(hunk) -> Diff(..diff, hunks = hunk :: diff.hunks) :: rest
               | None -> acc
             }

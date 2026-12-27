@@ -85,15 +85,15 @@ fn unresolvedOf(file : String,
                 link : String,
                 held : Set(String),
                 anchors : Map(String, Set(String))) : Option(String) =
-    match internal(link) {
+    match sitePath(link) {
         None -> None
-      | Some(read) -> unresolvedAt(file, link, read, held, anchors)
+      | Some(path) -> unresolvedAt(file, link, path, held, anchors)
     }
 
 // A link as a path of the site: one that begins with the site's origin as
 // the path after it, `/` where it names the origin alone; none for one that
 // leads off the site.
-fn internal(link : String) : Option(String) =
+fn sitePath(link : String) : Option(String) =
     match String.stripPrefix(link, Run.siteOrigin) {
         Some(rest) when rest == "" || String.startsWith(rest, "#") -> Some("/\{rest}")
       | Some(rest) when String.startsWith(rest, "/") -> Some(rest)
@@ -101,17 +101,17 @@ fn internal(link : String) : Option(String) =
       | _ -> Some(link)
     }
 
-// Why a link of a page, read as the path `read`, leads nowhere, or none.
+// Why a link of a page, a path of the site, leads nowhere, or none.
 fn unresolvedAt(file : String,
                 link : String,
-                read : String,
+                path : String,
                 held : Set(String),
                 anchors : Map(String, Set(String))) : Option(String) = {
-    let #(path, fragment) = match String.splitOnce(read, "#") {
+    let #(linked, fragment) = match String.splitOnce(path, "#") {
         Some(#(before, anchor)) -> #(before, Some(anchor))
-      | None -> #(read, None)
+      | None -> #(path, None)
     };
-    let target = targetOf(file, path);
+    let target = targetOf(file, linked);
     let ids = Option.withDefault(Map.get(anchors, target), Set.empty);
     match Option.map(fragment, decoded) {
         _ when !Set.contains(held, target) ->

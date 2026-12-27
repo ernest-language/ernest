@@ -237,7 +237,10 @@ replaced_version() ->
 %% version. Its entry names the numbers alone, and every line that names
 %% the package by what its `VERSION` holds writes it whole: `--verbose`,
 %% the last line, a version replaced, the line of `ern install` with no
-%% argument, a page's footer and `ern uninstall`'s line. A package that
+%% argument, a page's footer and `ern uninstall`'s line. So do the build's
+%% lines: a package installed too early for the one entered, which that line
+%% names whole too, a package written for an earlier release whose module
+%% does not compile, and a package installed and not built. A package that
 %% needs it from its numbers builds over it, and an archive that holds
 %% `-dev` is refused. Written before the code
 dev_version_test_() ->
@@ -257,6 +260,7 @@ dev_version() ->
     ?assertEqual(".TH \"Ernest.Leaf\" \"3ern\" \"\" \"leaf 1.0.0\\-dev\" \"Ernest Manual\"",
                  title_line(man3(Tree) ++ "/Ernest.Leaf.3ern")),
     ?assertEqual({0, "", lines(["leaf 1.0.0-dev is installed"])}, ern(Tree, Work, "install")),
+    dev_version_lines(Tree, Work),
     package(Work, "mid", "0.1.0", [{"leaf", "1.0.0"}],
             "export fn two() : Int =\n    Leaf.one() + 1\n"),
     ?assertEqual({0, "", ""}, ern(Tree, Work, "install mid")),
@@ -284,6 +288,29 @@ dev_version() ->
     ?assertEqual({0, "", ""}, ern(Tree, Work, "uninstall mid")),
     {0, "", Gone} = ern(Tree, Work, "uninstall --verbose leaf"),
     ?assertEqual("uninstalled leaf 1.0.0-dev\n", last_lines(Gone, 1)).
+
+%% The build's lines of dev_version/0, over the installation Tree that
+%% holds leaf at 1.0.0-dev and nothing else, and leaves it so.
+dev_version_lines(Tree, Work) ->
+    package(Work, "early", "0.1.0-dev", [{"leaf", "1.1.0"}],
+            "export fn two() : Int =\n    Leaf.one() + 1\n"),
+    ?assertEqual({1, "", lines(["early 0.1.0-dev needs leaf from 1.1.0, and leaf 1.0.0-dev is"
+                                " installed; ern install puts a later one there"])},
+                 ern(Tree, Work, "install early")),
+    Old = package(Work, "old", "2.0.0-dev", [], "export fn one() : Int =\n    \"one\"\n"),
+    write(Old, "package.conf", earlier_manifest_text()),
+    {1, "", Unbuilt} = ern(Tree, Work, "install old"),
+    ?assertEqual(lines(["old 2.0.0-dev is written for ern " ++ earlier() ++ ", and this is ern "
+                        ++ ern_release:version_text() ++ "; install a later release of old",
+                        "old 2.0.0-dev does not build, and no old is installed"]),
+                 last_lines(Unbuilt, 2)),
+    write(Work, "uses.ern",
+          "export fn main() : Unit =\n    Io.println(Int.toString(Leaf.one()))\n"),
+    ok = file:del_dir_r(lib(Tree) ++ "/leaf/build"),
+    {1, "", Nowhere} = ern(Tree, Work, "build uses.ern"),
+    ?assertNotEqual(nomatch, string:find(Nowhere, "; leaf 1.0.0-dev is installed and not built;"
+                                                  " ern install builds it\n")),
+    {0, "", _} = ern(Tree, Work, "install").
 
 %% report §11.9: an install removes first what a run left beside the
 %% package's name, a directory, an unpacking's private one and a link, which
@@ -852,9 +879,10 @@ install_refused() ->
 %% report §11.9: a package entered from its archive, named as `ern unpack`
 %% reads one: the archive copied into `lib`, the package unpacked there,
 %% and the entry holding the archive's SHA-256; an archive not so named,
-%% one that holds no manifest and one whose `VERSION` says another version
-%% than its name are refused, naming the archive given, and the archive
-%% path that names nothing as §11 refuses it
+%% one that holds no manifest, one whose `VERSION` says another version than
+%% its name and one that holds a name longer than 4,096 bytes are refused,
+%% naming the archive given, and the archive path that names nothing as §11
+%% refuses it
 archive_test_() ->
     {timeout, 120, fun archive_form/0}.
 
@@ -881,6 +909,13 @@ archive_form() ->
     ?assertEqual({1, "", lines(["tip-1.0.0.tar.gz: holds no package.conf",
                                 "tip-1.0.0.tar.gz: holds tip 1.1.0, and its name says 1.0.0"])},
                  ern(Tree, Work, "install tip-1.0.0.tar.gz")),
+    tar(Work ++ "/long-1.0.0.tar.gz",
+        [{"long-1.0.0/package.conf", manifest_text([])},
+         {"long-1.0.0/VERSION", <<"1.0.0\n">>},
+         {"long-1.0.0/src/long.ern", <<"export fn two() : Int =\n    2\n">>},
+         {"long-1.0.0/build/" ++ lists:duplicate(4097 - 17, $x), <<"x">>}]),
+    ?assertEqual({1, "", "ern install: long-1.0.0.tar.gz: file name too long\n"},
+                 ern(Tree, Work, "install long-1.0.0.tar.gz")),
     ?assertEqual([".unpack", "leaf", "leaf-1.0.0.tar.gz"], names(lib(Tree))).
 
 %% report §11.9: `ern install` given an archive unpacks it by `ern
@@ -1069,10 +1104,11 @@ dot_names() ->
 
 %% report §11.9, §11: the copy of a package's directory takes every
 %% regular file at its top beside `src`, its license and its notices among
-%% them, and passes over a name that begins with a dot, a link and a
-%% directory other than `src`, `ebin` and `priv` there, saying nothing of
-%% them; the install of the package's archive keeps the license and the
-%% notices as the directory's does; a `package.conf` that is a link is
+%% them, and passes over a name that begins with a dot, a link, a file
+%% named `build` in any case of its letters, and a directory other than
+%% `src`, `ebin` and `priv` there, saying nothing of them; the install of
+%% the package's archive installs the same files, the license and the
+%% notices among them and no `BUILD`; a `package.conf` that is a link is
 %% refused as the job lists it, one that is a directory before anything is
 %% copied, as §11 refuses a path to read that is no regular file, and a
 %% `VERSION` that is a directory as one that holds no version
@@ -1087,22 +1123,24 @@ top_files() ->
     [write(Leaf, Name, Bytes) || {Name, Bytes} <- Notices],
     write(Leaf, "README.md", <<"# leaf\n">>),
     write(Leaf, "Makefile", <<"all:\n">>),
+    [write(Leaf, Name, <<"ern_package()\n">>) || Name <- ["BUILD", "Build"]],
     write(Leaf, ".gitignore", <<"build\n">>),
     write(Leaf, "docs/guide.md", <<"guide\n">>),
     ok = file:make_symlink("LICENSE", Leaf ++ "/COPYING"),
     ?assertEqual({0, "", ""}, ern(Tree, Work, "install leaf")),
     Installed = lib(Tree) ++ "/leaf",
+    Names = every_name(Installed),
     ?assertEqual(["LICENSE", "Makefile", "README.md", "THIRD_PARTY_LICENSES", "VERSION", "build",
                   "build/leaf.erc", "package.conf", "src", "src/leaf.ern"],
-                 every_name(Installed)),
+                 Names),
     ?assertEqual(Notices, [{Name, read(Installed ++ "/" ++ Name)} || {Name, _} <- Notices]),
     ?assertEqual({0, "", ""}, ern(Tree, Work, "uninstall leaf")),
     tar(Work ++ "/leaf-1.0.0.tar.gz",
-        [{"leaf-1.0.0/package.conf", manifest_text([])},
-         {"leaf-1.0.0/VERSION", <<"1.0.0\n">>},
-         {"leaf-1.0.0/src/leaf.ern", <<"export fn one() : Int =\n    1\n">>}
-         | [{"leaf-1.0.0/" ++ Name, Bytes} || {Name, Bytes} <- Notices]]),
+        [{"leaf-1.0.0/" ++ Name, read(Leaf ++ "/" ++ Name)}
+         || Name <- ["package.conf", "VERSION", "src/leaf.ern", "LICENSE", "THIRD_PARTY_LICENSES",
+                     "README.md", "Makefile", "BUILD", "Build"]]),
     ?assertEqual({0, "", ""}, ern(Tree, Work, "install leaf-1.0.0.tar.gz")),
+    ?assertEqual(Names, every_name(Installed)),
     ?assertEqual(Notices, [{Name, read(Installed ++ "/" ++ Name)} || {Name, _} <- Notices]),
     Linked = package(Work, "linked", "1.0.0", [], "export fn two() : Int =\n    2\n"),
     ok = file:rename(Linked ++ "/package.conf", Linked ++ "/real.conf"),

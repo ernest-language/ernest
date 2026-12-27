@@ -61,7 +61,7 @@
 -define(REST, '$rest').
 
 %% How long a session waits for its file system, as the shell does
-%% (`Ernest.Shell.Refusal.fileMs`), which asked/2 adds a dial to.
+%% (`Ernest.Shell.Job.fileMs`), which asked/2 adds a dial to.
 -define(FILE_MS, 5000).
 
 %% The session so far: its number on the node, the load path, the source
@@ -1908,8 +1908,9 @@ let_go() ->
 %% (Appendix E.21) and its callee's spawn site, as a deadlock's line writes
 %% them (ern_rt:waiting/1); no callee for a process that runs, or that
 %% waits in a receive or on a callee with no site, a system process or a
-%% peer's. The host reads a stack of a process that runs as it reads its
-%% status, once the process takes the ask.
+%% peer's. The status and the stack are read by two asks, and the process
+%% may move between them, so that a frame may be one it reached after the
+%% status was read.
 -spec waiting(pid()) -> {boolean(), ern_rt:option(binary()), ern_rt:option(binary())}.
 waiting(Process) ->
     case erlang:process_info(Process, status) of
@@ -4108,8 +4109,8 @@ load_named(#session{source_hashes = SourceHashes} = Session, Text) ->
                     {'Left', <<Name/binary, " is the standard library's, in scope from the"
                                " start\n">>};
                 false when is_map_key(Namespace, SourceHashes) ->
-                    {'Left', <<Name/binary, " is loaded already; :reload brings in"
-                               " what has changed\n">>};
+                    {'Left', iolist_to_binary([Name, " is loaded already; ", reload_brings(),
+                                               "\n"])};
                 false ->
                     refusal_kept(Name, module_loaded(Session, Name, Namespace))
             end;
@@ -4423,30 +4424,36 @@ mends_against(#session{source_hashes = Loaded} = Session, Namespace, Dependency,
                     none
             end,
     case Found of
-        {changed, _File} -> "; :reload brings in what has changed";
-        {_Sourceless, {changed, {ok, _, _, _}}} -> "; :reload brings in what has changed";
+        {source, changed, _File} -> "; " ++ reload_brings();
+        {form, _Sourceless, {changed, {ok, _, _, _}}} -> "; " ++ reload_brings();
         _ -> ern_build:compiles_again(Namespace)
     end.
 
-%% The file of the module of Namespace the session holds: a form an
-%% earlier load took, by the file the session kept of it; one the runner
-%% loaded, of the program or of the node's load path, which the host holds
-%% under its file's name (ern_code:load/3); and report §11.2: one an
-%% earlier load compiled, by its source under the source root, which the
-%% refusal of a module that hides a library's names as the file found.
-%% None for any other, a unit the session loaded under its own name.
+%% Report §11.2: the words that name `:reload` as what mends a module.
+reload_brings() ->
+    ":reload brings in what has changed".
+
+%% What the module of Namespace the session holds was loaded from, its
+%% compiled form or its source, `{form, File}` or `{source, File}`. A form
+%% is one an earlier load took, by the file the session kept of it, or one
+%% the runner loaded, of the program or of the node's load path, which the
+%% host holds under its file's name (ern_code:load/3). Report §11.2: a
+%% source is that of a module an earlier load compiled, under the source
+%% root, which the refusal of a module that hides a library's names as the
+%% file found. None for any other, a unit the session loaded under its own
+%% name.
 held_file(#session{source_expected = Expected, form_files = FormFiles} = Session, Namespace) ->
     case FormFiles of
         #{Namespace := Erc} ->
-            Erc;
+            {form, Erc};
         #{} ->
             case code:which(unit_of(Session, Namespace)) of
                 File when is_list(File) ->
                     case {filename:extension(File), Expected} of
                         {".erc", _} ->
-                            File;
+                            {form, File};
                         {_, #{Namespace := true}} ->
-                            ern_job:absolute(source_file(Session, Namespace));
+                            {source, ern_job:absolute(source_file(Session, Namespace))};
                         _ ->
                             none
                     end;
@@ -4985,13 +4992,13 @@ reload(Session, Interrupt) ->
 reload_changed(#session{source_hashes = SourceHashes, source_expected = Expected} = Session) ->
     Found = [{Namespace, reload_finds(Session, Namespace, LoadedHash)}
              || {Namespace, LoadedHash} <- lists:sort(maps:to_list(SourceHashes))],
-    ChangedSources = [{Namespace, File} || {Namespace, {Change, File}} <- Found,
-                                           Change =:= changed orelse Change =:= unread],
-    ChangedForms = #{Namespace => Form || {Namespace, {_, {changed, Form}}} <- Found},
-    SourcelessLines = sourceless(Session, [Namespace || {Namespace, {none, _}} <- Found,
+    ChangedSources = [{Namespace, File} || {Namespace, {source, Change, File}} <- Found,
+                                           Change =/= unchanged],
+    ChangedForms = #{Namespace => Form || {Namespace, {form, _, {changed, Form}}} <- Found},
+    SourcelessLines = sourceless(Session, [Namespace || {Namespace, {form, none, _}} <- Found,
                                                         is_map_key(Namespace, Expected)]),
     LeftLines = lists:append([changed_source_line(Namespace, File, Chunk)
-                              || {Namespace, {_, {unchanged, File, Chunk}}} <- Found]),
+                              || {Namespace, {form, _, {unchanged, File, Chunk}}} <- Found]),
     case ChangedSources =:= [] andalso map_size(ChangedForms) =:= 0 of
         true ->
             Unchanged = [<<"no source has changed">> || LeftLines =:= []],
@@ -5006,22 +5013,23 @@ reload_changed(#session{source_hashes = SourceHashes, source_expected = Expected
     end.
 
 %% Report §11.2: what a reload finds of a loaded module, LoadedHash the hash
-%% of the source it was loaded of: its source under the source root first,
-%% as loaded_source/3 gives it, `changed` too where one of its qualified
-%% names would now resolve elsewhere (is_resolved_otherwise/2); and for a
-%% module with none there, none or package beside what held_form/2 finds of
-%% its compiled form.
+%% of the source it was loaded of. Its source under the source root first,
+%% `{source, Change, File}`, Change and File as loaded_source/3 gives them,
+%% `changed` too where one of its qualified names would now resolve
+%% elsewhere (is_resolved_otherwise/2). For a module with none there,
+%% `{form, Sourceless, Held}`, Sourceless none or package, as loaded_source/3
+%% gives it, and Held what held_form/2 finds of its compiled form.
 reload_finds(Session, Namespace, LoadedHash) ->
     case loaded_source(Session, Namespace, LoadedHash) of
         {unchanged, File} ->
             case is_resolved_otherwise(Session, Namespace) of
-                true -> {changed, File};
-                false -> {unchanged, File}
+                true -> {source, changed, File};
+                false -> {source, unchanged, File}
             end;
         {Change, File} ->
-            {Change, File};
+            {source, Change, File};
         Sourceless ->
-            {Sourceless, held_form(Session, Namespace)}
+            {form, Sourceless, held_form(Session, Namespace)}
     end.
 
 %% Report §11.2: the compiled form of a loaded module with no source under
@@ -5037,11 +5045,8 @@ reload_finds(Session, Namespace, LoadedHash) ->
 %% the definitions it was compiled against (§11.1).
 held_form(Session, Namespace) ->
     case held_file(Session, Namespace) of
-        none ->
-            none;
-        File ->
-            case filename:extension(File) =:= ".erc" andalso not is_toolchains(File)
-                andalso ern_job:regular_bytes(File) of
+        {form, File} ->
+            case not is_toolchains(File) andalso ern_job:regular_bytes(File) of
                 {ok, Beam} ->
                     Loaded = recorded(Session, Namespace),
                     case ern_build:interface_chunk(Beam) of
@@ -5054,11 +5059,13 @@ held_form(Session, Namespace) ->
                     {changed, unopened_form(File, Error)};
                 false ->
                     none
-            end
+            end;
+        _ ->
+            none
     end.
 
-%% Whether a compiled form is one of the toolchain's own libraries'
-%% (ern_tree:libraries/0).
+%% Whether a compiled form is one of the toolchain's own libraries', which
+%% stand under `libs` in its build (ern_tree:build/1).
 is_toolchains(File) ->
     ern_job:relative(File, ern_tree:build("libs")) =/= outside.
 
@@ -5120,11 +5127,11 @@ changed_at_start(#session{source_hashes = SourceHashes, source_expected = Expect
 changed_line(Session, Namespace, {changed, File}, true) ->
     [unicode:characters_to_binary(
        ern_job:control_free(ern_build:changed_cause(Erc, File) ++ "; :reload compiles it again"))
-     || Erc <- [held_file(Session, Namespace)], Erc =/= none];
+     || {_, Erc} <- [held_file(Session, Namespace)]];
 changed_line(Session, Namespace, Source, _) when Source =:= none; Source =:= package ->
     case held_file(Session, Namespace) of
         none -> [];
-        File ->
+        {_, File} ->
             lists:append([changed_source_line(Namespace, File, recorded(Session, Namespace))
                           || not is_toolchains(File)])
     end;
@@ -5364,7 +5371,8 @@ compiled_set(Session, {Sources, Forms}, Roots) ->
 %% depend on one a reload could not load, each left as one of the set that
 %% does is, and said in the same words (used_placed/3), each after those it
 %% uses. A `:load` leaves none, since a module it names or finds is not
-%% loaded, and so no loaded module's.
+%% loaded, and so no loaded module's. None uses one found nowhere, which
+%% used_placed/3 would answer, since what a loaded module uses is loaded.
 users_left(_Session, #placing{failed = []} = Placing) ->
     Placing;
 users_left(#session{source_hashes = Loaded} = Session, #placing{placed = Placed} = Placing) ->
@@ -6460,14 +6468,11 @@ held_refusal(Session, Namespace, Taking) ->
     case held_file(Session, Namespace) of
         none ->
             none;
-        File ->
-            case filename:extension(File) of
-                ".ern" ->
-                    refusal_text(ern_build:hiding(File, Namespace, File, ern_tree:libraries(),
-                                                  load_path(Session), Taking));
-                _ ->
-                    form_refusal(Session, File, recorded(Session, Namespace), Taking)
-            end
+        {source, File} ->
+            refusal_text(ern_build:hiding(File, Namespace, File, ern_tree:libraries(),
+                                          load_path(Session), Taking));
+        {form, File} ->
+            form_refusal(Session, File, recorded(Session, Namespace), Taking)
     end.
 
 refusal_text(none) -> none;
@@ -6538,7 +6543,10 @@ hidden(Session, Segments) ->
 may_hide(#session{source_hashes = Held} = Session) ->
     lists:any(fun({Namespace, Library}) ->
                       Found = case is_map_key(Namespace, Held) of
-                                  true -> held_file(Session, Namespace);
+                                  true -> case held_file(Session, Namespace) of
+                                              {_, File} -> File;
+                                              none -> none
+                                          end;
                                   false -> case source_of(Session, Namespace) of
                                                {ok, File} -> File;
                                                none -> form_file(Session, Namespace)

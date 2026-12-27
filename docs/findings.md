@@ -2,7 +2,7 @@
 
 Found on 2026-12-27 over commit `d44f8d42`, by the release review of [`reviews/release.md`](reviews/release.md), with item 384 inside it: K read the whole report cold and G its register. The lines sorted from the readers' lists come first, and the lists stand whole below, but for G's. A finding is named by its list's letter and its number, as its list writes it.
 
-Two lines stand outside the repository until each fix is made, as [`reviews/full.md`](reviews/full.md)'s *The findings* says. They are C4-2 and C4-3.
+Six lines stood outside the repository until each fix was made, as [`reviews/full.md`](reviews/full.md)'s *The findings* says. They are E1 3, E2 1, C4-2, C4-3, C6-1 and W1.
 
 The readers' briefs, their scratch directories and the checklist are kept outside the repository, in the session's probes directory, `release_0170/`. The lists of G1 to G3 stand there too, since they are item 384's working paper: 402 sentences of the report, each quoted beside its rewrite.
 
@@ -115,7 +115,7 @@ Each build is one agent's, from a brief that names its lines and what is decided
 - **The command line, the builder and the launcher**: C5-1 (*new*); C5-2 and C5-3 (*new*); C5-4; C5-5 a; C5-6 to C5-9; W3 (*new*); C7-2; K2-8. N16, the cycle's line with a place for each module; P13, the command that compiles the module; KI 8's help of line 107; C5-11 to C5-23. Done 2026-12-27.
 - **The runtime**: C3.1 (*new*); C3.2; C3.5; E2 3; C3.7; C3.8; E2 9; E2 16; E2 20; C3.12 to C3.21. E2 1 goes with it. Done 2026-12-27.
 - **The nodes**: C6-1 to C6-19. Done 2026-12-27.
-- **The shell and the installation**: C4-1; C4-4; E3 1 to E3 3; KI 2 where E3 1's mend reaches it; C4-6 to C4-13; E3 7 to E3 20. Two held lines go with it.
+- **The shell and the installation**: C4-1; C4-4; E3 1 to E3 3; KI 2 where E3 1's mend reaches it; C4-6 to C4-13; E3 7 to E3 20. C4-2 and C4-3 go with it. Done 2026-12-27.
 - **The site, the tests and the tools**: C7-1 (*new*); C7-3 to C7-9; C7-11 to C7-15; E3 6.
 - **The known issues' file**: KI 3's head, KI 4 to KI 6, KI 9 to KI 11, E1 8. Done 2026-12-27.
 
@@ -2729,7 +2729,21 @@ I found no defect in `:reload`, and five in how packages and archives are read. 
    - `ern build` over a link to a checkout at `0.1.0-dev` printed `ern build: mid 0.1.0 is written for ern 0.16.0, …`.
 5. Fix: write the version `ern_package:version_held/1` gives in these lines, and the entry's only where the line speaks of the entry. A user sees it. No test holds these lines for a `-dev` package; `dev_version_test_` covers the others.
 
-*C4-2 and C4-3 stand outside the repository until their fixes are made.*
+**C4-2. The bound on pax records is on one header, not on "pax records before one member".**
+
+1. Place: `src/shell/ern_unpack.erl:196`, with `?READ_LIMIT` at `:47`.
+2. Quote: `inflating(read2, {?INFLATING, Count}) when Count > ?READ_LIMIT -> {error, efbig};`
+3. §11.9 refuses an archive "with pax records longer than that before one member", 1 MiB. The code tests each read. Several `x` headers under 1 MiB, one after another, pass, and the host keeps the records of all of them. Only an archive made for it meets this. `ern install x.tar.gz` checks no digest first.
+4. 400 headers of 1 MB before one member, an archive of 417 KB, was unpacked in 3.0 s. The run held 504 MB resident, against 99 MB for one such header.
+5. Fix: sum the sizes read since the last member's header, and refuse past the limit. A user sees `file too large` where such an archive was taken. The build found that long names together do the same, and one count over the whole archive bounds both.
+
+**C4-3. A block of 512 bytes that is no header can be read as one, and a file is then lost without a word.**
+
+1. Place: `src/shell/ern_unpack.erl:228-249`, `sparse_refused/2` and `is_octal/1`.
+2. Quote: "Whether Sum may be a header's checksum, … which tells a header from pax records as long as one."
+3. It does not tell them apart. It asks only that bytes 148 to 155 are octal digits, spaces or NUL. Pax records, or a GNU long name, of exactly 512 bytes can hold a date there. Only an archive built on purpose meets it.
+4. A pax sparse file whose records are 512 bytes with `20261225` at byte 148 was unpacked as a plain file of 1,024 bytes, its map and its data. A regular file with a GNU long name of 512 bytes, `20261225S` at byte 148, was missing from `lib/ln512`, and nothing was said of it.
+5. Fix: compare the checksum with the block's own sum. A user sees the first refused and the second unpacked. No test held the distinction. The build knows a header by its place instead.
 
 **C4-4. A regular file named `BUILD` at an archive's top is dropped without a word, where `ern install dir` keeps it.**
 
