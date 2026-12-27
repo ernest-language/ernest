@@ -22,15 +22,17 @@ entry that decided it; how it came to be is the log's.
 
 ## Where we are
 
-**Ernest 0.16.1 is the last release**, of 2026-12-25, a patch of 0.16.0, and the checkout works
-toward 0.17.0. The tag is `v0.16.1` at `50d1d28c`, published on GitHub with its archive (the
-log's *Ernest 0.16.1*). ernest-lang.org shows 0.16.1's site and runs 0.16.1 in the visitor's
-shell, its server ernest-httpd 0.7.0 on Ernest 0.16.0, as a patch's deploy leaves it. Ernest
-stays at 0.x, with no promise of stability, and 1.0 has no date (the log's *Ernest Stays at
-0.x*).
+**Ernest 0.16.1 is the last release published**, of 2026-12-25, a patch of 0.16.0. The tag is
+`v0.16.1` at `50d1d28c`, published on GitHub with its archive (the log's *Ernest 0.16.1*).
+ernest-lang.org shows 0.16.1's site and runs 0.16.1 in the visitor's shell, its server
+ernest-httpd 0.7.0 on Ernest 0.16.0, as a patch's deploy leaves it.
 
-The code half of a full review ran over `45f23c36` on 2026-12-25, and its findings are built
-(item 383).
+Ernest 0.17.0 is tagged, `v0.17.0` at `72f235c9`, its archive written and tried (the log's
+*Ernest 0.17.0 Tagged*), and the checkout works toward 0.18.0. Its publication, the issues it
+answers, the projects' messages and the deploy wait for the user's word. Once it is published,
+the milestone's items leave the plan, `history.md` gains its rows, and `docs/findings.md` is
+removed. Ernest stays at 0.x, with no promise of stability, and 1.0 has no date (the log's
+*Ernest Stays at 0.x*).
 
 A finding that an item names as a release review's is a line of `docs/findings.md` as it stood
 at a commit, by the release the review came before:
@@ -44,6 +46,7 @@ at a commit, by the release the review came before:
 | 0.16.0 | `dd77f6de` |
 | 0.16.1 | `09233b93` |
 | 0.17.0, the code half of the full review | `3db4dbec` |
+| 0.17.0 | `c52fd7b7` |
 
 ---
 
