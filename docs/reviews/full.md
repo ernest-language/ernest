@@ -137,7 +137,7 @@ Who works a finding is *The findings*'s. An agent that makes a fix runs at the e
   A milestone's read (the log's *MVP 3.0 Read Without a Release*) sorts its lines the same way.
 - The plan gives the list a milestone.
 - The document goes when every line is done, dropped or carried to `language_feedback.md` or `known_issues.md`, or stands in the plan as an item of its own.
-- The log gains an entry for the review: its date and commit, the principles reader's counts, the newcomer's program, and how many findings took each decision.
+- The log gains an entry for the review: its date and commit, the readers that ran, the principles reader's counts, the newcomer's program, and how many findings took each decision.
 
 ## Its cost
 

@@ -9,7 +9,7 @@ What a release runs to be ready, and nothing else. Between releases an item clos
 - of step 3, the round and these readers:
   - K over the report's diff;
   - C over each part where the patch added a process, a protocol or a table of state;
-  - S over what changed in the places its brief names;
+  - S as step 3 has it;
   - W over what changed in what it measures.
 
 **A minor** runs step 3's reader of the known issues whatever else its review runs, the patch rule's steps among them (the log's *The Known Issues Read at Each Minor*).
@@ -33,15 +33,15 @@ Where no bench runs, neither does `make bench-release`: the minor's release run 
      Then, over the release's commit, `make bench-release` keeps the last of its three runs as the release's run, the second reference every later run is compared with. From it the figures in `guide/why.md` are written again: the cost of a spawn, of a send, of a call and of a foreign call.
 
      The release's run lives in `test/build/bench/release/`, on the machine that ran it, and goes with `make clean`. A machine without one runs `make bench-release` over its own first run.
-3. **The readers** of [`full.md`](full.md), run as it runs them, with its briefs:
-   - **The report:** P, the principles, and K, the cold reader, over the report's diff since the last release, where that release's review read the report whole or read its diff. Otherwise they read the whole report. [`full.md`](full.md) reads an area a release review read whole the same way (the log's *The Report's Readers Read the Diff*).
+3. **The readers** of [`full.md`](full.md), run as it runs them, with its briefs. A reader's *changed* is counted from the commit at which it last read its area, or that part of it. The log names that commit, at a release or a full review. Where it names none, the reader reads the area whole. The review's log entry names each reader that ran and the commit it read (the log's *A Reader Counts from Its Own Last Reading*).
+   - **The report:** P, the principles, and K, the cold reader, over the report's diff.
    - **A newcomer:** N, with a program no earlier newcomer wrote.
-   - **The skeptics:** L and M, the Erlang and the Gleam programmer, over `README.md`, `guide/why.md`, the tour and `guide/faq.md`, and the guide's chapters that changed since the last release.
-   - **The first reader:** F over each paragraph of its pages that changed since the last release. Each is read whole, so that a paragraph that grew one sentence at a time is read as its reader meets it.
-   - **The code:** C and E in their parts, each part over what changed in it since the last release, or since the last full review where that is later. A part with no change is not read. S is a reader of its own, over what changed in what it reads.
-   - **The costs:** W over each job and function whose code changed since the last release, measuring its peak and its time against its input.
-   - **The guide:** U, when a rule of the report changed since the last release, over the sections of the guide that teach what changed.
-   - **The argument:** K, when a rule [`soundness.md`](../soundness.md) covers changed since the last release, over the argument's paragraphs for those rules beside the report's sections: every step that does not follow from the rule it cites.
+   - **The skeptics:** L and M, the Erlang and the Gleam programmer, over `README.md`, `guide/why.md`, the tour and `guide/faq.md`, and the guide's chapters that changed.
+   - **The first reader:** F over each paragraph of its pages that changed. Each is read whole, so that a paragraph that grew one sentence at a time is read as its reader meets it.
+   - **The code:** C and E in their parts, each part over what changed in it. A part with no change is not read. S is a reader of its own, over what changed in what it reads. It reads too the code that a change newly lets untrusted input reach and, where a change mends what input reaches, the code's other paths to the same thing.
+   - **The costs:** W over each job and function whose code changed, measuring its peak and its time against its input.
+   - **The guide:** U, when a rule of the report changed, over the sections of the guide that teach what changed.
+   - **The argument:** K, when a rule [`soundness.md`](../soundness.md) covers changed, over the argument's paragraphs for those rules beside the report's sections: every step that does not follow from the rule it cites.
    - **The known issues:** one reader over each line of [`known_issues.md`](../known_issues.md) against the code at the commit the review starts on, a probe run where reading leaves a line open. After the reading, each line is still true, a fixed one is gone, and one whose kind has a way out is sent that way (the log's *What Becomes of a Known Issue*).
    - **The round:** K, once the findings are fixed and the release's commit is made (step 5, up to the tag). It reads the diff, from the commit the review started on to the release's commit, of the report, the guide, the tour, `README.md` and the release's section of `CHANGES.md`. These are the lines the review's own fixes wrote and no reader has read.
 
