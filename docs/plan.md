@@ -45,13 +45,20 @@ What the projects meet as they release on 0.17, where a patch may change it: no 
 listing, no type of the standard library's, not the form's version and not the protocol's
 (§12.5).
 
+- **395. A discarded test result's help says what to write** (#157). A test with two `Test.equal`
+  lines is refused as `discarded-value`, rightly, and the help offers `let _ = ...`. Followed, it
+  drops the first check, and `ern test` says `passed` where that check fails. Where the value is a
+  `Test.Result`, the help names instead one `Test.equal` over both as tuples, or a case for each
+  check (§11.5, Appendix E.24).
 - **387. Where a release's digest stands** (#156). The guide's *A release* has a package's README
   give its archive's own digest, and that README stands in the archive, so the steps cannot be
   completed. The digest stands beside the archive, in `leaf-1.3.0.tar.gz.sha256`, and the page
   says how the README's entry points at it.
 - **388. `ern install` names the command that opens a checkout's files** (#149). A checkout made
   under a mask of 077 is refused with a line for each file and no remedy (§11.9). The refusal
-  stays, since it keeps a private file from every user, and a last line names the `chmod`.
+  stays, since it keeps a private file from every user, and a last line names the `chmod`. At the
+  directory's top the job leaves such a file out and says nothing, so a package can stand
+  installed without its license. It installs as now, and names each file it left out.
 - **389. `each` names `forEach`** (#147). An unknown name `each` under a namespace that exports
   `forEach` gets a help as `length` has one under a namespace that exports `size` (§11.5). It is
   this one name, and no table of other languages' names (the log's *The First Hour Decided*).
