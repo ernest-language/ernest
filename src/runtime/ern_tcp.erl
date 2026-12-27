@@ -232,14 +232,14 @@ watched_request(Work, Reply, Accepts) ->
 %% before its address is given out (report §8.6), by Record, under the
 %% function that opened it, and as started by its owner (Appendix E.18),
 %% whom it watches from before then too, so that what an owner holds is
-%% what watches it (ern_rt:evaluate/3). Handover gives the process the
-%% host's socket, and Loop is given the monitor, what Made made in the
-%% process before its address is given out, a socket's writer, and what
-%% Handover answered, what the process starts from, once it has answered
-%% (handed_over/4). Report §7.4,
-%% §12.5: where the host's table of processes is full, so that the process
-%% or what Made makes cannot be made, the host's error is raised here,
-%% before the address is given out (held_open/3).
+%% what watches it (ern_rt:owned/1, ern_rt:is_owner/0). Handover gives the
+%% process the host's socket, and Loop is given the monitor, what Made made
+%% in the process before its address is given out, a socket's writer, and
+%% what Handover answered, what the process starts from, once it has
+%% answered (handed_over/4). Report §7.4, §12.5: where the host's table of
+%% processes is full, so that the process or what Made makes cannot be
+%% made, the host's error is raised here, before the address is given out
+%% (held_open/3).
 %%
 %% Report §6.9: it opens once it is recorded and before its address is
 %% given out, so that a run its owner begins once the open has answered is
@@ -291,8 +291,7 @@ opened(Tcp, Handover, Made, Loop, Record, Owner) ->
 %% Report Appendix E.18: a listener on the interface the host's name or
 %% address names, over TCP or over TLS, whose certificate and key the
 %% host's ssl reads as it listens, each found a file first (regular_file/1),
-%% and the key refused where it is found not the certificate's
-%% (is_another_key/2).
+%% and the two checked before the host is given them (refused_pair/2).
 %% Every request is answered: a port out of range, and what the host
 %% refuses by raising, are errors as much as what it answers. The port is
 %% checked first, then the host, and the kind's files last, so that a
@@ -376,18 +375,20 @@ tls_files(Options) ->
 %% certificate`, and else the key's, `key.pem: not a key`, as the host
 %% decodes them in that order.
 undecoded({CertificateFile, KeyFile}) ->
-    case is_decoded(CertificateFile) of
-        true -> file_other(KeyFile, "not a key");
-        false -> file_other(CertificateFile, "no certificate")
+    case pem_entries(CertificateFile) of
+        {ok, _} -> file_other(KeyFile, "not a key");
+        none -> file_other(CertificateFile, "no certificate")
     end.
 
-%% Whether the text of a file in PEM decodes, as the host decodes it.
-is_decoded(File) ->
+%% The entries of a file in PEM, or `none` where it cannot be read or its
+%% text does not decode, as the host decodes it. The term of a raise of the
+%% host's, which may hold a key, is dropped.
+pem_entries(File) ->
     try
         {ok, Pem} = file:read_file(File, [raw]),
-        is_list(public_key:pem_decode(Pem))
+        {ok, public_key:pem_decode(Pem)}
     catch
-        _:_ -> false
+        _:_ -> none
     end.
 
 %% What Open answers with the listener or the socket it opens over the
@@ -408,8 +409,8 @@ held_open(Open, Transport, Socket) ->
 %% its key, the refusal of a renegotiation a client asks for over TLS 1.2,
 %% so that a connection's parameters are its handshake's over both
 %% versions, and the transport the host's ssl runs each connection over.
-%% A key that is not the certificate's is refused before the host is given
-%% the two (is_another_key/2).
+%% The two files are checked before the host is given them
+%% (refused_pair/2).
 listening(plain) ->
     {gen_tcp, <<"Tcp.listen">>, []};
 listening({tls, {'Path', Certificate}, {'Path', Key}}) ->
@@ -417,48 +418,73 @@ listening({tls, {'Path', Certificate}, {'Path', Key}}) ->
         {{error, Error}, _} -> {error, Error};
         {_, {error, Error}} -> {error, Error};
         {{ok, CertificateFile}, {ok, KeyFile}} ->
-            case is_another_key(CertificateFile, KeyFile) of
-                true ->
-                    {error, file_error(KeyFile, another_key)};
-                false ->
+            case refused_pair(CertificateFile, KeyFile) of
+                none ->
                     {ssl, <<"Tcp.listenTls">>,
                      [{certfile, CertificateFile}, {keyfile, KeyFile},
-                      {client_renegotiation, false} | ?TLS_HIBERNATION ++ ?TLS_TRANSPORT]}
+                      {client_renegotiation, false} | ?TLS_HIBERNATION ++ ?TLS_TRANSPORT]};
+                Refused ->
+                    {error, Refused}
             end
     end.
 
+%% Report Appendix E.18: why a certificate's file and a key's are refused
+%% though the host would take them as it listens, each handshake then
+%% failing: the file's first certificate does not decode, or the key is not
+%% that certificate's. `none` where neither is found.
+refused_pair(CertificateFile, KeyFile) ->
+    case first_certificate(CertificateFile) of
+        undecoded ->
+            file_other(CertificateFile, "no certificate");
+        Certificate ->
+            case is_another_key(Certificate, KeyFile) of
+                true -> file_error(KeyFile, another_key);
+                false -> none
+            end
+    end.
+
+%% The first certificate of a file in PEM, `undecoded` where the host does
+%% not decode it. A file that cannot be read or whose text does not decode,
+%% and one that holds no certificate, answer `none`, and the host's ssl
+%% answers for each as it listens.
+first_certificate(File) ->
+    case pem_entries(File) of
+        {ok, Entries} ->
+            case lists:keyfind('Certificate', 1, Entries) of
+                {'Certificate', Der, not_encrypted} ->
+                    try public_key:pkix_decode_cert(Der, plain) catch _:_ -> undecoded end;
+                _ ->
+                    none
+            end;
+        none ->
+            none
+    end.
+
 %% Report Appendix E.18: whether the key is not the certificate's, found by
-%% a signature made with it that the public key of the file's first
-%% certificate does not verify. The key is the one entry of its file that
-%% the host's ssl reads a key from (is_key_entry/1).
+%% a signature made with it that the certificate's public key does not
+%% verify. The key is the one entry of its file that the host's ssl reads a
+%% key from (is_key_entry/1).
 %%
-%% Only a signature that fails to verify refuses. A file that cannot be
-%% read or decoded, one that holds no certificate or not one key, and a key
-%% the host cannot sign with are passed, and the host's ssl answers for each
+%% Only a signature that fails to verify refuses. No certificate, a key's
+%% file that cannot be read or decoded or holds not one key, and a key the
+%% host cannot sign with are passed, and the host's ssl answers for each
 %% as it listens, so that its refusals come first and no pair it takes is
 %% refused here. Every error of the check passes the key, and its reason,
 %% which may hold the key, is dropped; so is the term of a raise of the
 %% host's where a file does not decode, which is answered in Ernest's words
 %% (listened_socket/3). The key is read in the worker that answers the
 %% listen, which sends none of it, and is garbage once the worker ends.
-is_another_key(CertificateFile, KeyFile) ->
+is_another_key(Certificate, KeyFile) ->
     try
-        {CertificatePem, KeyPem} = pems(CertificateFile, KeyFile),
-        {'Certificate', Der, not_encrypted} =
-            lists:keyfind('Certificate', 1, public_key:pem_decode(CertificatePem)),
-        [KeyEntry] = [Entry || Entry <- public_key:pem_decode(KeyPem), is_key_entry(Entry)],
+        PublicKey = public_key_of(Certificate),
+        {ok, Entries} = pem_entries(KeyFile),
+        [KeyEntry] = [Entry || Entry <- Entries, is_key_entry(Entry)],
         Signed = <<"Tcp.listenTls">>,
         Signature = public_key:sign(Signed, sha256, public_key:pem_entry_decode(KeyEntry)),
-        not public_key:verify(Signed, sha256, Signature, public_key_of(Der))
+        not public_key:verify(Signed, sha256, Signature, PublicKey)
     catch
         _:_ -> false
     end.
-
-%% The texts of the certificate's file and of the key's.
-pems(CertificateFile, KeyFile) ->
-    {ok, CertificatePem} = file:read_file(CertificateFile, [raw]),
-    {ok, KeyPem} = file:read_file(KeyFile, [raw]),
-    {CertificatePem, KeyPem}.
 
 %% Whether an entry in PEM is one the host's ssl reads a key from, so that
 %% the key checked is the one it takes and a file of none or two is its to
@@ -466,11 +492,9 @@ pems(CertificateFile, KeyFile) ->
 is_key_entry({Type, _, _}) ->
     lists:member(Type, ['RSAPrivateKey', 'DSAPrivateKey', 'ECPrivateKey', 'PrivateKeyInfo']).
 
-%% The public key of a certificate in DER, as the host decodes one in PEM,
-%% which public_key:verify/4 takes.
-public_key_of(Der) ->
-    #'Certificate'{tbsCertificate = #'TBSCertificate'{subjectPublicKeyInfo = Info}} =
-        public_key:pkix_decode_cert(Der, plain),
+%% The public key of a certificate decoded plain, as the host decodes one in
+%% PEM, which public_key:verify/4 takes.
+public_key_of(#'Certificate'{tbsCertificate = #'TBSCertificate'{subjectPublicKeyInfo = Info}}) ->
     public_key:pem_entry_decode({'SubjectPublicKeyInfo',
                                  public_key:der_encode('SubjectPublicKeyInfo', Info),
                                  not_encrypted}).
@@ -498,29 +522,36 @@ in_range(Port) ->
     Port >= 0 andalso Port =< 65535.
 
 %% The IP address Host names, or stands for as LookUp answers its name.
-%% Report Appendix E.18: a host that holds U+0000 names none. A host here
-%% is an address `Tcp.ipAddress` reads, which the host's reader of
-%% addresses reads as it does, other than a link-local IPv6 one, or a name,
-%% a text that reader takes for no address, that holds no `:` or `%` and
-%% whose last label is not digits alone: tcp.ern answers any other
-%% `Invalid` before it asks.
+%% Report Appendix E.18: a host that holds a character outside U+0021 to
+%% U+007E names none, whatever the look-up would answer. A host here is an
+%% address `Tcp.ipAddress` reads, which the host's reader of addresses
+%% reads as it does, other than a link-local IPv6 one, or a name, a text
+%% that reader takes for no address, that holds no `:` or `%` and whose
+%% last label is not digits alone: tcp.ern answers any other `Invalid`
+%% before it asks.
 ip_address(Host, LookUp) ->
-    case binary:match(Host, <<0>>) of
-        nomatch ->
-            Name = unicode:characters_to_list(Host),
+    Name = binary_to_list(Host),
+    case lists:all(fun(Byte) -> Byte >= 16#21 andalso Byte =< 16#7E end, Name) of
+        true ->
             case inet:parse_address(Name) of
                 {ok, IpAddress} -> {ok, IpAddress};
                 {error, _} -> LookUp(Name)
             end;
-        _ ->
+        false ->
             invalid
     end.
 
-%% The IP address the host looks a name up as, IPv4's first.
+%% The IP address the host looks a name up as, IPv4's first, once the
+%% host's resolver runs (ern_host_resolver).
 looked_up(Name) ->
-    case guarded(fun() -> inet:getaddr(Name, inet) end) of
-        {ok, IpAddress} -> {ok, IpAddress};
-        {error, _} -> guarded(fun() -> inet:getaddr(Name, inet6) end)
+    case ern_host_resolver:started() of
+        ok ->
+            case guarded(fun() -> inet:getaddr(Name, inet) end) of
+                {ok, IpAddress} -> {ok, IpAddress};
+                {error, _} -> guarded(fun() -> inet:getaddr(Name, inet6) end)
+            end;
+        Error ->
+            Error
     end.
 
 %% The same until the deadline, and `{error, timeout}` once it has passed.
@@ -766,8 +797,7 @@ is_authority(#'OTPCertificate'{tbsCertificate = #'OTPTBSCertificate'{extensions 
 is_authority(_) ->
     false.
 
-%% Whether an authority's certificate among Held signed the certificate, by
-%% the host's own check of a chain of the two.
+%% Whether an authority's certificate among Held signed the certificate.
 is_under_an_authority(OtpCert, Der, Held) ->
     lists:any(fun(HeldDer) ->
                   case decoded(HeldDer) of
@@ -780,11 +810,20 @@ is_under_an_authority(OtpCert, Der, Held) ->
                   end
               end, Held).
 
+%% Whether the authority's key made the certificate's signature, by the
+%% host's own check of a chain of the two, which knows each kind of key.
+%% The signature alone is asked: the rest of what that check judges, the
+%% extensions a certificate marks critical among it, the handshake judges
+%% of the whole chain.
 is_signed_by(Authority, Der) ->
-    case public_key:pkix_path_validation(Authority, [Der], []) of
+    case public_key:pkix_path_validation(Authority, [Der],
+                                         [{verify_fun, {fun signature_alone/3, none}}]) of
         {ok, _} -> true;
         {error, _} -> false
     end.
+
+signature_alone(_, {bad_cert, invalid_signature} = Reason, _) -> {fail, Reason};
+signature_alone(_, _, State) -> {valid, State}.
 
 %% A certificate in DER as the host decodes one, or `error` where it does
 %% not decode.
@@ -2113,13 +2152,14 @@ is_lax_address(Text) ->
 %% is one space with the white space around it, as in every description of
 %% the host's (ern_io:folded/1).
 %%
-%% A reason ssl's own words do not name, and that is no atom, its
-%% format_error raises on (docs/otp_bugs.md, 16), so it is written as the
-%% host prints it.
+%% The host says eagain where its limit of processes leaves its resolver
+%% none, a limit (ern_io:start_error/2). A reason ssl's own words do not
+%% name, and that is no atom, its format_error raises on
+%% (docs/otp_bugs.md, 16), so it is written as the host prints it.
 io_error(_, closed) -> 'Closed';
 io_error(_, etimedout) -> 'Timeout';
-io_error(gen_tcp, Error) -> ern_io:host_error(Error, fun inet:format_error/1);
-io_error(ssl, Error) when is_atom(Error) -> ern_io:host_error(Error, fun inet:format_error/1);
+io_error(gen_tcp, Error) -> ern_io:start_error(Error, fun inet:format_error/1);
+io_error(ssl, Error) when is_atom(Error) -> ern_io:start_error(Error, fun inet:format_error/1);
 io_error(ssl, {options, {Option, {File, Reason}}})
   when Option =:= certfile; Option =:= keyfile; Option =:= cacertfile ->
     refused_file(Option, file_name(File), Reason);

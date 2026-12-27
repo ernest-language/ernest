@@ -4,6 +4,8 @@
 %% test/ern_nodes_tests.erl's.
 -module(ern_carrier_tests).
 
+-export([dialed_at_a_full_port_table/0]).
+
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("public_key/include/public_key.hrl").
 -include_lib("nodes/include/ern_node.hrl").
@@ -520,3 +522,32 @@ dial_family_test() ->
                           " only6.ernest.invalid, which resolves only to IPv6, and this node runs"
                           " over IPv4\n">>},
                  receive {said, _} = Line -> Line end).
+
+%% report §12.5: a peer's name looked up first at a full table of ports
+%% fails the dial with the limit, and once there is room the name is looked
+%% up. A regression test, written after the code; the line of the dial is
+%% the gateway's, which the test does not run
+dial_at_a_full_port_table_test_() ->
+    {timeout, 60,
+     fun() ->
+         ?assertMatch({{error, system_limit}, {ok, {127, 0, 0, 1}, 8654, _}},
+                      ern_helpers:in_a_small_host(?MODULE, dialed_at_a_full_port_table, []))
+     end}.
+
+%% The program of dial_at_a_full_port_table_test_, run in its host.
+-spec dialed_at_a_full_port_table() -> {term(), term()}.
+dialed_at_a_full_port_table() ->
+    Own = configured(),
+    #configuration{public_key = Key} = configured(),
+    ok = ern_carrier:list(Own#configuration{peers = [#peer{name = <<"store">>, public_key = Key,
+                                                           address = {"localhost", 8654}}]}),
+    Dial = fun() -> ern_epmd:address_please("ernest", ern_carrier:host(Key), inet) end,
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               Ports = ern_helpers:filled_ports(),
+               Refused = Dial(),
+               lists:foreach(fun erlang:port_close/1, Ports),
+               Self ! {dialed, {Refused, Dial()}}
+           end, <<"main">>, ern_helpers:quiet()),
+    ern_waits:wait(dialed).

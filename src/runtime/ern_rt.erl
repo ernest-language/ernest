@@ -1833,14 +1833,8 @@ kill(Pid) ->
 %% outside it, KillReason its exit reason, or {found, Cause}, a fault the
 %% runtime finds in it, whose trace is its stack as it is found (§7.3).
 %% Every end the runtime gives from outside to a process that may be in a
-%% call comes here but the program's end, which ends every process and the
-%% tables with them: the prelude's kill and a peer's (kill/1,
-%% ern_peer:frame/2), a delivery ended with its recipient (abandoned/1), an
-%% end's teller cut short (cut_short/2), a compute's process its second
-%% note ends (drop_note/1), a courier (ern_tty, courier_ended/1), and a
-%% deadlock's fault or a system process's given to the entry process
-%% (found_fault/2); what a case or a refused load started comes to
-%% killed_together/1.
+%% call comes here, or to killed_together/1 where several end at once, but
+%% the program's end, which ends every process and the tables with them.
 %%
 %% A process ended so runs no `after`, so the call it waits in is ended
 %% first (killing/3), by a process no process can name, and so none can
@@ -2035,13 +2029,14 @@ reason(Other) -> {'Fault', host_term(Other)}.
 %% ended. Report §6.9: of a process that has ended it keeps nothing, so a
 %% monitor made after the end answers Unknown, and the deliveries to it
 %% end with it (abandoned/1). Report §6.5, §6.9, §8.4, §8.6, §12.6: it holds
-%% the runtime's own processes, each delivery it starts, each process kept
-%% for an adapted address (kept/1), each checker, which it makes
-%% (started_checker/3), and each of the end's tellers (tell_all/4), linked
-%% to it, so that each ends with the run as the reaper is stopped
-%% (end_program/3); it traps their exits, so that one that ends otherwise
-%% than it returns, killed from foreign code among the ways, ends nothing
-%% but itself (held_ended/3).
+%% the runtime's own processes of the run, linked to it: the launch's killer
+%% (killer/0) and its turns (turns/2), each load's settler (settler/4), each
+%% courier of faults (fault_courier/0), each delivery it starts, each
+%% process kept for an adapted address (kept/1), each checker, which it
+%% makes (started_checker/3), and each of the end's tellers (tell_all/4).
+%% So each ends with the run as the reaper is stopped (end_program/3). It
+%% traps their exits, so that one that ends otherwise than it returns, one
+%% killed from foreign code, ends nothing but itself (held_ended/3).
 %%
 %% Report §8.6: it monitors the launch's Runner and ends with it, the
 %% processes it holds with it, so that a launch whose runner was killed
@@ -5348,9 +5343,6 @@ arity(Arguments) -> Arguments.
 system_process(Name) ->
     persistent_term:get({?MODULE, Name}).
 
-%% Report §12.1: keys and lines are the same terminal, so a program does one
-%% or the other; doing both ends the program with a fault, as Deadlock ends
-%% it, since neither side can answer for the other.
 %% Report §11.2: the terminal is the shell's, and the process that reads it
 %% for the shell is recorded as its holder; §12.1's case then faults anything
 %% else that asks for keys. The shell claims it before it runs any input.
@@ -5384,7 +5376,8 @@ is_kept_from_terminal(Pid) ->
 %% Report §12.1: which way the terminal is being read, keys or lines; a
 %% program does one or the other, and the second to ask faults, with the
 %% cause returned here. The first to ask claims it in one step, so two that
-%% ask at once are one claim.
+%% ask at once are one claim; where the claim there was has been given back
+%% before it is read (disown_terminal/0), it is asked for again.
 -spec own_terminal(lines | keys) -> ok | {taken, binary()}.
 own_terminal(Kind) ->
     case ets:insert_new(?LAUNCH, {reading, Kind}) of
@@ -5395,7 +5388,9 @@ own_terminal(Kind) ->
                 [{reading, Kind}] ->
                     ok;
                 [{reading, Other}] ->
-                    {taken, format("the terminal is already read as ~s", [Other])}
+                    {taken, format("the terminal is already read as ~s", [Other])};
+                [] ->
+                    own_terminal(Kind)
             end
     end.
 

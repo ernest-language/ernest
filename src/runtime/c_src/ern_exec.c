@@ -105,12 +105,14 @@
  *
  * It then opens the file, made where it is not there, writable by its
  * owner alone, and never through a link, and takes the node's lock on it
- * without waiting. Where another holds that lock, it writes an 'h' frame,
- * the number the file holds, and exits. Where it took the lock, it takes
- * the write bits of the file's group and of others off a file it found
- * there, so that the file is its owner's alone to write as one it makes
- * is, writes the number and a line feed as the file's whole content, and
- * then an 'l' frame.
+ * without waiting. Before it makes the file, it takes a lock on a file of
+ * its own beside it, so that where the host takes none it exits having
+ * made no file. Where another holds the node's lock, it writes an 'h'
+ * frame, the number the file holds, and exits. Where it took the lock, it
+ * takes the write bits of the file's group and of others off a file it
+ * found there, so that the file is its owner's alone to write as one it
+ * makes is, writes the number and a line feed as the file's whole content,
+ * and then an 'l' frame.
  *
  * It holds the lock until the process has ended, however it ends, and not
  * until fd 0 ends, which the node's end closes before then. It then
@@ -410,7 +412,7 @@ static int fail(unsigned char tag, int error, int status)
 
 /* A run's last frame sent, 'x', 'f', 'p' or 't': what the runtime sends after
    it is read and dropped until the runtime lets go of the run, the end of
-   fd 0, and the helper then exits with Status. The runtime may send a frame
+   fd 0, and the helper then exits with status. The runtime may send a frame
    before it has read the last, a request for output or the hangup among
    them, and a frame written to a pipe whose reader has gone fails, which
    the host takes for the port's failure. A job's lock is held so after its
@@ -834,13 +836,15 @@ static void user_frame(void)
     frame('u', bytes, sizeof bytes);
 }
 
-/* The bytes of a node's file that are locked (above): the number's, and
-   the node's. */
+/* The bytes that are locked (above): a node's file's, the number's and the
+   node's, and a job's lock's first, the one it has. */
 #define NUMBER_BYTE 0
 #define NODE_BYTE 1
+#define JOB_BYTE 0
 
-/* A lock of the given type over one byte of a node's file, taken, let go
-   or asked after as Operation says, waited for where it is F_SETLKW. */
+/* A lock of the given type over one byte of a node's file or of a job's
+   lock, taken, let go or asked after as operation says, waited for where
+   it is F_SETLKW. */
 static int byte_lock(int fd, int operation, short type, off_t byte, struct flock *lock)
 {
     memset(lock, 0, sizeof *lock);
@@ -983,7 +987,7 @@ static int unwatched(void)
     return 0;
 }
 
-/* Whether Path still names the file at fd, linked, and not another put in
+/* Whether path still names the file at fd, linked, and not another put in
    its place; a link at the path names none. */
 static int is_named(const char *path, int fd)
 {
@@ -1019,6 +1023,49 @@ static int node_locked(int fd)
     return byte_lock(fd, F_SETLKW, F_WRLCK, NODE_BYTE, &lock) < 0 ? -1 : 1;
 }
 
+/* Report §12.5: whether the host takes a lock on a file beside path,
+   asked of one made there for the question and removed at once, which no
+   other process knows of; errno says why where it takes none. */
+static int is_lockable(const char *path)
+{
+    static const char suffix[] = ".XXXXXX";
+    struct flock lock;
+    size_t length = strlen(path);
+    char *beside = malloc(length + sizeof suffix);
+    int fd, locked, error;
+
+    if (beside == NULL)
+        return 0;
+    memcpy(beside, path, length);
+    memcpy(beside + length, suffix, sizeof suffix);
+    fd = mkstemp(beside);
+    if (fd >= 0)
+        unlink(beside);
+    locked = fd >= 0 && byte_lock(fd, F_SETLK, F_WRLCK, NUMBER_BYTE, &lock) == 0;
+    error = errno;
+    if (fd >= 0)
+        close(fd);
+    free(beside);
+    errno = error;
+    return locked;
+}
+
+/* The text written as the file's from its first byte, whole: 0, or -1 and
+   errno. The host may take a part, and says why it takes no more when it
+   is given the rest. */
+static int text_written(int fd, const char *text, size_t length)
+{
+    size_t done = 0;
+    while (done < length) {
+        ssize_t written = pwrite(fd, text + done, length - done, (off_t)done);
+        if (written >= 0)
+            done += (size_t)written;
+        else if (errno != EINTR)
+            return -1;
+    }
+    return 0;
+}
+
 /* `lock PATH NUMBER`: the node's hold on its ernest.pid (above). The
    signals are ignored before the lock is taken, so that none ends the hold
    while the node lives, and the process is watched before the file is
@@ -1027,7 +1074,13 @@ static int node_locked(int fd)
    takes bits away and adds none; a file it finds, an earlier node's that
    others may write among them, is made so once the lock is held, its other
    bits as they were; and one at the path that is a link is refused, not
-   followed. A file it made and cannot write is removed. */
+   followed.
+
+   Report §12.5: a file it made and cannot write is removed, and only while
+   it holds the node's lock on it, since another start may take the file
+   from the moment it stands at the path, and takes it by that lock alone.
+   Without the lock nothing tells whether another has it. So the host is
+   asked whether it takes locks there before the file is made. */
 static int hold_lock(int argc, char **argv)
 {
     static const int ignored[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM};
@@ -1046,19 +1099,20 @@ static int hold_lock(int argc, char **argv)
     if (watcher < 0)
         return errno == ENOSYS ? unwatched() : fail('f', errno, 1);
     for (;;) {
-        fd = regular_opened(argv[2], O_RDWR | O_CREAT | O_EXCL, 0644);
-        made = fd >= 0;
-        if (fd == -1 && errno == EEXIST) {
-            fd = regular_opened(argv[2], O_RDWR, 0);
-            /* removed meanwhile, by the helper of a node that ended */
-            if (fd == -1 && errno == ENOENT)
+        fd = regular_opened(argv[2], O_RDWR, 0);
+        made = fd == -1 && errno == ENOENT;
+        if (made) {
+            if (!is_lockable(argv[2]))
+                return fail('f', errno, 1);
+            fd = regular_opened(argv[2], O_RDWR | O_CREAT | O_EXCL, 0644);
+            /* made meanwhile, by another node's start */
+            if (fd == -1 && errno == EEXIST)
                 continue;
         }
         if (fd == -2)
             return 9;
-        if (fd < 0 || byte_lock(fd, F_SETLKW, F_WRLCK, NUMBER_BYTE, &lock) < 0)
-            return fail('f', errno, 1);
-        if ((locked = node_locked(fd)) < 0)
+        if (fd < 0 || byte_lock(fd, F_SETLKW, F_WRLCK, NUMBER_BYTE, &lock) < 0
+            || (locked = node_locked(fd)) < 0)
             return fail('f', errno, 1);
         if (locked == 0)
             return 0;
@@ -1069,15 +1123,14 @@ static int hold_lock(int argc, char **argv)
             break;
         close(fd);
     }
+    length = snprintf(text, sizeof text, "%ld\n", number);
     if (fstat(fd, &status) < 0
         || ((status.st_mode & (S_IWGRP | S_IWOTH))
-            && fchmod(fd, status.st_mode & 07777 & ~(mode_t)(S_IWGRP | S_IWOTH)) < 0))
-        return fail('f', errno, 1);
-    length = snprintf(text, sizeof text, "%ld\n", number);
-    if (ftruncate(fd, 0) < 0 || pwrite(fd, text, (size_t)length, 0) != length
+            && fchmod(fd, status.st_mode & 07777 & ~(mode_t)(S_IWGRP | S_IWOTH)) < 0)
+        || ftruncate(fd, 0) < 0 || text_written(fd, text, (size_t)length) < 0
         || byte_lock(fd, F_SETLK, F_UNLCK, NUMBER_BYTE, &lock) < 0) {
         error = errno;
-        if (made)
+        if (made && is_named(argv[2], fd))
             unlink(argv[2]);
         return fail('f', error, 1);
     }
@@ -1164,7 +1217,7 @@ static int hold_job_lock(int argc, char **argv)
         return 9;
     if (fd < 0)
         return fail('f', errno, 1);
-    if (byte_lock(fd, F_SETLKW, F_WRLCK, 0, &lock) < 0)
+    if (byte_lock(fd, F_SETLKW, F_WRLCK, JOB_BYTE, &lock) < 0)
         return fail('f', errno, 1);
     frame('l', NULL, 0);
     return wait_for_let_go(0);

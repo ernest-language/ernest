@@ -2222,6 +2222,33 @@ run_at_a_full_table() ->
            end, <<"main">>, ern_helpers:quiet()),
     ern_waits:wait(ran).
 
+%% Report Appendix E.23, E.1: a program that the host's limit of processes
+%% leaves no room for is not started, and the start answers
+%% `Left(AtLimit(text))` with the host's words, under pipes and under a
+%% terminal. The host's limit is the test's, a library the helper loads
+%% before the system's, whose `fork` finds no room. A regression test: the
+%% answer was `Left(Other(text))` in the same words. It does not cover the
+%% helper's own start at the limit, which the host refuses in the same word
+start_at_the_limit_of_processes_test_() ->
+    unsanitized(fun start_at_the_limit_of_processes/0).
+
+start_at_the_limit_of_processes() ->
+    Source = "#include <errno.h>\n#include <unistd.h>\n"
+             "pid_t fork(void)\n{\n    errno = EAGAIN;\n    return -1;\n}\n",
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               Starts = over_the_hosts(node_dir("ern_os_no_fork_"), Source,
+                                       fun() ->
+                                           [start(<<"true">>, []),
+                                            start_terminal(<<"true">>, [], {'Size', 24, 80})]
+                                       end),
+               Self ! {starts, Starts}
+           end, <<"main">>, ern_helpers:quiet()),
+    ?assertEqual(lists:duplicate(2, {'Left', {'AtLimit',
+                                              <<"resource temporarily unavailable">>}}),
+                 ern_waits:wait(starts)).
+
 %% Report Appendix E.23, §6.9: a program `Os.run` runs is killed when its
 %% caller is killed while the run waits in its read: the program's process
 %% ends, and so does the host's program. Not a regression test: the caller
@@ -3145,34 +3172,44 @@ unopened_node_file_test() ->
 %% a node's file or of a job's lock once the helper has looked at the path is
 %% not waited for, and the helper says that it opens none. The host's look
 %% is the test's, a library loaded before the system's, whose `lstat` finds
-%% nothing at any path. The address sanitizer takes the look as its own, so
-%% the test is left out under `make sanitize`
+%% nothing at any path
 pipe_after_the_look_test_() ->
-    case os:getenv("ASAN_OPTIONS") of
-        false -> fun pipe_after_the_look/0;
-        _ -> []
-    end.
+    unsanitized(fun pipe_after_the_look/0).
 
 pipe_after_the_look() ->
     Dir = node_dir("ern_os_after_the_look_"),
     Path = filename:join(Dir, "ernest.pid"),
-    Source = filename:join(Dir, "look.c"),
-    Library = filename:join(Dir, "look.so"),
-    ok = file:write_file(Source, ["#include <errno.h>\n#include <sys/stat.h>\n"
-                                  "int lstat(const char *path, struct stat *status)\n{\n"
-                                  "    (void)path;\n    (void)status;\n"
-                                  "    errno = ENOENT;\n    return -1;\n}\n"]),
-    "" = os:cmd("cc -shared -fPIC -o '" ++ Library ++ "' '" ++ Source ++ "'"),
+    Source = "#include <errno.h>\n#include <sys/stat.h>\n"
+             "int lstat(const char *path, struct stat *status)\n{\n"
+             "    (void)path;\n    (void)status;\n    errno = ENOENT;\n    return -1;\n}\n",
     "" = os:cmd("mkfifo '" ++ Path ++ "'"),
     Number = list_to_integer(os:getpid()),
-    os:putenv("LD_PRELOAD", Library),
-    Answers = try
-                  [ern_os:locked(Path, Number), ern_os:node_signaled(Path, 0, false),
-                   ern_os:job_locked(Path)]
-              after
-                  os:unsetenv("LD_PRELOAD")
-              end,
+    Answers = over_the_hosts(Dir, Source,
+                             fun() ->
+                                 [ern_os:locked(Path, Number),
+                                  ern_os:node_signaled(Path, 0, false), ern_os:job_locked(Path)]
+                             end),
     ?assertEqual([unopened, unopened, unopened], Answers).
+
+%% A test whose helper loads a library of the test's (over_the_hosts/3),
+%% left out under `make sanitize`, since the address sanitizer must be the
+%% first library a program loads.
+unsanitized(Test) ->
+    case os:getenv("ASAN_OPTIONS") of
+        false -> Test;
+        _ -> []
+    end.
+
+%% What Asked answers, every program it starts loading before the system's
+%% libraries one of Dir's made of the C in Source, whose functions stand in
+%% place of the host's of their names.
+over_the_hosts(Dir, Source, Asked) ->
+    File = filename:join(Dir, "over.c"),
+    Library = filename:join(Dir, "over.so"),
+    ok = file:write_file(File, Source),
+    "" = os:cmd("cc -shared -fPIC -o '" ++ Library ++ "' '" ++ File ++ "'"),
+    os:putenv("LD_PRELOAD", Library),
+    try Asked() after os:unsetenv("LD_PRELOAD") end.
 
 %% report §12.5: a node's ernest.pid that an earlier node left, which others
 %% may write, as one an older release's node made under the mask 002 is, is
@@ -3215,6 +3252,41 @@ unwritten_node_file_test() ->
     Found = {Lock(), filelib:is_file(PidFile)},
     ?assertEqual({{<<"fefbig">>, 1}, false}, Made),
     ?assertEqual({{<<"fefbig">>, 1}, true}, Found).
+
+%% report §12.5: a node's start that cannot take its lock on ernest.pid, or
+%% whose number the host writes a part of, leaves no file it made and leaves
+%% one it found, and says the host's reason, a full disk's for the part. The
+%% host's locks and its write are the test's, a library loaded before the
+%% system's. A regression test: a file made where the host takes no locks
+%% was left, empty, and a write in part gave the reason of an error before
+%% it. It does not cover a host whose locks fail once the file is made,
+%% which leaves the file, since another start may have taken it
+unheld_node_file_test_() ->
+    unsanitized(fun unheld_node_file/0).
+
+unheld_node_file() ->
+    Dir = node_dir("ern_os_unheld_"),
+    PidFile = filename:join(Dir, "ernest.pid"),
+    Number = list_to_integer(os:getpid()),
+    Tried = fun(Source) ->
+                over_the_hosts(Dir, Source, fun() -> ern_os:locked(PidFile, Number) end)
+            end,
+    Files = fun() -> lists:sort(filelib:wildcard("ernest*", Dir)) end,
+    NoLocks = "#include <errno.h>\n"
+              "int fcntl(int fd, int operation, ...)\n{\n"
+              "    (void)fd;\n    (void)operation;\n    errno = ENOLCK;\n    return -1;\n}\n"
+              "int fcntl64(int fd, int operation, ...)\n{\n"
+              "    (void)fd;\n    (void)operation;\n    errno = ENOLCK;\n    return -1;\n}\n",
+    OneByte = "#include <errno.h>\n#include <unistd.h>\n"
+              "ssize_t pwrite(int fd, const void *bytes, size_t count, off_t offset)\n{\n"
+              "    (void)count;\n    if (offset == 0)\n        return write(fd, bytes, 1);\n"
+              "    errno = ENOSPC;\n    return -1;\n}\n",
+    Made = [{Tried(Source), Files()} || Source <- [NoLocks, OneByte]],
+    ok = file:write_file(PidFile, <<"999999\n">>),
+    Found = {Tried(NoLocks), file:read_file(PidFile)},
+    ?assertEqual([{{failed, "no locks available"}, []},
+                  {{failed, "no space left on device"}, []}], Made),
+    ?assertEqual({{failed, "no locks available"}, {ok, <<"999999\n">>}}, Found).
 
 %% report §11.9: a second run waits for a job's lock: the second's answer
 %% comes only once the first has let it go, its port closed with the

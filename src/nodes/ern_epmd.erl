@@ -70,15 +70,29 @@ address_please(_Name, Host, Family) ->
             {ok, Address, Port, ?DISTRIBUTION};
         #peer{name = Name, address = {Named, Port}} ->
             ok = ern_gateway:dialing(text(Host)),
-            case inet:getaddr(Named, Family) of
+            case looked_up(Name, Named, Family) of
                 {ok, Address} ->
                     {ok, Address, Port, ?DISTRIBUTION};
-                {error, _} = Error ->
-                    ok = ern_gateway:dial_failed(self(), other_family(Name, Named, Family, Error)),
+                {Error, Said} ->
+                    ok = ern_gateway:dial_failed(self(), Said),
                     Error
             end;
         _ ->
             {error, nxdomain}
+    end.
+
+%% A peer's name looked up in the node's family once the host's resolver
+%% runs (ern_host_resolver), or the host's reason and what the node says of
+%% the dial (ern_gateway:dial_failed/2).
+looked_up(Name, Named, Family) ->
+    case ern_host_resolver:started() of
+        ok ->
+            case inet:getaddr(Named, Family) of
+                {ok, Address} -> {ok, Address};
+                Error -> {Error, other_family(Name, Named, Family, Error)}
+            end;
+        Error ->
+            {Error, Error}
     end.
 
 %% Report §12.5: where a peer's name resolves only to the other family, the

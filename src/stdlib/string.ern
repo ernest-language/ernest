@@ -474,16 +474,19 @@ export fn lines(text : String) : List(String) =
     if isEmpty(text) then
         []
     else {
-        let parts = lineParts(text, ["\r\n", "\n"], [Foreign.atom("global")]);
+        let parts = lineParts(text, ["\r\n", "\n"], global);
         match List.last(parts) {
             Some("") -> List.dropLast(parts, 1)
           | _ -> parts
         }
     }
 
+// The host's option that finds every occurrence, from the first.
+let global : List(Foreign.Term) = [Foreign.atom("global")]
+
 // Report Appendix E.5: the parts between the line ends, every one, split by
-// the bytes. The host takes the longer end where both begin at one byte, so
-// a carriage return before a line feed ends the part with the line feed.
+// the bytes. The first match from the left wins, so a carriage return before
+// a line feed ends the part with the line feed.
 foreign fn lineParts(text : String,
                      ends : List(String),
                      options : List(Foreign.Term)) : List(String) =

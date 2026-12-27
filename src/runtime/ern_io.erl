@@ -4,8 +4,8 @@
 %% the one mapping of the host's errors to it.
 -module(ern_io).
 
--export([show/1, show/2, host_error/2, helper_error/1, helper_error/2, helper_reason/1,
-         path_error/2, error_text/1, other/2, folded/1, limited/0]).
+-export([show/1, show/2, host_error/2, start_error/2, helper_error/1, helper_error/2,
+         helper_reason/1, path_error/2, error_text/1, other/2, folded/1, limited/0]).
 
 %% Report §8.4, §9.4: the function Io.show's declaration names, at the
 %% count of its parameters. The compiler calls show/2, and nothing calls
@@ -37,14 +37,21 @@ host_error(enametoolong, _) -> 'NameTooLong';
 %% process's or the system's, in the host's words; and the host's full
 %% table of processes or of ports (limited/0).
 host_error(Limit, Describe) when Limit =:= emfile; Limit =:= enfile ->
-    {'Other', Text} = other(Limit, Describe),
-    {'AtLimit', Text};
+    {'AtLimit', described(Limit, Describe)};
 host_error(system_limit, _) -> limited();
 %% an argument the host cannot take, a time it cannot hold among them, by
 %% Erlang's word or the kernel's
 host_error(badarg, _) -> 'Invalid';
 host_error(einval, _) -> 'Invalid';
 host_error(Error, Describe) -> other(Error, Describe).
+
+%% Report Appendix E.1, E.23: the same for a program of the host's that did
+%% not start. The host says eagain there of its limit of processes, which
+%% leaves no room for one until another has ended. Of a file it says eagain
+%% where the file has nothing to give yet or is locked, which is no limit.
+-spec start_error(term(), fun((atom()) -> string())) -> term().
+start_error(eagain, Describe) -> {'AtLimit', described(eagain, Describe)};
+start_error(Error, Describe) -> host_error(Error, Describe).
 
 %% Report Appendix E.1: Io.Error for an error the runtime's helper names,
 %% by Erlang's name for it, described as the file module's errors are, and
@@ -56,8 +63,8 @@ host_error(Error, Describe) -> other(Error, Describe).
 helper_error(Name) ->
     helper_error(Name, fun host_error/2).
 
-%% The same, Io.Error for Erlang's name given by Mapped, host_error/2 or
-%% other/2, with the file module's descriptions.
+%% The same, Io.Error for Erlang's name given by Mapped, host_error/2,
+%% start_error/2 or other/2, with the file module's descriptions.
 -spec helper_error(binary(), fun((atom(), fun((atom()) -> string())) -> term())) -> term().
 helper_error(Name, Mapped) ->
     case helper_reason(Name) of
@@ -105,18 +112,23 @@ error_text(Error) ->
     'ern@io':Function(Error).
 
 %% Report Appendix E.1: Io.Error's Other for a reason of the host's that no
-%% constructor names. It is the host's description, which Describe, the
-%% module's format_error, gives for a POSIX code, "address already in use",
-%% on one line (folded/1); and the reason as the host prints it where there
-%% is none, which stands on one line already (report §11.2).
+%% constructor names.
 -spec other(term(), fun((atom()) -> string())) -> {'Other', binary()}.
-other(Error, Describe) when is_atom(Error) ->
+other(Error, Describe) ->
+    {'Other', described(Error, Describe)}.
+
+%% Report Appendix E.1: the text of an Other and of an AtLimit. It is the
+%% host's description, which Describe, the module's format_error, gives for a
+%% POSIX code, "address already in use", on one line (folded/1); and the
+%% reason as the host prints it where there is none, which stands on one line
+%% already (report §11.2).
+described(Error, Describe) when is_atom(Error) ->
     case Describe(Error) of
-        "unknown POSIX error" ++ _ -> printed(Error);
-        Text -> {'Other', folded(unicode:characters_to_binary(Text))}
+        "unknown POSIX error" ++ _ -> ern_rt:host_term(Error);
+        Text -> folded(unicode:characters_to_binary(Text))
     end;
-other(Error, _) ->
-    printed(Error).
+described(Error, _) ->
+    ern_rt:host_term(Error).
 
 %% Report Appendix E.1: the host's description on one line, a run of
 %% ASCII white space that holds a line feed one space, read as bytes: the
@@ -163,6 +175,3 @@ is_space(Byte) ->
 -spec limited() -> {'AtLimit', binary()}.
 limited() ->
     {'AtLimit', ern_rt:host_cause(error, system_limit)}.
-
-printed(Error) ->
-    {'Other', ern_rt:host_term(Error)}.

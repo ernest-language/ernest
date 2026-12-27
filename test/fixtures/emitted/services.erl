@@ -286,7 +286,7 @@
                         end,
                         fun ern@char:'$1'/1)
         of
-        true -> ern@string:'$29'(Text_77);
+        true -> ern@string:'$30'(Text_77);
         false -> 'None'
     end.
 
@@ -307,7 +307,7 @@
 '$24'(Entries_86) ->
     case ern@list:'$3'(Entries_86) of
         true -> <<"none">>;
-        false -> ern@string:'$28'(Entries_86, <<", ">>)
+        false -> ern@string:'$29'(Entries_86, <<", ">>)
     end.
 
 %% Services.stockText
@@ -315,7 +315,7 @@
     case ern@map:'$2'(Known_87) of
         true -> <<"nothing">>;
         false ->
-            ern@string:'$28'(ern@list:'$7'(try
+            ern@string:'$29'(ern@list:'$7'(try
                                                maps:to_list(Known_87)
                                            catch
                                                Class_88:Error_89:Trace_90 ->

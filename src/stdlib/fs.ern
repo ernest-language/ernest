@@ -436,8 +436,10 @@ export fn remove(path : Path, ms : Int) : Either(Io.Error, Unit) =
 /// beside the path and then renames the new file to the path. A link is renamed
 /// itself, not what it leads to.
 ///
-/// A directory renamed onto anything but a directory, or anything else renamed
-/// onto a directory, answers `Left(NotAFile)`.
+/// A directory renamed onto one that is empty replaces it, and onto one that is
+/// not answers `Left(NotEmpty)`. A directory renamed onto anything but a
+/// directory, or anything else renamed onto a directory, answers
+/// `Left(NotAFile)`.
 ///
 /// ### Examples
 ///

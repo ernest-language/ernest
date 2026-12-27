@@ -330,8 +330,8 @@ export fn listen(host : String, port : Int) : Either(Io.Error, Address(ListenerM
 //
 // A connect given no time answers `Left(Timeout)` before it asks (E.0
 // shape rule 8), and each opener asks before its request reaches TCP's
-// process, which answers a port out of range and a host that holds U+0000
-// `Left(Invalid)`.
+// process, which answers `Left(Invalid)` for a port out of range and for a
+// host that holds a character outside U+0021 to U+007E.
 fn isRefusedHost(host : String) : Bool =
     (isLaxAddress(host)
          || List.any(String.toList(host), fn(char) = List.contains([':', '%'], char))

@@ -63,8 +63,7 @@
          definitions/2, decoded/1, called/1, absent_binding/1, absent_binding/2, foreign/2,
          declared/1, declared/2, present/1, function/2, function_text/2, value_text/1, is_free/1,
          is_held/2, fresh_unit/1, made_beside/3, placement/4, running/1, hashes/1, doc_blocks/1,
-         is_unopened/1,
-         binding_keys/1, nearing/0, nearing/1, limits_reached/2, counts/0]).
+         is_unopened/1, binding_keys/1, nearing/0, nearing/1, limits_reached/2, counts/0]).
 
 -include_lib("checker/include/ern_canonical.hrl").
 -include_lib("checker/include/ern_types.hrl").

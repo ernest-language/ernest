@@ -2,7 +2,7 @@
 %% reading itself needs a terminal; the decoding does not.
 -module(ern_tty_tests).
 
--export([subscribed_after_a_line/0]).
+-export([subscribed_after_a_line/0, held_at_the_file_limit/0]).
 
 -include_lib("eunit/include/eunit.hrl").
 
@@ -286,6 +286,27 @@ no_stty_test() ->
                  ern_tty:holder(true, false)),
     ?assertEqual({ok, none}, ern_tty:holder(false, false)),
     ?assertEqual(ok, ern_tty:raw_mode(none)).
+
+%% report §12, §12.1, Appendix E.1: a terminal whose mode's holder the
+%% limit of open files leaves no room for refuses the subscription with
+%% `Left(AtLimit("too many open files"))`. A regression test: the host's
+%% refusal faulted the entry process
+holder_at_the_file_limit_test_() ->
+    {timeout, 60,
+     fun() ->
+         ?assertEqual({refused, {'Left', {'AtLimit', <<"too many open files">>}}},
+                      ern_helpers:in_a_host_under("ulimit -n 64", ?MODULE,
+                                                  held_at_the_file_limit, []))
+     end}.
+
+%% The program of holder_at_the_file_limit_test_, run in its host.
+-spec held_at_the_file_limit() -> term().
+held_at_the_file_limit() ->
+    ok = ern_code:load_runtime(),
+    Files = ern_helpers:filled_files(),
+    Held = ern_tty:holder(true, "/bin/stty"),
+    lists:foreach(fun file:close/1, Files),
+    Held.
 
 %% report §12.1: a terminal whose settings stty cannot read refuses the
 %% subscription with stty's words of why; the holder is given a stty of

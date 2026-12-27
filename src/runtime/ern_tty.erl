@@ -622,9 +622,11 @@ system_stty() ->
 hold() ->
     holder(terminal(), system_stty()).
 
-%% Report §12.1, §12.5: a terminal with no stty of the system's answers
-%% that its mode cannot be set, and where the host's table of ports is
-%% full the subscription answers as at a full table (ports_full/0).
+%% Report §12.1: a terminal with no stty of the system's answers that its
+%% mode cannot be set. Report §12, §12.5, Appendix E.1: where the host's
+%% table of ports is full, or the operating system's limit of open files or
+%% of processes leaves the shell no room, the subscription answers
+%% `Left(AtLimit(text))` (ern_io:start_error/2).
 -spec holder(boolean(), string() | false) ->
           {ok, port() | none} | {refused, {'Left', {'Other' | 'AtLimit', binary()}}}.
 holder(false, _) ->
@@ -637,7 +639,9 @@ holder(true, SttyPath) ->
                    exit_status, binary]) of
         Holder -> {ok, Holder}
     catch
-        error:system_limit -> ports_full()
+        error:Limit when Limit =:= system_limit; Limit =:= emfile; Limit =:= enfile;
+                         Limit =:= eagain ->
+            {refused, {'Left', ern_io:start_error(Limit, fun file:format_error/1)}}
     end.
 
 %% The holder told a line, or nothing where it has ended.

@@ -123,12 +123,11 @@ site({terminal, _}) -> <<"Os.startTerminal">>.
 %% columns)`. Report Appendix E.23: what the host cannot take, and a count
 %% of rows or columns it cannot take, are `Left(Invalid)`. Report §12.5,
 %% §12, Appendix E.1: a host that holds as many ports as its limit, or as
-%% many files as the operating system's, refuses the helper's, and the
-%% start answers `Left(AtLimit(text))`, as Tcp answers its own
-%% (ern_io:host_error/2); any other failure to open the helper is the
-%% helper's. Report §7.4,
-%% §12.5: the program's writer is made with the helper's port, and where
-%% the host's table of processes is full, the start answers as one whose
+%% many files or processes as the operating system's, refuses the helper's,
+%% and the start answers `Left(AtLimit(text))` (ern_io:start_error/2); any
+%% other failure to open the helper is the helper's. Report §7.4, §12.5:
+%% the program's writer is made with the helper's port, and where the
+%% host's table of processes is full, the start answers as one whose
 %% process cannot be made, the port closed.
 start({'Command', Program, Arguments, Input, Environment, {'Path', Directory}}, Kind, Owner,
       Reply) ->
@@ -162,8 +161,9 @@ start({'Command', Program, Arguments, Input, Environment, {'Path', Directory}}, 
                             ern_rt:end_source(Reply, {'Left', ern_io:limited()})
                     end
             catch
-                error:Limit when Limit =:= system_limit; Limit =:= emfile; Limit =:= enfile ->
-                    Error = ern_io:host_error(Limit, fun file:format_error/1),
+                error:Limit when Limit =:= system_limit; Limit =:= emfile; Limit =:= enfile;
+                                 Limit =:= eagain ->
+                    Error = ern_io:start_error(Limit, fun file:format_error/1),
                     ern_rt:end_source(Reply, {'Left', Error});
                 error:_ ->
                     ern_rt:end_source(Reply, helper_failed())
@@ -493,9 +493,10 @@ starting(#program{helper = Helper} = Program, Directory, Reply) ->
         {Helper, {data, <<"f", Name/binary>>}} ->
             stop(Program),
             %% report Appendix E.23: the host's reason, a path through
-            %% something that is no directory finding no program
-            %% (ern_io:host_error/2)
-            ern_rt:end_source(Reply, {'Left', ern_io:helper_error(Name)});
+            %% something that is no directory finding no program, and its
+            %% limit of processes a limit (ern_io:start_error/2)
+            Error = ern_io:helper_error(Name, fun ern_io:start_error/2),
+            ern_rt:end_source(Reply, {'Left', Error});
         {Helper, {data, <<"p", Name/binary>>}} ->
             stop(Program),
             ern_rt:end_source(Reply, {'Left', directory_error(Directory, Name)});
@@ -891,7 +892,7 @@ piece($r, Bytes) -> {'Stderr', Bytes}.
 %% the terminal is hung up or the program has exited, as a signal is.
 sizing(_Size, #program{terminal = false}) ->
     {'Left', 'NotATerminal'};
-sizing(Size, _Running) ->
+sizing(Size, _Program) ->
     case is_size(Size) of
         true -> sized;
         false -> {'Left', 'Invalid'}
@@ -1031,7 +1032,8 @@ die_with(Program, ExitReason) ->
 %% the error's name the helper sends, a reason of the host's for which the
 %% program is neither missing nor denied, or the host's words on one line
 %% (ern_io:helper_error/2); report Appendix E.1, §12: `AtLimit` at the
-%% limit of open files.
+%% limit of open files. An eagain here is the terminal's, and no limit of
+%% the host's processes.
 no_terminal(Name) ->
     ern_io:helper_error(Name, fun terminal_error/2).
 

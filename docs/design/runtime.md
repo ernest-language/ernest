@@ -76,6 +76,8 @@ The worker stays among those a close waits for until it has ended. A socket a wo
 
 A connect looks its name up in a process of its own, beside the worker that makes the socket. The host's look-up takes no time and can wait on a name server past the connect's, so at the connect's time the process is killed (E.0, E.18; `ern_tcp:looked_up/2`).
 
+The host looks names up through a program of its own, which it starts at a run's first look-up. `ern_host_resolver:started/0` starts it, after it finds that the host has room for it, and a look-up that finds none answers the limit (§12, §12.5). A peer's name is looked up so too (`ern_epmd:address_please/3`).
+
 Under `Verified` a chain passes where the certificate of `caFile` it leads to is an authority's. The runtime checks this itself, in the function the host calls with each certificate. The host does not tell that function which certificate of the file the chain led to, so it reads the file again (E.18; `ern_tcp:verify/4`).
 
 TCP's process starts the host's `ssl` application at a launch's first request over TLS where nothing has started it. It does so on a node too, whose carrier runs without it. The host loads the modules of `ssl` each at its first call (E.18, §12, §12.5; the log's *TLS in `Tcp` and a Terminal in `Os`*, *Lean at the Limits*).

@@ -4,8 +4,8 @@
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("public_key/include/public_key.hrl").
 
--export([connected_at_a_full_table/0, at_the_file_limit/0, tls_connection_of/1,
-         closed_at_a_full_table/2, tls_taken/2, pki/0]).
+-export([connected_at_a_full_table/0, looked_up_at_a_limit/1, at_the_file_limit/0,
+         tls_connection_of/1, closed_at_a_full_table/2, tls_taken/2, pki/0]).
 
 %% Report Appendix E.18: the window in which a socket that has ended may
 %% send what the far end has not taken with nothing taken; and the time the
@@ -219,6 +219,54 @@ connected_at_a_full_table() ->
                Self ! {connects, [Looking, Connecting]}
            end, <<"main">>, ern_helpers:quiet()),
     ern_waits:wait(connects).
+
+%% report Appendix E.18, §12, §12.5: a run's first look-up of a name at the
+%% limit of open files, or at a full table of ports, answers the limit, a
+%% connect's and a listen's, twenty connects at once each so; and once
+%% there is room the names are looked up. A regression test, written after
+%% the code
+look_up_at_a_limit_test_() ->
+    {timeout, 60,
+     fun() ->
+         Answers = fun(Text) ->
+                       Limited = {'Left', {'AtLimit', Text}},
+                       {[Limited], Limited, [{'Left', 'Refused'}]}
+                   end,
+         ?assertEqual(Answers(<<"too many open files">>),
+                      ern_helpers:in_a_host_under("ulimit -n 64", ?MODULE, looked_up_at_a_limit,
+                                                  [files])),
+         ?assertEqual(Answers(<<"error:system_limit">>),
+                      ern_helpers:in_a_small_host(?MODULE, looked_up_at_a_limit, [ports]))
+     end}.
+
+%% The program of look_up_at_a_limit_test_, run in its host: the answers of
+%% twenty connects at once and of a listen at the limit, and of twenty
+%% connects once what was held to reach it has been let go, each a name's.
+%% The host loads what the run's side calls first, as `ern run` does
+%% (report §12).
+-spec looked_up_at_a_limit(files | ports) -> {[term()], term(), [term()]}.
+looked_up_at_a_limit(Limit) ->
+    ok = ern_code:load_runtime(),
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               {Held, Close} = case Limit of
+                                   files -> {ern_helpers:filled_files(), fun file:close/1};
+                                   ports -> {ern_helpers:filled_ports(), fun erlang:port_close/1}
+                               end,
+               Connects = connects_at_once(20),
+               Listened = listen(<<"localhost">>, 0),
+               lists:foreach(Close, Held),
+               Self ! {looked_up, {Connects, Listened, connects_at_once(20)}}
+           end, <<"main">>, ern_helpers:quiet()),
+    ern_waits:wait(looked_up).
+
+%% What Count connects by a name at once answer, each answer once.
+connects_at_once(Count) ->
+    Self = self(),
+    Connect = fun() -> Self ! {connected, connect(<<"localhost">>, 1, 5000)} end,
+    _ = [spawn(Connect) || _ <- lists:seq(1, Count)],
+    lists:usort([receive {connected, Answer} -> Answer end || _ <- lists:seq(1, Count)]).
 
 %% What Test answers while the host looks names up at a server of the
 %% test's alone, which answers no question: Test is given what tells
@@ -4623,8 +4671,8 @@ made_a_directory(File) ->
     ok = file:delete(File),
     file:make_dir(File).
 
-%% A key's file in PEM whose key does not decode, its DER cut short, which
-%% the host's reason at a handshake then holds.
+%% A file in PEM whose one key or certificate does not decode, its DER cut
+%% short; a key's DER is then in the host's reason at a handshake.
 garbled(Pem) ->
     [{Type, Der, not_encrypted}] = public_key:pem_decode(Pem),
     public_key:pem_encode([{Type, binary:part(Der, 0, byte_size(Der) - 8), not_encrypted}]).
@@ -4772,6 +4820,20 @@ listen_tls_refuses_a_garbled_key_test() ->
     Self = self(),
     ok = quietly(fun() -> Self ! {listened, listen_tls(0, {Certificate, Garbled})} end),
     ?assertEqual({'Left', {'BadFile', list_to_binary([Garbled, ": not a key"])}},
+                 ern_waits:wait(listened)).
+
+%% report Appendix E.18: `listenTls` answers a certificate's file whose
+%% certificate does not decode, its DER cut short, with the file's name and
+%% `no certificate`. A regression test: the listener opened, and each
+%% handshake failed with an alert that named no file
+listen_tls_refuses_a_garbled_certificate_test() ->
+    #{dir := Dir, self_signed := {Certificate, Key}} = pki(),
+    {ok, CertificatePem} = file:read_file(Certificate),
+    Garbled = filename:join(Dir, "garbled.pem"),
+    ok = file:write_file(Garbled, garbled(CertificatePem)),
+    Self = self(),
+    ok = quietly(fun() -> Self ! {listened, listen_tls(0, {Garbled, Key})} end),
+    ?assertEqual({'Left', {'BadFile', list_to_binary([Garbled, ": no certificate"])}},
                  ern_waits:wait(listened)).
 
 %% report Appendix E.18: `listenTls` answers a file whose text the host
@@ -5096,6 +5158,37 @@ tls_verified_takes_a_chain_under_an_authority_alone_test() ->
              {UnderIntermediate, RootFile}, {UnderIntermediate, Both},
              {UnderIntermediate, Intermediate}, {alone(Dir, UnderIntermediate), Intermediate},
              {with_authority(Dir, UnderIntermediate, RootFile), Intermediate}],
+    [?assertEqual({Version, [Side || _ <- Cases]}, {Version, sides_over(Version, Cases)})
+     || Version <- ['tlsv1.2', 'tlsv1.3'], {Side, Cases} <- [{'Left', Refused},
+                                                             {'Right', Taken}]].
+
+%% report Appendix E.18: a certificate that an authority of the file's
+%% signed leads to it, whatever extensions it marks critical. A far end's
+%% own and an intermediate whose use, a server's, is marked critical are
+%% taken, and one that marks an extension critical that the handshake does
+%% not know is refused, as the handshake refuses it. The signature is what
+%% tells: a certificate of the file that is no authority's signed the far
+%% end's, and an authority of its name and of another key, beside it in the
+%% file, makes the far end no more taken. So over TLS 1.2 and over TLS 1.3.
+%% A regression test for the use marked critical, which was refused, and
+%% written after the code for the rest
+tls_verified_reads_the_signature_alone_test() ->
+    Dir = ern_helpers:tmp("ern_tcp_critical_"),
+    Named = [{dNSName, "localhost"}],
+    Use = #'Extension'{extnID = ?'id-ce-extKeyUsage', critical = true,
+                       extnValue = [?'id-kp-serverAuth']},
+    Unknown = #'Extension'{extnID = {1, 3, 6, 1, 4, 1, 99999, 1}, critical = true,
+                           extnValue = <<5, 0>>},
+    Root = public_key:pkix_test_root_cert("Ernest test authority", key_options()),
+    {RootFile, _} = files(Dir, "root", Root),
+    Leaf = self_signed_root("leaf", false, Named),
+    Namesake = self_signed_root("leaf", true, Named),
+    Beside = pem(Dir, "beside.pem", [maps:get(cert, Leaf), maps:get(cert, Namesake)]),
+    Signer = [{extensions, [basic_constraints(true), Use]} | key_options()],
+    Taken = [{server(Dir, "used", Root, [], Named, [Use]), RootFile},
+             {server(Dir, "under_used", Root, [Signer], Named, [Use]), RootFile}],
+    Refused = [{server(Dir, "unknown", Root, [], Named, [Unknown]), RootFile},
+               {server(Dir, "under_leaf", Leaf, [], Named), Beside}],
     [?assertEqual({Version, [Side || _ <- Cases]}, {Version, sides_over(Version, Cases)})
      || Version <- ['tlsv1.2', 'tlsv1.3'], {Side, Cases} <- [{'Left', Refused},
                                                              {'Right', Taken}]].
@@ -7136,18 +7229,22 @@ files(Dir, Name, #{cert := Certificate, key := Key}) ->
      pem_entries(Dir, Name ++ ".key", [public_key:pem_entry_encode(element(1, Key), Key)])}.
 
 %% A server's certificate file, its intermediate after it, and its key's
-%% file, its certificate naming AltNames; or, given no intermediates, its
-%% certificate alone, which Root signed. The host's test data gives Root
-%% among the chain's authorities, which the far end does not send.
+%% file, its certificate naming AltNames and holding Extensions; or, given
+%% no intermediates, its certificate alone, which Root signed. The host's
+%% test data gives Root among the chain's authorities, which the far end
+%% does not send.
 server(Dir, Name, Root, AltNames) ->
     server(Dir, Name, Root, [key_options()], AltNames).
 
 server(Dir, Name, Root, Intermediates, AltNames) ->
+    server(Dir, Name, Root, Intermediates, AltNames, []).
+
+server(Dir, Name, Root, Intermediates, AltNames, Extensions) ->
     Names = #'Extension'{extnID = ?'id-ce-subjectAltName', critical = false,
                          extnValue = AltNames},
     Configuration = public_key:pkix_test_data(#{root => Root,
                                                 intermediates => Intermediates,
-                                                peer => [{extensions, [Names]}
+                                                peer => [{extensions, [Names | Extensions]}
                                                          | key_options()]}),
     Certificate = proplists:get_value(cert, Configuration),
     {KeyType, Key} = proplists:get_value(key, Configuration),

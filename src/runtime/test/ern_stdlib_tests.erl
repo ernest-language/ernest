@@ -1971,10 +1971,12 @@ fs_path_through_file_test() ->
 
 %% report Appendix E.17: a rename of a directory onto a file, or onto a link,
 %% and of a file or a link onto a directory, where both paths name
-%% something, is `NotAFile`, and a rename of one to or from a path that
-%% leads through a file answers `NotFound`, as every function does. A regression test: the
-%% first answered `NotFound`, then the host's words, `not a directory` or
-%% `illegal operation on a directory`
+%% something, is `NotAFile`, however the directory's path ends, and a rename
+%% of one to or from a path that leads through a file answers `NotFound`, as
+%% every function does. A regression test: the first answered `NotFound`,
+%% then the host's words, `not a directory` or `illegal operation on a
+%% directory`, and a file onto a directory's path that ends in a separator
+%% or in `.` answered `NotFound` and `file busy`
 fs_rename_of_a_directory_onto_a_file_test() ->
     Self = self(),
     ern_helpers:tmp("ern_onto_", fun(Dir) ->
@@ -1983,16 +1985,18 @@ fs_rename_of_a_directory_onto_a_file_test() ->
         ok = file:make_symlink("full", filename:join(Dir, "link")),
         Named = fun(Name) -> {'Path', unicode:characters_to_binary([Dir, "/", Name])} end,
         Rename = ern_named:function('ern@fs', rename),
-        Renames = [{"full", "plain"}, {"full", "link"}, {"plain", "full"}, {"link", "full"},
-                   {"full", "plain/x"}, {"full", "plain/"}, {"plain/x", "full"}],
+        Refusals = [{"full", "plain"}, {"full", "link"}, {"plain", "full"}, {"link", "full"},
+                    {"plain", "full/"}, {"plain", "link/"}, {"plain", "full/."}, {"plain", "."},
+                    {"full/.", "plain"}],
+        Renames = Refusals ++ [{"full", "plain/x"}, {"full", "plain/"}, {"plain/x", "full"},
+                               {"plain", "full/x/"}],
         ?assertEqual(ok, ern_rt:run_main(
                            fun() ->
                                _ = [Self ! {fs, Rename(Named(From), Named(To), 1000)}
                                     || {From, To} <- Renames]
                            end, <<"fs_rename_of_a_directory_onto_a_file_test">>, #{})),
-        Refused = {'Left', 'NotAFile'},
-        NotFound = {'Left', 'NotFound'},
-        ?assertEqual([Refused, Refused, Refused, Refused, NotFound, NotFound, NotFound],
+        ?assertEqual([{'Left', 'NotAFile'} || _ <- Refusals]
+                     ++ lists:duplicate(4, {'Left', 'NotFound'}),
                      ern_helpers:taken(fs)),
         ?assertEqual({ok, <<"hi">>}, file:read_file(filename:join(Dir, "plain"))),
         ?assertEqual({ok, "full"}, file:read_link(filename:join(Dir, "link")))
@@ -2346,9 +2350,9 @@ fs_modified_within_the_hosts_bounds_test() ->
 %% report Appendix E.17, E.1: `remove` answers `Left(NotEmpty)` for a
 %% directory that is not empty, and removes nothing of it; an empty one it
 %% removes. A rename of a directory onto one that is not empty answers
-%% `Left(Exists)`, since something stands where nothing may. Written after
-%% the code, which answered `Left(Exists)` for the remove too, whose words
-%% said that the directory already exists
+%% `Left(NotEmpty)` too, and onto one that is empty replaces it. Written
+%% after the code, which answered `Left(Exists)` for the remove and for the
+%% rename, whose words said that the directory already exists
 fs_remove_a_directory_not_empty_test() ->
     Self = self(),
     Fs = ern_named:functions('ern@fs'),
@@ -2361,16 +2365,17 @@ fs_remove_a_directory_not_empty_test() ->
         ?assertEqual(ok, ern_rt:run_main(
                            fun() ->
                                Self ! {fs, Fs(remove)(InDir("full"), 1000)},
-                               Self ! {fs, Fs(read)(InDir("full/kept"), 1000)},
                                Self ! {fs, Fs(rename)(InDir("moved"), InDir("full"), 1000)},
+                               Self ! {fs, Fs(read)(InDir("full/kept"), 1000)},
+                               Self ! {fs, Fs(rename)(InDir("full"), InDir("moved"), 1000)},
+                               Self ! {fs, Fs(read)(InDir("moved/kept"), 1000)},
                                Self ! {fs, Fs(remove)(InDir("empty"), 1000)},
                                Self ! {fs, Fs(stat)(InDir("empty"), 1000)}
                            end, <<"fs_remove_a_directory_not_empty_test">>, #{})),
-        ?assertEqual([{'Left', 'NotEmpty'}, {'Right', <<"k">>}, {'Left', 'Exists'},
-                      {'Right', 'Unit'}, {'Left', 'NotFound'}],
-                     ern_helpers:taken(fs)),
-        ?assertMatch({ok, #file_info{type = directory}},
-                     file:read_file_info(filename:join(Dir, "moved")))
+        ?assertEqual([{'Left', 'NotEmpty'}, {'Left', 'NotEmpty'}, {'Right', <<"k">>},
+                      {'Right', 'Unit'}, {'Right', <<"k">>}, {'Right', 'Unit'},
+                      {'Left', 'NotFound'}],
+                     ern_helpers:taken(fs))
     end).
 
 %% report Appendix E.18, §8.2: a listener and a socket are processes, a

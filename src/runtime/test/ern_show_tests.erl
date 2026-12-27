@@ -200,9 +200,9 @@ bytes_cut_test() ->
 
 %% report §11.2, Appendix E.1: at the shell's depth and length, 10 and 100,
 %% bytes of 1 MB are shown as their first hundred and `...`, within a heap
-%% of the bytes' size. A regression test: every byte was listed, two of the host's words
-%% each, before the length cut the list, and bytes of 10 MB took the
-%% shell's prompt past 2 GB
+%% of the bytes' size. A regression test: every byte was listed, two of the
+%% host's words each, before the length cut the list, and bytes of 10 MB
+%% took the shell's prompt past 2 GB
 large_bytes_cut_test() ->
     Bytes = binary:copy(<<255>>, 1000000),
     Shown = iolist_to_binary(["<<", lists:join(", ", lists:duplicate(100, "255")), ", ...>>"]),

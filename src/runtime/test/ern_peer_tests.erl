@@ -299,15 +299,13 @@ set_utilization_test() ->
 %% gateway cannot read: an answer that names no spawn's outcome, an
 %% `AtLimit` whose text is not UTF-8, a `NotLoaded` without what the peer
 %% lacked, with text in its place, or with a lack of no kind or whose name
-%% is not UTF-8 (§8.7, Appendix E.1),
-%% or a process of another node than the peer's, a find
-%% whose name is no text,
-%% a message to an adapted address another node made, and a telling whose
-%% utilization is no float of 0.0 or more or whose interval is no whole
-%% number of at least 1, which the gateway does not hold. A regression
-%% test: each frame was read by its tag alone, and one that raised killed
-%% the gateway's worker, every later frame from the peer lost; the
-%% tellings' cases written after the code
+%% is not UTF-8 (§8.7, Appendix E.1), or a process of another node than the
+%% peer's, a find whose name is no text, a message to an adapted address
+%% another node made, and a telling whose utilization is no float of 0.0 or
+%% more or whose interval is no whole number of at least 1, which the
+%% gateway does not hold. A regression test: each frame was read by its tag
+%% alone, and one that raised killed the gateway's worker, every later
+%% frame from the peer lost; the tellings' cases written after the code
 faulty_fields_test() ->
     ok = ern_peer:tables(),
     try

@@ -112,9 +112,7 @@ handle({'SetMode', _Path, Mode, Reply}) when Mode < 0; Mode > 8#7777; Mode band 
     ern_rt:answer(Reply, {'Left', 'Invalid'});
 handle({'SetMode', Path, Mode, Reply}) ->
     answer(Reply, unit(file:change_mode(text(Path), Mode)));
-%% Report Appendix E.17: a link is removed, not what it leads to. The host
-%% says eexist of a directory that is not empty, which is `NotEmpty` here
-%% alone.
+%% Report Appendix E.17: a link is removed, not what it leads to.
 handle({'Remove', Path, Reply}) ->
     Text = text(Path),
     answer(Reply, unit(case file:read_link_info(Text, [raw]) of
@@ -124,9 +122,12 @@ handle({'Remove', Path, Reply}) ->
 handle({'Rename', Source, Destination, Reply}) ->
     From = text(Source),
     To = text(Destination),
-    answer(Reply, unit(case file:rename(From, To) of
-                           {error, enotdir} -> not_renamed(From, To);
-                           Renamed -> Renamed
+    answer(Reply, unit(case emptied(file:rename(From, To)) of
+                           {error, Error} when Error =:= enotdir; Error =:= ebusy;
+                                               Error =:= einval ->
+                               {error, not_renamed(From, To, Error)};
+                           Renamed ->
+                               Renamed
                        end));
 %% Report Appendix E.17: the link at the path, holding the target as it is
 %% written, which may name nothing.
@@ -584,20 +585,33 @@ not_directory(Directory) ->
         _ -> {error, enotdir}
     end.
 
-%% Report Appendix E.17: the host says the same of a rename of a directory
-%% onto what is no directory, which stands at the second path and is
-%% `NotAFile`, and of one whose path leads through a file. It says eisdir of
-%% a rename of anything else onto a directory (ern_io:host_error/2).
-not_renamed(From, To) ->
-    case {file:read_link_info(From, [raw]), file:read_link_info(To, [raw])} of
-        {{ok, #file_info{type = directory}}, {ok, _}} -> {error, not_regular};
-        _ -> {error, enotdir}
+%% Report Appendix E.17: why the host refused a rename. One of a directory
+%% onto anything else, or of anything else onto a directory, is `NotAFile`.
+%% The host says eisdir of the second (ern_io:host_error/2), and of both, by
+%% how the paths end, enotdir, which it says too of a path that leads
+%% through a file, or its error for a path that ends in `.` or `..`, ebusy
+%% on Linux and einval elsewhere. It says einval too of a directory renamed
+%% under itself, and there the error stands.
+not_renamed(From, To, Error) ->
+    case {is_directory(From), is_directory(To)} of
+        {false, true} -> not_regular;
+        {true, false} when Error =/= einval -> not_regular;
+        {true, true} when Error =:= enotdir -> not_regular;
+        _ -> Error
     end.
 
-%% Report Appendix E.17: a directory's removal, `NotEmpty` where it holds
-%% an entry, which the host says eexist of.
+%% Whether the path names a directory, no link followed but where a
+%% separator ends the path, or none where it names nothing.
+is_directory(Path) ->
+    case file:read_link_info(Path, [raw]) of
+        {ok, #file_info{type = Type}} -> Type =:= directory;
+        {error, _} -> none
+    end.
+
+%% Report Appendix E.17: a directory's removal, or a rename onto it,
+%% `NotEmpty` where it holds an entry, which the host says eexist of.
 emptied({error, eexist}) -> {error, not_empty};
-emptied(Removed) -> Removed.
+emptied(Done) -> Done.
 
 %% Every answer is Right(v) or Left(Io.Error).
 answer(Reply, {ok, Value}) ->

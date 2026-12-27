@@ -59,8 +59,8 @@
 ///   directory.
 /// - `Exists`: the path already names something, where the operation needs the
 ///   path free, as when a file to be made is already there.
-/// - `NotEmpty`: a directory that `Fs.remove` may remove only empty holds an
-///   entry.
+/// - `NotEmpty`: a directory is not empty where only an empty one may be
+///   removed or replaced.
 /// - `NameTooLong`: a path has a name longer than the host holds, or is longer
 ///   as a whole than the host holds.
 /// - `BadFile(text)`: a file or a directory given beside what the function works

@@ -3,7 +3,7 @@
 %% before they are set where they refuse it.
 -module(ern_fs_copy_tests).
 
-%% run in a host of its own, by their names (under/3)
+%% run in a host of its own, by their names (ern_helpers:in_a_host_under/4)
 -export([copied/1, copied_at_the_file_limit/1]).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -101,7 +101,8 @@ copy_at_the_file_limit() ->
     ern_helpers:tmp("ern_copy_limit_", fun(Dir) ->
         made(Dir),
         ?assertEqual({'Left', {'AtLimit', <<"too many open files">>}},
-                     under("ulimit -n 64 && umask 022", copied_at_the_file_limit, [Dir])),
+                     ern_helpers:in_a_host_under("ulimit -n 64 && umask 022", ?MODULE,
+                                                 copied_at_the_file_limit, [Dir])),
         ?assertEqual({error, enoent}, file:read_file_info(name(Dir, "limited"))),
         ?assertEqual([], left(Dir))
     end).
@@ -122,7 +123,7 @@ copies(Dir, Mask, Other) ->
     ok = file:make_dir(Closed),
     ok = file:change_mode(Closed, 8#555),
     try
-        under("umask " ++ Mask, copied, [Dir])
+        ern_helpers:in_a_host_under("umask " ++ Mask, ?MODULE, copied, [Dir])
     after
         file:change_mode(Closed, 8#755)
     end.
@@ -146,7 +147,7 @@ calls(Calls, File) ->
 
 %% Report Appendix E.17: each copy of the sources in Dir, its answer, and
 %% the calls of the host's `file` module that write, open or follow a link
-%% that it made, in their order. Run in a host of its own (under/3).
+%% that it made, in their order. Run in a host of its own (copies/3).
 -spec copied(file:filename()) -> [{string(), term(), [{atom(), list()}]}].
 copied(Dir) ->
     Copies = [{"private", "private_copy"}, {"group", "group_copy"},
@@ -186,20 +187,13 @@ copied_at_the_file_limit(Dir) ->
     Copy = ern_named:function('ern@fs', copy),
     ok = ern_rt:run_main(
            fun() ->
-               [Last | Held] = filled(filename:join(Dir, "private"), []),
-               ok = file:close(Last),
+               [One | Held] = ern_helpers:filled_files(),
+               ok = file:close(One),
                Copied = Copy(path(Dir, "private"), path(Dir, "limited"), 5000),
                lists:foreach(fun file:close/1, Held),
                Self ! {copied, Copied}
            end, <<"main">>, ern_helpers:quiet()),
     receive {copied, Copied} -> Copied end.
-
-%% Files opened until the host refuses one, each kept, the last first.
-filled(File, Held) ->
-    case file:open(File, [read, raw]) of
-        {ok, Opened} -> filled(File, [Opened | Held]);
-        {error, emfile} -> Held
-    end.
 
 %% The calls traced, by the process that made them, each process's in
 %% their order and the processes in the order of their first call.
@@ -216,21 +210,6 @@ traced() ->
         {trace, Pid, call, {file, Function, Arguments}} -> [{Pid, {Function, Arguments}} | traced()]
     after 0 ->
         []
-    end.
-
-%% What the function answers, called in a host of its own that a shell
-%% starts after Setting, a mask or a limit of open files.
-under(Setting, Function, Arguments) ->
-    Own = [Dir || Dir <- code:get_path(), not lists:prefix(code:root_dir(), Dir)],
-    Started = Setting ++ " && exec erl \"$@\"",
-    {ok, Host, _} = peer:start(#{connection => standard_io,
-                                 exec => {"/bin/sh", ["-c", Started, "sh"]},
-                                 args => ["-kernel", "logger_level", "notice"
-                                          | lists:append([["-pz", Dir] || Dir <- Own])]}),
-    try
-        peer:call(Host, ?MODULE, Function, Arguments, 60000)
-    after
-        peer:stop(Host)
     end.
 
 %% A group of the user's beside its own, or `none`.
