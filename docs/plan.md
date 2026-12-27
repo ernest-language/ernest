@@ -22,17 +22,14 @@ entry that decided it; how it came to be is the log's.
 
 ## Where we are
 
-**Ernest 0.16.1 is the last release published**, of 2026-12-25, a patch of 0.16.0. The tag is
-`v0.16.1` at `50d1d28c`, published on GitHub with its archive (the log's *Ernest 0.16.1*).
-ernest-lang.org shows 0.16.1's site and runs 0.16.1 in the visitor's shell, its server
-ernest-httpd 0.7.0 on Ernest 0.16.0, as a patch's deploy leaves it.
-
-Ernest 0.17.0 is tagged, `v0.17.0` at `72f235c9`, its archive written and tried (the log's
-*Ernest 0.17.0 Tagged*), and the checkout works toward 0.18.0. Its publication, the issues it
-answers, the projects' messages and the deploy wait for the user's word. Once it is published,
-the milestone's items leave the plan, `history.md` gains its rows, and `docs/findings.md` is
-removed. Ernest stays at 0.x, with no promise of stability, and 1.0 has no date (the log's
+**Ernest 0.17.0 is the last release**, of 2026-12-27, and the checkout works toward 0.18.0. The
+tag is `v0.17.0` at `72f235c9`, published on GitHub with its archive (the log's *Ernest
+0.17.0*). Ernest stays at 0.x, with no promise of stability, and 1.0 has no date (the log's
 *Ernest Stays at 0.x*).
+
+ernest-lang.org shows 0.16.1's site and runs 0.16.1 in the visitor's shell, its server
+ernest-httpd 0.7.0 on Ernest 0.16.0. The site, the server and the shell's image move to 0.17.0
+together once the five projects have released on it, on the user's word.
 
 A finding that an item names as a release review's is a line of `docs/findings.md` as it stood
 at a commit, by the release the review came before:
@@ -47,50 +44,6 @@ at a commit, by the release the review came before:
 | 0.16.1 | `09233b93` |
 | 0.17.0, the code half of the full review | `3db4dbec` |
 | 0.17.0 | `c52fd7b7` |
-
----
-
-## Milestone 0.17.0 (the projects' issues and the developer documents)
-
-- **373. The developer documents' sentences**, built (the log's *The Developer Documents'
-  Sentences, Built*).
-
-- **383. The full review's findings**, built (the log's *The Full Review's Code Half, Sorted*
-  and *The Full Review's Code Half, Closed*).
-
-- **354. A shown constructor's whole name**, built (issue 121, the log's *A Shown Constructor's
-  Whole Name, Decided* and *How Far a Whole Name Is Accepted, Decided*).
-
-- **356. The errors of `Io.Error`**, built (issue 123, the log's *The Errors of `Io.Error`,
-  Built*).
-
-- **363. A `use` reaches the type of its target's name**, built (issue 126, the log's *A `use`
-  That Reaches a Type, Built*).
-
-- **366. A fault's cause tested, not matched whole**, built (issue 133, the log's *The
-  Standard Library's Findings, Built*).
-
-- **367. A test vector in hexadecimal**, built (issue 134, the log's *A Test Vector Is Written in
-  the Bit Syntax, Decided*).
-
-- **375. A package's version for a build between releases**, built (issue 140, the log's
-  *A Package's `-dev` Version and `Code.docBlocks`, Built*).
-
-- **380. `Char.isFormat`**, built (the same entry).
-
-- **378. A reader of a module's doc blocks**, built (issue 144, the same entry).
-
-- **381. A name too long matched by its type**, built (issue 146, the same entry).
-
-- **382. A failed build's release line across a minor**, built (the log's *A Failed Build's
-  Release Line Across a Minor, Built*).
-
-- **384. The report read whole**, done (the log's *The Report Read Whole Before 0.17.0,
-  Decided* and *The Report's Sentences from the Review*).
-
-- **385. The language feedback decided**, done (the log's *The Language Feedback Is Decided Before
-  a Minor's Review* and *Six Entries of the Language Feedback, Dropped*). The six entries are
-  dropped, and the file is empty.
 
 ---
 
