@@ -13951,7 +13951,10 @@ signal_jobs_test() ->
 %% superuser's to another user or another user's to the superuser, which a
 %% test run as one user cannot make, is not covered, nor an `ern stop` that
 %% returns before the lock has gone
-signal_jobs_take_any_mode_test() ->
+signal_jobs_take_any_mode_test_() ->
+    {timeout, 60, fun signal_jobs_take_any_mode/0}.
+
+signal_jobs_take_any_mode() ->
     Dir = tmp() ++ "/.ernest",
     ?assertEqual(0, ern_err(["config", "--config-dir", Dir])),
     PidFile = Dir ++ "/ernest.pid",

@@ -1063,7 +1063,7 @@ OTP 29, erts 17.1.1, on Linux x86_64.
 
 ### 22. A termination signal sent to a port's program before it runs is lost
 
-Filed 2026-11-17 as [erlang/otp#12234](https://github.com/erlang/otp/issues/12234). Found on 2026-11-15 by the flake hunt of MVP 4.16's item 62; the log's *A Program Named Before It Runs*. `src/toolchain/cli/test/ern_cli_tests.erl`'s `signal_jobs_take_any_mode_test` says how Ernest's tests meet it.
+Filed 2026-11-17 as [erlang/otp#12234](https://github.com/erlang/otp/issues/12234). Found on 2026-11-15 by the flake hunt of MVP 4.16's item 62; the log's *A Program Named Before It Runs*. `src/toolchain/cli/test/ern_cli_tests.erl`'s `signal_jobs_take_any_mode_test_` says how Ernest's tests meet it.
 
 **Title:** SIGTERM sent to a port program's os_pid right after open_port/2 returns is silently discarded
 
