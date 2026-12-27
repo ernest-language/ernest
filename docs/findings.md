@@ -2,7 +2,7 @@
 
 Found on 2026-12-27 over commit `d44f8d42`, by the release review of [`reviews/release.md`](reviews/release.md), with item 384 inside it: K read the whole report cold and G its register. The lines sorted from the readers' lists come first, and the lists stand whole below, but for G's. A finding is named by its list's letter and its number, as its list writes it.
 
-Six lines stand outside the repository until each fix is made, as [`reviews/full.md`](reviews/full.md)'s *The findings* says. They are E2 1, E1 3, C6-1, C4-2, C4-3 and W1.
+Four lines stand outside the repository until each fix is made, as [`reviews/full.md`](reviews/full.md)'s *The findings* says. They are E2 1, C6-1, C4-2 and C4-3.
 
 The readers' briefs, their scratch directories and the checklist are kept outside the repository, in the session's probes directory, `release_0170/`. The lists of G1 to G3 stand there too, since they are item 384's working paper: 402 sentences of the report, each quoted beside its rewrite.
 
@@ -109,7 +109,7 @@ Each with the sentence its list gives, and with item 384's marks of the same fil
 
 Each build is one agent's, from a brief that names its lines and what is decided.
 
-- **The libraries**: E1 1 and E1 2 (*new*); E1 5; E1 6, CommonMark keeps the spaces; E1 10 to E1 18; E1 4's test. `allBytes` and `allFrom` of `markdown.ern` become `List.all(Bytes.toList(bytes), test)` at their three sites. Two held lines go with it.
+- **The libraries**: E1 1 and E1 2 (*new*); E1 5; E1 6, CommonMark keeps the spaces; E1 10 to E1 18; E1 4's test. `allBytes` and `allFrom` of `markdown.ern` become `List.all(Bytes.toList(bytes), test)` at their three sites. E1 3 and W1 go with it. Done 2026-12-27.
 - **The front end, the formatter, the emitter and the Emacs mode**: C1-1; C1-2; W2 (*new*); C1-3; C1-4; C1-5; C1-7 to C1-9; K2-1. N6, `the name Io cannot follow an expression`; KI 12, one help for a type alias written wrongly; the help for `\(n)`; C1-10 to C1-21.
 - **The checker**: C2 1 to C2 3 (*new*); C2 4; C2 5; C2 6; C2 7; C2 8; C2 9; K1-2 (*new*); K1-3; K3-17. N4, a help for a type that a named module exports; N17, a help that names `Int.toFloat`; KI 8's helps of lines 15, 19, 20, 21, 87 and 92. P4; C2 10 to C2 18.
 - **The command line, the builder and the launcher**: C5-1 (*new*); C5-2 and C5-3 (*new*); C5-4; C5-5 a; C5-6 to C5-9; W3 (*new*); C7-2; K2-8. N16, the cycle's line with a place for each module; P13, the command that compiles the module; KI 8's help of line 107; C5-11 to C5-23.
@@ -3282,7 +3282,10 @@ Paths are under `clone/`. `markdown.ern` is `src/libs/markdown/markdown.ern`. "c
 - Shown (`cmp/tag.ern`): `<Joe Armstrong joe@x.org>\n*x*` was a paragraph with `Emphasis(x)`, and cmark agrees. It is now `Raw(["<Joe Armstrong joe@x.org>", "*x*"])`. `<see section 3: the *plan*>` went the same way (cmark not run on that one).
 - Fix: read the attributes as CommonMark does (name, `=`, value), and give G.2 the sentence. It changes what a user sees.
 
-*This line stands outside the repository until its fix is made.*
+**E3. `Markdown.parse` of blank lines after deeply nested items takes time that grows with the square.**
+- Place: `markdown.ern:640-677`, `continuedFrom` and `continuation`: each blank line walks every item open.
+- Shown (`cmp/blank.ern`): 16 KB, items nested in items on one line and blank lines after it, takes 2.1 s. 0.16.1 takes about six times as long. cmark's C reader grows with the square there too, and takes 0.30 s.
+- Fix: pass the items over without a walk once the line is blank, and hold the shape in `blank_lines`' test. The same shape in a quote was not run.
 
 **E4. A table in a quote: the code, G.2 and the known issues now disagree.**
 - Place: `report/library.md`, G.2: "a table begins at a line that begins no other block, followed by a delimiter row of as many cells". Also `docs/known_issues.md:72`, "`Markdown.parse` begins a table in two places where GitHub draws text".
@@ -3654,7 +3657,13 @@ Jobs ran alone on cores 0-3. Peak is `ru_maxrss`. The node at rest is 84-90 MB a
 
 ##### Findings
 
-*This line stands outside the repository until its fix is made.*
+**W1. `Markdown.render` grows with the square where nested quotes or items hold lazy lines.**
+- **Place:** `markdown.ern:2327`, `:2336` and `:2446`: each row takes a margin from each quote and item around it.
+- **Input:** `>` 12,000 times, then a paragraph of 6,000 lazy lines, 24 KB.
+- **Result:** 4.8 s and 5 GB.
+- **Which release:** older in kind; 0.16.1's `parse` took so long on the shape that it hid it.
+- **Promise:** `CHANGES.md:191`, that the layouts take time that grows with the document.
+- **Fix:** no margin past the depth where it leaves the row no column.
 
 **W2. The formatter lays an `else if` chain out as a staircase where a comment stands after `then` and the brace is on the next line.**
 - **Place:** `src/toolchain/formatter/ern_format.erl:858` (`{block_body, expr(ThenBranch, Code), [space(), Else]}`) and `:1014` `resolve({block_body, Template, After}, ...)`. By reading, the `else` is nested with the block.

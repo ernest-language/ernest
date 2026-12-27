@@ -341,7 +341,8 @@ fn upperDigit(value : Int) : Int =
 ///
 /// Faults where `parse` does not read the text back as `reference`, with the
 /// cause `the reference has no text`. The references `toString` faults on are
-/// those that RFC 3986 writes no text for. Among them are a reference with no
+/// those that `parse` does not read, as one with a port above 99999, and those
+/// that RFC 3986 writes no text for. Among the latter are a reference with no
 /// authority whose path begins `//`, and a reference with no scheme whose path
 /// does not begin `/` and holds a `:` in its first segment. Among them too are
 /// a reference with an authority and a path neither empty nor beginning `/`,

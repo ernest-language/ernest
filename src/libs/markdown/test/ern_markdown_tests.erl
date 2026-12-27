@@ -94,75 +94,16 @@ growing_ticks(Run, Size, Acc) when Size =< Run ->
 growing_ticks(Run, Size, Acc) ->
     growing_ticks(Run + 1, Size - Run - 1, [[binary:copy(<<"`">>, Run), "a"] | Acc]).
 
-%% The reductions of `Markdown.parse` over each text, each read as one
-%% paragraph, in a run's process as list_reductions/1 counts them, which a
-%% text of each kind of inline makes the first calls in.
+%% The reductions of `Markdown.parse` over each text, in a run's process as
+%% list_reductions/1 counts them, which a text of each kind of inline and
+%% of block makes the first calls in.
 parse_reductions(Texts) ->
     Self = self(),
     ok = ern_rt:run_main(
            fun() ->
                {Parse, 1} = ern_code:function('ern@markdown', ['Markdown', parse]),
-               First = <<"*a* **b** `c` [d](e \"f\") ![g](<h>) <i:j>">>,
-               [{'Paragraph', _}] = apply('ern@markdown', Parse, [First]),
-               Self ! {reductions, [paragraph_reductions(Parse, Text) || Text <- Texts]}
-           end, <<"main">>, ern_helpers:quiet()),
-    ern_waits:wait(reductions).
-
-paragraph_reductions(Parse, Text) ->
-    {reductions, Before} = erlang:process_info(self(), reductions),
-    [{'Paragraph', _}] = apply('ern@markdown', Parse, [Text]),
-    {reductions, After} = erlang:process_info(self(), reductions),
-    After - Before.
-
-%% report Appendix G.2, §10: `Markdown.parse` reads each line once, and a
-%% container's part of it once, so that its work grows with the text and
-%% not with its nesting or its square: four times at four times the text.
-%% Each shape is read at 4,000 bytes and at 16,000, and the host's count of
-%% the reductions of the parse grows under eight times. A regression test,
-%% seen to fail without the mend: each container read its lines again from
-%% the one around it, and an item searched its blank lines for the next
-%% line at each, so that `>` repeated 4,000 times took 2.1 s and 16,000
-%% times 34 s.
-blocks_without_a_square_test_() ->
-    {timeout, 60, fun() ->
-                      Shapes = block_shapes(),
-                      Small = block_reductions([Shape(4000) || {_, Shape} <- Shapes]),
-                      Large = block_reductions([Shape(16000) || {_, Shape} <- Shapes]),
-                      Over = [{Name, One, Four}
-                              || {{Name, _}, One, Four} <- lists:zip3(Shapes, Small, Large),
-                                 Four >= 8 * One],
-                      ?assertEqual([], Over)
-                  end}.
-
-%% Each shape the block reader once read in time that grew with the square
-%% of its text, as a text of about Size bytes: quotes nested in quotes,
-%% items in items of each kind of marker, blank lines in an item, and a
-%% table whose rows each lack the cells of all its columns but one.
-block_shapes() ->
-    Repeated = fun(Unit) -> fun(Size) -> binary:copy(Unit, Size div byte_size(Unit)) end end,
-    [{quotes, Repeated(<<">">>)},
-     {bullets, Repeated(<<"+ ">>)},
-     {numbers, Repeated(<<"1. ">>)},
-     {blank_lines,
-      fun(Size) -> iolist_to_binary(["- a\n", binary:copy(<<"\n">>, Size), "  b"]) end},
-     {short_rows, fun short_rows/1}].
-
-%% A table of Size div 8 columns and as many rows, each of one cell.
-short_rows(Size) ->
-    Columns = Size div 8,
-    iolist_to_binary([binary:copy(<<"|a">>, Columns), "|\n",
-                      binary:copy(<<"|-">>, Columns), "|\n",
-                      binary:copy(<<"|b\n">>, Columns)]).
-
-%% The reductions of `Markdown.parse` over each text, in a run's process as
-%% list_reductions/1 counts them, which a text of each kind of block makes
-%% the first calls in.
-block_reductions(Texts) ->
-    Self = self(),
-    ok = ern_rt:run_main(
-           fun() ->
-               {Parse, 1} = ern_code:function('ern@markdown', ['Markdown', parse]),
-               First = <<"> a\n\n+ b\n1. c\n\n  d\n\n|e|\n|-|\n|f|\n">>,
+               First = <<"*a* **b** `c` [d](e \"f\") ![g](<h>) <i:j>\n\n"
+                         "> a\n\n+ b\n1. c\n\n  d\n\n|e|\n|-|\n|f|\n">>,
                [_ | _] = apply('ern@markdown', Parse, [First]),
                Self ! {reductions, [text_reductions(Parse, Text) || Text <- Texts]}
            end, <<"main">>, ern_helpers:quiet()),
@@ -174,6 +115,65 @@ text_reductions(Parse, Text) ->
     {reductions, After} = erlang:process_info(self(), reductions),
     After - Before.
 
+%% report Appendix G.2, §10: `Markdown.parse` reads each line once, and a
+%% container's part of it once, so that its work grows with the text and
+%% not with its nesting or its square: four times at four times the text.
+%% Each shape is read at 4,000 bytes and at 16,000, and the host's count of
+%% the reductions of the parse grows under eight times. A regression test,
+%% seen to fail without the mend: each container read its lines again from
+%% the one around it, and an item searched its blank lines for the next
+%% line at each, so that `>` repeated 4,000 times took 2.1 s and 16,000
+%% times 34 s; and each blank line read every item open, so that 16,000
+%% bytes of items nested in items and blank lines took 1.4 s.
+blocks_without_a_square_test_() ->
+    {timeout, 60, fun() ->
+                      Shapes = block_shapes(),
+                      Small = parse_reductions([Shape(4000) || {_, Shape} <- Shapes]),
+                      Large = parse_reductions([Shape(16000) || {_, Shape} <- Shapes]),
+                      Over = [{Name, One, Four}
+                              || {{Name, _}, One, Four} <- lists:zip3(Shapes, Small, Large),
+                                 Four >= 8 * One],
+                      ?assertEqual([], Over)
+                  end}.
+
+%% Each shape the block reader once read in time that grew with the square
+%% of its text, as a text of about Size bytes: quotes nested in quotes,
+%% items in items of each kind of marker, blank lines in an item, blank
+%% lines after items nested in items, in a code block of the innermost, in
+%% a quote around them and with a quote between them, and a table whose
+%% rows each lack the cells of all its columns but one.
+block_shapes() ->
+    Repeated = fun(Unit) -> fun(Size) -> binary:copy(Unit, Size div byte_size(Unit)) end end,
+    [{quotes, Repeated(<<">">>)},
+     {bullets, Repeated(<<"+ ">>)},
+     {numbers, Repeated(<<"1. ">>)},
+     {blank_lines,
+      fun(Size) -> iolist_to_binary(["- a\n", binary:copy(<<"\n">>, Size), "  b"]) end},
+     {blank_lines_after_items, nested(<<"+ ">>, <<"a\n">>, <<"\n">>)},
+     {blank_lines_in_code, nested(<<"+ ">>, <<"```\n">>, <<"\n">>)},
+     {blank_lines_in_a_quote,
+      fun(Size) -> iolist_to_binary(["> ", (nested(<<"+ ">>, <<"a\n">>, <<">\n">>))(Size)]) end},
+     {blank_lines_over_a_quote,
+      fun(Size) -> iolist_to_binary([binary:copy(<<"+ ">>, Size div 6), "> ",
+                                     (nested(<<"+ ">>, <<"a\n">>, <<"\n">>))(Size div 3 * 2)])
+      end},
+     {short_rows, fun short_rows/1}].
+
+%% A text of about Size bytes, half of it the containers' marks on one line
+%% with First after them, and half the lines after it, each Line.
+nested(Marks, First, Line) ->
+    fun(Size) ->
+        iolist_to_binary([binary:copy(Marks, Size div (2 * byte_size(Marks))), First,
+                          binary:copy(Line, Size div (2 * byte_size(Line)))])
+    end.
+
+%% A table of Size div 8 columns and as many rows, each of one cell.
+short_rows(Size) ->
+    Columns = Size div 8,
+    iolist_to_binary([binary:copy(<<"|a">>, Columns), "|\n",
+                      binary:copy(<<"|-">>, Columns), "|\n",
+                      binary:copy(<<"|b\n">>, Columns)]).
+
 %% report Appendix G.2, §10: `Markdown.render`, with styles and without, and
 %% `Markdown.roff` lay a document out in work that grows with the document
 %% and what they write, at any depth of emphasis, of images, of lists and
@@ -182,7 +182,9 @@ text_reductions(Parse, Text) ->
 %% each layout of it grows under eight times. A regression test, seen to
 %% fail without the mend: the layouts copied what each level of nesting
 %% held at each level around it, and read each link's text whole, and the
-%% work grew 8.3 to 16 times.
+%% work grew 8.3 to 16 times; and each row of a paragraph had a margin for
+%% each quote and item around it, past any width, and the work grew near
+%% 16 times.
 layouts_without_a_square_test_() ->
     {timeout, 60, fun() ->
                       Shapes = layout_shapes(),
@@ -199,7 +201,8 @@ layouts_without_a_square_test_() ->
 %% Each shape a layout once wrote in time that grew with the square of its
 %% depth, as a text of about Size bytes: emphasis and strong emphasis
 %% nested in each other, images nested in images, items nested in items,
-%% and quotes nested in quotes, each around a word.
+%% and quotes nested in quotes, each around a word, and items and quotes
+%% around a paragraph of many lazy lines, whose rows a hard break ends.
 layout_shapes() ->
     [{emphasis,
       fun(Size) -> iolist_to_binary([binary:copy(<<"*a **b ">>, Size div 14),
@@ -208,7 +211,9 @@ layout_shapes() ->
       fun(Size) -> iolist_to_binary([binary:copy(<<"![">>, Size div 6), "a",
                                      binary:copy(<<"](u)">>, Size div 6)]) end},
      {items, fun(Size) -> iolist_to_binary([binary:copy(<<"+ ">>, Size div 2), "a"]) end},
-     {quotes, fun(Size) -> iolist_to_binary([binary:copy(<<">">>, Size), " a"]) end}].
+     {quotes, fun(Size) -> iolist_to_binary([binary:copy(<<">">>, Size), " a"]) end},
+     {items_of_rows, nested(<<"+ ">>, <<"a\\\n">>, <<"b\\\n">>)},
+     {quotes_of_rows, nested(<<">">>, <<"a\\\n">>, <<"b\\\n">>)}].
 
 %% The reductions of `Markdown.render` without styles and with them, at 80
 %% columns, and of `Markdown.roff`, over each text's blocks, in a run's

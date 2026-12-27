@@ -83,10 +83,10 @@ cut(Text, Count, Offset, [[{Start, Length} | _] = Captures | Matches], Acc) ->
 
 %% The host answers an unset group at `{-1, 0}` and drops those unset at the
 %% end, which are put back here, up to the pattern's count. Asking for each
-%% group by number answers every one, at a third of the host's match more
-%% on a text of a hundred bytes. The count is the compiled pattern's second
-%% element, which the host's page does not promise and its own `re:split`
-%% reads; a test holds it to the host's count.
+%% group by number would answer them all, but costs a third more. The count
+%% is the compiled pattern's second element, which the host's page does not
+%% promise and its own `re:split` reads; a test holds it to the host's
+%% count.
 match(Text, Count, [{Start, Length} | Groups]) ->
     Unset = lists:duplicate(Count - length(Groups), 'None'),
     {'Match', binary:part(Text, Start, Length), [group(Text, Group) || Group <- Groups] ++ Unset}.

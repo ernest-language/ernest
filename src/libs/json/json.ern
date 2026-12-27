@@ -110,7 +110,7 @@ export type Value =
 export type Position = Position(
     /// The line, which ends at a line feed.
     line : Int,
-    /// The column, a code point each.
+    /// The column, counted in code points.
     column : Int)
 
 /// Why a text holds no JSON value, as the host's `json` finds it, and where.

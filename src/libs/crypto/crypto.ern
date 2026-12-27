@@ -93,7 +93,7 @@ foreign fn hash(algorithm : Foreign.Term, bytes : Bytes) : Bytes =
 /// Faults where the host's generator fails for lack of entropy, with the cause
 /// `foreign function crypto:strong_rand_bytes/1 raised error:low_entropy`. The
 /// program did not cause the lack of entropy, which is a limit of the host.
-/// Faults too where the host cannot take the count, as 2^40, with the cause
+/// Faults too for a count the host cannot take, such as 2^40, with the cause
 /// `foreign function crypto:strong_rand_bytes/1 raised error:badarg`.
 ///
 /// ### Examples
