@@ -62,27 +62,35 @@ at a commit, by the release the review came before:
   Built*).
 
 - **363. A `use` reaches the type of its target's name** (issue 126, the log's *A `use` Reaches
-  the Type of Its Target's Name, Decided* and *The Sentences for a `use` That Reaches a Type*).
-  The sentences stand in §4.2, §11.1, §11.5 and the shell's **Scope**, read cold once.
+  the Type of Its Target's Name, Decided*, *The Sentences for a `use` That Reaches a Type* and
+  *The `use`'s Sentences Read Against the Principles*). The sentences stand in §4.2, §11.1,
+  §11.5 and the shell's **Scope**, read cold twice. The build is left, in the checker and the
+  build's dependencies.
 
-  **To decide with the user before the build: the type beside a nearer namespace.** In
-  `shop/cart.ern`, a sibling of `shop/order.ern`, `Order.id` names the module with no `use`, and
-  `order : Order` is `unknown type Order` with `the nearest name is Ordering`. A `use` there is
-  refused as one that shortens nothing. `shop/order.ern` itself reads the same. Three answers
-  stand. The type is written `Shop.Order` there, and the refusal gains the help that writes it.
-  Or a type's name is looked up as a qualified name's first segment is, among the `use`s and
-  then outward, before the prelude, which is one rule for a `use` and a nearer namespace and
-  rewrites the sentences. Or the `use` is accepted in such a module where it reaches a type.
+  The checker looks an unqualified type's name up in the module's declarations and the
+  session's, then among the prelude's types and what the `use`s reach. A name found among both
+  is refused, under the code `ambiguous-type`, whose row of Appendix I the build writes, and
+  `Prelude.` is then taken before the prelude's type and printed so. A `use`'s last segment
+  that names a type is that type's shortest form: a qualified form that is not whole is
+  refused with the help that writes the segment, and a diagnostic's code and the shell's
+  printed type write the segment.
 
-  The build, as the sentences stand. The checker looks an unqualified type's name up in the
-  module's declarations, the session's, what the `use`s reach and the prelude, in that order.
-  It takes `Prelude.` before a prelude type that a reached type hides, prints that type so,
-  and refuses a private type of the target's name as the private name. Item 362's help goes,
-  with its two tests. The build has a module depend on the module before the target's last
-  segment where the module writes the segment unqualified in a type and declares none of that
-  name, at the prompt too, which closes the known issue of item 362's help. A test of §4.2
-  holds each case of the log's entry. The guide's paragraph on `use` gains the type, and
+  An unknown type whose name, looked up as a first segment, names a namespace with the whole
+  name of a type has the help that writes the type, or the private name's refusal. The help
+  of item 362 goes, with its two tests. The nearest name's set gains the segments that name
+  a reached type.
+
+  The build has a module depend on the module that exports what a `use` reaches where the
+  module writes the segment so, at the prompt too. It reads that module for the help and the
+  refusals as well, which closes the known issue of item 362's help. A test of §4.2 holds
+  each case of the two cold readings. The guide's paragraph on `use` gains the type, and
   issue 126's program compiles.
+
+  **To decide with the user: the help for a type that the module of its name declares.**
+  Under `use Shop.Order`, where `shop/order.ern` itself exports `type Order`, `order : Order`
+  is `unknown type Order` with `the nearest name is Ordering`. The type is written
+  `Order.Order`. The answer weighed is one more help of the same lookup,
+  ``write `Order.Order` ``. The build does not wait for it.
 
 - **366. A fault's cause tested, not matched whole**, built (issue 133, the log's *The
   Standard Library's Findings, Built*).
