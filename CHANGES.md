@@ -52,6 +52,7 @@ What each function does is as before, and its page says more.
 - `Bytes` and `String`: a part keeps the whole in memory, and `repeat(part, 1)` copies it: Appendix E.20.
 - `String.split` and `String.splitOnce`: a separator is found as whole graphemes, and `Bytes.split` finds a protocol's: Appendix E.5.
 - `Path.from`: `None` does not show that a path stands outside a directory: Appendix E.14.
+- `Json.parse`: what it holds while it reads, up to about 350 bytes for each byte of the text, so that a program refuses a long text it did not write before it parses it: Appendix G.6.
 - `Test.equal`: how two values of an abstract type are compared so that a failure shows them: Appendix E.24.
 - `Foreign.toString`: it takes a binary alone, with the binding that makes one of a list of characters: Appendix E.12.
 - What a foreign value holds outside the heap brings no collection nearer: §10.
