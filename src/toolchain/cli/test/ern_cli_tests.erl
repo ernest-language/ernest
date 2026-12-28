@@ -6449,8 +6449,9 @@ secret_module(Example) ->
 %% report §11.2, Appendix E.24: a failed `Test.equal` and a failed doc
 %% example say where the two texts part after a beginning they share, the
 %% first grapheme that differs or the one past the shorter's end, and say
-%% nothing more where the texts differ at once. A regression test, written
-%% after the code; it does not cover a grapheme of several code points
+%% nothing more where the texts share one grapheme at most, a quote among
+%% them. A regression test, written after the code; it does not cover a
+%% grapheme of several code points
 failure_says_where_test() ->
     Dir = tmp(),
     write(Dir, "src/marks.ern",
@@ -6467,32 +6468,76 @@ failure_says_where_test() ->
           "//! ```\n"
           "//!\n"
           "//! ```ernest\n"
-          "//! 3\n"
-          "//! // => 4\n"
+          "//! 'a'\n"
+          "//! // => 'b'\n"
           "//! ```\n"
           "\n"
-          "let lists = Test.Case(name = \"lists\", run = fn() = Test.equal([1, 2, 3], [1, 2, 4]))\n"
+          "let lists = Test.Case(name = \"lists\", run = fn() = Test.equal([1, 2], [1, 2, 3]))\n"
           "\n"
           "let texts = Test.Case(name = \"texts\", run = fn() = Test.equal(\"ab\", \"abc\"))\n"
           "\n"
-          "let numbers = Test.Case(name = \"numbers\", run = fn() = Test.equal(3, 4))\n"),
+          "let words = Test.Case(name = \"words\", run = fn() = Test.equal(\"odd\", \"even\"))\n"),
     ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
     ?assertEqual(1, ern(["test", Dir ++ "/build/marks.erc"])),
-    ?assertEqual(<<"lists: failed: expected [1, 2, 4], got [1, 2, 3], differing at character 8\n"
+    ?assertEqual(<<"lists: failed: expected [1, 2, 3], got [1, 2], differing at character 6\n"
                    "texts: failed: expected \"abc\", got \"ab\", differing at character 4\n"
-                   "numbers: failed: expected 4, got 3\n"
+                   "words: failed: expected \"even\", got \"odd\"\n"
                    "module Marks example 1: failed: expected \"abxd\", got \"abcd\", "
                    "differing at character 4\n"
                    "module Marks example 2: failed: expected 123, got 12, "
                    "differing at character 3\n"
-                   "module Marks example 3: failed: expected 4, got 3\n"
+                   "module Marks example 3: failed: expected 'b', got 'a'\n"
+                   "6 cases, 6 failed\n">>,
+                 captured()).
+
+%% report Appendix E.24: a failed `Test.equal` over two tuples, or two
+%% lists of one length, names the first element that differs and says of its
+%% two values what it says of two values, an element inside an element
+%% among them; two lists of different lengths and a constructor's fields are
+%% written whole, and so through a function that needs `a.show` itself.
+%% Written with the rule
+equal_names_the_element_test() ->
+    Dir = tmp(),
+    write(Dir, "src/checks.ern",
+          "fn same(value : a, other : a) : Test.Result needs a.show =\n"
+          "    Test.equal(#(value, 1), #(other, 1))\n"
+          "\n"
+          "let several =\n"
+          "    Test.Case(name = \"several\",\n"
+          "              run = fn() = Test.equal(#(1, \"odd\", 'c'), #(1, \"even\", 'd')))\n"
+          "\n"
+          "let long =\n"
+          "    Test.Case(name = \"long\",\n"
+          "              run = fn() = Test.equal([\"a\", \"one, two\"], [\"a\", \"one, too\"]))\n"
+          "\n"
+          "let nested =\n"
+          "    Test.Case(name = \"nested\",\n"
+          "              run = fn() = Test.equal([#(1, [2]), #(3, [4])], [#(1, [2]), #(3, [5])]))\n"
+          "\n"
+          "let lengths =\n"
+          "    Test.Case(name = \"lengths\", run = fn() = Test.equal(#(1, [2, 3]), #(1, [3])))\n"
+          "\n"
+          "let held =\n"
+          "    Test.Case(name = \"held\", run = fn() = Test.equal(Some(#(1, 2)), Some(#(1, 3))))\n"
+          "\n"
+          "let generic = Test.Case(name = \"generic\", run = fn() = same([1], [2]))\n"),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    ?assertEqual(1, ern(["test", Dir ++ "/build/checks.erc"])),
+    ?assertEqual(<<"several: failed: element 2: expected \"even\", got \"odd\"\n"
+                   "long: failed: element 2: expected \"one, too\", got \"one, two\", "
+                   "differing at character 8\n"
+                   "nested: failed: element 2: element 2: element 1: expected 5, got 4\n"
+                   "lengths: failed: element 2: expected [3], got [2, 3]\n"
+                   "held: failed: expected Some(#(1, 3)), got Some(#(1, 2)), "
+                   "differing at character 11\n"
+                   "generic: failed: element 1: element 1: expected 2, got 1\n"
                    "6 cases, 6 failed\n">>,
                  captured()).
 
 %% report Appendix E.24, E.1, §4.4: a failed `Test.equal` whose two texts
 %% are the same, as two values of an abstract type that derives equality
-%% outside its module write the same, alone, in a list or inside another
-%% type's value, says `got another value written the same`; where the texts
+%% outside its module write the same, alone, as an element or inside
+%% another type's value, says `got another value written the same`; where the texts
 %% differ it names both as before, and inside its module the value is
 %% written in full
 equal_written_the_same_test() ->
@@ -6524,11 +6569,10 @@ equal_written_the_same_test() ->
     ?assertEqual(1, ern(["test", Dir ++ "/build/main.erc"])),
     ?assertEqual(1, ern(["test", Dir ++ "/build/lib/stack.erc"])),
     ?assertEqual(<<"alone: failed: expected <abstract>, got another value written the same\n"
-                   "listed: failed: expected [<abstract>, <abstract>], "
+                   "listed: failed: element 1: expected <abstract>, "
                    "got another value written the same\n"
                    "held: failed: expected Some(<abstract>), got another value written the same\n"
-                   "differing: failed: expected #(<abstract>, 2), got #(<abstract>, 1), "
-                   "differing at character 15\n"
+                   "differing: failed: element 2: expected 2, got 1\n"
                    "4 cases, 4 failed\n"
                    "inside: failed: expected Lib.Stack.Stack([2]), got Lib.Stack.Stack([1]), "
                    "differing at character 18\n"
@@ -6901,7 +6945,7 @@ abstract_constructor_examples_test() ->
     ?assertEqual(1, ern(["test", Dir ++ "/build/stacks.erc"])),
     Lines = <<"Stacks.Stack example 1: passed\n"
               "Stacks.Stack example 2: passed\n"
-              "Stacks.Stack example 3: failed: expected [4], got [3], differing at character 2\n"
+              "Stacks.Stack example 3: failed: expected [4], got [3]\n"
               "3 cases, 1 failed\n">>,
     ?assertEqual(Lines, captured()),
     ?assertEqual(0, ern(["doc", Dir ++ "/build/stacks.erc"])),
@@ -11150,8 +11194,7 @@ verbose_cases_test() ->
               "Shop.double example 1: passed\n"
               "Shop.double example 2: compiled\n"
               "Shop.double example 3: refused\n"
-              "Shop.double example 4: failed: expected 13, got 12, differing at"
-              " character 2\n"
+              "Shop.double example 4: failed: expected 13, got 12\n"
               "6 cases, 1 failed\n">>,
     in_directory(Dir, fun() ->
         ?assertEqual({0, <<>>, <<>>}, streams_of(["build", "--build-root", "build", "src"])),

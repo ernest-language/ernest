@@ -9,7 +9,7 @@
 %% neither bound.
 -module(ern_show).
 
--export([show/2, show/4, controls/2, indented_trace/1]).
+-export([show/2, show/4, first_difference/3, controls/2, indented_trace/1]).
 
 %% The depth left, and how many elements of a list, map, or set are
 %% printed, the length being also the depth the host cuts a foreign
@@ -25,6 +25,32 @@ show(Descriptor, Value) ->
 show(Descriptor, Value, Depth, Length) ->
     Limits = #limits{depth = Depth, length = Length},
     text(by_type(Descriptor, Value, #{}, Limits)).
+
+%% Report Appendix E.24: where two values of a type, not equal, differ, as
+%% Test.equal says it: the numbers of the elements that lead there, counted
+%% from 1 and the outermost first, through each tuple and each two lists of
+%% one length, and the expected and the actual value there, shown.
+-spec first_difference(term(), term(), ern_descriptor:descriptor()) ->
+          {[pos_integer()], binary(), binary()}.
+first_difference(Actual, Expected, {tuple, Descriptors}) ->
+    {Number, ActualElement, ExpectedElement} =
+        first_unequal(tuple_to_list(Actual), tuple_to_list(Expected), 1),
+    within(Number, first_difference(ActualElement, ExpectedElement,
+                                    lists:nth(Number, Descriptors)));
+first_difference(Actual, Expected, {list, Descriptor})
+  when length(Actual) =:= length(Expected) ->
+    {Number, ActualElement, ExpectedElement} = first_unequal(Actual, Expected, 1),
+    within(Number, first_difference(ActualElement, ExpectedElement, Descriptor));
+first_difference(Actual, Expected, Descriptor) ->
+    {[], show(Descriptor, Expected), show(Descriptor, Actual)}.
+
+first_unequal([Same | Actual], [Same | Expected], Number) ->
+    first_unequal(Actual, Expected, Number + 1);
+first_unequal([ActualElement | _], [ExpectedElement | _], Number) ->
+    {Number, ActualElement, ExpectedElement}.
+
+within(Number, {Numbers, ExpectedText, ActualText}) ->
+    {[Number | Numbers], ExpectedText, ActualText}.
 
 %% What by_type/4 wrote, as one binary. An `Int`, a `String` or `Bytes`
 %% alone is a binary already, written by one conversion or by one walk

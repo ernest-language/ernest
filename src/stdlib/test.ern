@@ -106,11 +106,17 @@ type Ending = Settled | Unended | Unplaced | OfAnotherNode
 /// needs `a.show`, which a call at a known type supplies without the program
 /// writing `a.show` (report §4.9).
 ///
-/// Where the two texts begin alike and then differ, the failure says at
-/// which character: the first character that differs, or the character
-/// past the end of the shorter text. Characters are graphemes, counted
-/// from 1 in the texts as `Io.show` writes them, the quotes of a string
-/// included.
+/// Over two tuples, or two lists of one length, the failure names the first
+/// element that differs, counted from 1, and writes that element's two values
+/// alone: `element 4: expected "even", got "odd"`. One case can so make
+/// several checks, compared as two tuples. An element that is a tuple or a
+/// list itself is read the same way.
+///
+/// Where the two texts begin with two characters or more alike and then
+/// differ, the failure says at which character: the first character that
+/// differs, or the character past the end of the shorter text. Characters
+/// are graphemes, counted from 1 in the texts as `Io.show` writes them, the
+/// quotes of a string included.
 ///
 /// Where the two texts are the same, the failure says
 /// `another value written the same` in place of the actual value's text. Two
@@ -126,8 +132,13 @@ type Ending = Settled | Unended | Unplaced | OfAnotherNode
 /// ```
 ///
 /// ```ernest
-/// Test.equal([1, 2, 3], [1, 2, 4])
-/// // => Test.Failed("expected [1, 2, 4], got [1, 2, 3], differing at character 8")
+/// Test.equal(#(String.size("one"), String.size("four")), #(3, 5))
+/// // => Test.Failed("element 2: expected 5, got 4")
+/// ```
+///
+/// ```ernest
+/// Test.equal([1, 2], [1, 2, 3])
+/// // => Test.Failed("expected [1, 2, 3], got [1, 2], differing at character 6")
 /// ```
 ///
 /// ```ernest
@@ -143,7 +154,7 @@ type Ending = Settled | Unended | Unplaced | OfAnotherNode
 /// ```ernest
 /// Test.equal(OrderedSet.toList(OrderedSet.fromList([1])),
 ///            OrderedSet.toList(OrderedSet.fromList([2])))
-/// // => Test.Failed("expected [2], got [1], differing at character 2")
+/// // => Test.Failed("element 1: expected 2, got 1")
 /// ```
 ///
 /// since 0.3.0
@@ -151,19 +162,29 @@ export fn equal(actual : a, expected : a) : Result needs a.show =
     if actual == expected then
         Passed
     else {
-        let expectedText = Io.show(expected);
-        let actualText = Io.show(actual);
+        let #(numbers, expectedText, actualText) = firstDifference(actual, expected);
+        let place = String.join(List.map(numbers, fn(number) = "element \{number}: "), "");
         if actualText == expectedText then
-            Failed("expected \{expectedText}, got another value written the same")
+            Failed("\{place}expected \{expectedText}, got another value written the same")
         else {
             let difference = parting(expectedText, actualText);
-            Failed("expected \{expectedText}, got \{actualText}\{difference}")
+            Failed("\{place}expected \{expectedText}, got \{actualText}\{difference}")
         }
     }
 
+// Report Appendix E.24: where two values that are not equal differ: the
+// numbers of the elements that lead there, the outermost first, and the
+// expected and the actual value there as `Io.show` writes them.
+foreign fn firstDifference(actual : a, expected : a) : #(List(Int), String, String) =
+    // The compiler gives it the requirement `a.show`, as it does `Io.show`,
+    // and calls `ern_show:first_difference/3`, the type's descriptor last
+    // (report §9.4); nothing calls the arity named here.
+    "ern_show:first_difference/2"
+
 // Where two texts that begin alike part, as `equal` says it: the grapheme,
 // counted from 1, that differs first, or the one past the shorter's end;
-// nothing where the texts differ at once or not at all.
+// nothing where the texts do not differ, or share one grapheme at most, as
+// two strings do that share their opening quote alone.
 //
 // Report Appendix E.24: graphemes are counted only in the bytes the texts
 // begin with alike, cut back to whole code points: a boundary before a
@@ -181,7 +202,7 @@ fn parting(expectedText : String, actualText : String) : String = {
     let expected = String.graphemes(String.slice(expectedText, index, index + 2));
     let actual = String.graphemes(String.slice(actualText, index, index + 2));
     match partsAt(expected, actual, index + 1) {
-        Some(at) when at > 1 -> ", differing at character \{at}"
+        Some(at) when at > 2 -> ", differing at character \{at}"
       | _ -> ""
     }
 }

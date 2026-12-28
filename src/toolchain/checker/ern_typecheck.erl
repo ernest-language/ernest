@@ -3788,10 +3788,14 @@ unmarked(Node) when is_tuple(Node) -> list_to_tuple(unmarked(tuple_to_list(Node)
 unmarked(Nodes) when is_list(Nodes) -> [unmarked(Node) || Node <- Nodes];
 unmarked(Other) -> Other.
 
-%% Report §9.4: `Io.show` needs `a.show`, the requirement its type
-%% states; a foreign function declares none of its own.
+%% Report §9.4, Appendix E.24: `Io.show` needs `a.show`, the requirement
+%% its type states, and so does the primitive of `Test.equal` that shows two
+%% values' first difference; a foreign function declares none of its own.
 shown_requirement(#foreign_fn_declaration{member_of = undefined, name = show},
                   {tfn, [{tvar, Id}], _, _}, #env{namespace = ['Io']}) ->
+    [{Id, show}];
+shown_requirement(#foreign_fn_declaration{member_of = undefined, name = firstDifference},
+                  {tfn, [{tvar, Id}, _], _, _}, #env{namespace = ['Test']}) ->
     [{Id, show}];
 shown_requirement(_, _, _) ->
     [].

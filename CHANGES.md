@@ -32,6 +32,11 @@ What changed:
 - A type's constructors and fields listed before the first heading of its doc block, in a page, a manual page and `:doc`. They stood after the block, under its last heading: §11.4.
 - A function's long declaration standing in a manual page with a parameter to a line. It was one line that a terminal of 80 columns broke: §11.4.
 
+### Tests
+
+- A failed `Test.equal` over two tuples, or two lists of one length, naming the first element that differs and its two values, `parity: failed: element 4: expected "even", got "odd"`. It wrote both whole, with a character to count to: Appendix E.24.
+- `differing at character 2` no longer said of two texts that share one character, as two strings share their opening quote: Appendix E.24, §11.2.
+
 ### The library's pages
 
 What each function does is as before, and its page says more.

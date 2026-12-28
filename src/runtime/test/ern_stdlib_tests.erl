@@ -545,7 +545,7 @@ test_equal_parting_bounded_test() ->
                                    200 * ?STRING_SIZE))
              end,
     ?assertEqual(?STRING_SIZE + 2, Parted(<<Text/binary, "x">>, <<Text/binary, "y">>)),
-    ?assertEqual(2, Parted(<<"x", Text/binary>>, <<"y", Text/binary>>)),
+    ?assertEqual(3, Parted(<<"ax", Text/binary>>, <<"ay", Text/binary>>)),
     ?assertEqual(?STRING_SIZE + 2, Parted(Text, <<Text/binary, "z">>)).
 
 %% Where a failure of `equal` says its texts part, `unparted` where it

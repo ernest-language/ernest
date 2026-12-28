@@ -1393,9 +1393,10 @@ ordered_map_traversals({Pairs, Pivot}) ->
 %% report Appendix E.24: a failing `equal` of two strings says where their
 %% texts part as the graphemes of the two compared from the start say it:
 %% the first that differs, counted from 1, or the one past the shorter's
-%% end, and nothing where the first differs. The texts are drawn to the
-%% edges of Unicode's segmentation, where a boundary reads back, and of
-%% the bytes alike, where two code points begin with the same bytes
+%% end, and nothing where the first or the second differs. The texts are
+%% drawn to the edges of Unicode's segmentation, where a boundary reads
+%% back, and of the bytes alike, where two code points begin with the same
+%% bytes
 test_laws_test_() ->
     laws([{"equal says where the texts part, as their graphemes from the start",
            fun parting_texts/1, fun test_parting/1}]).
@@ -1406,7 +1407,7 @@ test_parting({Actual, Expected}) ->
     ActualText = ern_io:show(Actual, string),
     ExpectedText = ern_io:show(Expected, string),
     Parting = case parts_at(String(graphemes)(ExpectedText), String(graphemes)(ActualText), 1) of
-                  {'Some', At} when At > 1 -> [", differing at character ", integer_to_list(At)];
+                  {'Some', At} when At > 2 -> [", differing at character ", integer_to_list(At)];
                   _ -> ""
               end,
     Model = case Actual =:= Expected of

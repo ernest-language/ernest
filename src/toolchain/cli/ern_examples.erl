@@ -676,12 +676,13 @@ compared(Unit, Shown, Expected) ->
                          (parting(Expected, Got))/binary>>}
     end.
 
-%% Report §11.2, Appendix E.24: where the two texts begin alike and then
-%% differ, the grapheme, counted from 1, that differs first, or the one past
-%% the shorter's end, as Test.equal's failure says it.
+%% Report §11.2, Appendix E.24: where the two texts begin with two
+%% graphemes or more alike and then differ, the grapheme, counted from 1,
+%% that differs first, or the one past the shorter's end, as Test.equal's
+%% failure says it.
 parting(Expected, Got) ->
     case parts_at(Expected, Got, 1) of
-        At when is_integer(At), At > 1 ->
+        At when is_integer(At), At > 2 ->
             <<", differing at character ", (integer_to_binary(At))/binary>>;
         _ ->
             <<>>

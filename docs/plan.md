@@ -61,10 +61,8 @@ listing, no type of the standard library's, not the form's version and not the p
   Example and Its Pages, Built*).
 - **399. A package's own examples in the guide** (#160). Built (the log's *A Package's Example
   and Its Pages, Built*).
-- **402. A failed `Test.equal` says which element differs** (#164). Over two tuples or two lists
-  the failure names the first element that differs and its two values (Appendix E.24). A case of
-  several checks compares two tuples, as item 395's help will say, and its failure now gives a
-  character to count to. The failure's words go to the user before the build.
+- **402. A failed `Test.equal` says which element differs** (#164). Built (the log's *A Failed
+  `Test.equal` Names the Element, Built*).
 - **400. What a failed `Fs.write` leaves** (#161). Built (the log's *The Library's Sentences and
   the Guides, Built*).
 - **401. A reset over TLS** (#169). Built (the log's *The Library's Sentences and the Guides,
