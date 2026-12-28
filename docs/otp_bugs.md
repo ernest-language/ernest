@@ -2000,7 +2000,28 @@ OTP 29.1.3, erts 17.1.2, ssl 11.7.9, on Linux x86_64.
 
 ## To be filed
 
-No report waits to be filed.
+**None.** No unfiled report of this document is serious enough to send to OTP. They stand here with the nearest to it first, and each is written out in the next section.
+
+| Report | Serious enough? | Why |
+|---|---|---|
+| 38 | No | A form field that holds `&#65;` is read as `A`, and one that holds `&#` raises. `Uri.parseQuery` is Ernest's own and does neither. |
+| 48 | No | TLS's manager ends, and part of a private key is logged. It needs a certificate file rewritten with a broken key in it while a connection holds it. |
+| 44 | No | Lowercasing 10 MB takes 1.8 GB. A cost, met only on a large text held whole. |
+| 42 | No | Setting a file's mode sets its times too. Nothing is lost. |
+| 28 | No | A caught error costs more the deeper the recursion beneath it. A cost. |
+| 37 | No | A match past PCRE2's heap limit answers `nomatch`. Only a pattern that sets that limit meets it. |
+| 43 | No | A global search of 100 MB takes 1.5 GB. A cost, as 44's. |
+| 39 | No | A read of standard input waits forever where the input is a directory or open for writing alone. |
+| 41 | No | An archive read in memory fails after a directory whose name begins with `/`. Ernest extracts files alone. |
+| 49 | No | A malformed address with an IPv6 host is accepted. `Uri.parse` refuses it. |
+| 30 | No | `+1.2.3.4` is taken as an address. `Tcp.ipAddress` refuses it. |
+| 34 | No | An option set right after a node connects can be refused. Nothing of Ernest's sets one there. |
+| 33 | No | An option for future connections cannot be set under TLS. Nothing of Ernest's sets one there. |
+| 40 | No | A trace misses some sends to a busy node. Ernest traces no send. |
+| 47 | No | A specification leaves out one reason. Only Dialyzer meets it. |
+| 32 | No | `dialyzer --raw` ends on a module that names no file. Only `make dialyzer` meets it. |
+| 45 | No | A function of thousands of bindings compiles slowly. Only generated code meets it. |
+| 46 | No | A module of tens of thousands of strings compiles slowly. Only generated code meets it. |
 
 ## No action planned from us
 
