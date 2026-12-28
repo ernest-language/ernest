@@ -11,6 +11,7 @@
 export const limits = {
     lifetime: 300000,
     warning: 60000,
+    messageLimit: 65536,
     mostAtOnce: 6,
     starts: { count: 10, within: 3600000 },
 };
@@ -61,6 +62,9 @@ export function start(rows, columns, told) {
         keys(bytes) {
             if (!(bytes instanceof Uint8Array)) {
                 throw new TypeError("keys are a Uint8Array");
+            }
+            if (bytes.length > limits.messageLimit) {
+                throw new RangeError("keys are at most " + limits.messageLimit + " bytes");
             }
             if (!session.ended) {
                 session.keys += decoder.decode(bytes);

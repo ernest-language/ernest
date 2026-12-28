@@ -451,8 +451,16 @@ function markEnd(ending) {
 }
 
 // A key moves the session's end as an extend does, so it takes the
-// warning down. What is sent where no session runs is dropped.
+// warning down. What is sent where no session runs is dropped. The client
+// throws at more bytes than its limit, which only a paste reaches, so such
+// a paste is not sent, and the notice says so.
 function sendKeys(bytes) {
+    const most = session.client.limits.messageLimit;
+    if (bytes.length > most) {
+        notify("The paste was not sent: it is larger than " + most.toLocaleString("en") +
+            " bytes.");
+        return;
+    }
     panel.warning.hidden = true;
     session.handle?.keys(bytes);
 }
@@ -591,17 +599,23 @@ function expired() {
     if (panel.layout !== null) {
         closePanel();
     }
-    const sentence = document.createElement("span");
-    sentence.textContent = "The shell ended after " + spoken(session.client.limits.lifetime) +
-        " without a key; opening it starts a new one.";
     const open = iconButton(layoutIcon(layoutFor(remembered("ernest.panel", "beside"))),
         "Open the shell", "icon-button", () => {
             openPanel(remembered("ernest.panel", "beside"));
             startSession();
         });
+    notify("The shell ended after " + spoken(session.client.limits.lifetime) +
+        " without a key; opening it starts a new one.", open);
+}
+
+// The notice at the window's bottom: a sentence, its buttons and one that
+// closes it.
+function notify(text, ...buttons) {
+    const sentence = document.createElement("span");
+    sentence.textContent = text;
     // Its own click closes the notice, as any click on the page does.
     const close = iconButton("x", "Close this notice", "icon-button", () => {});
-    panel.notice.replaceChildren(sentence, open, close);
+    panel.notice.replaceChildren(sentence, ...buttons, close);
 }
 
 function addNotice() {

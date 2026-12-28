@@ -99,6 +99,7 @@ checks() ->
      {"the sidebar beside the panel below", fun sidebar_below/1},
      {"a page printed with the panel open", fun printed/1},
      {"the warning and an expiry's notice", fun expiry/1},
+     {"a paste larger than the client takes", fun large_paste/1},
      {"the other ends", fun closes/1},
      {"a paste waits for the first output", fun waiting/1},
      {"a terminal or a client that does not load", fun unloaded/1},
@@ -762,6 +763,32 @@ expiry(#{page := Page, url := Url}) ->
     eval(Page, "panel.notice.append('x')"),
     key(Page, "Escape", 27),
     ?assertEqual(0, eval(Page, "document.querySelector('.notice').childElementCount")).
+
+%% docs/design/site.md *The live shell*, *A Paste*: a paste of more bytes
+%% than the client's limit is not sent, the notice says so with one icon,
+%% which closes it, and the session goes on: the warning stays, and the next
+%% paste is sent.
+large_paste(#{page := Page, url := Url}) ->
+    fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
+    eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
+    Session = start(Page),
+    until(Page, rows() ++ ".includes('session 1')"),
+    told(Page, Session, "told.warning(60000)"),
+    until(Page, "!document.querySelector('.panel-warning').hidden"),
+    eval(Page, "session.terminal.paste('x'.repeat(65536))"),
+    ?assertEqual(<<"The paste was not sent: it is larger than 65,536 bytes.">>,
+                 eval(Page, "document.querySelector('.notice span').textContent")),
+    ?assertEqual([<<"Close this notice">>],
+                 eval(Page, "[...document.querySelectorAll('.notice button')]"
+                            ".map((button) => button.getAttribute('aria-label'))")),
+    ?assertNot(eval(Page, "document.querySelector('.panel-warning').hidden")),
+    ?assertEqual(<<>>, eval(Page, stubbed(Session) ++ ".keys")),
+    eval(Page, "document.querySelector('.notice button').click()"),
+    ?assertEqual(0, eval(Page, "document.querySelector('.notice').childElementCount")),
+    eval(Page, "session.terminal.paste('y')"),
+    ?assertEqual(bracketed(<<"y">>), keys(Page, Session, <<"\e[201~">>)),
+    ?assert(eval(Page, "document.querySelector('.panel-warning').hidden")),
+    stop(Page, Session).
 
 %% docs/design/site.md *The live shell*, ernest-httpd's design
 %% *The client*: a session taken over is `taken over` and one unavailable
