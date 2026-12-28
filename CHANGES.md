@@ -2,7 +2,26 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
-## 0.17.2, unreleased
+## 0.17.2, 2026-12-29
+
+Ernest 0.17.2 is a patch of 0.17.1. It mends what the projects written in Ernest met on 0.17, it closes three holes, and it says two limits that a program on a network has to know. The language is 0.17's, and so is the type of each function the library exports.
+
+The three holes concern a program that shares its machine, or its network, with someone it does not trust:
+
+- Another user of the machine who may write a directory that the program reads could stop every call of `Fs` but `close` until the program was started again. Every release before this one has it. `Fs.open`, `read`, `write`, `append`, `copy` and `sync` now wait for no other process: Appendix E.17.
+- The same user could have a file of the program's own, a private key among them, given the permission bits of a file that the program copies into that directory. Releases from 0.3.0 have it: Appendix E.17.
+- `Tcp.connectTls` under `Verified` took a far end by an earlier connect of the same run, though that connect had verified it by another file of certificates. It took the same IP address and port over TLS 1.2. A far end given by its name was checked each time. Releases from 0.9.0 have it: Appendix E.18.
+
+The two limits are as before, and their pages now say them:
+
+- `Tcp.read` over TLS answers `Left(Closed)` for a far end that closed, and also for a connection that someone on the network cut. So a message carries its length, or a mark that ends it: Appendix E.18.
+- `Json.parse` holds up to about 350 bytes for each byte of the text while it reads. So a program refuses a long text it did not write before it parses it: Appendix G.6.
+
+A program written for 0.17.1 needs no change but to be built again, since `ern run`, `ern test` and `Code.load` refuse a compiled form another build of `ern` wrote. A test that compares the text of a failed `Test.equal` is the exception: over two tuples, or two lists of one length, the text now names the element. `make install` keeps the installed packages, and `ern install` builds them again. A node of 0.17.2 connects with one of 0.17.1 or 0.17.0, as patches of one minor do.
+
+To build Ernest, `make` now needs Erlang's header `erl_nif.h`. An OTP built from source has it, and Debian and Ubuntu keep it in the package `erlang-dev`.
+
+Until 1.0 a release may refuse a program the previous release accepted. The report of this release is what holds. What changed since 0.17.1 is the report's diff, `git diff v0.17.1 v0.17.2 -- report/`.
 
 What changed:
 
@@ -16,7 +35,6 @@ What changed:
 - A compiled module out of its place refused with the path it is to stand at, `ern run: other/main.erc is not at util.erc, the path of its namespace Util`: §11.2.
 - A control character in a path written as `\x1B` in every refusal of `ern build` and `ern test`, and in the refusal an attached shell repeats from its node. A module whose namespace is taken, and a test whose source is gone, wrote it as it is: §11.
 - A `.erc` whose interface holds a name with a control character taken for one another build of `ern` wrote. A build's error and `:browse` wrote the name as it is: §11.1.
-
 - A build of modules that name a library found nowhere looking the tree through once for the helps, where each module looked it through again: 500 such modules are refused in 0.8 s, where it took 5 s: §11.5.
 - A progress line that a program writes over in the shell keeping its styles, each once. A line written over by `\r\e[K` or by a color without a reset grew by that sequence at each print, so 800 prints took 2.6 s and 15 s, and take 0.1 s: §11.2.
 
