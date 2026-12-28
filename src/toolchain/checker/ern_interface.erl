@@ -41,19 +41,37 @@ read(Beam) ->
         {ok, Chunk} ->
             %% data alone, since a `.erc` may come from anywhere (ern_chunk),
             %% and a chunk of another format, or an interface of another
-            %% shape, a field of it no list of pairs, is another build's;
-            %% the values the fields hold are not checked
+            %% shape, a field of it no list of pairs, or with a name no
+            %% source holds, is another build's; the values the fields hold
+            %% are not checked otherwise
             try
                 {ok, #{format := ?FORMAT,
                        interface := {interface, _, _, _, _, _, _, _, _, _, _} = Written}
                      = Read} = ern_chunk:term(Chunk),
-                {ok, Read#{interface => interface(Written)}}
+                Interface = interface(Written),
+                true = ern_namespace:is_name(Interface#interface.namespace)
+                    andalso are_names_written(Interface),
+                {ok, Read#{interface => Interface}}
             catch _:_ ->
                 {error, "compiled by another build of ern"}
             end;
         _ ->
             {error, "not a compiled module"}
     end.
+
+%% Whether each name in the term, an atom wherever it stands, is one a
+%% diagnostic and the shell may write as it is
+%% (ern_namespace:is_segment_written/1).
+are_names_written(Atom) when is_atom(Atom) ->
+    ern_namespace:is_segment_written(Atom);
+are_names_written([Head | Tail]) ->
+    are_names_written(Head) andalso are_names_written(Tail);
+are_names_written(Tuple) when is_tuple(Tuple) ->
+    are_names_written(tuple_to_list(Tuple));
+are_names_written(Map) when is_map(Map) ->
+    are_names_written(maps:to_list(Map));
+are_names_written(_) ->
+    true.
 
 %% Report §11.2: the build of `ern` a chunk of this format or of another
 %% records, which a run names where it refuses the form; none where it

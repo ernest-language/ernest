@@ -9,10 +9,10 @@
 %% and a name of the host's as the host writes it.
 -module(ern_namespace).
 
--export([is_component/1, segment/1, component/1, namespace/1, module_path/1, path/1,
-         erlang_module/1, erlang_module_text/1, host_name_limit/0, host_name_text/2,
-         host_function_text/3, atom_text/1, unquoted_atom/1, text/1, printed_segment_text/1,
-         printed_segments/1, site_text/2, text_segments/1, text_segment/1]).
+-export([is_component/1, is_name/1, is_segment_written/1, segment/1, component/1, namespace/1,
+         module_path/1, path/1, erlang_module/1, erlang_module_text/1, host_name_limit/0,
+         host_name_text/2, host_function_text/3, atom_text/1, unquoted_atom/1, text/1,
+         printed_segment_text/1, printed_segments/1, site_text/2, text_segments/1, text_segment/1]).
 
 %% Whether a path component has the shape §11.1 asks of a module's file.
 -spec is_component(string()) -> boolean().
@@ -26,6 +26,21 @@ is_word(_) ->
 
 is_lower_or_digit(Char) ->
     (Char >= $a andalso Char =< $z) orelse (Char >= $0 andalso Char =< $9).
+
+%% Report §11: whether a term is a namespace or a qualified name, a list of
+%% segments, none with a character that every written value escapes
+%% (ern_literal:is_escaped/1): a name read from a file that may come from
+%% anywhere is written to a terminal as it is.
+-spec is_name(term()) -> boolean().
+is_name([Segment | Rest]) ->
+    is_atom(Segment) andalso is_segment_written(Segment) andalso is_name(Rest);
+is_name(Rest) ->
+    Rest =:= [].
+
+%% Whether an atom holds no such character.
+-spec is_segment_written(atom()) -> boolean().
+is_segment_written(Segment) ->
+    not lists:any(fun ern_literal:is_escaped/1, atom_to_list(Segment)).
 
 %% The namespace segment a component names, or error where it is no
 %% component.

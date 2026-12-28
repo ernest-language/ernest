@@ -1479,16 +1479,21 @@ read(Beam) ->
     end.
 
 %% The record a chunk holds, where its fields are the lists this build
-%% writes and each definition a #definition{}, or the error of a chunk of
-%% another version of the form.
+%% writes and each definition a #definition{} with a name and a hash, or the
+%% error of a chunk of another version of the form.
 read_recorded(#recorded{definitions = Definitions, foreign = Foreign, binding_order = Order}
               = Recorded) when is_list(Definitions), is_list(Foreign), is_list(Order) ->
-    case lists:all(fun(Definition) -> is_record(Definition, definition) end, Definitions) of
+    case lists:all(fun is_definition/1, Definitions) of
         true -> {ok, Recorded};
         false -> other_version()
     end;
 read_recorded(_) ->
     other_version().
+
+is_definition(#definition{qualified_name = QualifiedName, hash = Hash}) ->
+    ern_namespace:is_name(QualifiedName) andalso is_binary(Hash);
+is_definition(_) ->
+    false.
 
 %% The error of a chunk of another version of the form.
 other_version() ->

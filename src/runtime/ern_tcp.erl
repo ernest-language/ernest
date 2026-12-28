@@ -385,7 +385,7 @@ undecoded({CertificateFile, KeyFile}) ->
 %% host's, which may hold a key, is dropped.
 pem_entries(File) ->
     try
-        {ok, Pem} = file:read_file(File, [raw]),
+        {ok, Pem} = contents(File),
         {ok, public_key:pem_decode(Pem)}
     catch
         _:_ -> none
@@ -514,9 +514,14 @@ regular_file(Path) ->
 regular(File) ->
     case file:read_file_info(File, [raw]) of
         {ok, #file_info{type = regular}} -> {ok, File};
-        {ok, _} -> {error, ern_io:path_error(File, 'NotAFile')};
+        {ok, _} -> {error, file_error(File, not_regular)};
         {error, Error} -> {error, file_error(File, Error)}
     end.
+
+%% What such a file holds, opened as Fs opens one it reads, so that the open
+%% waits for no other process.
+contents(File) ->
+    ern_fs:read(unicode:characters_to_binary(File)).
 
 in_range(Port) ->
     Port >= 0 andalso Port =< 65535.
@@ -656,15 +661,19 @@ connecting({tls, Verification}, Host) ->
 %% certificate names a host through a wildcard, `*.example.test` naming
 %% `www.example.test`, as the host's match for HTTPS reads one, where the
 %% host's own match takes a name only as written. `Unverified` checks
-%% nothing. The host's ssl reads the file again as it checks, from its
+%% nothing.
+%%
+%% The host's ssl reads the file again as it checks, from its
 %% own cache of the file, which costs a handshake nothing once read. A
 %% file rewritten while a connection holds it, so that it no longer
 %% decodes, ends the host's ssl_manager as the cache reads it again, and
-%% the host's reports print the file (docs/otp_bugs.md, 48).
+%% the host's reports print the file (docs/otp_bugs.md, 48). No session is
+%% resumed, since over TLS 1.2 the host finds one by the far end's address
+%% and port alone, and would take a far end that another file checked.
 verification({'Verified', {'Path', Certificates}}, Reference) ->
     case authorities(Certificates) of
         {ok, File} ->
-            [{verify, verify_peer}, {cacertfile, File},
+            [{verify, verify_peer}, {cacertfile, File}, {reuse_sessions, false},
              {verify_fun, {fun verify/4, {File, Reference, unmet}}},
              {partial_chain, fun(Chain) -> pinned(Chain, File, Reference) end},
              {customize_hostname_check, [{match_fun, wildcards()}]}];
@@ -687,7 +696,7 @@ verification('Unverified', _) ->
 authorities(Path) ->
     case regular_file(Path) of
         {ok, File} ->
-            case file:read_file(File, [raw]) of
+            case contents(File) of
                 {ok, Pem} ->
                     case holds_a_certificate(Pem) of
                         true -> {ok, File};
@@ -892,7 +901,7 @@ wildcards() ->
 %% The certificates of the file, as sent, none where it can no longer be
 %% read or decoded.
 certificates_of(File) ->
-    try file:read_file(File, [raw]) of
+    try contents(File) of
         {ok, Pem} -> [Der || {'Certificate', Der, not_encrypted} <- public_key:pem_decode(Pem)];
         {error, _} -> []
     catch
@@ -2258,6 +2267,8 @@ readable(File) ->
 %% it.
 file_error(File, another_key) ->
     file_other(File, "not the certificate's key");
+file_error(File, not_regular) ->
+    ern_io:path_error(File, 'NotAFile');
 file_error(File, Reason) when is_atom(Reason) ->
     ern_io:path_error(File, ern_io:host_error(Reason, fun file:format_error/1));
 file_error(File, Reason) ->

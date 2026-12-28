@@ -4116,43 +4116,24 @@ interface_chunk(Beam) ->
     end.
 
 %% Report §11: whether what a compiled form records, which a job reads, is
-%% of the kinds a build of `ern` writes: its module's namespace, segments;
-%% its source's path, a text; that source's hash, bytes; the modules it
-%% uses, each a namespace and a hash; the definitions of theirs its forms
-%% reference, each a qualified name and a hash; and its interface's names,
-%% which a diagnostic and the shell write as they are, each of characters a
-%% source holds. One whose records are not is a form no job can read,
-%% another build's, since a .erc may come from anywhere.
-is_of_kind(#{interface := #interface{namespace = Namespace} = Interface} = Chunk) ->
-    is_segments(Namespace)
-        andalso is_written(Interface)
-        andalso is_text(maps:get(source_path, Chunk, <<>>))
+%% of the kinds a build of `ern` writes: its source's path, a text; that
+%% source's hash, bytes; the modules it uses, each a namespace and a hash;
+%% and the definitions of theirs its forms reference, each a qualified name
+%% and a hash. One whose records are not is a form no job can read, another
+%% build's, since a .erc may come from anywhere; so is one whose
+%% interface's names are not (ern_interface:read/1).
+is_of_kind(Chunk) ->
+    is_text(maps:get(source_path, Chunk, <<>>))
         andalso is_binary(maps:get(source_hash, Chunk, <<>>))
         andalso is_named_hashes(maps:get(deps, Chunk, []))
         andalso is_named_hashes(maps:get(references, Chunk, [])).
-
-is_segments([Segment | Rest]) -> is_atom(Segment) andalso is_segments(Rest);
-is_segments(Rest) -> Rest =:= [].
-
-%% Whether no name in the term, an atom wherever it stands, holds a
-%% character the job escapes (ern_literal:is_escaped/1).
-is_written(Atom) when is_atom(Atom) ->
-    not lists:any(fun ern_literal:is_escaped/1, atom_to_list(Atom));
-is_written([Head | Tail]) ->
-    is_written(Head) andalso is_written(Tail);
-is_written(Tuple) when is_tuple(Tuple) ->
-    is_written(tuple_to_list(Tuple));
-is_written(Map) when is_map(Map) ->
-    is_written(maps:to_list(Map));
-is_written(_) ->
-    true.
 
 is_text(Text) ->
     is_binary(Text) andalso is_list(unicode:characters_to_list(Text)).
 
 %% A list of pairs, each a name in segments and a hash.
 is_named_hashes([{Name, Hash} | Rest]) ->
-    is_segments(Name) andalso is_binary(Hash) andalso is_named_hashes(Rest);
+    ern_namespace:is_name(Name) andalso is_binary(Hash) andalso is_named_hashes(Rest);
 is_named_hashes(Rest) ->
     Rest =:= [].
 

@@ -63,7 +63,7 @@
          definitions/2, decoded/1, called/1, absent_binding/1, absent_binding/2, foreign/2,
          declared/1, declared/2, present/1, function/2, function_text/2, value_text/1, is_free/1,
          is_held/2, fresh_unit/1, made_beside/3, placement/4, running/1, hashes/1, doc_blocks/1,
-         is_unopened/1, binding_keys/1, nearing/0, nearing/1, limits_reached/2, counts/0]).
+         compiled_read/1, binding_keys/1, nearing/0, nearing/1, limits_reached/2, counts/0]).
 
 -include_lib("checker/include/ern_canonical.hrl").
 -include_lib("checker/include/ern_types.hrl").
@@ -1388,11 +1388,13 @@ doc_blocks({'Path', Path}) ->
             {'Left', Error}
     end.
 
-%% Appendix E.28: the bytes of the compiled module the path names, read as
+%% Appendix E.28: the bytes of a compiled module that a path names, read as
 %% Fs.read reads a file (ern_fs:read/1), or why there are none: a directory
 %% is no `.erc`, and anything else that is no regular file is not opened.
 %% They are read in a process of their own, since a kill of the calling
 %% process as it opened the file would leave the file open (ern_fs_open).
+%% No other process waits for the read meanwhile.
+-spec compiled_read(binary()) -> {ok, binary()} | {error, term()}.
 compiled_read(Path) ->
     Caller = erlang:self(),
     try erlang:spawn_monitor(fun() -> Caller ! {erlang:self(), ern_fs:read(Path)} end) of
@@ -1417,17 +1419,6 @@ compiled_answer(Reader, MonitorRef) ->
         end
     after
         ern_rt:left_foreign()
-    end.
-
-%% Appendix E.28: whether a path reaches, a link followed, what is neither
-%% a regular file nor a directory, a named pipe, a device or a socket,
-%% which `load` does not open, since its read may never end, and of which
-%% `hashes` and `docBlocks` answer as it does.
--spec is_unopened(file:name_all()) -> boolean().
-is_unopened(Path) ->
-    case file:read_file_info(Path, [raw]) of
-        {ok, #file_info{type = Type}} -> Type =/= regular andalso Type =/= directory;
-        {error, _} -> false
     end.
 
 %% Appendix E.28, E.1: a directory is no `.erc`; any other reason the host

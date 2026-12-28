@@ -50,7 +50,10 @@ What changed:
 - `Fs.copy` creating a file with its permission bits. It set them by the path after it had made the file. Someone who put a link there between the two gave the source's bits to a file of the program's own, such as a private key: Appendix E.17.
 - A file that `Fs.copy` creates in a directory with a default access list having the bits the list gives, as one that `Fs.write` creates has. It had those the mask leaves: Appendix E.17.
 - `Fs.copy` of a file onto itself always keeping its content. It emptied a file that the program may read and may write, but not both at once: Appendix E.17.
-- `Code.hashes` and `Code.docBlocks` waiting for no named pipe either: Appendix E.28.
+- `Code.load`, `Code.hashes` and `Code.docBlocks` waiting for no named pipe and no lease either: Appendix E.28.
+- `Tcp.connectTls` under `Verified` checking the far end's certificate at each connect. A connect over TLS 1.2 to an address and a port that an earlier connect of the run had verified resumed that connect's session, and the certificate was not checked against the file given, though it was another. A far end known by its name was checked each time: Appendix E.18.
+- `Tcp.connectTls` answering `Left(BadFile(text))` at once for a file of certificates that another process holds a lease on. It waited for the lease, past its milliseconds: Appendix E.18.
+- `Code.hashes` and `Code.docBlocks` answering `Left(Invalid)` for a `.erc` made so that a name in it is none. The calling process faulted: Appendix E.28.
 
 ### The library's pages
 

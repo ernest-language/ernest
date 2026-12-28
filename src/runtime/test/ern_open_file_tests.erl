@@ -841,9 +841,12 @@ opened_by(Caller, Self, Seen) ->
 %% report Appendix E.17: a file that another process holds a lease on,
 %% which the open breaks, answers `Left(Other("resource temporarily
 %% unavailable"))` and is not waited for, by each function that opens a
-%% file; and once the lease is let go it is read. Linux's alone. A
+%% file; and once the lease is let go it is read. So do `Code.hashes` and
+%% `Code.docBlocks` (Appendix E.28), and `Tcp.connectTls` of its file of
+%% certificates, `Left(BadFile(text))` (Appendix E.18). Linux's alone. A
 %% regression test: each open waited until the lease was given up, holding
-%% one of the host's threads for file work
+%% one of the host's threads for file work, and `connectTls` past its
+%% milliseconds
 leased_file_test_() ->
     case os:type() of
         {unix, linux} -> {timeout, 60, fun leased_file/0};
@@ -879,16 +882,31 @@ leased_file() ->
                                       Fs(write)(Leased, <<"x">>, 5000),
                                       Fs(append)(Leased, <<"x">>, 5000),
                                       Fs(copy)(Leased, Free, 5000), Fs(copy)(Free, Leased, 5000),
-                                      Fs(sync)(Leased, 5000)]}
+                                      Fs(sync)(Leased, 5000), ern_code:hashes(Leased),
+                                      ern_code:doc_blocks(Leased)]},
+                   Self ! {connected, connect_tls(Leased)}
                end, <<"main">>, ern_helpers:quiet()),
         true = erlang:port_command(Port, <<"x">>),
         receive {Port, {exit_status, Status}} -> ?assertEqual(0, Status) end,
         ok = ern_rt:run_main(fun() -> Self ! {let_go, Fs(read)(Leased, 5000)} end,
                              <<"main">>, ern_helpers:quiet()),
         Unavailable = {'Left', {'Other', <<"resource temporarily unavailable">>}},
-        ?assertEqual(lists:duplicate(7, Unavailable), ern_waits:wait(answered)),
+        ?assertEqual(lists:duplicate(9, Unavailable), ern_waits:wait(answered)),
+        {'Left', {'BadFile', Text}} = ern_waits:wait(connected),
+        ?assertMatch([_, <<"resource temporarily unavailable">>],
+                     binary:split(Text, <<"leased: ">>)),
         ?assertEqual({'Right', <<"abc">>}, ern_waits:wait(let_go))
     end).
+
+%% What a connect over TLS answers that checks the far end against the file
+%% at Path.
+connect_tls(Path) ->
+    Owner = self(),
+    ern_rt:call_forever(ern_rt:system_process(tcp),
+                        fun(Reply) ->
+                            {'ConnectTls', <<"127.0.0.1">>, 1, {'Verified', Path}, 5000, Owner,
+                             Reply}
+                        end).
 
 %% report Appendix E.17: an `open` that answered `Left(Timeout)` holds
 %% nothing. Every one of the host's schedulers of file work is held in a

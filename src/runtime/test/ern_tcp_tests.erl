@@ -5061,6 +5061,52 @@ rewritten_in_the_dial(Main, File, Text) ->
     ok = sys:resume(Manager),
     erlang:trace(Manager, false, ['receive']).
 
+%% report Appendix E.18: `Verified` checks the far end's certificate against
+%% its own file at each connect, though a connect of the same run to the
+%% same address and port, over TLS 1.2, has checked it against another file
+%% and the far end offers to resume that session. A regression test: the
+%% second connect resumed the session of the first, and its file was not
+%% read
+tls_verified_checks_at_each_connect_test() ->
+    #{ca := Ca, server := {Certificate, Key}, self_signed := {Another, _}} = pki(),
+    Self = self(),
+    ok = quietly(
+           fun() ->
+               {ok, _} = application:ensure_all_started(ssl),
+               {ok, Listener} = ssl:listen(0, [{ip, {127, 0, 0, 1}}, {active, false},
+                                               {certfile, Certificate}, {keyfile, Key},
+                                               {versions, ['tlsv1.2']}]),
+               {ok, {_, Port}} = ssl:sockname(Listener),
+               FarEnd = spawn_link(fun() -> taking_turns(Listener) end),
+               Self ! {checked, [ern_helpers:side(connected_once(FarEnd, Port, File))
+                                 || File <- [Ca, Ca, Another, Ca]]},
+               ssl:close(Listener)
+           end),
+    ?assertEqual(['Right', 'Right', 'Left', 'Right'], ern_waits:wait(checked)).
+
+%% The far end's side of one connection after another, each held until the
+%% connect is answered; it ends with its listener.
+taking_turns(Listener) ->
+    case ssl:transport_accept(Listener) of
+        {ok, Transport} ->
+            case ssl:handshake(Transport) of
+                {ok, Socket} ->
+                    receive answered -> ok end,
+                    ssl:close(Socket);
+                {error, _} ->
+                    receive answered -> ok end
+            end,
+            taking_turns(Listener);
+        {error, _} ->
+            ok
+    end.
+
+%% What a connect to the far end at Port, checked against File, answers.
+connected_once(FarEnd, Port, File) ->
+    Answer = connect_tls(<<"127.0.0.1">>, Port, verified(File), 5000),
+    FarEnd ! answered,
+    Answer.
+
 %% report Appendix E.18: `Verified` takes a far end whose own certificate
 %% the file holds, self-signed, a CA or not, as it takes one whose chain
 %% leads to a certificate the file holds; the host alone refuses every

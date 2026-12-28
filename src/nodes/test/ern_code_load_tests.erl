@@ -1840,7 +1840,9 @@ load_ground_test() ->
 %% Appendix E.28, Appendix H: each definition the `.erc` records, its
 %% qualified name and its hash in lowercase hexadecimal, in the module's
 %% order, a foreign declaration left out; NotFound for a path with no file
-%% and Invalid for a file that is no `.erc`
+%% and Invalid for a file that is no `.erc`, and for one with a definition
+%% whose name is no list of segments or holds an escape, a regression test:
+%% the first ended the calling process, and the second answered the name
 hashes_test() ->
     Dir = tmp(),
     File = write(Dir, "plug/shapes.ern",
@@ -1864,7 +1866,17 @@ hashes_test() ->
     ?assertEqual({'Right', Expected}, ern_code:hashes({'Path', list_to_binary(Erc)})),
     ?assertEqual({'Left', 'NotFound'},
                  ern_code:hashes({'Path', list_to_binary(filename:join(Dir, "none.erc"))})),
-    ?assertEqual({'Left', 'Invalid'}, ern_code:hashes({'Path', list_to_binary(File)})).
+    ?assertEqual({'Left', 'Invalid'}, ern_code:hashes({'Path', list_to_binary(File)})),
+    {ok, Beam} = file:read_file(Erc),
+    [begin
+         Renamed = fun({Version, #recorded{definitions = [First | Rest]} = Recorded}) ->
+                       {Version, Recorded#recorded{
+                                   definitions = [First#definition{qualified_name = Name}
+                                                  | Rest]}}
+                   end,
+         ok = file:write_file(Erc, ern_helpers:forge(Beam, "ErnC", Renamed)),
+         ?assertEqual({'Left', 'Invalid'}, ern_code:hashes({'Path', list_to_binary(Erc)}))
+     end || Name <- [42, ['Plug', 'a\e[31m']]].
 
 %% Appendix E.28, Appendix H, report §8.7: a top-level function's qualified
 %% name is in its form, so two functions of one body are two definitions
@@ -1997,8 +2009,10 @@ doc_blocks_test() ->
 %% Appendix E.28: a program reads a module's doc blocks, which it answers
 %% as `DocBlock` values; NotFound for a path with no file, Invalid for a
 %% file that is no `.erc` and for one whose documentation is of another
-%% shape, an earlier `ern`'s that records no line, and NotAFile for a
-%% named pipe and a device, which it does not open
+%% shape, an earlier `ern`'s that records no line, or whose namespace is no
+%% list of segments or holds an escape, and NotAFile for a named pipe and a
+%% device, which it does not open. A regression test: the first namespace
+%% ended the calling process, and the second was answered
 doc_blocks_answers_test() ->
     Dir = tmp(),
     Source = write(Dir, "plug/leaf.ern", "/// A leaf.\nexport let word : String = \"leaf\"\n"),
@@ -2025,6 +2039,13 @@ doc_blocks_answers_test() ->
     ?assertEqual([{'Left', 'NotFound'}, {'Left', 'Invalid'}, {'Left', 'Invalid'}],
                  [ern_code:doc_blocks({'Path', list_to_binary(Path)})
                   || Path <- [filename:join(Dir, "none.erc"), Source, Older]]),
+    [begin
+         Renamed = fun(#{interface := Interface} = Chunk) ->
+                       Chunk#{interface => setelement(2, Interface, Namespace)}
+                   end,
+         ok = file:write_file(Older, ern_helpers:forge(Bytes, Renamed)),
+         ?assertEqual({'Left', 'Invalid'}, ern_code:doc_blocks({'Path', list_to_binary(Older)}))
+     end || Namespace <- [42, ['Plug', 'a\e[31m']]],
     ?assertEqual([{'Left', 'NotAFile'}, {'Left', 'NotAFile'}, {'Left', 'Invalid'}],
                  [ern_code:doc_blocks({'Path', list_to_binary(Path)}) || Path <- unopened(tmp())]).
 

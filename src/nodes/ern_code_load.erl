@@ -127,14 +127,13 @@ cannot(#found{namespace = Namespace}, Reason) ->
 %% is `NotFound`, asked of the path as it was given, since the one made
 %% absolute has lost what the host refuses, the empty path and a slash
 %% after a file's name; one that names a named pipe, a device or a socket
-%% is `NotAFile`, and is not opened; a module of the reach is found where a
+%% is `NotAFile` (found/2); a module of the reach is found where a
 %% regular file stands (compiled_file/2). Report §11.9: a module at a named
 %% package's namespace outside that package's build, and one in a named
 %% package's build at another namespace, is `Invalid`.
 reach(Path, Given) ->
     names_a_file(Path) orelse refuse('NotFound'),
     File = ern_job:absolute(unicode:characters_to_list(Path)),
-    ern_code:is_unopened(File) andalso refuse('NotAFile'),
     #found{namespace = Namespace} = Module = found(File, any),
     Root = root(File, Namespace),
     ern_build:form_out_of_place(File, Namespace, Given) =:= none orelse refuse('Invalid'),
@@ -219,14 +218,12 @@ compiled_file(Namespace, LoadPath) ->
 %% each of its definitions its hash, compiled against the standard
 %% library the node holds, and whose code the host will load as the
 %% module's unit (§11), asked here and not at the load, which may make the
-%% unit from its forms instead (place/2); else `Invalid`. A path that
-%% names no file is `NotFound`, and a file the host cannot read its reason
-%% (Appendix E.1).
+%% unit from its forms instead (place/2); else `Invalid`. The file is read
+%% and refused as `hashes` reads one (ern_code:compiled_read/1).
 found(File, Expected) ->
-    Beam = case file:read_file(File) of
+    Beam = case ern_code:compiled_read(unicode:characters_to_binary(File)) of
                {ok, Bytes} -> Bytes;
-               {error, eisdir} -> refuse('Invalid');
-               {error, Error} -> refuse(ern_io:host_error(Error, fun file:format_error/1))
+               {error, Error} -> refuse(Error)
            end,
     case {ern_build:interface_chunk(Beam), ern_canonical:read(Beam)} of
         {{ok, #{interface := #interface{namespace = Namespace}} = Chunk},
