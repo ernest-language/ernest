@@ -489,6 +489,31 @@ main:has(> .home-intro) {
     color: var(--muted);
 }
 
+/* The Examples door's cube: 46 frames side by side, which mask a green of
+   the theme's. It turns there and back without end, and stands still for a
+   visitor who asks for less motion. */
+.cube {
+    background: #0b6b1f;
+    mask: url("/assets/img/cube.webp") 44.4444% 0 / 4600% 100% no-repeat;
+}
+
+@media (prefers-color-scheme: dark) {
+    .cube {
+        background: #4dff5a;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .cube {
+        animation: cube 3.22s steps(46, jump-none) infinite alternate;
+    }
+}
+
+@keyframes cube {
+    from { mask-position: 0 0; }
+    to { mask-position: 100% 0; }
+}
+
 
 /* Code, its blocks and their tools
    ---------------------------------------------------------------------- */
