@@ -186,3 +186,10 @@ listing, no type of the standard library's, not the form's version and not the p
 - **435. An address's bytes as text** (#197). `Tcp.ipAddress` reads an address's text as its bytes,
   and nothing writes them back (Appendix E.18). To decide with the user: that `Tcp` gains the
   inverse, which is recommended, `None` for a count other than 4 or 16.
+- **436. A TLS listener reads its own two files.** The host reads them, through its one file
+  server and at most every 2 minutes, and a named pipe put in a file's place holds that server
+  (`docs/known_issues.md`, *`Tcp` and TLS*). The runtime reads the pair by `ern_fs:read/1` at
+  each handshake and gives the host what it decoded, under a listener opened so. Probed: a
+  connection takes 2 ms either way. E.18 then has a listener serve a new pair at the next
+  handshake, and its sentence on who is trusted goes. Decided 2026-12-28 (the log's *The
+  Runtime Read for Its Safety*).

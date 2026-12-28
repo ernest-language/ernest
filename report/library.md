@@ -775,6 +775,8 @@ A key is found not to be the certificate's where the key of the file's first cer
 
 The host looks at the two files every 2 minutes, and reads one modified since its last look, or one it cannot find, again at the next handshake: a listener serves a pair written over its files within 2 minutes, with no restart. A file it could not read is read again at each handshake until it can be. A pair so read is not checked, and one that is not one fails each handshake. A file the host then cannot read or refuses fails each handshake as it begins, and the far end reads the connection's close. Such a handshake fails with what `listenTls` answers for the file, `Left(BadFile("key.pem: permission denied"))` among them, and no other failed handshake answers `BadFile`; where both files are wrong, the answer names one of them.
 
+Whoever may write the directory of either file is trusted with the whole program. A named pipe put in a file's place holds the host's reading of it, and with it the listener and other calls of `Fs`.
+
 A socket `accept` answers on such a listener is accepted before its handshake, which runs in the socket's own process:
 
 - the first read or `write` waits for it within its own milliseconds, a `Left(Timeout)` leaving the handshake under way;
