@@ -693,13 +693,13 @@ A request the table of processes leaves no room to serve answers as §12.5 says.
 
 A relative path names a file under the working directory, `Os.workingDirectory` (Appendix E.23). A path that holds U+0000 names no file, and each function answers `Left(Invalid)` for it, before any other answer but that of a wait given 0. An empty path names no file, and each function answers `Left(NotFound)` for it. A time is as E.0 shape rule 8 says. `read`, `open`, `write`, and `copy` work on regular files: a path that names anything else, a directory, a named pipe, a device, or a socket, answers `Left(NotAFile)`. `append` works on a regular file and on a device, a terminal among them, and answers `Left(NotAFile)` for a directory, a named pipe, or a socket. `list` works on a directory, and answers `Left(NotAFile)` for a path that names anything else.
 
-`read`, `open`, `write`, `append`, `copy` and `sync` look at what a path names before they open the file, and look again at what they have opened. Where another process has changed the path between the two looks, and it names what the function does not work on, the answer is `Left(NotAFile)`.
+`read`, `open`, `write`, `append`, `copy` and `sync` look at what a path names before they open the file, and look again at what they have opened. Where another process has changed the path between the two looks, and it names what the function does not work on, the answer is `Left(NotAFile)`. A terminal they open does not become the program's controlling terminal.
 
-No function waits for another process to open a named pipe, to give up a lease it holds on a file, or to read a terminal. The answer is `Left(Other("resource temporarily unavailable"))` for:
+No function waits for another process to open a named pipe, to give up a lease on a file, as a file server takes one on Linux, or to read a terminal. The answer is `Left(Other("resource temporarily unavailable"))` for:
 
-- an open that another process's lease forbids, on Linux, where the kernel then asks the holder to give the lease up;
-- a read of a file of the kernel's that has nothing to give yet;
-- an `append` to a terminal that has no room for all the bytes, or that another process writes to at that moment. The terminal has then taken the first of the bytes, or none. A long `append` may answer so on any terminal.
+- an open that another process's lease forbids, where the kernel then asks the holder to give the lease up;
+- a read of a file of the kernel's, as one under `/sys`, that has nothing to give yet;
+- an `append` to a terminal that has no room for all the bytes, or that another process writes to at that moment. The terminal has then taken the first of the bytes, or none, and the answer does not say which. A long `append` may answer so on any terminal. `Io.println` writes to the program's own terminal and waits for it (§12.1).
 
 A path that names anything but a directory by a segment before its last, or by its last followed by a separator, leads to nothing: `index.html/x`, `index.html/x/y` and `index.html/` where `index.html` is a regular file. Each function answers `Left(NotFound)` for it, as for a path that names nothing. So does a path through a loop of links, as a link that leads nowhere is answered. The functions that make an entry are the exception where a separator ends the path, `index.html/`: there `makeDir`, `makeSymlink` and `makeHardLink` answer `Left(Exists)`, and `makeFile` answers `Left(NotAFile)`. `write`, `append`, `makeFile` and `copy` answer `Left(NotAFile)` too for such a path whose name nothing has, `new.html/`.
 
@@ -707,15 +707,15 @@ A path with a name longer than the host holds, or longer as a whole than the hos
 
 The path `write` and `append` take, and the second path of `copy`, may name nothing, and the file is then created. A file is created with the permission bits the host's mask leaves of `0o666`. A file that `copy` creates is created with the bits the mask leaves of the source's bits below `0o1000`. In a directory with a default access list, the list takes the mask's place.
 
-`write` empties the file it writes over before it writes the bytes. A write that fails after that leaves the beginning of the new bytes, or no bytes, and nothing of the old. One that answered `Left(Timeout)` may leave the same until it has taken place. A program that must keep the old file until the new one is whole writes another beside it and renames it over the first.
+`write` empties the file it writes over before it writes the bytes. A write that fails after that leaves the beginning of the new bytes, or no bytes, and nothing of the old. A write that answered `Left(Timeout)` may still be under way, and until it is done the file may hold the same. A program that must keep the old file until the new one is whole writes another beside it and renames it over the first.
 
-A file `copy` writes over keeps its own permission bits. A `copy` of a file onto itself, by one path or by two, answers `Right(Unit)`, and the file keeps its content. What a copy that fails leaves at its second path is unspecified.
+A file `copy` writes over keeps its own permission bits. A `copy` of a file onto itself, by one path or by two, leaves the file as it is, and answers `Right(Unit)` where the program may both read and write it. What a copy that fails leaves at its second path is unspecified.
 
 A function follows the symbolic links of the paths it is given, with these exceptions for a link that a path's last segment names. `remove`, `rename` and `readLink` act on the link itself. `makeHardLink` answers `Left(NotAFile)` where its second path names a link. `makeSymlink`, `makeHardLink`, `makeFile` and `makeDir` answer `Left(Exists)` where the path they make names a link that leads nowhere. `list` describes each entry as it is, a link as a `Link`. Each `Other` in an answer here is `Io.Error`'s, which says why, and not `Kind`'s, which is a kind of entry.
 
 `sync(path, ms)` answers once the host has written to the disk what `path` names holds, as the host's sync of the path opened anew does: a regular file's bytes, or a directory's entries, a file made in it, renamed into it or removed from it among them. It answers `Left(NotAFile)` for a path that names anything else. No other function waits for the disk: what one has done may be lost with the machine's power until a `sync` has answered. `sync` promises no more than the disk keeps.
 
-`makeSymlink`, `makeHardLink` and `makeFile` answer `Left(Exists)` where the path they make names something. `readLink` answers `Right(None)` for a path that names anything but a link, and `Left(NotUtf8(target))` for a link whose target is not UTF-8. `makeHardLink` makes a second name for a regular file: a second path that names anything else, a link among them, answers `Left(NotAFile)`. It looks at that path once, before it makes the name, so where another process changes the path meanwhile, the name is made for what the path then names. `makeDir` alone of the functions that make an entry answers `Right(Unit)` where its path names a directory.
+`makeSymlink`, `makeHardLink` and `makeFile` answer `Left(Exists)` where the path they make names something. `readLink` answers `Right(None)` for a path that names anything but a link, and `Left(NotUtf8(target))` for a link whose target is not UTF-8. `makeHardLink` makes a second name for a regular file: a second path that names anything else, a link among them, answers `Left(NotAFile)`. It looks at that path once, before it makes the name, so where another process changes the path after the look, the new name is one for what the path names as it is made. `makeDir` alone of the functions that make an entry answers `Right(Unit)` where its path names a directory.
 
 `makeTempDir` makes a directory in the host's directory for temporary files, the one `TMPDIR` names where `Os.getEnv` reads it set and not empty (Appendix E.23), and `/tmp` where it does not. `makeTempDir` faults its caller where `TMPDIR` is not UTF-8, as `Os.getEnv` does (Appendix E.23). The directory's name is `ern-` and sixteen lowercase hexadecimal digits drawn at random, drawn again where an entry has that name. It is made as `makeDir` makes a directory, and its path, the temporary directory's path joined with its name, is answered once its mode is set to `0o700`, and it holds nothing then. It stays until the program removes it. A directory that another wrote into as it was made is left with its entry, and a new name is drawn.
 
@@ -781,7 +781,7 @@ A key is found not to be the certificate's where the key of the file's first cer
 
 The host looks at the two files every 2 minutes, and reads one modified since its last look, or one it cannot find, again at the next handshake: a listener serves a pair written over its files within 2 minutes, with no restart. A file it could not read is read again at each handshake until it can be. A pair so read is not checked, and one that is not one fails each handshake. A file the host then cannot read or refuses fails each handshake as it begins, and the far end reads the connection's close. Such a handshake fails with what `listenTls` answers for the file, `Left(BadFile("key.pem: permission denied"))` among them, and no other failed handshake answers `BadFile`; where both files are wrong, the answer names one of them.
 
-Whoever may write the directory of either file is trusted with the whole program. A named pipe put in a file's place holds the host's reading of it, and with it the listener and other calls of `Fs`.
+Whoever may write the directory of either file is trusted with the whole program. The host reads the two files, and waits for another process where `Fs` does not (E.17): `listenTls` waits for a lease on one. A named pipe put in a file's place holds the listener for good. Its `accept` then gives no answer, whatever time it was given, and some calls of `Fs`, `list` among them, answer `Left(Timeout)`.
 
 A socket `accept` answers on such a listener is accepted before its handshake, which runs in the socket's own process:
 
@@ -831,9 +831,9 @@ As a socket ends, what has arrived and the program has not read is dropped, over
 
 A program whose far end may have sent bytes it has not read reads them before it closes, until `Left(Closed)` or a time of its own. Over TLS a far end that has read the record that ends the connection has read every byte, and what it sends after, its own closing record among it, arrives after the host's socket has closed and resets the connection, which costs it nothing.
 
-A far end that takes those bytes reads the connection's close straight after the last of them, over TLS with the record that ends the connection. A `close` answers as the host's socket closes.
+A far end that takes the bytes the host holds for the socket reads the connection's close straight after the last of them, over TLS with the record that ends the connection. A `close` answers as the host's socket closes.
 
-A socket has no end of its sending side alone. A far end that reads to the connection's end waits until the program closes the socket, also while the program still reads. A far end that is told the length of what it is sent, or is sent it in parts whose last is marked, does not wait.
+A socket has no end of its sending side alone. A far end that reads to the connection's end waits until the program closes the socket, however long the program goes on reading. A far end that is told the length of what it is sent, or is sent it in parts whose last is marked, does not wait.
 
 Where the table of processes has no room for a process made as the socket ends (§12.5), the socket closes with a linger of no time: what the far end has not taken is dropped, and the connection reset.
 
@@ -908,7 +908,7 @@ A `Bytes` is a container read through `toList`, which gives each octet as an `In
 
 The primitives are `size`, `toList` and `fromHex`, and functions of the host's beneath `fromList`, `toHex`, `indexOf`, `splitOnce`, `split`, `replace`, `repeat`, and `join`, private to the module (E.0 rule 1); the rest is written over them and with the bit syntax, `get` and `slice` among them. `fromHex` answers the host's raise as `None` (§10). `toHex` writes lower case, and `Int.toStringBase` upper (E.8). Of the functions `String` has for text, `Bytes` has `slice`, `drop`, `indexOf`, `lastIndexOf`, `startsWith`, `endsWith`, `split`, `splitOnce`, `replace`, `join` and `repeat`, for octets, under the same names.
 
-A part of a `Bytes`, as `slice` or `split` answers or a pattern binds (§5.11), keeps the whole in memory as long as the part is held. The host copies a short part, which keeps nothing else. `Bytes.repeat(part, 1)` answers the same octets in memory of their own. A part of a `String` keeps the whole in the same way, and `String.repeat(part, 1)` copies it.
+A part of a `Bytes`, as `slice` or `split` answers or a pattern binds (§5.11), keeps the whole in memory as long as the part is held. The host copies a part that is short, and such a part keeps nothing else in memory. `Bytes.repeat(part, 1)` answers the same octets in memory of their own. A part of a `String` keeps the whole in the same way, and `String.repeat(part, 1)` copies it.
 
 ```
 Bytes.size : (Bytes) -> Int // octets
@@ -1081,7 +1081,7 @@ A program may start after the process that called `start`, `startTerminal` or `r
 
 A program is killed by the host's kill signal, which no program handles, sent to the program and to its process group at once, with no signal before it. It is killed so when the Ernest program ends too, however that ends, the runtime's own kill by the host among the ways.
 
-`write(program, bytes, ms)` answers `Right(Unit)` once the program has taken the bytes, and waits while it is behind, at most `ms` milliseconds. A `Left(Timeout)` does not undo the write: its bytes wait, after those written before, until the program takes them or ends, and nothing bounds what waits so. A program that gave a write too short a time waits for its bytes with a write of no bytes, which answers `Right(Unit)` once the program has taken all that was written before it. Under a terminal a write is answered once the terminal has taken the bytes, whether or not the program has read them, and in the terminal's ordinary mode a line longer than the terminal holds loses its end.
+`write(program, bytes, ms)` answers `Right(Unit)` once the program has taken the bytes, and waits while it is behind, at most `ms` milliseconds. A `Left(Timeout)` does not undo the write: its bytes wait, after those written before, until the program takes them or ends, and nothing bounds what waits so. After a write that answered `Left(Timeout)`, a write of no bytes waits for those bytes: it answers `Right(Unit)` once the program has taken all that was written before it. Under a terminal a write is answered once the terminal has taken the bytes, whether or not the program has read them, and in the terminal's ordinary mode a line longer than the terminal holds loses its end.
 
 A write after `closeInput`, once the program has exited, or once no process holds its standard input open, answers `Left(Closed)`, and its bytes are dropped. A write of no bytes sends the program nothing, and may answer `Right(Unit)` where no process holds its standard input open.
 
@@ -1312,7 +1312,7 @@ A node's code after its start (§8.7, §11.2): a compiled module loaded by the p
 - that holds a module at the namespace of a library's module, its source outside that library's source root (§11.1), where a module of a library or of a named package that the run takes depends on the library's module, the run being a job, a session or a node as §4.2 says;
 - that is a directory or a file at a module's path that holds another module (§11.2).
 
-`load`, `hashes` and `docBlocks` answer `Left(NotAFile)` for a path that names a named pipe, a device or a socket, as `Fs.read` does (Appendix E.1), and do not open it. `hashes` and `docBlocks` answer `Left(Invalid)` for a directory, as `load` does. `load` answers `Left(NotFound)` for a path with no file or a module it depends on that the load path lacks, and the host's error for a file the host cannot read (Appendix E.1).
+`load`, `hashes` and `docBlocks` answer `Left(NotAFile)` for a path that names a named pipe, a device or a socket, as `Fs.read` does (Appendix E.1), and do not open it. They answer `Left(Other("resource temporarily unavailable"))` where `Fs.read` answers so (Appendix E.17). `hashes` and `docBlocks` answer `Left(Invalid)` for a directory, as `load` does. `load` answers `Left(NotFound)` for a path with no file or a module it depends on that the load path lacks, and the host's error for a file the host cannot read (Appendix E.1).
 
 A module it depends on whose file is one that the list above refuses answers `Left(Invalid)` as the file given does. A directory, a named pipe, a device or a socket at such a module's path is no file there, and the load path lacks the module.
 

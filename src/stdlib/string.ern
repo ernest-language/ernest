@@ -16,6 +16,11 @@
 //! the line feed in it, so a text from Windows splits at `"\n"` into lines
 //! that each end in `"\r"`.
 //!
+//! **A part keeps the whole.** A part, as `slice` or `split` answers one, keeps
+//! the whole string in memory as long as the part is held, unless the part is
+//! short. A program that keeps a word or two of each long text it reads keeps a
+//! copy of them, `String.repeat(part, 1)`.
+//!
 //! **Chars.** `toList` gives the string's `Char`s, one Unicode scalar value
 //! each, and `fromList` builds a string from them. A grapheme may be several
 //! `Char`s, and `graphemes` gives the graphemes themselves.

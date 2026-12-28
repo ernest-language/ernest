@@ -8,16 +8,23 @@ Ernest 0.17.2 is a patch of 0.17.1. It mends what the projects written in Ernest
 
 The three holes concern a program that shares its machine, or its network, with someone it does not trust:
 
-- Another user of the machine who may write a directory that the program reads could stop every call of `Fs` but `close` until the program was started again. Every release before this one has it. `Fs.open`, `read`, `write`, `append`, `copy` and `sync` now wait for no other process: Appendix E.17.
-- The same user could have a file of the program's own, a private key among them, given the permission bits of a file that the program copies into that directory. Releases from 0.3.0 have it: Appendix E.17.
-- `Tcp.connectTls` under `Verified` took a far end by an earlier connect of the same run, though that connect had verified it by another file of certificates. It took the same IP address and port over TLS 1.2. A far end given by its name was checked each time. Releases from 0.9.0 have it: Appendix E.18.
+- One concerns a program that reads or writes files in a directory where another user of the machine may write. That user could stop every call of `Fs` but `close` until the program was started again. Every release before this one has it: Appendix E.17.
+- One concerns a program that copies files into such a directory with `Fs.copy`. That user could make the copy's permission bits land on another file of the program's own, a private key among them, which others could then read. Releases from 0.3.0 have it: Appendix E.17.
+- One concerns a program that connects with `Tcp.connectTls` under `Verified`, twice in one run, to one IP address and port, with two different files of certificates. Over TLS 1.2 the second connect could resume the first one's session, and the far end was not checked against the second file. A far end given by its name was checked each time. Releases from 0.9.0 have it: Appendix E.18.
+
+Installing 0.17.2, building the program again and starting it closes all three, with no change of its source.
 
 The two limits are as before, and their pages now say them:
 
 - `Tcp.read` over TLS answers `Left(Closed)` for a far end that closed, and also for a connection that someone on the network cut. So a message carries its length, or a mark that ends it: Appendix E.18.
-- `Json.parse` holds up to about 350 bytes for each byte of the text while it reads. So a program refuses a long text it did not write before it parses it: Appendix G.6.
+- `Json.parse` holds up to about 350 bytes for each byte of the text while it reads. So a program refuses a long text it did not write before it parses it: the page of `Json.parse`, Appendix G.6.
 
-A program written for 0.17.1 needs no change but to be built again, since `ern run`, `ern test` and `Code.load` refuse a compiled form another build of `ern` wrote. A test that compares the text of a failed `Test.equal` is the exception: over two tuples, or two lists of one length, the text now names the element. `make install` keeps the installed packages, and `ern install` builds them again. A node of 0.17.2 connects with one of 0.17.1 or 0.17.0, as patches of one minor do.
+A program written for 0.17.1 is built again, since `ern run`, `ern test` and `Code.load` refuse a compiled form another build of `ern` wrote. Its source needs no change, with two exceptions:
+
+- A program that writes to a terminal with `Fs.append` now gets `Left(Other("resource temporarily unavailable"))` where the terminal has no room for the bytes, or another process writes to it. 0.17.1 waited. `Io.println` still waits for the program's own terminal: Appendix E.17.
+- A test that compares the text of a failed `Test.equal` may meet another text. Over two tuples, or two lists of one length, it names the element. Of two texts that share one character it no longer says `differing at character 2`: Appendix E.24.
+
+`make install` keeps the installed packages, and `ern install` builds them again. A node of 0.17.2 connects with one of 0.17.1 or 0.17.0, as patches of one minor do.
 
 To build Ernest, `make` now needs Erlang's header `erl_nif.h`. An OTP built from source has it, and Debian and Ubuntu keep it in the package `erlang-dev`.
 
@@ -36,7 +43,7 @@ What changed:
 - A control character in a path written as `\x1B` in every refusal of `ern build` and `ern test`, and in the refusal an attached shell repeats from its node. A module whose namespace is taken, and a test whose source is gone, wrote it as it is: §11.
 - A `.erc` whose interface holds a name with a control character taken for one another build of `ern` wrote. A build's error and `:browse` wrote the name as it is: §11.1.
 - A build of modules that name a library found nowhere looking the tree through once for the helps, where each module looked it through again: 500 such modules are refused in 0.8 s, where it took 5 s: §11.5.
-- A progress line that a program writes over in the shell keeping its styles, each once. A line written over by `\r\e[K` or by a color without a reset grew by that sequence at each print, so 800 prints took 2.6 s and 15 s, and take 0.1 s: §11.2.
+- A progress line that a program writes over in the shell keeping its styles, each once. A line written over by `\r\e[K` or by a color without a reset grew by that sequence at each print, so 800 prints of the first took 2.6 s and of the second 15 s. Both take 0.1 s: §11.2.
 
 ### Packages and the installation
 
@@ -44,7 +51,7 @@ What changed:
 - `ern install` naming each file at the top of a package's directory that it leaves out since not every user may read it, a `LICENSE` among them. It said nothing: §11.9.
 - `ern install` saying that it put a package in place of another at the same version, where the files are not the same, `ern install: epx 0.3.0 is installed in place of another 0.3.0`. It said nothing: §11.9.
 - `ern install` of an installed package's directory without its `src` refused for that alone. A second line called the package's own `.beam` another package's: §11.9.
-- An application that an option and a package both hold refused with the way out, `leave out --libs-dir erl, or take epx out of it`, and a package that `ern install` entered called the installed package: §11.9.
+- The refusal of an application that both an option and a package hold naming the way out, `leave out --libs-dir erl, or take epx out of it`, and a package that `ern install` entered called the installed package: §11.9.
 - `make install` writing the installation whole where `lib/ernest` was removed by hand and the link `bin/ern` was not. It stopped at `ln: failed to create symbolic link`, with half the tree written: §11.9.
 - `make` needing Erlang's header `erl_nif.h`, for a second part in C, the library that `Fs` opens a file through. An OTP built from source has it, and Debian and Ubuntu keep it in the package `erlang-dev`, which their `erlang` brings. Where it is missing, `make` says so: Appendix E.17.
 - `ern` starting through a link to the directory it stands in, and saying that its tree holds no build where none does, as in a checkout before `make`. Both ended in a fault of the host's boot: §11.
@@ -64,17 +71,17 @@ What changed:
 ### The library
 
 - `Fs.open`, `read`, `write`, `append`, `copy` and `sync` waiting for no other process to open a named pipe. One that another process puts at the path as the function opens it answers `Left(NotAFile)`. Someone who may write a directory that a program reads could stop every call of `Fs` but `close` so, until the program was started again: Appendix E.17.
-- The same functions answering `Left(Other("resource temporarily unavailable"))` at once for a file that another process holds a lease on, as a file server on Linux does. They waited until the lease was given up, with the same effect: Appendix E.17.
+- The same functions answering `Left(Other("resource temporarily unavailable"))` at once for a file that another process holds a lease on, as a file server on Linux does. They waited for the lease, up to the kernel's 45 seconds for each: Appendix E.17.
 - A read of a file of the kernel's that has nothing to give yet, such as `/sys/kernel/security/apparmor/revision`, answering the same at once. It waited, so that a link to such a file in a directory a program reads had the same effect: Appendix E.17.
 - `Fs.append` to a terminal answering the same where the terminal has no room for all the bytes, or another process writes to it at that moment. The terminal has then taken the first of the bytes, or none. It waited until someone read the terminal, with the same effect. A program whose processes append to one terminal at once meets it with short lines, and an append of more than some 19 KB may stop partway on any terminal. `Io.println` is as before: Appendix E.17.
-- A terminal that another process puts at a path as `Fs` opens it no longer made the program's own. A program that a service manager started ended when that terminal was closed: §8.6, Appendix E.17.
+- A terminal that another process puts at a path as `Fs` opens it no longer becoming the program's controlling terminal. A program that a service manager started ended when that terminal was closed: Appendix E.17.
 - `Fs.copy` creating a file with its permission bits. It set them by the path after it had made the file. Someone who put a link there between the two gave the source's bits to a file of the program's own, such as a private key: Appendix E.17.
 - A file that `Fs.copy` creates in a directory with a default access list having the bits the list gives, as one that `Fs.write` creates has. It had those the mask leaves: Appendix E.17.
-- `Fs.copy` of a file onto itself always keeping its content. It emptied a file that the program may read and may write, but not both at once: Appendix E.17.
+- `Fs.copy` of a file onto itself always keeping its content. It emptied one that the host opens to read and opens to write, and refuses to open for both at once: Appendix E.17.
 - `Code.load`, `Code.hashes` and `Code.docBlocks` waiting for no named pipe and no lease either: Appendix E.28.
 - `Tcp.connectTls` under `Verified` checking the far end's certificate at each connect. A connect over TLS 1.2 to an address and a port that an earlier connect of the run had verified resumed that connect's session, and the certificate was not checked against the file given, though it was another. A far end known by its name was checked each time: Appendix E.18.
-- `Tcp.connectTls` answering `Left(BadFile(text))` at once for a file of certificates that another process holds a lease on. It waited for the lease, past its milliseconds: Appendix E.18.
-- `Code.hashes` and `Code.docBlocks` answering `Left(Invalid)` for a `.erc` made so that a name in it is none. The calling process faulted: Appendix E.28.
+- `Tcp.connectTls` answering `Left(BadFile(text))` at once for a file of certificates that another process holds a lease on. It waited for the lease, past its milliseconds: Appendix E.17, E.18.
+- `Code.hashes` and `Code.docBlocks` answering `Left(Invalid)` for a `.erc` that someone has altered so that a name in it is no name. The calling process faulted: Appendix E.28.
 
 ### The library's pages
 
@@ -85,13 +92,14 @@ What each function does is as before, and its page says more.
 - `Tcp.read`: over TLS, what arrived just before the far end's reset may be lost. The report had promised it: Appendix E.18.
 - `Tcp.read`: over TLS, a connection that someone on the network cut is read as one that the far end closed, `Left(Closed)`, so a message carries its length or a mark that ends it: Appendix E.18.
 - `Tcp.close`: a socket cannot end its sending side alone, and what that costs a far end that reads to the connection's end: Appendix E.18.
-- `Tcp.remote`: it does not wait for a handshake, and answers `Left(Closed)` where one has failed. A certificate's or a key's file that could not be read is read again at each handshake: Appendix E.18.
+- `Tcp.remote`: it does not wait for a handshake, and may answer `Left(Closed)` where one has failed: Appendix E.18.
+- `Tcp.listenTls`: a certificate's or a key's file that could not be read is read again at each handshake. Who may write the directory of the two files is trusted with the whole program: Appendix E.18.
 - `Os.start`: the program has the ambient capabilities `ern` was started with, and a process it put in another group is not killed with it: Appendix E.23.
 - `Os.write`: after a write that timed out, one write of no bytes waits until the program has taken what was written: Appendix E.23.
 - `Bytes` and `String`: a part keeps the whole in memory, and `repeat(part, 1)` copies it: Appendix E.20.
 - `String.split` and `String.splitOnce`: a separator is found as whole graphemes, and `Bytes.split` finds a protocol's: Appendix E.5.
 - `Path.from`: `None` does not show that a path stands outside a directory: Appendix E.14.
-- `Json.parse`: what it holds while it reads, up to about 350 bytes for each byte of the text, so that a program refuses a long text it did not write before it parses it: Appendix G.6.
+- `Json.parse`: what it holds while it reads, up to about 350 bytes for each byte of the text, so that a program refuses a long text it did not write before it parses it: the page of `Json.parse`, Appendix G.6.
 - `Test.equal`: how two values of an abstract type are compared so that a failure shows them: Appendix E.24.
 - `Foreign.toString`: it takes a binary alone, with the binding that makes one of a list of characters: Appendix E.12.
 - What a foreign value holds outside the heap brings no collection nearer: §10.

@@ -892,8 +892,8 @@ export fn closeListener(listener : Address(ListenerMsg)) : Unit =
 /// an IPv4-mapped address with its last 32 bits dotted, and no zone.
 ///
 /// On a socket accepted over TLS it does not wait for the handshake. Where the
-/// handshake has failed it answers `Left(Closed)`, and the first read of the
-/// socket says why.
+/// handshake has failed it may answer `Left(Closed)`, and the first read of
+/// the socket says why.
 ///
 /// ### Examples
 ///
