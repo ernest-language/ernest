@@ -4505,6 +4505,23 @@ no_constructor_statement_test() ->
                  refusal_and_help("fn f() : Int = { 2; 1 }\n")),
     ?assertEqual(ok, ok("fn stop() : a = fault(\"x\")\nfn f() : Int = { stop(); 1 }\n")).
 
+%% report §11.5, Appendix E.24: a test's result that a statement or a
+%% lambda discards has the help that writes both checks in one, and none
+%% that discards it, which would lose a check that fails; the comparison
+%% the help writes holds both checks. A regression test: the help was
+%% `let _ = ...`
+discarded_test_result_test() ->
+    One = "a test answers one result: check both at once, `Test.equal(#(x, y), #(1, 2))`, or write"
+          " a case for each check",
+    ?assertEqual({"this statement's value is discarded: expected Unit, found Test.Result", One},
+                 refusal_and_help("let two = Test.Case(name = \"two\", run = fn() = {"
+                                  " Test.equal(1, 0); Test.equal(2, 2) })\n")),
+    ?assertEqual({"the argument does not fit List.forEach: expected (Int) -> Unit,"
+                  " found (Int) -> Test.Result", One},
+                 refusal_and_help("fn f() : Unit = List.forEach([1], fn(n) = Test.equal(n, 1))\n")),
+    ?assertEqual(ok, ok("let two = Test.Case(name = \"two\", run = fn() ="
+                        " Test.equal(#(1, 2), #(0, 2)))\n")).
+
 %% report §5.4
 local_fn_forward_reference_test() ->
     %% a is generalized only after b, which it references, is checked
@@ -7596,7 +7613,8 @@ hole_of_failed_definition_test() ->
 %% guard, refused as `<>` is; a `match` guard takes it
 interpolation_in_guards_test() ->
     Refused = {"a comparison in a `receive` guard compares variables, top-level lets, their"
-               " fields, literals, and nullary constructors", "receive the message and `match` it"},
+               " fields, literals, and nullary constructors",
+               "bind it with a `let` before the `receive`, and compare the name"},
     ?assertEqual(Refused,
                  refusal_and_help("fn f(s : String) : Unit receiving String =\n"
                                   "    receive { m when m == \"a\\{s}\" -> Unit }\n")),
@@ -10911,8 +10929,13 @@ a_send_named_test() ->
 %% under a namespace that exports `size` has the help that names `size`, in
 %% place of any other, the namespace as the source writes it, the standard
 %% library's and another module's alike; a namespace without `size` has no
-%% such help
-length_named_test() ->
+%% such help, and `each` is helped so to `forEach`
+length_and_each_named_test() ->
+    ?assertEqual({"unknown name Map.each",
+                  "Map has no each: `Map.forEach` calls a function on each element"},
+                 refusal_and_help("fn f() : Unit = Map.each(Map.empty, fn(_, _) = Unit)\n")),
+    ?assertEqual({"unknown name Io.each", undefined},
+                 refusal_and_help("fn f() : Unit = Io.each(1)\n")),
     ?assertEqual({"unknown name List.length", "List has no length: `List.size` counts"},
                  refusal_and_help("fn f() : Int = List.length([1, 2])\n")),
     ?assertEqual({"unknown name Set.length", "Set has no length: `Set.size` counts"},
@@ -11387,6 +11410,41 @@ int_for_a_float_help_test() ->
     [?assertEqual({Text, undefined}, {Text, Help(Text)})
      || Text <- ["fn f(x : Float) : Int = x\n",
                  "fn f(n : Int, x : Float) : List(Int) = [n, x]\n"]].
+
+%% report §11.5: an integer literal that fixed the type expected, in an
+%% argument before the one refused or as the first element, branch or
+%% clause, has the help that writes the Float it equals, where the refused
+%% expression then fits. No help names a literal that did not fix the
+%% type, that no Float equals, or whose Float would not mend the mismatch.
+%% A regression test: a sum of floats begun with `0` was refused with no
+%% help
+literal_that_fixed_the_type_test() ->
+    Help = fun(Text) ->
+                   element(2, refusal_and_help("fn f(n : Int, xs : List(Float)) = " ++ Text ++ "\n"
+                                               "type Kind(a) = Kind((a) -> String)\n"
+                                               "fn show(_ : List(List(a)), _ : Kind(a)) : Unit"
+                                               " = Unit\n"
+                                               "fn pair(_ : #(a, Int), _ : #(a, Int)) : Unit"
+                                               " = Unit\n"))
+           end,
+    [?assertEqual({Text, "`" ++ Literal ++ "` fixes the type as Int: write `" ++ Float ++ "`"},
+                  {Text, Help(Text)})
+     || {Text, Literal, Float} <-
+            [{"List.foldLeft(xs, 0, fn(sum, x) = sum + x)", "0", "0.0"},
+             {"List.map([1, 2], fn(x) = x * 1.5)", "1", "1.0"},
+             {"List.contains([-1], 2.5)", "-1", "-1.0"},
+             {"show([[], [1, 2], [3, 4]], Kind(Float.toString))", "1", "1.0"},
+             {"pair(#(1, 2), #(1.5, 2))", "1", "1.0"},
+             {"[1, 2.5]", "1", "1.0"},
+             {"if n == 0 then 1 else 2.5", "1", "1.0"},
+             {"match n { 0 -> 1 | _ -> 2.5 }", "1", "1.0"}]],
+    [?assertEqual({Text, Written}, {Text, Help(Text)})
+     || {Text, Written} <-
+            [{"List.contains([n, 1], 2.5)", undefined},
+             {"List.contains([9007199254740993], 2.5)", undefined},
+             {"pair(#(1, 2), #(1, 2.5))", "the types differ at Int and Float"},
+             {"List.contains([1], \"a\")", undefined}]],
+    ?assertEqual(ok, ok("fn f(xs : List(Float)) = List.foldLeft(xs, 0.0, fn(sum, x) = sum + x)\n")).
 
 %% report §11.5, §3.9: where the types differ inside another type only at a
 %% function type's mailbox, which the expected type gives and the found

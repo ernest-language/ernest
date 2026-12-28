@@ -2,6 +2,18 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
+## 0.17.2, unreleased
+
+What changed:
+
+### The compiler and the shell
+
+- A `Test.Result` that a statement discards, the first of two `Test.equal` lines in a test, helped with one `Test.equal` over both or a case for each check. The help offered `let _ = ...`, under which the test passed where that check failed: §11.5.
+- An integer literal that fixed a type as `Int` where a `Float` follows named in the help, ``help: `0` fixes the type as Int: write `0.0` `` for `List.foldLeft(floats, 0, fn(sum, x) = sum + x)`. The help said at most where the types differ: §11.5.
+- An unknown `List.each` helped with ``help: List has no each: `List.forEach` calls a function on each element``, under every namespace that exports `forEach`: §11.5.
+- A `receive` guard that compares with a computed value which names nothing of the message helped with ``bind it with a `let` before the `receive`, and compare the name``. The help was to receive the message and `match` it, which takes messages the guard would have left: §11.5.
+- The message for a heading too high in a doc block, `a heading of level 1 in the module's doc block, the level of the page's title`, where it read `which the page's title is`: §11.4, Appendix E.0.
+
 ## 0.17.1, 2026-12-27
 
 Ernest 0.17.1 is a patch of 0.17.0 for how the release's archive is made, and for which tracked files the build of a checkout refuses. The language, the library and `ern` are 0.17.0's but for the version they name.

@@ -39,11 +39,8 @@ What the projects meet as they release on 0.17, where a patch may change it: no 
 listing, no type of the standard library's, not the form's version and not the protocol's
 (§12.5).
 
-- **395. A discarded test result's help says what to write** (#157). A test with two `Test.equal`
-  lines is refused as `discarded-value`, rightly, and the help offers `let _ = ...`. Followed, it
-  drops the first check, and `ern test` says `passed` where that check fails. Where the value is a
-  `Test.Result`, the help names instead one `Test.equal` over both as tuples, or a case for each
-  check (§11.5, Appendix E.24).
+- **395. A discarded test result's help says what to write** (#157). Built (the log's *Five Helps
+  That Say What to Write, Built*).
 - **387. Where a release's digest stands** (#156). The guide's *A release* has a package's README
   give its archive's own digest, and that README stands in the archive, so the steps cannot be
   completed. The digest stands beside the archive, in `leaf-1.3.0.tar.gz.sha256`, and the page
@@ -60,13 +57,12 @@ listing, no type of the standard library's, not the form's version and not the p
 - **397. `make install` over a link left behind.** Where `lib/ernest` under the prefix was removed
   by hand and `bin/ern` was not, `make install` stops at `ln`'s own error with the tree half
   installed. The link is Ernest's own, as the job has just tested, so it is written again.
-- **389. `each` names `forEach`** (#147). An unknown name `each` under a namespace that exports
-  `forEach` gets a help as `length` has one under a namespace that exports `size` (§11.5). It is
-  this one name, and no table of other languages' names (the log's *The First Hour Decided*).
+- **389. `each` names `forEach`** (#147). Built (the log's *Five Helps That Say What to Write,
+  Built*).
 - **390. A misplaced compiled module's refusal names its path** (#148). `ern run`, `ern test` and
   `ern shell` say which file they would take (§11.1).
-- **391. The words of `shallow-heading`** (#150). The message says `the level of the page's title`,
-  and Appendix E.0's rule 6 gives the level of `Examples`.
+- **391. The words of `shallow-heading`** (#150). Built (the log's *Five Helps That Say What to
+  Write, Built*).
 - **392. Where a file of data stands** (#152). `ern build` and `ern format` of a directory take
   every `.ern` file under it but in a directory whose name begins with a dot (§11.1). The guide
   says that a file that is data goes there, and the error at such a file says so where that can
@@ -108,12 +104,10 @@ listing, no type of the standard library's, not the form's version and not the p
   through a link, the launcher looks for the tree beside the link and goes on to start the host,
   which ends in a boot fault. It follows the link as the system does, and where it finds no tree
   it says so in its own words and starts nothing (`docs/design/install.md`).
-- **412. The help for a call in a `receive`'s guard** (#181). It says to receive the message and
-  `match` it, which takes messages the guard would have left. Where the call names none of the
-  pattern's variables, the help says to bind it with `let` before the `receive` (§11.5).
-- **413. A mismatch over an integer literal says what to write** (#189). Where `1` in a list fixed
-  a type variable as `Int` and a later argument is a `Float`, the error stands at the later one.
-  The help names the literal and says `write 1.0` (§11.5).
+- **412. The help for a call in a `receive`'s guard** (#181). Built (the log's *Five Helps That
+  Say What to Write, Built*).
+- **413. A mismatch over an integer literal says what to write** (#189). Built (the log's *Five
+  Helps That Say What to Write, Built*).
 - **414. The refusal of one application held twice names a remedy** (#196). Where one of the two
   stands under `--libs-dir` alone, the refusal says to leave that option out, as `--load-path`'s
   does (§11.9). It calls a package that `ern install` entered "the named package", where the

@@ -440,16 +440,17 @@ setext_heading_level_test() ->
                               {Line - length([Opener || Opener =:= "///"]), Message, Help}
                       end
               end,
-    ?assertEqual({4, "a heading of level 1 in a declaration's doc block, which the page's sections"
-                     " are",
+    ?assertEqual({4, "a heading of level 1 in a declaration's doc block, the level of the page's"
+                     " title",
                   "write it `###` or deeper: each declaration is a section of level 2"},
                  Refused("///", ["F.", "", "Setext", "======"])),
-    ?assertEqual({3, "a heading of level 2 in a declaration's doc block, which the page's sections"
-                     " are",
+    ?assertEqual({3, "a heading of level 2 in a declaration's doc block, the level of the page's"
+                     " sections",
                   "a `---` under a line makes the line a heading: write the heading `###` or"
                   " deeper, or leave an empty line above a rule"},
                  Refused("///", ["Some text,", "and more", "  ---  "])),
-    ?assertEqual({2, "a heading of level 1 in the module's doc block, which the page's title is",
+    ?assertEqual({2, "a heading of level 1 in the module's doc block, the level of the page's"
+                     " title",
                   "write it `##` or deeper: the module's page has its title at level 1"},
                  Refused("//!", ["Title", "="])),
     ?assertEqual(none, Refused("//!", ["The module.", "", "Examples", "---"])),

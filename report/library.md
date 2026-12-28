@@ -207,12 +207,12 @@ Eleven *shape rules* give a function its shape. The shape rules hold in every li
 
      Paragraphs follow, each on one matter, in this order and where each applies: when a program uses the module, and what it uses where another serves better; what a program does before it can use it; and what a caller must know before the first call, one behavior a paragraph.
 
-     Then come the section `Examples`, with the module's central examples, each under a line that says what it shows, and `See also` when there is something to see. It ends with the line `since v`, the toolchain version in which the module appeared.
+     Then come the section `## Examples`, with the module's central examples, each under a line that says what it shows, and `## See also` when there is something to see. It ends with the line `since v`, the toolchain version in which the module appeared.
    - **A declaration.** Every exported declaration has a doc block. Its first sentence says what the declaration does or answers, and in it what the type does not say, such as which occurrence `replace` replaces, the order `toList` produces, or the range `nextInt` draws from; the shell shows that sentence alone (§11.2).
 
      Sentences follow, one rule each, for what else a caller needs: what an edge of its arguments gives, an empty list, an absent key or a count past the end; that a list it answers is never empty, an `Option` never `None` or an `Either` never a `Left`, where that holds whatever it is given or for the arguments it names; what it leaves as it was; and a cost its name does not suggest.
 
-     Then come up to three sections. An `Errors` section says what the caller did and the cause the fault carries; it comes when the declaration faults, and not otherwise (shape rule 4). An `Examples` section follows, with one example for an exported `type`; an abstract type's examples cover its members. `See also` comes when there is something to see.
+     Then come up to three sections, headed `### Errors`, `### Examples` and `### See also`. An `Errors` section says what the caller did and the cause the fault carries; it comes when the declaration faults, and not otherwise (shape rule 4). An `Examples` section follows, with one example for an exported `type`; an abstract type's examples cover its members. `See also` comes when there is something to see.
 
      A declaration has the module's `since` unless its doc block ends with a later `since` of its own. Its own `since` is the release in which its name appeared, and a later change of its type leaves it as it was. The name and the type are the heading and the code block `ern doc` renders (§11.4), a member's heading its form.
    - **Examples.** Every exported function but an operator is called by at least one example on the module's page, in the module's examples or its own, and an example that would repeat another is left out.

@@ -386,14 +386,14 @@ underline_helped(Diagnostic, _) ->
 
 heading_too_high(Line, Column, Level, 2) ->
     #diagnostic{span = {Line, Column, {Line, Column + 3}}, code = 'shallow-heading',
-                message = lists:flatten(io_lib:format("a heading of level ~B in the module's doc "
-                                                      "block, which the page's title is", [Level])),
+                message = "a heading of level " ++ integer_to_list(Level) ++ " in the module's doc"
+                          " block, the level of the page's title",
                 help = "write it `##` or deeper: the module's page has its title at level 1"};
 heading_too_high(Line, Column, Level, 3) ->
     #diagnostic{span = {Line, Column, {Line, Column + 3}}, code = 'shallow-heading',
-                message = lists:flatten(io_lib:format("a heading of level ~B in a declaration's "
-                                                      "doc block, which the page's sections are",
-                                                      [Level])),
+                message = "a heading of level " ++ integer_to_list(Level) ++ " in a declaration's"
+                          " doc block, the level of the page's "
+                          ++ case Level of 1 -> "title"; 2 -> "sections" end,
                 help = "write it `###` or deeper: each declaration is a section of level 2"}.
 
 %% A doc token stands only where report §2.2 attaches it: before a

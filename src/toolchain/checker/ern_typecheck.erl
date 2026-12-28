@@ -366,6 +366,7 @@
 -define(HOLE_TYPES, ['Char', 'Int', 'Float', 'Bool', 'Path']).
 -define(UNIT, {tcon, ['Unit'], []}).
 -define(NEVER, {tcon, ['Never'], []}).
+-define(TEST_RESULT, {tcon, ['Test', 'Result'], []}).
 -define(ARITH, ['+', '-', '*', '/', '%']).
 -define(ORDER, ['<', '<=', '>', '>=']).
 %% Report §6.3: the help for a `receive` guard that calls: what the guard
@@ -7375,8 +7376,8 @@ infer(#e_var{span = Span, namespace = Namespace, name = Name, written = Written}
             lookup_value(Span, {Written, Namespace}, Name, Env)
         catch
             throw:{type_error, #diagnostic{unknown_namespace = [_ | _]} = Diagnostic}
-              when Name =:= length ->
-                throw({type_error, length_helped(Diagnostic, Expr, Env)});
+              when Name =:= length; Name =:= each ->
+                throw({type_error, renamed_helped(Diagnostic, Expr, Env)});
             throw:{type_error, #diagnostic{unknown_namespace = [_ | _]} = Diagnostic} ->
                 throw({type_error, conversion_helped(Diagnostic, Expr, Env)})
         end,
@@ -7424,8 +7425,10 @@ infer(#e_list{elements = Elements} = Expr, Env) ->
                 %% report §5.2: an element is a place
                 Place = #place{outcome = "so the list is never made",
                                expected = {type, ElementType}, frame = {element, Elements, Index}},
-                {TypedElement, _, Acc1} = check_expr(Element, ElementType,
-                                                     "list elements must have one type", Origin,
+                %% report §11.5: the first element fixes the type
+                Rule = {beside, "list elements must have one type",
+                        [{hd(Elements), ElementType}]},
+                {TypedElement, _, Acc1} = check_expr(Element, ElementType, Rule, Origin,
                                                      placed(Element, Place, Acc)),
                 {TypedElement, {Acc1, first_origin(Origin, Element, ElementType, Acc1)}}
             end,
@@ -7507,8 +7510,9 @@ infer(#e_call{span = Span, callee = Callee, args = Args} = Expr, #env{place = Pl
                                 end,
                         ArgPlace = #place{outcome = Outcome, expected = {type, ParamType},
                                           frame = Frame},
-                        ArgRule1 = unfixed_mailbox_rule(ArgRule, ParamType,
-                                                        lists:zip(Args, ParamTypes), Acc),
+                        Given = lists:zip(Args, ParamTypes),
+                        ArgRule1 = {beside, unfixed_mailbox_rule(ArgRule, ParamType, Given, Acc),
+                                    lists:sublist(Given, Index - 1)},
                         {TypedArg, _, Acc1} =
                             check_expr(Arg, ParamType, parameter_rule(ArgRule1, Declared, Index),
                                        ArgOrigin, placed(Arg, ArgPlace, Acc)),
@@ -7912,6 +7916,8 @@ leaf_rule({named, Rule, Named}, Expr, Expected, Actual, Env) ->
     {named, leaf_rule(Rule, Expr, Expected, Actual, Env), Named};
 leaf_rule({annotated, Rule, Annotated}, Expr, Expected, Actual, Env) ->
     {annotated, leaf_rule(Rule, Expr, Expected, Actual, Env), Annotated};
+leaf_rule({beside, Rule, Given}, Expr, Expected, Actual, Env) ->
+    {beside, leaf_rule(Rule, Expr, Expected, Actual, Env), Given};
 leaf_rule(Text, Expr, Expected, Actual, Env) when is_list(Text) ->
     case leaf_help(Expr, Expected, Actual, Env) of
         undefined -> Text;
@@ -7957,18 +7963,22 @@ called_on(Call, Expr) ->
 %% `Int.toFloat` is called on any other, as on a literal that is no Float's
 %% value.
 to_float_help(Expr, Env) ->
-    Literal = case Expr of
-                  #e_literal{kind = int, value = Value} -> float_literal_help(Value);
-                  #e_negation{expr = #e_literal{kind = int, value = Value}} ->
-                      float_literal_help(-Value);
-                  _ -> undefined
-              end,
-    case Literal of
+    case as_float_help(Expr) of
         undefined ->
             called_on(ern_namespace:text(code_name("name", ['Int'], toFloat, Env)), Expr);
-        _ ->
-            Literal
+        Help ->
+            Help
     end.
+
+%% Report §11.5: the help that writes the expression Expr, an integer
+%% literal, as the Float it equals; undefined where it is no such literal
+%% or where no Float equals it.
+as_float_help(#e_literal{kind = int, value = Value}) ->
+    float_literal_help(Value);
+as_float_help(#e_negation{expr = #e_literal{kind = int, value = Value}}) ->
+    float_literal_help(-Value);
+as_float_help(_Expr) ->
+    undefined.
 
 float_literal_help(Value) when Value =:= trunc(Value / 1) ->
     "write `" ++ ern_literal:float_text(float(Value)) ++ "`";
@@ -8037,7 +8047,8 @@ is_to_string(Scheme, Found, TypeState) ->
 %% value, where the types with the result made Unit bind no annotation's
 %% variable; a help of Rule's own stands. A lambda that writes its result
 %% type keeps Rule (check_expr/5), since its annotation refuses the block.
-discard_helped(Rule, Expected, Actual, #env{type_state = TypeState, rigid = Rigid}) ->
+%% One that answers a test's result has the help of that (test_result_help/1).
+discard_helped(Rule, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = Env) ->
     case {ern_types:resolve(Expected, TypeState), ern_types:resolve(Actual, TypeState)} of
         {{tfn, _, _, Result} = Function, {tfn, Params, Effect, Found}} ->
             IsResultAlone = ern_types:resolve(Result, TypeState) =:= ?UNIT
@@ -8047,19 +8058,32 @@ discard_helped(Rule, Expected, Actual, #env{type_state = TypeState, rigid = Rigi
                             {ok, TypeState1} -> rigid_kept(Rigid, TypeState1);
                             {error, _} -> false
                         end,
-            case IsResultAlone of
-                true -> discarding(Rule);
-                false -> Rule
+            case {IsResultAlone, ern_types:resolve(Found, TypeState)} of
+                {true, ?TEST_RESULT} ->
+                    helped(Rule, test_result_help(Env));
+                {true, _} ->
+                    helped(Rule, "`{ let _ = ...; Unit }` discards the value on purpose");
+                {false, _} ->
+                    Rule
             end;
         _ ->
             Rule
     end.
 
-discarding({named, Rule, Named}) -> {named, discarding(Rule), Named};
-discarding({annotated, Rule, Annotated}) -> {annotated, discarding(Rule), Annotated};
-discarding(Text) when is_list(Text) ->
-    {help, Text, "`{ let _ = ...; Unit }` discards the value on purpose"};
-discarding(Rule) -> Rule.
+%% Rule with Help, where it has no help of its own.
+helped({named, Rule, Named}, Help) -> {named, helped(Rule, Help), Named};
+helped({annotated, Rule, Annotated}, Help) -> {annotated, helped(Rule, Help), Annotated};
+helped({beside, Rule, Given}, Help) -> {beside, helped(Rule, Help), Given};
+helped(Text, Help) when is_list(Text) -> {help, Text, Help};
+helped(Rule, _Help) -> Rule.
+
+%% Report §11.5, Appendix E.24: a test's result that a statement or a lambda
+%% would discard is a check whose failure nothing says, so its help names
+%% the two ways to write several checks, and none that discards it.
+test_result_help(Env) ->
+    "a test answers one result: check both at once, `"
+        ++ ern_namespace:text(code_name("name", ['Test'], equal, Env))
+        ++ "(#(x, y), #(1, 2))`, or write a case for each check".
 
 %%
 %% A call that never returns, given in a place (report §5.2, §11.5)
@@ -8577,15 +8601,15 @@ settled_origin(#deferred_selection{origin = Origin, settled = Span, field = Fiel
 %% message without removing it: `true`, `false`, a Bool operand, or a
 %% comparison of two operands, under `!`, `&&`, and `||`. The guard is
 %% already a Bool, so a bare operand is a Bool one.
-receive_guard(#e_binop{operator = Operator, left = Left, right = Right}, Env)
+receive_guard(#e_binop{operator = Operator, left = Left, right = Right}, Bound, Env)
   when Operator =:= '&&'; Operator =:= '||' ->
-    receive_guard(Right, receive_guard(Left, Env));
-receive_guard(#e_binop{operator = Operator, left = Left, right = Right}, Env)
+    receive_guard(Right, Bound, receive_guard(Left, Bound, Env));
+receive_guard(#e_binop{operator = Operator, left = Left, right = Right}, Bound, Env)
   when Operator =:= '=='; Operator =:= '!=' ->
-    guard_operand(Left, Env),
-    guard_operand(Right, Env),
+    guard_operand(Left, Bound, Env),
+    guard_operand(Right, Bound, Env),
     Env;
-receive_guard(#e_binop{span = Span, operator = Operator, left = Left, right = Right}, Env)
+receive_guard(#e_binop{span = Span, operator = Operator, left = Left, right = Right}, Bound, Env)
   when Operator =:= '<'; Operator =:= '<='; Operator =:= '>'; Operator =:= '>=' ->
     %% report §4.8: an operand type a later use fixes is known at the
     %% definition's end, where the ordering is checked
@@ -8598,15 +8622,16 @@ receive_guard(#e_binop{span = Span, operator = Operator, left = Left, right = Ri
                    guard_order(Span, Type, Env),
                    Env
            end,
-    guard_operand(Left, Env1),
-    guard_operand(Right, Env1),
+    guard_operand(Left, Bound, Env1),
+    guard_operand(Right, Bound, Env1),
     Env1;
-receive_guard(#e_not{expr = Operand}, Env) -> receive_guard(Operand, Env);
-receive_guard(#e_literal{kind = bool}, Env) -> Env;
-receive_guard(Operand, Env) when is_record(Operand, e_var); is_record(Operand, e_selection) ->
-    guard_operand(Operand, Env),
+receive_guard(#e_not{expr = Operand}, Bound, Env) -> receive_guard(Operand, Bound, Env);
+receive_guard(#e_literal{kind = bool}, _, Env) -> Env;
+receive_guard(Operand, Bound, Env)
+  when is_record(Operand, e_var); is_record(Operand, e_selection) ->
+    guard_operand(Operand, Bound, Env),
     Env;
-receive_guard(Guard, _) ->
+receive_guard(Guard, _, _) ->
     fail(ern_ast:span(Guard), 'receive-guard-call',
          "a `receive` guard combines `true`, `false`, Bool variables, and"
          " comparisons with `!`, `&&`, and `||`, and calls nothing",
@@ -8640,25 +8665,27 @@ unordered(Span, Type, Env) ->
 %% `s.lot.at`, which cannot fault (§3.5), a literal, a negative number
 %% literal, or a nullary constructor. A selection from anything else is
 %% refused as a call where it selects from one, and otherwise as an operand
-%% that is none of these is (Appendix I).
-guard_operand(#e_literal{}, _) -> ok;
-guard_operand(#e_negation{expr = #e_literal{kind = Kind}}, _) when Kind =:= int; Kind =:= float ->
+%% that is none of these is (Appendix I). Bound are the names the clause's
+%% pattern binds.
+guard_operand(#e_literal{}, _, _) -> ok;
+guard_operand(#e_negation{expr = #e_literal{kind = Kind}}, _, _)
+  when Kind =:= int; Kind =:= float ->
     ok;
-guard_operand(#e_constructor{args = none}, _) -> ok;
-guard_operand(#e_var{namespace = [], name = Name}, #env{locals = Locals})
+guard_operand(#e_constructor{args = none}, _, _) -> ok;
+guard_operand(#e_var{namespace = [], name = Name}, _, #env{locals = Locals})
   when is_map_key(Name, Locals) ->
     ok;
-guard_operand(#e_var{referent = Referent} = Variable, Env) ->
+guard_operand(#e_var{referent = Referent} = Variable, _, Env) ->
     %% the guard was checked as a Bool before this walk, which refused a
     %% name of a function, by `==` or by the type of a bare operand
     is_top_let(Referent, Env)
         orelse defect(ern_ast:span(Variable),
                       callee_name(Variable) ++ " is a function, and a `receive` guard calls"
                       " nothing");
-guard_operand(#e_selection{expr = Selected} = Operand, Env) ->
+guard_operand(#e_selection{expr = Selected} = Operand, Bound, Env) ->
     case Selected of
         _ when is_record(Selected, e_var); is_record(Selected, e_selection) ->
-            guard_operand(Selected, Env);
+            guard_operand(Selected, Bound, Env);
         _ ->
             ErrorCode = case Selected of
                             #e_call{} -> 'receive-guard-call';
@@ -8669,11 +8696,18 @@ guard_operand(#e_selection{expr = Selected} = Operand, Env) ->
                  " top-level `let`, or a field of one, and calls nothing",
                  [], ?GUARD_CALLS_HELP)
     end;
-guard_operand(Operand, _) ->
+guard_operand(Operand, Bound, _) ->
+    %% report §11.5: an operand that names nothing of the message is
+    %% computed before the `receive`, and the guard goes on choosing
+    Help = case [Name || #e_var{name = Name} <- ern_ast:free_uses(Operand, []),
+                         lists:member(Name, Bound)] of
+               [] -> "bind it with a `let` before the `receive`, and compare the name";
+               _ -> "receive the message and `match` it"
+           end,
     fail(ern_ast:span(Operand), 'receive-guard-operand',
          "a comparison in a `receive` guard compares variables, top-level"
          " lets, their fields, literals, and nullary constructors",
-         [], "receive the message and `match` it").
+         [], Help).
 
 %% Whether a name's referent is a top-level `let`, of this module or another.
 -spec is_top_let(term(), env()) -> boolean().
@@ -8713,7 +8747,7 @@ declaration_scheme(_, _) ->
 %% After the first branch, the expectation's origin is that branch when
 %% nothing outside fixed it.
 sibling(Rule, undefined, SiblingRule, First, What, Expected, Env) ->
-    {default(Rule, SiblingRule),
+    {default(Rule, {beside, SiblingRule, [{First, Expected}]}),
      {ern_ast:span(First), What ++ " has type " ++ ern_types:format(Expected, Env#env.type_state)}};
 sibling(Rule, Origin, _SiblingRule, _First, _What, _Expected, _Env) ->
     {Rule, Origin}.
@@ -9843,16 +9877,16 @@ check_clause(Kind, #clause{pattern = Pattern, guard = Guard, body = Body} = Clau
                                  Pattern, ScrutineeType, Env1),
                     ScrutineeOrigin),
     Env3 = bind_locals(Bindings, alternatives_agree(TypedPattern, Env2)),
-    {TypedGuard, Env4} = check_guard(Kind, Guard, Env3),
+    {TypedGuard, Env4} = check_guard(Kind, Guard, [Name || {Name, _} <- Bindings], Env3),
     {TypedBody, _, Env5} = check_expr(Body, Expected, Rule, Origin, Env4),
     {Clause#clause{pattern = TypedPattern, guard = TypedGuard, body = TypedBody},
      restored_scope(Env, Env5)}.
 
 %% Report §5.9: a guard receives nothing; a receive's is a guard
-%% expression (§6.3).
-check_guard(_Kind, undefined, Env) ->
+%% expression (§6.3). Bound are the names its clause's pattern binds.
+check_guard(_Kind, undefined, _Bound, Env) ->
     {undefined, Env};
-check_guard(Kind, Guard, Env) ->
+check_guard(Kind, Guard, Bound, Env) ->
     %% report §11.5: no annotation made the guard receive nothing, so the
     %% error labels nothing beside the message, which says so
     Origin = #effect_origin{what = "a guard", span = ern_ast:span(Guard),
@@ -9860,7 +9894,7 @@ check_guard(Kind, Guard, Env) ->
     Guarded = Env#env{effect = none, effect_origin = Origin, declared_none = false},
     {TypedGuard, _, GuardEnv} = check_expr(Guard, ?BOOL, "the guard", undefined, Guarded),
     GuardEnv1 = case Kind of
-                    'receive' -> receive_guard(TypedGuard, GuardEnv);
+                    'receive' -> receive_guard(TypedGuard, Bound, GuardEnv);
                     match -> GuardEnv
                 end,
     {TypedGuard, GuardEnv1#env{effect = Env#env.effect, effect_origin = Env#env.effect_origin,
@@ -10381,9 +10415,10 @@ diagnostics({type_errors, Diagnostics}) -> Diagnostics.
 
 %% Report §5.4: an expression that is not a block's last statement has type
 %% Unit, so no value is dropped unseen; §11.5 reports it whole, with the
-%% help that discards the value, and where the statement's type has no
-%% constructor (§3.5), which no value is of, the help that writes the
-%% result of a function that never returns (§5.2).
+%% help that discards the value, or a test's result's own
+%% (test_result_help/1), and where the statement's type has no constructor
+%% (§3.5), which no value is of, the help that writes the result of a
+%% function that never returns (§5.2).
 statement_unit(Expr, Type, #env{type_state = TypeState, rigid = Rigid} = Env) ->
     %% a rigid annotation variable (§3.9) is no Unit either
     Unified = case ern_types:unify(?UNIT, Type, TypeState) of
@@ -10397,10 +10432,14 @@ statement_unit(Expr, Type, #env{type_state = TypeState, rigid = Rigid} = Env) ->
     case Unified of
         {ok, TypeState1} -> Env#env{type_state = TypeState1};
         _ ->
-            Help = case is_no_constructor(Type, Env) of
-                       true -> "a function that never returns has a type variable for its result,"
-                               " `: a`, as `fault` has";
-                       false -> "`let _ = ...` discards it on purpose"
+            Help = case {is_no_constructor(Type, Env), ern_types:resolve(Type, TypeState)} of
+                       {true, _} ->
+                           "a function that never returns has a type variable for its result,"
+                           " `: a`, as `fault` has";
+                       {false, ?TEST_RESULT} ->
+                           test_result_help(Env);
+                       {false, _} ->
+                           "`let _ = ...` discards it on purpose"
                    end,
             fail(ern_ast:span(Expr), 'discarded-value',
                  "this statement's value is discarded: expected Unit, found "
@@ -11606,15 +11645,21 @@ send_help() ->
     "a send is written `send(address, message)`".
 
 %% Report §11.5, Appendix E.0's shape rule 2: Diagnostic, the refusal of
-%% the name `length` unknown under a namespace, with the help that names
-%% the namespace's `size` in place of any other, the namespace as the
-%% source writes it, where the namespace exports one; as it is otherwise.
-length_helped(#diagnostic{unknown_namespace = Namespace} = Diagnostic,
-              #e_var{written = Written}, Env) ->
-    case lists:member(size, candidates("name", Namespace, Env)) of
+%% the name `length` or `each` unknown under a namespace, with the help
+%% that names the namespace's `size` or `forEach` in place of any other,
+%% the namespace as the source writes it, where the namespace exports one;
+%% as it is otherwise.
+renamed_helped(#diagnostic{unknown_namespace = Namespace} = Diagnostic,
+               #e_var{written = Written, name = Name}, Env) ->
+    {Exported, Does} = case Name of
+                           length -> {size, "counts"};
+                           each -> {forEach, "calls a function on each element"}
+                       end,
+    case lists:member(Exported, candidates("name", Namespace, Env)) of
         true ->
             Text = ern_namespace:text(Written),
-            Diagnostic#diagnostic{help = Text ++ " has no length: `" ++ Text ++ ".size` counts"};
+            Diagnostic#diagnostic{help = Text ++ " has no " ++ atom_to_list(Name) ++ ": `" ++ Text
+                                         ++ "." ++ atom_to_list(Exported) ++ "` " ++ Does};
         false ->
             Diagnostic
     end.
@@ -12058,15 +12103,20 @@ bound(Expected, Actual, #env{type_state = TypeState} = Env) ->
 %% span that fixed the expectation, as its label. An annotation variable is
 %% rigid (§3.9), so a unification that binds one to a type, or two to one
 %% another, is the mismatch.
+%%
 %% Rule, which the message opens with, may carry its own help line,
 %% {help, Text, Help}, as a recursive call's does, the names a pattern
 %% binds, {pattern, Text, Bound}, which the types printed do not use and
 %% which marks the found type a pattern's (found/1), or
 %% the names a callee's declaration gives the variables of its instance,
 %% {named, Rule, Named}, under which the types print (callee_signature/4).
+%%
 %% Rule may stand in {annotated, Rule, Annotated}, the annotation that fixed
 %% the expected type, which a help writes before any other where a function
-%% that receives is found (annotated_help/5).
+%% that receives is found (annotated_help/5), and in {beside, Rule, Given},
+%% the expressions that may have fixed the expected type, each with the type
+%% it was checked at, of which a help names an integer literal
+%% (literal_help/4).
 unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = Env, Rule,
          Origin) ->
     {RuleText, RuleHelp, Taken, Named} = rule_parts(Rule),
@@ -12092,7 +12142,11 @@ unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = E
             Printing = ern_types:named_as_declared(Named, TypeState),
             Help = case annotated_help(annotated(Rule), Reason, Expected, Actual, Env) of
                        undefined when RuleHelp =:= undefined ->
-                           mismatch_help(Reason, found(Rule), Expected, Actual, Printing, Env);
+                           case literal_help(given(Rule), Expected, Actual, Env) of
+                               undefined -> mismatch_help(Reason, found(Rule), Expected, Actual,
+                                                          Printing, Env);
+                               LiteralHelp -> LiteralHelp
+                           end;
                        undefined -> RuleHelp;
                        Written -> Written
                    end,
@@ -12102,6 +12156,8 @@ unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = E
     end.
 
 rule_parts({annotated, Rule, _Annotated}) ->
+    rule_parts(Rule);
+rule_parts({beside, Rule, _Given}) ->
     rule_parts(Rule);
 rule_parts({named, Rule, Named}) ->
     {Text, Help, Taken, _} = rule_parts(Rule),
@@ -12119,6 +12175,12 @@ found(_) -> value.
 %% Rule carries it, and else undefined.
 annotated({annotated, _Rule, Annotated}) -> Annotated;
 annotated(_) -> undefined.
+
+%% The expressions that may have fixed the expected type of Rule's
+%% mismatch, each with the type it was checked at, in order.
+given({annotated, Rule, _Annotated}) -> given(Rule);
+given({beside, _Rule, Given}) -> Given;
+given(_) -> [].
 
 %% Report §11.5: the names a pattern binds, which a type the message prints
 %% beside it does not give its variables.
@@ -12163,6 +12225,55 @@ rigid_help(Rigid, TypeState) ->
                 [] ->
                     undefined
             end
+    end.
+
+%% Report §11.5: the help of a mismatch that goes away once an integer
+%% literal is written as the Float it equals: the literal is the first of
+%% the expressions Given to fix a type variable of Expected, as it stands or
+%% as an element of a list or a tuple written there. Undefined where no
+%% literal does, or where no Float equals it.
+literal_help([], _Expected, _Actual, _Env) ->
+    undefined;
+literal_help(Given, Expected, Actual, Env) ->
+    Parts = lists:append([given_parts(Type, Expr) || {Expr, Type} <- Given]),
+    Variables = ern_types:free_variables(Expected, ern_types:new()),
+    case [Help || Id <- Variables, Help <- fixing_literal_help(Id, Parts),
+                  is_float_mending(Id, Expected, Actual, Env)] of
+        [Help | _] -> Help;
+        [] -> undefined
+    end.
+
+%% An expression checked at a type, taken apart as far as a list or a tuple
+%% is written there: each part's type and the part.
+given_parts({tcon, ['List'], [Type]}, #e_list{elements = Elements}) ->
+    lists:append([given_parts(Type, Element) || Element <- Elements]);
+given_parts({ttuple, Types}, #e_tuple{elements = Elements})
+  when length(Types) =:= length(Elements) ->
+    lists:append(lists:zipwith(fun given_parts/2, Types, Elements));
+given_parts(Type, Expr) ->
+    [{Type, Expr}].
+
+%% The help that writes as a Float the first of Parts whose type names the
+%% variable Id, where that part is a literal some Float equals.
+fixing_literal_help(Id, Parts) ->
+    case lists:dropwhile(fun({Type, _}) -> not is_naming(Id, Type) end, Parts) of
+        [{{tvar, Id}, Literal} | _] ->
+            ["`" ++ ern_ast:help_text(Literal) ++ "` fixes the type as Int: " ++ Help
+             || Help <- [as_float_help(Literal)], Help =/= undefined];
+        _ ->
+            []
+    end.
+
+is_naming(Id, Type) ->
+    ern_types:replace_variables(Type, #{Id => ?FLOAT}) =/= Type.
+
+%% Whether the expected type fits the found one once its variable Id is
+%% Float, no annotation's variable bound by it (report §3.9).
+is_float_mending(Id, Expected, Actual, #env{type_state = TypeState, rigid = Rigid}) ->
+    Mended = ern_types:replace_variables(Expected, #{Id => ?FLOAT}),
+    case ern_types:unify(Mended, Actual, TypeState) of
+        {ok, TypeState1} -> rigid_kept(Rigid, TypeState1);
+        {error, _} -> false
     end.
 
 %% Report §11.5: a mismatch's help line, the part in which the types

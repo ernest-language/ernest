@@ -11418,8 +11418,8 @@ pattern_help_escapes_a_return_test() ->
 doc_block_errors_test() ->
     {1, Heading} = built("//! #\n//! Text.\n\nexport fn f() : Int = 1\n"),
     ?assertMatch({_, _}, binary:match(Heading, <<":1:1: [shallow-heading] a heading of level 1 in"
-                                                 " the module's doc block, which the page's title"
-                                                 " is\n">>)),
+                                                 " the module's doc block, the level of the page's"
+                                                 " title\n">>)),
     {1, Misplaced} = built("export fn f() : Int = {\n    /// misplaced\n    1\n}\n\n"
                            "fn g() : Int = )\n"),
     ?assertMatch({_, _},

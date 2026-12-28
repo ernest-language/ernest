@@ -1002,13 +1002,11 @@ check({modules, #{files := Files, launch := Launch}}) ->
     end,
     ok = file:del_dir_r(Dir),
     Checked;
-check({rejected, #{files := [{Name, Code} | Beside], shown := Shown} = Unit}) ->
+check({rejected, #{files := [{Name, Code} | _] = Files, shown := Shown} = Unit}) ->
     Dir = tmp(),
-    [ok = write(filename:join(Dir, BesideName), BesideCode) || {BesideName, BesideCode} <- Beside],
-    File = filename:join(Dir, Name),
-    ok = write(File, Code),
+    [ok = write(filename:join(Dir, FileName), FileCode) || {FileName, FileCode} <- Files],
     %% built in this node, the file named as a build started in Dir names it
-    Status = ern_harness:built(["--source-root", Dir, File]),
+    Status = ern_harness:built(build_words(Dir, maps:get(target, Unit, Name))),
     Output = named_from(Dir, unicode:characters_to_binary(?capturedOutput)),
     ok = file:del_dir_r(Dir),
     ?assertMatch({1, _}, {Status, Output}),
@@ -1172,15 +1170,17 @@ group([], _Seen) ->
 group([#block{line = Number, info = <<"ernest-rejected">>, heading = Heading, code = Code,
               fences = Own} | Rest],
       Seen) ->
-    {File, Shown, Console} = case compiled(Rest) of
-                                 {Name, Text} -> {Name, Text, console_fences(Rest)};
-                                 none -> {file_of(Code), none, []}
-                             end,
+    {File, Target, Shown, Console} =
+        case compiled(Rest) of
+            {".", Text} -> {file_of(Code), ".", Text, console_fences(Rest)};
+            {Name, Text} -> {Name, Name, Text, console_fences(Rest)};
+            none -> {file_of(Code), file_of(Code), none, []}
+        end,
     %% the files the source tree before it under its heading names, which
     %% it is built beside
     Beside = maps:get({tree, Heading}, Seen, []),
     Unit = #{line => Number, fences => Own ++ Console, files => [{File, join(Code)} | Beside],
-             shown => Shown},
+             target => Target, shown => Shown},
     [{rejected, Unit} | group(Rest, Seen)];
 group([#block{line = Number, info = <<"console">>, code = [<<"$ ern shell">> | Lines],
               fences = Fences} | Rest],
@@ -1333,15 +1333,31 @@ launch(_) ->
     none.
 
 %% The next fenced block, when it is a console whose command is `$ ern build`:
-%% the file it compiles, and the lines it shows.
+%% the file it compiles, or `.` where it compiles the directory, and the
+%% lines it shows.
 compiled([#block{info = <<"console">>, code = [Command | Lines]} | _]) ->
-    case re:run(Command, "^\\$ ern build ([a-z0-9_/]+\\.ern)$",
-                [{capture, all_but_first, list}]) of
-        {match, [File]} -> {File, join(Lines)};
-        nomatch -> none
+    case build_target(Command) of
+        none -> none;
+        Target -> {Target, join(Lines)}
     end;
 compiled(_) ->
     none.
+
+%% What a console's `$ ern build` line builds, a file or `.`, or none for
+%% any other line.
+build_target(Command) ->
+    case re:run(Command, "^\\$ ern build ([a-z0-9_/]+\\.ern|\\.)$",
+                [{capture, all_but_first, list}]) of
+        {match, [Target]} -> Target;
+        nomatch -> none
+    end.
+
+%% The words after `ern build` that build Target, a file or `.`, as a build
+%% started in Dir does.
+build_words(Dir, ".") ->
+    ["--source-root", Dir, "--build-root", filename:join(Dir, "build"), Dir];
+build_words(Dir, File) ->
+    ["--source-root", Dir, filename:join(Dir, File)].
 
 %% A session's inputs are its `> ` lines.
 inputs(Lines) ->
@@ -1387,8 +1403,13 @@ rewrite([<<"#", _/binary>> = Heading | Rest], _Beside) ->
 rewrite([<<"```ernest-rejected">> = Open | Rest], Beside) ->
     {Code, [Close | After]} = lists:splitwith(fun(Line) -> not fence(Line) end, Rest),
     File = file_of(Code),
-    Console = [<<"```console">>, iolist_to_binary(["$ ern build ", File])
-               | lines(string:trim(printed(File, unpictured(join(Code)), Beside), trailing))]
+    Target = case After of
+                 [<<>>, <<"```console">>, <<"$ ern build .">> | _] -> ".";
+                 _ -> File
+             end,
+    Files = [{File, unpictured(join(Code))} | Beside],
+    Console = [<<"```console">>, iolist_to_binary(["$ ern build ", Target])
+               | lines(string:trim(printed(Target, Files), trailing))]
         ++ [<<"```">>],
     [Open | Code] ++ [Close | consoled(After, Console, Beside)];
 rewrite([<<"```", Info/binary>> = Open | Rest], Beside) ->
@@ -1407,23 +1428,21 @@ consoled([<<>>, <<"```console">> | Rest], Console, Beside) ->
 consoled(After, Console, Beside) ->
     [<<>> | Console] ++ rewrite(After, Beside).
 
-%% What `ern build Name` prints for a program, in a directory of its own
-%% with the files Beside: built in this node, as the catalog's test builds
+%% What `ern build Target` prints in a directory of its own that holds
+%% Files: built in this node, as the catalog's test builds
 %% it (check/1), so that the catalog costs its compiling and not a host's
 %% start for each program. The build's output and its errors go to one
 %% file, in the order they are written, as a console shows them; the group
 %% leader is put back however the build ends, so that a failure of ern's
 %% own is seen.
-printed(Name, Code, Beside) ->
+printed(Target, Files) ->
     Dir = tmp(),
-    [ok = write(filename:join(Dir, BesideName), BesideCode) || {BesideName, BesideCode} <- Beside],
-    File = filename:join(Dir, Name),
-    ok = write(File, Code),
+    [ok = write(filename:join(Dir, Name), Code) || {Name, Code} <- Files],
     Printed = filename:join(Dir, "printed"),
     {ok, Device} = file:open(Printed, [write, {encoding, utf8}]),
     Leader = group_leader(),
     true = group_leader(Device, self()),
-    try ern_cli:ern(["build", "--source-root", Dir, File], Device)
+    try ern_cli:ern(["build" | build_words(Dir, Target)], Device)
     after
         true = group_leader(Leader, self())
     end,

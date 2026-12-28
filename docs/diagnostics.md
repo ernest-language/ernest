@@ -426,7 +426,7 @@ export fn one() : Int = 1
 
 ```console
 $ ern build example.ern
-example.ern:1:1: [shallow-heading] a heading of level 1 in the module's doc block, which the page's title is
+example.ern:1:1: [shallow-heading] a heading of level 1 in the module's doc block, the level of the page's title
 1 | //! # Title
   | ^^^
   | = help: write it `##` or deeper: the module's page has its title at level 1
@@ -4615,6 +4615,21 @@ example.ern:1:57: [type-mismatch] the argument does not fit Fs.read: expected Pa
   | = help: write `Path(...)`
 ```
 
+### `type-mismatch`: An argument at a type an integer literal fixed (§5.2, §11.5)
+
+```ernest-rejected
+fn sum(xs : List(Float)) : Float = List.foldLeft(xs, 0, fn(total, x) = total + x)
+```
+
+```console
+$ ern build example.ern
+example.ern:1:57: [type-mismatch] the argument does not fit List.foldLeft: expected (Int, Float) -> Int, found (a, a) -> b
+1 | fn sum(xs : List(Float)) : Float = List.foldLeft(xs, 0, fn(total, x) = total + x)
+  |                                    ------------- List.foldLeft : (List(a), b, (b, a) -> b receiving e) -> b receiving e
+  |                                                         ^^^^^^^^^^^^^^^^^^^^^^^^
+  | = help: `0` fixes the type as Int: write `0.0`
+```
+
 ### `type-mismatch`: A lambda whose value is discarded where `Unit` is expected (§5.2, §5.4, §11.5)
 
 ```ernest-rejected
@@ -4844,6 +4859,24 @@ example.ern:2:5: [discarded-value] this statement's value is discarded: expected
 2 |     1;
   |     ^
   | = help: `let _ = ...` discards it on purpose
+```
+
+### `discarded-value`: A test's result dropped, where the test has two checks (§5.4, §11.5, Appendix E.24)
+
+```ernest-rejected
+let counts = Test.Case(name = "counts", run = fn() = {
+    Test.equal(1, 0);
+    Test.equal(2, 2)
+})
+```
+
+```console
+$ ern build example.ern
+example.ern:2:5: [discarded-value] this statement's value is discarded: expected Unit, found Test.Result
+1 | let counts = Test.Case(name = "counts", run = fn() = {
+2 |     Test.equal(1, 0);
+  |     ^^^^^^^^^^^^^^^^
+  | = help: a test answers one result: check both at once, `Test.equal(#(x, y), #(1, 2))`, or write a case for each check
 ```
 
 ### `duplicate-declaration`: A local function declared twice (§5.4)
@@ -6163,6 +6196,26 @@ example.ern:3:16: [receive-guard-operand] a comparison in a `receive` guard comp
 3 |         n when n + 1 > 2 -> 1
   |                ^^^^^
   | = help: receive the message and `match` it
+```
+
+### `receive-guard-operand`: A `receive` guard that compares a value it could be given (§6.3, §11.5)
+
+```ernest-rejected
+type Msg = Ended(Down)
+
+fn f(worker : Address(Int)) : Unit receiving Msg =
+    receive {
+        Ended(down) when down.process == Process.fromAddress(worker) -> Unit
+    }
+```
+
+```console
+$ ern build example.ern
+example.ern:5:42: [receive-guard-operand] a comparison in a `receive` guard compares variables, top-level lets, their fields, literals, and nullary constructors
+4 |     receive {
+5 |         Ended(down) when down.process == Process.fromAddress(worker) -> Unit
+  |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | = help: bind it with a `let` before the `receive`, and compare the name
 ```
 
 ## What crosses to another node (report §3.11)
