@@ -27,10 +27,9 @@ checkout works toward 0.18.0. The tag is `v0.17.1` at `983aa70a`, published on G
 archive (the log's *Ernest 0.17.1*). Ernest stays at 0.x, with no promise of stability, and 1.0
 has no date (the log's *Ernest Stays at 0.x*).
 
-ernest-lang.org shows 0.16.1's site and runs 0.16.1 in the visitor's shell, its server
-ernest-httpd 0.7.0 on Ernest 0.16.0. The site, the server and the shell's image move to 0.17.1
-together once ernest-httpd has released on 0.17, on the user's word. The pages of ernest-epx,
-ernest-matrix and ernest-libsodium follow as each releases.
+ernest-lang.org shows 0.17.1's site and runs 0.17.1 in the visitor's shell, its server
+ernest-httpd 0.8.0 on Ernest 0.17.1, since 2026-12-28 (the log's *The Site on Ernest 0.17.1*).
+The pages of ernest-epx, ernest-matrix and ernest-libsodium follow as each releases on 0.17.
 
 ---
 
@@ -101,6 +100,10 @@ listing, no type of the standard library's, not the form's version and not the p
   reads on before it closes, as Appendix E.18 advises, leaves a client that reads to the
   connection's end waiting until the server closes. E.18 and the page of `Tcp.close` say so, and
   that a client told the answer's length, or sent it in parts whose last is marked, does not wait.
+- **410. The page of the releases nears the server's bound.** Its file is 407,724 bytes at 0.17.1,
+  and the deploy stops at a file over 419,430 (`site/deploy/README.md`, step 5), so the notes of
+  the next release may pass it. To decide with the user before 0.17.2's deploy: that the page is
+  parted, which is recommended, or that the server's caps change.
 
 ## Milestone 0.18.0 (the map's square, a block's place, a package's archive)
 
