@@ -19,20 +19,21 @@
 #include <erl_driver.h>
 
 /* What a function of Fs opens a file for: the flags of the open, and what
-   it works on beside a regular file. */
+   it works on beside a regular file, and whether it empties the file. */
 struct purpose {
     const char *name;
     int flags;
-    int takes_missing, takes_directory, takes_device;
+    int takes_missing, takes_directory, takes_device, empties;
 };
 
 /* A write is given no O_TRUNC, since the file it opens is known to be one
    it works on only after the open. */
 static const struct purpose purposes[] = {
-    {"read", O_RDONLY, 0, 0, 0},
-    {"sync", O_RDONLY, 0, 1, 0},
-    {"write", O_WRONLY | O_CREAT, 1, 0, 0},
-    {"append", O_WRONLY | O_CREAT | O_APPEND, 1, 0, 1}
+    {"read", O_RDONLY, 0, 0, 0, 0},
+    {"sync", O_RDONLY, 0, 1, 0, 0},
+    {"write", O_WRONLY | O_CREAT, 1, 0, 0, 1},
+    {"copy", O_WRONLY | O_CREAT, 1, 0, 0, 0},
+    {"append", O_WRONLY | O_CREAT | O_APPEND, 1, 0, 1, 0}
 };
 
 static const struct purpose *purpose_named(ErlNifEnv *env, ERL_NIF_TERM name)
@@ -73,7 +74,8 @@ static ERL_NIF_TERM not_worked_on(ErlNifEnv *env, mode_t mode)
    Mode where the purpose takes a path that names nothing; or {error,
    Reason}: eisdir for a directory and not_regular for anything else the
    purpose does not work on, and badarg, as the host says it, for a path
-   that holds a NUL.
+   that holds a NUL. A write's file is emptied here, once it is known to be
+   one, since the host's own cut seeks first and some files take no seek.
 
    The path is looked at before the open, so that no named pipe and no
    device is opened that stands there then, since an open alone acts on
@@ -130,6 +132,11 @@ static ERL_NIF_TERM descriptor(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv
     if (!is_worked_on(purpose, status.st_mode)) {
         close(fd);
         return not_worked_on(env, status.st_mode);
+    }
+    if (purpose->empties && ftruncate(fd, 0) < 0) {
+        error = errno;
+        close(fd);
+        return refused(env, erl_errno_id(error));
     }
     return enif_make_tuple2(env, enif_make_atom(env, "ok"), enif_make_int(env, fd));
 }

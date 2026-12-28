@@ -2,13 +2,17 @@
 %% process behind an open file. The first answers each of Fs's messages
 %% with Either(Io.Error, a), doing the work in a process of its own so that
 %% one slow file does not hold up the rest. A file is opened by its path
-%% through ern_fs_open, whose open waits for no other process, and its work
-%% goes around the host's file server, which does one request at a time:
-%% raw, as the host calls it. No process that opens a file so is killed
-%% while it may be opening it, but at a launch's end, since that would
-%% leave the file open. A Path is {'Path', Bytes} and an Entry's fields are
-%% in declared order (report §3.5): path, modified, size, kind, mode and
-%% user, as entry/2 builds them.
+%% through ern_fs_open, whose open waits for no other process. The work on
+%% an open file goes around the host's file server, which does one request
+%% at a time: raw, as the host calls it. What is done by a path alone, as a
+%% listing, a rename or a directory made, goes through that server where
+%% the host's `file` has no raw form of it. No process that opens a file
+%% is killed while it may be opening it, but at a launch's end, since that
+%% would leave the file open.
+%%
+%% A Path is {'Path', Bytes} and an Entry's fields are in declared order
+%% (report §3.5): path, modified, size, kind, mode and user, as entry/2
+%% builds them.
 %%
 %% An open file is a process that holds a raw file of the host's, which
 %% only the process that opened it may read, and makes its requests one at
@@ -82,12 +86,7 @@ handle({'Read', Path, Reply}) ->
     answer(Reply, read(text(Path)));
 handle({'Write', Path, Bytes, Reply}) ->
     answer(Reply, done_on(ern_fs_open:opened(text(Path), write),
-                          fun(File) ->
-                              case file:truncate(File) of
-                                  ok -> file:write(File, Bytes);
-                                  Error -> Error
-                              end
-                          end));
+                          fun(File) -> file:write(File, Bytes) end));
 handle({'Append', Path, Bytes, Reply}) ->
     answer(Reply, done_on(ern_fs_open:opened(text(Path), append),
                           fun(File) -> file:write(File, Bytes) end));
@@ -195,7 +194,7 @@ handle({'Copy', SourcePath, DestinationPath, Reply}) ->
 opened(Text, Deadline, Owner, Fs) ->
     Worker = erlang:self(),
     try erlang:spawn(fun() -> opening(Text, Owner, Worker, Fs) end) of
-        File -> word_answered(File, Owner, Deadline)
+        OpenFile -> word_answered(OpenFile, Owner, Deadline)
     catch
         error:system_limit -> {'Left', ern_io:limited()}
     end.
@@ -213,22 +212,22 @@ opened(Text, Deadline, Owner, Fs) ->
 %% address is given out, so that a run its owner begins once the open has
 %% answered is not the run that opened it, however late the open file runs
 %% then (ern_rt:opened_now/1).
-word_answered(File, Owner, Deadline) ->
+word_answered(OpenFile, Owner, Deadline) ->
     receive
-        {File, opened} ->
-            ern_rt:opened_file(File, Owner),
-            ern_rt:opened_now(File),
-            File ! go,
-            {'Right', File};
-        {File, refused, Error} ->
+        {OpenFile, opened} ->
+            ern_rt:opened_file(OpenFile, Owner),
+            ern_rt:opened_now(OpenFile),
+            OpenFile ! go,
+            {'Right', OpenFile};
+        {OpenFile, refused, Error} ->
             {'Left', io_error(Error)}
     after ern_rt:remaining(Deadline) ->
         case ern_rt:remaining(Deadline) of
             0 ->
-                File ! let_go,
+                OpenFile ! let_go,
                 {'Left', 'Timeout'};
             _ ->
-                word_answered(File, Owner, Deadline)
+                word_answered(OpenFile, Owner, Deadline)
         end
     end.
 
@@ -307,9 +306,12 @@ read(Path) ->
 
 %% The bytes from where the file is read to, up to its end, Read holding the
 %% pieces read so far, the last first. The first piece asks for the size
-%% the file's entry states, and those after it, of a file that grew or that
-%% states no size, for at most ?PIECE each. The host reads a piece until it
-%% has its count or meets the end, so a piece with fewer bytes is the last.
+%% the file's entry states, or for ?PIECE where it states none. The host
+%% reads a piece until it has its count or meets the end, so a piece with
+%% fewer bytes is the last. A file of the size it states has one piece more,
+%% which meets its end, and the host makes room for a piece before it reads
+%% it: so a piece after the first asks for twice the one before, up to
+%% ?PIECE, and a small file's read makes no room for a large one.
 whole(File, Count, Read) ->
     case file:read(File, Count) of
         {ok, Bytes} when byte_size(Bytes) < Count -> {ok, joined([Bytes | Read])};
@@ -386,7 +388,7 @@ joined(Read) -> iolist_to_binary(lists:reverse(Read)).
 copied(From, Destination) ->
     case file:read_file_info(From, [raw]) of
         {ok, #file_info{mode = Mode}} ->
-            done_on(ern_fs_open:opened(Destination, write, Mode band 8#777),
+            done_on(ern_fs_open:opened(Destination, copy, Mode band 8#777),
                     fun(To) -> cut(file:copy(From, To), To) end);
         Error ->
             Error

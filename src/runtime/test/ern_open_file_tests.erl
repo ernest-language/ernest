@@ -4,7 +4,7 @@
 -module(ern_open_file_tests).
 
 %% run in a host of its own, by its name (changed_behind_the_look_test_/0)
--export([changed_behind_the_look/2]).
+-export([changed_behind_the_look/2, takes_no_seek/1]).
 
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kernel/include/file.hrl").
@@ -563,7 +563,7 @@ open_given_no_time_test() ->
 %% it and its open, to name what the function does not work on, answers
 %% `Left(NotAFile)` at once, and of `Code.hashes` and `Code.docBlocks` too:
 %% a named pipe whose other end no process opens, put in the place of a
-%% regular file or of nothing, and a device. A copy whose destination is
+%% regular file or of nothing, a device, a socket and a directory. A copy whose destination is
 %% changed so to a link to the program's own file writes that file over,
 %% as the path then says, and leaves it its permission bits. Each change is
 %% seen to have come in the call, by the entry the path names after it. A
@@ -630,7 +630,7 @@ changed_behind_the_look() ->
         NotAFile = {'Left', 'NotAFile'},
         ?assertEqual([], [Case || {_, Answered} = Case <- Answers,
                                   Answered =/= {changed, NotAFile}]),
-        ?assertEqual(20, length(Answers)),
+        ?assertEqual(25, length(Answers)),
         ?assertEqual({{changed, {'Right', 'Unit'}}, 8#600}, {Written, Bits}),
         ?assertEqual(lists:duplicate(9, {watched, NotAFile}), Unopened),
         ?assertEqual({opened, {'Right', <<"abc">>}}, Seen),
@@ -669,7 +669,8 @@ changed_behind_the_look(Dir, Terminal) ->
     Call = fun(Name) -> element(2, lists:keyfind(Name, 1, Calls)) end,
     Cases = [{Name, file, pipe} || {Name, _} <- Calls]
             ++ [{Name, nothing, pipe} || Name <- [write, append, copy_to]]
-            ++ [{Name, file, device} || Name <- [read, write]]
+            ++ [{Name, nothing, directory} || Name <- [write, append, copy_to]]
+            ++ [{Name, file, Kind} || Name <- [read, write], Kind <- [device, socket]]
             ++ [{Name, file, {link, Terminal}} || {Name, _} <- Readers],
     ok = ern_rt:run_main(
            fun() ->
@@ -720,6 +721,11 @@ watched(Dir, Function, Kind, Call) ->
 made(_Path, nothing) -> ok;
 made(Path, file) -> ok = file:write_file(Path, <<"abc">>);
 made(Path, pipe) -> [] = os:cmd("mkfifo " ++ Path), ok;
+made(Path, directory) -> ok = file:make_dir(Path);
+made(Path, socket) ->
+    {ok, Socket} = socket:open(local, stream),
+    ok = socket:bind(Socket, #{family => local, path => Path}),
+    ok = socket:close(Socket);
 made(Path, device) -> made(Path, {link, "/dev/zero"});
 made(Path, {link, Target}) -> ok = file:make_symlink(Target, Path).
 
@@ -800,6 +806,87 @@ nothing_waited_for() ->
         ?assertEqual([{'Right', 'Unit'}, Unavailable], Appended),
         ?assertEqual([lists:duplicate(3, Unavailable) || HasNews], Read)
     end).
+
+%% report Appendix E.17: `write` over a regular file that takes no seek, as
+%% one of some file systems of FUSE's and of the kernel's takes none, leaves
+%% the new bytes alone, and `append` and `read` work on it as on any other.
+%% The file takes none by a library loaded before the system's in a host of
+%% its own, and the test is left out under `make sanitize`, as
+%% changed_behind_the_look_test_/0 is. A regression test: a write emptied
+%% the file by the host's cut, which seeks first, and answered
+%% `Left(Other("invalid seek"))`
+takes_no_seek_test_() ->
+    case os:getenv("ASAN_OPTIONS") of
+        false -> {timeout, 60, fun takes_no_seek/0};
+        _ -> []
+    end.
+
+takes_no_seek() ->
+    ern_helpers:tmp("ern_no_seek_", fun(Dir) ->
+        Seek = ern_helpers:write(
+                 Dir, "seek.c",
+                 "#define _GNU_SOURCE\n#include <errno.h>\n#include <stdio.h>\n"
+                 "#include <string.h>\n#include <sys/syscall.h>\n#include <unistd.h>\n"
+                 "off64_t lseek64(int fd, off64_t offset, int whence)\n{\n"
+                 "    char name[64], path[4096];\n    ssize_t size;\n"
+                 "    snprintf(name, sizeof name, \"/proc/self/fd/%d\", fd);\n"
+                 "    size = readlink(name, path, sizeof path);\n"
+                 "    if (size > 8 && memcmp(path + size - 8, \"seekless\", 8) == 0) {\n"
+                 "        errno = ESPIPE;\n        return -1;\n    }\n"
+                 "    return syscall(SYS_lseek, fd, offset, whence);\n}\n"
+                 "off_t lseek(int fd, off_t offset, int whence)\n"
+                 "    __attribute__((alias(\"lseek64\")));\n"),
+        Library = filename:join(Dir, "seek.so"),
+        [] = os:cmd("cc -shared -fPIC -o " ++ Library ++ " " ++ Seek),
+        os:putenv("LD_PRELOAD", Library),
+        Answered = try ern_helpers:in_a_small_host(?MODULE, takes_no_seek, [Dir])
+                   after os:unsetenv("LD_PRELOAD")
+                   end,
+        ?assertEqual({{error, espipe}, {'Right', 'Unit'}, {'Right', 'Unit'},
+                      {'Right', <<"newer">>}}, Answered)
+    end).
+
+%% What the host answers a seek in the file, and what a write over it, an
+%% append to it and a read of it answer.
+-spec takes_no_seek(file:filename()) -> tuple().
+takes_no_seek(Dir) ->
+    Self = self(),
+    Fs = fs(),
+    Path = in(Dir, "seekless"),
+    Name = filename:join(Dir, "seekless"),
+    ok = file:write_file(Name, <<"the old bytes">>),
+    {ok, File} = file:open(Name, [read, raw]),
+    Sought = file:position(File, 1),
+    ok = file:close(File),
+    ok = ern_rt:run_main(
+           fun() ->
+               Self ! {answered, {Sought, Fs(write)(Path, <<"new">>, 5000),
+                                  Fs(append)(Path, <<"er">>, 5000), Fs(read)(Path, 5000)}}
+           end, <<"main">>, ern_helpers:quiet()),
+    ern_waits:wait(answered).
+
+%% report Appendix E.17: a file that states no size is read whole, though it
+%% is longer than the first piece the runtime asks the host for. The file is
+%% Linux's list of its kernel's symbols, some 15 MB, and is left out where
+%% the kernel has none. Written after the code
+no_size_stated_test_() ->
+    Symbols = "/proc/kallsyms",
+    case file:read_file_info(Symbols) of
+        {ok, #file_info{size = 0}} -> {timeout, 60, fun() -> no_size_stated(Symbols) end};
+        _ -> []
+    end.
+
+no_size_stated(Symbols) ->
+    Self = self(),
+    Fs = fs(),
+    Size = list_to_integer(string:trim(os:cmd("cat " ++ Symbols ++ " | wc -c"))),
+    ?assert(Size > 1 bsl 20),
+    ok = ern_rt:run_main(
+           fun() ->
+               {'Right', Bytes} = Fs(read)({'Path', list_to_binary(Symbols)}, 30000),
+               Self ! {read, byte_size(Bytes)}
+           end, <<"main">>, ern_helpers:quiet()),
+    ?assertEqual(Size, ern_waits:wait(read)).
 
 %% report Appendix E.28: `Code.hashes` and `Code.docBlocks` open their file
 %% in a process that is not the caller's, so that a kill of the caller, which
@@ -934,7 +1021,9 @@ open_timed_out_holds_nothing_test() ->
                    _ = ern_waits:ended([]),
                    Readers = [held_in_a_read(Pipe) || Pipe <- Pipes],
                    Opened = Open(in(Dir, "f"), 50),
-                   Held = element(2, erlang:process_info(ern_rt:system_process(fs), links)),
+                   {links, Linked} =
+                       erlang:process_info(ern_rt:system_process(fs), links),
+                   Held = [Pid || Pid <- Linked, erlang:is_process_alive(Pid)],
                    Kept = Owned(ern_rt:current()),
                    _ = os:cmd(lists:append(["printf x > " ++ Pipe ++ ";" || Pipe <- Pipes])),
                    ok = ern_waits:ended(Readers),

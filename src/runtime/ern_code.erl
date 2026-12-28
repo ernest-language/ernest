@@ -74,9 +74,9 @@
 -export_type([host_table/0, reach/0]).
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md):
-%% the wait for the table's holder, which the look cannot see deliver, and
-%% the holder's own; and the wait for the process that reads a compiled
-%% module. Code.running reads the host's stacks.
+%% the waits for the table's holder and for the process that reads a
+%% compiled module, neither of which the look can see deliver, and the
+%% holder's own.
 -receives({foreign_wait, [table_made/0, compiled_answer/2]}).
 -receives({own_process, [hold/1]}).
 

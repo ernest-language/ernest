@@ -16,16 +16,17 @@
 -on_load(loaded/0).
 -nifs([descriptor/3]).
 
--type purpose() :: read | sync | write | append.
+-type purpose() :: read | sync | write | copy | append.
 
 %% Report Appendix E.17: the file the path names, opened to be read or
-%% synced, or to be written from its start or at its end, a write cutting
-%% nothing; or the host's reason it is not, `eisdir` for a directory and
-%% `not_regular` for anything else that is neither a regular file nor
-%% another kind the purpose works on: a sync's a directory, and an append's
-%% a device, a write to which does not wait either. A write and an append make a file
-%% where the path names none, with the bits the mask leaves of 0o666, or of
-%% those given.
+%% synced, to be written from its start once a write has emptied it, to be
+%% copied over from its start with nothing cut, or to be written at its
+%% end. Or the host's reason it is not: `eisdir` for a directory, and
+%% `not_regular` for anything else that the purpose does not work on. Each
+%% works on a regular file, a sync on a directory too, and an append on a
+%% device too, whose writes do not wait. A write, a copy and an append make
+%% a file where the path names none, with the bits the mask leaves of
+%% 0o666, or of those given.
 -spec opened(binary(), purpose()) -> {ok, file:fd()} | {error, not_regular | badarg | file:posix()}.
 opened(Path, Purpose) ->
     opened(Path, Purpose, 8#666).

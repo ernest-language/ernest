@@ -359,9 +359,11 @@ export fn write(path : Path, bytes : Bytes, ms : Int) : Either(Io.Error, Unit) =
 /// created. A device is written to as a file is, a terminal among them, and a
 /// directory, a named pipe or a socket answers `Left(Io.NotAFile)`.
 ///
-/// A terminal that has no room for all the bytes, since no one reads it,
-/// takes those it has room for, and the answer is
-/// `Left(Io.Other("resource temporarily unavailable"))`.
+/// A terminal is not waited for. Where it has no room for all the bytes, or
+/// another process writes to it at that moment, it takes the first of them,
+/// or none, and the answer is
+/// `Left(Io.Other("resource temporarily unavailable"))`. A long append may
+/// answer so on any terminal. A program writes to its own with `Io.println`.
 ///
 /// ### Examples
 ///

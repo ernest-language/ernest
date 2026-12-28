@@ -16657,17 +16657,21 @@ program_of_packages(Directory, Names) ->
 %% one of a `--load-path` directory named `ebin`, by its absolute form, so
 %% that `ebin` and `.` as written from where it stands are such too. Of
 %% several, the first by the options' order is named, and within a
-%% `--libs-dir` by its directories', whatever the manifest's order. The
-%% refusal ends in the way out, leaving the option out, and has none where
-%% a second option adds the directory too. Written before the code, which
-%% ran the option's application and said nothing; the way out was written
-%% with the code
+%% `--libs-dir` by its directories', whatever the manifest's order.
+%%
+%% The refusal ends in the way out, leaving the option out, and has none where
+%% a second option adds the directory too. Its path is a word of a command,
+%% and none stands there for a path with a character the job escapes (report
+%% §11.7). Written before the code, which ran the option's application and
+%% said nothing; the way out was written with the code, and its path's
+%% quotes before theirs
 package_application_held_twice_test_() ->
     {timeout, 60, fun() -> in_directory(tmp(), fun package_application_held_twice/0) end}.
 
 package_application_held_twice() ->
     program_beside_applications(["ht_leaf", "ht_epx"],
-                                ["erl/ht_epx", "old/ht_epx-0.6.0", "both/ht_epx", "both/ht_leaf"]),
+                                ["erl/ht_epx", "old/ht_epx-0.6.0", "both/ht_epx", "both/ht_leaf",
+                                 "my erl/ht_epx", "a\eb/ht_epx"]),
     Under = fun(Dir, Name) ->
                 held_twice_under(Dir, "lib/" ++ Name, Name)
             end,
@@ -16688,7 +16692,18 @@ package_application_held_twice() ->
              {["run"], ["--libs-dir", "erl", "--load-path", "both/ht_leaf/ebin"],
               Under("erl/ht_epx", "ht_epx")},
              {["run"], ["--libs-dir", "erl", "--load-path", "erl/ht_epx/ebin"],
-              held_twice("erl/ht_epx, under --libs-dir,", "lib/ht_epx", "ht_epx")}],
+              held_twice("erl/ht_epx, under --libs-dir,", "lib/ht_epx", "ht_epx")},
+             {["run"], ["--libs-dir", "my erl"],
+              [held_twice("my erl/ht_epx, under --libs-dir,", "lib/ht_epx", "ht_epx"),
+               "; leave out --libs-dir 'my erl', or take ht_epx out of it"]},
+             {["run"], ["--load-path", "my erl/ht_epx/ebin"],
+              [held_twice("my erl/ht_epx/ebin, which --load-path names,", "lib/ht_epx", "ht_epx"),
+               "; leave out --load-path 'my erl/ht_epx/ebin'"]},
+             {["run"], ["--libs-dir", "a\eb"],
+              held_twice("a\\x1Bb/ht_epx, under --libs-dir,", "lib/ht_epx", "ht_epx")},
+             {["run"], ["--load-path", "a\eb/ht_epx/ebin"],
+              held_twice("a\\x1Bb/ht_epx/ebin, which --load-path names,", "lib/ht_epx",
+                         "ht_epx")}],
         Job <- Jobs],
     {ok, Root} = file:get_cwd(),
     [in_directory(Directory,
@@ -17038,7 +17053,7 @@ package_namespace_lookup() ->
 %%
 %% report §11.9, §11.5: where a `--load-path` alone puts the root there,
 %% the refusal first names leaving that option out, the root written as
-%% §11.5 writes a path; where the build root or the module's root is that
+%% §11.7 writes a path in a command; where the build root or the module's root is that
 %% directory too, it does not
 package_namespace_found_elsewhere_test_() ->
     {timeout, 60, fun() -> in_directory(tmp(), fun package_namespace_found_elsewhere/0) end}.
@@ -17074,7 +17089,17 @@ package_namespace_found_elsewhere() ->
                                " which package.conf names; leave out --load-path decoy, or give"
                                " nf_leaf another name"),
                   said([Job, "--load-path", "decoy", Given]))
-     || {Job, Given} <- Jobs].
+     || {Job, Given} <- Jobs],
+    ok = file:rename("decoy", "my decoy"),
+    ?assertEqual(refusal("run", "my decoy/nf_leaf/inner.erc: NfLeaf.Inner is the package"
+                                " nf_leaf's, which package.conf names; leave out --load-path"
+                                " 'my decoy', or give nf_leaf another name"),
+                 said(["run", "--load-path", "my decoy", "nf_main.erc"])),
+    ok = file:rename("my decoy", "a\eb"),
+    ?assertEqual(refusal("run", "a\\x1Bb/nf_leaf/inner.erc: NfLeaf.Inner is the package"
+                                " nf_leaf's, which package.conf names; give nf_leaf another"
+                                " name"),
+                 said(["run", "--load-path", "a\eb", "nf_main.erc"])).
 
 %% report §11.9, §11.2: a program built with a module of its own, run once a
 %% manifest names a package at that module's namespace, is refused at the
@@ -19608,11 +19633,12 @@ against_package(Job, Given) ->
 %% names the package's module is refused with the commands that build it
 %% against the package, whichever way it is built: started in its own
 %% directory, in the package's, a file and its directory, for `ern build`
-%% and `ern doc`; and one that names the module under `Src`, as the
-%% package's directory holds it, with its name in the package too. The
-%% commands, run, build it. A file at the package's top needs no source
-%% root. A regression test: each refusal's advice led to the next, `use
-%% Src.Leaf` among it, which no build of the package compiles
+%% and `ern doc`, the commands naming what the job was given; and one that
+%% names the module under `Src`, as the package's directory holds it, with
+%% its name in the package too. The commands, run, build it. A file at the
+%% package's top needs no source root. A regression test: each refusal's
+%% advice led to the next, `use Src.Leaf` among it, which no build of the
+%% package compiles
 beside_src_test_() ->
     {timeout, 60, fun() -> in_directory(tmp(), fun beside_src/0) end}.
 
@@ -19651,6 +19677,10 @@ beside_src() ->
                          "1 | export fn two() : Int =\n2 |     Deep.one()\n  |     ^^^^^^^^\n",
                          against_package("build", "examples/nested.ern")),
                  said(["build", "examples/nested.ern"])),
+    [?assertEqual(Unknown("examples/hello.ern:2:16", "BsLeaf", Hello,
+                          against_package(Job, "examples/hello.ern")),
+                  said([Job, "--source-root", "examples", "examples/hello.ern"]))
+     || Job <- ["build", "doc"]],
     [?assertEqual(refusal("build", ["no module Src.BsLeaf, which Examples.Used names:"
                                     " src/bs_leaf.erc: no such file or directory; name it BsLeaf,"
                                     " and build with ",

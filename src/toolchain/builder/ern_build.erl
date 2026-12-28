@@ -104,7 +104,8 @@ compile_given(Job, Options, Path, ErrorDevice) ->
     %% report §11.9: the line said where a module of the root package does
     %% not compile and its manifest names a release of an earlier minor
     {Status, _, _, _} = built_tree(Job, Given, Roots,
-                                   built_in(Job, Options, load_path(with_built(Options, Built))),
+                                   built_in(Job, Given, Options,
+                                            load_path(with_built(Options, Built))),
                                    Emit, proplists:get_value(written_earlier, Options, none),
                                    ErrorDevice, Say),
     max(PackagesStatus, Status).
@@ -134,18 +135,19 @@ compile_given_in_memory(Job, Options, Given, ErrorDevice, Reading) ->
     {SourceRoot, BuildRoot, _} = Roots = roots_of(Options, Path, IsDirectory),
     started_said(Options, SourceRoot, BuildRoot, Say),
     {Status, Compiled, _, _} = built_tree(Job, Given, Roots,
-                                          built_in(Job, Options, load_path(Options)),
+                                          built_in(Job, Given, Options, load_path(Options)),
                                           {memory, Reading(Say)},
                                           proplists:get_value(written_earlier, Options, none),
                                           ErrorDevice, Say),
     {Status, Compiled}.
 
-%% The load path of the job Job, which compiles sources, with the project it
-%% read as its root package, where it read one (against_package/3).
-built_in(Job, Options, LoadPath) ->
+%% The load path of the job Job, which compiles what it is given, a
+%% directory's sources or a file, with the project it read as its root
+%% package, where it read one (against_package/3).
+built_in(Job, Given, Options, LoadPath) ->
     case proplists:get_value(root_package, Options, none) of
         none -> LoadPath;
-        Dir -> LoadPath#load_path{built_in = {Job, Dir}}
+        Dir -> LoadPath#load_path{built_in = {Job, element(1, Given), Dir}}
     end.
 
 %% Report §11.1, §11.5: the commands that build Path, a source or a
@@ -961,12 +963,15 @@ packages_namespace(File, Namespace, Package) ->
 
 %% The same, where Given holds the root of the load path the module was
 %% found under where a `--load-path` alone puts it there, whose leaving out
-%% the refusal names first, the root written as §11.5 writes a path: `;
+%% the refusal names first, the root a word of a command (report §11.7): `;
 %% leave out --load-path /home/ada/src/leaf/build, or give leaf another
 %% name`.
 packages_namespace(File, Namespace, #named_package{name = Name, installation = Installed} =
                                         Package, Given) ->
-    WaysOut = [["leave out --load-path ", ern_job:shown(Root)] || Root <- Given]
+    WaysOut = [Way || Root <- Given,
+                      Way <- [ern_job:command_clause("leave out --load-path ",
+                                                     ern_job:shown(Root), "")],
+                      Way =/= ""]
         ++ [["give ", Name, " another name"]]
         ++ ["start the job in a directory that holds a package.conf" || Installed],
     lists:flatten([ern_job:shown(File), ": ", ern_namespace:text(Namespace), " is ",
@@ -2659,15 +2664,16 @@ unknown_hinted(Diagnostic, Took, IsFound, Near, LoadPath) ->
 %% against the package (against_package/3), in place of a help that writes
 %% the `use` of a module by its path from the package's directory, under
 %% `Src`, which no build of the package compiles; refused once, since one
-%% build mends each. The commands name the source, or the source root where
-%% that is not the package's directory. Any other diagnostic as it is.
+%% build mends each. The commands name the source where the job was given a
+%% file or its source root is the package's directory, and otherwise the
+%% directory it was given. Any other diagnostic as it is.
 package_hinted(#diagnostic{code = 'unknown-module', unknown_namespace = [First | _],
                            use_target = Target} = Diagnostic,
-               Namespace, SourceRoot, #load_path{built_in = {Job, Dir}}) ->
+               Namespace, SourceRoot, #load_path{built_in = {Job, Kind, Dir}}) ->
     IsAtPackage = ern_job:absolute(SourceRoot) =:= Dir,
     IsPackages = is_package_module([First], Dir)
         orelse IsAtPackage andalso Target =/= undefined andalso hd(Target) =:= 'Src',
-    Given = case IsAtPackage of
+    Given = case IsAtPackage orelse Kind =:= file of
                 true -> source_file(Namespace, SourceRoot);
                 false -> SourceRoot
             end,
@@ -3352,7 +3358,7 @@ compile_advice({build, _}, User, Dependency, SourceRoot, #load_path{named = Name
 %% package's `src` names from the package's directory as its source root:
 %% the name the package builds the module by, and the commands that build
 %% User against it (against_package/3); none for any other module.
-own_advice(User, ['Src' | [_ | _] = Own], SourceRoot, #load_path{built_in = {Job, Dir}}) ->
+own_advice(User, ['Src' | [_ | _] = Own], SourceRoot, #load_path{built_in = {Job, _, Dir}}) ->
     case ern_job:absolute(SourceRoot) =:= Dir andalso is_package_module(Own, Dir)
         andalso against_package(Job, source_file(User, SourceRoot), Dir) of
         [_ | _] = Commands ->
@@ -3673,7 +3679,7 @@ one_holder(Added, Named, RootEbin) ->
                         false -> " and the named package "
                     end,
             WayOut = case [Dir || {_, Dir} <- Added, Dir =:= Ebin] of
-                         [_] -> ["; ", without_option(Option, Name)];
+                         [_] -> without_option(Option, Name);
                          _ -> ""
                      end,
             ern_job:fail([option_directory(Option), Whose,
@@ -3683,13 +3689,15 @@ one_holder(Added, Named, RootEbin) ->
     end.
 
 %% Report §11.9: what takes the application Name's directory off the load
-%% path, where the option alone adds it. A `--libs-dir` may hold other
-%% applications the program uses, so it has the second way too.
+%% path, where the option alone adds it, its directory a word of a command
+%% (report §11.7). A `--libs-dir` may hold other applications the program
+%% uses, so it has the second way too.
 without_option({libs_dir, Ebin}, Name) ->
-    ["leave out --libs-dir ", ern_job:shown(filename:dirname(filename:dirname(Ebin))),
-     ", or take ", Name, " out of it"];
+    ern_job:command_clause("; leave out --libs-dir ",
+                           ern_job:shown(filename:dirname(filename:dirname(Ebin))),
+                           ", or take " ++ Name ++ " out of it");
 without_option({load_path, Ebin}, _Name) ->
-    ["leave out --load-path ", ern_job:shown(Ebin)].
+    ern_job:command_clause("; leave out --load-path ", ern_job:shown(Ebin), "").
 
 %% Report §11.9, §11.5: the directory of an application as the refusal
 %% names it with the option that adds it.
