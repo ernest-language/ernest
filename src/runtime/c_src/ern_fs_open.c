@@ -61,18 +61,33 @@ static ERL_NIF_TERM refused(ErlNifEnv *env, const char *reason)
     return enif_make_tuple2(env, enif_make_atom(env, "error"), enif_make_atom(env, reason));
 }
 
+/* An entry the purpose does not work on: a directory by the host's name for
+   it, since Code says of one that it is no compiled module (E.28). */
+static ERL_NIF_TERM not_worked_on(ErlNifEnv *env, mode_t mode)
+{
+    return refused(env, S_ISDIR(mode) ? "eisdir" : "not_regular");
+}
+
 /* descriptor(Path, Purpose, Mode): {ok, Descriptor} of the file at the
    path, its bytes ended by a NUL, made with the bits the mask leaves of
    Mode where the purpose takes a path that names nothing; or {error,
-   Reason}, not_regular for what the purpose does not work on, and badarg,
-   as the host says it, for a path that holds a NUL.
+   Reason}: eisdir for a directory and not_regular for anything else the
+   purpose does not work on, and badarg, as the host says it, for a path
+   that holds a NUL.
 
    The path is looked at before the open, so that no named pipe and no
    device is opened that stands there then, since an open alone acts on
    some devices; and the file opened is looked at after it, since another
-   process may have changed the path between the two. An open to write alone
-   is refused with ENXIO of a named pipe no process reads, and any open of a
-   socket; a device's driver says ENXIO of its own. */
+   process may have changed the path between the two. For the same reason a
+   terminal opened is never made the host's controlling terminal, whose
+   hangup would end the host. An open to write alone is refused with ENXIO
+   of a named pipe no process reads, and any open of a socket, with
+   EOPNOTSUPP on macOS; a device's driver says ENXIO of its own.
+
+   The descriptor stays one that does not block, so that a write to a
+   terminal no one reads, and a read of a file of the kernel's that has
+   nothing to give yet, answers EAGAIN and does not wait. A file on a disk
+   takes no notice of it. */
 static ERL_NIF_TERM descriptor(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
     const struct purpose *purpose = purpose_named(env, argv[1]);
@@ -80,7 +95,7 @@ static ERL_NIF_TERM descriptor(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv
     unsigned mode;
     struct stat status;
     const char *path;
-    int fd, error;
+    int fd, error, device = 0;
 
     (void)argc;
     if (purpose == NULL || !enif_get_uint(env, argv[2], &mode)
@@ -94,26 +109,27 @@ static ERL_NIF_TERM descriptor(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv
         if (errno != ENOENT || !purpose->takes_missing)
             return refused(env, erl_errno_id(errno));
     } else if (!is_worked_on(purpose, status.st_mode)) {
-        return refused(env, "not_regular");
+        return not_worked_on(env, status.st_mode);
+    } else {
+        device = is_device(status.st_mode);
     }
     do
-        fd = open(path, purpose->flags | O_NONBLOCK | O_CLOEXEC, (mode_t)mode);
+        fd = open(path, purpose->flags | O_NONBLOCK | O_NOCTTY | O_CLOEXEC, (mode_t)mode);
     while (fd < 0 && errno == EINTR);
     if (fd < 0) {
         error = errno;
-        if (error == ENXIO && !(purpose->takes_device && stat(path, &status) == 0
-                                && is_device(status.st_mode)))
+        if ((error == ENXIO || error == EOPNOTSUPP) && !device)
             return refused(env, "not_regular");
         return refused(env, erl_errno_id(error));
     }
-    if (fstat(fd, &status) < 0 || fcntl(fd, F_SETFL, purpose->flags & O_APPEND) < 0) {
+    if (fstat(fd, &status) < 0) {
         error = errno;
         close(fd);
         return refused(env, erl_errno_id(error));
     }
     if (!is_worked_on(purpose, status.st_mode)) {
         close(fd);
-        return refused(env, "not_regular");
+        return not_worked_on(env, status.st_mode);
     }
     return enif_make_tuple2(env, enif_make_atom(env, "ok"), enif_make_int(env, fd));
 }

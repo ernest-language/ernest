@@ -42,6 +42,9 @@ What changed:
 
 - `Fs.open`, `read`, `write`, `append`, `copy` and `sync` waiting for no other process to open a named pipe. One that another process puts at the path as the function opens it answers `Left(NotAFile)`. Someone who may write a directory that a program reads could stop every call of `Fs` but `close` so, until the program was started again: Appendix E.17.
 - The same functions answering `Left(Other("resource temporarily unavailable"))` at once for a file that another process holds a lease on, as a file server on Linux does. They waited until the lease was given up, with the same effect: Appendix E.17.
+- A read of a file of the kernel's that has nothing to give yet, such as `/sys/kernel/security/apparmor/revision`, answering the same at once. It waited, so that a link to such a file in a directory a program reads had the same effect: Appendix E.17.
+- `Fs.append` to a terminal that has no room for all the bytes answering the same, once the terminal has taken those it has room for. It waited until someone read the terminal, with the same effect. An append of more than some 19 KB to a terminal that is read slowly may stop partway, where it waited: Appendix E.17.
+- A terminal that another process puts at a path as `Fs` opens it no longer made the program's own. A program that a service manager started ended when that terminal was closed: §8.6, Appendix E.17.
 - `Fs.copy` creating a file with its permission bits. It set them by the path after it had made the file. Someone who put a link there between the two gave the source's bits to a file of the program's own, such as a private key: Appendix E.17.
 - `Fs.copy` of a file onto itself always keeping its content. It emptied a file that the program may read and may write, but not both at once: Appendix E.17.
 - `Code.hashes` and `Code.docBlocks` waiting for no named pipe either: Appendix E.28.

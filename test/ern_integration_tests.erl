@@ -1687,6 +1687,40 @@ launcher_through_links(Dir) ->
                                        " copy\n"])},
                  ern_helpers:sh(Copy ++ " --version")).
 
+%% report §11, §11.2: a job that runs a program refuses a library in C that
+%% the host cannot load, by its path and with what makes it, as of an
+%% installation made on another machine; a build needs none. A regression
+%% test: it was reported as a defect of the toolchain, with the host's
+%% stack. The tree is a copy whose library is not one, each other part of it
+%% a link to the tree's own
+library_not_loaded_test_() ->
+    ern_harness:counted_test({waits, 3}, fun library_not_loaded/0).
+
+library_not_loaded() ->
+    ern_helpers:tmp("ern_unloaded_", fun(Dir) ->
+        Tree = filename:absname(".."),
+        Library = filename:join(Dir, "build/runtime/priv/ern_fs_open.so"),
+        ok = filelib:ensure_path(filename:join(Dir, "bin")),
+        {ok, _} = file:copy(filename:join(Tree, "bin/ern"), filename:join(Dir, "bin/ern")),
+        ok = file:change_mode(filename:join(Dir, "bin/ern"), 8#755),
+        ok = filelib:ensure_path(filename:join(Dir, "build")),
+        {ok, Parts} = file:list_dir(filename:join(Tree, "build")),
+        [ok = file:make_symlink(filename:join([Tree, "build", Part]),
+                                filename:join([Dir, "build", Part]))
+         || Part <- Parts, Part =/= "runtime"],
+        [] = os:cmd("cp -R " ++ filename:join(Tree, "build/runtime") ++ " "
+                    ++ filename:join(Dir, "build/runtime")),
+        ok = file:write_file(Library, <<"no library">>),
+        ok = file:write_file(filename:join(Dir, "x.ern"), "export fn main() : Unit = Unit\n"),
+        Ern = filename:join(Dir, "bin/ern"),
+        {0, _} = ern_helpers:sh(Ern ++ " build x.ern", [{cd, Dir}]),
+        {0, Printed} = ern_helpers:sh("pwd -P", [{cd, Dir}]),
+        Named = [string:trim(Printed, trailing, "\n"), "/build/runtime/priv/ern_fs_open.so"],
+        ?assertEqual({1, iolist_to_binary(["ern run: ", Named, " does not load; make builds it for"
+                                           " this machine and its Erlang/OTP\n"])},
+                     ern_helpers:sh(Ern ++ " run x.erc", [{cd, Dir}]))
+    end).
+
 make_dir(Dir) ->
     case file:make_dir(Dir) of
         {error, eexist} -> ok;

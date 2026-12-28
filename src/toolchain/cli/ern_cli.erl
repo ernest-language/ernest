@@ -2529,10 +2529,17 @@ config_startup(Options) ->
 
 %% Report §12: a run's start, before it reads a file of its own: the host's
 %% signals quieted, and the toolchain's own Erlang of the run's side loaded
-%% (ern_code:load_runtime/0).
+%% (ern_code:load_runtime/0). A library in C that does not load is refused
+%% here, by its path and the way out.
 run_started() ->
     quiet_signals(),
-    ern_code:load_runtime().
+    case ern_code:load_runtime() of
+        ok ->
+            ok;
+        no_library ->
+            ern_job:fail([ern_tree:build("runtime/priv/ern_fs_open.so"),
+                          " does not load; make builds it for this machine and its Erlang/OTP"])
+    end.
 
 %% Report §8.6, §12.4: the host's termination and hangup end the program as the
 %% end of its entry process does, and the runtime prints nothing of its own

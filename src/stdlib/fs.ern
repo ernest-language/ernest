@@ -58,7 +58,8 @@
 //! On Linux another process may hold a lease on a file, as a file server
 //! does. A function that opens such a file answers
 //! `Left(Io.Other("resource temporarily unavailable"))` at once. The system
-//! then asks for the lease back, and a later call may open the file.
+//! then asks for the lease back, and a later call may open the file. A file
+//! of the kernel's that has nothing to give yet is answered so too.
 //!
 //! ## Examples
 //!
@@ -357,6 +358,10 @@ export fn write(path : Path, bytes : Bytes, ms : Int) : Either(Io.Error, Unit) =
 /// Writes the bytes after what the file holds. A file that is not there is
 /// created. A device is written to as a file is, a terminal among them, and a
 /// directory, a named pipe or a socket answers `Left(Io.NotAFile)`.
+///
+/// A terminal that has no room for all the bytes, since no one reads it,
+/// takes those it has room for, and the answer is
+/// `Left(Io.Other("resource temporarily unavailable"))`.
 ///
 /// ### Examples
 ///

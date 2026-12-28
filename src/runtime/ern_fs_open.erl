@@ -6,8 +6,9 @@
 %% file:close/1 or as the process ends.
 %%
 %% A process killed between the two leaves the descriptor open until the
-%% host ends, so none that opens a file here is killed while it may be
-%% opening one, but at a launch's end (ern_fs).
+%% host ends. So a process that opens a file here is one the runtime makes
+%% for it, which no program can name, and which is killed at a launch's end
+%% alone while it may be opening one (ern_fs, ern_code:compiled_read/1).
 -module(ern_fs_open).
 
 -export([opened/2, opened/3]).
@@ -19,9 +20,10 @@
 
 %% Report Appendix E.17: the file the path names, opened to be read or
 %% synced, or to be written from its start or at its end, a write cutting
-%% nothing; or the host's reason it is not, `not_regular` for what is
-%% neither a regular file nor another kind the purpose works on: a sync's a
-%% directory, and an append's a device. A write and an append make a file
+%% nothing; or the host's reason it is not, `eisdir` for a directory and
+%% `not_regular` for anything else that is neither a regular file nor
+%% another kind the purpose works on: a sync's a directory, and an append's
+%% a device, a write to which does not wait either. A write and an append make a file
 %% where the path names none, with the bits the mask leaves of 0o666, or of
 %% those given.
 -spec opened(binary(), purpose()) -> {ok, file:fd()} | {error, not_regular | badarg | file:posix()}.

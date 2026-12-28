@@ -4,7 +4,7 @@
 -module(ern_open_file_tests).
 
 %% run in a host of its own, by its name (changed_behind_the_look_test_/0)
--export([changed_behind_the_look/1]).
+-export([changed_behind_the_look/2]).
 
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kernel/include/file.hrl").
@@ -571,9 +571,17 @@ open_given_no_time_test() ->
 %% pipe, holding one of the host's threads for file work, and the copy gave
 %% the program's file the source's bits.
 %%
+%% A device whose driver refuses the open with the error an open of a pipe
+%% no one reads has answers the driver's error, and a pipe that stands at
+%% the path at the look is not opened. No call leaves a descriptor open, and
+%% a terminal put in a file's place is not made the host's own, which leads
+%% its session and has none: a regression test, since the terminal's hangup
+%% then ended the program.
+%%
 %% The look is the test's, a library loaded before the system's in a host of
 %% its own, whose `stat` answers of the entry at a path and then moves the
-%% entry at the path with `.next` after it into its place. The address
+%% entry at the path with `.next` after it into its place, and whose `open`
+%% moves the one with `.watched` after it to `.opened`. The address
 %% sanitizer takes the look as its own, so the test is left out under `make
 %% sanitize`
 changed_behind_the_look_test_() ->
@@ -585,40 +593,62 @@ changed_behind_the_look_test_() ->
 changed_behind_the_look() ->
     ern_helpers:tmp("ern_behind_", fun(Dir) ->
         %% the host asks by stat, and a library built for large files by
-        %% stat64, which are one function of two names on a host of 64 bits
+        %% stat64, which are one function of two names on a host of 64 bits;
+        %% and so of open
         Look = ern_helpers:write(
                  Dir, "look.c",
-                 "#define _GNU_SOURCE\n#include <errno.h>\n#include <fcntl.h>\n#include <stdio.h>\n"
-                 "#include <sys/stat.h>\n"
-                 "static void moved(const char *path)\n{\n"
-                 "    char next[4096];\n    int error = errno;\n"
-                 "    snprintf(next, sizeof next, \"%s.next\", path);\n"
-                 "    rename(next, path);\n    errno = error;\n}\n"
+                 "#define _GNU_SOURCE\n#include <errno.h>\n#include <fcntl.h>\n"
+                 "#include <stdarg.h>\n#include <stdio.h>\n#include <sys/stat.h>\n"
+                 "#include <sys/syscall.h>\n#include <unistd.h>\n"
+                 "static void moved(const char *path, const char *from, const char *to)\n{\n"
+                 "    char old[4096], new[4096];\n    int error = errno;\n"
+                 "    snprintf(old, sizeof old, \"%s%s\", path, from);\n"
+                 "    snprintf(new, sizeof new, \"%s%s\", path, to);\n"
+                 "    rename(old, new);\n    errno = error;\n}\n"
                  "int stat(const char *path, struct stat *status)\n{\n"
                  "    int answer = fstatat(AT_FDCWD, path, status, 0);\n"
-                 "    moved(path);\n    return answer;\n}\n"
+                 "    moved(path, \".next\", \"\");\n    return answer;\n}\n"
                  "int stat64(const char *path, struct stat64 *status)\n{\n"
                  "    int answer = fstatat64(AT_FDCWD, path, status, 0);\n"
-                 "    moved(path);\n    return answer;\n}\n"),
+                 "    moved(path, \".next\", \"\");\n    return answer;\n}\n"
+                 "int open64(const char *path, int flags, ...)\n{\n"
+                 "    va_list rest;\n    int mode;\n"
+                 "    va_start(rest, flags);\n    mode = va_arg(rest, int);\n    va_end(rest);\n"
+                 "    moved(path, \".watched\", \".opened\");\n"
+                 "    return syscall(SYS_openat, AT_FDCWD, path, flags, mode);\n}\n"
+                 "int open(const char *path, int flags, ...)\n"
+                 "    __attribute__((alias(\"open64\")));\n"),
         Library = filename:join(Dir, "look.so"),
         [] = os:cmd("cc -shared -fPIC -o " ++ Library ++ " " ++ Look),
+        {Terminal, Holder} = terminal(Dir),
         os:putenv("LD_PRELOAD", Library),
-        {Answers, Written, Bits} =
-            try ern_helpers:in_a_small_host(?MODULE, changed_behind_the_look, [Dir])
+        {Answers, Written, Bits, Unopened, Seen, Refused, Held, Session} =
+            try ern_helpers:in_a_small_host(?MODULE, changed_behind_the_look, [Dir, Terminal])
             after os:unsetenv("LD_PRELOAD")
             end,
+        ok = hung_up(Holder),
+        NotAFile = {'Left', 'NotAFile'},
         ?assertEqual([], [Case || {_, Answered} = Case <- Answers,
-                                  Answered =/= {changed, {'Left', 'NotAFile'}}]),
-        ?assertEqual(14, length(Answers)),
-        ?assertEqual({{changed, {'Right', 'Unit'}}, 8#600}, {Written, Bits})
+                                  Answered =/= {changed, NotAFile}]),
+        ?assertEqual(20, length(Answers)),
+        ?assertEqual({{changed, {'Right', 'Unit'}}, 8#600}, {Written, Bits}),
+        ?assertEqual(lists:duplicate(9, {watched, NotAFile}), Unopened),
+        ?assertEqual({opened, {'Right', <<"abc">>}}, Seen),
+        ?assertEqual({'Left', {'Other', <<"no such device or address">>}}, Refused),
+        ?assertEqual([], Held),
+        ?assertEqual({leads, no_terminal}, Session)
     end).
 
 %% Each function's answer for a path changed behind its look, by its name,
 %% what the path named before and what it names after, and whether it was
 %% changed; the answer of a copy onto a path changed to a link, and the
-%% bits of the file it leads to.
--spec changed_behind_the_look(file:filename()) -> {[tuple()], tuple(), non_neg_integer()}.
-changed_behind_the_look(Dir) ->
+%% bits of the file it leads to; each function's answer for a named pipe,
+%% and whether it opened it, and a read's of a file; the answer of an append
+%% to the terminal of a host that has none; the paths under Dir and the
+%% terminals the host's descriptors name; and what the host is to its
+%% session, and whether it has a terminal.
+-spec changed_behind_the_look(file:filename(), file:filename()) -> tuple().
+changed_behind_the_look(Dir, Terminal) ->
     Self = self(),
     Fs = fs(),
     Source = in(Dir, "source"),
@@ -627,50 +657,186 @@ changed_behind_the_look(Dir) ->
     Key = filename:join(Dir, "key"),
     ok = file:write_file(Key, <<"secret">>),
     ok = file:change_mode(Key, 8#600),
-    Calls = [{open, fun(Path) -> Fs(open)(Path, 5000) end},
-             {read, fun(Path) -> Fs(read)(Path, 5000) end},
-             {write, fun(Path) -> Fs(write)(Path, <<"x">>, 5000) end},
+    Readers = [{open, fun(Path) -> Fs(open)(Path, 5000) end},
+               {read, fun(Path) -> Fs(read)(Path, 5000) end},
+               {copy_from, fun(Path) -> Fs(copy)(Path, in(Dir, "copied"), 5000) end},
+               {sync, fun(Path) -> Fs(sync)(Path, 5000) end},
+               {hashes, fun ern_code:hashes/1},
+               {doc_blocks, fun ern_code:doc_blocks/1}],
+    Calls = [{write, fun(Path) -> Fs(write)(Path, <<"x">>, 5000) end},
              {append, fun(Path) -> Fs(append)(Path, <<"x">>, 5000) end},
-             {copy_from, fun(Path) -> Fs(copy)(Path, in(Dir, "copied"), 5000) end},
-             {copy_to, fun(Path) -> Fs(copy)(Source, Path, 5000) end},
-             {sync, fun(Path) -> Fs(sync)(Path, 5000) end},
-             {hashes, fun ern_code:hashes/1},
-             {doc_blocks, fun ern_code:doc_blocks/1}],
+             {copy_to, fun(Path) -> Fs(copy)(Source, Path, 5000) end} | Readers],
+    Call = fun(Name) -> element(2, lists:keyfind(Name, 1, Calls)) end,
     Cases = [{Name, file, pipe} || {Name, _} <- Calls]
             ++ [{Name, nothing, pipe} || Name <- [write, append, copy_to]]
-            ++ [{Name, file, device} || Name <- [read, write]],
+            ++ [{Name, file, device} || Name <- [read, write]]
+            ++ [{Name, file, {link, Terminal}} || {Name, _} <- Readers],
     ok = ern_rt:run_main(
            fun() ->
                Self ! {answers,
-                       {[{Case, changed(Dir, Case, element(2, lists:keyfind(Name, 1, Calls)))}
-                         || {Name, _, _} = Case <- Cases],
-                        changed(Dir, {copy_to, nothing, {link, Key}},
-                                element(2, lists:keyfind(copy_to, 1, Calls)))}}
+                       {[{Case, changed(Dir, Case, Call(element(1, Case)))} || Case <- Cases],
+                        changed(Dir, {copy_to, nothing, {link, Key}}, Call(copy_to)),
+                        [watched(Dir, Name, pipe, Function) || {Name, Function} <- Calls],
+                        watched(Dir, read, file, Call(read)),
+                        Fs(append)({'Path', <<"/dev/tty">>}, <<"x">>, 5000)}}
            end, <<"main">>, ern_helpers:quiet()),
-    {Answers, Written} = ern_waits:wait(answers),
+    {Answers, Written, Unopened, Seen, Refused} = ern_waits:wait(answers),
     {ok, #file_info{mode = Mode}} = file:read_file_info(Key),
-    {Answers, Written, Mode band 8#7777}.
+    Held = [Path || Path <- named_by_descriptors(),
+                    lists:prefix(Dir, Path) orelse Path =:= Terminal],
+    {Answers, Written, Mode band 8#7777, Unopened, Seen, Refused, Held, session()}.
 
 %% What Call answers for a path that names Before when it looks and After
-%% when it opens, and whether the path was changed.
-changed(Dir, {_, Before, After} = Case, Call) ->
-    Name = "case" ++ integer_to_list(erlang:phash2(Case)),
+%% when it opens, and whether the entry was changed in the call.
+changed(Dir, {Function, Before, After}, Call) ->
+    Named = case After of
+                {link, Target} -> filename:basename(Target);
+                _ -> After
+            end,
+    Name = lists:concat([Function, "_", Before, "_", Named]),
     Path = filename:join(Dir, Name),
-    ok = case Before of
-             file -> file:write_file(Path, <<"abc">>);
-             nothing -> ok
-         end,
     Next = Path ++ ".next",
-    case After of
-        pipe -> [] = os:cmd("mkfifo " ++ Next);
-        device -> ok = file:make_symlink("/dev/zero", Next);
-        {link, Target} -> ok = file:make_symlink(Target, Next)
-    end,
+    made(Path, Before),
+    made(Next, After),
     Answer = Call(in(Dir, Name)),
     {case file:read_link_info(Next) of
          {error, enoent} -> changed;
          _ -> unchanged
      end, Answer}.
+
+%% What Call answers for a path that names Kind, and whether it opened it.
+watched(Dir, Function, Kind, Call) ->
+    Name = lists:concat([Function, "_", Kind]),
+    Path = filename:join(Dir, Name),
+    made(Path, Kind),
+    made(Path ++ ".watched", file),
+    Answer = Call(in(Dir, Name)),
+    {case file:read_link_info(Path ++ ".watched") of
+         {error, enoent} -> opened;
+         _ -> watched
+     end, Answer}.
+
+%% An entry of the kind at the path.
+made(_Path, nothing) -> ok;
+made(Path, file) -> ok = file:write_file(Path, <<"abc">>);
+made(Path, pipe) -> [] = os:cmd("mkfifo " ++ Path), ok;
+made(Path, device) -> made(Path, {link, "/dev/zero"});
+made(Path, {link, Target}) -> ok = file:make_symlink(Target, Path).
+
+%% Whether the host leads its session, and whether it has a terminal: the
+%% fourth and the fifth field after the name in the kernel's line of it.
+session() ->
+    {ok, Line} = file:read_file("/proc/self/stat"),
+    [_, After] = binary:split(Line, <<") ">>),
+    [_, _, _, Session, Terminal | _] = binary:split(After, <<" ">>, [global]),
+    {case binary_to_list(Session) =:= os:getpid() of
+         true -> leads;
+         false -> follows
+     end,
+     case Terminal of
+         <<"0">> -> no_terminal;
+         _ -> Terminal
+     end}.
+
+%% A terminal whose other end no one reads, by its path, and the program
+%% that holds that end until hung_up/1.
+terminal(Dir) ->
+    Holder = ern_helpers:write(
+               Dir, "terminal.c",
+               "#define _XOPEN_SOURCE 700\n#include <fcntl.h>\n#include <stdio.h>\n"
+               "#include <stdlib.h>\n#include <unistd.h>\n"
+               "int main(void)\n{\n"
+               "    int fd = posix_openpt(O_RDWR | O_NOCTTY);\n    char byte;\n"
+               "    if (fd < 0 || grantpt(fd) < 0 || unlockpt(fd) < 0)\n        return 1;\n"
+               "    printf(\"%s\\n\", ptsname(fd));\n    fflush(stdout);\n"
+               "    return read(0, &byte, 1) == 1 ? 0 : 1;\n}\n"),
+    Program = filename:join(Dir, "terminal"),
+    [] = os:cmd("cc -o " ++ Program ++ " " ++ Holder),
+    Port = erlang:open_port({spawn_executable, Program}, [{line, 4096}, exit_status]),
+    receive {Port, {data, {eol, Path}}} -> {Path, Port} end.
+
+hung_up(Holder) ->
+    true = erlang:port_command(Holder, <<"x">>),
+    receive {Holder, {exit_status, 0}} -> ok end.
+
+%% report Appendix E.17: an append to a terminal that has no room for all
+%% the bytes takes those it has room for and answers `Left(Other("resource
+%% temporarily unavailable"))`, and a read of a file of the kernel's that
+%% has nothing to give yet answers the same, `read`, `readAt` and
+%% `Code.hashes`. The file is Linux's AppArmor's, which any user may read
+%% and which gives its number once and then waits for the next, and it is
+%% left out where the kernel has none. A regression test: each waited,
+%% holding one of the host's threads for file work, so that ten stopped
+%% every other function of `Fs`
+nothing_waited_for_test_() ->
+    case os:type() of
+        {unix, linux} -> {timeout, 60, fun nothing_waited_for/0};
+        _ -> []
+    end.
+
+nothing_waited_for() ->
+    Self = self(),
+    News = "/sys/kernel/security/apparmor/revision",
+    HasNews = filelib:is_regular(News),
+    ern_helpers:tmp("ern_waited_", fun(Dir) ->
+        {Terminal, Holder} = terminal(Dir),
+        ok = file:make_symlink(Terminal, filename:join(Dir, "log")),
+        ok = file:make_symlink(News, filename:join(Dir, "news")),
+        Fs = fs(),
+        ok = ern_rt:run_main(
+               fun() ->
+                   Appended = [Fs(append)(in(Dir, "log"), Bytes, 5000)
+                               || Bytes <- [<<"x">>, binary:copy(<<"x">>, 1000000)]],
+                   Read = [begin
+                               {'Right', File} = Fs(open)(in(Dir, "news"), 5000),
+                               [Fs(read)(in(Dir, "news"), 5000), Fs(readAt)(File, 0, 9, 5000),
+                                ern_code:hashes(in(Dir, "news"))]
+                           end || HasNews],
+                   Self ! {answered, {Appended, Read}}
+               end, <<"main">>, ern_helpers:quiet()),
+        ok = hung_up(Holder),
+        Unavailable = {'Left', {'Other', <<"resource temporarily unavailable">>}},
+        {Appended, Read} = ern_waits:wait(answered),
+        ?assertEqual([{'Right', 'Unit'}, Unavailable], Appended),
+        ?assertEqual([lists:duplicate(3, Unavailable) || HasNews], Read)
+    end).
+
+%% report Appendix E.28: `Code.hashes` and `Code.docBlocks` open their file
+%% in a process that is not the caller's, so that a kill of the caller, which
+%% any process may make, leaves no file open. A regression test: a kill
+%% between the open and the host's file left the descriptor until the host
+%% ended. Written after the code
+compiled_read_apart_test() ->
+    Self = self(),
+    ern_helpers:tmp("ern_apart_", fun(Dir) ->
+        ok = file:write_file(filename:join(Dir, "f"), <<"abc">>),
+        {module, _} = code:ensure_loaded(ern_fs_open),
+        1 = erlang:trace_pattern({ern_fs_open, opened, 3}, true, [local]),
+        ok = ern_rt:run_main(
+               fun() ->
+                   Caller = ern_rt:current(),
+                   Tracer = erlang:spawn(fun() -> opened_by(Caller, Self, []) end),
+                   1 = erlang:trace(Caller, true, [call, set_on_spawn, {tracer, Tracer}]),
+                   Answers = [ern_code:hashes(in(Dir, "f")), ern_code:doc_blocks(in(Dir, "f"))],
+                   _ = erlang:trace(Caller, false, [all]),
+                   Delivered = erlang:trace_delivered(all),
+                   receive {trace_delivered, all, Delivered} -> ok end,
+                   Tracer ! told,
+                   Self ! {answered, Answers}
+               end, <<"main">>, ern_helpers:quiet()),
+        1 = erlang:trace_pattern({ern_fs_open, opened, 3}, false, [local]),
+        ?assertEqual(lists:duplicate(2, {'Left', 'Invalid'}), ern_waits:wait(answered)),
+        ?assertEqual([apart, apart], ern_waits:wait(opened_by))
+    end).
+
+%% Tells Self, once told to, who made each call the trace shows: the caller,
+%% or a process apart from it.
+opened_by(Caller, Self, Seen) ->
+    receive
+        {trace, Caller, call, _} -> opened_by(Caller, Self, [caller | Seen]);
+        {trace, _, call, _} -> opened_by(Caller, Self, [apart | Seen]);
+        told -> Self ! {opened_by, Seen}
+    end.
 
 %% report Appendix E.17: a file that another process holds a lease on,
 %% which the open breaks, answers `Left(Other("resource temporarily
@@ -778,8 +944,12 @@ held_in_a_read(Path) ->
 
 %% How many of the host's descriptors name the file at Path.
 descriptors(Path) ->
+    length([Path || Named <- named_by_descriptors(), Named =:= Path]).
+
+%% What each of the host's descriptors names, by its path.
+named_by_descriptors() ->
     {ok, Names} = file:list_dir("/proc/self/fd"),
-    length([Name || Name <- Names, file:read_link("/proc/self/fd/" ++ Name) =:= {ok, Path}]).
+    [Path || Name <- Names, {ok, Path} <- [file:read_link("/proc/self/fd/" ++ Name)]].
 
 fs() ->
     ern_named:functions('ern@fs').

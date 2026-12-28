@@ -28,6 +28,8 @@ $(HELPER): ern_exec.c
 # Erlang/OTP on the PATH.
 $(FS_OPEN): ern_fs_open.c
 	@mkdir -p $(dir $(FS_OPEN))
+	@command -v erl > /dev/null || { echo "make: erl, of Erlang/OTP 29, is not on the path"; \
+	  exit 1; }
 	@test -f "$(HOST_HEADERS)/erl_nif.h" || { echo "make: this Erlang/OTP has no erl_nif.h," \
 	  "which Debian and Ubuntu keep in the package erlang-dev"; exit 1; }
 	$(CC) -std=c99 -pedantic -O2 -D_FORTIFY_SOURCE=2 -Wall -Wextra -Wshadow -fPIC \

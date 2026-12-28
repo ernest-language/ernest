@@ -287,16 +287,35 @@ file_loop(File, Text, MonitorRef, Wait) ->
     end.
 
 %% Report Appendix E.17, E.28: the bytes of the regular file the path names,
-%% read as an open file's are, from its start to its end.
+%% read from its start to its end, and at no offset, since some file
+%% systems, FUSE's among them, have regular files that take none. Its
+%% calling process is one no program can name (ern_fs_open).
 -spec read(binary()) -> {ok, binary()} | {error, not_regular | badarg | file:posix()}.
 read(Path) ->
     case ern_fs_open:opened(Path, read) of
         {ok, File} ->
-            Read = read_at(File, 0, ?LAST_OFFSET),
+            Read = case file:read_file_info(File, [raw]) of
+                       {ok, #file_info{size = 0}} -> whole(File, ?PIECE, []);
+                       {ok, #file_info{size = Size}} -> whole(File, Size, []);
+                       Failed -> Failed
+                   end,
             _ = file:close(File),
             Read;
         Error ->
             Error
+    end.
+
+%% The bytes from where the file is read to, up to its end, Read holding the
+%% pieces read so far, the last first. The first piece asks for the size
+%% the file's entry states, and those after it, of a file that grew or that
+%% states no size, for at most ?PIECE each. The host reads a piece until it
+%% has its count or meets the end, so a piece with fewer bytes is the last.
+whole(File, Count, Read) ->
+    case file:read(File, Count) of
+        {ok, Bytes} when byte_size(Bytes) < Count -> {ok, joined([Bytes | Read])};
+        {ok, Bytes} -> whole(File, min(2 * Count, ?PIECE), [Bytes | Read]);
+        eof -> {ok, joined(Read)};
+        Error -> Error
     end.
 
 %% Report Appendix E.17: up to Count bytes of the file from Offset,

@@ -75,10 +75,9 @@
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md):
 %% the wait for the table's holder, which the look cannot see deliver, and
-%% the holder's own. Code.hashes reads its file through the host's file
-%% server, whose functions the look reads on top of the process's stack as
-%% the host's work, and Code.running reads the host's stacks.
--receives({foreign_wait, [table_made/0]}).
+%% the holder's own; and the wait for the process that reads a compiled
+%% module. Code.running reads the host's stacks.
+-receives({foreign_wait, [table_made/0, compiled_answer/2]}).
 -receives({own_process, [hold/1]}).
 
 -define(TABLE, ern_code).
@@ -222,17 +221,26 @@ library_roots() ->
 %% the load path's other directories (ern_cli:host_path/1). The toolchain's
 %% own modules and the libraries' roots are found here for the host's life
 %% (own_modules/0, library_roots/0).
--spec load_runtime() -> ok.
+%%
+%% The runtime's library in C is loaded with its module (ern_fs_open), and
+%% `no_library` says that it could not be: it is gone, or was built for
+%% another machine or a newer host.
+-spec load_runtime() -> ok | no_library.
 load_runtime() ->
     ok = code:add_pathsz([without_application(Library) || Library <- ern_tree:libraries()]),
     Files = ern_tree:run_code(),
     Own = own_modules(),
     _ = library_roots(),
     Host = [Called || File <- Files, Called <- absent_calls(File), not is_map_key(Called, Own)],
-    ok = code:ensure_modules_loaded([list_to_atom(filename:basename(File, ".beam"))
-                                     || File <- Files]),
-    _ = code:ensure_modules_loaded(lists:usort([calendar, erl_posix_msg, io_lib_pretty | Host])),
-    ok.
+    case code:ensure_modules_loaded([list_to_atom(filename:basename(File, ".beam"))
+                                     || File <- Files]) of
+        ok ->
+            _ = code:ensure_modules_loaded(lists:usort([calendar, erl_posix_msg, io_lib_pretty
+                                                        | Host])),
+            ok;
+        {error, [{ern_fs_open, on_load_failure}]} ->
+            no_library
+    end.
 
 %% Report §11.2: the load path's directory Dir as the host's code path takes
 %% it where it holds no application: a library's of the toolchain's, and one
@@ -1383,15 +1391,32 @@ doc_blocks({'Path', Path}) ->
 %% Appendix E.28: the bytes of the compiled module the path names, read as
 %% Fs.read reads a file (ern_fs:read/1), or why there are none: a directory
 %% is no `.erc`, and anything else that is no regular file is not opened.
+%% They are read in a process of their own, since a kill of the calling
+%% process as it opened the file would leave the file open (ern_fs_open).
 compiled_read(Path) ->
-    case ern_fs:read(Path) of
-        {ok, Bytes} -> {ok, Bytes};
-        {error, not_regular} ->
-            {error, case is_unopened(Path) of
-                        true -> 'NotAFile';
-                        false -> 'Invalid'
-                    end};
-        {error, Error} -> {error, read_error(Error)}
+    Caller = erlang:self(),
+    try erlang:spawn_monitor(fun() -> Caller ! {erlang:self(), ern_fs:read(Path)} end) of
+        {Reader, MonitorRef} ->
+            case compiled_answer(Reader, MonitorRef) of
+                {ok, Bytes} -> {ok, Bytes};
+                {error, not_regular} -> {error, 'NotAFile'};
+                {error, Error} -> {error, read_error(Error)}
+            end
+    catch
+        error:system_limit -> {error, ern_io:limited()}
+    end.
+
+%% What the reader answers. Report §8.6: it is no process the look reads, so
+%% the wait is inside foreign code for it.
+compiled_answer(Reader, MonitorRef) ->
+    ern_rt:entered_foreign(),
+    try
+        receive
+            {Reader, Read} -> erlang:demonitor(MonitorRef, [flush]), Read;
+            {'DOWN', MonitorRef, process, Reader, Reason} -> erlang:error(Reason)
+        end
+    after
+        ern_rt:left_foreign()
     end.
 
 %% Appendix E.28: whether a path reaches, a link followed, what is neither

@@ -1554,11 +1554,13 @@ fs_test() ->
                        Self ! {fs, Fs(makeDir)(InDir("d/e"), 5000)},
                        Self ! {fs, Fs(list)({'Path', unicode:characters_to_binary(Dir)}, 5000)},
                        Self ! {fs, Fs(remove)(InDir("c.txt"), 5000)},
-                       Self ! {fs, Fs(read)(InDir("c.txt"), 5000)}
+                       Self ! {fs, Fs(read)(InDir("c.txt"), 5000)},
+                       Self ! {fs, Fs(write)(InDir("b.txt"), <<"by">>, 5000)},
+                       Self ! {fs, Fs(read)(InDir("b.txt"), 5000)}
                    end, <<"fs_test">>, #{}),
         ?assertEqual(ok, Result),
-        [Write, Read, Append, ReadAppended, Stat, Rename, Copy, MakeDir, List, Remove, Gone] =
-            ern_helpers:taken(fs),
+        [Write, Read, Append, ReadAppended, Stat, Rename, Copy, MakeDir, List, Remove, Gone,
+         Over, ReadOver] = ern_helpers:taken(fs),
         ?assertEqual({'Right', 'Unit'}, Write),
         ?assertEqual({'Right', <<"hello">>}, Read),
         ?assertEqual({'Right', 'Unit'}, Append),
@@ -1572,7 +1574,10 @@ fs_test() ->
                      lists:sort([filename:basename(Path)
                                  || {'Entry', {'Path', Path}, _, _, _, _, _} <- Entries])),
         ?assertEqual({'Right', 'Unit'}, Remove),
-        ?assertEqual({'Left', 'NotFound'}, Gone)
+        ?assertEqual({'Left', 'NotFound'}, Gone),
+        %% a write over a longer file leaves nothing of the old bytes
+        ?assertEqual({'Right', 'Unit'}, Over),
+        ?assertEqual({'Right', <<"by">>}, ReadOver)
     end).
 
 %% report Appendix E.17, E.23: a temporary directory is made in the one
