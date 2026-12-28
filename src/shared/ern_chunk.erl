@@ -3,10 +3,15 @@
 %% meets, for ever, and a function or a process of what says it is one. So
 %% a chunk is read as bytes first: it holds data alone, the terms the
 %% compiler writes, and no more names new to the host than half of what the
-%% host has room left for, so that no one chunk can be what fills it. A
-%% compressed chunk, as the canonical forms are written (§11.1), is
+%% host has room left for, so that no one chunk can be what fills it. No
+%% name holds a character that every written value escapes
+%% (ern_literal:is_escaped/1), which no source's name does, since a
+%% diagnostic and the shell write a name as it is.
+%%
+%% A compressed chunk, as the canonical forms are written (§11.1), is
 %% inflated first and its bytes read the same way. A peer's code frame is
-%% read the same way too, but never inflated (§12.7, uncompressed/1).
+%% read so too, but never inflated (§12.7, uncompressed/1), and its names
+%% are its reader's to check.
 %%
 %% A chunk's bytes and the module's digest are read here too, through the
 %% host's reader. It answers bytes that are no compiled module with its
@@ -38,14 +43,16 @@ term(<<131, 80, Size:32, Compressed/binary>>) ->
         true -> inflated(Size, Compressed);
         false -> error
     end;
-term(Bytes) ->
-    uncompressed(Bytes).
+term(<<131, Body/binary>>) ->
+    plain(Body, fun are_written/1);
+term(_) ->
+    error.
 
 %% Report §12.7: the term a peer's frame holds as bytes, read as a chunk is,
 %% but that a compressed one, which no node sends, is refused.
 -spec uncompressed(binary()) -> {ok, term()} | error.
 uncompressed(<<131, Body/binary>>) ->
-    plain(Body);
+    plain(Body, fun(_) -> true end);
 uncompressed(_) ->
     error.
 
@@ -90,16 +97,18 @@ is_loadable(Unit, Beam) ->
 %% so the stream is inflated whole and must be the size it claimed.
 inflated(Size, Compressed) ->
     try zlib:uncompress(Compressed) of
-        Body when byte_size(Body) =:= Size -> plain(Body);
+        Body when byte_size(Body) =:= Size -> plain(Body, fun are_written/1);
         _ -> error
     catch
         error:_ -> error
     end.
 
-plain(Body) ->
+%% The term, where AreNames holds of the names in it, by their bytes and
+%% encodings, and they fit the host.
+plain(Body, AreNames) ->
     try names(Body, #{}) of
         {Names, <<>>} ->
-            case fits(Names) of
+            case AreNames(Names) andalso fits(Names) of
                 true -> decoded(Body);
                 false -> error
             end;
@@ -144,6 +153,16 @@ elements(0, Rest, Names) ->
 elements(Count, Bytes, Names) ->
     {Names1, Rest} = names(Bytes, Names),
     elements(Count - 1, Rest, Names1).
+
+%% Whether each name is one a source could hold, with no character that is
+%% escaped where a name is written, and none that its encoding does not read.
+are_written(Names) ->
+    lists:all(fun({Name, Encoding}) ->
+                  case unicode:characters_to_list(Name, Encoding) of
+                      Text when is_list(Text) -> not lists:any(fun ern_literal:is_escaped/1, Text);
+                      _ -> false
+                  end
+              end, maps:to_list(Names)).
 
 %% Whether the names the host has not met are few enough for it: at most
 %% half of what it has room left for. A chunk with no more names than that

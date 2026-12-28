@@ -287,15 +287,18 @@ file_loop(File, Text, MonitorRef, Wait) ->
 
 %% Report Appendix E.17, E.28: the bytes of the regular file the path names,
 %% read from its start to its end, and at no offset, since some file
-%% systems, FUSE's among them, have regular files that take none. Its
-%% calling process is one no program can name (ern_fs_open).
+%% systems, FUSE's among them, have regular files that take none. A file is
+%% read as it is when its size is read, in one piece, and what is written at
+%% its end after that is the next read's. One that states no size, as the
+%% kernel's do, is read in pieces up to its end (whole/2). Its calling
+%% process is one no program can name (ern_fs_open).
 -spec read(binary()) -> {ok, binary()} | {error, not_regular | badarg | file:posix()}.
 read(Path) ->
     case ern_fs_open:opened(Path, read) of
         {ok, File} ->
             Read = case file:read_file_info(File, [raw]) of
-                       {ok, #file_info{size = 0}} -> whole(File, ?PIECE, []);
-                       {ok, #file_info{size = Size}} -> whole(File, Size, []);
+                       {ok, #file_info{size = 0}} -> whole(File, []);
+                       {ok, #file_info{size = Size}} -> stated(file:read(File, Size));
                        Failed -> Failed
                    end,
             _ = file:close(File),
@@ -304,18 +307,17 @@ read(Path) ->
             Error
     end.
 
+%% The bytes of a file cut to nothing after its size was read are none.
+stated(eof) -> {ok, <<>>};
+stated(Read) -> Read.
+
 %% The bytes from where the file is read to, up to its end, Read holding the
-%% pieces read so far, the last first. The first piece asks for the size
-%% the file's entry states, or for ?PIECE where it states none. The host
-%% reads a piece until it has its count or meets the end, so a piece with
-%% fewer bytes is the last. A file of the size it states has one piece more,
-%% which meets its end, and the host makes room for a piece before it reads
-%% it: so a piece after the first asks for twice the one before, up to
-%% ?PIECE, and a small file's read makes no room for a large one.
-whole(File, Count, Read) ->
-    case file:read(File, Count) of
-        {ok, Bytes} when byte_size(Bytes) < Count -> {ok, joined([Bytes | Read])};
-        {ok, Bytes} -> whole(File, min(2 * Count, ?PIECE), [Bytes | Read]);
+%% pieces read so far, the last first. The host reads a piece until it has
+%% its count or meets the end, so a piece with fewer bytes is the last.
+whole(File, Read) ->
+    case file:read(File, ?PIECE) of
+        {ok, Bytes} when byte_size(Bytes) < ?PIECE -> {ok, joined([Bytes | Read])};
+        {ok, Bytes} -> whole(File, [Bytes | Read]);
         eof -> {ok, joined(Read)};
         Error -> Error
     end.

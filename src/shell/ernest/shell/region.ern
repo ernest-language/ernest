@@ -512,9 +512,17 @@ fn filling(graphemes : List(String),
             }
     }
 
-// The style after a sequence: a reset ends every sequence before it.
+// The style after a sequence. A reset ends every sequence before it. A
+// sequence that sets no style, as the one that clears to the line's end,
+// holds for nothing after it. One given again stands once, as the last, so
+// that a line written over many times holds no more than its styles.
 fn styled(style : String, escape : String) : String =
-    if escape == "\u{1b}[0m" || escape == "\u{1b}[m" then "" else style <> escape
+    if escape == "\u{1b}[0m" || escape == "\u{1b}[m" then
+        ""
+    else if String.endsWith(escape, "m") then
+        String.replace(style, escape, "") <> escape
+    else
+        style
 
 // Report §11.2 *Printing*: the text up to each line feed, and what is
 // left without one. A search finds the line feed of a carriage return and
@@ -901,6 +909,24 @@ let carriageReturnKeepsStyle =
                      "\r\u{1b}[2K\u{1b}[1C\u{1b}[J\r\u{1b}[32mc\u{1b}[0m\n> \r\u{1b}[2C",
                      ["plain", "> "]))
     })
+
+// Report §11.2 *Printing*: what a line keeps of the texts a carriage return
+// replaced is their styles, each once. A regression test: each print of a
+// progress line that clears its row, or gives its color again, added its
+// sequence to the line, and 1,600 of them took 14 s.
+let carriageReturnKeepsEachStyleOnce =
+    Test.Case(name = "a line written over keeps each style once and no other sequence",
+              run = fn() = {
+                  let over = fn(line : String) = {
+                      let region = List.foldLeft([1, 2, 3], prompted(), fn(before, count) = {
+                          let #(written, _) = wrote(before, "\r\{line}\{count}");
+                          written
+                      });
+                      rowsOf(region)
+                  };
+                  Test.equal(#(over("\u{1b}[K"), over("\u{1b}[32m")),
+                             #(["\u{1b}[K3", "> "], ["\u{1b}[32m\u{1b}[32m3", "> "]))
+              })
 
 // Report §11.2 *Printing*: a part of sequences alone after a carriage return
 // replaces nothing, and the text that comes next, in the same write or

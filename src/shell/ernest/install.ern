@@ -610,14 +610,14 @@ fn copied(entry : Fs.Entry, segments : List(String)) : #(List(Uncopied), List(Ru
       | Fs.Directory -> {
             let closed = if Int.bitAnd(entry.mode, 0o005) == 0o005 then [] else [Closed(entry)];
             match Fs.list(entry.path, Job.fileMs) {
-                Right(entries) ->
-                    List.foldLeft(List.sortBy(List.filter(entries, fn(one) = !isDotNamed(one.path)),
-                                              fn(one) = Path.toString(one.path)),
-                                  #(closed, [Rules.Made(=segments)]),
-                                  fn(#(refusals, copies), one) = {
-                                      let #(more, copy) = copied(one, segments <> nameOf(one.path));
-                                      #(refusals <> more, copies <> copy)
-                                  })
+                Right(entries) -> {
+                    let named =
+                        List.sortBy(List.filter(entries, fn(one) = !isDotNamed(one.path)),
+                                    fn(one) = Path.toString(one.path));
+                    let each = List.map(named, fn(one) = copied(one, segments <> nameOf(one.path)));
+                    #(closed <> List.flatMap(each, fn(#(refusals, _)) = refusals),
+                      Rules.Made(=segments) :: List.flatMap(each, fn(#(_, copies)) = copies))
+                }
               | Left(error) ->
                     #(closed <> [Uncopied(Rules.refusal(entry.path, error))], [])
             }

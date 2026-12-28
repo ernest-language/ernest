@@ -77,6 +77,21 @@ uncompressed_test() ->
     ?assertEqual(error, ern_chunk:uncompressed(Compressed)),
     ?assertEqual(error, ern_chunk:uncompressed(<<>>)).
 
+%% report §11: a chunk with a name that holds a character every job escapes
+%% is refused, one that is compressed too, wherever the name stands in it;
+%% a term of a peer's is its reader's to check. A regression test: such a
+%% name reached the terminal as the chunk held it
+escaped_name_test() ->
+    [begin
+         Term = {ernest_form, [#{type => {tcon, [Name], []}}]},
+         ?assertEqual({Name, error}, {Name, ern_chunk:term(term_to_binary(Term))}),
+         Wide = lists:duplicate(100, Term),
+         ?assertEqual({Name, error}, {Name, ern_chunk:term(term_to_binary(Wide, [compressed]))}),
+         ?assertEqual({ok, Term}, ern_chunk:uncompressed(term_to_binary(Term)))
+     end || Name <- ['E\e[2J', 'E\x{9B}', 'E\x{202E}', 'E\n']],
+    Named = {'==', 'Räksmörgås', '...', '', 'E\\e'},
+    ?assertEqual({ok, Named}, ern_chunk:term(term_to_binary(Named))).
+
 %% report §11, §11.1: a chunk with a name that is no UTF-8, as one damaged
 %% byte leaves it, is no term, as a chunk cut short is none. A regression
 %% test: the host's decoder raised, and the job that read the `.erc` failed

@@ -17,6 +17,9 @@ What changed:
 - A control character in a path written as `\x1B` in every refusal of `ern build` and `ern test`, and in the refusal an attached shell repeats from its node. A module whose namespace is taken, and a test whose source is gone, wrote it as it is: §11.
 - A `.erc` whose interface holds a name with a control character taken for one another build of `ern` wrote. A build's error and `:browse` wrote the name as it is: §11.1.
 
+- A build of modules that name a library found nowhere looking the tree through once for the helps, where each module looked it through again: 500 such modules are refused in 0.8 s, where it took 5 s: §11.5.
+- A progress line that a program writes over in the shell keeping its styles, each once. A line written over by `\r\e[K` or by a color without a reset grew by that sequence at each print, so 800 prints took 2.6 s and 15 s, and take 0.1 s: §11.2.
+
 ### Packages and the installation
 
 - `ern install` of a directory whose files some user may not read, as a checkout made under a mask of 077, ending its refusals with the command that opens them, `ern install: chmod -R go+rX ./src lets every user read everything there`: §11.9.

@@ -34,7 +34,8 @@
 -include_lib("builder/include/ern_build.hrl").
 
 %% Report §11.1: the key of the process's dictionary that holds what a build
-%% at work has read of the compiled forms, by their files (reading_once/1).
+%% at work has read of the compiled forms, by their files, and the modules
+%% it has listed, by the roots they stand under (reading_once/1).
 -define(READ, '$ern_read_forms').
 
 -type load_path() :: #load_path{}.
@@ -2835,9 +2836,24 @@ ending_in(Segment, SourceRoot, LoadPath) ->
 %% Report §11.5: the namespaces of the modules a job reaches, each source
 %% under SourceRoot and each compiled module under a root of the load path
 %% LoadPath, in order, once each: what the helps of a first segment found
-%% nowhere read, listed once for all of a module's refusals (checked/5). A
-%% file that does not hold the module its path names is none.
+%% nowhere read. A file that does not hold the module its path names is none.
+%% They are listed once for all of a module's refusals (checked/5), and by a
+%% build once for all its modules' (reading_once/1): each module it compiles
+%% has its source under SourceRoot from the start.
 listed(SourceRoot, #load_path{roots = Roots} = LoadPath) ->
+    Key = {listed, SourceRoot, Roots},
+    case get(?READ) of
+        #{Key := Listed} ->
+            Listed;
+        undefined ->
+            listed_anew(SourceRoot, LoadPath);
+        Read ->
+            Listed = listed_anew(SourceRoot, LoadPath),
+            put(?READ, Read#{Key => Listed}),
+            Listed
+    end.
+
+listed_anew(SourceRoot, #load_path{roots = Roots} = LoadPath) ->
     Bases = [{SourceRoot, source} || SourceRoot =/= none] ++ [{Root, compiled} || Root <- Roots],
     lists:usort([Namespace || {Base, Kind} <- Bases,
                               {Namespace, File} <- modules_under(Base, Kind, []),
@@ -4083,8 +4099,8 @@ form_read(Erc) ->
     {Bytes, Read}.
 
 %% Report §11.1: Work, a build's, during which each compiled form is read
-%% once, however many names are looked up in it (read_erc/1); what was read
-%% goes with it.
+%% once, however many names are looked up in it (read_erc/1), and the modules
+%% it reaches are listed once (listed/2); what was read goes with it.
 reading_once(Work) ->
     case get(?READ) of
         undefined ->
