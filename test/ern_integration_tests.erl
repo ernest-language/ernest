@@ -1652,9 +1652,10 @@ cdpath(Dir) ->
 %% it, whose tree holds no build, is refused in its own words and starts
 %% no host, `erl` not on its path. A regression test: under a link to its
 %% directory the host was started on a tree that is not there, and its
-%% boot failed
+%% boot failed. The copy's directory is asked of a process of its own,
+%% since the tests beside this one read paths in the host's
 launcher_through_links_test_() ->
-    ern_harness:counted_test({waits, 5}, fun launcher_through_links/0).
+    ern_harness:counted_test({waits, 6}, fun launcher_through_links/0).
 
 launcher_through_links() ->
     ern_helpers:tmp("ern_links_", fun launcher_through_links/1).
@@ -1678,10 +1679,8 @@ launcher_through_links(Dir) ->
     ok = filelib:ensure_dir(Copy),
     {ok, _} = file:copy(filename:join(Tree, "bin/ern"), Copy),
     ok = file:change_mode(Copy, 8#755),
-    {ok, Real} = file:get_cwd(),
-    ok = file:set_cwd(filename:join(Dir, "copied")),
-    {ok, Copied} = file:get_cwd(),
-    ok = file:set_cwd(Real),
+    {0, Printed} = ern_helpers:sh("pwd -P", [{cd, filename:join(Dir, "copied")}]),
+    Copied = string:trim(Printed, trailing, "\n"),
     ?assertEqual({1, iolist_to_binary(["ern: ", Copied, ", the tree of ", Copy, ", holds no build"
                                        " of the toolchain; make builds a checkout's, and an"
                                        " installation's ern is started through a link, not a"
