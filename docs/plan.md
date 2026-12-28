@@ -97,6 +97,10 @@ listing, no type of the standard library's, not the form's version and not the p
 - **405. A deadline over several reads** (#168). The guide's *Sockets* shows the form for a message
   that comes in several reads, the time taken from `Clock.monotonic` once and what is left of it
   given to each read.
+- **408. A socket has no end of its sending side alone** (#170). A server that has answered and
+  reads on before it closes, as Appendix E.18 advises, leaves a client that reads to the
+  connection's end waiting until the server closes. E.18 and the page of `Tcp.close` say so, and
+  that a client told the answer's length, or sent it in parts whose last is marked, does not wait.
 
 ## Milestone 0.18.0 (the map's square, a block's place, a package's archive)
 
@@ -138,3 +142,9 @@ listing, no type of the standard library's, not the form's version and not the p
   private one, and nearly every test is private. To decide with the user: that an option
   names the cases to run, which is recommended, and whether it takes a binding's name or the
   case's text.
+- **409. A function that ends a socket's sending side** (#170). RFC 9112, section 9.6 has a server
+  close in stages, its sending side first. Over TCP the host does it. Over TLS its
+  `ssl:shutdown(Socket, write)` sends no `close_notify`, so the far end reads a connection cut
+  short (`docs/otp_bugs.md`, report 31, erlang/otp#12302, open). To decide with the user: that
+  `Tcp` gains the function once a release of OTP that Ernest requires sends the record, which is
+  recommended, that it gains it for TCP alone before, or that item 408's sentence is the answer.
