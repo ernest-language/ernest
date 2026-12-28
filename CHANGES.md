@@ -46,6 +46,7 @@ What changed:
 - `Fs.append` to a terminal that has no room for all the bytes answering the same, once the terminal has taken those it has room for. It waited until someone read the terminal, with the same effect. An append of more than some 19 KB to a terminal that is read slowly may stop partway, where it waited: Appendix E.17.
 - A terminal that another process puts at a path as `Fs` opens it no longer made the program's own. A program that a service manager started ended when that terminal was closed: §8.6, Appendix E.17.
 - `Fs.copy` creating a file with its permission bits. It set them by the path after it had made the file. Someone who put a link there between the two gave the source's bits to a file of the program's own, such as a private key: Appendix E.17.
+- A file that `Fs.copy` creates in a directory with a default access list having the bits the list gives, as one that `Fs.write` creates has. It had those the mask leaves: Appendix E.17.
 - `Fs.copy` of a file onto itself always keeping its content. It emptied a file that the program may read and may write, but not both at once: Appendix E.17.
 - `Code.hashes` and `Code.docBlocks` waiting for no named pipe either: Appendix E.28.
 

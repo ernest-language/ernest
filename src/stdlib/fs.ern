@@ -473,7 +473,8 @@ export fn rename(source : Path, destination : Path, ms : Int) : Either(Io.Error,
 /// the second path is written over and keeps its permission bits. A new file
 /// is created with the permission bits of the first file below `0o1000`, less
 /// the bits that the file mode mask of the program takes away, so a user whom
-/// the bits refuse can open the file at no moment.
+/// the bits refuse can open the file at no moment. In a directory with a
+/// default access list, the list takes the mask's place.
 ///
 /// A file copied onto itself, by the same path or by another, keeps its
 /// content.

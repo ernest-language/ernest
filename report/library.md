@@ -699,7 +699,7 @@ A path that names anything but a directory by a segment before its last, or by i
 
 A path with a name longer than the host holds, or longer as a whole than the host holds, is `Left(NameTooLong)`. `setMode` answers `Left(Invalid)` for a mode it cannot take before it looks at its path. Where a call is wrong in two ways this section does not order, it answers for the one the host meets first.
 
-The path `write` and `append` take, and the second path of `copy`, may name nothing, and the file is then created. A file is created with the permission bits the host's mask leaves of `0o666`. A file that `copy` creates is created with the bits the mask leaves of the source's bits below `0o1000`.
+The path `write` and `append` take, and the second path of `copy`, may name nothing, and the file is then created. A file is created with the permission bits the host's mask leaves of `0o666`. A file that `copy` creates is created with the bits the mask leaves of the source's bits below `0o1000`. In a directory with a default access list, the list takes the mask's place.
 
 `write` empties the file it writes over before it writes the bytes. A write that fails after that leaves the beginning of the new bytes, or no bytes, and nothing of the old. A program that must keep the old file until the new one is whole writes another beside it and renames it over the first.
 
