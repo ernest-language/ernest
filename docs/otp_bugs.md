@@ -6,11 +6,9 @@ Filing is the user's own. OTP takes an issue only from a person who has reviewed
 
 The interrupt handed to Erlang code is another's request there, [erlang/otp#4583](https://github.com/erlang/otp/issues/4583), open since 2021, to which Ernest adds nothing (the log's *The Interrupt's Request Is Left With OTP*). So are two costs of a process that holds part of a large binary, [erlang/otp#11841](https://github.com/erlang/otp/issues/11841) and [#11840](https://github.com/erlang/otp/issues/11840), open since 2026-10-16, which a line of `known_issues.md` names and which goes when OTP mends them.
 
-A report is filed where a realistic program meets its defect in Ernest's hot path and Ernest has no fix of its own. On any other, no action is planned from us (the log's *OTP Is Sent Only What a Program Meets*). The reports stand in three sections, those filed with OTP, those to be filed, and last those on which no action is planned, and a report moves when its state changes.
+A report is filed only where its defect is really serious. On any other, no action is planned from us (the log's *OTP Is Sent Only What Is Really Serious*). The reports stand in three sections, those filed with OTP, those to be filed, and last those on which no action is planned, and a report moves when its state changes.
 
-A report to be filed is put to the user at once where something is lost or wrong. Any other waits in the queue below, one a month, so that no burst wears on OTP's maintainers (the log's *OTP's Reports Go One a Month*). A session that opens on or after a day whose report is not filed says so, and hands the user the report's title and its body. Once the user has filed it, the session writes the issue's number into the report's first line.
-
-The queue holds no report.
+A session that finds such a defect hands the user the report's title and its body at once. Once the user has filed it, the session writes the issue's number into the report's first line.
 
 An answer of OTP's gets a thumbs-up and a question an answer, each by the user's hand. A session reads the issues, says which answer or question waits, and drafts a reply for the user to post.
 
