@@ -1,10 +1,9 @@
 //! The documents of one page each, as docs/design/site.md's *The root* and
 //! *The other pages* say: Why, guide/why.md, at /why/; the questions,
 //! guide/faq.md, at /faq/; Install, the README's *Installing*, at /install/;
-//! Releases, CHANGES.md, at /releases/; the deployment guide,
-//! guide/deployment.md, at /deployment/; and the examples' list,
-//! examples/README.md, at /examples/, each program of which has a page that
-//! Site.Examples writes. A document that numbers none of its
+//! the deployment guide, guide/deployment.md, at /deployment/; and the
+//! examples' list, examples/README.md, at /examples/, each program of which
+//! has a page that Site.Examples writes. A document that numbers none of its
 //! headings anchors each by its GitHub anchor, a second heading of the same
 //! anchor numbered as GitHub numbers it, and the deployment guide, which
 //! numbers them, by its number (site.md *Anchors*). A page has a sidebar
@@ -31,10 +30,10 @@ type Document =
              section : Option(String),
              placing : (List(Markdown.Block)) -> List(CodeBlock.Placed))
 
-/// The pages of Why, the questions, Install, Releases, the deployment
-/// guide and the examples' list. Install and Releases are headed by their
-/// rooms' names, as the header and the footer name them. The examples' list
-/// stands in no room of the header, and its blocks have Copy alone.
+/// The pages of Why, the questions, Install, the deployment guide and the
+/// examples' list. Install is headed by its room's name, as the header
+/// names it. The examples' list stands in no room of the header, and its
+/// blocks have Copy alone.
 export fn written(run : Run.Run) : Either(String, Unit) = {
     let documents =
         [Document(source = "guide/why.md",
@@ -51,11 +50,6 @@ export fn written(run : Run.Run) : Either(String, Unit) = {
                   room = Some("Install"),
                   heading = Some("Install"),
                   section = Some("Installing"),
-                  placing = CodeBlock.copied),
-         Document(source = "CHANGES.md",
-                  room = None,
-                  heading = Some("Releases"),
-                  section = None,
                   placing = CodeBlock.copied),
          Document(source = "guide/deployment.md",
                   room = None,
@@ -87,11 +81,7 @@ fn documentWritten(run : Run.Run,
     let #(heading, level, own) <- sectionOf(source, document.section, placed);
     let page <- Run.linkPage(run, source, address, own);
     let linked <- Run.linkedAll(run, own, page);
-    let found = entries(level, own);
-    let sidebar <- if List.size(found) < 2 then
-        Right([])
-    else
-        Run.sidebar(run, "fragments/contents.html", found);
+    let sidebar <- sidebar(run, level, own);
     let shownHeading = match document.heading {
         Some(name) -> [Markdown.Text(name)]
       | None -> heading
@@ -147,6 +137,15 @@ fn isShownHeading(section : Option(String), text : List(Markdown.Inline), level 
         Some(name) -> Markdown.text(text) == name
       | None -> level == 1
     }
+
+/// The sidebar of a page whose own heading is of the level, its headings of
+/// the two levels below it; none where it has fewer than two.
+export fn sidebar(run : Run.Run,
+                  level : Int,
+                  own : List(CodeBlock.Placed)) : Either(String, List(Template.Line)) = {
+    let found = entries(level, own);
+    if List.size(found) < 2 then Right([]) else Run.sidebar(run, "fragments/contents.html", found)
+}
 
 // The page's anchored headings of the two levels below its own, as the
 // sidebar lists them.

@@ -224,7 +224,9 @@ fn contentsWritten(run : Run.Run, report : Report) : Either(String, Unit) = {
     let linked <- Run.linkedAll(run, copied, page);
     let rows <- List.tryMap(files, fn(file) = fileEntry(run, file));
     let chapters <-
-        Run.filled(run, "fragments/chapters.html", [#("entries_html", Run.markup(rows))]);
+        Run.filled(run,
+                   "fragments/chapters.html",
+                   [#("label", Template.Plain("Chapters")), #("entries_html", Run.markup(rows))]);
     let name = match files {
         file :: _ -> file.name
       | [] -> fault("the report's table names a file at least, read before its contents page")

@@ -170,7 +170,10 @@ fn chaptered(source : String, placed : List(CodeBlock.Placed)) : Either(String, 
 fn contentsWritten(run : Run.Run, book : Book) : Either(String, Unit) = {
     let entries <- List.tryMap(book.chapters, fn(chapter) = chapterEntry(run, book, chapter));
     let chapters <-
-        Run.filled(run, "fragments/chapters.html", [#("entries_html", Run.markup(entries))]);
+        Run.filled(run,
+                   "fragments/chapters.html",
+                   [#("label", Template.Plain("Chapters")),
+                    #("entries_html", Run.markup(entries))]);
     let toc <-
         Run.filled(run,
                    "toc.html",

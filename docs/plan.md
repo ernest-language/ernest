@@ -75,10 +75,8 @@ listing, no type of the standard library's, not the form's version and not the p
   the Guides, Built*).
 - **408. A socket has no end of its sending side alone** (#170). Built (the log's *The Library's
   Sentences and the Guides, Built*).
-- **410. The page of the releases nears the server's bound.** Its file is 407,724 bytes at 0.17.1,
-  and the deploy stops at a file over 419,430 (`site/deploy/README.md`, step 5), so the notes of
-  the next release may pass it. To decide with the user before 0.17.2's deploy: that the page is
-  parted, which is recommended, or that the server's caps change.
+- **410. The page of the releases nears the server's bound.** Built (the log's *A Page for Each
+  Release, Built*).
 - **411. `ern` starts through a link to its directory** (#199). Built (the log's *What the
   Installation Says, Built*).
 - **412. The help for a call in a `receive`'s guard** (#181). Built (the log's *Five Helps That

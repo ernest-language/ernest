@@ -40,7 +40,8 @@ The site's files as served.
     /shell/                         the full-page shell
     /shell/client.js                the server's client of the shell, served by the server and no file of the site's
     /install/
-    /releases/                      CHANGES.md
+    /releases/                      contents, a line per release of CHANGES.md
+    /releases/<version>/            a release's note, its section of CHANGES.md
     /packages/                      site/packages.md
     /packages/<project>/            contents, a line per module
     /packages/<project>/<path>.html
@@ -58,7 +59,7 @@ The site's files as served.
 - `/sitemap.xml` is the XML declaration and a `urlset` of the sitemaps protocol, with a `<url>` for each page, every `.html` file but `/404.html` and those under `/projects/`, holding its `<loc>` alone. A `<loc>` is `https://ernest-lang.org` and the page's address as a link names it, each segment percent-encoded by `Uri.percentEncode`. The entries stand in the order of the addresses. The file is written to be read, as a page's HTML is (*The templates*).
 - A report page is one of the report's files, whole, each that `report/README.md`'s table names. A citation's first number or letter names its page, the page of the file that holds that chapter.
 - A chapter is addressed by its number, as a citation names it, and two chapters of one number are refused.
-- Every contents page is generated. A source's own list for GitHub, between `<!-- contents -->` and `<!-- /contents -->`, is left out, and one with no end is refused. A book's is made from its headings. The report's takes its opening from `report/README.md` and its files from that README's table. The library's is made from the indexes of the build's pages, which `make doc` writes: `build/man/README.md`, `build/stdlib/_index.md` and `build/man/libs/README.md`. A package's is generated from the `_index.md` that `ern doc` writes of its release. There is no symlink, and no page at two addresses.
+- Every contents page is generated. A source's own list for GitHub, between `<!-- contents -->` and `<!-- /contents -->`, is left out, and one with no end is refused. A book's is made from its headings. The report's takes its opening from `report/README.md` and its files from that README's table. The library's is made from the indexes of the build's pages, which `make doc` writes: `build/man/README.md`, `build/stdlib/_index.md` and `build/man/libs/README.md`. A package's is generated from the `_index.md` that `ern doc` writes of its release. The releases' is made from the headings of `CHANGES.md`. There is no symlink, and no page at two addresses.
 - The `/man/` pages are rendered from the build's pages, the Markdown `make doc` writes under `build/stdlib/` and `build/libs/`. The site calls them Library. A module's page shows its `since` line as its metadata under its heading, as a report file shows its version line.
 - `/man/` lists the standard library's modules and the libraries in two groups, a module a line, its name and the purpose its own page opens with, and ends with the toolchain's §11. `/man/stdlib/` and `/man/libs/` hold the same lists' halves, so a page's address trimmed to its directory finds a page.
 - `/man/` holds only what Ernest's archive installs. A package whose release `site/package.conf` names has its pages under `/packages/<project>/`. A *project* is a package's repository on GitHub, by its name, `ernest-epx` for the package `epx`. The pages are rendered from the Markdown `ern doc` writes of the release, which `make site` puts under `build/projects/<project>/` (*The generation*).
@@ -70,7 +71,7 @@ The site's files as served.
 - `site/root/` holds the assets, laid out as served, and no page is written by hand. The templates and their README stand beside it, in `site/templates/`.
 - A link names a directory by its own form, `/guide/`, never `/guide/index.html`.
 - The server serves a directory's `index.html` without a redirect. It redirects only a directory named without its slash, `/report` to `/report/`, and every path on ernest-lang.se.
-- No path holds a version: the site shows one version.
+- No path holds the site's own version, since the site shows one. A release's page is addressed by the release its note is of.
 - The header and the footer reach every page.
 
 The log's *ehttpd and the Website*, *The Pages Read Against the Principles*, *The Site's Proposal Read* and *The Packages' Pages on the Site* argue the root. So do the log's *The Projects' Pages Under Projects*, *Projects Becomes Packages* and *The Examples on the Site, Ready*.
@@ -83,7 +84,8 @@ The log's *ehttpd and the Website*, *The Pages Read Against the Principles*, *Th
 - In a document that numbers its headings, only numbered headings and declarations have anchors, and no anchor is made from a heading's words but a part's.
 - A part of a section, a heading numbered below its section's, `#### 11.2.8 Loading and reloading`, is cited by its name and never by its number. Its anchor is its section's number and its name's GitHub slug, `#11.2-loading-and-reloading`, so that a part keeps its anchor when it is renumbered. No section's number holds a `-`, and the generator refuses two parts of one section whose names give one slug.
 - A part's heading has the link to itself that a section's has. It has a line in the sidebar only in a file that holds no section, `shell.md`, whose sidebar lists its parts. In the report, the citation in `§11.2's **What a node holds**` links to the part, on the page of the file that holds the part. So does a bare `**Loading and reloading**` under the section that holds the part, or under another part of that section. A citation by a part's number is read as its section's, and a test holds that no document writes one.
-- In a document that numbers no heading, a heading's anchor is its GitHub slug. Why, the questions, Install, Releases and Packages are such documents. The generator computes the slug as the documents test does. It takes the heading in lower case and keeps a letter, a mark, a number, `_` and `-`. It writes a space as `-`, and drops every other character. The second heading of one slug is numbered `-1`. A link written for GitHub then holds on the site: `#a-deadlock-of-the-whole-program-is-found`. A reworded heading breaks a link from outside, and the generator's check catches every link inside.
+- In a document that numbers no heading, a heading's anchor is its GitHub slug. Why, the questions, Install, the releases' notes and Packages are such documents. The generator computes the slug as the documents test does. It takes the heading in lower case and keeps a letter, a mark, a number, `_` and `-`. It writes a space as `-`, and drops every other character. The second heading of one slug is numbered `-1`. A link written for GitHub then holds on the site: `#a-deadlock-of-the-whole-program-is-found`. A reworded heading breaks a link from outside, and the generator's check catches every link inside.
+- A release's line in the list has the anchor its heading has in `CHANGES.md`, `#0170-2026-12-27`, so that a link to a release reaches the line that leads to its page. The headings of a release's page are anchored among its own, and a later release moves none of them.
 - The questions' questions are `###` headings, so each has an anchor and the page a sidebar.
 - A citation becomes a link to its anchor, its page found as the documents test finds it: "§6.5" is `/report/language.html#6.5`, "Appendix E.17" `/report/library.html#E.17`, "guide §4.2" `/guide/4.html#4.2`, "deployment guide §6" `/deployment/#6`, `List.sort` `/man/stdlib/list.html#List.sort`.
 
@@ -124,7 +126,8 @@ The log's *The Pages Read Against the Principles*, *The Site's Proposal Read*, *
 ## The other pages
 
 - Install is the README's *Installing* section, which holds the supported platforms, the installation, its verification and the first command.
-- Releases is `CHANGES.md` rendered as it stands, newest first, each release's note as the release step writes it there.
+- Releases is `CHANGES.md`, a page for each release, each note as the release step writes it there. The list at `/releases/` holds the file's opening and then the releases, newest first: a release's heading, linked to its page, and the first sentence of its note, which says what the release is. A release's page has Releases above its heading, linked to the list, and no previous and next, since the list is the way between releases. A heading that is no version, comma and date is refused, and so are two releases of one version.
+- No page grows once its release is out. The notes on one page grew by each release, and neared the largest file the server's limits leave room for (`site/deploy/README.md`).
 - Packages is `site/packages.md`: an opening that links to the last two of its three parts, and the parts. *The packages* is the list, first, since it is what a visitor came to see. *Use a package* is written for a newcomer: three numbered steps, from the entry to a call of the package, and after them the few things to watch for. *Write a package* is how one is made, begun from ernest-template and listed. The parts have anchors and a sidebar, as any document of one page has.
 - The packages' list is the one right under the heading *The packages*, and the other parts may hold lists of their own. The file owns the list and its form, `[project](its repository), license: purpose`, or `license, platform: purpose` for a package whose archive holds compiled C, and a test holds each line to that form. The license and the platform are written there by hand, since a manifest has no field for either.
 - A line opens with the package's icon, copied byte for byte into `/assets/img/packages/<project>.png` and shown at 40 × 40 with the site's rounded corners. The project's name is in the text's face and links to its repository. The purpose follows.
@@ -219,21 +222,22 @@ The log's *The Site's Look, by Hand*, *The Client's Questions* and *The Site's P
 - `page.html` is a Markdown document with a sidebar of its headings and a footer naming its source. It serves:
   - every chapter of the tour and the guide, and each file of the report;
   - every `/man/` page and every package's module's page;
-  - Why, the questions, the deployment guide, Install, Releases and Packages;
+  - Why, the questions, the deployment guide, Install and Packages;
+  - each release's page, which `Site.Notes` writes;
   - the examples' list, and each program's page, which `Site.Examples` writes;
   - the 404 page, `/projects/` and `/projects/<project>/`, each with its fixed body.
 - What differs between the pages `page.html` serves, a previous and a next, and what the footer names, is data the generator passes. A slot without it is empty.
-- `toc.html` is a contents page, a book's or a directory's opening and its list of links: `/tour/`, `/guide/`, `/report/`, `/man/`, `/man/stdlib/`, `/man/libs/`, `/man/libs/<name>/` and `/packages/<project>/`. `home.html` is the homepage and `shell.html` the full-page shell; each is one page, not a template.
+- `toc.html` is a contents page, a book's or a directory's opening and its list of links: `/tour/`, `/guide/`, `/report/`, `/releases/`, `/man/`, `/man/stdlib/`, `/man/libs/`, `/man/libs/<name>/` and `/packages/<project>/`. `home.html` is the homepage and `shell.html` the full-page shell; each is one page, not a template.
 - A template is named for what it is, and what it is written as is the root's. A directory's page is its `index.html`, the homepage's, a contents page's, Why's and the shell's alike, and a chapter is its number, `/guide/3.html`.
 - A book's opening, its title and its paragraphs before its first chapter, heads its contents page.
 - A page's footer names the file it renders:
   - `site/templates/home.html` for the homepage and `site/templates/shell.html` for the shell's page;
-  - the README for Install, and `CHANGES.md` for Releases;
+  - the README for Install, and `CHANGES.md` for the releases' list and each release's page;
   - a document's Markdown for its page;
   - a module's `.ern` for a `/man/` page, since the page is itself the build's;
   - a package's `.ern`, in its repository, for a package's module's page;
   - a program's `.ern` for its page.
-- The footer names no file on the prelude's page, whose source is no file, on a contents page, on the pages under `/projects/` and on the 404 page.
+- The footer names no file on the prelude's page, whose source is no file, on any other contents page, on the pages under `/projects/` and on the 404 page.
 - A page's sidebar lists its anchored headings, two levels deep. A module's page lists its declarations instead, by their short names, and a document of one page has a sidebar only where it has two headings for it. The sidebar stays in view, scrolling on its own where it is longer than the column the page scrolls in, the window or, beside or above the panel, the page's own column. The script marks the section being read and keeps it in the sidebar's view. Its label shows on a phone alone, where it opens the fold.
 - The sources stay Markdown: the report, the guide, the build's pages, and the tour's document, `tour/README.md`. A source's opening logo and its contents block are dropped, since the site has its own.
 - A chapter of the guide or the tour is a second-level heading. Previous and next follow their order, and the report's pages run in the order `report/README.md`'s table names the files.

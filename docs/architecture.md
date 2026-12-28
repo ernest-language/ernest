@@ -548,7 +548,8 @@ Its header comment gives its steps in their order, and [`design/site.md`](design
 - `Site.Report` writes the report's files, as `report/README.md`'s table names them, and its contents page.
 - `Site.Library` reads the build's pages, gives the declarations a qualified name links to, and writes each module's page and the library's contents pages.
 - `Site.Packages` writes the page of each module of each package through `Site.Library`, on the package's shelf, and the package's contents page.
-- `Site.Document` writes Why, the questions, Install, Releases, the deployment guide, Packages and the examples' list.
+- `Site.Document` writes Why, the questions, Install, the deployment guide, Packages and the examples' list.
+- `Site.Notes` writes the releases' list and a page for each release, from `CHANGES.md`.
 - `Site.Examples` writes a page for each program of `examples/`: its module's doc block, which `ern_lexemes:module_doc/1` reads through the toolchain's lexer, and then its code.
 - `Site.Manifest` reads `site/package.conf`, for the generator and for `tools/downloads.ern` alike: each release's name, version, url and digest, and the owner, the project and the tag its url names. It reads too what a release's package needs, from the manifest of its unpacked archive.
 - `Site.Run` holds what every page is written with: the run, a page put together through `base.html`, its sidebar, its previous and next, its title and its description, and the files read and written. A file's text is read through `tools/repository.ern`, the tools' shared module. A description's sentence ends where `tools/sentence.ern` says, as `tools/words.ern` reads a sentence. The footer names the page's source, where it has one, with its date, and a package's source with no date.

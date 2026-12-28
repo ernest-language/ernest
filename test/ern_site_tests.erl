@@ -93,8 +93,8 @@ generated_test_() ->
 %% line; the report's five files whole, with their version lines, their
 %% sections' margin lines and their contents page; each module's page with
 %% its declarations anchored by name, its signatures and its examples, and
-%% the library's contents pages; Why, the questions, Install, Releases and
-%% the deployment guide, a heading anchored by its GitHub anchor or its
+%% the library's contents pages; Why, the questions, Install and the
+%% deployment guide, a heading anchored by its GitHub anchor or its
 %% number, a GitHub anchor of a heading holding `§` or sharing its digits
 %% with another's led to its number; the homepage, its claims, its example
 %% and its doors, Examples among them; the shell's page, each of its
@@ -114,6 +114,11 @@ generated_test_() ->
 %% its book its project, its footer naming its source in the package's
 %% repository at the release's tag with no date, and a bare `§` of its text
 %% left as text.
+%%
+%% The releases' list, a line for each release, its heading anchored as the
+%% file anchors it and linked to its page, with the first sentence of its
+%% note; and a page for each release, the book line to the list, its
+%% headings anchored among its own, and a sidebar where it has two.
 %%
 %% The examples' list, a document of one page in no room, its headings
 %% anchored by their GitHub anchors and in its sidebar, its blocks with Copy
@@ -146,6 +151,7 @@ pages() ->
                   "packages/ernest-epx/epx.html", "packages/ernest-epx/epx/gc.html",
                   "packages/ernest-epx/index.html", "packages/index.html",
                   "projects/ernest-epx/index.html", "projects/index.html",
+                  "releases/0.1.0/index.html", "releases/0.2.0/index.html",
                   "releases/index.html", "report/index.html",
                   "report/language.html", "report/library.html", "report/runtime.html",
                   "report/shell.html", "report/toolchain.html",
@@ -477,7 +483,7 @@ logged() ->
     Entry = list_to_binary(Log ++ "the-fixtures-entry-2026-11-03\"><em>The Fixture's Entry</em>"
                            "</a>"),
     ?assertMatch({_, _}, binary:match(read(?OUT, "guide/1.html"), <<"log's ", Entry/binary>>)),
-    Releases = read(?OUT, "releases/index.html"),
+    Releases = read(?OUT, "releases/0.2.0/index.html"),
     ?assertMatch({_, _}, binary:match(Releases, <<"; ", Entry/binary, ", ">>)),
     ?assertMatch({_, _}, binary:match(Releases, list_to_binary(
                                                   Log ++ "--at-the-prompt-2026-11-03\"><em><code>"

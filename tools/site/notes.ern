@@ -1,0 +1,158 @@
+//! The releases' notes, CHANGES.md: their list at /releases/, and a page for
+//! each release at /releases/<version>/, as docs/design/site.md's *The root*
+//! and *The other pages* say. A release is a second-level heading of the
+//! file, its version, a comma and its date, and what stands under it. No
+//! page grows once its release is out, so that none nears the largest file
+//! the server's limits leave room for (site/deploy/README.md).
+//!
+//! The list has a line for each release, its heading, linked to its page,
+//! and the first sentence of its note, which says what the release is. The
+//! line keeps the anchor the heading has in the file, so that a link to a
+//! release written while the notes stood on one page reaches the line that
+//! leads to it. A release's page anchors its headings among its own, so
+//! that no later release moves one.
+
+let source : String = "CHANGES.md"
+
+let listName : String = "Releases"
+
+// A release's note: its version, which addresses its page, its heading, the
+// anchor of its heading in the file, and the blocks under it.
+type Note =
+    Note(version : String,
+         heading : List(Markdown.Inline),
+         anchor : String,
+         blocks : List(CodeBlock.Placed))
+
+/// The list of the releases, newest first as the file has them, and each
+/// release's page.
+export fn written(run : Run.Run) : Either(String, Unit) = {
+    let home <- Either.fromOption(Links.address(source), "\{source} has no page of the site");
+    let document <- Run.documentOf(run.root, source);
+    let #(_, blocks) <- Run.titleOf(source, document);
+    let #(opening, rest) =
+        List.splitWhile(CodeBlock.copied(blocks), fn(each) = !Run.isHeadingOf(2, each.block));
+    let notes <- noted(Links.anchored(source, rest));
+    let _ <- listWritten(run, home, opening, notes);
+    List.tryForEach(notes, fn(note) = noteWritten(run, home, note))
+}
+
+// The notes, each a second-level heading and the blocks up to the next, each
+// of a version of its own.
+fn noted(placed : List(CodeBlock.Placed)) : Either(String, List(Note)) =
+    match placed {
+        [] ->
+            Right([])
+      | CodeBlock.Placed(block = Markdown.Heading(=text),
+                         headed = Some(CodeBlock.Headed(anchor = Some(anchor)))) :: rest -> {
+            let #(own, later) = List.splitWhile(rest, fn(each) = !Run.isHeadingOf(2, each.block));
+            let plainText = Markdown.text(text);
+            let #(version, _) <-
+                Either.fromOption(String.splitOnce(plainText, ", "),
+                                  "\{source}: the heading \"\{plainText}\" is no release's, its "
+                                      <> "version, a comma and its date");
+            let others <- noted(later);
+            if List.any(others, fn(other) = other.version == version) then
+                Left("\{source}: two releases are \{version}, and a release's version addresses "
+                         <> "its page")
+            else
+                Right(Note(=version, heading = text, anchor = anchor.id, blocks = own) :: others)
+        }
+      | _ ->
+            fault("a span up to a second-level heading leaves the heading first, and `anchored` "
+                      <> "anchors it")
+    }
+
+// The list: the file's opening, and then each release a line.
+fn listWritten(run : Run.Run,
+               home : String,
+               opening : List(CodeBlock.Placed),
+               notes : List(Note)) : Either(String, Unit) = {
+    let page <- Run.linkPage(run, source, home, opening);
+    let linked <- Run.linkedAll(run, opening, page);
+    let lines <- List.tryMap(notes, fn(note) = {
+        let sentence <- Run.opening(source, List.map(note.blocks, fn(each) = each.block));
+        Run.filled(run,
+                   "fragments/release-line.html",
+                   [#("anchor", Template.Plain(note.anchor)),
+                    #("href", Template.Plain(address(home, note))),
+                    #("label_html", Run.labeled(note.heading)),
+                    #("line_html", Run.labeled(sentence))])
+    });
+    let list <-
+        Run.filled(run,
+                   "fragments/chapters.html",
+                   [#("label", Template.Plain(listName)), #("entries_html", Run.markup(lines))]);
+    let main <-
+        Run.filled(run,
+                   "toc.html",
+                   [#("heading_html", Run.inlined([Markdown.Text(listName)])),
+                    #("opening_html", Template.Markup(Html.body(linked, 0))),
+                    #("entries_html", Template.Markup(list))]);
+    let description <- Run.described(source, List.map(opening, fn(each) = each.block));
+    Run.pageWritten(run,
+                    Run.Output(address = home,
+                               title = Run.titled(listName),
+                               =description,
+                               room = None,
+                               =main,
+                               source = Some(Run.Own(source))))
+}
+
+// A release's page: the book line to the list, its heading, and its note
+// beside the sidebar of its headings. There is no previous and next, the
+// list being the way between releases.
+fn noteWritten(run : Run.Run, home : String, note : Note) : Either(String, Unit) = {
+    let placed = Links.anchored(source, note.blocks);
+    let page <- Run.linkPage(run, source, address(home, note), placed);
+    let linked <- Run.linkedAll(run, placed, page);
+    let sidebar <- Document.sidebar(run, 2, placed);
+    let book <-
+        Run.filled(run,
+                   "fragments/book.html",
+                   [#("href", Template.Plain(home)), #("book", Template.Plain(listName))]);
+    let main <-
+        Run.filled(run,
+                   "page.html",
+                   [#("layout", Run.layout(sidebar)),
+                    #("contents_html", Template.Markup(sidebar)),
+                    #("book_html", Template.Markup(book)),
+                    #("heading_html", Run.headingHtml(note.heading, None)),
+                    #("body_html", Template.Markup(Html.body(linked, 1))),
+                    #("page_nav_html", Template.Markup([]))]);
+    let description <- Run.described(source, List.map(placed, fn(each) = each.block));
+    let plainHeading = Markdown.text(note.heading);
+    Run.pageWritten(run,
+                    Run.Output(address = address(home, note),
+                               title = "\{plainHeading} · \{listName}",
+                               =description,
+                               room = None,
+                               =main,
+                               source = Some(Run.Own(source))))
+}
+
+fn address(home : String, note : Note) : String =
+    "\{home}\{note.version}/"
+
+//
+// Tests
+//
+
+/// A release is its heading's version and what stands under it, its anchor
+/// the one its heading has in the file; a heading that is no release's and
+/// two releases of one version are refused.
+let readsNotes = Test.Case(name = "reads each release's note", run = fn() = {
+    fn read(text) =
+        noted(Links.anchored(source, CodeBlock.copied(Markdown.parse(text))));
+    let notes =
+        Either.map(read("## 0.2.0, unreleased\n\nTwo.\n\n### Tests\n\n## 0.1.0, 2026-11-01\n"),
+                   fn(found) =
+                       List.map(found,
+                                fn(note) = #(note.version, note.anchor, List.size(note.blocks))));
+    Test.equal(#(notes,
+                 Either.isLeft(read("## 0.2.0\n")),
+                 Either.isLeft(read("## 0.1.0, 2026-11-02\n\n## 0.1.0, 2026-11-01\n"))),
+               #(Right([#("0.2.0", "020-unreleased", 2), #("0.1.0", "010-2026-11-01", 0)]),
+                 true,
+                 true))
+})

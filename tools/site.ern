@@ -7,9 +7,9 @@
 //! (Site.Book), the report (Site.Report), the library (Site.Library), the
 //! packages whose releases site/package.conf names (Site.Packages), the
 //! documents of a page each (Site.Document), the examples' list among them,
-//! and the examples' programs (Site.Examples); the site's own pages, the
-//! homepage, the shell's, the 404 page and the pages under /projects/; and
-//! the robots' file.
+//! the releases' notes (Site.Notes), and the examples' programs
+//! (Site.Examples); the site's own pages, the homepage, the shell's, the 404
+//! page and the pages under /projects/; and the robots' file.
 //!
 //! Every page's qualified names link to the library's declarations, a
 //! package's page's to every package's too, its citations of the report to
@@ -109,6 +109,7 @@ fn generated(root : Path, out : Path, version : String, tag : String) : Either(S
     let _ <- Book.tourWritten(run);
     let _ <- Report.written(run, taught, report);
     let _ <- Document.written(run);
+    let _ <- Notes.written(run);
     let _ <- Examples.written(run);
     let _ <- Document.packagesWritten(run, releases);
     let _ <- homeWritten(run);

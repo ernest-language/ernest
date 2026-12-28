@@ -8,7 +8,7 @@ The token files the generator, [`tools/site.ern`](../../tools/site.ern), fills. 
 |---|---|---|
 | `base.html` | every page's head, header and footer, the page's own part in `main` | `title`, `description`, `stylesheet`, `script`, `icons`, `navigation_html`, `main_html`, `source_html`, `version`, `tag`, `origin` |
 | `page.html` | a chapter of the tour or the guide, a file of the report, a module's page, the library's or a package's, Why, the questions, the deployment guide, Install, Releases, Packages, the examples' list and each program's page, the 404 page and the page at `/projects/` | `layout`, `contents_html`, `book_html`, `heading_html`, `body_html`, `page_nav_html` |
-| `toc.html` | a contents page: the tour's, the guide's, the report's, the library's and a package's | `heading_html`, `opening_html`, `entries_html` |
+| `toc.html` | a contents page: the tour's, the guide's, the report's, the releases', the library's and a package's | `heading_html`, `opening_html`, `entries_html` |
 | `home.html` | the homepage, its text the site's own | `claims_html`, `counter_html`, `session_html`, `icons` |
 | `shell.html` | the shell's page, its numbers the running server's, which the script writes | `tag` |
 
@@ -29,11 +29,12 @@ A list's item takes its look from a fragment under `fragments/`, one file an ite
 | `contents-group.html` | a sidebar's heading with the headings under it | `anchor`, `label_html`, `entries_html` |
 | `page-nav.html` | previous and next at a chapter's end | `label`, `previous_html`, `next_html` |
 | `previous.html`, `next.html` | the chapter before, and the chapter after | `href`, `label_html`, `icons` |
-| `chapters.html` | a contents page's list of chapters | `entries_html` |
+| `chapters.html` | a contents page's list of chapters, or of releases, by its name | `label`, `entries_html` |
 | `chapter.html` | a contents page's chapter with its sections | `href`, `label_html`, `sections_html` |
 | `sections.html` | a chapter's sections, which a chapter without any leaves out | `entries_html` |
 | `section.html` | a section a line | `href`, `label_html` |
 | `chapter-line.html` | a contents page's chapter with its own line, the tour's | `href`, `label_html`, `line_html` |
+| `release-line.html` | a release with the first sentence of its note | `anchor`, `href`, `label_html`, `line_html` |
 | `modules.html` | the library's group of modules under its name | `id`, `group_html`, `list_html` |
 | `module-list.html` | a list of modules, a group's or a library's | `rows_html` |
 | `module.html` | a module of a list, with the purpose its page opens with | `href`, `name_html`, `purpose_html` |
