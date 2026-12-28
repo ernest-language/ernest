@@ -8,8 +8,8 @@
 //! packages whose releases site/package.conf names (Site.Packages), the
 //! documents of a page each (Site.Document), the examples' list among them,
 //! and the examples' programs (Site.Examples); the site's own pages, the
-//! homepage, the shell's, the 404 page and the page at /projects/; and the
-//! robots' file.
+//! homepage, the shell's, the 404 page and the pages under /projects/; and
+//! the robots' file.
 //!
 //! Every page's qualified names link to the library's declarations, a
 //! package's page's to every package's too, its citations of the report to
@@ -50,7 +50,7 @@ let notFoundAddress : String = "/404.html"
 
 // The fixed body of the page at /projects/, the packages' page's earlier
 // address (site.md *The root*), and its own, which the sitemap leaves out
-// too.
+// too, with every address beneath it.
 let projectsText : String = "The packages written in Ernest are listed on [Packages](/packages/)."
 
 let projectsAddress : String = "/projects/"
@@ -115,6 +115,7 @@ fn generated(root : Path, out : Path, version : String, tag : String) : Either(S
     let _ <- shellWritten(run);
     let _ <- fixedWritten(run, notFoundAddress, "Not found", notFoundText);
     let _ <- fixedWritten(run, projectsAddress, "Projects", projectsText);
+    let _ <- List.tryForEach(releases, fn(release) = formerWritten(run, release.project));
     let _ <- robotsWritten(out);
     let addresses <- Check.checked(out);
     sitemapWritten(out, addresses)
@@ -232,12 +233,23 @@ fn shellWritten(run : Run.Run) : Either(String, Unit) = {
 }
 
 //
-// The 404 page and the page at /projects/
+// The 404 page and the pages under /projects/
 //
+
+// The page at a package's earlier address, /projects/<project>/, which
+// published release notes name: a fixed body that leads to the package's
+// contents page (site.md *The root*).
+fn formerWritten(run : Run.Run, project : String) : Either(String, Unit) = {
+    let contents = Links.packageAddress(project);
+    fixedWritten(run,
+                 "\{projectsAddress}\{project}/",
+                 project,
+                 "The pages of \{project} are under [\{contents}](\{contents}).")
+}
 
 // A page of a fixed body, page.html with its heading and its text, in no
 // room, and a footer that names no source (site.md *The generation*): the
-// page served for any unmatched path, and the one at /projects/.
+// page served for any unmatched path, and those under /projects/.
 fn fixedWritten(run : Run.Run,
                 address : String,
                 heading : String,
@@ -273,14 +285,15 @@ fn robotsWritten(out : Path) : Either(String, Unit) =
                  ["User-agent: *", "Allow: /", "", "Sitemap: " <> urlOf("/\{sitemapFile}")])
 
 // The sitemap: a `<url>` for every page the site holds but the 404 page and
-// the page at /projects/, each its `<loc>` alone, in the order of the
+// the pages under /projects/, each its `<loc>` alone, in the order of the
 // addresses, as the check answers them, so that each run writes it the
 // same, and each element on a line of its own, indented four spaces a
 // level, as a page's HTML is (site.md *The root*, *The templates*).
 fn sitemapWritten(out : Path, addresses : List(String)) : Either(String, Unit) = {
     let listed =
         List.filter(addresses,
-                    fn(address) = !List.contains([notFoundAddress, projectsAddress], address));
+                    fn(address) =
+                        address != notFoundAddress && !String.startsWith(address, projectsAddress));
     let urlElements =
         List.flatMap(listed,
                      fn(address) =

@@ -45,6 +45,7 @@ The site's files as served.
     /packages/<project>/            contents, a line per module
     /packages/<project>/<path>.html
     /projects/                      one line, which leads to /packages/
+    /projects/<project>/            one line, which leads to /packages/<project>/
     /assets/css/                    site.<digest>.css, xterm's stylesheet
     /assets/js/                     xterm.js, its fit addon, site.<digest>.js
     /assets/img/icons/              the Lucide icons and their LICENSE
@@ -54,7 +55,7 @@ The site's files as served.
 
 - The site is ernest-lang.org. Every path on ernest-lang.se redirects to the same path there, which is the server's configuration (*The deployment*). The sitemap names ernest-lang.org alone.
 - `/robots.txt` lets every crawler read every path and names the sitemap: `User-agent: *`, `Allow: /`, a blank line, and `Sitemap: https://ernest-lang.org/sitemap.xml`.
-- `/sitemap.xml` is the XML declaration and a `urlset` of the sitemaps protocol, with a `<url>` for each page, every `.html` file but `/404.html` and `/projects/`, holding its `<loc>` alone. A `<loc>` is `https://ernest-lang.org` and the page's address as a link names it, each segment percent-encoded by `Uri.percentEncode`. The entries stand in the order of the addresses. The file is written to be read, as a page's HTML is (*The templates*).
+- `/sitemap.xml` is the XML declaration and a `urlset` of the sitemaps protocol, with a `<url>` for each page, every `.html` file but `/404.html` and those under `/projects/`, holding its `<loc>` alone. A `<loc>` is `https://ernest-lang.org` and the page's address as a link names it, each segment percent-encoded by `Uri.percentEncode`. The entries stand in the order of the addresses. The file is written to be read, as a page's HTML is (*The templates*).
 - A report page is one of the report's files, whole, each that `report/README.md`'s table names. A citation's first number or letter names its page, the page of the file that holds that chapter.
 - A chapter is addressed by its number, as a citation names it, and two chapters of one number are refused.
 - Every contents page is generated. A source's own list for GitHub, between `<!-- contents -->` and `<!-- /contents -->`, is left out, and one with no end is refused. A book's is made from its headings. The report's takes its opening from `report/README.md` and its files from that README's table. The library's is made from the indexes of the build's pages, which `make doc` writes: `build/man/README.md`, `build/stdlib/_index.md` and `build/man/libs/README.md`. A package's is generated from the `_index.md` that `ern doc` writes of its release. There is no symlink, and no page at two addresses.
@@ -65,7 +66,7 @@ The site's files as served.
 - A list of modules, the library's or a package's, holds a module a line, its name and beside it its purpose. The column of names is as wide as the longest name, from 9rem to 17.5rem. Under 56.25em the purpose stands below the name.
 - A module's name breaks after a dot where its line is too short for it, in a list of modules, in its page's title and in its declarations' headings. On a phone such a title is set smaller, at 1.4rem, so that a segment of 24 characters stands whole on a screen of 360 pixels. A segment wider than its line is cut where the line ends.
 - A package's module's page stands at the build's path, `/packages/ernest-epx/epx/gc.html` for `build/projects/ernest-epx/epx/gc.md`. It is written as a `/man/` module's page is. Its book link names the project and leads to its contents page, its title is the module's name and the project's, `Epx.Gc · ernest-epx`. It stands in the room Packages, as the package's contents page does.
-- `/projects/`, where the packages' page stood until 0.16.0, holds one sentence with a link to `/packages/`. The packages' own pages left nothing behind at their old addresses, `/projects/<project>/`.
+- `/projects/`, where the packages' page stood until 0.16.0, holds one sentence with a link to `/packages/`. `/projects/<project>/`, where a package's contents page stood, holds one with a link to `/packages/<project>/`, since published release notes name the address. Every package whose release `site/package.conf` names has such a page. A module's page left nothing behind at its old address.
 - `site/root/` holds the assets, laid out as served, and no page is written by hand. The templates and their README stand beside it, in `site/templates/`.
 - A link names a directory by its own form, `/guide/`, never `/guide/index.html`.
 - The server serves a directory's `index.html` without a redirect. It redirects only a directory named without its slash, `/report` to `/report/`, and every path on ernest-lang.se.
@@ -220,7 +221,7 @@ The log's *The Site's Look, by Hand*, *The Client's Questions* and *The Site's P
   - every `/man/` page and every package's module's page;
   - Why, the questions, the deployment guide, Install, Releases and Packages;
   - the examples' list, and each program's page, which `Site.Examples` writes;
-  - the 404 page and `/projects/`, each with its fixed body.
+  - the 404 page, `/projects/` and `/projects/<project>/`, each with its fixed body.
 - What differs between the pages `page.html` serves, a previous and a next, and what the footer names, is data the generator passes. A slot without it is empty.
 - `toc.html` is a contents page, a book's or a directory's opening and its list of links: `/tour/`, `/guide/`, `/report/`, `/man/`, `/man/stdlib/`, `/man/libs/`, `/man/libs/<name>/` and `/packages/<project>/`. `home.html` is the homepage and `shell.html` the full-page shell; each is one page, not a template.
 - A template is named for what it is, and what it is written as is the root's. A directory's page is its `index.html`, the homepage's, a contents page's, Why's and the shell's alike, and a chapter is its number, `/guide/3.html`.
@@ -232,7 +233,7 @@ The log's *The Site's Look, by Hand*, *The Client's Questions* and *The Site's P
   - a module's `.ern` for a `/man/` page, since the page is itself the build's;
   - a package's `.ern`, in its repository, for a package's module's page;
   - a program's `.ern` for its page.
-- The footer names no file on the prelude's page, whose source is no file, on a contents page, on `/projects/` and on the 404 page.
+- The footer names no file on the prelude's page, whose source is no file, on a contents page, on the pages under `/projects/` and on the 404 page.
 - A page's sidebar lists its anchored headings, two levels deep. A module's page lists its declarations instead, by their short names, and a document of one page has a sidebar only where it has two headings for it. The sidebar stays in view, scrolling on its own where it is longer than the column the page scrolls in, the window or, beside or above the panel, the page's own column. The script marks the section being read and keeps it in the sidebar's view. Its label shows on a phone alone, where it opens the fold.
 - The sources stay Markdown: the report, the guide, the build's pages, and the tour's document, `tour/README.md`. A source's opening logo and its contents block are dropped, since the site has its own.
 - A chapter of the guide or the tour is a second-level heading. Previous and next follow their order, and the report's pages run in the order `report/README.md`'s table names the files.

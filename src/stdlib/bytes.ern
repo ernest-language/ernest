@@ -11,6 +11,11 @@
 //! provide: searching, splitting and the conversions. A `Bytes` is a value,
 //! which no function here changes.
 //!
+//! **A part keeps the whole.** A part, as `slice` answers one or a pattern's
+//! `rest:bytes` binds one, keeps the whole `Bytes` in memory as long as the
+//! part is held, unless the part is short. A program that keeps a few bytes
+//! of each megabyte it reads keeps a copy of them, `Bytes.repeat(part, 1)`.
+//!
 //! `toList` gives the bytes as `Int`s, each from 0 to 255, and `fromList`
 //! builds a `Bytes` from them.
 //!

@@ -25,12 +25,38 @@ What changed:
 - `make install` writing the installation whole where `lib/ernest` was removed by hand and the link `bin/ern` was not. It stopped at `ln: failed to create symbolic link`, with half the tree written: §11.9.
 - `ern` starting through a link to the directory it stands in, and saying that its tree holds no build where none does, as in a checkout before `make`. Both ended in a fault of the host's boot: §11.
 - A program in a package's `examples` refused with the two commands that build it against the package, `ern build src && ern build --source-root examples --build-root examples/build --load-path build examples/hello.ern`. Three refusals each gave advice that led to the next, `use Src.Leaf` among it: §11.1, §11.5.
-- The guide's section on packages showing how a package's own examples are built and run, and where a `.ern` file that is data stands: `guide/language.md` §9.6, §9.1.
+- The guide's section on packages showing how a package's own examples are built and run, and where a `.ern` file that is data stands: `guide/language.md`.
 
 ### `ern doc`
 
 - A type's constructors and fields listed before the first heading of its doc block, in a page, a manual page and `:doc`. They stood after the block, under its last heading: §11.4.
 - A function's long declaration standing in a manual page with a parameter to a line. It was one line that a terminal of 80 columns broke: §11.4.
+
+### The library's pages
+
+What each function does is as before, and its page says more.
+
+- `Fs.write`: a write that fails partway leaves the beginning of the new bytes and nothing of the old: Appendix E.17.
+- `Fs.makeTempDir`: a function that removes a directory with what it holds: Appendix E.17.
+- `Tcp.read`: over TLS, what arrived just before the far end's reset may be lost. The report had promised it: Appendix E.18.
+- `Tcp.close`: a socket cannot end its sending side alone, and what that costs a far end that reads to the connection's end: Appendix E.18.
+- `Tcp.remote`: it does not wait for a handshake, and answers `Left(Closed)` where one has failed. A certificate's or a key's file that could not be read is read again at each handshake: Appendix E.18.
+- `Os.start`: the program has the ambient capabilities `ern` was started with, and a process it put in another group is not killed with it: Appendix E.23.
+- `Os.write`: after a write that timed out, one write of no bytes waits until the program has taken what was written: Appendix E.23.
+- `Bytes` and `String`: a part keeps the whole in memory, and `repeat(part, 1)` copies it: Appendix E.20.
+- `String.split` and `String.splitOnce`: a separator is found as whole graphemes, and `Bytes.split` finds a protocol's: Appendix E.5.
+- `Path.from`: `None` does not show that a path stands outside a directory: Appendix E.14.
+- `Test.equal`: how two values of an abstract type are compared so that a failure shows them: Appendix E.24.
+- `Foreign.toString`: it takes a binary alone, with the binding that makes one of a list of characters: Appendix E.12.
+- What a foreign value holds outside the heap brings no collection nearer: §10.
+
+### The guides
+
+- Stopping a process that may have ended, by its `Down`, and one that answers and lives on: `guide/language.md`.
+- A `<-` block whose steps fail with different types: `guide/language.md`.
+- One time over a message that comes in several reads: `guide/language.md`.
+- The digest of a package's archive in a file beside the archive. The guide had the README in the archive give it, which cannot be: `guide/language.md`.
+- A service's limit of open files and how a server reads it, and the capability for a port below 1024 kept from the programs the server starts: `guide/deployment.md`.
 
 ## 0.17.1, 2026-12-27
 

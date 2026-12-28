@@ -99,7 +99,7 @@ generated_test_() ->
 %% with another's led to its number; the homepage, its claims, its example
 %% and its doors, Examples among them; the shell's page, each of its
 %% numbers a span holding the words it reads without the script; and the
-%% 404 page and the page at /projects/, each its fixed body. Every page's
+%% 404 page and the two under /projects/, each its fixed body. Every page's
 %% footer leads to the examples first among the rooms the header leaves out.
 %%
 %% Packages, its headings anchored and in its sidebar, its blocks with Copy
@@ -145,8 +145,8 @@ pages() ->
                   "man/stdlib/index.html", "man/stdlib/list.html", "man/stdlib/prelude.html",
                   "packages/ernest-epx/epx.html", "packages/ernest-epx/epx/gc.html",
                   "packages/ernest-epx/index.html", "packages/index.html",
-                  "projects/index.html", "releases/index.html",
-                  "report/index.html",
+                  "projects/ernest-epx/index.html", "projects/index.html",
+                  "releases/index.html", "report/index.html",
                   "report/language.html", "report/library.html", "report/runtime.html",
                   "report/shell.html", "report/toolchain.html",
                   "shell/index.html", "tour/1.html", "tour/2.html", "tour/index.html",
@@ -601,14 +601,14 @@ robots() ->
                  read(?OUT, "robots.txt")).
 
 %% docs/design/site.md *The root* and *The templates*: /sitemap.xml names
-%% every page the generator wrote but the 404 page and the page at
+%% every page the generator wrote but the 404 page and the pages under
 %% /projects/, each once, by https://ernest-lang.org and its address as a
 %% link names it, a directory by its own form, in the order of the
 %% addresses, and nothing else, each element on a line of its own.
 sitemap() ->
     Pages = [File || File <- files(?OUT), filename:extension(File) =:= ".html",
-                     not lists:member(File, ["404.html", "projects/index.html"])],
-    ?assertEqual(length(files(?EXPECTED)) - 2, length(Pages)),
+                     File =/= "404.html", not lists:prefix("projects/", File)],
+    ?assertEqual(length(files(?EXPECTED)) - 3, length(Pages)),
     Located = lists:sort(["https://ernest-lang.org" ++ address(File) || File <- Pages]),
     Expected = iolist_to_binary(["<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
                                  "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",

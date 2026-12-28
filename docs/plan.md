@@ -41,10 +41,8 @@ listing, no type of the standard library's, not the form's version and not the p
 
 - **395. A discarded test result's help says what to write** (#157). Built (the log's *Five Helps
   That Say What to Write, Built*).
-- **387. Where a release's digest stands** (#156). The guide's *A release* has a package's README
-  give its archive's own digest, and that README stands in the archive, so the steps cannot be
-  completed. The digest stands beside the archive, in `leaf-1.3.0.tar.gz.sha256`, and the page
-  says how the README's entry points at it.
+- **387. Where a release's digest stands** (#156). Built (the log's *The Library's Sentences and
+  the Guides, Built*).
 - **388. `ern install` names the command that opens a checkout's files** (#149). Built (the log's
   *What the Installation Says, Built*).
 - **396. A package with no name is held against no other** (#158). Built (the log's *What the
@@ -67,23 +65,18 @@ listing, no type of the standard library's, not the form's version and not the p
   the failure names the first element that differs and its two values (Appendix E.24). A case of
   several checks compares two tuples, as item 395's help will say, and its failure now gives a
   character to count to. The failure's words go to the user before the build.
-- **400. What a failed `Fs.write` leaves** (#161). A write that fails partway leaves the beginning
-  of the new bytes and nothing of the old. Appendix E.17 and the page say so, and that a program
-  that must keep the old file writes another beside it and renames it over the first.
-- **401. A reset over TLS** (#169). Appendix E.18 says that what had arrived before a reset is read
-  first. Over TLS the host's `ssl` drops what it had not yet handed over, so the promise is
-  narrowed to what the host keeps, in the report and on the page of `Tcp.read`.
-- **403. `split` and `splitOnce` say "as whole graphemes"** (#162), as `contains` does, with an
-  example, and name `Bytes.split` for a protocol's separator (Appendix E.5).
-- **404. A part of a `Bytes` keeps the whole** (#165). Appendix E.20 and the page of `Bytes` say so,
-  and that `Bytes.repeat(part, 1)` answers the same bytes in memory of their own.
-- **405. A deadline over several reads** (#168). The guide's *Sockets* shows the form for a message
-  that comes in several reads, the time taken from `Clock.monotonic` once and what is left of it
-  given to each read.
-- **408. A socket has no end of its sending side alone** (#170). A server that has answered and
-  reads on before it closes, as Appendix E.18 advises, leaves a client that reads to the
-  connection's end waiting until the server closes. E.18 and the page of `Tcp.close` say so, and
-  that a client told the answer's length, or sent it in parts whose last is marked, does not wait.
+- **400. What a failed `Fs.write` leaves** (#161). Built (the log's *The Library's Sentences and
+  the Guides, Built*).
+- **401. A reset over TLS** (#169). Built (the log's *The Library's Sentences and the Guides,
+  Built*).
+- **403. `split` and `splitOnce` say "as whole graphemes"** (#162). Built (the log's *The
+  Library's Sentences and the Guides, Built*).
+- **404. A part of a `Bytes` keeps the whole** (#165). Built (the log's *The Library's Sentences
+  and the Guides, Built*).
+- **405. A deadline over several reads** (#168). Built (the log's *The Library's Sentences and
+  the Guides, Built*).
+- **408. A socket has no end of its sending side alone** (#170). Built (the log's *The Library's
+  Sentences and the Guides, Built*).
 - **410. The page of the releases nears the server's bound.** Its file is 407,724 bytes at 0.17.1,
   and the deploy stops at a file over 419,430 (`site/deploy/README.md`, step 5), so the notes of
   the next release may pass it. To decide with the user before 0.17.2's deploy: that the page is
@@ -102,41 +95,30 @@ listing, no type of the standard library's, not the form's version and not the p
   and Its Pages, Built*).
 - **417. A long signature on a manual page** (#193). Built (the log's *A Package's Example and
   Its Pages, Built*).
-- **418. What a failed handshake leaves to ask** (#171, #179). Appendix E.18 comes to say that
-  `remote` and `local` answer at once during a handshake. Where it failed over the listener's own
-  file they most often answer `Left(Closed)`, and the first read says why. It also says that a file
-  the host could not read is read again at the next handshake.
+- **418. What a failed handshake leaves to ask** (#171, #179). Built (the log's *The Library's
+  Sentences and the Guides, Built*).
 - **419. What a program that `Os` starts takes with it, and what outlives it** (#174, #184).
-  Appendix E.23 says that it has the capabilities `ern` was started with, and that a process it
-  put in another group, by a shell's job control or `setsid`, is not killed with it. The
-  deployment guide says how the operator drops the capabilities.
-- **420. The wait after a write that timed out** (#176). One write of no bytes, given a long time,
-  answers once the program has taken what waits. Appendix E.23 and the page of `Os.write` say so.
-- **421. How a server reads its limit of open files** (#185). The deployment guide's *Under a
-  service manager* shows it, by `Os.run` of `ulimit -n` in `sh`.
-- **422. Stopping a process that may have ended** (#182). The guide's *`monitor` and `Down`* shows
-  the form: monitor it, send it the message, and wait for its `Down`, which comes at once where it
-  had ended. Beside it stands the form for a process that answers and lives on: its answer comes to
-  an adapted address, and one `receive` takes the answer or the `Down`, whichever comes first.
-- **423. A `<-` block whose steps fail with different types** (#178). The guide's *Handle failure*
-  shows how it is written, each step's error put in words by `Either.mapLeft`.
-- **424. Memory a foreign value holds** (#188). §10 says that what a value of a foreign type holds
-  outside the heap brings no collection nearer, and that the host frees it once the process that
-  held it has been collected and has then given up its scheduler.
-- **425. `Path.from` reads no `..` away** (#183). It answers `None` for `/srv/log/../site/key.pem`
-  from `/srv/site`, so `None` does not show that a path stands outside a directory. Its page says
-  so.
-- **426. Comparing two values of an abstract type in a test** (#191). A failure writes both as
-  `<abstract>`. The page of `Test.equal` says to compare what a function of the type's module
-  answers for each, as its text.
-- **427. How a temporary directory is removed** (#194). The page of `Fs.makeTempDir` says "its
-  files first" and shows no form. It gains one.
-- **428. Text the host answers as a list** (#187). `Foreign.toString` takes a binary alone. Its page
-  and the guide's *Foreign types and functions* say so, and show the binding of
-  `unicode:characters_to_binary/1` that makes one.
-- **429. A package's old address on the site** (#195). `/projects/<package>/` answers 404, and
-  release notes link to it. Each such address gets a page that leads to `/packages/<package>/`, as
-  `/projects/` has one.
+  Built (the log's *The Library's Sentences and the Guides, Built*).
+- **420. The wait after a write that timed out** (#176). Built (the log's *The Library's
+  Sentences and the Guides, Built*).
+- **421. How a server reads its limit of open files** (#185). Built (the log's *The Library's
+  Sentences and the Guides, Built*).
+- **422. Stopping a process that may have ended** (#182). Built (the log's *The Library's
+  Sentences and the Guides, Built*).
+- **423. A `<-` block whose steps fail with different types** (#178). Built (the log's *The
+  Library's Sentences and the Guides, Built*).
+- **424. Memory a foreign value holds** (#188). Built (the log's *The Library's Sentences and the
+  Guides, Built*).
+- **425. `Path.from` reads no `..` away** (#183). Built (the log's *The Library's Sentences and
+  the Guides, Built*).
+- **426. Comparing two values of an abstract type in a test** (#191). Built (the log's *The
+  Library's Sentences and the Guides, Built*).
+- **427. How a temporary directory is removed** (#194). Built (the log's *The Library's Sentences
+  and the Guides, Built*).
+- **428. Text the host answers as a list** (#187). Built (the log's *The Library's Sentences and
+  the Guides, Built*).
+- **429. A package's old address on the site** (#195). Built (the log's *The Library's Sentences
+  and the Guides, Built*).
 
 ## Milestone 0.18.0 (the map's square, a block's place, a package's archive)
 

@@ -632,10 +632,11 @@ export fn connectTls(host : String,
 /// A read whose caller has ended or restarted before it is answered is
 /// dropped, and what arrives waits for the next read. When the process waiting
 /// in the read restarts, the read is dropped before the new run begins. Where
-/// the far end resets the connection, a read answers as when it closes. Where a
-/// write answers `Left(Closed)` before a read does, what had arrived and the
-/// socket had not taken is lost, and over TLS so is the piece that the host
-/// takes ahead. The bytes the socket holds are still read.
+/// the far end resets the connection, a read answers as when it closes, but
+/// over TLS what arrived just before the reset may be lost. Where a write
+/// answers `Left(Closed)` before a read does, what had arrived and the socket
+/// had not taken is lost, and over TLS so is the piece that the host takes
+/// ahead. The bytes the socket holds are still read.
 export fn read(socket : Address(SocketMsg), ms : Int) : Either(Io.Error, Bytes) =
     closedOrTimedOut(takeLimited(socket, fn(reply) = Read(=ms, =reply)), ms)
 
@@ -831,6 +832,11 @@ export fn write(socket : Address(SocketMsg), bytes : Bytes, ms : Int) : Either(I
 /// still held for the far end is then dropped. Where the far end may have
 /// sent bytes that the program has not read, the program reads them before
 /// it closes the socket, until `Left(Closed)` or a time of its own.
+///
+/// A socket cannot end its sending side alone. So a far end that reads to the
+/// connection's end waits while the program reads on before it closes. A far
+/// end that is told the length of what it is sent does not wait, nor does one
+/// that is sent it in parts whose last is marked.
 export fn close(socket : Address(SocketMsg)) : Unit =
     callUntilEnded(socket, Close)
 
@@ -879,6 +885,10 @@ export fn closeListener(listener : Address(ListenerMsg)) : Unit =
 /// endpoint is the address as the host writes an address. The host writes an
 /// IPv6 address in lower case with its longest run of zero groups as `::`,
 /// an IPv4-mapped address with its last 32 bits dotted, and no zone.
+///
+/// On a socket accepted over TLS it does not wait for the handshake. Where the
+/// handshake has failed it answers `Left(Closed)`, and the first read of the
+/// socket says why.
 ///
 /// ### Examples
 ///

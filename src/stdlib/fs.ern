@@ -341,6 +341,11 @@ export fn close(file : Address(FileMsg)) : Unit =
 /// created, and one that is there is written over and loses what it held.
 /// The directory must be there, and `makeDir` makes it; where it is not,
 /// the answer is `Left(Io.NotFound)`.
+///
+/// A write that fails partway, on a full disk for example, leaves the
+/// beginning of the new bytes in the file and nothing of the old. A program
+/// that must keep the old file until the new one is whole writes another
+/// beside it, and gives that one the first's name with `rename`.
 export fn write(path : Path, bytes : Bytes, ms : Int) : Either(Io.Error, Unit) =
     asked(fn(reply) = Write(=path, =bytes, =reply), ms)
 
@@ -564,7 +569,8 @@ export fn makeFile(path : Path, bytes : Bytes, ms : Int) : Either(Io.Error, Unit
 /// `ern-` and sixteen hexadecimal digits drawn at random, a name that no
 /// entry had. Its path is answered once its mode is `0o700`, its owner's
 /// alone, and it then holds nothing. It stays until the program removes
-/// it, its files first.
+/// it, and `remove` takes an empty directory alone, so that what it holds
+/// goes first (*Examples*).
 ///
 /// ### Errors
 ///
@@ -581,6 +587,29 @@ export fn makeFile(path : Path, bytes : Bytes, ms : Int) : Either(Io.Error, Unit
 ///     Right(#(entry.kind, entry.mode == 0o700))
 /// }
 /// // => Right(#(Fs.Directory, true))
+/// ```
+///
+/// A directory removed with what it holds. `list` answers a link as a
+/// `Link`, so that the link is removed and what it points at is not:
+///
+/// ```ernest
+/// fn removeTree(dir : Path) : Either(Io.Error, Unit) = {
+///     let entries <- Fs.list(dir, 5000);
+///     let _ <- List.tryForEach(entries, fn(entry) = match entry.kind {
+///         Fs.Directory -> removeTree(entry.path)
+///       | _ -> Fs.remove(entry.path, 5000)
+///     });
+///     Fs.remove(dir, 5000)
+/// }
+///
+/// {
+///     let dir <- Fs.makeTempDir(5000);
+///     let _ <- Fs.makeDir(dir <> Path("notes"), 5000);
+///     let _ <- Fs.write(dir <> Path("notes/today.txt"), String.toUtf8("rain"), 5000);
+///     let _ <- removeTree(dir);
+///     Fs.stat(dir, 5000)
+/// }
+/// // => Left(Io.NotFound)
 /// ```
 ///
 /// since 0.10.0

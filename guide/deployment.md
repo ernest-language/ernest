@@ -151,6 +151,22 @@ A program that names packages reads its manifest from the directory it is starte
 
 systemd keeps both streams in its journal, which stamps every line, and `journalctl -u counter-b` reads them. `systemctl reload counter-b` runs the reload. `systemctl stop counter-b` sends the termination signal and waits `TimeoutStopSec` for the orderly end, after which it kills what still runs. The unit's 90 seconds are above the time that a silent peer held the end in one measurement (section 2.3). Where the host takes longer, or a subscriber answers later, systemd kills the node before its end is done: its peers say `lost`, and what a subscriber had not written is lost. So a node whose subscribers are slow is given a longer `TimeoutStopSec`. `Restart=on-failure` starts the node again after a crash and after an `Os.exit` with a status other than 0, and not after `ern stop`.
 
+`LimitNOFILE=65536` in `[Service]` sets how many files the node may hold open, its connections among them (report §12). No function of Ernest's answers the limit, and the host's shell does. A server that is told how many connections to take compares the two at its start:
+
+```ernest
+/// The limit of open files that the program runs under, `None` where it has
+/// none.
+export fn openFiles() : Either(Io.Error, Option(Int)) =
+    Either.map(Os.run(Os.command("sh", ["-c", "ulimit -n"]), 5000),
+               fn(finished) = String.toInt(String.trim(String.fromUtf8Lossy(finished.stdout))))
+```
+
+`AmbientCapabilities=CAP_NET_BIND_SERVICE` in `[Service]` lets the node listen on a port below 1024 as the user `counter`. Every program that the node starts by `Os` then has the capability too (report Appendix E.23). `setpriv` of util-linux drops it before it starts the program, with the program and its arguments after the two options:
+
+```
+setpriv --ambient-caps=-all --inh-caps=-all program argument
+```
+
 Without a service manager, `ern run --config-dir b ... >> b.log 2>&1 &` keeps the two streams in one file, with only the node's own lines stamped. The node runs on once its terminal has closed: closing the terminal sends the hangup signal, and a node started with a configuration directory takes the hangup as a reload (report §8.6).
 
 ## 2. Two nodes

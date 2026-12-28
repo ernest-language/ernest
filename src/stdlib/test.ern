@@ -115,7 +115,8 @@ type Ending = Settled | Unended | Unplaced | OfAnotherNode
 /// Where the two texts are the same, the failure says
 /// `another value written the same` in place of the actual value's text. Two
 /// values of an abstract type outside its module, for example, are both
-/// written `<abstract>`.
+/// written `<abstract>`. For a failure that shows them, compare what a
+/// function of the type's module answers for each, its text or its elements.
 ///
 /// ### Examples
 ///
@@ -137,6 +138,12 @@ type Ending = Settled | Unended | Unplaced | OfAnotherNode
 /// ```ernest
 /// Test.equal(OrderedSet.fromList([1]), OrderedSet.fromList([2]))
 /// // => Test.Failed("expected <abstract>, got another value written the same")
+/// ```
+///
+/// ```ernest
+/// Test.equal(OrderedSet.toList(OrderedSet.fromList([1])),
+///            OrderedSet.toList(OrderedSet.fromList([2])))
+/// // => Test.Failed("expected [2], got [1], differing at character 2")
 /// ```
 ///
 /// since 0.3.0

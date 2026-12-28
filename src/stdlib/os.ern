@@ -428,7 +428,9 @@ export fn command(program : String, arguments : List(String)) : Command =
 /// environment, or the variables alone. Where two variables have one name, the
 /// last stands. It reads `command.input`, then what `Os.write` gives it, until
 /// `Os.closeInput` ends its input, and never reads the standard input of the
-/// program that started it.
+/// program that started it. On Linux it has the ambient capabilities that `ern`
+/// was started with, so that a program not to be trusted with them is started
+/// through `setpriv`.
 ///
 /// It runs until it exits, a signal that `Os.signal` sends ends it, or `kill`
 /// ends it. It is also killed when its owner dies: the process that started it,
@@ -436,7 +438,8 @@ export fn command(program : String, arguments : List(String)) : Command =
 /// is also killed when a restart of the process that started it ends the run
 /// during which it started (report §6.9). When its owner dies or a restart
 /// kills it, the programs it started in turn that are still in its Unix process
-/// group are killed with it.
+/// group are killed with it. One in another group, a job of a shell with job
+/// control or one that `setsid` runs, is not killed and may outlive them all.
 ///
 /// A kill is the host's kill signal, which no program handles, sent to the
 /// program and to its process group at once, with no signal before it. The
@@ -661,7 +664,9 @@ export fn readForever(program : Address(ProgramMsg)) : Either(Io.Error, Output) 
 /// Gives `bytes` to the program as its input, after what it was given before.
 /// It answers `Right(Unit)` once the program has taken them, and waits while
 /// the program is behind, for at most `ms` milliseconds. An answer of
-/// `Left(Timeout)` does not undo the write.
+/// `Left(Timeout)` does not undo the write. To wait until the program has
+/// taken those bytes, write none, `<<>>`, with a long time: that write waits
+/// behind them and answers once they are taken.
 ///
 /// A program that stops reading its input holds the process that writes to it
 /// for the time the write was given, and what was written waits for the

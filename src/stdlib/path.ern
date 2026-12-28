@@ -267,6 +267,10 @@ export fn under(root : Path, path : Path) : Option(Path) =
 /// `..` segment after them. It reads the text alone, segment by segment, so
 /// `Path("ab")` is not from `Path("a")`.
 ///
+/// It reads no `..` away. `/srv/log/../site/key.pem` from `/srv/site` is
+/// `None`, though the file may stand there, so a `None` does not show that a
+/// path stands outside a directory.
+///
 /// ### Examples
 ///
 /// ```ernest

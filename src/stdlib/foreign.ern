@@ -80,13 +80,30 @@ export foreign fn toInt(value : Term) : Option(Int) =
 export foreign fn toFloat(value : Term) : Option(Float) =
     "ern_foreign:to_float/1"
 
-/// The `String` it is, or `None`; a binary that is not UTF-8 is `None`.
+/// The `String` it is, or `None`; a binary that is not UTF-8 is `None`. It
+/// takes a binary alone. Text that an Erlang function answers as a list, as
+/// `io_lib:format/2` does, is made a binary first, by a binding of
+/// `unicode:characters_to_binary/1`.
 ///
 /// ### Examples
 ///
 /// ```ernest
 /// Foreign.toString(Foreign.term("hi"))
 /// // => Some("hi")
+/// ```
+///
+/// ```ernest
+/// foreign fn format(form : String, values : List(Int)) : Foreign.Term =
+///     "io_lib:format/2"
+///
+/// foreign fn toBinary(characters : Foreign.Term) : Foreign.Term =
+///     "unicode:characters_to_binary/1"
+///
+/// {
+///     let answer = format("~B apples", [3]);
+///     #(Foreign.toString(answer), Foreign.toString(toBinary(answer)))
+/// }
+/// // => #(None, Some("3 apples"))
 /// ```
 export foreign fn toString(value : Term) : Option(String) =
     "ern_foreign:to_string/1"

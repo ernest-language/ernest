@@ -513,10 +513,13 @@ foreign fn lineParts(text : String,
 export foreign fn words(text : String) : List(String) =
     "ern_string:words/1"
 
-/// The parts of `text` between the occurrences of `separator`, empty parts
-/// included: `"a,,b"` split at `","` is `["a", "", "b"]`. An empty `separator`
-/// gives `[text]`, and so does a text without one. The list holds one part at
-/// least, `[""]` for an empty `text`.
+/// The parts of `text` between the occurrences of `separator`, as whole
+/// graphemes, empty parts included: `"a,,b"` split at `","` is
+/// `["a", "", "b"]`. An empty `separator` gives `[text]`, and so does a text
+/// without one. The list holds one part at least, `[""]` for an empty `text`.
+///
+/// A separator that a combining mark follows is another grapheme, and is no
+/// occurrence. A protocol's separator is a byte, and `Bytes.split` finds it.
 ///
 /// ### Examples
 ///
@@ -529,6 +532,15 @@ export foreign fn words(text : String) : List(String) =
 /// #(String.split("a\r\nb", "\n"), String.lines("a\r\nb"))
 /// // => #(["a\r", "b"], ["a", "b"])
 /// ```
+///
+/// ```ernest
+/// {
+///     let text = "a=1,\u{301}b=2";
+///     let parts = Bytes.split(String.toUtf8(text), String.toUtf8(","));
+///     #(List.size(String.split(text, ",")), List.size(parts))
+/// }
+/// // => #(1, 2)
+/// ```
 export fn split(text : String, separator : String) : List(String) =
     if isEmpty(separator) then [text] else List.reverse(parts(text, separator, []))
 
@@ -540,15 +552,22 @@ fn parts(text : String, separator : String, acc : List(String)) : List(String) =
       | Some(#(before, rest)) -> parts(rest, separator, before :: acc)
     }
 
-/// The text before the first occurrence of `separator` and the text after it,
-/// or `None` where `separator` does not occur: `"a=b=c"` split once at `"="` is
-/// `Some(#("a", "b=c"))`. For an empty `separator`, `splitOnce` answers `None`.
+/// The text before the first occurrence of `separator`, as whole graphemes,
+/// and the text after it, or `None` where `separator` does not occur: `"a=b=c"`
+/// split once at `"="` is `Some(#("a", "b=c"))`. For an empty `separator`,
+/// `splitOnce` answers `None`. A protocol's separator is a byte, and
+/// `Bytes.splitOnce` finds it.
 ///
 /// ### Examples
 ///
 /// ```ernest
 /// #(String.splitOnce("key=a=b", "="), String.splitOnce("key", "="))
 /// // => #(Some(#("key", "a=b")), None)
+/// ```
+///
+/// ```ernest
+/// String.splitOnce("key=\u{301}a", "=")
+/// // => None
 /// ```
 ///
 /// since 0.5.0

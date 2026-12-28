@@ -599,7 +599,7 @@ foreign type Term
 Foreign.term : (a) -> Term // the value as it crosses into foreign code, at the use's type (§8.4)
 Foreign.toInt : (Term) -> Option(Int)
 Foreign.toFloat : (Term) -> Option(Float)
-Foreign.toString : (Term) -> Option(String) // a binary that is not UTF-8 is None
+Foreign.toString : (Term) -> Option(String) // a binary alone; a list of characters is None, and so is a binary that is not UTF-8
 Foreign.toBytes : (Term) -> Option(Bytes) // any binary
 Foreign.toBool : (Term) -> Option(Bool)
 Foreign.toList : (Term) -> Option(List(Term))
@@ -701,6 +701,8 @@ A path with a name longer than the host holds, or longer as a whole than the hos
 
 The path `write` and `append` take, and the second path of `copy`, may name nothing, and the file is then created. A file is created with the permission bits the host's mask leaves of `0o666`. A file that `copy` creates takes the bits the mask leaves of the source's bits below `0o1000`. They are set before a byte is written, and where they refuse another user, that user cannot open the file before they are set.
 
+`write` empties the file it writes over before it writes the bytes. A write that fails after that leaves the beginning of the new bytes, or no bytes, and nothing of the old. A program that must keep the old file until the new one is whole writes another beside it and renames it over the first.
+
 A file `copy` writes over keeps its own permission bits. A file that another process made at the path between the look and the open, written over too or replaced, takes the bits of a file `copy` creates. A file copied onto itself, by one path or by two, keeps its content where the program may open it to read and write at once, and is emptied where it may open it to read and to write, but not to both at once. What a copy that fails leaves at its second path is unspecified.
 
 A function follows the symbolic links of the paths it is given, with these exceptions for a link that a path's last segment names. `remove`, `rename` and `readLink` act on the link itself. `makeHardLink` answers `Left(NotAFile)` where its second path names a link. `makeSymlink`, `makeHardLink`, `makeFile` and `makeDir` answer `Left(Exists)` where the path they make names a link that leads nowhere. `list` describes each entry as it is, a link as a `Link`. Each `Other` in an answer here is `Io.Error`'s, which says why, and not `Kind`'s, which is a kind of entry.
@@ -771,7 +773,7 @@ Where `listenTls` cannot read or refuses each of the two files, the answer names
 
 A key is found not to be the certificate's where the key of the file's first certificate does not verify a signature made with the key that is checked. The check costs that signature and its verification, once at each `listenTls` (§10). A key the host cannot sign with, and a certificate whose key it cannot verify by, are not checked. Where such a key and certificate are not a pair, each handshake fails.
 
-The host looks at the two files every 2 minutes, and reads one modified since its last look, or one it cannot find, again at the next handshake: a listener serves a pair written over its files within 2 minutes, with no restart. A pair so read is not checked, and one that is not one fails each handshake. A file the host then cannot read or refuses fails each handshake as it begins, and the far end reads the connection's close. Such a handshake fails with what `listenTls` answers for the file, `Left(BadFile("key.pem: permission denied"))` among them, and no other failed handshake answers `BadFile`; where both files are wrong, the answer names one of them.
+The host looks at the two files every 2 minutes, and reads one modified since its last look, or one it cannot find, again at the next handshake: a listener serves a pair written over its files within 2 minutes, with no restart. A file it could not read is read again at each handshake until it can be. A pair so read is not checked, and one that is not one fails each handshake. A file the host then cannot read or refuses fails each handshake as it begins, and the far end reads the connection's close. Such a handshake fails with what `listenTls` answers for the file, `Left(BadFile("key.pem: permission denied"))` among them, and no other failed handshake answers `BadFile`; where both files are wrong, the answer names one of them.
 
 A socket `accept` answers on such a listener is accepted before its handshake, which runs in the socket's own process:
 
@@ -779,7 +781,7 @@ A socket `accept` answers on such a listener is accepted before its handshake, w
 - a handshake that fails closes the connection. The read or write that waits answers `Left(BadFile(text))` for the listener's own file and otherwise `Left(Other(text))`, the host's reason. Where none waits, the first read or write given after the failure answers so. Later ones answer `Left(Closed)`;
 - a handshake the far end closes before it is done answers `Left(Closed)`.
 
-A `readForever` or a `readLineForever` waits for the handshake without a limit.
+A `readForever` or a `readLineForever` waits for the handshake without a limit. `remote` and `local` do not wait for it. A handshake that fails over the listener's own file fails as it begins, so `remote` most often answers `Left(Closed)` for its socket, and the first read says why.
 
 `connectTls` answers once its handshake is done, within its milliseconds, or the `Left` the handshake failed with, `Other(text)`; a handshake the far end closes before it is done answers `Left(Closed)`; a file of certificates it cannot read or refuses answers as `listenTls`'s files do, read before the dial.
 
@@ -819,6 +821,8 @@ As a socket ends, what has arrived and the program has not read is dropped, over
 
 A program whose far end may have sent bytes it has not read reads them before it closes, until `Left(Closed)` or a time of its own. Over TLS a far end that has read the record that ends the connection has read every byte, and what it sends after, its own closing record among it, arrives after the host's socket has closed and resets the connection, which costs it nothing.
 
+A socket has no end of its sending side alone. A far end that reads to the connection's end waits for it until the program closes, and so while the program reads on before it closes. A far end that is told the length of what it is sent, or is sent it in parts whose last is marked, does not wait.
+
 A far end that takes those bytes reads the connection's close straight after the last of them, over TLS with the record that ends the connection. A `close` answers as the host's socket closes.
 
 Where the table of processes has no room for a process made as the socket ends (§12.5), the socket closes with a linger of no time: what the far end has not taken is dropped, and the connection reset.
@@ -839,7 +843,7 @@ What the far end has written beyond what the host has taken waits in the kernel'
 
 What had arrived before the far end closed is read before a read answers `Left(Closed)`, unless a write is answered `Left(Closed)` first. Such a write closes the host's socket, and what had arrived and the socket had not taken is lost, over TLS the piece the host takes ahead among it. What the socket's process holds is still read: what a read that timed out left (below), and what followed a line read's line. A connection the far end closes has closed once the host learns of it: when it has taken what arrived before the close, or as a write fails. Until then a write answers `Right(Unit)`, though a far end that reads no more takes none of its bytes.
 
-A reset by the far end is read as its close is, what had arrived before it read first, and a read cannot tell the two apart: it answers `Left(Closed)` for both. A program that must know that it has every byte frames what is sent.
+A reset by the far end is read as its close is, and a read cannot tell the two apart: it answers `Left(Closed)` for both. What had arrived before a reset is read first over TCP. Over TLS the host drops at a reset what it has not handed to the socket, so what arrived just before one may be lost. A program that must know that it has every byte frames what is sent.
 
 `Tcp.write` is the host's send: it answers `Right(Unit)` when the host's send answers, at most the milliseconds it is given, and what the host takes, holds and holds back is what the socket does, with nothing of Ernest's between. A socket's writes are given to the host one at a time, in the order they came, by a process of the socket's own, so a write that waits holds up no read of the socket.
 
@@ -893,6 +897,8 @@ Tcp.ipAddress : (String) -> Option(Bytes) // the bytes of the address the text w
 A `Bytes` is a container read through `toList`, which gives each octet as an `Int` from 0 to 255: of the container operations it provides `size`, `isEmpty`, `contains`, `get`, `fromList`, and `toList`, and the rest go through `toList`. `<<...>>` builds and matches a `Bytes` at the bit level (§5.11), so there is no constructor here.
 
 The primitives are `size`, `toList` and `fromHex`, and functions of the host's beneath `fromList`, `toHex`, `indexOf`, `splitOnce`, `split`, `replace`, `repeat`, and `join`, private to the module (E.0 rule 1); the rest is written over them and with the bit syntax, `get` and `slice` among them. `fromHex` answers the host's raise as `None` (§10). `toHex` writes lower case, and `Int.toStringBase` upper (E.8). Of the functions `String` has for text, `Bytes` has `slice`, `drop`, `indexOf`, `lastIndexOf`, `startsWith`, `endsWith`, `split`, `splitOnce`, `replace`, `join` and `repeat`, for octets, under the same names.
+
+A part of a `Bytes`, as `slice` or `split` answers one or a pattern binds one (§5.11), keeps the whole in memory as long as the part is held, but for a short part, which the host copies. `Bytes.repeat(part, 1)` answers the same octets in memory of their own. A part of a `String` keeps the whole in the same way, and `String.repeat(part, 1)` copies it.
 
 ```
 Bytes.size : (Bytes) -> Int // octets
@@ -1035,7 +1041,7 @@ Over Os's system reference (§8.2). The primitives are `start` and `startTermina
 
 `start(command)` starts a program of the host, which leads a process group of its own, and answers its address. A running program is a process, as a `Tcp` socket is: `kill` stops it and `monitor` watches it. Its site is `Os.start` or `Os.startTerminal`, the function that started it, and the site of a program that `run` started is `Os.start` (§6.9). It is bound to its node, as a socket is (§3.11).
 
-The program is found as the host finds a command: a name without `/` in the directories of `PATH` in the environment it starts with, or in the host's default directories where it starts with no `PATH`, and a name with `/` as the path it is; a relative path, the name's or a directory's of `PATH`, is resolved against the command's `workingDirectory`. Each argument reaches the program as it is, with no shell between. The program runs in `workingDirectory`, a relative one resolved against `Os.workingDirectory`. It starts with every signal as the host first gives it, none ignored and none blocked. It does not share the runtime's standard input: its standard input is `input`, then what `write` gives it, until `closeInput` ends it.
+The program is found as the host finds a command: a name without `/` in the directories of `PATH` in the environment it starts with, or in the host's default directories where it starts with no `PATH`, and a name with `/` as the path it is; a relative path, the name's or a directory's of `PATH`, is resolved against the command's `workingDirectory`. Each argument reaches the program as it is, with no shell between. The program runs in `workingDirectory`, a relative one resolved against `Os.workingDirectory`. It starts with every signal as the host first gives it, none ignored and none blocked, and on Linux with the ambient capabilities that `ern` was started with. It does not share the runtime's standard input: its standard input is `input`, then what `write` gives it, until `closeInput` ends it.
 
 The program's environment is what the command's `environment` says. `Inherited(variables)` is the Ernest program's whole environment with each of the variables set over it. `Only(variables)` is those variables and no other. The last of two with one name stands, and no variable is unset.
 
@@ -1057,7 +1063,7 @@ When `ms` milliseconds pass first, `read` answers `Left(Timeout)`, the program r
 
 A program ends by its own exit, by a signal `signal` sends that it does not handle, or by `kill`, and has no `close`. A program is killed when its process is killed or a fault ends it (§6.5).
 
-A program's process is owned by the process that called `start`, `startTerminal` or `run`, and `give(program, process)` makes another its owner. A give to its own owner changes nothing. The death of the owner kills the program's process. A restart of the owner kills the program's process as §6.9 says. A program given to a process that has ended is killed at once. A program whose owner has ended before it opens is killed as it opens, and may run briefly first. The processes the program started that are still in its process group are killed with it.
+A program's process is owned by the process that called `start`, `startTerminal` or `run`, and `give(program, process)` makes another its owner. A give to its own owner changes nothing. The death of the owner kills the program's process. A restart of the owner kills the program's process as §6.9 says. A program given to a process that has ended is killed at once. A program whose owner has ended before it opens is killed as it opens, and may run briefly first. The processes the program started that are still in its process group are killed with it. A process put in another group, by a shell's job control or by `setsid`, is not killed and may outlive the program and the Ernest program.
 
 A program's process lives on after the program has exited, until it is killed, until a fault ends it, until its owner dies, until a restart of its owner kills it or until the Ernest program ends. Each `read` after the one that answered `Exited(status)` answers `Exited(status)` again.
 
@@ -1065,7 +1071,9 @@ A program may start after the process that called `start`, `startTerminal` or `r
 
 A program is killed by the host's kill signal, which no program handles, sent to the program and to its process group at once, with no signal before it. It is killed so when the Ernest program ends too, however that ends, the runtime's own kill by the host among the ways.
 
-`write(program, bytes, ms)` answers `Right(Unit)` once the program has taken the bytes, and waits while it is behind, at most `ms` milliseconds. A `Left(Timeout)` does not undo the write: its bytes wait, after those written before, until the program takes them or ends, and nothing bounds what waits so. Under a terminal a write is answered once the terminal has taken the bytes, whether or not the program has read them, and in the terminal's ordinary mode a line longer than the terminal holds loses its end. A write after `closeInput`, once the program has exited, or once no process holds its standard input open, answers `Left(Closed)`, and its bytes are dropped. A write of no bytes sends the program nothing, and may answer `Right(Unit)` where no process holds its standard input open.
+`write(program, bytes, ms)` answers `Right(Unit)` once the program has taken the bytes, and waits while it is behind, at most `ms` milliseconds. A `Left(Timeout)` does not undo the write: its bytes wait, after those written before, until the program takes them or ends, and nothing bounds what waits so. A write of no bytes after it waits behind those bytes, so that one given a long time answers once the program has taken them. Under a terminal a write is answered once the terminal has taken the bytes, whether or not the program has read them, and in the terminal's ordinary mode a line longer than the terminal holds loses its end.
+
+A write after `closeInput`, once the program has exited, or once no process holds its standard input open, answers `Left(Closed)`, and its bytes are dropped. A write of no bytes sends the program nothing, and may answer `Right(Unit)` where no process holds its standard input open.
 
 On a program whose process has ended, however it ended, or that ends while a call waits on it or in its mailbox, a read, with a time or without, a write, a resize and a signal answer `Left(Closed)`, and `closeInput` does nothing.
 

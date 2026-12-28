@@ -1419,6 +1419,81 @@ job 2: 4
 
 `report` receives nothing: the answer reaches it as a call's answer does (§4.5), and it waits as long as a direct call of `work` would. A fault in `work` ends the worker and not `report`. `ern run` reports the fault under the line where `Process.run` is written, as it reports the fault of a spawned process (report Appendix E.21). `monitor` and `spawnMonitored` are still the way to watch a process that lives on beside its watcher, a process whose end is news and not an answer.
 
+A program that stops a process, and goes on once it has ended, watches it before it sends the message. The process may have ended already, and `Address.callForever` of it would fault (§4.5). Its `Down` comes in either case, and no time is given:
+
+```ernest
+type WorkerMsg = Stop
+
+type Msg = Ended(Down)
+
+fn stopped(worker : Address(WorkerMsg)) : Reason receiving Msg = {
+    monitor(Process.fromAddress(worker), Ended);
+    send(worker, Stop);
+    receive {
+        Ended(down) -> down.reason
+    }
+}
+
+export fn main() : Unit receiving Msg = {
+    let worker = spawn(fn() = receive {
+        Stop -> Unit
+    });
+    Io.println(Io.show(stopped(worker)));
+    Io.println(Io.show(stopped(worker)))
+}
+```
+
+```console
+$ ern run stop.erc
+Returned
+Unknown
+```
+
+A process that answers and lives on sends its answer to an adapted address (§5.5), and one `receive` takes the answer or the `Down`, whichever comes first:
+
+```ernest
+type DoorMsg = Close(Address(Unit)) | Remove
+
+type Msg = Closed(Unit) | Ended(Down)
+
+fn door() : Unit receiving DoorMsg =
+    receive {
+        Close(told) -> {
+            send(told, Unit);
+            door()
+        }
+      | Remove ->
+            Unit
+    }
+
+fn closed(address : Address(DoorMsg)) : String receiving Msg = {
+    let process = Process.fromAddress(address);
+    monitor(process, Ended);
+    send(address, Close(adapted(self(), Closed)));
+    receive {
+        Closed(_) -> {
+            demonitor(process);
+            "closed"
+        }
+      | Ended(down) ->
+            "ended: " <> Io.show(down.reason)
+    }
+}
+
+export fn main() : Unit receiving Msg = {
+    let address = spawn(door);
+    Io.println(closed(address));
+    send(address, Remove);
+    Io.println(closed(address))
+}
+```
+
+```console
+$ ern run doors.erc
+closed
+ended: Returned
+```
+
 `Process.live()` lists the live processes. `Process.status(process)` tells where the process was spawned, how many messages wait for it, and the bytes it holds. The status also tells whether the process runs, waits in a `receive` or calls, and if it calls, on whom and since when. `Process.subscribeFaults(wrap)` sends the subscriber every fault as it happens (report Appendix E.21). `Process.live`, `Process.status` and `Process.subscribeFaults` are for seeing what runs; a program is still written with the addresses it was given.
 
 ### 5.3 `kill`
@@ -1744,6 +1819,29 @@ no config: workers is not a number
 ```
 
 `field` checks one number, `parse` chains two checks and stops at the first `Left`, and `show` is the one place that decides what a failure means.
+
+`<-` carries one type of error through a block. Where the steps fail with different types, `Either.mapLeft` puts each step's error in words, and the block fails with a text:
+
+```ernest
+fn portOf(path : Path) : Either(String, Int) = {
+    let bytes <- Either.mapLeft(Fs.read(path, 5000), Io.errorText);
+    let text <- Either.fromOption(String.fromUtf8(bytes), "the file is not UTF-8");
+    Either.fromOption(String.toInt(String.trim(text)), "the port is not a number")
+}
+
+export fn main() : Unit =
+    match portOf(Path("port.txt")) {
+        Right(port) -> Io.println("port \{port}")
+      | Left(error) -> Io.println("no port: \{error}")
+    }
+```
+
+```console
+$ ern run port.erc
+no port: no such file or directory
+```
+
+A caller that acts on which step failed is given a type of the program's own, `type Error = Unread(Io.Error) | NotANumber(String)`, and the step then takes the constructor in place of `Io.errorText`.
 
 ### 6.2 A message
 
@@ -3270,6 +3368,28 @@ In the other direction, Erlang code that monitors an Ernest process reads its en
 
 A value foreign code made and Ernest does not inspect has the foreign type `Foreign.Term`, which `Foreign.toInt` and the rest of Appendix E.12 read (report §3.8). `Io.show` writes a value of a foreign type as the host writes its term, `{ok,1}`.
 
+`Foreign.toString` takes a binary alone. Much of Erlang answers text as a list of characters, `io_lib:format/2` among it, and a second binding makes a binary of such an answer:
+
+```ernest
+foreign fn format(form : String, values : List(Int)) : Foreign.Term =
+    "io_lib:format/2"
+
+foreign fn toBinary(characters : Foreign.Term) : Foreign.Term =
+    "unicode:characters_to_binary/1"
+
+export fn main() : Unit = {
+    let answer = format("~B apples", [3]);
+    Io.println(Io.show(Foreign.toString(answer)));
+    Io.println(Io.show(Foreign.toString(toBinary(answer))))
+}
+```
+
+```console
+$ ern run apples.erc
+None
+Some("3 apples")
+```
+
 ### 8.6 The shim pattern
 
 A shim is a `foreign fn` over the host. Where the host's function answers the type Ernest wants, the `foreign fn` is exported as it is, as `toList` is in §8.5. Where it does not, the `foreign fn` stays private and an exported Ernest function gives it the type Ernest wants. Erlang's `ets:lookup` returns a list, since a key matches no entry or one:
@@ -3475,6 +3595,27 @@ fn ask(host : String, port : Int, line : String) : Either(Io.Error, Bytes) = {
     Tcp.read(socket, 5000)
 }
 ```
+
+A message may come in several reads, and the time given bounds each read and not the message. A reader that bounds the whole message takes the time from `Clock.monotonic` once, and gives each read what is left of it:
+
+```ernest
+// At least `size` bytes, or why they did not come within `ms` milliseconds.
+fn readSize(socket : Address(Tcp.SocketMsg), size : Int, ms : Int) : Either(Io.Error, Bytes) =
+    readUntil(socket, size, Clock.monotonic() + ms, <<>>)
+
+fn readUntil(socket : Address(Tcp.SocketMsg),
+             size : Int,
+             deadline : Int,
+             before : Bytes) : Either(Io.Error, Bytes) =
+    if Bytes.size(before) >= size then
+        Right(before)
+    else {
+        let piece <- Tcp.read(socket, deadline - Clock.monotonic());
+        readUntil(socket, size, deadline, before <> piece)
+    }
+```
+
+A far end that sends a byte now and then would hold a reader that gave `ms` to each read for as long as it liked. Once the deadline has passed, a read answers `Left(Io.Timeout)`.
 
 `Tcp.close` returns once the bytes written are with the kernel, or dropped. The host drops what it still holds once 5 seconds have passed since the close, or since it last gave the kernel any bytes, and resets the connection. Bytes the far end sends as the socket ends reset the connection too, so a program whose far end may send reads until a read answers `Left(Io.Closed)` before it closes (report Appendix E.18). A program learns that the far end took what was written only from what the far end sends back. A process that cannot wait kills the socket, `kill(Process.fromAddress(socket))`. The host then sends the bytes it holds for the socket as it does at a `Tcp.close`, while the program runs.
 
@@ -3783,13 +3924,16 @@ $ git tag v1.3.0
 $ git archive --prefix=leaf-1.3.0/ -o leaf-1.3.0.tar.gz v1.3.0
 $ sha256sum leaf-1.3.0.tar.gz
 b7b07d25…  leaf-1.3.0.tar.gz
+$ sha256sum leaf-1.3.0.tar.gz > leaf-1.3.0.tar.gz.sha256
 ```
 
 `git archive` packs the files that git holds at the tag, under the directory that `--prefix` names, and leaves out what a build wrote. The archive that GitHub makes of a tag does not serve as the package's archive. Its directory is named after the repository, and the name of the repository often differs from the name of the package. `ern unpack` refuses such an archive, here one of a repository `ernest-leaf`: `ernest-leaf-1.3.0 stands outside leaf-1.3.0`.
 
 The commit after the tag puts `-dev` back, `1.3.1-dev` or `1.4.0-dev`, so that a build of the checkout never says it is 1.3.0. `ern install` of the checkout installs it so, and `ern install` with no argument then says `ern install: leaf 1.4.0-dev is installed`. An archive belongs to a release, and `ern unpack` and `ern install` refuse an archive whose `VERSION` holds `-dev`.
 
-Publish the archive at the address its `url` will give, on GitHub as a file of the tag's release. Never put another archive in its place: other projects' entries hold its digest, so a changed archive is a new version. The package's README gives the entry, with its `url` and its `sha256`, for a reader to copy.
+Publish the archive at the address its `url` will give, on GitHub as a file of the tag's release, and beside it the file with its digest, `leaf-1.3.0.tar.gz.sha256`. Never put another archive in its place: other projects' entries hold its digest, so a changed archive is a new version.
+
+The package's README gives the entry for a reader to copy, with its `url`. The README stands in the archive and cannot hold the archive's digest, so the entry says where the digest is: `"sha256": "<the 64 hexadecimal digits of leaf-1.3.0.tar.gz.sha256>"`.
 
 The `ebin` and the `priv` of a package with Erlang or C are built and not held by git, so `git archive` leaves them out. `make release` of [ernest-template](https://github.com/ernest-language/ernest-template) builds them and packs them into the archive. *A package that calls C*, above, says which machines such an archive serves.
 
