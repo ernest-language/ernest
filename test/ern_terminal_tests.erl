@@ -479,7 +479,9 @@ shell_reload_terminal_gone() ->
 
 %% report §12.1, Appendix E.16: the game is played by the arrows, `Escape`
 %% leaves, and the board's rows each start at the left, which full raw mode
-%% would have broken
+%% would have broken. The seed places the snake, which a game started
+%% without one places anywhere: a turn left in the first column, where the
+%% board wraps, has no column to its left
 snake_test_() ->
     ern_harness:counted_test({waits, 5}, fun snake/0).
 
@@ -489,7 +491,7 @@ snake() ->
     %% of the game's ticks to show, which its status line counts.
     %% It runs the program compiled here, not one another suite left in
     %% build/, which a run of this area alone does not have
-    {0, Screen} = pty("../bin/ern run build/examples/snake.erc",
+    {0, Screen} = pty("../bin/ern run build/examples/snake.erc 42",
                       [{expect, "tick "},
                        {send, "1b5b42"},    % ArrowDown
                        {expect, "tick 15 "},
