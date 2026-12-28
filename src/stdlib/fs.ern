@@ -55,6 +55,11 @@
 //! host holds, is `Left(Io.NameTooLong)`. At the limit of open files a
 //! function answers `Left(Io.AtLimit("too many open files"))`.
 //!
+//! On Linux another process may hold a lease on a file, as a file server
+//! does. A function that opens such a file answers
+//! `Left(Io.Other("resource temporarily unavailable"))` at once. The system
+//! then asks for the lease back, and a later call may open the file.
+//!
 //! ## Examples
 //!
 //! A text written to a file and read back, waiting at most five seconds
@@ -461,14 +466,12 @@ export fn rename(source : Path, destination : Path, ms : Int) : Either(Io.Error,
 
 /// Copies the regular file at the first path to the second. A file already at
 /// the second path is written over and keeps its permission bits. A new file
-/// takes the permission bits of the first file below `0o1000`, less the bits
-/// that the file mode mask of the program takes away. The bits are set before a
-/// byte is written, so a user whom the bits refuse can open the file at no
-/// moment.
+/// is created with the permission bits of the first file below `0o1000`, less
+/// the bits that the file mode mask of the program takes away, so a user whom
+/// the bits refuse can open the file at no moment.
 ///
 /// A file copied onto itself, by the same path or by another, keeps its
-/// content where the program may open it to read and to write at once. Where
-/// the program may do each and not both, the file is emptied.
+/// content.
 ///
 /// ### Examples
 ///

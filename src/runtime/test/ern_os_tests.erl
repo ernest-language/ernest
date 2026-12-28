@@ -3052,7 +3052,7 @@ node_file_test() ->
     {Living, Number} = living(),
     Holder = held(PidFile, Number),
     {ok, #file_info{mode = Mode}} = file:read_file_info(PidFile),
-    ?assertEqual(8#644 band bnot ern_os:umask(), Mode band 8#777),
+    ?assertEqual(8#644 band bnot ern_helpers:umask(), Mode band 8#777),
     ?assertEqual(sent, ern_os:node_signaled(PidFile, 0, false)),
     Signaled = fun(Path, Given) ->
                    ok = file:change_mode(Path, Given),
@@ -3324,7 +3324,7 @@ job_lock_makes_its_file_test() ->
     Holder = job_held(Path),
     {ok, #file_info{type = Type, mode = Mode}} = file:read_file_info(Path),
     released(Holder),
-    ?assertEqual({regular, 8#666 band bnot ern_os:umask()}, {Type, Mode band 8#777}).
+    ?assertEqual({regular, 8#666 band bnot ern_helpers:umask()}, {Type, Mode band 8#777}).
 
 %% report §11, §11.9: a job's lock is taken only where its name names a
 %% regular file: a link there, to a regular file or to a directory, is

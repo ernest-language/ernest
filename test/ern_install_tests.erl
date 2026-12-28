@@ -36,8 +36,8 @@ timed_install() ->
     {Base, erlang:monotonic_time(millisecond) - Started}.
 
 %% The parts after the first, in order, each bounded by the makes it runs:
-%% the archive's own make install, which compiles the helper and installs,
-%% is counted as a make.
+%% the archive's own make install, which compiles its two C sources and
+%% installs, is counted as a make.
 parts({Base, Ms}) ->
     Bound = fun(Makes) -> ceil((Makes + 1) * Ms / 1000) end,
     {inorder, [{timeout, Bound(1), {"staged under a DESTDIR", fun() -> staged(Base) end}},
@@ -120,8 +120,8 @@ install() ->
     [?assert(lists:member(File, Code))
      || File <- ["build/toolchain/cli/ebin/ern_cli.beam", "build/shared/ebin/ern_tree.beam",
                  "build/nodes/ebin/ern_node.beam", "build/runtime/ebin/ern_rt.beam",
-                 "build/runtime/priv/ern_exec", "build/shell/ebin/ern_shell.beam",
-                 "build/libs/json/ern_json.beam"]],
+                 "build/runtime/priv/ern_exec", "build/runtime/priv/ern_fs_open.so",
+                 "build/shell/ebin/ern_shell.beam", "build/libs/json/ern_json.beam"]],
     ?assertEqual([], under_a_test_directory(Code)),
     ?assertNot(filelib:is_dir(Base ++ "/a/lib/ernest/src")),
     ?assertEqual(compiled("../src/stdlib"), installed(Base ++ "/a/lib/ernest/build/stdlib")),
@@ -393,7 +393,7 @@ masked_install(Base) ->
     ?assertEqual(8#644, Mode("share/doc/ernest/README.md")).
 
 %% A tree staged under Base as install.sh's install takes one, its helper
-%% an empty file and its launcher a script that does nothing, `installed`
+%% and its library in C empty files and its launcher a script that does nothing, `installed`
 %% listing bin/ern alone; and a run of the script's install of it under the
 %% prefix Base/root, with that prefix.
 staged_install(Base) ->
@@ -402,6 +402,7 @@ staged_install(Base) ->
     ok = filelib:ensure_path(Tree ++ "/bin"),
     ok = file:write_file(Tree ++ "/build/runtime/priv/ern_exec", <<>>),
     ok = file:change_mode(Tree ++ "/build/runtime/priv/ern_exec", 8#755),
+    ok = file:write_file(Tree ++ "/build/runtime/priv/ern_fs_open.so", <<>>),
     ok = file:write_file(Tree ++ "/bin/ern", <<"#!/bin/sh\n">>),
     ok = file:change_mode(Tree ++ "/bin/ern", 8#755),
     ok = file:write_file(Tree ++ "/installed", <<"bin/ern\n">>),
@@ -606,7 +607,8 @@ checkout(Base) ->
 built(Root) ->
     [written(Root, "build/" ++ File, <<>>)
      || File <- ["toolchain/cli/ebin/a.beam", "shared/ebin/a.beam", "nodes/ebin/a.beam",
-                 "runtime/ebin/a.beam", "runtime/priv/ern_exec", "shell/ebin/a.beam",
+                 "runtime/ebin/a.beam", "runtime/priv/ern_exec",
+                 "runtime/priv/ern_fs_open.so", "shell/ebin/a.beam",
                  "libs/a/a.beam", "libs/a/a.erc", "stdlib/a.erc", "man/ern.1",
                  "stdlib/man3/A.3ern", "libs/a/man3/B.3ern"]].
 
@@ -651,10 +653,11 @@ version() ->
     string:trim(Text).
 
 %% docs/design/install.md: make release writes the archive, the staged tree
-%% with the helper as its C source, a Makefile and a README; its make
-%% compiles the helper, and its make install installs under a prefix, where
-%% a program that runs another through the helper runs, and its make
-%% uninstall removes it. Written with the code.
+%% with the helper and the library Fs opens a file through as their C
+%% sources, a Makefile and a README; its make compiles them, and its make
+%% install installs under a prefix, where a program that runs another
+%% through the helper runs, and its make uninstall removes it. Written with
+%% the code.
 %%
 %% The README the archive carries is the one it installs, and the installed
 %% guide's link to the log leads into the repository at the release's tag,
@@ -692,12 +695,12 @@ release() ->
     {0, Listing} = ern_helpers:sh("tar -tzf " ++ Archive),
     Entries = binary:split(Listing, <<"\n">>, [global, trim]),
     [?assert(lists:member(list_to_binary(Name ++ "/" ++ File), Entries))
-     || File <- ["Makefile", "README.md", "install.sh", "ern_exec.c", "bin/ern",
+     || File <- ["Makefile", "README.md", "install.sh", "ern_exec.c", "ern_fs_open.c", "bin/ern",
                  "lib/ernest/bin/ern", "lib/ernest/installed", "share/man/man1/ern.1"]],
     ?assert(lists:member(list_to_binary(Name ++ "/lib/ernest/build/runtime/ebin/ern_rt.beam"),
                          Entries)),
-    ?assertNot(lists:member(list_to_binary(Name ++ "/lib/ernest/build/runtime/priv/ern_exec"),
-                            Entries)),
+    ?assertEqual([], [Entry || Entry <- Entries,
+                               binary:match(Entry, <<"/build/runtime/priv/ern_">>) =/= nomatch]),
     ?assertEqual([], under_a_test_directory([binary_to_list(Entry) || Entry <- Entries])),
     {0, Verbose} = ern_helpers:sh("tar --numeric-owner -tvzf " ++ Archive),
     Members = lines(Verbose),

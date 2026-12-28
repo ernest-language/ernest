@@ -101,7 +101,7 @@ httpd$ cd && command -v ernest_httpd
 /home/httpd/opt/local/bin/ernest_httpd
 ```
 
-`ern --version` prints the version alone, the archive being a release's. `make` without a C compiler fails at the helper's line, `make: cc: No such file or directory`, and `ern` without OTP says `ern: erl, of Erlang/OTP 29, is not on the path`. A prefix the user cannot write is refused by Ernest's `make install` before it writes anything, `make install: /home/httpd/opt cannot be written; run make install as a user who can write there, or give another PREFIX`, naming the prefix's nearest directory that exists. The server's `make install` fails at its first `mkdir`, `Permission denied`.
+`ern --version` prints the version alone, the archive being a release's. `make` without a C compiler fails at the line of the first part in C, `make: cc: No such file or directory`, and `ern` without OTP says `ern: erl, of Erlang/OTP 29, is not on the path`. A prefix the user cannot write is refused by Ernest's `make install` before it writes anything, `make install: /home/httpd/opt cannot be written; run make install as a user who can write there, or give another PREFIX`, naming the prefix's nearest directory that exists. The server's `make install` fails at its first `mkdir`, `Permission denied`.
 
 The server's `make install` puts:
 

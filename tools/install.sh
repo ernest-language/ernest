@@ -16,8 +16,8 @@
 # release's tag in an archive. The tree's `installed` lists every file
 # outside it, a directory with a slash after it, so that uninstall removes
 # exactly those. make install stages the checkout and installs what it
-# staged; the release archive is a staged tree whose helper is compiled
-# where it is installed. Nothing is changed where a directory to be written
+# staged; the release archive is a staged tree whose two parts in C are
+# compiled where it is installed. Nothing is changed where a directory to be written
 # cannot be, and nothing is staged where git tracks an entry that
 # tools/tracked.sh refuses.
 #
@@ -76,7 +76,8 @@ stage() {
     # library's shim beside its .erc, and the builds in Ernest
     for f in bin/ern build/toolchain/*/ebin/*.beam build/shared/ebin/*.beam \
              build/nodes/ebin/*.beam build/runtime/ebin/*.beam build/runtime/priv/ern_exec \
-             build/shell/ebin/*.beam build/libs/*/*.beam build/stdlib/*.erc \
+             build/runtime/priv/ern_fs_open.so build/shell/ebin/*.beam \
+             build/libs/*/*.beam build/stdlib/*.erc \
              $(find build/shell build/libs -type f -name '*.erc' | sort)
     do
         mkdir -p "$(dirname "$tree/$f")" && cp "$f" "$tree/$f"
@@ -157,6 +158,8 @@ install() {
     from=$1
     [ -x "$from/lib/ernest/build/runtime/priv/ern_exec" ] ||
         fail "$from holds no helper; make builds it"
+    [ -f "$from/lib/ernest/build/runtime/priv/ern_fs_open.so" ] ||
+        fail "$from holds no library for Fs; make builds it"
     for d in "$tree" "$tree/build" "$root/bin" "$root/share/man/man1" "$root/share/man/man3" \
              "$root/share/doc" "$root/share/emacs/site-lisp"; do
         writable "$d"
@@ -289,8 +292,8 @@ outside_removed() {
     done < "$tree/installed"
 }
 
-# The release archive: a staged tree without the helper, whose C source
-# it carries instead with the Makefile of release/, the README it
+# The release archive: a staged tree without its two parts in C, whose
+# sources it carries instead with the Makefile of release/, the README it
 # installs with the logo that README shows, and this script, packed as
 # ern-VERSION.tar.gz beside its checksum, ern-VERSION.tar.gz.sha256, which
 # `sha256sum -c` reads. Each member's owner and group are 0, root's, and
@@ -303,7 +306,7 @@ outside_removed() {
 # same tag or commit. ern_release is compiled again into it with the mark
 # given and without the repository's DEVELOPMENT, and stripped as the
 # stage strips it, and its module pages and ern(1) are written again with
-# its version text before the helper goes.
+# its version text before the parts in C go.
 release() {
     dir=$1
     version=$2
@@ -326,8 +329,9 @@ release() {
     text=$("$dir/$name/lib/ernest/bin/ern" --version | sed 's/^ern //')
     bin/ern run build/tools/manual.erc report/toolchain.md report/shell.md "$text" \
         build/stdlib/man3 > "$dir/$name/share/man/man1/ern.1"
-    rm "$dir/$name/lib/ernest/build/runtime/priv/ern_exec"
-    cp src/runtime/c_src/ern_exec.c tools/install.sh "$dir/$name/"
+    rm "$dir/$name/lib/ernest/build/runtime/priv/ern_exec" \
+       "$dir/$name/lib/ernest/build/runtime/priv/ern_fs_open.so"
+    cp src/runtime/c_src/ern_exec.c src/runtime/c_src/ern_fs_open.c tools/install.sh "$dir/$name/"
     cp "$dir/$name/share/doc/ernest/README.md" "$dir/$name/README.md"
     cp -R "$dir/$name/share/doc/ernest/assets" "$dir/$name/assets"
     sed "s/@VERSION@/$version/g" release/Makefile > "$dir/$name/Makefile"

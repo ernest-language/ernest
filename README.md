@@ -103,7 +103,7 @@ The front page of [ernest-lang.org](https://ernest-lang.org) runs a shell in the
 Ernest is tested on Linux, where a node started with `--config-dir` needs a kernel of 5.3 or later. On macOS the steps below are expected to work. Ernest needs:
 
 - Erlang/OTP 29 on your `PATH`. On Ubuntu 26.10 and Debian unstable it is `sudo apt install erlang`. Debian 13 and earlier Ubuntus ship an older OTP, and there OTP 29 is built from its source as below.
-- GNU make and a C compiler, the packages `make` and `gcc` on Debian and Ubuntu.
+- GNU make and a C compiler, the packages `make` and `gcc` on Debian and Ubuntu, and Erlang's C headers, which OTP installs. Debian and Ubuntu keep them in the package `erlang-dev`, which `erlang` brings.
 
 To install the newest release, 0.17.1, check its archive, unpack it, build it and install it:
 

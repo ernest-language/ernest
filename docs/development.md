@@ -102,8 +102,8 @@ src/toolchain/     the compiler, the build and the command line, a directory for
 src/shared/        the six modules beneath every stage and the runtime
 src/nodes/         a node's configuration, carrier, gateway, exchange and arrivals, and
                    Code.load, its modules beside include/ and test/
-src/runtime/       the runtime, its modules beside include/ and test/, and c_src/, the
-                   helper ern_exec's C source
+src/runtime/       the runtime, its modules beside include/ and test/, and c_src/, the C
+                   sources of the helper ern_exec and the library ern_fs_open
 src/stdlib/        the standard library as Ernest source
 src/libs/          the first-party libraries, each a source root whose build ends
                    every job's load path, so that a program names none: ansi, base64,
@@ -394,8 +394,8 @@ make xref       # the host's xref over what make dialyzer reads: every call name
                 # between two of the toolchain's applications goes down their order,
                 # and every export of the toolchain's own is called, the tests read
                 # among the callers; about four seconds; part of make test
-make sanitize   # the helper in C under Clang's analyzer, and the runtime's and the
-                # programs' tests with it built under the sanitizers
+make sanitize   # the helper and the library in C under Clang's analyzer, and the runtime's
+                # and the programs' tests with the helper built under the sanitizers
 make sections   # list the report sections no test cites: it prints only a section of a
                 # milestone not yet built, which that milestone's plan item names
 make coverage   # every section with how many tests cite it and its length, thinnest first

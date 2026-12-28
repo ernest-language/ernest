@@ -1,7 +1,6 @@
-%% Report §8.3, §11, §11.2, Appendix E.17: a directory of its owner's
-%% alone, which a job makes to write a file no other user may open
-%% (ern_job), a node its configuration's (ern_node), and the runtime a
-%% file `Fs.copy` makes that no other user may read (ern_fs).
+%% Report §8.3, §11, §11.2: a directory of its owner's alone, which a job
+%% makes to write a file no other user may open (ern_job), and a node its
+%% configuration's (ern_node).
 -module(ern_private_dir).
 
 -export([made/1]).

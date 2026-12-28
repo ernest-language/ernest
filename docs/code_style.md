@@ -41,7 +41,7 @@ For the toolchain's Erlang under `src/`.
 
 ## C
 
-The runtime's helper, `src/runtime/c_src/ern_exec.c`, is C99 and compiles with `-pedantic -Wall -Wextra -Wshadow -Werror` and `-D_FORTIFY_SOURCE=2`, under which the C library ends it where a call would pass a buffer's size or a descriptor set's.
+The runtime's helper, `src/runtime/c_src/ern_exec.c`, and the library that `Fs` opens a file through, `src/runtime/c_src/ern_fs_open.c`, are C99 and compile with `-pedantic -Wall -Wextra -Wshadow -Werror` and `-D_FORTIFY_SOURCE=2`, under which the C library ends it where a call would pass a buffer's size or a descriptor set's.
 
 ## Ernest
 
@@ -66,6 +66,7 @@ How the standard library's and the libraries' operations stand on the host is th
   A host module or function whose documentation is hidden is used only where decided with the user. These are decided:
   - `unicode_util`'s tables behind `Char` (the log's *Char Reads the Host's Tables*);
   - `unicode_util:spec_version/0`, the version of Unicode `tools/unicode_width.ern` holds its data to (the log's *The Decisions Before the Readers*);
+  - `prim_file:file_desc_to_ref/2`, which makes a raw file of a descriptor, where `ern_fs_open` opens a file (the log's *An Open That Waits for No Other Process*);
   - `net_kernel:async_disconnect/1` where a node ends a connection (the log's *What a Peer's Worker Waits On*);
   - what the carrier's distribution module rests on, which `docs/design/nodes.md`'s *A node* lists.
 - **No regular expression answers a fixed question in the runtime.** A shim that asks one thing of each value, a category, a literal's form, tests it directly.

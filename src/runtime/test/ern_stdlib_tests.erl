@@ -1669,7 +1669,7 @@ fs_copy_mode_test() ->
                                Self ! {fs, Fs(copy)(InDir("script"), InDir("kept"), 5000)}
                            end, <<"fs_copy_mode_test">>, #{})),
         ?assertEqual(lists:duplicate(3, {'Right', 'Unit'}), ern_helpers:taken(fs)),
-        Mask = list_to_integer(string:trim(os:cmd("umask")), 8),
+        Mask = ern_helpers:umask(),
         ModeOf = fun(File) ->
                      {ok, #file_info{mode = Mode}} = file:read_file_info(Name(File)),
                      Mode band 8#7777
@@ -1732,71 +1732,50 @@ fs_copy_onto_itself_test() ->
         ?assertEqual({ok, Unwritable}, file:read_file(Name("unwritable")))
     end).
 
-%% report Appendix E.17: `write`, `append` and `copy` read each path's kind
-%% by one stat, whose answer decides, and a copy onto a file that exists
-%% copies between handles of its own, around the host's file server, so it
-%% completes while that server is suspended. A regression test: `append`
-%% read one path three times and `write` twice, and such a copy went
-%% through the server
-fs_one_stat_and_raw_copy_test() ->
+%% report Appendix E.17, E.28: each function that opens a file by its path
+%% does its work around the host's file server, which makes one request at a
+%% time, and so completes while that server is suspended: those of `Fs`, a
+%% copy onto a file that exists and one that makes a file among them, and
+%% `Code.hashes` and `Code.docBlocks`. A regression test: a copy onto a file
+%% that exists went through the server, and the two of `Code` read through it
+fs_around_the_file_server_test() ->
     Self = self(),
-    ern_helpers:tmp("ern_one_stat_", fun(Dir) ->
+    ern_helpers:tmp("ern_around_", fun(Dir) ->
         Name = fun(File) -> unicode:characters_to_binary(filename:join(Dir, File)) end,
         InDir = fun(File) -> {'Path', Name(File)} end,
         ok = file:write_file(Name("source"), <<"new">>),
         ok = file:write_file(Name("kept"), <<"old">>),
         Fs = ern_named:functions('ern@fs'),
-        [Write, Append, Copy] = [Fs(Function) || Function <- [write, append, copy]],
+        [Read, Open, Close, Write, Append, Copy, Sync] =
+            [Fs(Function) || Function <- [read, open, close, write, append, copy, sync]],
         %% the runtime's own modules, which a wait's look reads a stack against,
         %% found before the server is held, as a run's start finds them; finding
         %% them asks the server
         _ = ern_code:own_modules(),
-        Stat = {file, read_file_info, 2},
-        1 = erlang:trace_pattern(Stat, true, [global]),
-        try
-            ?assertEqual(ok, ern_rt:run_main(
-                               fun() ->
-                                   FsPid = ern_rt:process_of(ern_rt:system_process(fs)),
-                                   1 = erlang:trace(FsPid, true,
-                                                    [call, set_on_spawn, {tracer, Self}]),
-                                   Self ! {fs, Write(InDir("written"), <<"a">>, 5000)},
-                                   Self ! {fs, Write(InDir("written"), <<"b">>, 5000)},
-                                   Self ! {fs, Append(InDir("written"), <<"c">>, 5000)},
-                                   Self ! {fs, Append(InDir("appended"), <<"d">>, 5000)},
-                                   Self ! {fs, Copy(InDir("source"), InDir("copied"), 5000)},
-                                   Server = whereis(file_server_2),
-                                   true = erlang:suspend_process(Server),
-                                   Copied = try Copy(InDir("source"), InDir("kept"), 2000)
-                                            after erlang:resume_process(Server)
-                                            end,
-                                   Self ! {fs, Copied},
-                                   erlang:trace(FsPid, false, [call, set_on_spawn])
-                               end, <<"fs_one_stat_and_raw_copy_test">>, #{})),
-            Delivered = erlang:trace_delivered(all),
-            receive {trace_delivered, all, Delivered} -> ok end,
-            ?assertEqual(lists:duplicate(6, {'Right', 'Unit'}), ern_helpers:taken(fs)),
-            %% the paths each request's process read, a request a process
-            ?assertEqual(lists:sort([["written"], ["written"], ["written"], ["appended"],
-                                     ["copied", "source"], ["kept", "source"]]),
-                         lists:sort(maps:values(stats(Dir, #{})))),
-            ?assertEqual({ok, <<"bc">>}, file:read_file(Name("written"))),
-            ?assertEqual({ok, <<"new">>}, file:read_file(Name("kept")))
-        after
-            erlang:trace_pattern(Stat, false, [global])
-        end
+        ?assertEqual(ok, ern_rt:run_main(
+                           fun() ->
+                               Server = whereis(file_server_2),
+                               true = erlang:suspend_process(Server),
+                               Answers = try
+                                             {'Right', File} = Open(InDir("source"), 2000),
+                                             [Read(InDir("source"), 2000), Close(File),
+                                              Write(InDir("written"), <<"a">>, 2000),
+                                              Append(InDir("written"), <<"b">>, 2000),
+                                              Copy(InDir("source"), InDir("copied"), 2000),
+                                              Copy(InDir("source"), InDir("kept"), 2000),
+                                              Sync(InDir("written"), 2000),
+                                              ern_code:hashes(InDir("source")),
+                                              ern_code:doc_blocks(InDir("source"))]
+                                         after erlang:resume_process(Server)
+                                         end,
+                               Self ! {fs, Answers}
+                           end, <<"fs_around_the_file_server_test">>, #{})),
+        ?assertEqual([[{'Right', <<"new">>}, 'Unit'] ++ lists:duplicate(5, {'Right', 'Unit'})
+                      ++ lists:duplicate(2, {'Left', 'Invalid'})], ern_helpers:taken(fs)),
+        ?assertEqual({ok, <<"ab">>}, file:read_file(Name("written"))),
+        ?assertEqual([{ok, <<"new">>}, {ok, <<"new">>}],
+                     [file:read_file(Name(File)) || File <- ["copied", "kept"]])
     end).
-
-%% The stats the host traced, by the process that made them, each a name
-%% under Dir, sorted.
-stats(Dir, Acc) ->
-    receive
-        {trace, Pid, call, {file, read_file_info, [Path, _]}} ->
-            File = binary_to_list(filename:basename(Path)),
-            Dir = binary_to_list(filename:dirname(Path)),
-            stats(Dir, Acc#{Pid => lists:sort([File | maps:get(Pid, Acc, [])])})
-    after 0 ->
-        Acc
-    end.
 
 %% report Appendix E.17: read, write and copy work on regular files, and
 %% append on a regular file and a device; each refuses a named pipe and a
@@ -2135,7 +2114,7 @@ fs_created_mode_test() ->
                                Self ! {fs, Fs(append)(InDir("appended"), <<"x">>, 1000)}
                            end, <<"fs_created_mode_test">>, #{})),
         ?assertEqual(lists:duplicate(3, {'Right', 'Unit'}), ern_helpers:taken(fs)),
-        Mask = list_to_integer(string:trim(os:cmd("umask")), 8),
+        Mask = ern_helpers:umask(),
         [?assertEqual(8#666 band bnot Mask, Mode band 8#777)
          || Name <- ["made", "written", "appended"],
             {ok, #file_info{mode = Mode}} <- [file:read_file_info(filename:join(Dir, Name))]]

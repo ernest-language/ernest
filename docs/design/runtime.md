@@ -86,7 +86,7 @@ Before that start, TCP's process sets the host's `ssl` to take one piece of a co
 
 A listener and a connection over TLS name the runtime's transport, `ern_tls_transport`, in their options. The runtime loads that module with its other modules at a run's start (E.18; the log's *The Transport Module and What Has Arrived*).
 
-A program `Os.start` started is a process that owns a port to its run of `ern_exec`, the one helper in C. The two talk in frames the helper's header lists. The command's environment and its directory are frames ahead of the command.
+A program `Os.start` started is a process that owns a port to its run of `ern_exec`, the runtime's helper in C. The two talk in frames the helper's header lists. The command's environment and its directory are frames ahead of the command.
 
 The helper first puts back, in the environment it inherited, what the launcher kept. Under `Only` a frame then empties the helper's environment. The helper sets each variable over what is left, and enters the directory before it forks, answering itself where it cannot (E.23; the log's *A Program's Environment, and a Signal Named Built*). On Linux the program it forks asks the kernel to kill it as the helper dies. So on Linux a helper killed from outside the run ends its program (E.23; the log's *A Program Ends With Its Helper*).
 
@@ -110,13 +110,15 @@ The program is its own session's leader, and so its process group's. The helper'
 
 A `closeInput` is a call. With pipes it is answered once its `e` frame is given to the writer, behind every frame before it, and one that comes after the first is answered at once. Under a terminal the helper answers the `e` with an `h` frame once the hangup is made, and the close, with any that came meanwhile, is answered then. A close that waits when the program exits is answered, and one that waits when the helper fails faults, as a close after the failure does (E.23; the log's *The Two Closes Answer*).
 
-The file system's process makes each request in a worker of its own, so that one slow file holds up no other. The work that opens a file goes around the host's file server, raw, as the host calls it. Every open file is linked to the file system's process, and the runtime kills that process at the program's end, so that no open file outlives the program. The process traps exits, so that one file's end takes nothing else with it, and forgets that file's row (`ern_fs:serve/1`, `ern_rt:forget_opened/1`).
+The file system's process makes each request in a worker of its own, so that one slow file holds up no other. The work that opens a file goes around the host's file server, raw, as the host calls it.
+
+A function that opens a file by its path opens it through `ern_fs_open`, a library in C that the host loads. One call on a thread for file work looks at the path, opens it with `O_NONBLOCK`, looks at what it opened and takes `O_NONBLOCK` off again. So no open waits at a named pipe or for a lease, and a path changed between the two looks is refused. The descriptor becomes a raw file of the host's by `prim_file:file_desc_to_ref/2` (E.17; the log's *An Open That Waits for No Other Process*).
+
+Every open file is linked to the file system's process, and the runtime kills that process at the program's end, so that no open file outlives the program. The process traps exits, so that one file's end takes nothing else with it, and forgets that file's row (`ern_fs:serve/1`, `ern_rt:forget_opened/1`).
 
 An open file is a process the file system's process starts for an `open`, through the request's worker. It holds a raw file of the host's, which only the process that opened it may read. So the open file makes each read and each stat itself, one request at a time, in the order they came (E.17).
 
-The request's worker keeps the open's time. It starts the open file, which links to the file system's process and watches its owner before it opens anything. The worker answers the open file's address once the file is open and the runtime holds its row (`ern_rt:opened_file/2`). At the time's end the worker kills the open file, which then holds nothing. The host closes a file the open file has opened as the open file ends.
-
-The open file reads the path's entry before the open, so that no named pipe or device is opened. It reads the opened file's own entry after, so that a path made to name another kind between the two is refused (`ern_fs:opening/4`).
+The request's worker keeps the open's time. It starts the open file, which links to the file system's process and watches its owner before it opens anything. The worker answers the open file's address once the file is open and the runtime holds its row (`ern_rt:opened_file/2`). At the time's end the worker tells the open file so, which closes what it has opened and ends. It is not killed, since a process killed between the library's answer and the host's file would leave the descriptor open (`ern_fs:word_answered/3`, `opening/4`).
 
 The open file traps no exits, so a `close` and a kill end it at once, even while the host makes a read for it. The host closes its file as it ends, or once that read returns. A `close` is an exit signal of the reason `{ern, closed}` sent by the caller, which waits for the open file's end (`ern_rt:close_until_ended/1`).
 
@@ -308,7 +310,6 @@ The host's persistent terms, each put once at a job's start, a launch or a reloa
 - `{ern_rt, holder}`, the process that holds the terminal for a shell, put as the shell claims it and erased at each launch (§11.2, §12.1).
 - Each system process's pid, under its name, put at each launch (§8.2).
 - `{ern_rt, at_once}`, put where a termination once a launch's end had begun ended it at once, and erased at each launch, after which the job writes out nothing more (§8.6).
-- `{ern_os, umask}`, the file mode mask the host's facts gave, kept for the program's life (Appendix E.17).
 - `{ern_unpack, given}`, the root package's entries, put as `ern unpack` starts, which its program reads (§11.9).
 - `{ern_unpack, verbose}`, whether the job was given `--verbose`, put as `ern unpack`, `ern install` and `ern uninstall` start, which the rules they share read (§11.9).
 - `{ern_installation, given}`, the command and the device the build writes on, put as `ern install` or `ern uninstall` starts, which its program reads (§11.9).
@@ -520,6 +521,7 @@ Rows 1 and 14 are [`code.md`](code.md)'s, and rows 2 to 4, 11, 12, 15, 25 and 36
 | 39 | `Test.reaches`'s tracer for each wait, and the router's one trace session for the node | `Test.reaches` asks again only where the host stopped running a process, its trace reaches no program's mailbox and no new run, and its own reads never make a process that waits `Running` (E.24, §6.9, §12.9) |  | *The Waits `Test` Lacks, Decided*, *The Waits `Test` Lacks, in the Report*, *A Held Process in `Test.reaches`*, *A Wait Leaves Nothing Behind, Decided* |
 | 40 | The reaper's answer to `Test.ends` with the deliveries of an end | Once `Test.ends` answers `Passed`, a message the caller sends a watcher arrives after the watcher's `Down` of that end (E.24, §6.9) |  | *The Waits `Test` Lacks, Decided* |
 | 41 | The job's device handing what foreign code writes to the launch's stdout or stderr | What foreign code writes to its group leader or to the host's `standard_error` stands in the order its process wrote it, reaches a session's screen and a capture, and ends the program where the stream cannot be written (§12.1, E.24) |  | *Foreign Code Prints Through the Runtime's Writer, Decided* |
+| 42 | The library `ern_fs_open` | No function of `Fs` waits for another process to open a named pipe or to give up a lease, and none works on what a path came to name behind its look (E.17) |  | *An Open That Waits for No Other Process* |
 
 The rows stand on five decisions of the language. Code runs on a peer that never held it. A resource of the library's is a process with an owner. Nothing is silent at the host's edge. A restart keeps its process's address. A function applied on a message's way may wait. A simpler Ernest would come from one of the five, and not from a mechanism.
 

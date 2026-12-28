@@ -7064,18 +7064,18 @@ changed_release(Dir, Old, New, Version) ->
     Ern.
 
 %% Report §12.5, §12.7: a release of `ern` of Version made in Dir from
-%% this tree, and its launcher: the tree's code, the runtime's helper, the
-%% standard library and the libraries copied as they stand, the shell's
-%% build from Shell, and `ern_release` compiled again with Version and an
-%% empty mark in place of `-dev`, as the release archive compiles it at the
-%% release's tag (tools/install.sh), so that its version text is Version
-%% alone and it stands on a release's floor.
+%% this tree, and its launcher: the tree's code, the runtime's two parts
+%% in C, the standard library and the libraries copied as they stand, the
+%% shell's build from Shell, and `ern_release` compiled again with Version
+%% and an empty mark in place of `-dev`, as the release archive compiles it
+%% at the release's tag (tools/install.sh), so that its version text is
+%% Version alone and it stands on a release's floor.
 released(Dir, Shell, Version) ->
     Tree = ern_tree:tree(),
     Copies = [{filename:join(Tree, File), filename:join(Dir, File)}
               || Pattern <- ["bin/ern", "build/toolchain/*/ebin/*", "build/shared/ebin/*",
                              "build/nodes/ebin/*", "build/runtime/ebin/*",
-                             "build/runtime/priv/ern_exec", "build/shell/ebin/*",
+                             "build/runtime/priv/*", "build/shell/ebin/*",
                              "build/stdlib/*.erc", "build/libs/*/*.erc", "build/libs/*/*.beam"],
                  File <- filelib:wildcard(Pattern, Tree)]
         ++ [{filename:join(Shell, File), filename:join([Dir, "build", "shell", File])}

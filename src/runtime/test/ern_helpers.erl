@@ -1,11 +1,11 @@
 %% The helpers the tests share beside their waits (ern_waits): the run's
-%% directories, files and sockets; a module compiled from text, loaded,
-%% unloaded or forged; a mailbox's messages of one tag; a run's fault
-%% reports; the side of an Either; a run whose standard output is let go;
-%% a supervised child; what EUnit has captured; a manual page's title; the
-%% words a call allocates; an I/O server that keeps its input; process
-%% numbers masked; a process of another node; a host whose tables a test
-%% fills and one under a limit or a mask; a node's certificate; a
+%% directories, files and sockets, and its mask; a module compiled from
+%% text, loaded, unloaded or forged; a mailbox's messages of one tag; a
+%% run's fault reports; the side of an Either; a run whose standard output
+%% is let go; a supervised child; what EUnit has captured; a manual page's
+%% title; the words a call allocates; an I/O server that keeps its input;
+%% process numbers masked; a process of another node; a host whose tables a
+%% test fills and one under a limit or a mask; a node's certificate; a
 %% document's fenced blocks and their record; a line's time stamp; a
 %% directory removed; an example's doc block and its runs; a build and a
 %% command run to its end, by test/ern_harness.erl's steps; a word quoted
@@ -13,14 +13,14 @@
 %% Ernest.
 -module(ern_helpers).
 
--export([run_dir/0, tmp/1, tmp/2, write/3, bound/1, loaded/2, unloaded/1, forge/2, forge/3, taken/1,
-         reporter/0, reported/0, side/1, quiet/0, quiet/1, silent/0, supervised/1,
-         captured_output/0, roff_escaped/1, allocated/1, applied/1, device/0, device_bytes/1,
-         stamp/0, line_stamp/0, unnumbered/1, far_process/0, in_a_small_host/3, in_a_host_under/4,
-         filled_table/0, filled_ports/0, filled_files/0, forged_certificate/2, record_checked/3,
-         blocks/1, record_of/1, installation/2, del/1, unstamped_lines/1, unstamped_line/1,
-         doc_lines/1, code_blocks/2, block/2, runs/1, shown/2, quotes/2, is_quoted/2, build/1,
-         sh/1, sh/2, succeed/1, succeed/2, quoted/1, launcher/0]).
+-export([run_dir/0, tmp/1, tmp/2, write/3, bound/1, umask/0, loaded/2, unloaded/1, forge/2,
+         forge/3, taken/1, reporter/0, reported/0, side/1, quiet/0, quiet/1, silent/0,
+         supervised/1, captured_output/0, roff_escaped/1, allocated/1, applied/1, device/0,
+         device_bytes/1, stamp/0, line_stamp/0, unnumbered/1, far_process/0, in_a_small_host/3,
+         in_a_host_under/4, filled_table/0, filled_ports/0, filled_files/0, forged_certificate/2,
+         record_checked/3, blocks/1, record_of/1, installation/2, del/1, unstamped_lines/1,
+         unstamped_line/1, doc_lines/1, code_blocks/2, block/2, runs/1, shown/2, quotes/2,
+         is_quoted/2, build/1, sh/1, sh/2, succeed/1, succeed/2, quoted/1, launcher/0]).
 
 -include_lib("kernel/include/file.hrl").
 -include_lib("public_key/include/public_key.hrl").
@@ -71,6 +71,11 @@ bound(Path) ->
     after
         file:set_cwd(Cwd)
     end.
+
+%% The host's file mode creation mask, as a program it starts inherits it.
+-spec umask() -> non_neg_integer().
+umask() ->
+    list_to_integer(string:trim(os:cmd("umask")), 8).
 
 %% Module compiled from Forms, each the text of one form, every function of
 %% no argument exported, and loaded from memory, so that no file is

@@ -1343,13 +1343,7 @@ frame_function(Module, Function) ->
 %% host cannot read answers the host's reason (Appendix E.1).
 -spec hashes({'Path', binary()}) -> {'Right', [{binary(), binary()}]} | {'Left', term()}.
 hashes({'Path', Path}) ->
-    case is_unopened(Path) of
-        true -> {'Left', 'NotAFile'};
-        false -> read_hashes(Path)
-    end.
-
-read_hashes(Path) ->
-    case file:read_file(Path) of
+    case compiled_read(Path) of
         {ok, Bytes} ->
             case {ern_interface:read(Bytes), ern_canonical:read(Bytes)} of
                 {{ok, _}, {ok, #recorded{definitions = Definitions}}} ->
@@ -1361,7 +1355,7 @@ read_hashes(Path) ->
                     {'Left', 'Invalid'}
             end;
         {error, Error} ->
-            {'Left', read_error(Error)}
+            {'Left', Error}
     end.
 
 %% Appendix E.28, report §2.2: Code.docBlocks, the doc blocks the compiled
@@ -1373,13 +1367,7 @@ read_hashes(Path) ->
 -spec doc_blocks({'Path', binary()}) ->
           {'Right', [{'DocBlock', binary(), [{pos_integer(), binary()}]}]} | {'Left', term()}.
 doc_blocks({'Path', Path}) ->
-    case is_unopened(Path) of
-        true -> {'Left', 'NotAFile'};
-        false -> read_doc_blocks(Path)
-    end.
-
-read_doc_blocks(Path) ->
-    case file:read_file(Path) of
+    case compiled_read(Path) of
         {ok, Bytes} ->
             case {ern_interface:read(Bytes), ern_docs:read(Bytes)} of
                 {{ok, #{interface := #interface{namespace = Namespace}}}, {ok, Docs}} ->
@@ -1389,13 +1377,27 @@ read_doc_blocks(Path) ->
                     {'Left', 'Invalid'}
             end;
         {error, Error} ->
-            {'Left', read_error(Error)}
+            {'Left', Error}
+    end.
+
+%% Appendix E.28: the bytes of the compiled module the path names, read as
+%% Fs.read reads a file (ern_fs:read/1), or why there are none: a directory
+%% is no `.erc`, and anything else that is no regular file is not opened.
+compiled_read(Path) ->
+    case ern_fs:read(Path) of
+        {ok, Bytes} -> {ok, Bytes};
+        {error, not_regular} ->
+            {error, case is_unopened(Path) of
+                        true -> 'NotAFile';
+                        false -> 'Invalid'
+                    end};
+        {error, Error} -> {error, read_error(Error)}
     end.
 
 %% Appendix E.28: whether a path reaches, a link followed, what is neither
 %% a regular file nor a directory, a named pipe, a device or a socket,
-%% which `load`, `hashes` and `docBlocks` do not open, since its read may
-%% never end.
+%% which `load` does not open, since its read may never end, and of which
+%% `hashes` and `docBlocks` answer as it does.
 -spec is_unopened(file:name_all()) -> boolean().
 is_unopened(Path) ->
     case file:read_file_info(Path, [raw]) of

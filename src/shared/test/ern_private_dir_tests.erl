@@ -1,11 +1,11 @@
-%% ern_private_dir: a directory of its owner's alone, which a job, a node
-%% and `Fs.copy` make.
+%% ern_private_dir: a directory of its owner's alone, which a job and a node
+%% make.
 -module(ern_private_dir_tests).
 
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kernel/include/file.hrl").
 
-%% report §11.2, Appendix E.17: a directory is made its owner's alone,
+%% report §11, §11.2: a directory is made its owner's alone,
 %% mode 0700, and keeps the set-group-ID bit a directory with one hands
 %% down; a path where something stands answers `exists`, and one whose
 %% parent is not there the host's reason. Written with the code, which

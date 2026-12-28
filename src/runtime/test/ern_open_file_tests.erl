@@ -1,9 +1,10 @@
 %% Report Appendix E.17: an open file, the process `Fs.open` answers the
-%% address of, which `readAt` and `statOpen` read and `close` ends.
+%% address of, which `readAt` and `statOpen` read and `close` ends; and how
+%% each function that opens a file by its path opens it.
 -module(ern_open_file_tests).
 
-%% run in a host of its own, by its name (open_behind_the_look_test_/0)
--export([opened_behind_the_look/1]).
+%% run in a host of its own, by its name (changed_behind_the_look_test_/0)
+-export([changed_behind_the_look/1]).
 
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kernel/include/file.hrl").
@@ -16,8 +17,7 @@
 
 %% report Appendix E.17: `open` opens a regular file, a link to one
 %% followed, and answers `Left(NotAFile)` for a directory, a named pipe, a
-%% device and a socket, the pipe's entry read before any open, which would
-%% wait for a writer; `Left(NotFound)` for a path that names nothing, an
+%% device and a socket; `Left(NotFound)` for a path that names nothing, an
 %% empty one and one through a regular file; and `Left(Invalid)` for a path
 %% that holds U+0000. Written with the code
 open_test() ->
@@ -559,61 +559,180 @@ open_given_no_time_test() ->
         ?assertEqual({[{'Left', 'Timeout'}, {'Left', 'Timeout'}], 0, []}, ern_waits:wait(opened))
     end).
 
-%% report Appendix E.17: a named pipe that comes to stand at the path
-%% between the look at it and the open answers `Left(NotAFile)`, by the
-%% entry of the file that was opened; a writer holds the pipe, so that the
-%% open does not wait. The look is the test's, a library loaded before the
-%% system's in a host of its own, whose `stat` says that a named pipe is a
-%% regular file. The address sanitizer takes the look as its own, so the
-%% test is left out under `make sanitize`. Written after the code
-open_behind_the_look_test_() ->
+%% report Appendix E.17, E.28: a path changed between a function's look at
+%% it and its open, to name what the function does not work on, answers
+%% `Left(NotAFile)` at once, and of `Code.hashes` and `Code.docBlocks` too:
+%% a named pipe whose other end no process opens, put in the place of a
+%% regular file or of nothing, and a device. A copy whose destination is
+%% changed so to a link to the program's own file writes that file over,
+%% as the path then says, and leaves it its permission bits. Each change is
+%% seen to have come in the call, by the entry the path names after it. A
+%% regression test, written after the code: each function waited on the
+%% pipe, holding one of the host's threads for file work, and the copy gave
+%% the program's file the source's bits.
+%%
+%% The look is the test's, a library loaded before the system's in a host of
+%% its own, whose `stat` answers of the entry at a path and then moves the
+%% entry at the path with `.next` after it into its place. The address
+%% sanitizer takes the look as its own, so the test is left out under `make
+%% sanitize`
+changed_behind_the_look_test_() ->
     case os:getenv("ASAN_OPTIONS") of
-        false -> {timeout, 60, fun open_behind_the_look/0};
+        false -> {timeout, 60, fun changed_behind_the_look/0};
         _ -> []
     end.
 
-open_behind_the_look() ->
+changed_behind_the_look() ->
     ern_helpers:tmp("ern_behind_", fun(Dir) ->
-        [] = os:cmd("mkfifo " ++ filename:join(Dir, "pipe")),
-        Look = ern_helpers:write(Dir, "look.c",
-                                 "#include <fcntl.h>\n#include <sys/stat.h>\n"
-                                 "int stat(const char *path, struct stat *status)\n{\n"
-                                 "    int answer = fstatat(AT_FDCWD, path, status, 0);\n"
-                                 "    if (answer == 0 && S_ISFIFO(status->st_mode))\n"
-                                 "        status->st_mode ^= S_IFIFO ^ S_IFREG;\n"
-                                 "    return answer;\n}\n"),
+        %% the host asks by stat, and a library built for large files by
+        %% stat64, which are one function of two names on a host of 64 bits
+        Look = ern_helpers:write(
+                 Dir, "look.c",
+                 "#define _GNU_SOURCE\n#include <errno.h>\n#include <fcntl.h>\n#include <stdio.h>\n"
+                 "#include <sys/stat.h>\n"
+                 "static void moved(const char *path)\n{\n"
+                 "    char next[4096];\n    int error = errno;\n"
+                 "    snprintf(next, sizeof next, \"%s.next\", path);\n"
+                 "    rename(next, path);\n    errno = error;\n}\n"
+                 "int stat(const char *path, struct stat *status)\n{\n"
+                 "    int answer = fstatat(AT_FDCWD, path, status, 0);\n"
+                 "    moved(path);\n    return answer;\n}\n"
+                 "int stat64(const char *path, struct stat64 *status)\n{\n"
+                 "    int answer = fstatat64(AT_FDCWD, path, status, 0);\n"
+                 "    moved(path);\n    return answer;\n}\n"),
         Library = filename:join(Dir, "look.so"),
         [] = os:cmd("cc -shared -fPIC -o " ++ Library ++ " " ++ Look),
         os:putenv("LD_PRELOAD", Library),
-        Opened = try ern_helpers:in_a_small_host(?MODULE, opened_behind_the_look, [Dir])
-                 after os:unsetenv("LD_PRELOAD")
-                 end,
-        ?assertEqual({regular, {'Left', 'NotAFile'}}, Opened)
+        {Answers, Written, Bits} =
+            try ern_helpers:in_a_small_host(?MODULE, changed_behind_the_look, [Dir])
+            after os:unsetenv("LD_PRELOAD")
+            end,
+        ?assertEqual([], [Case || {_, Answered} = Case <- Answers,
+                                  Answered =/= {changed, {'Left', 'NotAFile'}}]),
+        ?assertEqual(14, length(Answers)),
+        ?assertEqual({{changed, {'Right', 'Unit'}}, 8#600}, {Written, Bits})
     end).
 
-%% What the look says of the pipe in Dir, and what `Fs.open` answers.
--spec opened_behind_the_look(file:filename()) -> {atom(), term()}.
-opened_behind_the_look(Dir) ->
-    Pipe = filename:join(Dir, "pipe"),
-    {ok, Writer} = file:open(Pipe, [read, write, raw]),
-    {ok, #file_info{type = Looked}} = file:read_file_info(Pipe, [raw]),
+%% Each function's answer for a path changed behind its look, by its name,
+%% what the path named before and what it names after, and whether it was
+%% changed; the answer of a copy onto a path changed to a link, and the
+%% bits of the file it leads to.
+-spec changed_behind_the_look(file:filename()) -> {[tuple()], tuple(), non_neg_integer()}.
+changed_behind_the_look(Dir) ->
     Self = self(),
-    ok = ern_rt:run_main(fun() -> Self ! {opened, (fs())(open)(in(Dir, "pipe"), 5000)} end,
-                         <<"main">>, ern_helpers:quiet()),
-    ok = file:close(Writer),
-    {Looked, ern_waits:wait(opened)}.
+    Fs = fs(),
+    Source = in(Dir, "source"),
+    ok = file:write_file(filename:join(Dir, "source"), <<"abc">>),
+    ok = file:change_mode(filename:join(Dir, "source"), 8#644),
+    Key = filename:join(Dir, "key"),
+    ok = file:write_file(Key, <<"secret">>),
+    ok = file:change_mode(Key, 8#600),
+    Calls = [{open, fun(Path) -> Fs(open)(Path, 5000) end},
+             {read, fun(Path) -> Fs(read)(Path, 5000) end},
+             {write, fun(Path) -> Fs(write)(Path, <<"x">>, 5000) end},
+             {append, fun(Path) -> Fs(append)(Path, <<"x">>, 5000) end},
+             {copy_from, fun(Path) -> Fs(copy)(Path, in(Dir, "copied"), 5000) end},
+             {copy_to, fun(Path) -> Fs(copy)(Source, Path, 5000) end},
+             {sync, fun(Path) -> Fs(sync)(Path, 5000) end},
+             {hashes, fun ern_code:hashes/1},
+             {doc_blocks, fun ern_code:doc_blocks/1}],
+    Cases = [{Name, file, pipe} || {Name, _} <- Calls]
+            ++ [{Name, nothing, pipe} || Name <- [write, append, copy_to]]
+            ++ [{Name, file, device} || Name <- [read, write]],
+    ok = ern_rt:run_main(
+           fun() ->
+               Self ! {answers,
+                       {[{Case, changed(Dir, Case, element(2, lists:keyfind(Name, 1, Calls)))}
+                         || {Name, _, _} = Case <- Cases],
+                        changed(Dir, {copy_to, nothing, {link, Key}},
+                                element(2, lists:keyfind(copy_to, 1, Calls)))}}
+           end, <<"main">>, ern_helpers:quiet()),
+    {Answers, Written} = ern_waits:wait(answers),
+    {ok, #file_info{mode = Mode}} = file:read_file_info(Key),
+    {Answers, Written, Mode band 8#7777}.
+
+%% What Call answers for a path that names Before when it looks and After
+%% when it opens, and whether the path was changed.
+changed(Dir, {_, Before, After} = Case, Call) ->
+    Name = "case" ++ integer_to_list(erlang:phash2(Case)),
+    Path = filename:join(Dir, Name),
+    ok = case Before of
+             file -> file:write_file(Path, <<"abc">>);
+             nothing -> ok
+         end,
+    Next = Path ++ ".next",
+    case After of
+        pipe -> [] = os:cmd("mkfifo " ++ Next);
+        device -> ok = file:make_symlink("/dev/zero", Next);
+        {link, Target} -> ok = file:make_symlink(Target, Next)
+    end,
+    Answer = Call(in(Dir, Name)),
+    {case file:read_link_info(Next) of
+         {error, enoent} -> changed;
+         _ -> unchanged
+     end, Answer}.
+
+%% report Appendix E.17: a file that another process holds a lease on,
+%% which the open breaks, answers `Left(Other("resource temporarily
+%% unavailable"))` and is not waited for, by each function that opens a
+%% file; and once the lease is let go it is read. Linux's alone. A
+%% regression test: each open waited until the lease was given up, holding
+%% one of the host's threads for file work
+leased_file_test_() ->
+    case os:type() of
+        {unix, linux} -> {timeout, 60, fun leased_file/0};
+        _ -> []
+    end.
+
+leased_file() ->
+    Self = self(),
+    ern_helpers:tmp("ern_leased_", fun(Dir) ->
+        ok = file:write_file(filename:join(Dir, "leased"), <<"abc">>),
+        ok = file:write_file(filename:join(Dir, "free"), <<"abc">>),
+        Holder = ern_helpers:write(
+                   Dir, "hold.c",
+                   "#define _GNU_SOURCE\n#include <fcntl.h>\n#include <signal.h>\n"
+                   "#include <unistd.h>\n"
+                   "int main(int argc, char **argv)\n{\n"
+                   "    int fd = argc == 2 ? open(argv[1], O_RDWR) : -1;\n    char byte;\n"
+                   "    signal(SIGIO, SIG_IGN);\n"
+                   "    if (fd < 0 || fcntl(fd, F_SETLEASE, F_WRLCK) < 0)\n        return 1;\n"
+                   "    if (write(1, \"h\", 1) != 1)\n        return 1;\n"
+                   "    return read(0, &byte, 1) == 1 ? 0 : 1;\n}\n"),
+        Program = filename:join(Dir, "hold"),
+        [] = os:cmd("cc -o " ++ Program ++ " " ++ Holder),
+        Port = erlang:open_port({spawn_executable, Program},
+                                [{args, [filename:join(Dir, "leased")]}, binary, exit_status]),
+        receive {Port, {data, <<"h">>}} -> ok end,
+        Fs = fs(),
+        Leased = in(Dir, "leased"),
+        Free = in(Dir, "free"),
+        ok = ern_rt:run_main(
+               fun() ->
+                   Self ! {answered, [Fs(open)(Leased, 5000), Fs(read)(Leased, 5000),
+                                      Fs(write)(Leased, <<"x">>, 5000),
+                                      Fs(append)(Leased, <<"x">>, 5000),
+                                      Fs(copy)(Leased, Free, 5000), Fs(copy)(Free, Leased, 5000),
+                                      Fs(sync)(Leased, 5000)]}
+               end, <<"main">>, ern_helpers:quiet()),
+        true = erlang:port_command(Port, <<"x">>),
+        receive {Port, {exit_status, Status}} -> ?assertEqual(0, Status) end,
+        ok = ern_rt:run_main(fun() -> Self ! {let_go, Fs(read)(Leased, 5000)} end,
+                             <<"main">>, ern_helpers:quiet()),
+        Unavailable = {'Left', {'Other', <<"resource temporarily unavailable">>}},
+        ?assertEqual(lists:duplicate(7, Unavailable), ern_waits:wait(answered)),
+        ?assertEqual({'Right', <<"abc">>}, ern_waits:wait(let_go))
+    end).
 
 %% report Appendix E.17: an `open` that answered `Left(Timeout)` holds
 %% nothing. Every one of the host's schedulers of file work is held in a
-%% read of a named pipe, so that the open file's process cannot begin its
-%% work on the file before the open's 50 ms pass; the open answers
-%% `Left(Timeout)`, and its process ends, owned by no one, and once the
-%% pipes are written the host holds no descriptor of the file. The
+%% read of a named pipe, so that the open file's process cannot open the
+%% file before the open's 50 ms pass, and the open answers `Left(Timeout)`.
+%% Once the pipes are written that process opens the file, closes it and
+%% ends, owned by no one, and the host holds no descriptor of the file. The
 %% functions the wait calls are found and loaded before, since the host
-%% lists a directory and loads a module through the same schedulers. A
-%% file the host opens after the process's end,
-%% which the host closes at once, is not covered: no regular file's open
-%% waits on this host. Written with the code
+%% lists a directory and loads a module through the same schedulers.
+%% Written with the code
 open_timed_out_holds_nothing_test() ->
     Self = self(),
     Owned = ern_named:function('ern@process', owned),
@@ -632,13 +751,13 @@ open_timed_out_holds_nothing_test() ->
                    Readers = [held_in_a_read(Pipe) || Pipe <- Pipes],
                    Opened = Open(in(Dir, "f"), 50),
                    Held = element(2, erlang:process_info(ern_rt:system_process(fs), links)),
-                   ok = ern_waits:ended(Held),
                    Kept = Owned(ern_rt:current()),
                    _ = os:cmd(lists:append(["printf x > " ++ Pipe ++ ";" || Pipe <- Pipes])),
                    ok = ern_waits:ended(Readers),
-                   Self ! {opened, {Opened, Kept, descriptors(Plain)}}
+                   ok = ern_waits:ended(Held),
+                   Self ! {opened, {Opened, length(Held), Kept, descriptors(Plain)}}
                end, <<"main">>, ern_helpers:quiet()),
-        ?assertEqual({{'Left', 'Timeout'}, [], 0}, ern_waits:wait(opened))
+        ?assertEqual({{'Left', 'Timeout'}, 1, [], 0}, ern_waits:wait(opened))
     end).
 
 %% A process that reads the named pipe at Path, once it holds one of the

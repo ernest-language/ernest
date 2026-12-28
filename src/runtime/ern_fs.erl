@@ -1,11 +1,14 @@
 %% Report §8.2, Appendix E.17: the process behind Fs's reference, and the
 %% process behind an open file. The first answers each of Fs's messages
 %% with Either(Io.Error, a), doing the work in a process of its own so that
-%% one slow file does not hold up the rest. The work that opens a file goes
-%% around the host's file server, which does one request at a time: raw, as
-%% the host calls it. A Path is {'Path', Bytes} and an Entry's fields are in
-%% declared order (report §3.5): path, modified, size, kind, mode and user,
-%% as entry/2 builds them.
+%% one slow file does not hold up the rest. A file is opened by its path
+%% through ern_fs_open, whose open waits for no other process, and its work
+%% goes around the host's file server, which does one request at a time:
+%% raw, as the host calls it. No process that opens a file so is killed
+%% while it may be opening it, but at a launch's end, since that would
+%% leave the file open. A Path is {'Path', Bytes} and an Entry's fields are
+%% in declared order (report §3.5): path, modified, size, kind, mode and
+%% user, as entry/2 builds them.
 %%
 %% An open file is a process that holds a raw file of the host's, which
 %% only the process that opened it may read, and makes its requests one at
@@ -14,7 +17,7 @@
 %% closes its file as it ends, or once that read returns.
 -module(ern_fs).
 
--export([loop/0, is_utf8/1, name_bytes/1, private/1]).
+-export([loop/0, read/1, is_utf8/1, name_bytes/1, private/1]).
 
 -include_lib("kernel/include/file.hrl").
 
@@ -76,16 +79,18 @@ handle(Message, _Fs) ->
     handle(Message).
 
 handle({'Read', Path, Reply}) ->
-    Text = text(Path),
-    answer(Reply, regular(Text, fun(_) -> file:read_file(Text, [raw]) end));
+    answer(Reply, read(text(Path)));
 handle({'Write', Path, Bytes, Reply}) ->
-    Text = text(Path),
-    answer(Reply, regular_or_none(Text, fun(_) -> unit(file:write_file(Text, Bytes, [raw])) end));
+    answer(Reply, done_on(ern_fs_open:opened(text(Path), write),
+                          fun(File) ->
+                              case file:truncate(File) of
+                                  ok -> file:write(File, Bytes);
+                                  Error -> Error
+                              end
+                          end));
 handle({'Append', Path, Bytes, Reply}) ->
-    Text = text(Path),
-    answer(Reply, appendable(Text, fun(_) ->
-                                       unit(file:write_file(Text, Bytes, [raw, append]))
-                                   end));
+    answer(Reply, done_on(ern_fs_open:opened(text(Path), append),
+                          fun(File) -> file:write(File, Bytes) end));
 handle({'ListEntries', Path, Reply}) ->
     Directory = text(Path),
     answer(Reply, case file:list_dir_all(Directory) of
@@ -97,12 +102,9 @@ handle({'ListEntries', Path, Reply}) ->
 handle({'Stat', Path, Reply}) ->
     answer(Reply, entry(text(Path)));
 %% Report Appendix E.17: a regular file's bytes or a directory's entries
-%% on the disk, the path opened anew and synced; anything else is never
-%% opened, since a named pipe's open waits for a writer.
+%% on the disk, the path opened anew and synced.
 handle({'Sync', Path, Reply}) ->
-    Text = text(Path),
-    answer(Reply, of_kind(Text, [regular, directory],
-                          fun(#file_info{type = Type}) -> synced(Text, Type) end));
+    answer(Reply, done_on(ern_fs_open:opened(text(Path), sync), fun file:sync/1));
 handle({'MakeDir', Path, Reply}) ->
     answer(Reply, unit(filelib:ensure_path(text(Path))));
 %% Report Appendix E.17: the permission bits as the host writes them; a
@@ -158,9 +160,8 @@ handle({'ReadLink', Path, Reply}) ->
 handle({'MakeFile', Path, Bytes, Reply}) ->
     Text = text(Path),
     answer(Reply, case file:open(Text, [write, exclusive, raw, binary]) of
-                      {ok, File} ->
-                          Written = file:write(File, Bytes),
-                          case closed(Written, file:close(File)) of
+                      {ok, _} = Opened ->
+                          case done_on(Opened, fun(File) -> file:write(File, Bytes) end) of
                               {error, _} = Error -> gone(Text, Error);
                               Made -> Made
                           end;
@@ -185,14 +186,8 @@ handle({'SetModified', Path, ModifiedMs, Reply}) ->
                           Error
                   end);
 handle({'Copy', SourcePath, DestinationPath, Reply}) ->
-    Source = text(SourcePath),
-    Destination = text(DestinationPath),
-    answer(Reply, regular(Source, fun(Read) ->
-                                      regular_or_none(Destination,
-                                                      fun(Found) ->
-                                                          copy(Source, Read, Destination, Found)
-                                                      end)
-                                  end)).
+    answer(Reply, done_on(ern_fs_open:opened(text(SourcePath), read),
+                          fun(From) -> copied(From, text(DestinationPath)) end)).
 
 %% Report Appendix E.17, §7.4, §12.5: the open file's process started, and
 %% its answer, or `Left(AtLimit("error:system_limit"))` where the host's full
@@ -209,9 +204,10 @@ opened(Text, Deadline, Owner, Fs) ->
 %% deadline: that it holds the file, which is recorded as opened, under its
 %% owner, before it is let go on and its address given out
 %% (ern_rt:opened_file/2), or the host's refusal. At the deadline the open
-%% file, which holds nothing yet that any process can name, is killed, so
-%% that a file the host opens after is closed at once, and the open answers
-%% `Left(Timeout)`.
+%% answers `Left(Timeout)`, and the open file, which no process can name
+%% yet, is told that its file is let go, so that one the host opens after is
+%% closed at once. It is told and not killed, since a kill while the host
+%% opens its file would leave the file open (ern_fs_open).
 %%
 %% Report §6.9: the open file opens once it is recorded and before its
 %% address is given out, so that a run its owner begins once the open has
@@ -229,7 +225,7 @@ word_answered(File, Owner, Deadline) ->
     after ern_rt:remaining(Deadline) ->
         case ern_rt:remaining(Deadline) of
             0 ->
-                exit(File, kill),
+                File ! let_go,
                 {'Left', 'Timeout'};
             _ ->
                 word_answered(File, Owner, Deadline)
@@ -244,36 +240,21 @@ word_answered(File, Owner, Deadline) ->
 %% its owner's death makes none of them; a read the host is making then
 %% returns first.
 %%
-%% Report Appendix E.17: it reads the path's entry before it opens the
-%% file, so that no named pipe and no device the path names then is
-%% opened, whose open may wait for ever, and then the entry of the file it
-%% opened, so that one of another kind that opened is refused. A name
-%% another process changes between the two is opened as the host opens it:
-%% a named pipe put there waits until a writer opens it, and the open's
-%% deadline kills this process, the open answering `Left(Timeout)`
-%% (word_answered/3). It tells Worker whether it holds the file, and waits
-%% for the word that its address is given out.
+%% Report Appendix E.17: it tells Worker whether it holds the file, and
+%% waits for the word that its address is given out, or that the open's time
+%% passed first, at which it closes the file and ends (word_answered/3).
 opening(Text, Owner, Worker, Fs) ->
     link(Fs),
     MonitorRef = erlang:monitor(process, Owner, [priority]),
-    case regular(Text, fun(_) -> regular_opened(Text) end) of
+    case ern_fs_open:opened(Text, read) of
         {ok, File} ->
             Worker ! {erlang:self(), opened},
-            receive go -> file_loop(File, Text, MonitorRef, infinity) end;
+            receive
+                go -> file_loop(File, Text, MonitorRef, infinity);
+                let_go -> file:close(File)
+            end;
         {error, Error} ->
             Worker ! {erlang:self(), refused, Error}
-    end.
-
-regular_opened(Text) ->
-    case file:open(Text, [read, raw, binary]) of
-        {ok, File} ->
-            case file:read_file_info(File, [raw]) of
-                {ok, #file_info{type = regular}} -> {ok, File};
-                {ok, _} -> {error, not_regular};
-                Error -> Error
-            end;
-        Error ->
-            Error
     end.
 
 %% Report Appendix E.17: the open file's requests, one at a time, in the
@@ -305,11 +286,24 @@ file_loop(File, Text, MonitorRef, Wait) ->
         file_loop(File, Text, MonitorRef, infinity)
     end.
 
-%% Report Appendix E.17: up to Count bytes of the open file from Offset,
+%% Report Appendix E.17, E.28: the bytes of the regular file the path names,
+%% read as an open file's are, from its start to its end.
+-spec read(binary()) -> {ok, binary()} | {error, not_regular | badarg | file:posix()}.
+read(Path) ->
+    case ern_fs_open:opened(Path, read) of
+        {ok, File} ->
+            Read = read_at(File, 0, ?LAST_OFFSET),
+            _ = file:close(File),
+            Read;
+        Error ->
+            Error
+    end.
+
+%% Report Appendix E.17: up to Count bytes of the file from Offset,
 %% fewer at its end and none past it, however large either is, read where
 %% they lie. The host makes room for a read's count before it reads, and
 %% refuses a read that would pass the largest offset a file may have, so
-%% the host is asked at once for no more than the open file's entry says
+%% the host is asked at once for no more than the opened file's entry says
 %% the file holds, or than ?PIECE where it states no size past the offset,
 %% and for nothing past that offset.
 %%
@@ -359,153 +353,24 @@ joined([]) -> <<>>;
 joined([Bytes]) -> Bytes;
 joined(Read) -> iolist_to_binary(lists:reverse(Read)).
 
-%% Report Appendix E.17: the source copied into the destination between two
-%% handles of this process's, as every file here is opened, the source
-%% first, so that one that cannot be read leaves the destination as it was.
-%% A destination the stat found missing is made with the source's
-%% permission bits less the program's mask, as cp(1) makes it, set before a
-%% byte is written (created/3); one it found keeps its own.
+%% Report Appendix E.17: the source, open at its start, copied into the file
+%% at Destination. A destination that names nothing is made with the
+%% source's permission bits less the program's mask, as cp(1) makes it, and
+%% has them as it is made, so that no user they refuse can open it; one
+%% that names a file keeps its own.
 %%
-%% The destination is not emptied before the copy: it is opened for
-%% reading and writing, which cuts nothing (written_over/1), copied into
-%% from its start, and cut where the copy ended (cut/2). A file copied onto
-%% itself, by one path or by two, has each byte written over itself, and
-%% keeps its content. A copy that fails midway leaves the source's bytes up
-%% to where it failed and the destination's old bytes past them, but for a
-%% destination that may not be read, whose open cut it.
-copy(Source, #file_info{mode = Mode}, Destination, Found) ->
-    case file:open(Source, [read, raw, binary]) of
-        {ok, From} ->
-            Copied = case destination_opened(Destination, Mode, Found) of
-                         {ok, To} ->
-                             closed(cut(file:copy(From, To), To), file:close(To));
-                         Error ->
-                             Error
-                     end,
-            ok = file:close(From),
-            Copied;
+%% The destination is opened without being cut, copied into from its start,
+%% and cut where the copy ended (cut/2). A file copied onto itself, by one
+%% path or by two, has each byte written over itself, and keeps its content.
+%% A copy that fails midway leaves the source's bytes up to where it failed
+%% and the destination's old bytes past them.
+copied(From, Destination) ->
+    case file:read_file_info(From, [raw]) of
+        {ok, #file_info{mode = Mode}} ->
+            done_on(ern_fs_open:opened(Destination, write, Mode band 8#777),
+                    fun(To) -> cut(file:copy(From, To), To) end);
         Error ->
             Error
-    end.
-
-%% The destination open to be written over (written_over/1): one the stat
-%% found as it is, and one it found missing made with the source's
-%% permission bits less the program's mask.
-destination_opened(Destination, _, #file_info{}) ->
-    written_over(Destination);
-destination_opened(Destination, Mode, none) ->
-    Mask = ern_os:umask(),
-    created(Destination, Mode band 8#777 band bnot Mask,
-            8#066 band bnot Mask band bnot Mode =/= 0).
-
-%% Report Appendix E.17: a file the copy makes, given Bits before a byte is
-%% written. Where the source's bits refuse other users what the mask would
-%% leave them, IsPrivate, no other user can open it before its bits are
-%% set: it is made where no other user can enter (made_privately/2). The
-%% host opens a path that ends in a separator as a directory, and the empty
-%% path as none, so such a path, or a link to one, is opened as it is, and
-%% refused there.
-created(Destination, Bits, true) ->
-    Place = linked_place(Destination, 0),
-    case Place =:= <<>> orelse binary:last(Place) =:= $/ of
-        true -> created(Destination, Bits, false);
-        false -> made_privately(Place, Bits)
-    end;
-created(Destination, Bits, false) ->
-    case written_over(Destination) of
-        {ok, To} ->
-            case file:change_mode(Destination, Bits) of
-                ok ->
-                    {ok, To};
-                Refused ->
-                    _ = file:close(To),
-                    Refused
-            end;
-        Error ->
-            Error
-    end.
-
-%% Report Appendix E.17: the place a path names, where it names a link to
-%% nothing the place the link leads to, its links followed as the host
-%% follows them, so that the file made there is the one an open through the
-%% link would make and the link stays. Past the host's depth of links the
-%% path is its own place, which the host then refuses.
-linked_place(Path, Depth) when Depth < 40 ->
-    case file:read_link_all(Path) of
-        {ok, Target} ->
-            Bytes = name_bytes(Target),
-            linked_place(case filename:pathtype(Bytes) of
-                             absolute -> Bytes;
-                             _ -> <<(filename:dirname(Path))/binary, "/", Bytes/binary>>
-                         end, Depth + 1);
-        {error, _} ->
-            Path
-    end;
-linked_place(Path, _) ->
-    Path.
-
-%% Report Appendix E.17: the file made empty in a directory of the
-%% runtime's own beside its place, which no other user can enter, opened as
-%% written_over/1 opens one, given its Bits and renamed into its place: a
-%% file another made there meanwhile is replaced, and a directory there
-%% refuses it, `NotAFile` (ern_io:host_error/2). The directory is removed,
-%% and a failure removes the file too.
-made_privately(Place, Bits) ->
-    case own_directory(filename:dirname(Place)) of
-        {ok, Directory} ->
-            New = filename:join(Directory, filename:basename(Place)),
-            Made = case written_over(New) of
-                       {ok, To} ->
-                           case moved(New, Bits, Place) of
-                               ok ->
-                                   {ok, To};
-                               Error ->
-                                   _ = file:close(To),
-                                   gone(New, Error)
-                           end;
-                       Error ->
-                           Error
-                   end,
-            _ = file:del_dir(Directory),
-            Made;
-        Error ->
-            Error
-    end.
-
-moved(New, Bits, Place) ->
-    case file:change_mode(New, Bits) of
-        ok -> file:rename(New, Place);
-        Error -> Error
-    end.
-
-%% A directory of the runtime's own in Parent, its owner's alone
-%% (ern_private_dir:made/1), named `.ern-` and sixteen hexadecimal digits
-%% drawn at random, drawn again where an entry has the name or another
-%% wrote into it as it was made, as temp_dir/1 draws one.
-own_directory(Parent) ->
-    Name = <<".ern-", (binary:encode_hex(rand:bytes(8), lowercase))/binary>>,
-    Directory = filename:join(Parent, Name),
-    case ern_private_dir:made(Directory) of
-        ok ->
-            {ok, Directory};
-        Taken when Taken =:= exists; Taken =:= held ->
-            own_directory(Parent);
-        {error, _} = Error ->
-            _ = file:del_dir(Directory),
-            Error
-    end.
-
-%% The destination opened to be written over from its start. The host
-%% refuses an open for reading and writing of a file that may not be read
-%% and of one that may not be written alike; the open for writing alone
-%% then decides, which cuts a file that may be written and refuses one
-%% that may not, cutting nothing. A destination that may not be read is no
-%% file of the source's, which was just opened for reading, so the cut
-%% loses none of the source.
-written_over(Destination) ->
-    case file:open(Destination, [read, write, raw, binary]) of
-        {error, eacces} -> file:open(Destination, [write, raw, binary]);
-        Opened -> Opened
     end.
 
 %% A copy's answer, the destination cut where the copy ended, at the
@@ -518,63 +383,16 @@ cut({ok, _} = Copied, To) ->
 cut(Error, _) ->
     Error.
 
-%% Report Appendix E.17: the host's sync of the path opened for reading, a
-%% directory in its own mode, and the close's answer where the sync's was
-%% ok.
-synced(Text, Type) ->
-    Modes = case Type of
-                regular -> [read, raw];
-                directory -> [read, raw, directory]
-            end,
-    case file:open(Text, Modes) of
-        {ok, File} ->
-            Synced = file:sync(File),
-            closed(Synced, file:close(File));
-        Error ->
-            Error
-    end.
-
-%% The answer of the work done on a file that has been closed: the work's
-%% error, or the close's, since the host may report a write's failure at the
-%% close.
-closed({error, _} = Error, _) -> Error;
-closed(_, Closed) -> unit(Closed).
-
-%% Report Appendix E.17: read, open, write and copy work on regular files,
-%% since a named pipe waits for a writer that may never come and a device
-%% may never end; a path that names nothing may be written.
-regular(Text, Then) ->
-    of_kind(Text, [regular], Then).
-
-regular_or_none(Text, Then) ->
-    of_kind(Text, [regular, none], Then).
-
-%% Report Appendix E.17: append writes a device as well, a terminal among
-%% them, since a write to it ends; a named pipe's open waits for a reader
-%% that may never come.
-appendable(Text, Then) ->
-    of_kind(Text, [regular, device, none], Then).
-
-%% Report Appendix E.17: the work Then does, given the path's stat, where
-%% the path names a file of one of the Kinds, `none` for a path that names
-%% nothing, which Then is given as `none`. One stat decides, and the work
-%% takes what it answered, so that no second answer of the host's can
-%% disagree with the first.
-of_kind(Text, Kinds, Then) ->
-    case file:read_file_info(Text, [raw]) of
-        {ok, #file_info{type = Type} = Info} ->
-            case lists:member(Type, Kinds) of
-                true -> Then(Info);
-                false -> {error, not_regular}
-            end;
-        {error, enoent} = Missing ->
-            case lists:member(none, Kinds) of
-                true -> Then(none);
-                false -> Missing
-            end;
-        Error ->
-            Error
-    end.
+%% The answer of the work done on a file just opened, which is closed after
+%% it: the open's error, the work's, or the close's, since the host may
+%% report a write's failure at the close.
+done_on({ok, File}, Work) ->
+    case {Work(File), file:close(File)} of
+        {{error, _} = Error, _} -> Error;
+        {_, Closed} -> unit(Closed)
+    end;
+done_on(Error, _) ->
+    Error.
 
 %% Report Appendix E.17: the host says "not a directory" of a path that
 %% names a regular file and of one that leads through it; the first names

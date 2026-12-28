@@ -22,7 +22,7 @@ Where no bench runs, neither does `make bench-release`: the minor's release run 
 
    The code's readers start from four listings made in that clone. `make sizes` lists each module's lines and its growth, and `make clones` the code repeated. `make restated` lists the comments that restate the report, and `make slowest` the slowest tests. `make lengths`, `make terms`, `make citations`, `make unchecked` and `make edits` are made there too, and each listing is handed to the readers whose brief starts from it, since a reader runs no `make` target.
 2. **Seven checks**, over the commit the review starts on. Once the findings are made, `make sections`, the projects' tests and `make bench` run again over the release's commit. `make load` runs again where the round changed the runtime, and `make sanitize` where it changed the helper. Dialyzer runs in the clone's full run. The checks are:
-   - `make sanitize`, the helper in C under Clang's analyzer and the sanitizers.
+   - `make sanitize`, the helper and the library in C under Clang's analyzer, and the helper under the sanitizers.
    - `make load`, the loads of [`memory_checks.md`](../memory_checks.md).
    - `make service`, a program started, stopped and started again by the host's service manager, whose launchd checks run only on a Mac, and on the first one at hand.
    - `make sections`, which names a section of the report no test cites, and names only a section of a milestone not yet built, which that milestone's item names.

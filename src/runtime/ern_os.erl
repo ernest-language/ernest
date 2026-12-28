@@ -24,7 +24,7 @@
 -module(ern_os).
 
 -export([loop/0, signal/2, locked/2, node_signaled/3, job_locked/1,
-         signal_number/1, host/0, umask/0, working_directory/0]).
+         signal_number/1, host/0, working_directory/0]).
 
 %% The most bytes of a write an `i` frame carries, the most the helper reads
 %% of its input at once, CHUNK in c_src/ern_exec.c.
@@ -1063,8 +1063,6 @@ directory_error(Directory, Name) ->
 %% host has no word for, and the environment byte for byte, since the host
 %% decodes a value that is not UTF-8 without a sign. Each value is its
 %% bytes, which Os.getEnv decodes when it is asked for.
-%% The mask the program creates files under comes in the same run, and is
-%% kept (umask/0).
 -spec host() -> {'Host', non_neg_integer(), #{binary() => binary()}}.
 host() ->
     Helper = try open([])
@@ -1075,29 +1073,8 @@ host() ->
 
 host_read(Helper) ->
     receive
-        {Helper, {data, <<"u", User:32>>}} ->
-            receive
-                {Helper, {data, <<"m", Mask:32>>}} ->
-                    persistent_term:put({?MODULE, umask}, Mask),
-                    {'Host', User, variables(Helper, #{})};
-                {Helper, {exit_status, _}} -> host_failed()
-            end;
+        {Helper, {data, <<"u", User:32>>}} -> {'Host', User, variables(Helper, #{})};
         {Helper, {exit_status, _}} -> host_failed()
-    end.
-
-%% Report Appendix E.17: the program's file mode creation mask, which the
-%% host has no word for, as the helper read it when the host was read,
-%% and read so where it has not been. It is kept for the program's life,
-%% since it is the process's own, set before the program starts, and
-%% nothing the runtime runs changes it.
--spec umask() -> non_neg_integer().
-umask() ->
-    case persistent_term:get({?MODULE, umask}, none) of
-        none ->
-            _ = host(),
-            persistent_term:get({?MODULE, umask});
-        Mask ->
-            Mask
     end.
 
 %% Report Appendix E.23, §8.5: the helper failed as the host was read,

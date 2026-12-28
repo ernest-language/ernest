@@ -17,6 +17,8 @@ lib/ernest/                      the toolchain's tree, bin/ and build/ as the re
     build/nodes/ebin/            a node's modules
     build/runtime/ebin/          the runtime's modules
     build/runtime/priv/ern_exec  the helper Os.run runs a program through
+    build/runtime/priv/ern_fs_open.so
+                                 the library Fs opens a file through
     build/stdlib/                the standard library, compiled, one .erc for each module
     build/shell/                 the shell, compiled, and ebin/, its host half
     build/libs/<name>/           each library, compiled, a root of every load path, with
@@ -91,16 +93,16 @@ The launcher needs `sh`, `readlink`, `dirname` and `iconv`, and uses `nproc` or 
 
 ## The release archive
 
-`make release` writes `build/release/ern-<version>.tar.gz`, and its checksum beside it, `ern-<version>.tar.gz.sha256`. Under `ern-<version>/` the archive holds the staged tree without the compiled helper, and beside the tree:
+`make release` writes `build/release/ern-<version>.tar.gz`, and its checksum beside it, `ern-<version>.tar.gz.sha256`. Under `ern-<version>/` the archive holds the staged tree without its two parts compiled from C, and beside the tree:
 
-- the helper's source, `ern_exec.c`;
+- their sources, `ern_exec.c`, the helper, and `ern_fs_open.c`, the library `Fs` opens a file through;
 - `install.sh`;
 - the `Makefile` of `release/`;
 - the `README.md` it installs, and the logo that README shows, under `assets/`.
 
 Each member's owner and group are 0, root's, whoever made the archive. Root's `tar` gives a file it unpacks the owner the archive names, by name first and then by number. A maker's own would give the tree to whichever user has that name or that number where root unpacks it.
 
-The archive's `make` compiles the helper with `cc`, or the `CC` given; its `make install` and `make uninstall` take `PREFIX` and `DESTDIR` as the checkout's do. Its version text says what it was made from (§11.7). At the release's tag with no uncommitted change it is the version alone. Else it is the version, `+` and the commit, with `.dirty` after it where the tree had changes. `ern_release` is compiled into the archive with that mark.
+The archive's `make` compiles the two with `cc`, or the `CC` given. It builds the library against the header `erl_nif.h` of the OTP on the `PATH`, and stops with a line that names Debian's package where that OTP has none. Its `make install` and `make uninstall` take `PREFIX` and `DESTDIR` as the checkout's do. Its version text says what it was made from (§11.7). At the release's tag with no uncommitted change it is the version alone. Else it is the version, `+` and the commit, with `.dirty` after it where the tree had changes. `ern_release` is compiled into the archive with that mark.
 
 ## Removing it
 

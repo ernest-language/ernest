@@ -23,6 +23,7 @@ What changed:
 - `ern install` of an installed package's directory without its `src` refused for that alone. A second line called the package's own `.beam` another package's: §11.9.
 - An application that an option and a package both hold refused with the way out, `leave out --libs-dir erl, or take epx out of it`, and a package that `ern install` entered called the installed package: §11.9.
 - `make install` writing the installation whole where `lib/ernest` was removed by hand and the link `bin/ern` was not. It stopped at `ln: failed to create symbolic link`, with half the tree written: §11.9.
+- `make` needing Erlang's header `erl_nif.h`, for a second part in C, the library that `Fs` opens a file through. An OTP built from source has it, and Debian and Ubuntu keep it in the package `erlang-dev`, which their `erlang` brings. Where it is missing, `make` says so: Appendix E.17.
 - `ern` starting through a link to the directory it stands in, and saying that its tree holds no build where none does, as in a checkout before `make`. Both ended in a fault of the host's boot: §11.
 - A program in a package's `examples` refused with the two commands that build it against the package, `ern build src && ern build --source-root examples --build-root examples/build --load-path build examples/hello.ern`. Three refusals each gave advice that led to the next, `use Src.Leaf` among it: §11.1, §11.5.
 - The guide's section on packages showing how a package's own examples are built and run, and where a `.ern` file that is data stands: `guide/language.md`.
@@ -36,6 +37,14 @@ What changed:
 
 - A failed `Test.equal` over two tuples, or two lists of one length, naming the first element that differs and its two values, `parity: failed: element 4: expected "even", got "odd"`. It wrote both whole, with a character to count to: Appendix E.24.
 - `differing at character 2` no longer said of two texts that share one character, as two strings share their opening quote: Appendix E.24, §11.2.
+
+### The library
+
+- `Fs.open`, `read`, `write`, `append`, `copy` and `sync` waiting for no other process to open a named pipe. One that another process puts at the path as the function opens it answers `Left(NotAFile)`. Someone who may write a directory that a program reads could stop every call of `Fs` but `close` so, until the program was started again: Appendix E.17.
+- The same functions answering `Left(Other("resource temporarily unavailable"))` at once for a file that another process holds a lease on, as a file server on Linux does. They waited until the lease was given up, with the same effect: Appendix E.17.
+- `Fs.copy` creating a file with its permission bits. It set them by the path after it had made the file. Someone who put a link there between the two gave the source's bits to a file of the program's own, such as a private key: Appendix E.17.
+- `Fs.copy` of a file onto itself always keeping its content. It emptied a file that the program may read and may write, but not both at once: Appendix E.17.
+- `Code.hashes` and `Code.docBlocks` waiting for no named pipe either: Appendix E.28.
 
 ### The library's pages
 

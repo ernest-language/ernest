@@ -78,15 +78,11 @@
  *
  * With no argument, the helper writes what the host says of the program as
  * it starts: a 'u' frame, the user it runs as in four bytes, big-endian,
- * which the host has no word for; an 'm' frame, its file mode creation
- * mask in four bytes, big-endian, which the host has no word for either
- * and which Fs.copy takes from a new file's mode (Appendix E.17); then its
- * environment, which it inherited as exec passes it, byte for byte, a 'v'
- * frame for each variable, NAME=VALUE; and an 'x' frame. Report Appendix
- * E.23: the runtime reads the program's environment so, since the host
- * decodes a value that is not UTF-8 without a sign, and its user and its
- * mask in the same run, so that no program starts the helper twice for
- * them.
+ * which the host has no word for; then its environment, which it
+ * inherited as exec passes it, byte for byte, a 'v' frame for each
+ * variable, NAME=VALUE; and an 'x' frame. Report Appendix E.23: the runtime
+ * reads the program's environment so, since the host decodes a value that
+ * is not UTF-8 without a sign.
  *
  * With the arguments `signal`, a signal's number and a process number, the
  * helper sends that process the signal and exits 0 where it was sent, 1
@@ -1235,15 +1231,7 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
     if (argc < 2) {
         char **variable;
-        mode_t mask = umask(0);
-        uint32_t mask_bits = (uint32_t)mask;
-        unsigned char mask_bytes[4] = {
-            (unsigned char)(mask_bits >> 24), (unsigned char)(mask_bits >> 16),
-            (unsigned char)(mask_bits >> 8), (unsigned char)mask_bits
-        };
-        umask(mask);
         user_frame();
-        frame('m', mask_bytes, sizeof mask_bytes);
         for (variable = environ; *variable != NULL; variable++)
             frame('v', (const unsigned char *)*variable, strlen(*variable));
         frame('x', (const unsigned char *)"\0\0\0\0", 4);

@@ -73,7 +73,17 @@ ERNEST_SOURCES = $(or $(shell sh tools/tracked.sh && \
 # would pass either, so that a test meets such a defect where it is made.
 EXEC = build/runtime/priv/ern_exec
 
-all: $(EXEC)
+# The library through which Fs opens a file (report Appendix E.17), written
+# in C since the host's own open waits for another process at a named pipe.
+# The host loads it, so it is built against the host's own headers, which
+# Debian keeps in a package of their own. macOS builds such a library as a
+# bundle whose names the host gives as it loads it.
+FS_OPEN = build/runtime/priv/ern_fs_open.so
+HOST_HEADERS = $(shell erl -noshell \
+	-eval 'io:put_chars([code:root_dir(), "/usr/include"]), halt().')
+LOADED = $(if $(filter Darwin,$(shell uname)),-bundle -undefined dynamic_lookup,-shared)
+
+all: $(EXEC) $(FS_OPEN)
 	@$(MAKE) $(SIDE_BY_SIDE) -O beams
 	@$(MAKE) -s manual
 
@@ -112,6 +122,13 @@ build/%.beam: src/$$(subst /ebin/,/,$$*).erl VERSION
 $(EXEC): src/runtime/c_src/ern_exec.c
 	@mkdir -p $(dir $@)
 	$(CC) -std=c99 -pedantic -O2 -D_FORTIFY_SOURCE=2 -Wall -Wextra -Wshadow -Werror -o $@ $<
+
+$(FS_OPEN): src/runtime/c_src/ern_fs_open.c
+	@mkdir -p $(dir $@)
+	@test -f "$(HOST_HEADERS)/erl_nif.h" || { echo "make: this Erlang/OTP has no erl_nif.h," \
+	  "which Debian and Ubuntu keep in the package erlang-dev"; exit 1; }
+	$(CC) -std=c99 -pedantic -O2 -D_FORTIFY_SOURCE=2 -Wall -Wextra -Wshadow -Werror -fPIC \
+	  $(LOADED) -isystem "$(HOST_HEADERS)" -o $@ $<
 
 # The standard library written in Ernest: src/stdlib/ compiled by ern build
 # into build/stdlib, where the checker reads its interfaces and a run loads
@@ -264,9 +281,9 @@ uninstall:
 	@sh tools/install.sh uninstall "$(DESTDIR)" "$(PREFIX)"
 
 # The release archive, build/release/ern-$(VERSION).tar.gz: the tree make
-# install stages, the helper as its C source, which the archive's own make
-# compiles where it is installed, and a Makefile and a README of its own
-# from release/ (docs/design/install.md).
+# install stages, its two parts in C as their sources, which the archive's
+# own make compiles where it is installed, and a Makefile and a README of
+# its own from release/ (docs/design/install.md).
 release: all
 	@sh tools/install.sh release build/release $$(cat VERSION)
 
@@ -716,8 +733,11 @@ SANITIZE = $(HERE)/build/sanitize
 sanitize: all
 	@command -v clang > /dev/null || { echo "make sanitize: no clang found; the helper's" \
 	  "analysis and its sanitizers run under it"; exit 2; }
-	@found=$$(clang --analyze -Xclang -analyzer-output=text -std=c99 -o /dev/null \
-	  src/runtime/c_src/ern_exec.c 2>&1); test -z "$$found" || { echo "$$found"; exit 1; }
+	@for f in ern_exec ern_fs_open; do \
+	  found=$$(clang --analyze -Xclang -analyzer-output=text -std=c99 -isystem "$(HOST_HEADERS)" \
+	    -o /dev/null src/runtime/c_src/$$f.c 2>&1); \
+	  test -z "$$found" || { echo "$$found"; exit 1; }; \
+	done
 	@rm -rf $(SANITIZE) && mkdir -p $(SANITIZE)
 	@trap 'rm -f $(EXEC); $(MAKE) -s $(EXEC)' EXIT; \
 	  clang -std=c99 -pedantic -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined \

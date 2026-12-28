@@ -16,7 +16,8 @@ FROM docker.io/library/erlang:29.1.2.0-slim@sha256:120ef68687ba6baee90e3c853192e
 # make install from the unpacked archive, under /usr/local: `ern` on PATH,
 # the standard library, Ernest's libraries and share/doc/ernest, its
 # examples among it. make and a C compiler build the helper Os.run runs a
-# program through, and go once it is built.
+# program through and the library Fs opens a file through, against the
+# image's own Erlang headers, and go once they are built.
 RUN --mount=type=bind,source=ern.tar.gz,target=/tmp/ern.tar.gz \
     apt-get update \
  && apt-get install -y --no-install-recommends make gcc libc6-dev \

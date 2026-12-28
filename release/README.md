@@ -12,7 +12,7 @@
 
 ## Installing
 
-From the archive. Ernest is tested on Linux, where a node needs a kernel of 5.3 or later; on macOS the same steps are expected to work. It needs Erlang/OTP 29 on your `PATH`, GNU make, and a C compiler; on Debian and Ubuntu the last two are the packages `make` and `gcc`. The compiler is for the one part of Ernest in C, the helper that runs another program for `Os.run`.
+From the archive. Ernest is tested on Linux, where a node needs a kernel of 5.3 or later; on macOS the same steps are expected to work. It needs Erlang/OTP 29 on your `PATH` with its C headers, GNU make, and a C compiler; on Debian and Ubuntu the last two are the packages `make` and `gcc`. The compiler is for the two parts of Ernest in C, the helper that runs another program for `Os.run` and the library that opens a file for `Fs`.
 
 The `erlang` package of Debian and Ubuntu is older than 29, so OTP comes from a version manager such as kerl, or from its source at [erlang.org/downloads](https://www.erlang.org/downloads). The source is built with `./configure`, `make` and `sudo make install`, with the packages `libncurses-dev` and `libssl-dev` there for the headers its `configure` wants.
 
