@@ -637,6 +637,11 @@ export fn connectTls(host : String,
 /// answers `Left(Closed)` before a read does, what had arrived and the socket
 /// had not taken is lost, and over TLS so is the piece that the host takes
 /// ahead. The bytes the socket holds are still read.
+///
+/// `Left(Closed)` does not say that the far end sent no more. Over TLS too, a
+/// read answers it for a connection that someone on the network between cut, as
+/// for one that the far end closed. A program that must know that a message is
+/// whole reads a length sent before the message, or a mark that ends it.
 export fn read(socket : Address(SocketMsg), ms : Int) : Either(Io.Error, Bytes) =
     closedOrTimedOut(takeLimited(socket, fn(reply) = Read(=ms, =reply)), ms)
 

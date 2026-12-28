@@ -44,6 +44,7 @@ What each function does is as before, and its page says more.
 - `Fs.write`: a write that fails partway leaves the beginning of the new bytes and nothing of the old: Appendix E.17.
 - `Fs.makeTempDir`: a function that removes a directory with what it holds: Appendix E.17.
 - `Tcp.read`: over TLS, what arrived just before the far end's reset may be lost. The report had promised it: Appendix E.18.
+- `Tcp.read`: over TLS, a connection that someone on the network cut is read as one that the far end closed, `Left(Closed)`, so a message carries its length or a mark that ends it: Appendix E.18.
 - `Tcp.close`: a socket cannot end its sending side alone, and what that costs a far end that reads to the connection's end: Appendix E.18.
 - `Tcp.remote`: it does not wait for a handshake, and answers `Left(Closed)` where one has failed. A certificate's or a key's file that could not be read is read again at each handshake: Appendix E.18.
 - `Os.start`: the program has the ambient capabilities `ern` was started with, and a process it put in another group is not killed with it: Appendix E.23.

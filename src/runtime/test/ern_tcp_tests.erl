@@ -6199,6 +6199,29 @@ read_after_reset(Server, Kind) ->
            end),
     ern_waits:wait(read).
 
+%% report Appendix E.18: over TLS a connection that ends without the far
+%% end's `close_notify` alert is read as one that ends with it: a far end
+%% sends 20000 bytes and closes its connection with no alert, and the reads
+%% answer every byte and then `Left(Closed)`, as they do in
+%% tls_read_before_the_close_test, whose far end sends the alert. Written with
+%% the sentence; the host read so before
+tls_close_without_its_alert_test() ->
+    #{server := Server} = pki(),
+    Self = self(),
+    ok = quietly(
+           fun() ->
+               {'Right', Listener} = listener_of(tls, Server),
+               {'Right', Port} = port(Listener),
+               FarEnd = python_end(Port, tls, later, 20000),
+               {'Right', Socket} = accept(Listener, 5000),
+               _ = python_connected(FarEnd),
+               Self ! {closed, python_go(FarEnd)},
+               {Pieces, Last} = reads(Socket),
+               Self ! {read, {iolist_size(Pieces), Last}}
+           end),
+    ?assertEqual(<<"closed">>, ern_waits:wait(closed)),
+    ?assertEqual({20000, {'Left', 'Closed'}}, ern_waits:wait(read)).
+
 %% report Appendix E.18: a write of no bytes answers as any write does and
 %% sends nothing, over TLS no record: between writes of "a" and "b" it
 %% answers `Right(Unit)`, and a far end reading the connection's own bytes
