@@ -116,7 +116,8 @@ listing, no type of the standard library's, not the form's version and not the p
   The help names the literal and says `write 1.0` (§11.5).
 - **414. The refusal of one application held twice names a remedy** (#196). Where one of the two
   stands under `--libs-dir` alone, the refusal says to leave that option out, as `--load-path`'s
-  does (§11.9).
+  does (§11.9). It calls a package that `ern install` entered "the named package", where the
+  reader has named none. It says "the installed package" there.
 - **415. `ern install` says that it replaced a package of the same version** (#190). It writes its
   line where another version stood, and nothing where the version is the same and the contents are
   not (§11.9).
@@ -139,7 +140,8 @@ listing, no type of the standard library's, not the form's version and not the p
   service manager* shows it, by `Os.run` of `ulimit -n` in `sh`.
 - **422. Stopping a process that may have ended** (#182). The guide's *`monitor` and `Down`* shows
   the form: monitor it, send it the message, and wait for its `Down`, which comes at once where it
-  had ended.
+  had ended. Beside it stands the form for a process that answers and lives on: its answer comes to
+  an adapted address, and one `receive` takes the answer or the `Down`, whichever comes first.
 - **423. A `<-` block whose steps fail with different types** (#178). The guide's *Handle failure*
   shows how it is written, each step's error put in words by `Either.mapLeft`.
 - **424. Memory a foreign value holds** (#188). §10 says that what a value of a foreign type holds
