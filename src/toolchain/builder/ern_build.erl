@@ -10,9 +10,9 @@
 %% and are not, so a change to them recompiles nothing.
 -module(ern_build).
 
--export([compile/4, compile_in_memory/5, no_source_said/3, started_said/4, packages_built/4,
-         held_another/4, verbose/2, unsaid/1, is_saying/1, saying/1, package_said/2,
-         modules_of/4, hiding/6, hidden_library/3, library_modules/1, taken_from/2,
+-export([compile/4, compile_in_memory/5, against_package/3, no_source_said/3, started_said/4,
+         packages_built/4, held_another/4, verbose/2, unsaid/1, is_saying/1, saying/1,
+         package_said/2, modules_of/4, hiding/6, hidden_library/3, library_modules/1, taken_from/2,
          form_hiding/5, taken_hiding/5, outside_package/3, form_out_of_place/3,
          found_out_of_place/4, installed_ending/2, library_name/1, compiled_in_order/3,
          module_of/2, module_of/3, shape/2, parse_all/3, source_module/4, order/2,
@@ -103,7 +103,8 @@ compile_given(Job, Options, Path, ErrorDevice) ->
     end,
     %% report §11.9: the line said where a module of the root package does
     %% not compile and its manifest names a release of an earlier minor
-    {Status, _, _, _} = built_tree(Job, Given, Roots, load_path(with_built(Options, Built)),
+    {Status, _, _, _} = built_tree(Job, Given, Roots,
+                                   built_in(Job, Options, load_path(with_built(Options, Built))),
                                    Emit, proplists:get_value(written_earlier, Options, none),
                                    ErrorDevice, Say),
     max(PackagesStatus, Status).
@@ -132,11 +133,53 @@ compile_given_in_memory(Job, Options, Given, ErrorDevice, Reading) ->
                           end,
     {SourceRoot, BuildRoot, _} = Roots = roots_of(Options, Path, IsDirectory),
     started_said(Options, SourceRoot, BuildRoot, Say),
-    {Status, Compiled, _, _} = built_tree(Job, Given, Roots, load_path(Options),
+    {Status, Compiled, _, _} = built_tree(Job, Given, Roots,
+                                          built_in(Job, Options, load_path(Options)),
                                           {memory, Reading(Say)},
                                           proplists:get_value(written_earlier, Options, none),
                                           ErrorDevice, Say),
     {Status, Compiled}.
+
+%% The load path of the job Job, which compiles sources, with the project it
+%% read as its root package, where it read one (against_package/3).
+built_in(Job, Options, LoadPath) ->
+    case proplists:get_value(root_package, Options, none) of
+        none -> LoadPath;
+        Dir -> LoadPath#load_path{built_in = {Job, Dir}}
+    end.
+
+%% Report §11.1, §11.5: the commands that build Path, a source or a
+%% directory of the package in the directory Dir that stands beside its
+%% `src`, against the package's modules, the last for the job Job, `ern
+%% build` or `ern doc`, each as it is given in Dir: `ern build src && ern
+%% build --source-root examples --build-root examples/build --load-path
+%% build examples/hello.ern`. The source root is the directory at the
+%% package's top that Path is or stands under, and a file at the top has
+%% none. None where Dir holds no `src`, where Path stands in none of the
+%% package's own directories beside it, and where a path holds a character
+%% the job escapes (ern_job:command_word/1).
+-spec against_package(string(), file:filename(), file:filename()) -> string() | none.
+against_package(Job, Path, Dir) ->
+    Relative = ern_job:relative(ern_job:absolute(Path), Dir),
+    IsBeside = Relative =/= outside andalso filelib:is_dir(filename:join(Dir, "src"))
+        andalso not lists:member(hd(filename:split(Relative)), [".", "src", "build", "lib"]),
+    case IsBeside of
+        true ->
+            Top = hd(filename:split(Relative)),
+            Roots = case filelib:is_dir(filename:join(Dir, Top)) of
+                        true -> [{"--source-root ", Top}, {"--build-root ", Top ++ "/build"}];
+                        false -> []
+                    end,
+            Words = [{Option, ern_job:command_word(Given)}
+                     || {Option, Given} <- Roots ++ [{"--load-path ", "build"}, {"", Relative}]],
+            case lists:keymember(none, 2, Words) of
+                true -> none;
+                false -> lists:append(["ern build src && ", Job
+                                       | [" " ++ Option ++ Word || {Option, Word} <- Words]])
+            end;
+        false ->
+            none
+    end.
 
 %% Report §11.1: the source root and the build root of a build of Path, a
 %% directory or a file, and whether an option gave the source root.
@@ -2554,9 +2597,10 @@ checked(#build_module{namespace = Namespace, declarations = Declarations, shorte
                          OutOfReach = ern_resolve:out_of_reach(Diagnostic, Namespace, Resolved,
                                                                IsNamespace, AtRoot, module),
                          Helped = equality_hinted(compare_hinted(OutOfReach, Took), Took),
-                         stale_ended(lowercase_hinted(unknown_hinted(Helped, Took, AtRoot,
-                                                                     {Beginnings, EndingIn},
-                                                                     Asked),
+                         Hint = unknown_hinted(Helped, Took, AtRoot, {Beginnings, EndingIn},
+                                               Asked),
+                         stale_ended(lowercase_hinted(package_hinted(Hint, Namespace, SourceRoot,
+                                                                     LoadPath),
                                                       Namespace, Took, Beginnings),
                                      Namespace, SourceRoot, LoadPath)
                      end,
@@ -2609,6 +2653,41 @@ refused_once(Diagnostics) ->
           ern_diagnostic:diagnostic().
 unknown_hinted(Diagnostic, Took, IsFound, Near, LoadPath) ->
     nearest_hinted(found_nowhere(library_hidden(Diagnostic, Took), IsFound, Near, LoadPath)).
+
+%% Report §11.5: Diagnostic, of the module Namespace, a module found nowhere
+%% that is the root package's own, where the module stands in the package
+%% beside its `src`, with the help that gives the commands that build it
+%% against the package (against_package/3), in place of a help that writes
+%% the `use` of a module by its path from the package's directory, under
+%% `Src`, which no build of the package compiles; refused once, since one
+%% build mends each. The commands name the source, or the source root where
+%% that is not the package's directory. Any other diagnostic as it is.
+package_hinted(#diagnostic{code = 'unknown-module', unknown_namespace = [First | _],
+                           use_target = Target} = Diagnostic,
+               Namespace, SourceRoot, #load_path{built_in = {Job, Dir}}) ->
+    IsAtPackage = ern_job:absolute(SourceRoot) =:= Dir,
+    IsPackages = is_package_module([First], Dir)
+        orelse IsAtPackage andalso Target =/= undefined andalso hd(Target) =:= 'Src',
+    Given = case IsAtPackage of
+                true -> source_file(Namespace, SourceRoot);
+                false -> SourceRoot
+            end,
+    case IsPackages andalso against_package(Job, Given, Dir) of
+        [_ | _] = Commands ->
+            Diagnostic#diagnostic{help = "`" ++ Commands
+                                      ++ "` builds it against the package's modules",
+                                  use_target = undefined, found_nowhere = First};
+        _ ->
+            Diagnostic
+    end;
+package_hinted(Diagnostic, _Namespace, _SourceRoot, _LoadPath) ->
+    Diagnostic.
+
+%% Whether the `src` of the package in the directory Dir holds a module at
+%% Namespace or under it.
+is_package_module(Namespace, Dir) ->
+    Path = filename:join([Dir, "src", ern_namespace:module_path(Namespace)]),
+    ern_job:is_source(Path ++ ".ern") orelse filelib:is_dir(Path).
 
 %% Report §11.5: Diagnostic, a refusal that needs an order of another
 %% module's type that has none, with the help that names where to give it
@@ -3181,7 +3260,7 @@ dependency_interface(User, Dependency, Interfaces,
                              none ->
                                  {Cause, Text} = Error,
                                  [Missing, ern_job:shown(Erc), ": ", Text,
-                                  compile_advice(Reader, Dependency, SourceRoot,
+                                  compile_advice(Reader, User, Dependency, SourceRoot,
                                                  DependencyRoots, Cause)];
                              Cycle ->
                                  module_cycle(Cycle, fun(Namespace) ->
@@ -3250,19 +3329,40 @@ is_this_build(Chunk) ->
 %% none, since no command is known to make the form. Report §11.9: a module
 %% at a named package's namespace is compiled by the build of the root
 %% package, and not alone, by `ern install` where the root package is the
-%% installation's.
-compile_advice(shell, _Dependency, _SourceRoot, _LoadPath, _Cause) ->
+%% installation's; and a module of the root package's own that User, which
+%% stands beside the package's `src`, names under `Src` is built by its own
+%% name alone (own_advice/4).
+compile_advice(shell, _User, _Dependency, _SourceRoot, _LoadPath, _Cause) ->
     "";
-compile_advice({build, _}, Dependency, SourceRoot, #load_path{named = Named}, Cause) ->
-    case package_at(ern_namespace:module_path(Dependency), Named) of
-        none when Cause =:= another_build ->
+compile_advice({build, _}, User, Dependency, SourceRoot, #load_path{named = Named} = LoadPath,
+               Cause) ->
+    case {package_at(ern_namespace:module_path(Dependency), Named),
+          own_advice(User, Dependency, SourceRoot, LoadPath)} of
+        {none, [_ | _] = Advice} ->
+            Advice;
+        {none, none} when Cause =:= another_build ->
             compiles_again(Dependency);
-        none ->
+        {none, none} ->
             Source = source_file(Dependency, SourceRoot),
             ["; ern build compiles " ++ ern_job:shown(Source) || ern_job:is_source(Source)];
-        #named_package{installation = true} -> "; ern install builds it";
-        #named_package{} -> "; ern build builds it"
+        {#named_package{installation = true}, _} -> "; ern install builds it";
+        {#named_package{}, _} -> "; ern build builds it"
     end.
+
+%% Report §11.1: the advice for `Src.Leaf`, which a module beside the
+%% package's `src` names from the package's directory as its source root:
+%% the name the package builds the module by, and the commands that build
+%% User against it (against_package/3); none for any other module.
+own_advice(User, ['Src' | [_ | _] = Own], SourceRoot, #load_path{built_in = {Job, Dir}}) ->
+    case ern_job:absolute(SourceRoot) =:= Dir andalso is_package_module(Own, Dir)
+        andalso against_package(Job, source_file(User, SourceRoot), Dir) of
+        [_ | _] = Commands ->
+            "; name it " ++ ern_namespace:text(Own) ++ ", and build with " ++ Commands;
+        _ ->
+            none
+    end;
+own_advice(_User, _Dependency, _SourceRoot, _LoadPath) ->
+    none.
 
 %% The advice for a dependency's .erc that holds another module, as the
 %% job that reads it gives it (held_another/4).

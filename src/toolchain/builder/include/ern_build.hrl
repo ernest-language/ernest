@@ -63,10 +63,14 @@
 %% (ern_package:installed_versions/0, ern_build:installed_ending/2), none
 %% for any other job; and the source root of a build or of `ern doc`,
 %% `stale_under`, to which a compiled module that is stale is no module
-%% (ern_build:is_stale/3), or none. ern_build makes and reads it (load_path/1,
-%% looked_in/3); no other module looks inside it.
+%% (ern_build:is_stale/3), or none; and `built_in`, the name of a job that
+%% compiles sources and the directory of the project it read as its root
+%% package, `{Job, Dir}`, by which a refusal of one of that package's own
+%% modules names the commands that build against it
+%% (ern_build:against_package/3), or none. ern_build makes and reads it
+%% (load_path/1, looked_in/3); no other module looks inside it.
 -record(load_path, {roots = [], named = [], given_alone = [], root_ebin = none, own = [],
-                    versions_installed = none, stale_under = none}).
+                    versions_installed = none, stale_under = none, built_in = none}).
 
 %% A compiled module a job takes (report §11.1, §11.2): its namespace, its
 %% file and the modules its compiled form records that it depends on, which

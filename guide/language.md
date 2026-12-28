@@ -3155,6 +3155,22 @@ total: Some(5)
 
 Where the new loop's state has another type, a lambda at `next` makes the new state from the old, `Upgrade(next = fn(total) = countBoth(total, 0))`. A process keeps its mailbox type for life, so a server whose message type changes is a new process of the new build, started from the old one's state. The old process gives up its state by answering a request of its own protocol, or by writing it to a file the new process reads, as the store does in §8.2, *The program's end*. The clients are then given the new process's address, or find it again as a service.
 
+An adapted address (§5.5) that takes a function of the state alone gets the state out after the message type has changed:
+
+```ernest
+type CounterMsg = Inc(Int) | Get(Reply(Int)) | Upgrade(next : (Int) -> Unit receiving CounterMsg)
+
+fn handoff(counter : Address(CounterMsg)) : Address((Int) -> Unit) =
+    adapted(counter, fn(give : (Int) -> Unit) = Upgrade(next = give))
+
+fn stateOf(old : Address((Int) -> Unit)) : Int =
+    Address.callForever(old, fn(reply) = fn(total) = answer(reply, total))
+```
+
+The type of `handoff(counter)` does not name `CounterMsg`. So a program that made this address before a reload can still send to it after the reload has changed `CounterMsg`. `Upgrade` takes the function that is sent, since a function that receives nothing fits wherever one with a mailbox type is expected (§4.2).
+
+`stateOf` sends a function that answers the total and returns, which ends the old counter. The new counter starts from that total, `spawn(fn() = count(total))`. The call has no deadline, since an answer that came after the deadline would be dropped, and the total lost with it. A change to the type of the state changes the type of the address too. Where such a change may come, `handoff` gives the state in a type that stays, such as a list of pairs.
+
 On a peer, the move is made at the peer's own prompt, from a shell attached to it (§9.2). Its inputs run on the peer. `:reload`, or `:load` for a module the peer does not hold, sends the new build's source there as text, which the peer compiles as its own. A function of the new build called at that prompt runs `Code.running` on the peer and sends each counter its `Upgrade` there, so no function value crosses in a message (§8.3). Take a counter of the first build of `examples/upgrade` on the peer `b`, which lists the operator's node `ops`. The second build's `moved` moves the counters of `b` and answers how many. The deployment guide's §6.3 shows the session: `:reload` at `b`'s prompt, and `Counter.moved()` answering `1 : Int` and then `0 : Int`.
 
 `b`'s build holds `Counter`, so `:reload` compiles the second build there as the module's next version, including `countAloud`, which `b` never had. `count`'s message type is the same in both builds, so `Code.running(count)` in `moved` lists the counter `b`'s build started. `Code.running(count)` would list the counter after a fix in `count` or in a function `count` calls, too. After a change to `CounterMsg` it would not, since nothing of the new type can be sent to the counter (report Appendix E.28).
@@ -3496,7 +3512,7 @@ The tools are one command, `ern`, and a mode for Emacs. `ern --help` lists the j
 ### 9.1 Building
 
 - `ern build hello.ern` compiles one module to `hello.erc`, beside it.
-- `ern build --build-root build src` compiles every module under `src` in dependency order, mirroring the tree into `build`. A module is compiled again only where report §11.1 says, as when its source changed or an *interface* it uses changed. An interface is what a module exports, with its types. A `.erc` whose source is gone is removed.
+- `ern build --build-root build src` compiles every module under `src` in dependency order, mirroring the tree into `build`. A module is compiled again only where report §11.1 says, as when its source changed or an *interface* it uses changed. An interface is what a module exports, with its types. A `.erc` whose source is gone is removed. Every `.ern` file under the directory is a module. One that is data, as a program's input or a template is, stands in a directory whose name begins with a dot, `src/.data`, which `ern build`, `ern doc` and `ern format` pass over (report §11.1).
 - `--source-root dir` names the directory a module's namespace is read from, as §7.1 describes.
 - `--load-path dir` adds compiled modules from outside the tree, such as a build of the program's own modules made elsewhere, and may be given more than once. A library other than the toolchain's libraries is a package (§9.6). The toolchain's libraries, report Appendix G, are on the load path already, after every directory `--load-path` adds.
 - `--emit-erl` writes the Erlang the module compiles to, for reading.
@@ -3711,6 +3727,25 @@ to be or not
 ```
 
 `--package-dir dir`, of `ern run`, `ern test` and `ern shell`, names the root package in place of the directory the job is started in. A program installed on a machine is started so: its launcher, or its service manager's unit, names the directory that holds its `package.conf` and its `lib` (the deployment guide's [section 1.5](deployment.md#15-under-a-service-manager)). `ern build` and `ern doc` take no `--package-dir`, and are started in the package: `ern build: chart/src stands in the package chart, which ern build did not read; start it in chart: ern build src`. From a directory that holds several packages, `ern build .`, `ern doc .` and `ern test .` are refused the same way, `. holds the package chart`, since each package is built and tested from its own directory.
+
+**A package's own examples.** The programs in a package's `examples` stand beside its `src` and are no modules of the package. They are built in the package's directory, against the package's build and into a build root of their own. An example of `leaf`:
+
+```ernest
+// leaf-1.2.0/examples/hello.ern  (namespace Hello)
+export fn main() : Unit =
+    Io.println(String.join(Leaf.words("hello hello world"), " "))
+```
+
+```console
+$ cd leaf-1.2.0
+$ ern build src
+$ ern build --source-root examples --build-root examples/build --load-path build examples
+$ ern run --load-path build examples/build/hello.erc
+hello world
+$ cd ..
+```
+
+`--load-path build` is where the job finds `Leaf`, and without it `ern build examples` is refused with these commands in its help.
 
 **A package worked on beside its program.** Its checkout is linked under the project's `lib` at the package's name, in place of the unpacked package. Here a copy of the package made above stands in for the checkout:
 

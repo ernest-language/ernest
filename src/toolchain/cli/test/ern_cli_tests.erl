@@ -19491,10 +19491,11 @@ streams_in(Dir, Args) ->
 %% report §11.1, §11.4, §11.9: `ern build` and `ern doc` given no
 %% `--source-root` and started outside any package refuse a source path that
 %% stands in a package, with the directory to start in and the command
-%% there: its `src`, a file, the package's own directory, and a file its
-%% `src` does not hold; started under the package's directory, its path is
-%% written whole. `--source-root` says what is meant, and `ern doc` takes
-%% a `.erc` in any package
+%% there: its `src`, a file, the package's own directory, and, for a file
+%% its `src` does not hold, the two that build it against the package;
+%% started under the package's directory, its path is written whole.
+%% `--source-root` says what is meant, and `ern doc` takes a `.erc` in any
+%% package
 unread_package_source_test_() ->
     {timeout, 60, fun unread_package_source/0}.
 
@@ -19505,14 +19506,17 @@ unread_package_source() ->
     Refused = fun(Job, Path, Package, There) ->
                   {1, <<>>, iolist_to_binary(["ern ", Job, ": ", Path, " stands in the package ",
                                               Package, ", which ern ", Job, " did not read;"
-                                              " start it in ", Package, ": ern ", Job, " ", There,
-                                              "\n"])}
+                                              " start it in ", Package, ": ", There, "\n"])}
               end,
+    InSrc = fun(Job, Given) -> ["ern ", Job, " ", Given] end,
     [begin
          [?assertEqual(Refused(Job, Path, "app", There), streams_in(Dir, [Job, Path]))
-          || {Path, There} <- [{"app/src", "src"}, {"app/src/app.ern", "src/app.ern"},
-                               {"app", "src"}, {"app/examples/demo.ern", "examples/demo.ern"}]],
-         ?assertEqual(Refused(Job, ".", App, "src"),
+          || {Path, There} <- [{"app/src", InSrc(Job, "src")},
+                               {"app/src/app.ern", InSrc(Job, "src/app.ern")},
+                               {"app", InSrc(Job, "src")},
+                               {"app/examples/demo.ern",
+                                against_package(Job, "examples/demo.ern")}]],
+         ?assertEqual(Refused(Job, ".", App, InSrc(Job, "src")),
                       streams_in(filename:join(App, "src"), [Job, "."]))
      end || Job <- ["build", "doc"]],
     ?assertEqual([], filelib:wildcard(filename:join(App, "src/*.{erc,md}"))),
@@ -19521,6 +19525,74 @@ unread_package_source() ->
                                   "app/examples/demo.ern"])),
     {0, Page, <<>>} = streams_in(Dir, ["doc", "app/build/app.erc"]),
     ?assertMatch(<<"# Ernest module App\n", _/binary>>, Page).
+
+%% The commands that build or document Given, under the package's
+%% `examples`, against the package.
+against_package(Job, Given) ->
+    "ern build src && ern " ++ Job ++ " --source-root examples --build-root examples/build"
+        " --load-path build " ++ Given.
+
+%% report §11.1, §11.5: a source that stands beside a package's `src` and
+%% names the package's module is refused with the commands that build it
+%% against the package, whichever way it is built: started in its own
+%% directory, in the package's, a file and its directory, for `ern build`
+%% and `ern doc`; and one that names the module under `Src`, as the
+%% package's directory holds it, with its name in the package too. The
+%% commands, run, build it. A file at the package's top needs no source
+%% root. A regression test: each refusal's advice led to the next, `use
+%% Src.Leaf` among it, which no build of the package compiles
+beside_src_test_() ->
+    {timeout, 60, fun() -> in_directory(tmp(), fun beside_src/0) end}.
+
+beside_src() ->
+    {ok, Dir} = file:get_cwd(),
+    write(".", "package.conf", manifest_of([])),
+    write(".", "src/bs_leaf.ern", "export fn greeting() : String =\n    \"hello\"\n"),
+    write(".", "src/bs_leaf/deep.ern", "export fn one() : Int =\n    1\n"),
+    Main = "export fn main() : Unit = {\n    Io.println(BsLeaf.greeting());\n"
+        "    Io.println(BsLeaf.greeting())\n}\n",
+    write(".", "examples/hello.ern", Main),
+    write(".", "examples/used.ern", ["use Src.BsLeaf\n\n", Main]),
+    write(".", "examples/nested.ern", "export fn two() : Int =\n    Deep.one()\n"),
+    in_directory("examples", fun() ->
+        [?assertEqual(refusal(Job, ["hello.ern stands in the package ", Dir, ", which ern ", Job,
+                                    " did not read; start it in ", Dir, ": ",
+                                    against_package(Job, "examples/hello.ern")]),
+                      said([Job, "hello.ern"])) || Job <- ["build", "doc"]]
+    end),
+    Unknown = fun(File, Name, Shown, Commands) ->
+                  {1, iolist_to_binary([File, ": [unknown-module] no module ", Name,
+                                        " under the source root or on the load path\n", Shown,
+                                        "  | = help: `", Commands,
+                                        "` builds it against the package's modules\n\n"])}
+              end,
+    Hello = "1 | export fn main() : Unit = {\n2 |     Io.println(BsLeaf.greeting());\n"
+        "  |                ^^^^^^^^^^^^^^^\n",
+    [?assertEqual(Unknown("examples/hello.ern:2:16", "BsLeaf", Hello,
+                          against_package(Job, "examples/hello.ern")),
+                  said([Job, "examples/hello.ern"])) || Job <- ["build", "doc"]],
+    {1, Whole} = said(["build", "examples"]),
+    ?assertMatch({_, _}, binary:match(Whole, iolist_to_binary(["= help: `",
+                                                               against_package("build", "examples"),
+                                                               "` builds it"]))),
+    ?assertEqual(Unknown("examples/nested.ern:2:5", "Deep",
+                         "1 | export fn two() : Int =\n2 |     Deep.one()\n  |     ^^^^^^^^\n",
+                         against_package("build", "examples/nested.ern")),
+                 said(["build", "examples/nested.ern"])),
+    [?assertEqual(refusal("build", ["no module Src.BsLeaf, which Examples.Used names:"
+                                    " src/bs_leaf.erc: no such file or directory; name it BsLeaf,"
+                                    " and build with ",
+                                    against_package("build", "examples/used.ern")]),
+                  said(["build" | Given]))
+     || Given <- [["examples/used.ern"], ["--source-root", ".", "examples/used.ern"]]],
+    [?assertEqual({0, <<>>}, said(tl(string:lexemes(Command, " "))))
+     || Command <- string:split(against_package("build", "examples/hello.ern"), " && ")],
+    ?assertEqual({0, <<"hello\nhello\n">>},
+                 said(["run", "--load-path", "build", "examples/build/hello.erc"])),
+    write(".", "top.ern", Main),
+    Top = "ern build src && ern build --load-path build top.ern",
+    ?assertEqual(Unknown("top.ern:2:16", "BsLeaf", Hello, Top), said(["build", "top.ern"])),
+    ?assertEqual({0, <<>>}, said(["build", "--load-path", "build", "top.ern"])).
 
 %% report §11.1, §11.2, §11.4: in a root package too, a path that stands in
 %% a package beneath it that the job did not read is refused, the package

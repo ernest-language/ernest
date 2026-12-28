@@ -20,6 +20,10 @@
 -include_lib("builder/include/ern_build.hrl").
 -include_lib("builder/include/ern_page.hrl").
 
+%% Report §11.4: the columns a manual page has for a code block's line, 80
+%% but the 11 that `man` indents the block by.
+-define(MANUAL_COLUMNS, 69).
+
 %% Report §11.2: a declaration's signature as the shell gives it: the
 %% entry's own, its lines, or a member's heading and its lines.
 -type signature() :: entry | [string()] | {string(), [string()]}.
@@ -215,7 +219,8 @@ member_order(Operator) -> {1, Operator}.
 %% constructor, whose fields stand in their declared order.
 roff(Name, Title, Namespace, {docs_v1, _, ernest, _, ModuleDoc, _, Entries}, Source, Footer) ->
     PackageName = package_name(Namespace),
-    Body = [module_text(ModuleDoc, PackageName), laid_out(Entries, Namespace, PackageName)],
+    Body = [module_text(ModuleDoc, PackageName),
+            laid_out([narrowed(Entry) || Entry <- Entries], Namespace, PackageName)],
     {Prose, _} = case ModuleDoc of
                      none -> {<<>>, undefined};
                      #{<<"en">> := DocText} -> split_since(DocText)
@@ -227,6 +232,56 @@ roff(Name, Title, Namespace, {docs_v1, _, ernest, _, ModuleDoc, _, Entries}, Sou
     Manual = {'Manual', list_to_binary(Name), <<"3ern">>, Summary, Footer, <<"Ernest Manual">>},
     Lines = markdown_call(roff, [markdown(Body), Manual]),
     [".\\\" ", generated(Source), "\n", lists:join("\n", Lines), "\n"].
+
+%% Report §11.4: an entry of a manual page, a function's head that the
+%% page's line does not hold laid out over lines (head_lines/1). A binding
+%% of a function type has a ` : ` before its first parenthesis, and is no
+%% head.
+narrowed({{function, _, _} = Key, Anno, [Signature], Doc, Meta} = Entry)
+  when not is_map_key(member, Meta) ->
+    Line = unicode:characters_to_list(Signature),
+    {Name, Rest} = lists:splitwith(fun(Char) -> Char =/= $( end, Line),
+    case length(Line) > ?MANUAL_COLUMNS andalso Rest =/= [] andalso not lists:member($\s, Name) of
+        true ->
+            Lines = [unicode:characters_to_binary(HeadLine)
+                     || HeadLine <- head_lines(Name, tl(Rest))],
+            {Key, Anno, Lines, Doc, Meta};
+        false ->
+            Entry
+    end;
+narrowed(Entry) ->
+    Entry.
+
+%% Report §11.4, §11.6: the head of the function Name, Rest what follows its
+%% opening parenthesis, a parameter to a line, as `ern format` lays out one
+%% that does not fit, and its result on a line of its own where it does not
+%% fit after the last parameter.
+head_lines(Name, Rest) ->
+    {Params, Result} = parameters(Rest, 0, [], []),
+    Indent = lists:duplicate(length(Name) + 1, $\s),
+    Starts = [Name ++ "(" | lists:duplicate(length(Params) - 1, Indent)],
+    Lines = lists:zipwith(fun erlang:'++'/2, Starts, Params),
+    Last = lists:last(Lines) ++ ")",
+    [Line ++ "," || Line <- lists:droplast(Lines)]
+        ++ case length(Last) + length(Result) > ?MANUAL_COLUMNS of
+               true -> [Last, "   " ++ Result];
+               false -> [Last ++ Result]
+           end.
+
+%% The parameters of a head, the text from after its opening parenthesis,
+%% parted at each comma outside every bracket, and what follows its closing
+%% one.
+parameters([$) | Rest], 0, Param, Params) ->
+    {lists:reverse([lists:reverse(Param) | Params]), Rest};
+parameters([$,, $\s | Rest], 0, Param, Params) ->
+    parameters(Rest, 0, [], [lists:reverse(Param) | Params]);
+parameters([Char | Rest], Depth, Param, Params) ->
+    Inner = case Char of
+                $( -> Depth + 1;
+                $) -> Depth - 1;
+                _ -> Depth
+            end,
+    parameters(Rest, Inner, [Char | Param], Params).
 
 markdown(Text) ->
     markdown_call(parse, [unicode:characters_to_binary(Text)]).
@@ -261,7 +316,9 @@ entry({{_, Name, _}, _, Signature, Doc, Meta}, Prefix, PackageName) ->
     section([Prefix, atom_to_list(Name)], Signature, Doc, Meta, PackageName).
 
 %% A declaration's section under its heading: its signature, its `since`
-%% line, whether it is private (report §11.4), its text, and its items.
+%% line, whether it is private, and its text, its items before the text's
+%% first heading, so that none reads as a part of what a heading begins
+%% (report §11.4).
 section(Heading, Signature, Doc, Meta, PackageName) ->
     {Text, Since} = case Doc of
                         none -> {undefined, undefined};
@@ -274,12 +331,24 @@ section(Heading, Signature, Doc, Meta, PackageName) ->
          #{private := true} -> "*Private to the module.*\n\n";
          _ -> []
      end,
-     case Text of
-         undefined -> [];
-         <<>> -> [];
-         _ -> [Text, "\n\n"]
-     end,
-     items(Meta)].
+     case {Text, items(Meta)} of
+         {undefined, Items} -> Items;
+         {_, []} -> paragraphs(Text);
+         {_, Items} ->
+             {Before, After} =
+                 ern_parser:part_at_heading(binary:split(Text, <<"\n">>, [global])),
+             [paragraphs(joined(Before)), Items, paragraphs(joined(After))]
+     end].
+
+%% A part of a doc block and the blank line after it, nothing for one that
+%% holds nothing.
+paragraphs(Text) ->
+    case string:trim(Text, trailing) of
+        <<>> -> [];
+        Trimmed -> [Trimmed, "\n\n"]
+    end.
+
+joined(Lines) -> iolist_to_binary(lists:join(<<"\n">>, Lines)).
 
 %% The documented constructors and fields as a list; an abstract type's,
 %% which its module keeps (report §4.4, §11.4), are left out.

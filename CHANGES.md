@@ -24,6 +24,13 @@ What changed:
 - An application that an option and a package both hold refused with the way out, `leave out --libs-dir erl, or take epx out of it`, and a package that `ern install` entered called the installed package: §11.9.
 - `make install` writing the installation whole where `lib/ernest` was removed by hand and the link `bin/ern` was not. It stopped at `ln: failed to create symbolic link`, with half the tree written: §11.9.
 - `ern` starting through a link to the directory it stands in, and saying that its tree holds no build where none does, as in a checkout before `make`. Both ended in a fault of the host's boot: §11.
+- A program in a package's `examples` refused with the two commands that build it against the package, `ern build src && ern build --source-root examples --build-root examples/build --load-path build examples/hello.ern`. Three refusals each gave advice that led to the next, `use Src.Leaf` among it: §11.1, §11.5.
+- The guide's section on packages showing how a package's own examples are built and run, and where a `.ern` file that is data stands: `guide/language.md` §9.6, §9.1.
+
+### `ern doc`
+
+- A type's constructors and fields listed before the first heading of its doc block, in a page, a manual page and `:doc`. They stood after the block, under its last heading: §11.4.
+- A function's long declaration standing in a manual page with a parameter to a line. It was one line that a terminal of 80 columns broke: §11.4.
 
 ## 0.17.1, 2026-12-27
 

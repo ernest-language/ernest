@@ -645,9 +645,18 @@ unread_fail(Job, Path, Relation, Dir, Remedy) ->
     ern_job:fail([ern_job:shown(Path), Relation, ern_job:shown(Dir), ", which ern ", Job,
                   " did not read", Remedy]).
 
+%% The command to start in the package's directory Dir, or, for a path that
+%% stands beside the package's `src`, those that build it against the
+%% package (ern_build:against_package/3).
 start_in(Job, Path, Dir) ->
-    ern_job:command_clause("; start it in " ++ ern_job:shown(Dir) ++ ": ern " ++ Job ++ " ",
-                           path_from_package(Job, Path, Dir), "").
+    Start = "; start it in " ++ ern_job:shown(Dir) ++ ": ",
+    case ern_build:against_package("ern " ++ Job, Path, Dir) of
+        none ->
+            ern_job:command_clause(Start ++ "ern " ++ Job ++ " ",
+                                   path_from_package(Job, Path, Dir), "");
+        Commands ->
+            Start ++ Commands
+    end.
 
 %% The path Path as the job Job, started in the package's directory Dir, is
 %% given it: for the directory itself, where it holds a `src`, that, or the

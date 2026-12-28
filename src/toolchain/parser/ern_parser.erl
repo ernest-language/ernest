@@ -17,8 +17,9 @@
 -module(ern_parser).
 
 -export([parse/1, parse_string/1, parse_string/2, parse_example/1, example_parts/1, parse_expr/1,
-         parse_expr/2, parse_statement/1, parse_statement/2, parse_type/1, fenced/1, line_count/1,
-         is_use_expression/1, is_declaration_word/1, precedence/1, pattern_text/1]).
+         parse_expr/2, parse_statement/1, parse_statement/2, parse_type/1,
+         part_at_heading/1, fenced/1, line_count/1, is_use_expression/1, is_declaration_word/1,
+         precedence/1, pattern_text/1]).
 
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("parser/include/ern_fence.hrl").
@@ -272,6 +273,24 @@ headings([Text | Parts], [{Line, Column, _} | DocLines], IsUnderText, Lowest) ->
     headings(Parts, DocLines, string:trim(Body, leading, " \t") =/= <<>>, Lowest);
 headings([], [], _IsUnderText, _Lowest) ->
     ok.
+
+%% Report §11.4: a declaration's doc block, its lines parted before its
+%% first heading, the second part empty where it has none. A `#` begins each
+%% heading it may have, since doc_headings/2 refuses the levels a line
+%% beneath it makes.
+-spec part_at_heading([binary()]) -> {[binary()], [binary()]}.
+part_at_heading(Lines) ->
+    lists:split(lines_before_heading(fenced(Lines)), Lines).
+
+lines_before_heading([#fence{} = Fence | Parts]) ->
+    line_count(Fence) + lines_before_heading(Parts);
+lines_before_heading([Line | Parts]) ->
+    case heading_level(binary_to_list(unindented(Line, 3))) of
+        0 -> 1 + lines_before_heading(Parts);
+        _ -> 0
+    end;
+lines_before_heading([]) ->
+    0.
 
 %% Report §2.2: a CommonMark text's lines as its fenced code blocks part
 %% them (CommonMark 0.31, *Fenced code blocks*), each line outside a block

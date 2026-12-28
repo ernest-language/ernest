@@ -57,18 +57,12 @@ listing, no type of the standard library's, not the form's version and not the p
   the Installation Says, Built*).
 - **391. The words of `shallow-heading`** (#150). Built (the log's *Five Helps That Say What to
   Write, Built*).
-- **392. Where a file of data stands** (#152). `ern build` and `ern format` of a directory take
-  every `.ern` file under it but in a directory whose name begins with a dot (§11.1). The guide
-  says that a file that is data goes there, and the error at such a file says so where that can
-  be done without a guess.
-- **398. The advice where a package's example is built** (#159). Of a file in a package's
-  `examples`, `ern build` gives three refusals in turn, and what each advises leads to the next:
-  to start in the package, to write `use Src.Leaf`, and to build `src/leaf.ern`, which writes no
-  `src/leaf.erc`. Each gives advice that works when it is followed, a command with the source
-  root, the build root and the load path in it, and none names a module of the package under
-  `Src` (§11.2, §11.5).
-- **399. A package's own examples in the guide** (#160). §9.6 gains a paragraph with the commands
-  that build and run a program of `examples` against the package it stands in, item 398's.
+- **392. Where a file of data stands** (#152). Built (the log's *A Package's Example and Its
+  Pages, Built*).
+- **398. The advice where a package's example is built** (#159). Built (the log's *A Package's
+  Example and Its Pages, Built*).
+- **399. A package's own examples in the guide** (#160). Built (the log's *A Package's Example
+  and Its Pages, Built*).
 - **402. A failed `Test.equal` says which element differs** (#164). Over two tuples or two lists
   the failure names the first element that differs and its two values (Appendix E.24). A case of
   several checks compares two tuples, as item 395's help will say, and its failure now gives a
@@ -104,11 +98,10 @@ listing, no type of the standard library's, not the form's version and not the p
   *What the Installation Says, Built*).
 - **415. `ern install` says that it replaced a package of the same version** (#190). Built (the
   log's *What the Installation Says, Built*).
-- **416. Where a page lists a type's constructors** (#192). They follow the whole doc block, so
-  under a block with an `Examples` they read as a part of it. They stand before the block's first
-  heading (§11.4).
-- **417. A long signature on a manual page** (#193). It is one line, which `man` cannot break. One
-  past the page's width is laid out as `ern format` lays it out, a parameter to a line (§11.4).
+- **416. Where a page lists a type's constructors** (#192). Built (the log's *A Package's Example
+  and Its Pages, Built*).
+- **417. A long signature on a manual page** (#193). Built (the log's *A Package's Example and
+  Its Pages, Built*).
 - **418. What a failed handshake leaves to ask** (#171, #179). Appendix E.18 comes to say that
   `remote` and `local` answer at once during a handshake. Where it failed over the listener's own
   file they most often answer `Left(Closed)`, and the first read says why. It also says that a file

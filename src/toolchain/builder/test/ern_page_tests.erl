@@ -289,6 +289,68 @@ item_blocks_test() ->
                  <<"\\fBx : Int\\fR: Across.\n.RS 2\n.PP\nSecond paragraph.\n.RE\n"
                    ".IP \\(bu 2\n\\fBy : Int\\fR: Down.\n.RE\n">>]].
 
+%% report §11.4: a type's constructors and fields stand before the first
+%% heading of its doc block, in the page, in the manual page and in what
+%% `:doc` prints, a `#` line of a code block no heading; first where the
+%% block begins with a heading, and last where it has none. A regression
+%% test: they stood after the block, under its last heading
+items_before_heading_test() ->
+    Source = "/// A shape.\n///\n/// ```\n/// # no heading\n/// ```\n///\n"
+             "/// ### Examples\n///\n/// ```ernest\n/// M.Dot\n/// ```\n///\n"
+             "/// ### See also\n///\n/// `M.Point`.\n///\n/// since 0.1.0\n"
+             "export type Shape =\n    /// A dot.\n    Dot\n\n"
+             "/// ### Examples\n///\n/// None.\n"
+             "export type Point = Point(\n    /// Across.\n    x : Int)\n\n"
+             "/// A line.\nexport type Line =\n    /// A dash.\n    Dash\n",
+    Beam = compiled(['Geo'], Source),
+    {ok, Shape} = ern_page:declaration(Beam, <<"Shape">>, entry),
+    ?assertEqual(<<"## Geo.Shape\n\n```ernest\ntype Shape = Dot\n```\n\n*Since geo 0.1.0.*\n\n"
+                   "A shape.\n\n```\n# no heading\n```\n\n- `Dot`: A dot.\n\n"
+                   "### Examples\n\n```ernest\nM.Dot\n```\n\n### See also\n\n`M.Point`.\n\n">>,
+                 unicode:characters_to_binary(Shape)),
+    Page = unicode:characters_to_binary(ern_page:page(Beam, "geo.ern")),
+    [?assertMatch({_, _}, binary:match(Page, Text))
+     || Text <- [unicode:characters_to_binary(Shape),
+                 <<"```\n\n- `Point`\n  - `x : Int`: Across.\n\n### Examples\n\nNone.\n\n">>,
+                 <<"```\n\nA line.\n\n- `Dash`: A dash.\n\n">>]],
+    ?assertMatch({match, _}, re:run(manual(Beam), "A dot\\..*Examples.*See also.*Across\\."
+                                                  ".*Examples.*A line\\..*A dash\\.",
+                                    [dotall])).
+
+%% report §11.4, §11.6: a function's head longer than the 69 characters a
+%% manual page has for one stands there with a parameter to a line, parted
+%% at no comma of a parameter's own type, and with its result on a line of
+%% its own where the last parameter's leaves no room, as `ern format` lays
+%% out a head; one of 69 stands on one line, and so do a binding's name
+%% and type however long, and every head of the page in CommonMark. A
+%% regression test: each was one line
+long_signature_test() ->
+    Long = "export fn overlap(first : Int, second : (Int, Bool) -> #(Int, String),"
+           " third : Int) : Int =\n    first\n\n",
+    Result = "export fn paired(first : List(#(Int, String, String)), second : Int)"
+             " : Either(String, List(#(Int, String, String))) =\n    Right(first)\n\n",
+    One = "export fn one(first : Int, second : Int, third : Int, f : Bool) : Int =\n"
+          "    first\n\n",
+    Binding = "export let held : (Int, Int, Int, Int) -> #(Int, Int, Int, Int, String, String) =\n"
+              "    fn(a, b, c, d) = #(a, b, c, d, \"\", \"\")\n",
+    Beam = compiled(['Geo'], [Long, Result, One, Binding]),
+    OneLine = "Geo.one(first : Int, second : Int, third : Int, f : Bool) : Int",
+    HeldLine = "Geo.held : (Int, Int, Int, Int) -> #(Int, Int, Int, Int, String, String)",
+    Manual = manual(Beam),
+    [?assertMatch({_, _}, binary:match(Manual, iolist_to_binary([".nf\n", Lines, "\n.fi\n"])))
+     || Lines <- ["Geo.overlap(first : Int,\n"
+                  "            second : (Int, Bool) \\-> #(Int, String),\n"
+                  "            third : Int) : Int",
+                  "Geo.paired(first : List(#(Int, String, String)),\n"
+                  "           second : Int)\n"
+                  "    : Either(String, List(#(Int, String, String)))",
+                  OneLine,
+                  string:replace(HeldLine, "->", "\\->")]],
+    Page = unicode:characters_to_binary(ern_page:page(Beam, "geo.ern")),
+    [?assertMatch({_, _}, binary:match(Page, iolist_to_binary(["```ernest\n", Line, "\n```"])))
+     || Line <- ["Geo.overlap(first : Int, second : (Int, Bool) -> #(Int, String), third : Int)"
+                 " : Int", OneLine, HeldLine]].
+
 %% Report §11.4: a module's manual page, made in a run as `ern doc --man`
 %% makes it, libs/markdown's bindings evaluated first, its footer what
 %% Footer names (ern_page:footer()), or with none the toolchain's version
