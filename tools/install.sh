@@ -192,7 +192,10 @@ install() {
     while read -r f; do
         case $f in
             */) ;;
-            bin/ern) mkdir -p "$root/bin" && ln -s ../lib/ernest/bin/ern "$root/bin/ern" ;;
+            # a link of an installation's own whose tree was removed by hand
+            # is there still
+            bin/ern) mkdir -p "$root/bin" && rm -f "$root/bin/ern" &&
+                         ln -s ../lib/ernest/bin/ern "$root/bin/ern" ;;
             *) mkdir -p "$(dirname "$root/$f")" && cp "$from/$f" "$root/$f" &&
                    chmod u=rw,go=r "$root/$f" ;;
         esac

@@ -207,7 +207,7 @@ replaces() ->
 %% report §11.9: an install of another version says as its last line the
 %% version it replaced, the later one of the two or not, from a directory
 %% and from an archive, and where a package that does not use it does not
-%% build too; a first install, and one of the version that stood, say
+%% build too; a first install, and one of the package that stood, say
 %% nothing. Written before the code, which said nothing of it
 replaced_version_test_() ->
     {timeout, 120, fun replaced_version/0}.
@@ -232,6 +232,39 @@ replaced_version() ->
                         " that does",
                         "leaf 1.0.0 is installed in place of 1.2.0"]),
                  last_lines(Said, 2)).
+
+%% report §11.9: an install of a package at the version that stands says
+%% that it replaced another where the package's files are not the same: a
+%% file's bytes of one size, a file that came, one that went and a
+%% directory in a file's place, from a directory and from an archive; and
+%% nothing where they are the same, however its `build` stands, or where
+%% the package's directory was removed. Written with the code
+replaced_files_test_() ->
+    {timeout, 120, fun replaced_files/0}.
+
+replaced_files() ->
+    Tree = installation(),
+    Work = tmp(),
+    Leaf = package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    archive(Work, "leaf", "1.0.0", "export fn one() : Int =\n    3\n"),
+    Other = lines(["leaf 1.0.0 is installed in place of another 1.0.0"]),
+    Installs = fun(Given, Lines) ->
+                   ?assertEqual({0, "", Lines}, ern(Tree, Work, "install " ++ Given)),
+                   ?assertEqual({0, "", ""}, ern(Tree, Work, "install " ++ Given))
+               end,
+    Installs("leaf", ""),
+    write(Leaf, "src/leaf.ern", "export fn one() : Int =\n    2\n"),
+    Installs("leaf", Other),
+    write(Leaf, "priv/words", "to be\n"),
+    Installs("leaf", Other),
+    ok = file:delete(Leaf ++ "/priv/words"),
+    write(Leaf, "priv/words/first", "to be\n"),
+    Installs("leaf", Other),
+    ok = file:del_dir_r(Leaf ++ "/priv"),
+    Installs("leaf", Other),
+    Installs("leaf-1.0.0.tar.gz", Other),
+    ok = file:del_dir_r(lib(Tree) ++ "/leaf"),
+    Installs("leaf", "").
 
 %% report §11.9, §11.4: a package's `VERSION` may add `-dev` to its
 %% version. Its entry names the numbers alone, and every line that names
@@ -1192,15 +1225,17 @@ top_files_unreadable() ->
      end || Name <- ["package.conf", "VERSION"]],
     ?assertEqual([".unpack"], names(lib(Tree))).
 
-%% report §11.9: the copy of a package's directory passes over, saying
-%% nothing, a file at its top that some user may not read, so that the
-%% installation makes none readable that was not, and one named `build`,
-%% where the installation builds the package; `package.conf` and `VERSION`
-%% are copied whatever their modes. A `src`, an `ebin` or a `priv` at the
+%% report §11.9: the copy of a package's directory leaves out a file at its
+%% top that some user may not read, so that the installation makes none
+%% readable that was not, and names it, and passes over, saying nothing, one
+%% named `build`, where the installation builds the package, and one whose
+%% name begins with a dot; `package.conf` and `VERSION` are copied whatever
+%% their modes. A `src`, an `ebin` or a `priv` at the
 %% top that is no directory is refused, a line each: a link, a named pipe
 %% or a regular file. A regression test: a private file was installed
 %% 0644, a file named `build` failed the install naming the installation's
-%% path, and an `ebin` or a `priv` that is a regular file was installed
+%% path, and an `ebin` or a `priv` that is a regular file was installed.
+%% That a file left out is named is one too
 top_files_unread_test_() ->
     {timeout, 120, fun top_files_unread/0}.
 
@@ -1209,10 +1244,15 @@ top_files_unread() ->
     Work = tmp(),
     Leaf = package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
     Modes = [{"LICENSE", 8#644}, {"NOTICE", 8#444}, {"key.pem", 8#600}, {"group.txt", 8#640},
-             {"build", 8#755}],
+             {"build", 8#700}, {".private", 8#600}],
     [ok = file:change_mode(write(Leaf, Name, <<"x\n">>), Mode) || {Name, Mode} <- Modes],
     [ok = file:change_mode(Leaf ++ Name, 8#600) || Name <- ["/package.conf", "/VERSION"]],
-    ?assertEqual({0, "", ""}, ern(Tree, Work, "install leaf")),
+    LeftOut = ["leaf/group.txt is left out, since not every user may read it",
+               "leaf/key.pem is left out, since not every user may read it"],
+    ?assertEqual({0, "", lines(LeftOut)}, ern(Tree, Work, "install leaf")),
+    write(Leaf, "VERSION", "1.0.1\n"),
+    ?assertEqual({0, "", lines(LeftOut ++ ["leaf 1.0.1 is installed in place of 1.0.0"])},
+                 ern(Tree, Work, "install leaf")),
     ?assertEqual(["LICENSE", "NOTICE", "VERSION", "build", "build/leaf.erc", "package.conf", "src",
                   "src/leaf.ern"],
                  every_name(lib(Tree) ++ "/leaf")),
@@ -1241,10 +1281,11 @@ top_files_unread() ->
 %% not every user may read and enter, `ebin` at the top among them, and a
 %% file beneath the top that not every user may read are refused, a line
 %% each in the order the job lists them, a directory's before what it
-%% holds, a directory's in its own words, and nothing is written; once
-%% every user may read them, the package is installed. A regression test:
-%% a private file beneath the top was installed for every user to read,
-%% and a directory was refused in a file's words
+%% holds, a directory's in its own words, and nothing is written; after
+%% them a line names the command that opens them, which is run here, and
+%% the package is then installed. A regression test: a private file beneath
+%% the top was installed for every user to read, a directory was refused in
+%% a file's words, and no line named the command
 unread_below_test_() ->
     {timeout, 120, fun unread_below/0}.
 
@@ -1265,12 +1306,13 @@ unread_below() ->
                                 "leaf/priv/inner may not be read and entered by every user",
                                 "leaf/priv/key.pem may not be read by every user",
                                 "leaf/priv/listed may not be read and entered by every user",
-                                "leaf/src/leaf.ern may not be read by every user"])},
+                                "leaf/src/leaf.ern may not be read by every user",
+                                "chmod -R go+rX leaf/ebin leaf/priv leaf/src lets every user"
+                                " read everything there"])},
                  ern(Tree, Work, "install leaf")),
     ?assertEqual([".unpack"], names(lib(Tree))),
     ?assertNot(filelib:is_file(manifest(Tree))),
-    [ok = file:change_mode(Leaf ++ "/" ++ Name, 8#644) || {Name, _} <- Files],
-    [ok = file:change_mode(Leaf ++ "/" ++ Name, 8#755) || {Name, _} <- Directories],
+    "" = os:cmd("cd '" ++ Work ++ "' && chmod -R go+rX leaf/ebin leaf/priv leaf/src"),
     ?assertEqual({0, "", ""}, ern(Tree, Work, "install leaf")),
     ?assertEqual(["VERSION", "build", "build/leaf.erc", "ebin", "package.conf", "priv",
                   "priv/entered", "priv/group.txt", "priv/inner", "priv/inner/open.txt",
@@ -1279,7 +1321,10 @@ unread_below() ->
 
 %% report §11.9, §11.2: a package's `ebin` is held to `ern unpack`'s tests
 %% against every other installed package's, and to the host's modules and
-%% the units' names, a line each
+%% the units' names, a line each. A package that is installed, given
+%% without its `src` or with two namespaces there, has no name to tell it
+%% from the others by, and is refused for that alone, a regression test:
+%% its own `.beam` was said to be another's
 ebin_test_() ->
     {timeout, 120, fun ebin/0}.
 
@@ -1298,7 +1343,35 @@ ebin() ->
                                 "mid: ern_shared_util.beam is leaf's too, and the host loads"
                                 " one"])},
                  ern(Tree, Work, "install mid")),
+    write(Leaf, "src/other.ern", "export fn three() : Int =\n    3\n"),
+    ?assertEqual({1, "", lines(["leaf/src holds Leaf and Other at its top, and a package provides"
+                                " one namespace and what stands under it"])},
+                 ern(Tree, Work, "install leaf")),
+    ok = file:del_dir_r(Leaf ++ "/src"),
+    ?assertEqual({1, "", lines(["leaf: holds no src"])}, ern(Tree, Work, "install leaf")),
     ?assertEqual([".unpack", "leaf"], names(lib(Tree))).
+
+%% report §11.9: an application that an installed package and an option
+%% both hold is refused with the package named as an installed one, since
+%% the program names none, and with the way out. A regression test: it was
+%% called the named package
+installed_application_test_() ->
+    {timeout, 120, fun installed_application/0}.
+
+installed_application() ->
+    Tree = installation(),
+    Work = tmp(),
+    Leaf = package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    write(Leaf, "ebin/ern_installed_leaf.beam", <<"beam">>),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "install leaf")),
+    write(Work, "main.ern",
+          "export fn main() : Unit =\n    Io.println(Int.toString(Leaf.one()))\n"),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "build main.ern")),
+    ok = filelib:ensure_path(Work ++ "/erl/leaf/ebin"),
+    ?assertEqual({1, "", "ern run: erl/leaf, under --libs-dir, and the installed package "
+                         ++ lib(Tree) ++ "/leaf both hold the application leaf, and the host loads"
+                         " one; leave out --libs-dir erl, or take leaf out of it\n"},
+                 ern(Tree, Work, "run --libs-dir erl main.erc")).
 
 %%
 %% With no argument

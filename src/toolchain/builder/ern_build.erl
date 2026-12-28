@@ -3557,20 +3557,40 @@ load_path(Options) ->
 %% job put its `ebin` on the load path, which `ern build` and `ern doc` do
 %% not. The package's own `ebin` that an option names too is one directory
 %% of the load path, and the root package's own, RootEbin, holds no
-%% application that a named package holds (gives_up_application/1).
+%% application that a named package holds (gives_up_application/1). The
+%% refusal ends in the way out, where one option alone adds the directory.
 one_holder(Added, Named, RootEbin) ->
-    case [{Option, Name, PackageEbin}
+    case [{Option, Name, Installed, PackageEbin}
           || {_, Ebin} = Option <- Added, filename:basename(Ebin) =:= "ebin", Ebin =/= RootEbin,
-             #named_package{name = Name, roots = Roots} <- Named, Name =:= host_application(Ebin),
+             #named_package{name = Name, roots = Roots, installation = Installed} <- Named,
+             Name =:= host_application(Ebin),
              PackageEbin <- Roots, filename:basename(PackageEbin) =:= "ebin",
              PackageEbin =/= Ebin] of
         [] ->
             ok;
-        [{Option, Name, PackageEbin} | _] ->
-            ern_job:fail([option_directory(Option), " and the named package ",
+        [{{_, Ebin} = Option, Name, Installed, PackageEbin} | _] ->
+            Whose = case Installed of
+                        true -> " and the installed package ";
+                        false -> " and the named package "
+                    end,
+            WayOut = case [Dir || {_, Dir} <- Added, Dir =:= Ebin] of
+                         [_] -> ["; ", without_option(Option, Name)];
+                         _ -> ""
+                     end,
+            ern_job:fail([option_directory(Option), Whose,
                           ern_job:shown(filename:dirname(PackageEbin)),
-                          " both hold the application ", Name, ", and the host loads one"])
+                          " both hold the application ", Name, ", and the host loads one",
+                          WayOut])
     end.
+
+%% Report §11.9: what takes the application Name's directory off the load
+%% path, where the option alone adds it. A `--libs-dir` may hold other
+%% applications the program uses, so it has the second way too.
+without_option({libs_dir, Ebin}, Name) ->
+    ["leave out --libs-dir ", ern_job:shown(filename:dirname(filename:dirname(Ebin))),
+     ", or take ", Name, " out of it"];
+without_option({load_path, Ebin}, _Name) ->
+    ["leave out --load-path ", ern_job:shown(Ebin)].
 
 %% Report §11.9, §11.5: the directory of an application as the refusal
 %% names it with the option that adds it.

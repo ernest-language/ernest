@@ -2,7 +2,8 @@
 # The Ernest toolchain, report §11: one command whose first word is its
 # job, which ern_cli carries out. This launcher finds the toolchain's tree
 # by following its own links, so that a link to it from a directory on the
-# path works wherever the tree is (docs/design/install.md); it
+# path works wherever the tree is (docs/design/install.md); it refuses a
+# tree that holds no build, which the host would fail to boot from; it
 # refuses a working directory that cannot be named or entered, as one
 # removed or closed to the user, and one whose name is not UTF-8, before
 # the host starts, since the host fails as it boots in the first two and
@@ -31,8 +32,15 @@ while [ -L "$self" ]; do
     esac
 done
 # CDPATH is cleared for the cd alone, which goes where it names, and a
-# program's environment keeps it (report Appendix E.23).
-tree=$(CDPATH= cd "$(dirname "$self")/.." && pwd -P)
+# program's environment keeps it (report Appendix E.23). -P takes the `..`
+# of a directory that is a link from where the link leads, as the system
+# does.
+tree=$(CDPATH= cd -P "$(dirname "$self")/.." && pwd -P)
+if [ ! -f "$tree/build/toolchain/cli/ebin/ern_cli.beam" ]; then
+    echo "ern: $tree, the tree of $self, holds no build of the toolchain; make builds a" \
+         "checkout's, and an installation's ern is started through a link, not a copy" >&2
+    exit 1
+fi
 
 # Report §11: `ern --help` and `ern --version` read nothing of the working
 # directory, so the host starts for them in the root directory, whose name

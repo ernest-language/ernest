@@ -1645,6 +1645,49 @@ cdpath(Dir) ->
                  ern_helpers:sh("sh -c 'cd .. && CDPATH=" ++ Decoy ++ " bin/ern run "
                     ++ filename:join(Dir, "env.erc") ++ "'")).
 
+%% report §11, docs/design/install.md: ern finds its tree through a link
+%% to itself, a link to the directory it stands in, a relative link in a
+%% directory reached through a link, as an installation's `bin/ern` is
+%% where `bin` is such a directory, and a link to the tree; and a copy of
+%% it, whose tree holds no build, is refused in its own words and starts
+%% no host, `erl` not on its path. A regression test: under a link to its
+%% directory the host was started on a tree that is not there, and its
+%% boot failed
+launcher_through_links_test_() ->
+    ern_harness:counted_test({waits, 5}, fun launcher_through_links/0).
+
+launcher_through_links() ->
+    ern_helpers:tmp("ern_links_", fun launcher_through_links/1).
+
+launcher_through_links(Dir) ->
+    Tree = filename:absname(".."),
+    Linked = fun(Target, Name) ->
+                 Link = filename:join(Dir, Name),
+                 ok = filelib:ensure_dir(Link),
+                 ok = file:make_symlink(Target, Link)
+             end,
+    Linked(filename:join(Tree, "bin/ern"), "one/ern"),
+    Linked(filename:join(Tree, "bin"), "bin"),
+    Linked(Tree, "prefix/lib/ernest"),
+    Linked("../lib/ernest/bin/ern", "prefix/bin/ern"),
+    Linked(filename:join(Dir, "prefix/bin"), "two/bin"),
+    [?assertMatch({Path, {0, <<"ern ", _/binary>>}},
+                  {Path, ern_helpers:sh(filename:join(Dir, Path) ++ " --version")})
+     || Path <- ["one/ern", "bin/ern", "prefix/lib/ernest/bin/ern", "two/bin/ern"]],
+    Copy = filename:join(Dir, "copied/bin/ern"),
+    ok = filelib:ensure_dir(Copy),
+    {ok, _} = file:copy(filename:join(Tree, "bin/ern"), Copy),
+    ok = file:change_mode(Copy, 8#755),
+    {ok, Real} = file:get_cwd(),
+    ok = file:set_cwd(filename:join(Dir, "copied")),
+    {ok, Copied} = file:get_cwd(),
+    ok = file:set_cwd(Real),
+    ?assertEqual({1, iolist_to_binary(["ern: ", Copied, ", the tree of ", Copy, ", holds no build"
+                                       " of the toolchain; make builds a checkout's, and an"
+                                       " installation's ern is started through a link, not a"
+                                       " copy\n"])},
+                 ern_helpers:sh(Copy ++ " --version")).
+
 make_dir(Dir) ->
     case file:make_dir(Dir) of
         {error, eexist} -> ok;

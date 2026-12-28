@@ -313,6 +313,24 @@ kept_without_version_test() ->
                                                          not filelib:is_dir(File)]))
                     end).
 
+%% tools/install.sh: install where the tree of an installation was removed
+%% by hand and its link and a page were not writes the installation whole,
+%% and refuses a `bin/ern` that is no link of its own. The script is run
+%% over a staged tree of its own making, which builds nothing. A regression
+%% test: `ln` failed on the link, with the tree half installed
+link_left_behind_test() ->
+    ern_helpers:tmp("ern_install_link_",
+                    fun(Base) ->
+                        {Install, Root} = staged_install(Base),
+                        ?assertEqual({0, <<>>}, Install()),
+                        Files = lists:sort(filelib:wildcard(Root ++ "/**/*")),
+                        ok = file:del_dir_r(Root ++ "/lib/ernest"),
+                        ?assertEqual({0, <<>>}, Install()),
+                        ?assertEqual(Files, lists:sort(filelib:wildcard(Root ++ "/**/*"))),
+                        ?assertEqual({ok, "../lib/ernest/bin/ern"},
+                                     file:read_link(Root ++ "/bin/ern"))
+                    end).
+
 %% tools/install.sh: install over an installation whose package's directory
 %% cannot be written, so that its build could not be removed, is refused,
 %% and nothing is changed (the script's first comment). The script is run

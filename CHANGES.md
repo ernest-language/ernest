@@ -13,6 +13,17 @@ What changed:
 - An unknown `List.each` helped with ``help: List has no each: `List.forEach` calls a function on each element``, under every namespace that exports `forEach`: §11.5.
 - A `receive` guard that compares with a computed value which names nothing of the message helped with ``bind it with a `let` before the `receive`, and compare the name``. The help was to receive the message and `match` it, which takes messages the guard would have left: §11.5.
 - The message for a heading too high in a doc block, `a heading of level 1 in the module's doc block, the level of the page's title`, where it read `which the page's title is`: §11.4, Appendix E.0.
+- A compiled module out of its place refused with the path it is to stand at, `ern run: other/main.erc is not at util.erc, the path of its namespace Util`: §11.2.
+
+### Packages and the installation
+
+- `ern install` of a directory whose files some user may not read, as a checkout made under a mask of 077, ending its refusals with the command that opens them, `ern install: chmod -R go+rX ./src lets every user read everything there`: §11.9.
+- `ern install` naming each file at the top of a package's directory that it leaves out since not every user may read it, a `LICENSE` among them. It said nothing: §11.9.
+- `ern install` saying that it put a package in place of another at the same version, where the files are not the same, `ern install: epx 0.3.0 is installed in place of another 0.3.0`. It said nothing: §11.9.
+- `ern install` of an installed package's directory without its `src` refused for that alone. A second line called the package's own `.beam` another package's: §11.9.
+- An application that an option and a package both hold refused with the way out, `leave out --libs-dir erl, or take epx out of it`, and a package that `ern install` entered called the installed package: §11.9.
+- `make install` writing the installation whole where `lib/ernest` was removed by hand and the link `bin/ern` was not. It stopped at `ln: failed to create symbolic link`, with half the tree written: §11.9.
+- `ern` starting through a link to the directory it stands in, and saying that its tree holds no build where none does, as in a checkout before `make`. Both ended in a fault of the host's boot: §11.
 
 ## 0.17.1, 2026-12-27
 

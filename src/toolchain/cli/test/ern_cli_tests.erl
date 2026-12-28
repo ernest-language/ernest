@@ -14095,13 +14095,13 @@ killed_entry_test() ->
     ?assertEqual(<<"Main.main killed\n">>, captured()).
 
 %% report §11.2: the file must lie at the path of its namespace, and one
-%% that does not is refused by the namespace it holds
+%% that does not is refused by the namespace it holds and its path
 misplaced_module_test() ->
     Dir = pair(tmp()),
     ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
     ok = file:rename(Dir ++ "/build/net/http.erc", Dir ++ "/build/http.erc"),
-    ?assertEqual(refusal("run", Dir ++ "/build/http.erc is not at the path of its namespace"
-                                " Net.Http"),
+    ?assertEqual(refusal("run", Dir ++ "/build/http.erc is not at net/http.erc, the path of its"
+                                " namespace Net.Http"),
                  said(["run", Dir ++ "/build/http.erc"])),
     ?assertEqual(refusal("run", Dir ++ "/build/nothing.erc: no such file or directory"),
                  said(["run", Dir ++ "/build/nothing.erc"])).
@@ -16585,17 +16585,23 @@ program_of_packages(Directory, Names) ->
 %% one of a `--load-path` directory named `ebin`, by its absolute form, so
 %% that `ebin` and `.` as written from where it stands are such too. Of
 %% several, the first by the options' order is named, and within a
-%% `--libs-dir` by its directories', whatever the manifest's order. Written
-%% before the code, which ran the option's application and said nothing
+%% `--libs-dir` by its directories', whatever the manifest's order. The
+%% refusal ends in the way out, leaving the option out, and has none where
+%% a second option adds the directory too. Written before the code, which
+%% ran the option's application and said nothing; the way out was written
+%% with the code
 package_application_held_twice_test_() ->
     {timeout, 60, fun() -> in_directory(tmp(), fun package_application_held_twice/0) end}.
 
 package_application_held_twice() ->
     program_beside_applications(["ht_leaf", "ht_epx"],
                                 ["erl/ht_epx", "old/ht_epx-0.6.0", "both/ht_epx", "both/ht_leaf"]),
-    Under = fun(Dir, Name) -> held_twice([Dir, ", under --libs-dir,"], "lib/" ++ Name, Name) end,
-    Named = fun(Dir, Package) ->
-                held_twice([Dir, ", which --load-path names,"], Package, "ht_epx")
+    Under = fun(Dir, Name) ->
+                held_twice_under(Dir, "lib/" ++ Name, Name)
+            end,
+    Named = fun(Dir, Package, Name) ->
+                [held_twice([Dir, ", which --load-path names,"], Package, Name),
+                 "; leave out --load-path ", Dir]
             end,
     [?assertEqual({Job, Words, refusal(Job, Line)},
                   {Job, Words, said([Job | Words] ++ ["ht_main.erc"])})
@@ -16603,18 +16609,19 @@ package_application_held_twice() ->
             [{["run", "test", "shell"], ["--libs-dir", "erl"], Under("erl/ht_epx", "ht_epx")},
              {["run", "test"], ["--libs-dir", "old"], Under("old/ht_epx-0.6.0", "ht_epx")},
              {["run"], ["--load-path", "erl/ht_epx/ebin"],
-              Named("erl/ht_epx/ebin", "lib/ht_epx")},
+              Named("erl/ht_epx/ebin", "lib/ht_epx", "ht_epx")},
              {["run"], ["--libs-dir", "both"], Under("both/ht_epx", "ht_epx")},
              {["run"], ["--load-path", "both/ht_leaf/ebin", "--libs-dir", "erl"],
-              held_twice("both/ht_leaf/ebin, which --load-path names,", "lib/ht_leaf",
-                         "ht_leaf")},
+              Named("both/ht_leaf/ebin", "lib/ht_leaf", "ht_leaf")},
              {["run"], ["--libs-dir", "erl", "--load-path", "both/ht_leaf/ebin"],
-              Under("erl/ht_epx", "ht_epx")}],
+              Under("erl/ht_epx", "ht_epx")},
+             {["run"], ["--libs-dir", "erl", "--load-path", "erl/ht_epx/ebin"],
+              held_twice("erl/ht_epx, under --libs-dir,", "lib/ht_epx", "ht_epx")}],
         Job <- Jobs],
     {ok, Root} = file:get_cwd(),
     [in_directory(Directory,
                   fun() ->
-                      ?assertEqual(refusal("run", Named(Given, Root ++ "/lib/ht_epx")),
+                      ?assertEqual(refusal("run", Named(Given, Root ++ "/lib/ht_epx", "ht_epx")),
                                    said(["run", "--package-dir", Root, "--load-path", Given,
                                          Root ++ "/ht_main.erc"]))
                   end)
@@ -16674,7 +16681,7 @@ package_application_refused_in_order() ->
         ok <- [filelib:ensure_dir(File)]],
     write(".", "moved/other.erc", Beam),
     write(".", "text.erc", "no module\n"),
-    HeldTwice = held_twice("erl/hr_epx, under --libs-dir,", "lib/hr_epx", "hr_epx"),
+    HeldTwice = held_twice_under("erl/hr_epx", "lib/hr_epx", "hr_epx"),
     TwoApps = "two holds more than one directory of the application app, app-1.0 and app-2.0,"
         " which --libs-dir names",
     Refused = fun(Cases) ->
@@ -16686,8 +16693,8 @@ package_application_refused_in_order() ->
              {"erl", "hr_main.ern", "hr_main.ern does not end in .erc; build it first: ern build"
                                     " hr_main.ern"},
              {"erl", "text.erc", "text.erc is not a compiled module"},
-             {"erl", "moved/other.erc", "moved/other.erc is not at the path of its namespace"
-                                        " HrMain"},
+             {"erl", "moved/other.erc", "moved/other.erc is not at hr_main.erc, the path of its"
+                                        " namespace HrMain"},
              {"two", "hr_main.erc", TwoApps},
              {"two", "format/hr_main.erc", TwoApps},
              {"erl", "another/hr_main.erc", HeldTwice},
@@ -16713,6 +16720,12 @@ program_beside_applications(Names, Applications) ->
 held_twice(Given, Package, Name) ->
     [Given, " and the named package ", Package, " both hold the application ", Name,
      ", and the host loads one"].
+
+%% The same of an application under a `--libs-dir`, at Dir, with its way
+%% out.
+held_twice_under(Dir, Package, Name) ->
+    [held_twice([Dir, ", under --libs-dir,"], Package, Name), "; leave out --libs-dir ",
+     filename:dirname(Dir), ", or take ", Name, " out of it"].
 
 %% report §11.9, §11.1, §11.2, Appendix E.28: the build of each named
 %% package stands on the load path in the manifest's order, after the

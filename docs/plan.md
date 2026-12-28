@@ -45,22 +45,16 @@ listing, no type of the standard library's, not the form's version and not the p
   give its archive's own digest, and that README stands in the archive, so the steps cannot be
   completed. The digest stands beside the archive, in `leaf-1.3.0.tar.gz.sha256`, and the page
   says how the README's entry points at it.
-- **388. `ern install` names the command that opens a checkout's files** (#149). A checkout made
-  under a mask of 077 is refused with a line for each file and no remedy (§11.9). The refusal
-  stays, since it keeps a private file from every user, and a last line names the `chmod`. At the
-  directory's top the job leaves such a file out and says nothing, so a package can stand
-  installed without its license. It installs as now, and names each file it left out.
-- **396. A package with no name is held against no other** (#158). `ern install` of a directory
-  whose `src` is missing or holds two namespaces does not know which package it was given. Where
-  that package is installed, a second line then calls its own `.beam` another package's (§11.9).
-  Without a name the job leaves out that test, and the first line stands alone.
-- **397. `make install` over a link left behind.** Where `lib/ernest` under the prefix was removed
-  by hand and `bin/ern` was not, `make install` stops at `ln`'s own error with the tree half
-  installed. The link is Ernest's own, as the job has just tested, so it is written again.
+- **388. `ern install` names the command that opens a checkout's files** (#149). Built (the log's
+  *What the Installation Says, Built*).
+- **396. A package with no name is held against no other** (#158). Built (the log's *What the
+  Installation Says, Built*).
+- **397. `make install` over a link left behind.** Built (the log's *What the Installation Says,
+  Built*).
 - **389. `each` names `forEach`** (#147). Built (the log's *Five Helps That Say What to Write,
   Built*).
-- **390. A misplaced compiled module's refusal names its path** (#148). `ern run`, `ern test` and
-  `ern shell` say which file they would take (§11.1).
+- **390. A misplaced compiled module's refusal names its path** (#148). Built (the log's *What
+  the Installation Says, Built*).
 - **391. The words of `shallow-heading`** (#150). Built (the log's *Five Helps That Say What to
   Write, Built*).
 - **392. Where a file of data stands** (#152). `ern build` and `ern format` of a directory take
@@ -100,21 +94,16 @@ listing, no type of the standard library's, not the form's version and not the p
   and the deploy stops at a file over 419,430 (`site/deploy/README.md`, step 5), so the notes of
   the next release may pass it. To decide with the user before 0.17.2's deploy: that the page is
   parted, which is recommended, or that the server's caps change.
-- **411. `ern` starts through a link to its directory** (#199). Where `bin` itself is reached
-  through a link, the launcher looks for the tree beside the link and goes on to start the host,
-  which ends in a boot fault. It follows the link as the system does, and where it finds no tree
-  it says so in its own words and starts nothing (`docs/design/install.md`).
+- **411. `ern` starts through a link to its directory** (#199). Built (the log's *What the
+  Installation Says, Built*).
 - **412. The help for a call in a `receive`'s guard** (#181). Built (the log's *Five Helps That
   Say What to Write, Built*).
 - **413. A mismatch over an integer literal says what to write** (#189). Built (the log's *Five
   Helps That Say What to Write, Built*).
-- **414. The refusal of one application held twice names a remedy** (#196). Where one of the two
-  stands under `--libs-dir` alone, the refusal says to leave that option out, as `--load-path`'s
-  does (§11.9). It calls a package that `ern install` entered "the named package", where the
-  reader has named none. It says "the installed package" there.
-- **415. `ern install` says that it replaced a package of the same version** (#190). It writes its
-  line where another version stood, and nothing where the version is the same and the contents are
-  not (§11.9).
+- **414. The refusal of one application held twice names a remedy** (#196). Built (the log's
+  *What the Installation Says, Built*).
+- **415. `ern install` says that it replaced a package of the same version** (#190). Built (the
+  log's *What the Installation Says, Built*).
 - **416. Where a page lists a type's constructors** (#192). They follow the whole doc block, so
   under a block with an `Examples` they read as a part of it. They stand before the block's first
   heading (§11.4).

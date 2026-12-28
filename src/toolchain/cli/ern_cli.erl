@@ -2416,9 +2416,10 @@ program(File, Options, Say, #holding{read = Read} = Holding) ->
     %% namespace
     Relative = ern_job:relative(Absolute, ModuleRoot),
     shaped_under(File, Relative),
-    Relative =:= ern_namespace:module_path(Namespace) ++ ".erc"
-        orelse ern_job:fail(File ++ " is not at the path of its namespace "
-                            ++ ern_namespace:text(Namespace)),
+    Placed = ern_namespace:module_path(Namespace) ++ ".erc",
+    Relative =:= Placed
+        orelse ern_job:fail([File, " is not at ", Placed, ", the path of its namespace ",
+                             ern_namespace:text(Namespace)]),
     Given = ern_build:load_path(Options),
     %% report §11.9: a file at a named package's namespace outside that
     %% package's build, in the words of one found there, and one in a
