@@ -104,6 +104,61 @@ listing, no type of the standard library's, not the form's version and not the p
   and the deploy stops at a file over 419,430 (`site/deploy/README.md`, step 5), so the notes of
   the next release may pass it. To decide with the user before 0.17.2's deploy: that the page is
   parted, which is recommended, or that the server's caps change.
+- **411. `ern` starts through a link to its directory** (#199). Where `bin` itself is reached
+  through a link, the launcher looks for the tree beside the link and goes on to start the host,
+  which ends in a boot fault. It follows the link as the system does, and where it finds no tree
+  it says so in its own words and starts nothing (`docs/design/install.md`).
+- **412. The help for a call in a `receive`'s guard** (#181). It says to receive the message and
+  `match` it, which takes messages the guard would have left. Where the call names none of the
+  pattern's variables, the help says to bind it with `let` before the `receive` (§11.5).
+- **413. A mismatch over an integer literal says what to write** (#189). Where `1` in a list fixed
+  a type variable as `Int` and a later argument is a `Float`, the error stands at the later one.
+  The help names the literal and says `write 1.0` (§11.5).
+- **414. The refusal of one application held twice names a remedy** (#196). Where one of the two
+  stands under `--libs-dir` alone, the refusal says to leave that option out, as `--load-path`'s
+  does (§11.9).
+- **415. `ern install` says that it replaced a package of the same version** (#190). It writes its
+  line where another version stood, and nothing where the version is the same and the contents are
+  not (§11.9).
+- **416. Where a page lists a type's constructors** (#192). They follow the whole doc block, so
+  under a block with an `Examples` they read as a part of it. They stand before the block's first
+  heading (§11.4).
+- **417. A long signature on a manual page** (#193). It is one line, which `man` cannot break. One
+  past the page's width is laid out as `ern format` lays it out, a parameter to a line (§11.4).
+- **418. What a failed handshake leaves to ask** (#171, #179). Appendix E.18 comes to say that
+  `remote` and `local` answer at once during a handshake. Where it failed over the listener's own
+  file they most often answer `Left(Closed)`, and the first read says why. It also says that a file
+  the host could not read is read again at the next handshake.
+- **419. What a program that `Os` starts takes with it, and what outlives it** (#174, #184).
+  Appendix E.23 says that it has the capabilities `ern` was started with, and that a process it
+  put in another group, by a shell's job control or `setsid`, is not killed with it. The
+  deployment guide says how the operator drops the capabilities.
+- **420. The wait after a write that timed out** (#176). One write of no bytes, given a long time,
+  answers once the program has taken what waits. Appendix E.23 and the page of `Os.write` say so.
+- **421. How a server reads its limit of open files** (#185). The deployment guide's *Under a
+  service manager* shows it, by `Os.run` of `ulimit -n` in `sh`.
+- **422. Stopping a process that may have ended** (#182). The guide's *`monitor` and `Down`* shows
+  the form: monitor it, send it the message, and wait for its `Down`, which comes at once where it
+  had ended.
+- **423. A `<-` block whose steps fail with different types** (#178). The guide's *Handle failure*
+  shows how it is written, each step's error put in words by `Either.mapLeft`.
+- **424. Memory a foreign value holds** (#188). §10 says that what a value of a foreign type holds
+  outside the heap brings no collection nearer, and that the host may free it later than the
+  collection.
+- **425. `Path.from` reads no `..` away** (#183). It answers `None` for `/srv/log/../site/key.pem`
+  from `/srv/site`, so `None` does not show that a path stands outside a directory. Its page says
+  so.
+- **426. Comparing two values of an abstract type in a test** (#191). A failure writes both as
+  `<abstract>`. The page of `Test.equal` says to compare what a function of the type's module
+  answers for each, as its text.
+- **427. How a temporary directory is removed** (#194). The page of `Fs.makeTempDir` says "its
+  files first" and shows no form. It gains one.
+- **428. Text the host answers as a list** (#187). `Foreign.toString` takes a binary alone. Its page
+  and the guide's *Foreign types and functions* say so, and show the binding of
+  `unicode:characters_to_binary/1` that makes one.
+- **429. A package's old address on the site** (#195). `/projects/<package>/` answers 404, and
+  release notes link to it. Each such address gets a page that leads to `/packages/<package>/`, as
+  `/projects/` has one.
 
 ## Milestone 0.18.0 (the map's square, a block's place, a package's archive)
 
@@ -151,3 +206,27 @@ listing, no type of the standard library's, not the form's version and not the p
   short (`docs/otp_bugs.md`, report 31, erlang/otp#12302, open). To decide with the user: that
   `Tcp` gains the function once a release of OTP that Ernest requires sends the record, which is
   recommended, that it gains it for TCP alone before, or that item 408's sentence is the answer.
+- **430. `Io.Invalid` says which argument** (#172). `Tcp.listen` answers `invalid argument` for a
+  port of 70000 and for a host with a space after it, so a server cannot tell its operator what to
+  mend. To decide with the user: that `Invalid` carries a text, as `BadFile` does, which is
+  recommended. It changes a type that programs match.
+- **431. A program's exit under a terminal** (#173). `Os.read` answers `Exited` once the program has
+  exited and nothing holds its terminal (Appendix E.23). A job that a shell left behind holds it, so
+  the exit is told when the job ends. To decide with the user: that under `startTerminal` `Exited`
+  is answered at the program's own exit, after what it had written, which is recommended, or that
+  the exit has an answer of its own. How the runtime's helper tells the two apart is read first.
+- **432. A process that ends with the one that starts it** (#175). The runtime has such a start, and
+  the toolchain's libraries alone bind it (Appendix E.21). A program writes a monitor, a
+  constructor, a clause and a test for each. To decide with the user: that a program has it too,
+  which is recommended, and its name.
+- **433. `Fs.Kind` tells a device** (#180). `stat` answers `Other` for a device and for a named pipe,
+  and `append` takes the one and refuses the other (Appendix E.17). The host tells a device from the
+  rest. To decide with the user: that `Kind` gains `Device`, which is recommended. It changes a type
+  that programs match.
+- **434. A `Float` at a count of decimals** (#186). `Float.toString` writes the shortest digits that
+  read back, `0.6666666666666666`, and a table or a report wants `0.67`. To decide with the user:
+  that `Float` gains the function, which is recommended. Its entry says how it rounds and what it
+  answers for a number the host's own refuses, `1.0e300` among them.
+- **435. An address's bytes as text** (#197). `Tcp.ipAddress` reads an address's text as its bytes,
+  and nothing writes them back (Appendix E.18). To decide with the user: that `Tcp` gains the
+  inverse, which is recommended, `None` for a count other than 4 or 16.
