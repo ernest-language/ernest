@@ -760,7 +760,7 @@ A `--load-path`, a `--libs-dir`, a `--package-dir`, a `--source-root`, and a `--
 
 A `--config-dir` of `ern run`, `ern shell` or `ern test` that names none is refused with what makes it too: `ern run: nodir: no such file or directory, which --config-dir names; ern config --config-dir nodir makes it`.
 
-A path that a help writes into a command or after an option stands between single quotes where it holds a character other than an ASCII letter, a digit, `/`, `.`, `_`, `-`, `+`, `:`, `@`, `%`, `=` or `,`, a single quote in it written `'\''`: `ern config --config-dir 'no such dir' makes it`. The help above is one, and so are `ern build`'s (§11.2), a `chmod`'s (§11.2, §12.5) and §11.1's `--source-root`. A path that begins with `-` is written with `./` before it, `--package-dir ./-work/app`. A path that holds a character the job escapes (§11) is written into no command: the help, or the refusal's clause, that would hold the command is left out.
+A path that a help writes into a command or after an option stands between single quotes where it holds a character other than an ASCII letter, a digit, `/`, `.`, `_`, `-`, `+`, `:`, `@`, `%`, `=` or `,`, a single quote in it written `'\''`: `ern config --config-dir 'no such dir' makes it`. The help above is one, and so are `ern build`'s (§11.2), a `chmod`'s (§11.2, §11.9, §12.5) and §11.1's `--source-root`. A path that begins with `-` is written with `./` before it, `--package-dir ./-work/app`. A path that holds a character the job escapes (§11) is written into no command: the help, or the refusal's clause, that would hold the command is left out.
 
 ### 11.8 Exit status
 

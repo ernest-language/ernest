@@ -713,6 +713,27 @@ refusal_control_written_test() ->
                                  " --config-dir names"),
                  said(["stop", "--config-dir", Dir ++ "/c\eg"])).
 
+%% report §11, §11.1, §11.2: so is a path in the refusal of a module of a
+%% build, here one whose namespace is the prelude's, and in the refusal of
+%% a test whose module's source is gone, which its .erc records. A
+%% regression test: both reached the terminal as the path held them
+module_refusal_control_written_test() ->
+    in_directory(tmp(), fun() ->
+        write(".", "a\e[2Jb/src/prelude.ern", "export fn one() : Int = 1\n"),
+        ?assertEqual(refusal("build", "a\\x1B[2Jb/src/prelude.ern: Prelude is the prelude's"
+                                      " namespace, and no segment of a module's; give"
+                                      " prelude another name"),
+                     said(["build", "a\e[2Jb/src"])),
+        write(".", "c\ed/src/tool.ern", "/// One.\n///\n/// ```ernest\n/// Tool.one()\n/// ```\n"
+                                        "export fn one() : Int = 1\n"),
+        ?assertEqual({0, <<>>}, said(["build", "--source-root", "c\ed/src", "--build-root", "build",
+                                      "c\ed/src"])),
+        ok = file:delete("c\ed/src/tool.ern"),
+        ?assertEqual(refusal("test", "build/tool.erc was compiled from c\\x1Bd/src/tool.ern,"
+                                     " which is not there"),
+                     said(["test", "build/tool.erc"]))
+    end).
+
 %% report §11: a refusal writes a bidirectional control, U+061C, U+200E,
 %% U+200F, U+202A to U+202E and U+2066 to U+2069, and a line or a paragraph
 %% separator, U+2028 and U+2029, as its bytes in UTF-8, each `\xHH`, as it
@@ -1393,27 +1414,6 @@ cleanup_keeps_unread_records_test() ->
     ?assert(filelib:is_regular(Util)),
     Forged(#{compiler => <<"0.14.0+0a1b">>}),
     ?assertEqual({0, <<"removed ", (list_to_binary(Util))/binary, "\n">>}, said(Build)).
-
-%% report §11, §11.1: a build that will not write over a .erc that holds
-%% another module writes the namespace the form holds in the job's own
-%% escape, since a .erc may come from anywhere. A regression test: the
-%% namespace reached the terminal as the form held it
-held_another_escaped_test() ->
-    Dir = tmp(),
-    write(Dir, "src/greet.ern", "export fn hello() : String = \"hello\"\n"),
-    Build = ["build", "--source-root", Dir ++ "/src", "--build-root", Dir ++ "/build",
-             Dir ++ "/src/greet.ern"],
-    ?assertEqual(0, ern(Build)),
-    Greet = Dir ++ "/build/greet.erc",
-    {ok, Beam} = file:read_file(Greet),
-    ok = file:write_file(Greet, ern_helpers:forge(Beam, fun(#{interface := Interface} = Chunk) ->
-                                                            Chunk#{interface =>
-                                                                       setelement(2, Interface,
-                                                                                  ['G\e[2J'])}
-                                                        end)),
-    ?assertEqual({1, iolist_to_binary(["ern build: ", Greet, " holds G\\x1B[2J, not Greet;"
-                                       " remove it to build Greet there\n"])},
-                 said(Build)).
 
 %% report §11.1: path components below the root are words joined by single
 %% `_`, each a lowercase letter then lowercase letters and digits
@@ -12038,6 +12038,27 @@ crafted_module_test() ->
     ?assertEqual(1, ern_err(["doc", Erc])),
     ?assertMatch({_, _}, said_text(<<"compiled by another build of ern">>)).
 
+%% report §11.4: a signature longer than a manual page's line whose
+%% parenthesis is never closed, which no build writes, stands on the page as
+%% the chunk holds it. A regression test: it ended the job with an internal
+%% error
+unclosed_signature_test() ->
+    Dir = tmp(),
+    File = write(Dir, "tool.ern", "/// One.\nexport fn one() : Int = 1\n"),
+    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
+    Erc = filename:join(Dir, "tool.erc"),
+    Signature = "one(" ++ lists:duplicate(78, $a),
+    ok = file:write_file(
+           Erc,
+           ern_helpers:forge(element(2, file:read_file(Erc)), "Docs",
+                             fun({docs_v1, Anno, Language, Format, Module, Meta, Entries}) ->
+                                 {docs_v1, Anno, Language, Format, Module, Meta,
+                                  [setelement(3, Entry, [list_to_binary(Signature)])
+                                   || Entry <- Entries]}
+                             end)),
+    {0, Page} = said(["doc", "--man", Erc]),
+    ?assertMatch({_, _}, binary:match(Page, list_to_binary(Signature))).
+
 %% report §11.4, §11.2: `ern doc` given a compiled form of another format,
 %% which another build of `ern` wrote, refuses it naming the build it
 %% records, as `ern run` does, with a version and with none; one of this
@@ -13677,10 +13698,12 @@ another_build_refused_test() ->
 %% report §11, §11.1, §11.2, §11.4: a compiled form this build of `ern`
 %% marks as its own whose records are not of the kinds a build writes, its
 %% namespace, its source's path, its modules used or the definitions of
-%% theirs it references, is taken for one another build wrote: `ern doc`,
+%% theirs it references, or an interface's name that holds an escape, is
+%% taken for one another build wrote: `ern doc`,
 %% `ern run` and `ern test` refuse it, given or used, naming the build it
 %% records, and `ern build` compiles a source's own again. A regression
-%% test: such a form ended each job with an internal error
+%% test: such a form ended each job with an internal error, and such a name
+%% reached the terminal as the form held it
 records_not_of_kind_test() ->
     Dir = tmp(),
     write(Dir, "src/geo/shape.ern", "export fn area(n : Int) : Int = n * n\n"),
@@ -13699,6 +13722,12 @@ records_not_of_kind_test() ->
              fun(Chunk) -> Chunk#{references => 42} end,
              fun(#{interface := Interface} = Chunk) ->
                      Chunk#{interface => setelement(2, Interface, 42)}
+             end,
+             fun(#{interface := Interface} = Chunk) ->
+                     Chunk#{interface => setelement(2, Interface, ['G\e[2J'])}
+             end,
+             fun(#{interface := Interface} = Chunk) ->
+                     Chunk#{interface => setelement(3, Interface, [{['Tool', 'E\e[2J'], evil}])}
              end],
     Refusal = fun(Job, Named) ->
                   {1, iolist_to_binary([Job, ": ", Named, ": compiled by another build of ern "

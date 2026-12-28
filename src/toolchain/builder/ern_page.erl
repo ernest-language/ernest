@@ -234,30 +234,30 @@ roff(Name, Title, Namespace, {docs_v1, _, ernest, _, ModuleDoc, _, Entries}, Sou
     [".\\\" ", generated(Source), "\n", lists:join("\n", Lines), "\n"].
 
 %% Report §11.4: an entry of a manual page, a function's head that the
-%% page's line does not hold laid out over lines (head_lines/1). A binding
+%% page's line does not hold laid out over lines (head_lines/3). A binding
 %% of a function type has a ` : ` before its first parenthesis, and is no
-%% head.
+%% head. Nor is a text whose parenthesis is never closed, which no build
+%% writes and a .erc from anywhere may hold.
 narrowed({{function, _, _} = Key, Anno, [Signature], Doc, Meta} = Entry)
   when not is_map_key(member, Meta) ->
     Line = unicode:characters_to_list(Signature),
     {Name, Rest} = lists:splitwith(fun(Char) -> Char =/= $( end, Line),
-    case length(Line) > ?MANUAL_COLUMNS andalso Rest =/= [] andalso not lists:member($\s, Name) of
-        true ->
+    IsHead = Rest =/= [] andalso not lists:member($\s, Name),
+    case length(Line) > ?MANUAL_COLUMNS andalso IsHead andalso parameters(tl(Rest), 0, [], []) of
+        {Params, Result} ->
             Lines = [unicode:characters_to_binary(HeadLine)
-                     || HeadLine <- head_lines(Name, tl(Rest))],
+                     || HeadLine <- head_lines(Name, Params, Result)],
             {Key, Anno, Lines, Doc, Meta};
-        false ->
+        _ ->
             Entry
     end;
 narrowed(Entry) ->
     Entry.
 
-%% Report §11.4, §11.6: the head of the function Name, Rest what follows its
-%% opening parenthesis, a parameter to a line, as `ern format` lays out one
-%% that does not fit, and its result on a line of its own where it does not
-%% fit after the last parameter.
-head_lines(Name, Rest) ->
-    {Params, Result} = parameters(Rest, 0, [], []),
+%% Report §11.4, §11.6: the head of the function Name, a parameter to a
+%% line, as `ern format` lays out one that does not fit, and its result on
+%% a line of its own where it does not fit after the last parameter.
+head_lines(Name, Params, Result) ->
     Indent = lists:duplicate(length(Name) + 1, $\s),
     Starts = [Name ++ "(" | lists:duplicate(length(Params) - 1, Indent)],
     Lines = lists:zipwith(fun erlang:'++'/2, Starts, Params),
@@ -270,7 +270,7 @@ head_lines(Name, Rest) ->
 
 %% The parameters of a head, the text from after its opening parenthesis,
 %% parted at each comma outside every bracket, and what follows its closing
-%% one.
+%% one, or none where no parenthesis closes it.
 parameters([$) | Rest], 0, Param, Params) ->
     {lists:reverse([lists:reverse(Param) | Params]), Rest};
 parameters([$,, $\s | Rest], 0, Param, Params) ->
@@ -281,7 +281,9 @@ parameters([Char | Rest], Depth, Param, Params) ->
                 $) -> Depth - 1;
                 _ -> Depth
             end,
-    parameters(Rest, Inner, [Char | Param], Params).
+    parameters(Rest, Inner, [Char | Param], Params);
+parameters([], _, _, _) ->
+    none.
 
 markdown(Text) ->
     markdown_call(parse, [unicode:characters_to_binary(Text)]).

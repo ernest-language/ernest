@@ -611,7 +611,7 @@ fn startupFiles() : List(StartupFile) =
 // them, but the configuration directory's, which is reported and not run
 // where its mode lets any but its owner write it, as a node refuses such
 // an `ernest.conf` (§12.5), the path in the help's `chmod` a word of the
-// command (§11.7, commandWord), and the help left out where the path holds
+// command (§11.7, `Job.commandWord`), and the help left out where the path holds
 // a character the job escapes.
 fn readStartup(file : StartupFile) : #(List(StartupInput), List(String)) =
     match file.kind {
@@ -621,7 +621,7 @@ fn readStartup(file : StartupFile) : #(List(StartupInput), List(String)) =
             if isWrittenByOthers(file.path) then {
                 let path = Path(file.path);
                 let named = Refusal.textFromWorkingDirectory(path);
-                let help = match commandWord(Refusal.fromWorkingDirectory(path)) {
+                let help = match Job.commandWord(Refusal.fromWorkingDirectory(path)) {
                     Some(word) -> "; chmod go-w \{word}"
                   | None -> ""
                 };
@@ -2399,12 +2399,10 @@ fn startRefusal(name : String, reason : Reason) : String =
       | other -> nodeRefusal(name, "could not start the shell: " <> Io.show(other))
     }
 
-// Report §11.2: a refusal of what the node itself did, `words` after its
-// name.
-fn nodeRefusal(name : String, words : String) : String = {
-    let shown = Refusal.controlFree(name);
-    "ern shell: the node \{shown} \{words}"
-}
+// Report §11.2, §11: a refusal of what the node itself did, `words` after
+// its name, as a job writes a refusal, since the node's words are in it.
+fn nodeRefusal(name : String, words : String) : String =
+    Refusal.controlFree("ern shell: the node \{name} \{words}")
 
 // Report §11.2: until the session has its screen, the terminal's events
 // waiting meanwhile; an attached shell, `deadline` the moment its wait
@@ -2763,13 +2761,6 @@ foreign fn configStartup() : Option(String) =
 // node, which no `Fs.Entry` holds.
 foreign fn isSameFile(first : String, second : String) : Bool =
     "ern_shell:is_same_file/2"
-
-// The host's alone: a path as a help writes it into a command, between
-// single quotes where a shell would read it otherwise (report §11.7), or
-// none where it holds a character the job escapes, as every job writes
-// one, so that the rule has one owner.
-foreign fn commandWord(path : String) : Option(String) =
-    "ern_shell:command_word/1"
 
 foreign fn typeText(checked : Checked) : String =
     "ern_shell:type_text/1"

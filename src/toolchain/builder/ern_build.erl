@@ -478,9 +478,8 @@ compiled_file(#build_module{relative = Relative}, BuildRoot) ->
 
 %% Report §11.1, §11.2: a file found by a module's namespace that holds
 %% another module, Held, refused: it is no module of that name, the cause,
-%% and the job's advice after a semicolon, one of four. Held is written in
-%% the job's own escape (§11, ern_job:control_free/1), since a .erc may
-%% come from anywhere.
+%% and the job's advice after a semicolon, one of four. Held holds no
+%% character the job escapes (interface_chunk/1).
 %%
 %% `rebuild`, the refusal a run's reading and the shell's load give, where
 %% the module goes once the file is gone.
@@ -501,8 +500,8 @@ compiled_file(#build_module{relative = Relative}, BuildRoot) ->
                    rebuild | source_root | kept | config_dir) -> string().
 held_another(File, Held, Namespace, Advice) ->
     Name = ern_namespace:text(Namespace),
-    lists:flatten([ern_job:shown(File), " holds ", ern_job:control_free(ern_namespace:text(Held)),
-                   ", not ", Name, "; ", advice(Advice, File, Held, Name)]).
+    lists:flatten([ern_job:shown(File), " holds ", ern_namespace:text(Held), ", not ", Name, "; ",
+                   advice(Advice, File, Held, Name)]).
 
 advice(rebuild, _File, _Held, Name) ->
     ["remove it, and build ", Name, " from its source root"];
@@ -511,9 +510,8 @@ advice(source_root, File, Held, _Name) ->
         andalso ern_job:command_word(
                   ern_job:shown(ern_job:root_of(ern_job:absolute(File), Held))) of
         Root when is_list(Root) ->
-            ["build with --source-root ", Root, ", ",
-             ern_job:control_free(ern_namespace:text(Held)), "'s source root, or remove ",
-             ern_job:shown(File)];
+            ["build with --source-root ", Root, ", ", ern_namespace:text(Held),
+             "'s source root, or remove ", ern_job:shown(File)];
         _ ->
             ["remove ", ern_job:shown(File)]
     end;
@@ -1115,9 +1113,10 @@ library_name(Library) ->
     ern_namespace:text(ern_namespace:namespace([filename:basename(Library)])).
 
 %% Report §11.1, §11.5: a module's failure, its errors or the refusal of
-%% something it needs, as a refusal of the job is said.
+%% something it needs, as a refusal of the job is said, its text holding no
+%% control character (§11, ern_job:control_free/1).
 report_failure(Job, {refused, Refusal}, [], ErrorDevice) ->
-    io:format(ErrorDevice, "~s: ~ts~n", [Job, Refusal]);
+    io:format(ErrorDevice, "~s: ~ts~n", [Job, ern_job:control_free(Refusal)]);
 %% report §11.1: a module left uncompiled is named, with the module it uses
 %% that failed, or that was itself left uncompiled
 report_failure(Job, {skipped, Namespace, Dependency, Kind}, [], ErrorDevice) ->
@@ -4119,12 +4118,14 @@ interface_chunk(Beam) ->
 %% Report §11: whether what a compiled form records, which a job reads, is
 %% of the kinds a build of `ern` writes: its module's namespace, segments;
 %% its source's path, a text; that source's hash, bytes; the modules it
-%% uses, each a namespace and a hash; and the definitions of theirs its
-%% forms reference, each a qualified name and a hash. One whose records
-%% are not is a form no job can read, another build's, since a .erc may
-%% come from anywhere.
-is_of_kind(#{interface := #interface{namespace = Namespace}} = Chunk) ->
+%% uses, each a namespace and a hash; the definitions of theirs its forms
+%% reference, each a qualified name and a hash; and its interface's names,
+%% which a diagnostic and the shell write as they are, each of characters a
+%% source holds. One whose records are not is a form no job can read,
+%% another build's, since a .erc may come from anywhere.
+is_of_kind(#{interface := #interface{namespace = Namespace} = Interface} = Chunk) ->
     is_segments(Namespace)
+        andalso is_written(Interface)
         andalso is_text(maps:get(source_path, Chunk, <<>>))
         andalso is_binary(maps:get(source_hash, Chunk, <<>>))
         andalso is_named_hashes(maps:get(deps, Chunk, []))
@@ -4132,6 +4133,19 @@ is_of_kind(#{interface := #interface{namespace = Namespace}} = Chunk) ->
 
 is_segments([Segment | Rest]) -> is_atom(Segment) andalso is_segments(Rest);
 is_segments(Rest) -> Rest =:= [].
+
+%% Whether no name in the term, an atom wherever it stands, holds a
+%% character the job escapes (ern_literal:is_escaped/1).
+is_written(Atom) when is_atom(Atom) ->
+    not lists:any(fun ern_literal:is_escaped/1, atom_to_list(Atom));
+is_written([Head | Tail]) ->
+    is_written(Head) andalso is_written(Tail);
+is_written(Tuple) when is_tuple(Tuple) ->
+    is_written(tuple_to_list(Tuple));
+is_written(Map) when is_map(Map) ->
+    is_written(maps:to_list(Map));
+is_written(_) ->
+    true.
 
 is_text(Text) ->
     is_binary(Text) andalso is_list(unicode:characters_to_list(Text)).

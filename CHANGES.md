@@ -14,6 +14,8 @@ What changed:
 - A `receive` guard that compares with a computed value which names nothing of the message helped with ``bind it with a `let` before the `receive`, and compare the name``. The help was to receive the message and `match` it, which takes messages the guard would have left: §11.5.
 - The message for a heading too high in a doc block, `a heading of level 1 in the module's doc block, the level of the page's title`, where it read `which the page's title is`: §11.4, Appendix E.0.
 - A compiled module out of its place refused with the path it is to stand at, `ern run: other/main.erc is not at util.erc, the path of its namespace Util`: §11.2.
+- A control character in a path written as `\x1B` in every refusal of `ern build` and `ern test`, and in the refusal an attached shell repeats from its node. A module whose namespace is taken, and a test whose source is gone, wrote it as it is: §11.
+- A `.erc` whose interface holds a name with a control character taken for one another build of `ern` wrote. A build's error and `:browse` wrote the name as it is: §11.1.
 
 ### Packages and the installation
 

@@ -1319,6 +1319,37 @@ unread_below() ->
                   "priv/key.pem", "priv/listed", "src", "src/leaf.ern"],
                  every_name(lib(Tree) ++ "/leaf")).
 
+%% report §11.7, §11.9: the command that opens a directory's files writes
+%% each path as a word of it, between single quotes where a shell would read
+%% it otherwise and with `./` before one that begins with `-`, and is left
+%% out where the job escapes a character of one; the first, run, opens the
+%% files, and the package is installed. A regression test: a path with a
+%% space named other files, and one with `$(` ran what stood in it
+opening_quoted_test_() ->
+    {timeout, 120, fun opening_quoted/0}.
+
+opening_quoted() ->
+    Tree = installation(),
+    Work = tmp(),
+    Refused = fun(Name) ->
+                  Leaf = package(Work, Name, "leaf", "1.0.0", [],
+                                 "export fn one() : Int =\n    1\n"),
+                  ok = filelib:ensure_path(Leaf ++ "/priv"),
+                  ok = file:change_mode(Leaf ++ "/priv", 8#700),
+                  {1, "", Error} = ern(Tree, Work, "install './" ++ Name ++ "'"),
+                  Error
+              end,
+    Closed = " may not be read and entered by every user",
+    [?assertEqual(lines([Named ++ "/priv" ++ Closed,
+                         "chmod -R go+rX " ++ Word ++ " lets every user read everything there"]),
+                  Refused(Name))
+     || {Name, Named, Word} <- [{"my leaf", "my leaf", "'my leaf/priv'"},
+                                {"$(touch pwned)", "$(touch pwned)", "'$(touch pwned)/priv'"},
+                                {"-leaf", "-leaf", "./-leaf/priv"}]],
+    ?assertEqual(lines(["a\\x1Bb/priv" ++ Closed]), Refused("a\eb")),
+    "" = os:cmd("cd '" ++ Work ++ "' && chmod -R go+rX '$(touch pwned)/priv'"),
+    ?assertNot(filelib:is_file(Work ++ "/pwned")).
+
 %% report §11.9, §11.2: a package's `ebin` is held to `ern unpack`'s tests
 %% against every other installed package's, and to the host's modules and
 %% the units' names, a line each. A package that is installed, given

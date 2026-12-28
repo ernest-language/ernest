@@ -646,14 +646,18 @@ fn isClosed(uncopied : Uncopied) : Bool =
 
 // Report §11.9: the line after the refusals that names the command that
 // lets every user read what they name, given each entry at the directory's
-// top that is one of them or holds one; none where none is.
-fn opening(closed : List(Path)) : List(String) =
-    if List.isEmpty(closed) then
+// top that is one of them or holds one, each a word of the command (§11.7,
+// `Job.commandWord`); none where none is, or where the job escapes a
+// character of one.
+fn opening(closed : List(Path)) : List(String) = {
+    let words = List.filterMap(closed, fn(path) = Job.commandWord(Path.toString(path)));
+    if List.isEmpty(closed) || List.size(words) != List.size(closed) then
         []
     else {
-        let paths = String.join(List.map(closed, Path.toString), " ");
+        let paths = String.join(words, " ");
         ["chmod -R go+rX \{paths} lets every user read everything there"]
     }
+}
 
 // Report §11.9: whether a path's last segment begins with a dot.
 fn isDotNamed(path : Path) : Bool =

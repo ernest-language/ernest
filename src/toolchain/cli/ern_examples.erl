@@ -310,9 +310,9 @@ module_source(Namespace, Erc, Documented) ->
         {same, File, Source} ->
             {source, Source, ern_build:is_stdlib_root(ern_job:root_of(File, Namespace))};
         {changed, File} ->
-            throw({cli_error, ern_build:changed_since(Erc, File, Namespace)});
+            ern_job:fail(ern_build:changed_since(Erc, File, Namespace));
         {gone, File} ->
-            throw({cli_error, ern_build:gone_since(Erc, File)})
+            ern_job:fail(ern_build:gone_since(Erc, File))
     end.
 
 %% Report §11.2: the module an example is compiled in. An exported

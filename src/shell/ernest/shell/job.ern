@@ -25,6 +25,13 @@ export fn sayVerbose(line : String) : Unit =
 // The host
 //
 
+/// Report §11.7: a path as a help writes it into a command, between single
+/// quotes where a shell would read it otherwise, or none where it holds a
+/// character the job escapes, as every job writes one, so that the rule has
+/// one owner.
+export foreign fn commandWord(path : String) : Option(String) =
+    "ern_shell:command_word/1"
+
 // Report §11.9: whether the job was given `--verbose`.
 foreign fn isVerbose() : Bool =
     "ern_unpack:is_verbose/0"
