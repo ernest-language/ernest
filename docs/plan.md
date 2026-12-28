@@ -143,8 +143,8 @@ listing, no type of the standard library's, not the form's version and not the p
 - **423. A `<-` block whose steps fail with different types** (#178). The guide's *Handle failure*
   shows how it is written, each step's error put in words by `Either.mapLeft`.
 - **424. Memory a foreign value holds** (#188). §10 says that what a value of a foreign type holds
-  outside the heap brings no collection nearer, and that the host may free it later than the
-  collection.
+  outside the heap brings no collection nearer, and that the host frees it once the process that
+  held it has been collected and has then given up its scheduler.
 - **425. `Path.from` reads no `..` away** (#183). It answers `None` for `/srv/log/../site/key.pem`
   from `/srv/site`, so `None` does not show that a path stands outside a directory. Its page says
   so.
