@@ -72,6 +72,11 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   Fixed the Type*).
 - **440. The help for `0.0` wherever the literal is the cause.** Built (the log's *The Literal That
   Is the Cause*).
+- **441. Absolute namespaces.** To discuss with the user:
+  [`proposals/use/proposal.md`](proposals/use/proposal.md). A qualified name is written whole from
+  the root or through a `use`, and §4.2's outward lookup and its shortest form go, so that a module
+  added elsewhere never changes what a name means. It breaks source: 62 of the 151 modules it
+  counted need a change. Nothing is built before the decision.
 
 ## Milestone 0.19.0 (the map's square)
 
