@@ -645,8 +645,7 @@ services_across_nodes(Base) ->
 %% shows, which must be one the run printed.
 %%
 %% The commands of *A release* run git, which is given an identity and
-%% reads no configuration of the machine's. The archive it makes stands in
-%% leaf/leaf-1.3.0.tar.gz after the replay, and installs with `ern install`.
+%% reads no configuration of the machine's.
 %%
 %% A regression test, written after the section; it does not cover what
 %% the prose quotes outside a console, a named package's least version and
@@ -655,11 +654,11 @@ services_across_nodes(Base) ->
 %% later version than the one installed, nor `:load Leaf` in `ern shell`
 %% and `--package-dir` of `ern test` and `ern shell`, nor a release's
 %% publishing and what `ern unpack` says of GitHub's own archive. Its limit
-%% is the sum of its commands' waits, one each, and the last install's.
+%% is the sum of its commands' waits, one each.
 packages_test_() ->
     Commands = [Command || #block{info = <<"console">>, code = Code} <- section_blocks(?PACKAGES),
                            Command <- replayed_commands(Code)],
-    ern_harness:counted_test({waits, length(Commands) + 1}, fun packages/0).
+    ern_harness:counted_test({waits, length(Commands)}, fun packages/0).
 
 packages() ->
     Base = tmp(),
@@ -670,10 +669,7 @@ packages() ->
     Blocks = section_blocks(?PACKAGES),
     ?assertNotEqual([], Blocks),
     recorded(?GUIDE, [Number || #block{line = Number} <- Blocks]),
-    Replayed = lists:foldl(fun replayed/2, #replay{start = Start, dir = Start, path = Path},
-                           Blocks),
-    ran_as_shown({<<"ern install leaf-1.3.0.tar.gz">>, []},
-                 Replayed#replay{dir = filename:join(Start, "leaf")}),
+    lists:foldl(fun replayed/2, #replay{start = Start, dir = Start, path = Path}, Blocks),
     ok = file:del_dir_r(Base).
 
 %% docs/design/site.md *The other pages*: the program of *Use a package* on

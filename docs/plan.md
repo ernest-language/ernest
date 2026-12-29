@@ -33,7 +33,7 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
 
 ---
 
-## Milestone 0.18.0 (a block's place, a package's archive)
+## Milestone 0.18.0 (a block's place, a program's exit, an owned process)
 
 - **393. `Markdown` says what a block stands in** (#151). `Markdown.located` answers the blocks in
   a quote or a list among the others, with each one's line and not its place (Appendix G.2). A
@@ -41,12 +41,6 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   the user, 2026-12-29: `located` answers a `Located` for each block, its line, the block and
   `within`, the quotes and the items around it. A second function for the blocks at the top alone
   would be a second way, and a tool of sections needs both answers. Every call changes.
-
-- **394. A job that writes a package's archive** (#155). `ern unpack` and `ern install` hold an
-  archive to §11.9's rules, and no job writes one. A package of Ernest alone is packed by
-  `git archive`, as the guide has it, and one with Erlang or C by ernest-template's `make release`,
-  which states the rules a second time. It needs a proposal first. To decide with the user: that
-  the job is built at all, what it packs, and what it leaves to a package's own build.
 - **406. A string in a bitstring** (#166). Built (the log's *A String in a Bitstring*).
 - **407. `ern test` runs one case** (#163). The log dropped such an option, since a test runs at the
   prompt (*N 17*, 2026-12-04), and that holds only of a test its module exports: the shell refuses a

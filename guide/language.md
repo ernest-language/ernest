@@ -3935,6 +3935,12 @@ $ sha256sum leaf-1.3.0.tar.gz > leaf-1.3.0.tar.gz.sha256
 
 The commit after the tag puts `-dev` back, `1.3.1-dev` or `1.4.0-dev`, so that a build of the checkout never says it is 1.3.0. `ern install` of the checkout installs it so, and `ern install` with no argument then says `ern install: leaf 1.4.0-dev is installed`. An archive belongs to a release, and `ern unpack` and `ern install` refuse an archive whose `VERSION` holds `-dev`.
 
+Install the archive before it is published. `ern install` holds it to every rule that `ern unpack` holds an archive to but the digest's, so a fault in it is found here and not by the first user. Of an archive without a fault it says nothing:
+
+```console
+$ ern install leaf-1.3.0.tar.gz
+```
+
 Publish the archive at the address its `url` will give, on GitHub as a file of the tag's release, and beside it the file with its digest, `leaf-1.3.0.tar.gz.sha256`. Never put another archive in its place: other projects' entries hold its digest, so a changed archive is a new version.
 
 The package's README gives the entry for a reader to copy, with its `url`. The README stands in the archive and cannot hold the archive's digest, so the entry says where the digest is: `"sha256": "<the 64 hexadecimal digits of leaf-1.3.0.tar.gz.sha256>"`.
