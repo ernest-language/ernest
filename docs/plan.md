@@ -110,3 +110,23 @@ are those of the five releases on 0.17.
   connection takes 2 ms either way. E.18 then has a listener serve a new pair at the next
   handshake, and its sentence on who is trusted goes. Decided 2026-12-28 (the log's *The
   Runtime Read for Its Safety*).
+- **437. A read says that a connection over TLS was cut** (advisory GHSA-f9v9-rhgj-4x46).
+  `Tcp.read` answers `Left(Closed)` for a far end that closed and for a connection that someone on
+  the network ended without TLS's closing alert (Appendix E.18), so no program can tell a whole
+  message from its beginning by its end. The host tells the two apart, by how its process of the
+  connection ends (the log's *A Connection Cut Over TLS Reads as Closed*). To decide with the user:
+  that a cut has a constructor of its own in `Io.Error`, which is recommended, and its name, or that
+  the sentence is the answer. It changes a type that programs match.
+- **438. What `Json.parse` holds** (advisory GHSA-gc9q-3hqj-x84m). It peaks at 40 to 50 bytes for
+  each byte of a list of small objects and at up to 340 for arrays nested in each other, where the
+  host's decoder takes about 25 and 100. A `Json.Value` tags each value the host decodes, five words
+  for a list of one where the host has two, and the collector's copy of a heap that grows takes the
+  rest (the log's *What `Json.parse` Holds of a Text*). What of it can go with `Json.Value` as it is
+  gets read first. To decide with the user then: whether a `parse` that takes a limit is built,
+  since a program can bound the text's length itself, and what it limits.
+- **439. The help for `0.0` in a fold that begins with a tuple.**
+  `List.foldLeft(floats, #(0, 0), fn(#(sum, count), x) = #(sum + x, count + 1))` is refused, and the
+  message shows `#(Int, Int)` and `#(a, Int)` with no help. Item 413's help comes where the literal
+  stands for a type variable that the function's type writes, and here the variable stands for the
+  tuple (§11.5). The help is to come where the literal stands inside such a tuple too, and §11.5's
+  sentence then says so.
