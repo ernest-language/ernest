@@ -606,7 +606,10 @@ dial_at_a_full_port_table_test_() ->
                       ern_helpers:in_a_small_host(?MODULE, dialed_at_a_full_port_table, []))
      end}.
 
-%% The program of dial_at_a_full_port_table_test_, run in its host.
+%% The dials of dial_at_a_full_port_table_test_, run in its host by a
+%% process of the host's, as the host dials: an Ernest process that waited
+%% for the look-up would be read as deadlocked, since the look knows
+%% nothing of the process that makes it (report §8.6).
 -spec dialed_at_a_full_port_table() -> {term(), term()}.
 dialed_at_a_full_port_table() ->
     Own = configured(),
@@ -614,12 +617,7 @@ dialed_at_a_full_port_table() ->
     ok = ern_carrier:list(Own#configuration{peers = [#peer{name = <<"store">>, public_key = Key,
                                                            address = {"localhost", 8654}}]}),
     Dial = fun() -> ern_epmd:address_please("ernest", ern_carrier:host(Key), inet) end,
-    Self = self(),
-    ok = ern_rt:run_main(
-           fun() ->
-               Ports = ern_helpers:filled_ports(),
-               Refused = Dial(),
-               lists:foreach(fun erlang:port_close/1, Ports),
-               Self ! {dialed, {Refused, Dial()}}
-           end, <<"main">>, ern_helpers:quiet()),
-    ern_waits:wait(dialed).
+    Ports = ern_helpers:filled_ports(),
+    Refused = Dial(),
+    lists:foreach(fun erlang:port_close/1, Ports),
+    {Refused, Dial()}.
