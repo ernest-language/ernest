@@ -1,13 +1,17 @@
 %% Report Appendix E.18: the transport the host's ssl runs a connection
 %% over, which ern_tcp gives it by ssl's `cb_info`. It is gen_tcp in every
-%% function but two: its shutdown of both ways and its close drop what has
-%% arrived on the host's socket and no read has taken (ern_tcp:emptied/1),
-%% so that a close over TLS resets nothing for bytes the program never
-%% read, as one over TCP does not. The host's ssl calls both in its own
-%% process of the connection, which owns the host's socket: the shutdown at
-%% an ordinary end, once the host has taken the record that ends the
-%% connection, and the close at the closer's bound, after a fatal alert of
-%% its own and at a handshake cut off.
+%% function but three. Its controlling_process/2 notes the host's socket
+%% and the host's process of the connection for ern_tcp, which tells by the
+%% two how the connection ended (ern_tcp:tls_end/1).
+%%
+%% Its shutdown of both ways and its close drop what has arrived on the
+%% host's socket and no read has taken (ern_tcp:emptied/1), so that a close
+%% over TLS resets nothing for bytes the program never read, as one over
+%% TCP does not. The host's ssl calls both in its own process of the
+%% connection, which owns the host's socket: the shutdown at an ordinary
+%% end, once the host has taken the record that ends the connection, and
+%% the close at the closer's bound, after a fatal alert of its own and at a
+%% handshake cut off.
 %%
 %% The shutdown shuts nothing. The host postpones a shutdown until it holds
 %% none of what it has taken, and drops what it holds where a send comes
@@ -25,7 +29,11 @@
 -module(ern_tls_transport).
 
 -export([listen/2, accept/2, connect/4, send/2, shutdown/2, close/1, setopts/2, getopts/2,
-         getstat/2, peername/1, sockname/1, port/1, controlling_process/2]).
+         getstat/2, peername/1, sockname/1, port/1, controlling_process/2, host_connection/0]).
+
+%% The key a process's last connection stands under in its dictionary
+%% (host_connection/0).
+-define(HOST_CONNECTION, '$ern_host_connection').
 
 -spec listen(inet:port_number(), [gen_tcp:listen_option()]) ->
           {ok, inet:socket()} | {error, term()}.
@@ -95,6 +103,17 @@ sockname(Socket) ->
 port(Socket) ->
     inet:port(Socket).
 
+%% Report Appendix E.18: the host's ssl gives its process of a connection,
+%% Pid, the host's socket by this function, in the process that called
+%% `ssl:connect` or `ssl:transport_accept`, before either answers. The two
+%% are noted there, since ssl documents no other way to them.
 -spec controlling_process(inet:socket(), pid()) -> ok | {error, term()}.
 controlling_process(Socket, Pid) ->
+    _ = erlang:put(?HOST_CONNECTION, {Socket, Pid}),
     gen_tcp:controlling_process(Socket, Pid).
+
+%% The host's socket and the host's process of the connection the calling
+%% process opened last over this transport.
+-spec host_connection() -> {inet:socket(), pid()}.
+host_connection() ->
+    erlang:get(?HOST_CONNECTION).

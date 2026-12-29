@@ -2,8 +2,9 @@
 %% processes behind a listener and a socket. A socket is a process: it owns
 %% the host's socket and lives until Close, answering each read from the
 %% bytes it holds, then, over TLS, the failure of a handshake that failed,
-%% and then `Left(Closed)` once its connection has closed, and its address
-%% can be monitored, killed, and adapted like any other.
+%% and then, once its connection has closed, `Left(Closed)`, or over TLS
+%% `Left(Truncated)` where the far end's closing alert did not come, and its
+%% address can be monitored, killed, and adapted like any other.
 %%
 %% Each request that waits carries its milliseconds, and the process that
 %% owns the stream decides whether time ran out, so that a request that
@@ -56,7 +57,8 @@
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md).
 -receives({own_process, [serve/2, counted_request/2, watched_request/3, opened/6, listener_loop/1,
                          listener_closed/1, looked_up/2, socket_process/6, pair_apart/1, writing/3,
-                         handshake_failed/2, socket_loop/1, closer/1, waited/4, waiter/3]}).
+                         handshake_failed/2, socket_loop/1, tls_end/1, closer/1, waited/4,
+                         waiter/3]}).
 
 %% A listener's process: the TCP process, its transport, the host's socket,
 %% over TLS the files of its certificate and its key, `{CertificateFile,
@@ -76,13 +78,19 @@
 %% their first bytes are searched and hold no line feed, whether the
 %% connection is open or closed, or, for a socket over TLS that accept
 %% answered, `{handshaking, Files}` until its handshake ends, Files the
-%% listener's, and the failure of a handshake that failed with no read or
-%% write waiting, until a read or write answers it, `none` where there is
-%% none. The host's socket is asked for bytes only while the oldest read
+%% listener's, what a read answers once the connection has closed, `Closed`
+%% or `Truncated`, and the failure of a handshake that failed with no read
+%% or write waiting, until a read or write answers it, `none` where there
+%% is none. The host's socket is asked for bytes only while the oldest read
 %% waits, so a program that stops reading holds the far end back.
+%%
+%% Over TLS it also holds the TCP socket beneath the host's ssl's, and its
+%% monitor of the host's process of the connection, which tell how the
+%% connection ended (tls_end/1), each `none` over TCP.
 -record(connection, {transport, socket, writer, owner, monitor_ref,
                      waiting = gb_trees:empty(), timers = #{}, buffer = <<>>,
-                     searched = 0, state = open, failure = none}).
+                     searched = 0, state = open, closed_as = 'Closed', failure = none,
+                     tcp_socket = none, host_ref = none}).
 
 %% A read waiting: its kind, `piece` for a read or a readForever and
 %% `{line, Limit}` for a line read, its reply, the reference of its
@@ -1220,7 +1228,16 @@ accepted(Result) ->
 %% an owner that has already ended fires at once. Its writer is made with
 %% it, before its address is given out, and starts once the host's socket
 %% is the socket's, and its closer is made at its end (close_socket/3).
+%%
+%% Over TLS it watches the host's process of the connection from before its
+%% writer shakes hands. This process, a connect's or an accept's worker,
+%% opened the host's socket, so the transport noted that process here
+%% (ern_tls_transport:host_connection/0).
 socket_process(Tcp, Transport, Socket, State, Owner, Site) ->
+    HostConnection = case Transport of
+                         gen_tcp -> none;
+                         ssl -> ern_tls_transport:host_connection()
+                     end,
     Made = fun() ->
                Self = erlang:self(),
                erlang:spawn_link(fun() ->
@@ -1229,13 +1246,24 @@ socket_process(Tcp, Transport, Socket, State, Owner, Site) ->
            end,
     Loop = fun(MonitorRef, Writer) ->
                ern_rt:writes_through(Writer),
+               Connection = watching(HostConnection,
+                                     #connection{transport = Transport, socket = Socket,
+                                                 writer = Writer, owner = Owner,
+                                                 monitor_ref = MonitorRef, state = State}),
                Writer ! go,
-               socket_loop(#connection{transport = Transport, socket = Socket, writer = Writer,
-                                       owner = Owner, monitor_ref = MonitorRef, state = State})
+               socket_loop(Connection)
            end,
     Record = fun(Pid) -> ern_rt:opened(Pid, Site, Owner) end,
     Handover = fun(Pid) -> Transport:controlling_process(Socket, Pid) end,
     opened(Tcp, Handover, Made, Loop, Record, Owner).
+
+%% The connection with the TCP socket beneath the host's ssl's and a monitor
+%% of the host's process of it, over TLS.
+watching(none, Connection) ->
+    Connection;
+watching({TcpSocket, HostProcess}, Connection) ->
+    Connection#connection{tcp_socket = TcpSocket,
+                          host_ref = erlang:monitor(process, HostProcess)}.
 
 %% Report Appendix E.18: the handshake of a socket over TLS that accept
 %% answered, `ok` or its failure in words: the listener's two files are
@@ -1295,9 +1323,9 @@ pair_apart(Files) ->
 %% Report Appendix E.18: a socket's writes, one after another in the order
 %% they came, in a process of their own, so that a write the far end holds
 %% back holds up no read and no read's time limit. A write is counted as a
-%% source by the socket, which the writer tells when it has answered, and
-%% whether the connection had gone. Report Appendix E.18: the answer says
-%% whether the socket took the bytes, and why not.
+%% source by the socket, which the writer tells when it has answered.
+%% Report Appendix E.18: the answer says whether the socket took the bytes,
+%% and why not.
 %%
 %% Report Appendix E.18: a socket over TLS that accept answered shakes
 %% hands here first, so that the writes given meanwhile wait for the
@@ -1331,13 +1359,20 @@ writing(Transport, Socket, SocketProcess) ->
 %% references the binaries it has sent until it is next collected, which a
 %% writer that waits is not; so once its mailbox holds no write, it is
 %% collected before it waits.
+%%
+%% Report Appendix E.18: the socket's process is told that the host's send
+%% failed before the write is answered, so that a read given after the
+%% answer finds the connection closed by the write.
 sending(Transport, Socket, SocketProcess, Bytes, Reply) ->
-    Sent = Transport:send(Socket, Bytes),
-    ern_rt:answer(Reply, case Sent of
-                             ok -> {'Right', 'Unit'};
-                             {error, Error} -> {'Left', io_error(Transport, Error)}
-                         end),
-    SocketProcess ! {written, Reply, Sent},
+    Answer = case Transport:send(Socket, Bytes) of
+                 ok ->
+                     {'Right', 'Unit'};
+                 {error, Error} ->
+                     SocketProcess ! send_failed,
+                     {'Left', io_error(Transport, Error)}
+             end,
+    ern_rt:answer(Reply, Answer),
+    SocketProcess ! {written, Reply},
     receive
         {write, Next, NextReply} ->
             sending(Transport, Socket, SocketProcess, Next, NextReply)
@@ -1352,12 +1387,13 @@ handshake_failed(Failure, SocketProcess) ->
     receive
         {write, _, Reply} ->
             ern_rt:answer(Reply, {'Left', Failure}),
-            SocketProcess ! {written, Reply, {error, Failure}},
+            SocketProcess ! {written, Reply},
             handshake_failed(Failure, SocketProcess)
     end.
 
 socket_loop(#connection{transport = Transport, socket = Socket, writer = Writer,
-                        monitor_ref = MonitorRef, state = State} = Connection) ->
+                        monitor_ref = MonitorRef, state = State,
+                        host_ref = HostRef} = Connection) ->
     receive
         %% E.0 shape rule 8: a read given no time has run out as it begins,
         %% whatever has arrived, and takes nothing, a line read whatever its
@@ -1387,18 +1423,22 @@ socket_loop(#connection{transport = Transport, socket = Socket, writer = Writer,
             socket_loop(Connection);
         %% report Appendix E.18: a write after the connection has closed
         {'Write', _, _, Reply} when State =:= closed ->
-            socket_loop(answered_closed(Reply, Connection));
+            socket_loop(answered_closed('Closed', Reply, Connection));
         {'Write', Bytes, Ms, Reply} ->
             socket_loop(send(Writer, Bytes, Ms, Reply, Connection));
         {timeout, _, {deadline, {write, Reply}, Deadline}} ->
             socket_loop(write_timed_out(Reply, Deadline, Connection));
-        {written, Reply, Sent} ->
+        {written, Reply} ->
             ern_rt:source_end(),
-            Written = written(Reply, Connection),
-            case Sent of
-                {error, _} -> socket_loop(closed('Closed', Written));
-                ok -> socket_loop(Written)
-            end;
+            socket_loop(written(Reply, Connection));
+        %% report Appendix E.18: a write the host refused closes the
+        %% connection, over TLS with no word of the far end's alert
+        send_failed ->
+            ClosedAs = case Transport of
+                           gen_tcp -> 'Closed';
+                           ssl -> 'Truncated'
+                       end,
+            socket_loop(closed(ClosedAs, Connection));
         {handshaken, ok} ->
             socket_loop(handshaken(Connection));
         %% report Appendix E.18: a handshake that fails closes the
@@ -1474,13 +1514,44 @@ socket_loop(#connection{transport = Transport, socket = Socket, writer = Writer,
             socket_loop(arrived(Bytes, Connection));
         {tcp_closed, Socket} ->
             socket_loop(closed('Closed', Connection));
-        {ssl_closed, Socket} ->
-            socket_loop(closed('Closed', Connection));
         {tcp_error, Socket, _} ->
             socket_loop(closed('Closed', Connection));
+        {ssl_closed, Socket} ->
+            socket_loop(closed(tls_end(Connection), Connection));
+        %% report Appendix E.18: a fatal alert
         {ssl_error, Socket, _} ->
-            socket_loop(closed('Closed', Connection))
+            socket_loop(closed('Truncated', Connection));
+        %% report Appendix E.18: the host's process of the connection has
+        %% ended, and may have said nothing before, as after a fatal alert
+        %% that no read waited for. While the handshake runs this stays in
+        %% the mailbox, since the writer's word says how the handshake ended
+        {'DOWN', HostRef, process, _, ExitReason} when State =:= open; State =:= closed ->
+            socket_loop(closed(ended_as(ExitReason), Connection))
     end.
+
+%% Report Appendix E.18: what a read answers of an end over TLS that the
+%% host told by `ssl_closed`: `Closed` where the far end's `close_notify`
+%% came, every byte before it handed over first, and else `Truncated`. The
+%% host's word is the same for both, and its process of the connection ends
+%% with a reason that tells them apart.
+%%
+%% That process first tries to write an alert of its own, for 5 seconds
+%% where the far end takes none of the socket's bytes, so it is waited for
+%% only where the TCP socket has closed, and it then ends at once. A TCP
+%% socket still open tells the alert, since the host closes it before it
+%% gives this word for any other end.
+tls_end(#connection{tcp_socket = TcpSocket, host_ref = HostRef}) ->
+    case inet:port(TcpSocket) of
+        {ok, _} -> 'Closed';
+        {error, _} -> receive {'DOWN', HostRef, process, _, Reason} -> ended_as(Reason) end
+    end.
+
+%% What a read answers once the host's process of a connection over TLS has
+%% ended, by its reason, which is `peer_close` after the far end's
+%% `close_notify` alone. The host does not document it, and
+%% tls_end_with_its_alert_test fails where a host gives another.
+ended_as({shutdown, peer_close}) -> 'Closed';
+ended_as(_) -> 'Truncated'.
 
 %% Report Appendix E.18, §6.9: the socket's owner from now on, watched in
 %% place of the one before, which its row in the runtime's table names and
@@ -1869,20 +1940,20 @@ written(Reply, #connection{timers = Timers} = Connection) ->
 
 %% Report Appendix E.18: a read of Kind is answered from the bytes no read
 %% has taken where they answer it (taken_count/4), or once the connection
-%% has closed and they are read `Left(Closed)` or a failed handshake's
-%% failure (answered_closed/2), or else waits until its
+%% has closed and they are read `Left(Closed)`, `Left(Truncated)` or a
+%% failed handshake's failure (answered_closed/3), or else waits until its
 %% deadline, or without one, the host's socket asked for bytes where it is
 %% the oldest to wait on an open connection. A read behind one that waits
 %% waits too, so that the reads are answered in the order they came. One
 %% that waits for a handshake waits within its own milliseconds, or
 %% without a limit, and a `Left(Timeout)` leaves the handshake under way.
 read(Kind, Deadline, Reply, #connection{waiting = Waiting, buffer = Buffer, searched = Searched,
-                                        state = State} = Connection) ->
+                                        state = State, closed_as = ClosedAs} = Connection) ->
     case gb_trees:is_empty(Waiting) andalso taken_count(Kind, Buffer, Searched, State) of
         false ->
             waiting(Kind, Deadline, Reply, Connection);
         {none, _} when State =:= closed ->
-            answered_closed(Reply, Connection);
+            answered_closed(ClosedAs, Reply, Connection);
         {none, Searched1} ->
             asked(waiting(Kind, Deadline, Reply, Connection#connection{searched = Searched1}));
         {Count, Searched1} ->
@@ -2074,14 +2145,17 @@ arm(Kind, Deadline) ->
 %% Report Appendix E.18: once the connection has closed, from either end or
 %% by a failure, the reads waiting are served from the bytes the socket
 %% holds, a line read answered those with no line feed as its line
-%% (served/1); each read left answers `Left(Closed)`, or a failed
-%% handshake's `Left`, and each read after is answered from the bytes and
-%% then as answered_closed/2 says, the socket living on until Close. Report
-%% Appendix E.28: the socket is spent once its connection has closed, marked
-%% so the first time alone, since a write's failure can close it again.
-closed(Error, #connection{owner = Owner, state = State} = Connection) ->
-    Ended = ended_reads(Error, served(Connection#connection{state = closed})),
-    State =:= closed orelse ern_rt:spent(Owner),
+%% (served/1); each read left answers ClosedAs, `Closed` or `Truncated`, and
+%% each read after is answered from the bytes and then as answered_closed/3
+%% says, the socket living on until Close. The first word of the end stands:
+%% a write's failure, or the end of the host's process, may come after it.
+%% Report Appendix E.28: the socket is spent once its connection has closed.
+closed(_, #connection{state = closed} = Connection) ->
+    Connection;
+closed(ClosedAs, #connection{owner = Owner} = Connection) ->
+    Closed = served(Connection#connection{state = closed, closed_as = ClosedAs}),
+    Ended = ended_reads(ClosedAs, Closed),
+    ern_rt:spent(Owner),
     Ended.
 
 %% Report Appendix E.18: a handshake that fails closes the connection, the
@@ -2092,7 +2166,7 @@ closed(Error, #connection{owner = Owner, state = State} = Connection) ->
 %% answered whichever reaches the socket's process first, the request or
 %% the writer's word of the failure.
 failed_handshake(Failure, #connection{waiting = Waiting, timers = Timers} = Connection) ->
-    Closed = closed(Failure, Connection),
+    Closed = closed('Closed', ended_reads(Failure, Connection)),
     case gb_trees:is_empty(Waiting) andalso map_size(Timers) =:= 0 of
         true -> Closed#connection{failure = Failure};
         false -> Closed
@@ -2101,18 +2175,19 @@ failed_handshake(Failure, #connection{waiting = Waiting, timers = Timers} = Conn
 %% Report Appendix E.18: a read given once the connection has closed and
 %% the bytes the socket held are read, or a write given once it has closed,
 %% answered the failure of a failed handshake that no read or write has
-%% answered, which it answers once, and else `Left(Closed)`.
-answered_closed(Reply, #connection{failure = none} = Connection) ->
-    ern_rt:answer(Reply, {'Left', 'Closed'}),
+%% answered, which it answers once, and else Error, `Closed` for a write and
+%% for a read what the connection closed as.
+answered_closed(Error, Reply, #connection{failure = none} = Connection) ->
+    ern_rt:answer(Reply, {'Left', Error}),
     Connection;
-answered_closed(Reply, #connection{failure = Failure} = Connection) ->
+answered_closed(_, Reply, #connection{failure = Failure} = Connection) ->
     ern_rt:answer(Reply, {'Left', Failure}),
     Connection#connection{failure = none}.
 
-%% Each read waiting answered `Left(Error)`, and the connection closed.
+%% Each read waiting answered `Left(Error)`.
 ended_reads(Error, #connection{waiting = Waiting} = Connection) ->
     lists:foreach(fun(Read) -> answered_read(Read, {'Left', Error}) end, gb_trees:values(Waiting)),
-    Connection#connection{waiting = gb_trees:empty(), state = closed}.
+    Connection#connection{waiting = gb_trees:empty()}.
 
 endpoint(closed, _) ->
     {'Left', 'Closed'};

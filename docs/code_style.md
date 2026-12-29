@@ -68,5 +68,6 @@ How the standard library's and the libraries' operations stand on the host is th
   - `unicode_util:spec_version/0`, the version of Unicode `tools/unicode_width.ern` holds its data to (the log's *The Decisions Before the Readers*);
   - `prim_file:file_desc_to_ref/2`, which makes a raw file of a descriptor, where `ern_fs_open` opens a file (the log's *An Open That Waits for No Other Process*);
   - `net_kernel:async_disconnect/1` where a node ends a connection (the log's *What a Peer's Worker Waits On*);
+  - the reason `ssl`'s process of a connection ends with, by which a read over TLS tells how the connection ended (the log's *A Read Over TLS Tells a Cut From a Close*);
   - what the carrier's distribution module rests on, which `docs/design/nodes.md`'s *A node* lists.
 - **No regular expression answers a fixed question in the runtime.** A shim that asks one thing of each value, a category, a literal's form, tests it directly.

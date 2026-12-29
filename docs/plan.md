@@ -28,8 +28,8 @@ log's *Ernest 0.17.2*). Ernest stays at 0.x, with no promise of stability, and 1
 (the log's *Ernest Stays at 0.x*).
 
 ernest-lang.org shows 0.17.2's site and runs 0.17.2 in the visitor's shell since 2026-12-29. Its
-server is ernest-httpd 0.8.0 on Ernest 0.17.1 (the log's *Ernest 0.17.2*). Its packages' pages
-are those of the five releases on 0.17.
+server is ernest-httpd 0.8.0 on Ernest 0.17.2 since the same day (the log's *Ernest 0.17.2*, *The
+Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on 0.17.
 
 ---
 
@@ -90,13 +90,9 @@ are those of the five releases on 0.17.
 - **436. A TLS listener reads its own two files.** Built (the log's *A TLS Listener Reads Its Own
   Two Files*). At the release's deploy, `site/deploy/README.md`, `site/deploy/certbot-deploy.sh`
   and `docs/design/site.md` cease to say that a renewed certificate is served within 2 minutes.
-- **437. A read says that a connection over TLS was cut** (advisory GHSA-f9v9-rhgj-4x46).
-  `Tcp.read` answers `Left(Closed)` for a far end that closed and for a connection that someone on
-  the network ended without TLS's closing alert (Appendix E.18), so no program can tell a whole
-  message from its beginning by its end. The host tells the two apart, by how its process of the
-  connection ends (the log's *A Connection Cut Over TLS Reads as Closed*). To decide with the user:
-  that a cut has a constructor of its own in `Io.Error`, which is recommended, and its name, or that
-  the sentence is the answer. It changes a type that programs match.
+- **437. A read says that a connection over TLS was cut.** Built (the log's *A Read Over TLS Tells
+  a Cut From a Close*). At the release, advisory GHSA-f9v9-rhgj-4x46 names it as the version that
+  ends the limit.
 - **438. What `Json.parse` holds.** Built (the log's *What `Json.parse` Holds, Mended*). It gets no
   limit.
 - **439. The help for `0.0` in a fold that begins with a tuple.**

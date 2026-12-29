@@ -8,6 +8,8 @@ What changed:
 
 ### The library
 
+- `Io.Error` gaining `Truncated`, which `Io.errorText` writes `truncated`. A read of a socket over TLS answers `Left(Truncated)` where the connection ended without the far end's closing alert, as when someone on the network cut it, where it answered `Left(Closed)`. A read's `Left(Closed)` over TLS now says that every byte the far end sent before its alert was read. Some clients never send the alert, `wget` among them, so a server that takes `Left(Closed)` for the ordinary end of a connection takes `Left(Truncated)` for one too. A match on `Io.Error` that names each constructor names this one: Appendix E.1, E.18.
+- A read over TLS answering at once after a fatal alert that came while no read waited, where it waited until its time ran out, or forever with none: Appendix E.18.
 - A listener over TLS serving a certificate and a key written over its files at the next handshake, where the host read them again within 2 minutes. A named pipe in a file's place, or a lease another process holds on it, fails the handshake that meets it, where it held the listener and some calls of `Fs`. A handshake that cannot open the files at the limit of open files fails with `Left(BadFile("cert.pem: too many open files"))`: Appendix E.18.
 - `Tcp.listenTls` refusing a certificate whose public key does not decode, `cert.pem: no certificate`, and a key encrypted with an empty password, `key.pem: not a key`, where it listened and each handshake failed: Appendix E.18.
 - `Json.parse` holding at most about 190 bytes for each byte of the text while it reads, where arrays nested in each other took up to about 420. A list of small objects takes about 40, as before: the page of `Json.parse`, Appendix G.6.

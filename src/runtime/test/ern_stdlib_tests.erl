@@ -1476,22 +1476,23 @@ io_read_line_test() ->
     ?assertEqual(ok, Result),
     ?assertEqual([{'Some', <<"one">>}, {'Some', <<"two">>}, 'None'], ern_helpers:taken(read)).
 
-%% report Appendix E.1: errorText is each error in its words, the sixteen
+%% report Appendix E.1: errorText is each error in its words, the seventeen
 %% constructors that hold no text in their order, and the text of BadFile,
 %% NotLoaded, AtLimit and Other
 io_error_text_test() ->
     ErrorText = ern_named:function('ern@io', errorText),
     ?assertEqual([<<"no such file or directory">>, <<"permission denied">>,
-                  <<"connection refused">>, <<"closed">>, <<"timed out">>, <<"not a terminal">>,
-                  <<"the wrong kind of file">>, <<"already exists">>, <<"directory not empty">>,
-                  <<"file name too long">>, <<"key.pem: not a key">>, <<"not UTF-8">>,
+                  <<"connection refused">>, <<"closed">>, <<"truncated">>, <<"timed out">>,
+                  <<"not a terminal">>, <<"the wrong kind of file">>, <<"already exists">>,
+                  <<"directory not empty">>, <<"file name too long">>, <<"key.pem: not a key">>,
+                  <<"not UTF-8">>,
                   <<"invalid argument">>, <<"not listed">>, <<"unreachable">>,
                   <<"not offered">>, <<"offered at another type">>,
                   <<"the binding M.limit has no value here">>, <<"too many open files">>,
                   <<"address already in use">>],
                  lists:map(ErrorText,
-                           ['NotFound', 'Denied', 'Refused', 'Closed', 'Timeout', 'NotATerminal',
-                            'NotAFile', 'Exists', 'NotEmpty', 'NameTooLong',
+                           ['NotFound', 'Denied', 'Refused', 'Closed', 'Truncated', 'Timeout',
+                            'NotATerminal', 'NotAFile', 'Exists', 'NotEmpty', 'NameTooLong',
                             {'BadFile', <<"key.pem: not a key">>}, {'NotUtf8', <<104, 105, 255>>},
                             'Invalid', 'NotListed', 'Unreachable', 'NotOffered', 'OtherType',
                             {'NotLoaded', <<"the binding M.limit has no value here">>},

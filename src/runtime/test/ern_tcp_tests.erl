@@ -52,6 +52,9 @@
 -define(TLS_CLOSE_ROUNDS, 500).
 -define(KILL_ROUNDS, 10).
 
+%% The address the rounds of a close listen on, where no other test does.
+-define(ROUNDS_ADDRESS, <<"127.0.0.2">>).
+
 %% Report Appendix E.18: what a listener answers once a file of its is
 %% broken under it (refused_at_the_handshake/3): the broken file, what a
 %% client's connect answers, what the first read or write on the socket
@@ -475,7 +478,9 @@ close_listener_frees_the_port_over_tls_test_() ->
      end}.
 
 %% What a listen on the port and a `port` straight after a close give,
-%% over Rounds, counted.
+%% over Rounds, counted. They listen on an address of their own: on
+%% 127.0.0.1 a listener of a test that runs beside them may be given the
+%% port the close has freed, and the listen is then refused for it.
 closed_rounds(Keys, Rounds) ->
     Self = self(),
     ok = ern_rt:run_main(fun() -> Self ! {rounds, closed_rounds(Keys, Rounds, #{})} end,
@@ -485,7 +490,7 @@ closed_rounds(Keys, Rounds) ->
 closed_rounds(_, 0, Counts) ->
     Counts;
 closed_rounds(Keys, Left, Counts) ->
-    {'Right', Listener} = listening(Keys, 0),
+    {'Right', Listener} = listening(Keys, ?ROUNDS_ADDRESS, 0),
     {'Right', Port} = port(Listener),
     'Unit' = close_listener(Listener),
     Key = straight_after(Keys, Port, Listener, Left rem 2),
@@ -493,11 +498,11 @@ closed_rounds(Keys, Left, Counts) ->
 
 %% A listen on Port and a `port` of Listener, the listen first or second.
 straight_after(Keys, Port, Listener, 0) ->
-    Again = listened(listening(Keys, Port)),
+    Again = listened(listening(Keys, ?ROUNDS_ADDRESS, Port)),
     {Again, port(Listener)};
 straight_after(Keys, Port, Listener, 1) ->
     Asked = port(Listener),
-    {listened(listening(Keys, Port)), Asked}.
+    {listened(listening(Keys, ?ROUNDS_ADDRESS, Port)), Asked}.
 
 listened({'Right', Listener}) ->
     'Unit' = close_listener(Listener),
@@ -505,8 +510,8 @@ listened({'Right', Listener}) ->
 listened({'Left', Error}) ->
     Error.
 
-listening(none, Port) -> listen(Port);
-listening(#{server := Keys}, Port) -> listen_tls(Port, Keys).
+listening(none, Host, Port) -> listen(Host, Port);
+listening(#{server := Keys}, Host, Port) -> listen_tls(Host, Port, Keys).
 
 %% Appendix E.18: `closeListener` answers `Unit` at once on a listener that
 %% has ended already, by an earlier `closeListener`, by a kill or by its
@@ -773,15 +778,15 @@ owned_listener(How) ->
     owned_listener(How, none).
 
 owned_listener(kill, Keys) ->
-    {'Right', Listener} = listening(Keys, 0),
+    {'Right', Listener} = listening(Keys, <<"127.0.0.1">>, 0),
     {Listener, fun() -> ern_rt:kill(ern_rt:process_of(Listener)) end};
 owned_listener(fault, Keys) ->
-    {'Right', Listener} = listening(Keys, 0),
+    {'Right', Listener} = listening(Keys, <<"127.0.0.1">>, 0),
     {Listener, fun() -> faulted(Listener) end};
 owned_listener(owner, Keys) ->
     EntryProcess = self(),
     Owner = erlang:spawn(fun() ->
-                             EntryProcess ! {owned, listening(Keys, 0)},
+                             EntryProcess ! {owned, listening(Keys, <<"127.0.0.1">>, 0)},
                              receive done -> ok end
                          end),
     {'Right', Listener} = receive {owned, Answer} -> Answer end,
@@ -1658,7 +1663,7 @@ restarted_acceptor(Keys, Accept) ->
            fun() ->
                ern_rt:run_main(
                  fun() ->
-                     {'Right', Listener} = listening(Keys, 0),
+                     {'Right', Listener} = listening(Keys, <<"127.0.0.1">>, 0),
                      {'Right', Port} = port(Listener),
                      EntryProcess = self(),
                      Acceptor = fun() ->
@@ -6404,14 +6409,16 @@ drops(Drops) ->
         Drops
     end.
 
-%% report Appendix E.18: a reset by the far end is read as its close is,
-%% what had arrived before it read first: a far end sends 20000 bytes and
-%% then resets the connection, closing with a linger of no time, and the
-%% reads answer every byte and then `Left(Closed)`, over TCP and over TLS.
-%% Written with the sentence; the host read so before
-reset_read_as_closed_test() ->
+%% report Appendix E.18: over TCP a reset by the far end is read as its
+%% close is, and over TLS as an end without the far end's alert, what had
+%% arrived before it read first: a far end sends 20000 bytes and then
+%% resets the connection, closing with a linger of no time, and the reads
+%% answer every byte and then `Left(Closed)` over TCP and `Left(Truncated)`
+%% over TLS. Written with the sentence; over TLS it answered `Left(Closed)`
+%% before a read told the ends apart
+reset_ends_the_reads_test() ->
     #{server := Server} = pki(),
-    ?assertEqual([{Kind, 20000, {'Left', 'Closed'}} || Kind <- [tcp, tls]],
+    ?assertEqual([{tcp, 20000, {'Left', 'Closed'}}, {tls, 20000, {'Left', 'Truncated'}}],
                  [read_after_reset(Server, Kind) || Kind <- [tcp, tls]]).
 
 read_after_reset(Server, Kind) ->
@@ -6429,28 +6436,288 @@ read_after_reset(Server, Kind) ->
            end),
     ern_waits:wait(read).
 
-%% report Appendix E.18: over TLS a connection that ends without the far
-%% end's `close_notify` alert is read as one that ends with it: a far end
-%% sends 20000 bytes and closes its connection with no alert, and the reads
-%% answer every byte and then `Left(Closed)`, as they do in
-%% tls_read_before_the_close_test, whose far end sends the alert. Written with
-%% the sentence; the host read so before
-tls_close_without_its_alert_test() ->
+%% report Appendix E.18: over TLS a read tells a connection that ended
+%% without the far end's `close_notify` alert from one that ended with it: a
+%% far end sends 20000 bytes and closes its connection with no alert, and
+%% the reads answer every byte and then `Left(Truncated)`, where they answer
+%% `Left(Closed)` in tls_read_before_the_close_test, whose far end sends the
+%% alert. Written with the sentence; the reads answered `Left(Closed)` for
+%% both before it
+tls_end_without_its_alert_test() ->
     #{server := Server} = pki(),
     Self = self(),
     ok = quietly(
            fun() ->
-               {'Right', Listener} = listener_of(tls, Server),
-               {'Right', Port} = port(Listener),
-               FarEnd = python_end(Port, tls, later, 20000),
-               {'Right', Socket} = accept(Listener, 5000),
-               _ = python_connected(FarEnd),
-               Self ! {closed, python_go(FarEnd)},
+               {Socket, Said} = cut_after(Server, 20000),
+               Self ! {closed, Said},
                {Pieces, Last} = reads(Socket),
                Self ! {read, {iolist_size(Pieces), Last}}
            end),
     ?assertEqual(<<"closed">>, ern_waits:wait(closed)),
-    ?assertEqual({20000, {'Left', 'Closed'}}, ern_waits:wait(read)).
+    ?assertEqual({20000, {'Left', 'Truncated'}}, ern_waits:wait(read)).
+
+%% A socket over TLS with Server's certificate, whose far end has sent Count
+%% bytes and closed its connection with no alert, and what the far end said
+%% then.
+cut_after(Server, Count) ->
+    {'Right', Listener} = listener_of(tls, Server),
+    {'Right', Port} = port(Listener),
+    FarEnd = python_end(Port, tls, later, Count),
+    {'Right', Socket} = accept(Listener, 5000),
+    _ = python_connected(FarEnd),
+    {Socket, python_go(FarEnd)}.
+
+%% report Appendix E.18: after a connection over TLS has ended without the
+%% far end's alert, each of the four reads answers the bytes the socket
+%% holds and then `Left(Truncated)`, each time it is called. A line read
+%% answers a last part with no line feed first. `write`, `remote` and
+%% `local` answer `Left(Closed)`, and a read after them `Left(Truncated)`
+%% still. The far end sends 100 bytes and closes with no alert. Written
+%% first
+tls_reads_after_a_cut_test() ->
+    #{server := Server} = pki(),
+    Reads = [fun(Socket) -> read(Socket, 5000) end, fun read_forever/1,
+             fun(Socket) -> read_line(Socket, 1000, 5000) end,
+             fun(Socket) -> read_line_forever(Socket, 1000) end],
+    Truncated = {'Left', 'Truncated'},
+    Closed = {'Left', 'Closed'},
+    ?assertEqual([{[{'Right', binary:copy(<<"p">>, 100)}, Truncated, Truncated],
+                   [Closed, Closed, Closed], Truncated} || _ <- Reads],
+                 [answers_after_a_cut(Server, Read) || Read <- Reads]).
+
+%% The answers of three of Read after a far end's 100 bytes and its cut, of
+%% a write, a `remote` and a `local` after them, and of one more Read.
+answers_after_a_cut(Server, Read) ->
+    Self = self(),
+    ok = quietly(
+           fun() ->
+               {Socket, <<"closed">>} = cut_after(Server, 100),
+               Answers = [Read(Socket) || _ <- [1, 2, 3]],
+               Others = [write(Socket, <<"x">>, 5000), remote(Socket), local(Socket)],
+               Self ! {answers, {Answers, Others, Read(Socket)}}
+           end),
+    ern_waits:wait(answers).
+
+%% report Appendix E.18: over TLS a read answers `Left(Closed)` where the
+%% far end has ended the connection with its `close_notify` alert, on a
+%% socket `accept` answered and on one `connectTls` did. The read waits as
+%% the end comes, and the socket's process is free, or held still until the
+%% host's process of the connection has ended. The host's socket has closed
+%% by then, and the reason that process ended with is what tells the alert,
+%% so that a host that gives another reason fails this test. Written before
+%% the code that reads the reason; it answered so before too
+tls_end_with_its_alert_test() ->
+    #{server := Server} = pki(),
+    Cases = [{Opener, State} || Opener <- [accept, connect], State <- [free, held]],
+    ?assertEqual([{Case, {'Left', 'Closed'}} || Case <- Cases],
+                 [{Case, read_at_the_alert(Server, Case)} || Case <- Cases]).
+
+read_at_the_alert(Server, {Opener, State}) ->
+    Self = self(),
+    Serve = fun(Connected) ->
+                receive close -> ok = ssl:shutdown(Connected, read_write) end,
+                receive done -> ok end
+            end,
+    ok = quietly(
+           fun() ->
+               {Socket, FarEnd} = tls_opened(Opener, Server, Serve),
+               SocketPid = ern_rt:process_of(Socket),
+               ConnectionRef = erlang:monitor(process, tls_connection_of(SocketPid)),
+               ok = read_waiting(Socket),
+               State =:= free orelse erlang:suspend_process(SocketPid),
+               FarEnd ! close,
+               %% a wait in a test's code, the host's to the deadlock detector
+               receive {'DOWN', ConnectionRef, process, _, _} -> ok end,
+               State =:= free orelse erlang:resume_process(SocketPid),
+               Self ! {read, receive {waited, Answer} -> Answer end},
+               FarEnd ! done
+           end),
+    ern_waits:wait(read).
+
+%% A socket over TLS that Opener opened, its handshake done at both ends,
+%% and its far end, a process of the host's own that runs Serve over the
+%% connection.
+tls_opened(accept, Server, Serve) ->
+    {'Right', Listener} = listen_tls(0, Server),
+    {'Right', Port} = port(Listener),
+    FarEnd = spawn(fun() ->
+                       {ok, Connected} = ssl:connect("127.0.0.1", Port,
+                                                     [binary, {active, false},
+                                                      {verify, verify_none}]),
+                       ok = ssl:send(Connected, <<"up">>),
+                       Serve(Connected)
+                   end),
+    {'Right', Socket} = accept(Listener, 5000),
+    {'Right', <<"up">>} = read(Socket, 5000),
+    {Socket, FarEnd};
+tls_opened(connect, Server, Serve) ->
+    {FarEnd, FarPort} = tls_far_end(Server, fun(Accepted) ->
+                                                ok = ssl:send(Accepted, <<"up">>),
+                                                Serve(Accepted)
+                                            end),
+    {'Right', Socket} = connect_tls(<<"127.0.0.1">>, FarPort, 'Unverified', 5000),
+    {'Right', <<"up">>} = read(Socket, 5000),
+    {Socket, FarEnd}.
+
+%% A read of Socket without a time, made by a process of its own that sends
+%% the calling process `{waited, Answer}`, once the socket's process has
+%% asked the host for its bytes: `local`, given after the read, has answered.
+read_waiting(Socket) ->
+    EntryProcess = self(),
+    Reader = ern_rt:spawn(fun() -> EntryProcess ! {waited, read_forever(Socket)} end,
+                          <<"reader">>),
+    ok = ern_waits:calling(ern_rt:process_of(Reader)),
+    {'Right', _} = local(Socket),
+    ok.
+
+%% report Appendix E.18: a read answers `Left(Closed)` as the far end's
+%% alert comes, though the socket's own writes are held by a far end that
+%% takes none of them. The host's process of the connection then tries for 5
+%% seconds to write an alert of its own behind them before it ends, and it
+%% lives still as the read answers. The far end runs over the runtime's
+%% transport, whose shutdown of both ways writes the alert and shuts
+%% nothing, since the kernel of an end that shuts resets the connection at
+%% the bytes held. Written before the code, which must not wait for that
+%% process's end
+tls_end_with_its_alert_behind_held_writes_test() ->
+    #{server := Server} = Keys = pki(),
+    Self = self(),
+    Transport = {ern_tls_transport, tcp, tcp_closed, tcp_error, tcp_passive},
+    {FarEnd, FarPort} = tls_far_end(Server, [{cb_info, Transport}],
+                                    fun(Accepted) ->
+                                        receive close -> ok end,
+                                        ok = ssl:shutdown(Accepted, read_write),
+                                        receive done -> ok end
+                                    end),
+    ok = quietly(
+           fun() ->
+               {Socket, _} = held_socket(Keys, FarPort, 4 * 1024 * 1024),
+               Connection = tls_connection_of(ern_rt:process_of(Socket)),
+               ok = read_waiting(Socket),
+               FarEnd ! close,
+               Answer = receive {waited, Waited} -> Waited end,
+               Self ! {read, {Answer, erlang:is_process_alive(Connection)}},
+               FarEnd ! done
+           end),
+    ?assertEqual({{'Left', 'Closed'}, true}, ern_waits:wait(read)).
+
+%% report Appendix E.18: after a write that was answered `Left(Closed)`
+%% before the socket had learned of the far end's alert, a read answers
+%% `Left(Truncated)`. No read waits as the alert comes, so the host's
+%% process of the connection keeps it, and the write is given once the
+%% host's socket has closed behind it. Written first
+tls_write_refused_before_the_alert_is_learned_test() ->
+    #{server := Server} = pki(),
+    Self = self(),
+    ok = quietly(
+           fun() ->
+               {Socket, FarEnd} = tls_opened(connect, Server,
+                                             fun(Accepted) ->
+                                                 receive close -> ok end,
+                                                 ok = ssl:shutdown(Accepted, read_write),
+                                                 receive done -> ok end
+                                             end),
+               {'Right', {'Endpoint', _, FarPort}} = remote(Socket),
+               HostSocketRef = erlang:monitor(port, tls_host_socket(FarPort)),
+               FarEnd ! close,
+               %% a wait in a test's code, the host's to the deadlock detector
+               receive {'DOWN', HostSocketRef, port, _, _} -> ok end,
+               Written = write(Socket, <<"x">>, 5000),
+               Self ! {read, {Written, read(Socket, 5000), read(Socket, 5000)}},
+               FarEnd ! done
+           end),
+    ?assertEqual({{'Left', 'Closed'}, {'Left', 'Truncated'}, {'Left', 'Truncated'}},
+                 ern_waits:wait(read)).
+
+%% report Appendix E.18: after a fatal alert a read answers
+%% `Left(Truncated)`, one that waits as the alert comes and one given once
+%% it has come. Bytes that are no TLS record are written to the host's own
+%% socket of one end: where the far end's sends them, the host answers them
+%% with a fatal alert of its own, and where the socket's does, the far end
+%% does. Written first; the host tells its user of neither alert where no
+%% read waits, and such a read waited until its time ran out
+tls_fatal_alert_test() ->
+    #{server := Server} = pki(),
+    Cases = [{Alerting, Read} || Alerting <- [own, far], Read <- [waiting, after_it]],
+    Truncated = {'Left', 'Truncated'},
+    ?assertEqual([{Case, [Truncated, Truncated]} || Case <- Cases],
+                 [{Case, reads_at_a_fatal_alert(Server, Case)} || Case <- Cases]).
+
+%% The answers of two reads of a socket whose connection a fatal alert
+%% ends, the socket's Own or the Far end's, the first Read waiting or given
+%% after it has come: once the host's process of the connection has ended
+%% after an alert of its own, and once the host's socket has closed behind
+%% the far end's.
+reads_at_a_fatal_alert(Server, {Alerting, Read}) ->
+    Self = self(),
+    ok = quietly(
+           fun() ->
+               {Socket, FarEnd} = tls_opened(connect, Server, fun(_) -> receive done -> ok end end),
+               Connection = tls_connection_of(ern_rt:process_of(Socket)),
+               {'Right', {'Endpoint', _, FarPort}} = remote(Socket),
+               {'Right', {'Endpoint', _, OwnPort}} = local(Socket),
+               HostSocket = tls_host_socket(FarPort),
+               {Garbled, Ref} = case Alerting of
+                                    own -> {tls_host_socket(OwnPort),
+                                            erlang:monitor(process, Connection)};
+                                    far -> {HostSocket, erlang:monitor(port, HostSocket)}
+                                end,
+               _ = case Read of
+                       waiting -> read_waiting(Socket);
+                       after_it -> ok
+                   end,
+               ok = gen_tcp:send(Garbled, binary:copy(<<"g">>, 100)),
+               %% waits in a test's code, the host's to the deadlock detector
+               receive {'DOWN', Ref, _, _, _} -> ok end,
+               First = case Read of
+                           waiting -> receive {waited, Waited} -> Waited end;
+                           after_it -> read(Socket, 5000)
+                       end,
+               Self ! {read, [First, read(Socket, 5000)]},
+               FarEnd ! done
+           end),
+    ern_waits:wait(read).
+
+%% report Appendix E.18: a connection that ends before the socket's process
+%% has its writer's word of the handshake. Where the handshake was done, the
+%% reads answer `Left(Truncated)`, and where it failed the first answers its
+%% failure and the next `Left(Closed)`. The writer is held still as it waits
+%% for the host's answer. The far end sends bytes that are no TLS record,
+%% once the handshake is done or in its midst, and the writer is let go once
+%% the host's process of the connection has ended. Written first; after a
+%% handshake done the reads waited until their time ran out
+tls_end_before_the_handshakes_word_test() ->
+    #{server := Server} = pki(),
+    Truncated = {'Left', 'Truncated'},
+    ?assertMatch([[Truncated, Truncated], [{'Left', {'Other', _}}, {'Left', 'Closed'}]],
+                 [reads_at_the_handshakes_end(Server, End) || End <- [done, failed]]).
+
+reads_at_the_handshakes_end(Server, End) ->
+    Self = self(),
+    ok = quietly(
+           fun() ->
+               {'Right', Listener} = listen_tls(0, Server),
+               {'Right', Port} = port(Listener),
+               {ok, Client} = gen_tcp:connect("127.0.0.1", Port, [binary, {active, false}]),
+               {'Right', Socket} = accept(Listener, 5000),
+               %% the host has the writer's pair, and its answer is to come
+               Paused = shaking_hands('tlsv1.3', Client),
+               Writer = writer(Socket),
+               Connection = tls_connection_of(ern_rt:process_of(Socket)),
+               ConnectionRef = erlang:monitor(process, Connection),
+               true = erlang:suspend_process(Writer),
+               Continue = fun() -> {ok, _} = ssl:handshake_continue(Paused, [], 5000) end,
+               ok = case End of
+                        done -> ern_waits:sent(Connection, Writer, Continue);
+                        failed -> ok
+                    end,
+               ok = gen_tcp:send(Client, binary:copy(<<"g">>, 100)),
+               %% a wait in a test's code, the host's to the deadlock detector
+               receive {'DOWN', ConnectionRef, process, _, _} -> ok end,
+               true = erlang:resume_process(Writer),
+               Self ! {read, [read(Socket, 5000), read(Socket, 5000)]}
+           end),
+    ern_waits:wait(read).
 
 %% report Appendix E.18: a write of no bytes answers as any write does and
 %% sends nothing, over TLS no record: between writes of "a" and "b" it
@@ -6696,9 +6963,9 @@ fatal_alert_drops_what_arrived_test() ->
 %% then made until one answers `Left(Closed)`. Where a read of the socket's
 %% had timed out before the bytes came, the socket's process takes them,
 %% over TCP and over TLS, and the reads answer them and then
-%% `Left(Closed)`. Over TLS where no read waited, the host's process of the
-%% connection takes them ahead of the reads, and the reads answer
-%% `Left(Closed)` alone.
+%% `Left(Closed)` over TCP and `Left(Truncated)` over TLS. Over TLS where no
+%% read waited, the host's process of the connection takes them ahead of
+%% the reads, and the reads answer `Left(Truncated)` alone.
 %%
 %% Written with the sentence; the piece taken ahead over TLS was found lost
 %% so, where the sentence before it said that it was still read
@@ -6706,10 +6973,11 @@ piece_taken_read_after_a_failed_write_test() ->
     #{server := Server} = pki(),
     Piece = binary:copy(<<"p">>, 100),
     Closed = {'Left', 'Closed'},
+    Truncated = {'Left', 'Truncated'},
     Cases = [{tcp, timed_out}, {tls, timed_out}, {tls, ahead}],
     ?assertEqual([{{tcp, timed_out}, Closed, {[Piece], Closed}},
-                  {{tls, timed_out}, Closed, {[Piece], Closed}},
-                  {{tls, ahead}, Closed, {[], Closed}}],
+                  {{tls, timed_out}, Closed, {[Piece], Truncated}},
+                  {{tls, ahead}, Closed, {[], Truncated}}],
                  [read_after_a_failed_write(Server, Case) || Case <- Cases]).
 
 %% A socket over Kind whose far end's 100 bytes were Taken by the socket's
@@ -7574,11 +7842,14 @@ quiet_host(Work) ->
         logger:set_handler_config(default, level, Level)
     end.
 
-listen_tls(Port, {Certificate, Key}) ->
+listen_tls(Port, Keys) ->
+    listen_tls(<<"127.0.0.1">>, Port, Keys).
+
+listen_tls(Host, Port, {Certificate, Key}) ->
     Owner = self(),
     ern_rt:call_forever(ern_rt:system_process(tcp),
                         fun(Reply) ->
-                            {'ListenTls', <<"127.0.0.1">>, Port, path(Certificate), path(Key),
+                            {'ListenTls', Host, Port, path(Certificate), path(Key),
                              Owner, Reply}
                         end).
 

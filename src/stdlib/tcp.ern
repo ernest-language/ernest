@@ -27,13 +27,15 @@
 //! **A connection that closes, and a socket that ends.** When the far end
 //! closes the connection, or the network fails, the socket lives on: each read
 //! answers `Left(Closed)` once what came before is read, and each write answers
-//! `Left(Closed)`. The socket ends with `close`, `kill` or a fault, when its
-//! owner dies, or when a restart ends the run in which it opened, unless it was
-//! given away. A listener ends with `closeListener`, `kill` or a fault, when
-//! its owner dies, or when a restart ends the run in which it opened. A read
-//! waiting when `close` ends the socket answers `Left(Closed)`, and so does
-//! every call that answers an `Either` and comes after the end, even
-//! `acceptForever`, `readForever` and `readLineForever`.
+//! `Left(Closed)`. Over TLS each read answers `Left(Truncated)` instead where
+//! the connection ended without the far end's closing alert. The socket ends
+//! with `close`, `kill` or a fault, when its owner dies, or when a restart ends
+//! the run in which it opened, unless it was given away. A listener ends with
+//! `closeListener`, `kill` or a fault, when its owner dies, or when a restart
+//! ends the run in which it opened. A read waiting when `close` ends the socket
+//! answers `Left(Closed)`, and so does every call that answers an `Either` and
+//! comes after the end, even `acceptForever`, `readForever` and
+//! `readLineForever`.
 //!
 //! `close` returns once the bytes written are with the kernel, and over TLS the
 //! record that ends the connection too, or once the bytes are dropped. So a
@@ -631,16 +633,22 @@ export fn connectTls(host : String,
 /// A read whose caller has ended or restarted before it is answered is
 /// dropped, and what arrives waits for the next read. When the process waiting
 /// in the read restarts, the read is dropped before the new run begins. Where
-/// the far end resets the connection, a read answers as when it closes, but
-/// over TLS what arrived just before the reset may be lost. Where a write
-/// answers `Left(Closed)` before a read does, what had arrived and the socket
-/// had not taken is lost, and over TLS so is the piece that the host takes
-/// ahead. The bytes the socket holds are still read.
+/// the far end resets the connection, a read answers as when the connection
+/// closes, but over TLS what arrived just before the reset may be lost. Where a
+/// write answers `Left(Closed)` before a read has learned of the end, what had
+/// arrived and the socket had not taken is lost, and over TLS so is the piece
+/// that the host takes ahead. The bytes the socket holds are still read, and
+/// over TLS the read after them answers `Left(Truncated)`.
 ///
-/// `Left(Closed)` does not say that the far end sent no more. Over TLS too, a
-/// read answers it for a connection that someone on the network between cut, as
-/// for one that the far end closed. A program that must know that a message is
-/// whole reads a length sent before the message, or a mark that ends it.
+/// Over TLS a far end that closes the connection sends a closing alert first.
+/// Where the connection ended without the alert, a read answers
+/// `Left(Truncated)` in place of `Left(Closed)`: someone on the network between
+/// may have cut the connection, and what came may be the beginning of a
+/// message. It does not say that bytes are missing, since some far ends send
+/// every byte and never the alert. Over TCP nothing tells the two apart, and a
+/// read answers `Left(Closed)` for both. A program that must know that a
+/// message is whole reads a length sent before the message, or a mark that ends
+/// it.
 export fn read(socket : Address(SocketMsg), ms : Int) : Either(Io.Error, Bytes) =
     closedOrTimedOut(takeLimited(socket, fn(reply) = Read(=ms, =reply)), ms)
 
@@ -648,11 +656,12 @@ export fn read(socket : Address(SocketMsg), ms : Int) : Either(Io.Error, Bytes) 
 /// arrived, at least one byte, as `read` does without a time. It answers
 /// `Left(Closed)` once the connection has closed and all that came before is
 /// read, or once the socket has ended, however it ended, before the read or
-/// while it waits. A read whose caller has ended or restarted before it is
-/// answered is dropped, and what arrives waits for the next read. When the
-/// process waiting in the read restarts, the read is dropped before the new
-/// run begins. On a socket over TLS that `accept` or `acceptForever`
-/// answered, it waits for the handshake without a limit.
+/// while it waits, and `Left(Truncated)` where `read` does. A read whose caller
+/// has ended or restarted before it is answered is dropped, and what arrives
+/// waits for the next read. When the process waiting in the read restarts, the
+/// read is dropped before the new run begins. On a socket over TLS that
+/// `accept` or `acceptForever` answered, it waits for the handshake without a
+/// limit.
 ///
 /// ### Examples
 ///
@@ -685,7 +694,8 @@ export fn readForever(socket : Address(SocketMsg)) : Either(Io.Error, Bytes) =
 /// bytes, the line feed counted: where `limit` bytes come before a line feed,
 /// it answers those, and the rest of the line is the next read's. Where the
 /// connection has closed after bytes with no line feed, it answers those bytes,
-/// and the next read answers `Left(Closed)`.
+/// and the next read answers `Left(Closed)`, or `Left(Truncated)` where `read`
+/// does.
 ///
 /// The read takes pieces from the host until its line has ended or reached
 /// `limit`, and searches each byte for a line feed once, so a long line costs
@@ -757,11 +767,11 @@ export fn readLine(socket : Address(SocketMsg), limit : Int, ms : Int) : Either(
 /// a `limit` below 1, whatever the state of the socket. It answers
 /// `Left(Closed)` once the connection has closed and all that came before is
 /// read, or once the socket has ended, however it ended, before the read or
-/// while it waits. A read whose caller has ended or restarted before it is
-/// answered is dropped, having taken nothing. When the process waiting in the
-/// read restarts, the read is dropped before the new run begins. On a socket
-/// over TLS that `accept` or `acceptForever` answered, it waits for the
-/// handshake without a limit.
+/// while it waits, and `Left(Truncated)` where `read` does. A read whose caller
+/// has ended or restarted before it is answered is dropped, having taken
+/// nothing. When the process waiting in the read restarts, the read is dropped
+/// before the new run begins. On a socket over TLS that `accept` or
+/// `acceptForever` answered, it waits for the handshake without a limit.
 ///
 /// ### Examples
 ///
