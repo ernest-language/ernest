@@ -945,36 +945,22 @@ leased_file() ->
     ern_helpers:tmp("ern_leased_", fun(Dir) ->
         ok = file:write_file(filename:join(Dir, "leased"), <<"abc">>),
         ok = file:write_file(filename:join(Dir, "free"), <<"abc">>),
-        Holder = ern_helpers:write(
-                   Dir, "hold.c",
-                   "#define _GNU_SOURCE\n#include <fcntl.h>\n#include <signal.h>\n"
-                   "#include <unistd.h>\n"
-                   "int main(int argc, char **argv)\n{\n"
-                   "    int fd = argc == 2 ? open(argv[1], O_RDWR) : -1;\n    char byte;\n"
-                   "    signal(SIGIO, SIG_IGN);\n"
-                   "    if (fd < 0 || fcntl(fd, F_SETLEASE, F_WRLCK) < 0)\n        return 1;\n"
-                   "    if (write(1, \"h\", 1) != 1)\n        return 1;\n"
-                   "    return read(0, &byte, 1) == 1 ? 0 : 1;\n}\n"),
-        Program = filename:join(Dir, "hold"),
-        [] = os:cmd("cc -o " ++ Program ++ " " ++ Holder),
-        Port = erlang:open_port({spawn_executable, Program},
-                                [{args, [filename:join(Dir, "leased")]}, binary, exit_status]),
-        receive {Port, {data, <<"h">>}} -> ok end,
         Fs = fs(),
         Leased = in(Dir, "leased"),
         Free = in(Dir, "free"),
-        ok = ern_rt:run_main(
-               fun() ->
-                   Self ! {answered, [Fs(open)(Leased, 5000), Fs(read)(Leased, 5000),
-                                      Fs(write)(Leased, <<"x">>, 5000),
-                                      Fs(append)(Leased, <<"x">>, 5000),
-                                      Fs(copy)(Leased, Free, 5000), Fs(copy)(Free, Leased, 5000),
-                                      Fs(sync)(Leased, 5000), ern_code:hashes(Leased),
-                                      ern_code:doc_blocks(Leased)]},
-                   Self ! {connected, connect_tls(Leased)}
-               end, <<"main">>, ern_helpers:quiet()),
-        true = erlang:port_command(Port, <<"x">>),
-        receive {Port, {exit_status, Status}} -> ?assertEqual(0, Status) end,
+        Asked = fun() ->
+                    Self ! {answered, [Fs(open)(Leased, 5000), Fs(read)(Leased, 5000),
+                                       Fs(write)(Leased, <<"x">>, 5000),
+                                       Fs(append)(Leased, <<"x">>, 5000),
+                                       Fs(copy)(Leased, Free, 5000), Fs(copy)(Free, Leased, 5000),
+                                       Fs(sync)(Leased, 5000), ern_code:hashes(Leased),
+                                       ern_code:doc_blocks(Leased)]},
+                    Self ! {connected, connect_tls(Leased)}
+                end,
+        ok = ern_helpers:leased(Dir, filename:join(Dir, "leased"),
+                                fun() ->
+                                    ern_rt:run_main(Asked, <<"main">>, ern_helpers:quiet())
+                                end),
         ok = ern_rt:run_main(fun() -> Self ! {let_go, Fs(read)(Leased, 5000)} end,
                              <<"main">>, ern_helpers:quiet()),
         Unavailable = {'Left', {'Other', <<"resource temporarily unavailable">>}},

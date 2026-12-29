@@ -1,5 +1,5 @@
 %% The helpers the tests share beside their waits (ern_waits): the run's
-%% directories, files and sockets, and its mask; a module compiled from
+%% directories, files, sockets and mask; a leased file; a module compiled from
 %% text, loaded, unloaded or forged; a mailbox's messages of one tag; a
 %% run's fault reports; the side of an Either; a run whose standard output
 %% is let go; a supervised child; what EUnit has captured; a manual page's
@@ -13,8 +13,8 @@
 %% Ernest.
 -module(ern_helpers).
 
--export([run_dir/0, tmp/1, tmp/2, write/3, bound/1, umask/0, loaded/2, unloaded/1, forge/2,
-         forge/3, taken/1, reporter/0, reported/0, side/1, quiet/0, quiet/1, silent/0,
+-export([run_dir/0, tmp/1, tmp/2, write/3, leased/3, bound/1, umask/0, loaded/2, unloaded/1,
+         forge/2, forge/3, taken/1, reporter/0, reported/0, side/1, quiet/0, quiet/1, silent/0,
          supervised/1, captured_output/0, roff_escaped/1, allocated/1, applied/1, device/0,
          device_bytes/1, stamp/0, line_stamp/0, unnumbered/1, far_process/0, in_a_small_host/3,
          in_a_host_under/4, filled_table/0, filled_ports/0, filled_files/0, forged_certificate/2,
@@ -56,6 +56,30 @@ write(Dir, Relative, Text) ->
     ok = filelib:ensure_dir(Path),
     ok = file:write_file(Path, Text),
     Path.
+
+%% Report Appendix E.17: what Work answers while another process, a program
+%% in C made in Dir, holds a lease to write on File, Linux's alone, which
+%% every open of the file breaks and which the kernel takes from its holder
+%% after 45 seconds. The lease is let go once Work has ended.
+-spec leased(file:filename(), file:filename(), fun(() -> Result)) -> Result.
+leased(Dir, File, Work) ->
+    Source = write(Dir, "hold.c",
+                   "#define _GNU_SOURCE\n#include <fcntl.h>\n#include <signal.h>\n"
+                   "#include <unistd.h>\n"
+                   "int main(int argc, char **argv)\n{\n"
+                   "    int fd = argc == 2 ? open(argv[1], O_RDWR) : -1;\n    char byte;\n"
+                   "    signal(SIGIO, SIG_IGN);\n"
+                   "    if (fd < 0 || fcntl(fd, F_SETLEASE, F_WRLCK) < 0)\n        return 1;\n"
+                   "    if (write(1, \"h\", 1) != 1)\n        return 1;\n"
+                   "    return read(0, &byte, 1) == 1 ? 0 : 1;\n}\n"),
+    Program = filename:join(Dir, "hold"),
+    [] = os:cmd("cc -o " ++ Program ++ " " ++ Source),
+    Holder = erlang:open_port({spawn_executable, Program},
+                              [{args, [File]}, binary, exit_status]),
+    receive {Holder, {data, <<"h">>}} -> ok end,
+    Result = Work(),
+    true = erlang:port_command(Holder, <<"x">>),
+    receive {Holder, {exit_status, 0}} -> Result end.
 
 %% A Unix datagram socket bound at Path, which the test closes and deletes.
 %% The host holds a socket's bound name in 108 bytes, which a long run

@@ -103,13 +103,9 @@ are those of the five releases on 0.17.
 - **435. An address's bytes as text** (#197). `Tcp.ipAddress` reads an address's text as its bytes,
   and nothing writes them back (Appendix E.18). To decide with the user: that `Tcp` gains the
   inverse, which is recommended, `None` for a count other than 4 or 16.
-- **436. A TLS listener reads its own two files.** The host reads them, through its one file
-  server and at most every 2 minutes, and a named pipe put in a file's place holds that server
-  (`docs/known_issues.md`, *`Tcp` and TLS*). The runtime reads the pair by `ern_fs:read/1` at
-  each handshake and gives the host what it decoded, under a listener opened so. Probed: a
-  connection takes 2 ms either way. E.18 then has a listener serve a new pair at the next
-  handshake, and its sentence on who is trusted goes. Decided 2026-12-28 (the log's *The
-  Runtime Read for Its Safety*).
+- **436. A TLS listener reads its own two files.** Built (the log's *A TLS Listener Reads Its Own
+  Two Files*). At the release's deploy, `site/deploy/README.md`, `site/deploy/certbot-deploy.sh`
+  and `docs/design/site.md` cease to say that a renewed certificate is served within 2 minutes.
 - **437. A read says that a connection over TLS was cut** (advisory GHSA-f9v9-rhgj-4x46).
   `Tcp.read` answers `Left(Closed)` for a far end that closed and for a connection that someone on
   the network ended without TLS's closing alert (Appendix E.18), so no program can tell a whole

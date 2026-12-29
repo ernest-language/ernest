@@ -4389,12 +4389,11 @@ listen_tls_takes_its_own_key_test() ->
     ?assertEqual(lists:duplicate(length(Own), {'Right', <<"paired">>}), ern_waits:wait(greeted)).
 
 %% report Appendix E.18: a listener serves a pair written over its files
-%% once the host reads them again, with no restart, `ssl:clear_pem_cache/0`
-%% standing in for the host's look every 2 minutes: a client that verifies
-%% the first certificate is served and one that verifies the second fails
-%% before the files are written over and after, until the clear, and from
-%% the clear the second is served and the first fails. Written after the
-%% code, which gives the host the files' paths
+%% from the next handshake on, with no restart: a client that verifies the
+%% first certificate is served and one that verifies the second fails
+%% before the files are written over, and the other way round after. Written
+%% before the code, a regression test: the host read the files, and looked
+%% for a change every 2 minutes
 tls_serves_a_pair_written_over_its_files_test() ->
     #{dir := Dir, self_signed := {First, _} = FirstPair,
       self_signed_leaf := {Second, _} = SecondPair} = pki(),
@@ -4410,20 +4409,67 @@ tls_serves_a_pair_written_over_its_files_test() ->
                           end,
                Before = Verified(),
                ok = written_over(Served, SecondPair),
-               WrittenOver = Verified(),
-               ok = ssl:clear_pem_cache(),
-               Self ! {served, [Before, WrittenOver, Verified()]}
+               Self ! {served, [Before, Verified()]}
            end),
-    ?assertEqual([['Right', 'Left'], ['Right', 'Left'], ['Left', 'Right']],
-                 ern_waits:wait(served)).
+    ?assertEqual([['Right', 'Left'], ['Left', 'Right']], ern_waits:wait(served)).
 
-%% report Appendix E.18: a pair the host reads again is not checked, and
-%% one that is not one fails each handshake: a certificate written over
-%% the certificate's file with the first key left, the host's cache
-%% cleared, fails the handshake of each connection the listener accepts,
-%% the client's connect and the server's first read answering `Left`, and
-%% the listener lives and accepts the next. Written after the code, which
-%% checks a pair at the listen alone
+%% report Appendix E.18: over TLS 1.2 a client that offers to resume its
+%% session resumes it while the listener's files are as they were, and once
+%% a pair is written over them is served the new certificate, in a session
+%% of its own. Written before the code, a regression test: the session was
+%% resumed until the host read the files again
+tls_serves_a_pair_written_over_to_a_client_that_resumes_test() ->
+    #{dir := Dir, self_signed := FirstPair, self_signed_leaf := SecondPair} = pki(),
+    Served = copied(Dir, "resumed", FirstPair),
+    Self = self(),
+    ok = quietly(
+           fun() ->
+               {'Right', Listener} = listen_tls(0, Served),
+               {First, Session} = session_of(Listener, []),
+               Offer = [{reuse_session, Session}],
+               {Again, Resumed} = session_of(Listener, Offer),
+               ok = written_over(Served, SecondPair),
+               {Then, Begun} = session_of(Listener, Offer),
+               Self ! {sessions, {[First, Again, Then], Resumed =:= Session,
+                                  element(1, Begun) =:= element(1, Session)}}
+           end),
+    [First, Second] = [first_certificate(File) || {File, _} <- [FirstPair, SecondPair]],
+    ?assertEqual({[First, First, Second], true, false}, ern_waits:wait(sessions)).
+
+%% A connection over TLS 1.2 of the host's client, given Options, to
+%% Listener, which reads its one byte: the certificate the client was
+%% served and its session, its name and what the client resumes it by.
+session_of(Listener, Options) ->
+    {'Right', Port} = port(Listener),
+    EntryProcess = self(),
+    _ = spawn(fun() ->
+                  {ok, Connected} = ssl:connect("127.0.0.1", Port,
+                                                [binary, {active, false}, {verify, verify_none},
+                                                 {versions, ['tlsv1.2']} | Options], 5000),
+                  {ok, Served} = ssl:peercert(Connected),
+                  {ok, [{session_id, Id}, {session_data, Data}]} =
+                      ssl:connection_information(Connected, [session_id, session_data]),
+                  ok = ssl:send(Connected, <<"x">>),
+                  EntryProcess ! {session, {Served, {Id, Data}}},
+                  ssl:close(Connected)
+              end),
+    {'Right', Socket} = accept(Listener, 5000),
+    {'Right', <<"x">>} = read(Socket, 5000),
+    receive {session, Session} -> Session end.
+
+%% The first certificate of a file in PEM.
+first_certificate(File) ->
+    {ok, Pem} = file:read_file(File),
+    [{'Certificate', Der, not_encrypted} | _] = public_key:pem_decode(Pem),
+    Der.
+
+%% report Appendix E.18: a pair read at a handshake is not checked, and
+%% one that is not one fails the handshake: a certificate written over
+%% the certificate's file with the first key left fails the handshake of
+%% each connection the listener accepts, the client's connect and the
+%% server's first read answering `Left`, and the listener lives and accepts
+%% the next. Written after the code, which checks a pair at the listen
+%% alone
 tls_takes_a_pair_written_over_unchecked_test() ->
     #{dir := Dir, self_signed := FirstPair, self_signed_leaf := {Second, _}} = pki(),
     {Certificate, _} = Served = copied(Dir, "served", FirstPair),
@@ -4433,7 +4479,6 @@ tls_takes_a_pair_written_over_unchecked_test() ->
                {'Right', Listener} = listen_tls(0, Served),
                {'Right', <<"paired">>} = greeted_by(Listener),
                {ok, _} = file:copy(Second, Certificate),
-               ok = ssl:clear_pem_cache(),
                Self ! {shaken, [shaken(Listener) || _ <- [first, second]]},
                Self ! {port, ern_helpers:side(port(Listener))}
            end),
@@ -4441,27 +4486,24 @@ tls_takes_a_pair_written_over_unchecked_test() ->
                  ern_waits:wait(shaken)),
     ?assertEqual('Right', ern_waits:wait(port)).
 
-%% report Appendix E.18: a file the host reads again and then cannot read
-%% or refuses fails each handshake as it begins, the far end reading the
-%% connection's close, with what `listenTls` answers for the file: the
-%% first read or write given once `accept` has answered answers what a
-%% `listenTls` over the two files answers then, and the next read
-%% `Left(Closed)`; and the listener lives. So for the certificate's file
-%% removed, emptied, unreadable and a directory, and the key's removed,
-%% emptied, unreadable, holding its key twice, garbled and a directory,
-%% `ssl:clear_pem_cache/0` standing in for the host's look every 2 minutes,
-%% each file's name holding a letter beyond ASCII.
+%% report Appendix E.18: a file that cannot be read or is refused fails
+%% each handshake as it begins, the far end reading the connection's close,
+%% with what `listenTls` answers for the file: the first read or write
+%% given once `accept` has answered answers what a `listenTls` over the two
+%% files answers then, and the next read `Left(Closed)`; and the listener
+%% lives. So for the certificate's file removed, emptied, unreadable and a
+%% directory, and the key's removed, emptied, unreadable, holding its key
+%% twice, garbled and a directory, each file's name holding a letter beyond
+%% ASCII.
 %%
 %% Each answer is the file's name and one of E.18's words, `Io.errorText`'s
-%% for a file it cannot read, so that none holds the key, a certificate's
-%% file the host may not read `cert.pem: permission denied` among them. The
-%% first is a read, a line read, a `readForever`, a `readLineForever` or,
-%% for the key's removed file, a write.
+%% for a file it cannot read, so that none holds the key. The first is a
+%% read, a line read, a `readForever`, a `readLineForever` or, for the
+%% key's removed file, a write.
 %%
 %% Written before the code, a regression test: each first read and write
-%% answered `Left(Closed)`, since the host's ssl refuses the handover of
-%% such a connection to the socket's process, and closes it as the worker
-%% that accepted it ends
+%% answered `Left(Closed)`, since the host's ssl read the files as it
+%% accepted the connection, and closed it before the socket's process had it
 tls_fails_each_handshake_over_a_file_it_refuses_test() ->
     #{dir := Dir, self_signed := Pair} = pki(),
     {ok, KeyPem} = file:read_file(element(2, Pair)),
@@ -4513,13 +4555,12 @@ tls_fails_each_handshake_over_a_file_it_refuses_test() ->
                   || Name <- ["cert_emptied_é.pem", "cert_unreadable_é.pem",
                               "key_twice_é.key", "key_garbled_é.key"]]).
 
-%% report Appendix E.18: a key's file the host cannot decode as a connection
-%% begins fails each handshake as one it refuses does, with what
-%% `listenTls` answers for it, and never with the host's reason, which
-%% holds the key: a key encrypted with a password, which the host answers
-%% naming no file, and a key's block that says it is encrypted and is not,
-%% each `key.pem: not a key`. Written with the fix, without which the first
-%% answered the host's term and the second `not one key`.
+%% report Appendix E.18: a key's file that does not decode fails each
+%% handshake as one that is refused does, with what `listenTls` answers for
+%% it, and never with the host's reason, which holds the key: a key
+%% encrypted with a password and a key's block that says it is encrypted
+%% and is not, each `key.pem: not a key`. Written with the fix, without
+%% which the first answered the host's term and the second `not one key`.
 %%
 %% So does a key's block that says it holds a key encrypted in PKCS #8 and
 %% holds none, each kind of it (encrypted_blocks/1), the answer the file's
@@ -4550,13 +4591,11 @@ tls_fails_each_handshake_over_a_key_it_cannot_decode_test() ->
                   || #refused{first = First, next = Next, listened = Listened,
                               lives = Lives} <- Refused]).
 
-%% report Appendix E.18, §11: a file the host cannot decode as it begins a
-%% connection, written over a running listener's, ends the host's process
-%% of the connection as that process starts, a key of a kind the host does
-%% not take, an X25519 key, and a certificate's block that says it is
-%% encrypted and is not among such files. Run as `ern run` runs it, the
-%% host reading the file again at `ssl:clear_pem_cache/0`, which stands in
-%% for its look every 2 minutes: the accept waiting answers the socket,
+%% report Appendix E.18, §11: a file that would end the host's process of
+%% the connection were the host given it, written over a running
+%% listener's: a key of a kind the host does not take, an X25519 key, and a
+%% certificate's block that says it is encrypted and is not among such
+%% files. Run as `ern run` runs it, the accept waiting answers the socket,
 %% whose first read answers what `listenTls` answers for the file,
 %% `key.pem: not a key` and `cert.pem: no certificate`, and nothing reaches
 %% the run's standard error, where the host's reports of the process, which
@@ -4567,19 +4606,21 @@ tls_fails_each_handshake_over_a_key_it_cannot_decode_test() ->
 %% reports were written.
 %%
 %% A key's block that says it holds a key encrypted in PKCS #8 and holds
-%% none, each kind of it (encrypted_blocks/1), which the host's process
-%% refuses as it starts, answers `key.pem: not a key` too, and a
-%% certificate's file that holds one after its certificate, which ends the
-%% process, `cert.pem: no certificate`, nothing reaching standard error.
-%% Written with the listen's fix, without which each answered so, a
-%% regression test
+%% none, each kind of it (encrypted_blocks/1), answers `key.pem: not a key`
+%% too, and a certificate's file that holds one after its certificate,
+%% `cert.pem: no certificate`, nothing reaching standard error. Written
+%% with the listen's fix, without which each answered so, a regression test.
+%%
+%% So does a certificate whose public key does not decode
+%% (undecoded_public_key/1), `cert.pem: no certificate`. Written before the
+%% code, a regression test: the host took the file, and the process of each
+%% connection over it ended as its client's first message came
 tls_fails_a_handshake_the_host_cannot_begin_test_() ->
     {timeout, 60, fun tls_fails_a_handshake_the_host_cannot_begin/0}.
 
 tls_fails_a_handshake_the_host_cannot_begin() ->
     #{dir := Dir, self_signed := Pair} = pki(),
     ern_helpers:write(Dir, "src/broken.ern",
-        "foreign fn cleared() : Foreign.Term = \"ssl:clear_pem_cache/0\"\n"
         "export fn main() : Unit =\n"
         "    match Os.arguments {\n"
         "        [certificate, key, broken, over] ->\n"
@@ -4594,7 +4635,6 @@ tls_fails_a_handshake_the_host_cannot_begin() ->
         "        Right(bytes) -> Fs.write(over, bytes, 5000)\n"
         "      | Left(error) -> Left(error)\n"
         "    };\n"
-        "    let _ = cleared();\n"
         "    match Tcp.port(listener) {\n"
         "        Right(port) -> {\n"
         "            let _ = spawn(fn() = connected(port));\n"
@@ -4620,6 +4660,7 @@ tls_fails_a_handshake_the_host_cannot_begin() ->
               || {Name, Block} <- EncryptedBlocks],
     {_, Wrapped} = lists:keyfind("wrapped", 1, EncryptedBlocks),
     CombinedBlock = ern_helpers:write(Dir, "combined_block.pem", [CertificatePem, Wrapped]),
+    PublicKey = ern_helpers:write(Dir, "public_key.pem", undecoded_public_key(CertificatePem)),
     Ran = fun(Name, Broken, Which, Word) ->
               {Certificate, Key} = copied(Dir, Name ++ "_served", Pair),
               Over = case Which of
@@ -4640,12 +4681,153 @@ tls_fails_a_handshake_the_host_cannot_begin() ->
      || {Expected, Got} <- [Ran("unusable", Unusable, key, "not a key"),
                             Ran("stray_line", StrayLine, certificate, "no certificate")]
             ++ [Ran(Name, Block, key, "not a key") || {Name, Block} <- Blocks]
-            ++ [Ran("combined_block", CombinedBlock, certificate, "no certificate")]].
+            ++ [Ran("combined_block", CombinedBlock, certificate, "no certificate"),
+                Ran("public_key", PublicKey, certificate, "no certificate")]].
+
+%% report Appendix E.18, E.17: a named pipe put in the place of a
+%% listener's certificate or its key fails the handshake that reads it with
+%% `the wrong kind of file`, and holds nothing else: the accept answers,
+%% `Fs.list` answers in another process meanwhile, and once the file is
+%% back the next handshake serves it. Written before the code, a regression
+%% test: the host opened the pipe, once it read the file again, through its
+%% one file server, so the accept and the list waited until another process
+%% opened it to write
+tls_fails_a_handshake_over_a_named_pipe_test_() ->
+    Piped = fun(_, File, Work) ->
+                Kept = File ++ ".kept",
+                ok = file:rename(File, Kept),
+                [] = os:cmd("mkfifo " ++ File),
+                Answer = Work(),
+                ok = file:rename(Kept, File),
+                Answer
+            end,
+    {timeout, 60, fun() -> held_in_its_place(Piped, "the wrong kind of file") end}.
+
+%% report Appendix E.18, E.17: a lease another process holds on a
+%% listener's certificate or its key fails the handshake that reads it as
+%% `Fs.read` answers for the file, `resource temporarily unavailable`, and
+%% holds nothing else, as a named pipe does. Linux's alone. Written before
+%% the code, a regression test: the host waited for the lease, once it read
+%% the file again, up to 45 seconds
+tls_fails_a_handshake_over_a_leased_file_test_() ->
+    case os:type() of
+        {unix, linux} ->
+            {timeout, 60, fun() ->
+                              held_in_its_place(fun ern_helpers:leased/3,
+                                                "resource temporarily unavailable")
+                          end};
+        _ ->
+            []
+    end.
+
+%% While Hold holds a listener's certificate's file, and then its key's,
+%% `Fs.list` answers in another process, and a client reads the close of
+%% its connection, whose socket's first read answers Word for the file;
+%% and once the file is let go the next client is served.
+held_in_its_place(Hold, Word) ->
+    #{dir := Dir, self_signed := Pair} = pki(),
+    {Certificate, Key} = Served = copied(Dir, "held", Pair),
+    Self = self(),
+    ok = quietly(
+           fun() ->
+               {'Right', Listener} = listen_tls(0, Served),
+               {'Right', <<"paired">>} = greeted_by(Listener),
+               Met = fun() -> [listed_beside(Dir, Listener) | tuple_to_list(shaken(Listener))] end,
+               Self ! {held, [{Hold(Dir, File, Met), greeted_by(Listener)}
+                              || File <- [Certificate, Key]]}
+           end),
+    ?assertEqual([{['Right', {'Left', 'Closed'},
+                    {'Left', {'BadFile', list_to_binary([File, ": ", Word])}}],
+                   {'Right', <<"paired">>}}
+                  || File <- [Certificate, Key]],
+                 ern_waits:wait(held)).
+
+%% The side of what `Fs.list` of Dir answers in a process of its own while
+%% a socket Listener accepted fails its handshake.
+listed_beside(Dir, Listener) ->
+    {'Right', Port} = port(Listener),
+    %% a wait in the host's code, the deadlock detector's foreign code
+    {ok, Client} = gen_tcp:connect("127.0.0.1", Port, [binary, {active, false}]),
+    {'Right', Socket} = accept(Listener, 5000),
+    List = ern_named:function('ern@fs', list),
+    EntryProcess = self(),
+    _ = ern_rt:spawn(fun() -> EntryProcess ! {listed, List(path(Dir), 5000)} end, <<"lister">>),
+    {'Left', {'BadFile', _}} = read(Socket, 5000),
+    ok = gen_tcp:close(Client),
+    receive {listed, Listed} -> ern_helpers:side(Listed) end.
+
+%% report Appendix E.18: a socket `accept` answered shakes hands though its
+%% listener closes first: the client connects over TCP alone, and shakes
+%% hands once `closeListener` has answered. Written with the code, and
+%% passing before it: `ssl:handshake/3`, which takes a connection's own
+%% certificate as the runtime gives one, asks a process of the listener's
+%% on the host, which has ended
+tls_shakes_hands_after_its_listener_has_closed_test() ->
+    #{server := Server} = pki(),
+    Self = self(),
+    ok = quietly(
+           fun() ->
+               {'Right', Listener} = listen_tls(0, Server),
+               {'Right', Port} = port(Listener),
+               %% waits in the host's code, the deadlock detector's foreign code
+               {ok, Client} = gen_tcp:connect("127.0.0.1", Port, [binary, {active, false}]),
+               {'Right', Socket} = accept(Listener, 5000),
+               'Unit' = close_listener(Listener),
+               {ok, Upgraded} = ssl:connect(Client, [binary, {active, false},
+                                                     {verify, verify_none}], 5000),
+               ok = ssl:send(Upgraded, <<"late">>),
+               Self ! {read, read(Socket, 5000)},
+               ssl:close(Upgraded)
+           end),
+    ?assertEqual({'Right', <<"late">>}, ern_waits:wait(read)).
+
+%% report Appendix E.18, §10: once a handshake has ended, done or failed,
+%% no process of the runtime's behind the listener or the socket, the
+%% listener's, the socket's or its writer's, holds the key or the text of
+%% its file: none references a binary of the size of the key, an RSA key.
+%% Each process has a heap with room, so that it is not collected for want
+%% of it. Written with the code; before it the host's ssl read the files,
+%% and no process of the runtime's held them
+tls_keeps_no_key_test() ->
+    [{ec, [Ec | _]}, {rsa, [{Certificate, Key} | _]} | _] = pairs(),
+    {Served, _} = Files = copied(filename:dirname(Key), "kept", {Certificate, Key}),
+    {ok, KeyPem} = file:read_file(Key),
+    [{_, KeyDer, not_encrypted}] = public_key:pem_decode(KeyPem),
+    Self = self(),
+    ok = ern_waits:with_room(fun() ->
+         quietly(
+           fun() ->
+               {'Right', Listener} = listen_tls(0, Files),
+               {'Right', Port} = port(Listener),
+               Freed = fun() ->
+                           EntryProcess = self(),
+                           Client = spawn(fun() ->
+                                              _ = connect_tls(<<"127.0.0.1">>, Port,
+                                                              'Unverified', 5000),
+                                              EntryProcess ! connected,
+                                              receive written -> ok end
+                                          end),
+                           {'Right', Socket} = accept(Listener, 5000),
+                           Written = write(Socket, <<"x">>),
+                           receive connected -> Client ! written end,
+                           SocketPid = ern_rt:process_of(Socket),
+                           {ern_helpers:side(Written),
+                            [ern_waits:freed(Pid, byte_size(KeyDer))
+                             || Pid <- [ern_rt:process_of(Listener), SocketPid,
+                                        writer_of(SocketPid)]]}
+                       end,
+               Done = Freed(),
+               %% a certificate not the key's, whose handshake fails
+               {ok, _} = file:copy(element(1, Ec), Served),
+               Self ! {freed, [Done, Freed()]}
+           end)
+         end),
+    ?assertEqual([{'Right', [ok, ok, ok]}, {'Left', [ok, ok, ok]}], ern_waits:wait(freed)).
 
 %% A listener over copies of Pair's files in Dir, named Name, which serves a
 %% client before Break breaks its certificate's file or its key's, as Which
-%% says, and the host's cache is cleared: what it answers then, `#refused{}`,
-%% First given once `accept` has answered.
+%% says: what it answers then, `#refused{}`, First given once `accept` has
+%% answered.
 refused_at_the_handshake(Dir, Pair, {Name, Which, Break, First}) ->
     {Certificate, Key} = Served = copied(Dir, Name ++ "_é", Pair),
     Broken = case Which of
@@ -4655,7 +4837,6 @@ refused_at_the_handshake(Dir, Pair, {Name, Which, Break, First}) ->
     {'Right', Listener} = listen_tls(0, Served),
     {'Right', <<"paired">>} = greeted_by(Listener),
     ok = Break(Broken),
-    ok = ssl:clear_pem_cache(),
     {'Right', Port} = port(Listener),
     EntryProcess = self(),
     _ = spawn(fun() ->
@@ -4674,7 +4855,7 @@ made_a_directory(File) ->
     file:make_dir(File).
 
 %% A file in PEM whose one key or certificate does not decode, its DER cut
-%% short; a key's DER is then in the host's reason at a handshake.
+%% short; a key's DER is then in the raise of the host's decoder.
 garbled(Pem) ->
     [{Type, Der, not_encrypted}] = public_key:pem_decode(Pem),
     public_key:pem_encode([{Type, binary:part(Der, 0, byte_size(Der) - 8), not_encrypted}]).
@@ -4687,7 +4868,7 @@ rewritten(Change) ->
     end.
 
 %% A file in PEM of an EC key, the key encrypted with a password, which
-%% the host reads with none as a connection begins and cannot decode.
+%% `listenTls` takes none of.
 encrypted(Pem) ->
     [Entry] = public_key:pem_decode(Pem),
     public_key:pem_encode([public_key:pem_entry_encode(
@@ -4700,6 +4881,20 @@ encrypted(Pem) ->
 stray_line(Pem) ->
     [First, Rest] = binary:split(Pem, <<"\n">>),
     iolist_to_binary([First, <<"\nProc-Type: 4,ENCRYPTED\n">>, Rest]).
+
+%% A certificate's file in PEM whose certificate decodes but for its public
+%% key, which the host decodes as it shakes hands: an RSA key's, which its
+%% bytes do not hold.
+undecoded_public_key(Pem) ->
+    [{'Certificate', Der, not_encrypted}] = public_key:pem_decode(Pem),
+    #'Certificate'{tbsCertificate = Signed} = Certificate =
+        public_key:pkix_decode_cert(Der, plain),
+    Algorithm = #'AlgorithmIdentifier'{algorithm = ?rsaEncryption, parameters = <<5, 0>>},
+    Info = #'SubjectPublicKeyInfo'{algorithm = Algorithm, subjectPublicKey = <<1, 2, 3>>},
+    Written = Certificate#'Certificate'{
+                tbsCertificate = Signed#'TBSCertificate'{subjectPublicKeyInfo = Info}},
+    public_key:pem_encode([{'Certificate', public_key:der_encode('Certificate', Written),
+                            not_encrypted}]).
 
 %% Of a key's file in PEM, files whose one block says it holds a key
 %% encrypted in PKCS #8, `ENCRYPTED PRIVATE KEY`, and holds none, at which
@@ -4727,9 +4922,8 @@ encrypted_block(Name) ->
     end.
 
 %% A key's file in PEM whose key is an X25519 key in PKCS #8, of a kind the
-%% host does not take for a server: it refuses the key as a listener
-%% starts, and a process of its connection that begins with the key ends
-%% as it starts.
+%% host does not take for a server, and whose process of a connection ends
+%% where it is given the key.
 unusable_key() ->
     Der = <<16#30, 16#2e, 2, 1, 0, 16#30, 5, 6, 3, 16#2b, 16#65, 16#6e, 4, 16#22, 4, 16#20,
             (crypto:strong_rand_bytes(32))/binary>>,
@@ -4760,22 +4954,6 @@ failure_taken(Socket) ->
 writer_of(SocketPid) ->
     {_, Writer} = erlang:process_info(SocketPid, {dictionary, '$ern_writer'}),
     Writer.
-
-%% report Appendix E.18: the runtime moves neither setting of the host's
-%% that its look at a listener's files every 2 minutes depends on: once a
-%% `listenTls` has started the host's ssl, the cache's interval and its
-%% bypass are unset. Written after the code
-tls_leaves_the_pem_cache_settings_test() ->
-    #{server := Server} = pki(),
-    _ = quiet_host(fun() -> application:stop(ssl) end),
-    false = lists:keymember(ssl, 1, application:which_applications()),
-    Self = self(),
-    ok = quietly(fun() -> Self ! {listened, ern_helpers:side(listen_tls(0, Server))} end),
-    ?assertEqual('Right', ern_waits:wait(listened)),
-    ?assert(lists:keymember(ssl, 1, application:which_applications())),
-    ?assertEqual([undefined, undefined],
-                 [application:get_env(ssl, Setting)
-                  || Setting <- [ssl_pem_cache_clean, bypass_pem_cache]]).
 
 %% report Appendix E.18: a certificate with a key that is not its own is
 %% answered first for what is wrong with a file, as before: a key's file it
@@ -4852,7 +5030,11 @@ listen_tls_refuses_a_garbled_certificate_test() ->
 %% file that holds such a block after its certificate. Each answer is the
 %% file's name and E.18's words alone, so the wrapped key's answers hold
 %% no part of it. Written with the fix, without which each answered the
-%% host's raise, which named no file and held the wrapped key whole
+%% host's raise, which named no file and held the wrapped key whole.
+%%
+%% So is a certificate whose public key does not decode. Written before the
+%% code, a regression test: the listener opened, and each handshake over it
+%% failed
 listen_tls_refuses_a_file_it_cannot_decode_test() ->
     #{dir := Dir, self_signed := {Certificate, Key}} = pki(),
     {ok, KeyPem} = file:read_file(Key),
@@ -4867,6 +5049,7 @@ listen_tls_refuses_a_file_it_cannot_decode_test() ->
     Blocks = [ern_helpers:write(Dir, Name ++ ".key", Block) || {Name, Block} <- EncryptedBlocks],
     {_, Wrapped} = lists:keyfind("wrapped", 1, EncryptedBlocks),
     CombinedBlock = ern_helpers:write(Dir, "combined_block.pem", [CertificatePem, Wrapped]),
+    PublicKey = ern_helpers:write(Dir, "public_key.pem", undecoded_public_key(CertificatePem)),
     Self = self(),
     ok = quietly(fun() ->
                      Self ! {listened, [listen_tls(0, Pair)
@@ -4874,14 +5057,15 @@ listen_tls_refuses_a_file_it_cannot_decode_test() ->
                                                     {Certificate, NoBase64},
                                                     {StrayCertificate, Key}, {Combined, Key}]
                                                ++ [{Certificate, Block} || Block <- Blocks]
-                                               ++ [{CombinedBlock, Key}]]}
+                                               ++ [{CombinedBlock, Key}, {PublicKey, Key}]]}
                  end),
     Refused = fun(File, What) -> {'Left', {'BadFile', list_to_binary([File, ": ", What])}} end,
     ?assertEqual([Refused(StrayKey, "not a key"), Refused(NoBase64, "not a key"),
                   Refused(StrayCertificate, "no certificate"),
                   Refused(Combined, "no certificate")]
                  ++ [Refused(Block, "not a key") || Block <- Blocks]
-                 ++ [Refused(CombinedBlock, "no certificate")],
+                 ++ [Refused(CombinedBlock, "no certificate"),
+                     Refused(PublicKey, "no certificate")],
                  ern_waits:wait(listened)).
 
 %% report Appendix E.18: a certificate's file holds its chain after it, and

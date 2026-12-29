@@ -21,7 +21,10 @@
 %% A listener and a socket over TLS are the same processes over the host's
 %% ssl, whose functions mirror gen_tcp's and inet's: the host's socket is
 %% gen_tcp's or ssl's, and its Transport, `gen_tcp` or `ssl`, names the
-%% module that carries it out (docs/design/runtime.md).
+%% module that carries it out (docs/design/runtime.md). The runtime reads a
+%% listener's certificate and its key itself, as it listens and at each
+%% handshake, and gives the host the decoded pair for that handshake alone
+%% (pair/1, handshake/2).
 -module(ern_tcp).
 
 -export([loop/0, emptied/1, strict_address/1, is_lax_address/1]).
@@ -50,22 +53,16 @@
 %% Dialyzer would report.
 -dialyzer({nowarn_function, opened/6}).
 
-%% Report Appendix E.18: the host's handshake answers a key's file it
-%% cannot decode as the connection begins as `{keyfile, Reason}`, a reason
-%% its specification leaves out (docs/otp_bugs.md, 47), which Dialyzer
-%% would report.
--dialyzer({no_match, handshake/2}).
-
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md).
 -receives({own_process, [serve/2, counted_request/2, watched_request/3, opened/6, listener_loop/1,
-                         listener_closed/1, looked_up/2, socket_process/6, writing/3,
+                         listener_closed/1, looked_up/2, socket_process/6, pair_apart/1, writing/3,
                          handshake_failed/2, socket_loop/1, closer/1, waited/4, waiter/3]}).
 
 %% A listener's process: the TCP process, its transport, the host's socket,
 %% over TLS the files of its certificate and its key, `{CertificateFile,
-%% KeyFile}`, which a handshake that fails over one names, `none` over
-%% TCP, its owner's monitor, and each accept it has taken and whose worker
-%% it has not yet seen end, by the accept's reply.
+%% KeyFile}`, which each handshake reads, `none` over TCP, its owner's
+%% monitor, and each accept it has taken and whose worker it has not yet
+%% seen end, by the accept's reply.
 -record(listener, {tcp, transport, socket, files = none, monitor_ref, accepts = #{}}).
 
 %% An accept a listener holds: its worker, and its caller's monitor,
@@ -233,10 +230,9 @@ watched_request(Work, Reply, Accepts) ->
 %% function that opened it, and as started by its owner (Appendix E.18),
 %% whom it watches from before then too, so that what an owner holds is
 %% what watches it (ern_rt:owned/1, ern_rt:is_owner/0). Handover gives the
-%% process the host's socket, and Loop is given the monitor, what Made made
-%% in the process before its address is given out, a socket's writer, and
-%% what Handover answered, what the process starts from, once it has
-%% answered (handed_over/4). Report §7.4, §12.5: where the host's table of
+%% process the host's socket, and once it has, Loop is given the monitor
+%% and what Made made in the process before its address is given out, a
+%% socket's writer. Report §7.4, §12.5: where the host's table of
 %% processes is full, so that the process or what Made makes cannot be
 %% made, the host's error is raised here, before the address is given out
 %% (held_open/3).
@@ -252,8 +248,7 @@ watched_request(Work, Reply, Accepts) ->
 %% the host closes as the process it is connected to dies (listener_loop/1).
 %%
 %% Report Appendix E.18, §6.9: it watches its opener until the opener has
-%% handed it the host's socket, or, over TLS, has met the host's refusal of
-%% the handover (handed_over/4), and ends where the opener ends first, the
+%% handed it the host's socket, and ends where the opener ends first, the
 %% worker of an accept the listener drops as it opens the accept's socket,
 %% which the listener kills (dropped_accept/2): what Made made ends with
 %% it, and the host closes the host's socket with the process that held it
@@ -269,9 +264,9 @@ opened(Tcp, Handover, Made, Loop, Record, Owner) ->
                                Held ->
                                    Opener ! {erlang:self(), watching},
                                    receive
-                                       {go, Start} ->
+                                       go ->
                                            erlang:demonitor(OpenerRef, [flush]),
-                                           Loop(MonitorRef, Held, Start);
+                                           Loop(MonitorRef, Held);
                                        {'DOWN', OpenerRef, process, _, _} ->
                                            exit({ern, killed})
                                    end
@@ -285,17 +280,17 @@ opened(Tcp, Handover, Made, Loop, Record, Owner) ->
     end,
     Record(Pid),
     ern_rt:opened_now(Pid),
-    Pid ! {go, Handover(Pid)},
+    _ = Handover(Pid),
+    Pid ! go,
     Pid.
 
 %% Report Appendix E.18: a listener on the interface the host's name or
-%% address names, over TCP or over TLS, whose certificate and key the
-%% host's ssl reads as it listens, each found a file first (regular_file/1),
-%% and the two checked before the host is given them (refused_pair/2).
-%% Every request is answered: a port out of range, and what the host
-%% refuses by raising, are errors as much as what it answers. The port is
-%% checked first, then the host, and the kind's files last, so that a
-%% request one of the first refuses reads no file.
+%% address names, over TCP or over TLS, whose certificate and key are read
+%% and checked first (listening/1). Every request is answered: a port out
+%% of range, and what the host refuses by raising, are errors as much as
+%% what it answers. The port is checked first, then the host, and the
+%% kind's files last, so that a request one of the first refuses reads no
+%% file.
 listen(Tcp, Host, Port, Kind, Owner, Reply) ->
     Answer = case in_range(Port) of
                  false -> {'Left', 'Invalid'};
@@ -311,84 +306,30 @@ listened(Tcp, {ok, IpAddress}, Port, Kind, Owner) ->
     case listening(Kind) of
         {error, Error} ->
             {'Left', Error};
-        {Transport, Site, KindOptions} ->
+        {Transport, Site, KindOptions, Files} ->
             Options = [binary, {active, false}, {reuseaddr, true}, {packet, raw},
                        {backlog, ?BACKLOG}, {ip, IpAddress}]
                 ++ family(IpAddress) ++ family_alone(IpAddress) ++ KindOptions,
-            case listened_socket(Transport, Port, Options) of
+            case guarded(fun() -> Transport:listen(Port, Options) end) of
                 {ok, Socket} ->
                     %% report §6.9, Appendix E.18: owned by the process that
                     %% opened it, with which it ends
-                    Loop = fun(MonitorRef, none, none) ->
+                    Loop = fun(MonitorRef, none) ->
                                listener_loop(#listener{tcp = Tcp, transport = Transport,
-                                                       socket = Socket,
-                                                       files = tls_files(KindOptions),
+                                                       socket = Socket, files = Files,
                                                        monitor_ref = MonitorRef})
                            end,
                     Record = fun(Pid) -> ern_rt:opened_listener(Pid, Site, Owner) end,
                     Open = fun(Listening) ->
                                Handover = fun(Pid) ->
-                                              handed_over(Transport, Listening, Pid, none)
+                                              Transport:controlling_process(Listening, Pid)
                                           end,
                                opened(Tcp, Handover, fun() -> none end, Loop, Record, Owner)
                            end,
                     held_open(Open, Transport, Socket);
                 {error, Error} ->
-                    failed(Transport, Error);
-                {undecoded, Undecoded} ->
-                    {'Left', Undecoded}
+                    failed(Transport, Error)
             end
-    end.
-
-%% Report Appendix E.18: the host's listen. Over TLS the host's ssl decodes
-%% the certificate's file and then the key's with no try around either, and
-%% raises where one does not decode: `{badmatch, [Line]}` for a block that
-%% says it is encrypted and holds none of an encrypted block's lines, the
-%% next line its base64, and `{badmatch, {error, {asn1, _}}}` for a block
-%% that says it holds a key encrypted in PKCS #8 and holds none, its bytes
-%% in the raise. Every raise but the full table's (is_limited/1) is
-%% answered for the file it concerns in Ernest's words (undecoded/1), and
-%% never with the host's term, which may hold the key.
-listened_socket(gen_tcp, Port, Options) ->
-    guarded(fun() -> gen_tcp:listen(Port, Options) end);
-listened_socket(ssl, Port, Options) ->
-    try ssl:listen(Port, Options)
-    catch
-        _:Error ->
-            case is_limited(Error) of
-                true -> {error, Error};
-                false -> {undecoded, undecoded(tls_files(Options))}
-            end
-    end.
-
-%% The files of a listener's certificate and key a kind's options name,
-%% `{CertificateFile, KeyFile}`, `none` where they name none.
-tls_files(Options) ->
-    case {lists:keyfind(certfile, 1, Options), lists:keyfind(keyfile, 1, Options)} of
-        {{certfile, CertificateFile}, {keyfile, KeyFile}} -> {CertificateFile, KeyFile};
-        _ -> none
-    end.
-
-%% Report Appendix E.18: of a listener's two files, where the host could
-%% not decode one, the one it concerns in Ernest's words: the
-%% certificate's where its text does not decode, `cert.pem: no
-%% certificate`, and else the key's, `key.pem: not a key`, as the host
-%% decodes them in that order.
-undecoded({CertificateFile, KeyFile}) ->
-    case pem_entries(CertificateFile) of
-        {ok, _} -> file_other(KeyFile, "not a key");
-        none -> file_other(CertificateFile, "no certificate")
-    end.
-
-%% The entries of a file in PEM, or `none` where it cannot be read or its
-%% text does not decode, as the host decodes it. The term of a raise of the
-%% host's, which may hold a key, is dropped.
-pem_entries(File) ->
-    try
-        {ok, Pem} = contents(File),
-        {ok, public_key:pem_decode(Pem)}
-    catch
-        _:_ -> none
     end.
 
 %% What Open answers with the listener or the socket it opens over the
@@ -405,92 +346,154 @@ held_open(Open, Transport, Socket) ->
     end.
 
 %% Report Appendix E.18: what a listener's kind adds, its transport, its
-%% site and, over TLS, the server's certificate, its chain after it, and
-%% its key, the refusal of a renegotiation a client asks for over TLS 1.2,
-%% so that a connection's parameters are its handshake's over both
-%% versions, and the transport the host's ssl runs each connection over.
-%% The two files are checked before the host is given them
-%% (refused_pair/2).
+%% site and, over TLS, the refusal of a renegotiation a client asks for
+%% over TLS 1.2, so that a connection's parameters are its handshake's over
+%% both versions, the transport the host's ssl runs each connection over,
+%% and the names of the two files, once they have been read and checked
+%% (refused_files/1), or the error of one of them.
+%%
+%% The host is given no certificate as it listens. Each connection's
+%% handshake is paused at the client's first message, and is given the pair
+%% read as the handshake began (handshake/2). So no process of the
+%% listener's, the host's among them, holds a key.
 listening(plain) ->
-    {gen_tcp, <<"Tcp.listen">>, []};
+    {gen_tcp, <<"Tcp.listen">>, [], none};
 listening({tls, {'Path', Certificate}, {'Path', Key}}) ->
-    case {regular_file(Certificate), regular_file(Key)} of
-        {{error, Error}, _} -> {error, Error};
-        {_, {error, Error}} -> {error, Error};
+    case {file_named(Certificate), file_named(Key)} of
         {{ok, CertificateFile}, {ok, KeyFile}} ->
-            case refused_pair(CertificateFile, KeyFile) of
+            Files = {CertificateFile, KeyFile},
+            case refused_files(Files) of
                 none ->
                     {ssl, <<"Tcp.listenTls">>,
-                     [{certfile, CertificateFile}, {keyfile, KeyFile},
-                      {client_renegotiation, false} | ?TLS_HIBERNATION ++ ?TLS_TRANSPORT]};
+                     [{handshake, hello}, {client_renegotiation, false}
+                      | ?TLS_HIBERNATION ++ ?TLS_TRANSPORT],
+                     Files};
                 Refused ->
                     {error, Refused}
-            end
+            end;
+        _ ->
+            {error, 'Invalid'}
     end.
 
-%% Report Appendix E.18: why a certificate's file and a key's are refused
-%% though the host would take them as it listens, each handshake then
-%% failing: the file's first certificate does not decode, or the key is not
-%% that certificate's. `none` where neither is found.
-refused_pair(CertificateFile, KeyFile) ->
-    case first_certificate(CertificateFile) of
-        undecoded ->
-            file_other(CertificateFile, "no certificate");
-        Certificate ->
-            case is_another_key(Certificate, KeyFile) of
-                true -> file_error(KeyFile, another_key);
+%% Report Appendix E.18: why `listenTls` refuses its two files, one that
+%% cannot be read or is refused, or a key that is not the certificate's,
+%% which is checked here alone; `none` where it takes them. The key is read
+%% in the worker that answers the listen, which sends none of it, and is
+%% garbage once the worker ends.
+refused_files({_, KeyFile} = Files) ->
+    case pair(Files) of
+        {ok, Pair} ->
+            case is_another_key(Pair) of
+                true -> file_other(KeyFile, "not the certificate's key");
                 false -> none
-            end
+            end;
+        {error, Error} ->
+            Error
     end.
 
-%% The first certificate of a file in PEM, `undecoded` where the host does
-%% not decode it. A file that cannot be read or whose text does not decode,
-%% and one that holds no certificate, answer `none`, and the host's ssl
-%% answers for each as it listens.
-first_certificate(File) ->
+%% Report Appendix E.18, E.17: a server's certificate, its chain after it,
+%% and its key, each in DER, as the host's ssl takes them for `certs_keys`,
+%% read from their two files as Fs.read reads one; or what is answered for
+%% a file that cannot be read or is refused, the certificate's asked first.
+%% `listenTls` and each handshake read the files so.
+%%
+%% The first certificate and the key are decoded here as the host decodes
+%% them in its process of the connection, since one that does not decode,
+%% or a key of a kind the host does not take, ends that process with a
+%% raise, whose reason and whose reports hold the key. Every raise of a
+%% decoder's is caught here and its term, which may hold the key, dropped,
+%% so that each answer is in Ernest's words.
+pair({CertificateFile, KeyFile}) ->
+    case certificates(CertificateFile) of
+        {ok, Certificates} ->
+            case key(KeyFile) of
+                {ok, Key} -> {ok, #{cert => Certificates, key => Key}};
+                Error -> Error
+            end;
+        Error ->
+            Error
+    end.
+
+%% The certificates a file in PEM holds, in DER, the first of which decodes.
+certificates(File) ->
     case pem_entries(File) of
         {ok, Entries} ->
-            case lists:keyfind('Certificate', 1, Entries) of
-                {'Certificate', Der, not_encrypted} ->
-                    try public_key:pkix_decode_cert(Der, plain) catch _:_ -> undecoded end;
-                _ ->
-                    none
+            Certificates = [Der || {'Certificate', Der, not_encrypted} <- Entries],
+            case Certificates =/= [] andalso decoded(hd(Certificates)) of
+                {ok, _} -> {ok, Certificates};
+                _ -> {error, file_other(File, "no certificate")}
             end;
-        none ->
-            none
+        undecoded ->
+            {error, file_other(File, "no certificate")};
+        Error ->
+            Error
     end.
 
-%% Report Appendix E.18: whether the key is not the certificate's, found by
-%% a signature made with it that the certificate's public key does not
-%% verify. The key is the one entry of its file that the host's ssl reads a
-%% key from (is_key_entry/1).
-%%
-%% Only a signature that fails to verify refuses. No certificate, a key's
-%% file that cannot be read or decoded or holds not one key, and a key the
-%% host cannot sign with are passed, and the host's ssl answers for each
-%% as it listens, so that its refusals come first and no pair it takes is
-%% refused here. Every error of the check passes the key, and its reason,
-%% which may hold the key, is dropped; so is the term of a raise of the
-%% host's where a file does not decode, which is answered in Ernest's words
-%% (listened_socket/3). The key is read in the worker that answers the
-%% listen, which sends none of it, and is garbage once the worker ends.
-is_another_key(Certificate, KeyFile) ->
+%% The one key a file in PEM holds, by its type and in DER.
+key(File) ->
+    case pem_entries(File) of
+        {ok, Entries} ->
+            case lists:filter(fun is_key_entry/1, Entries) of
+                [{Type, Der, _} = Entry] ->
+                    case is_host_key(Entry) of
+                        true -> {ok, {Type, Der}};
+                        false -> {error, file_other(File, "not a key")}
+                    end;
+                _ ->
+                    {error, file_other(File, "not one key")}
+            end;
+        undecoded ->
+            {error, file_other(File, "not a key")};
+        Error ->
+            Error
+    end.
+
+%% The entries of a file in PEM, `undecoded` where its text does not decode.
+pem_entries(File) ->
+    case contents(File) of
+        {ok, Pem} ->
+            try {ok, public_key:pem_decode(Pem)} catch _:_ -> undecoded end;
+        {error, Error} ->
+            {error, file_error(File, Error)}
+    end.
+
+%% Whether an entry in PEM is of a kind that holds a key.
+is_key_entry({Type, _, _}) ->
+    lists:member(Type, ['RSAPrivateKey', 'DSAPrivateKey', 'ECPrivateKey', 'PrivateKeyInfo']).
+
+%% Whether a key's entry is in the clear and decodes to a key of a kind the
+%% host's ssl takes for a server.
+is_host_key({_, _, not_encrypted} = Entry) ->
+    try public_key:pem_entry_decode(Entry) of
+        #'RSAPrivateKey'{} -> true;
+        {#'RSAPrivateKey'{}, #'RSASSA-PSS-params'{}} -> true;
+        #'DSAPrivateKey'{} -> true;
+        #'ECPrivateKey'{} -> true;
+        #'ML-DSAPrivateKey'{} -> true;
+        #'SLH-DSAPrivateKey'{} -> true;
+        _ -> false
+    catch
+        _:_ -> false
+    end;
+is_host_key(_) ->
+    false.
+
+%% Report Appendix E.18: whether a pair's key is not its first
+%% certificate's, found by a signature made with it that the certificate's
+%% public key does not verify. Only a signature that fails to verify
+%% refuses: a key the host cannot sign with, and a certificate whose key it
+%% cannot verify by, are passed. Every error of the check passes the key,
+%% and its reason, which may hold the key, is dropped.
+is_another_key(#{cert := [Certificate | _], key := {Type, Der}}) ->
     try
-        PublicKey = public_key_of(Certificate),
-        {ok, Entries} = pem_entries(KeyFile),
-        [KeyEntry] = [Entry || Entry <- Entries, is_key_entry(Entry)],
+        PublicKey = public_key_of(public_key:pkix_decode_cert(Certificate, plain)),
         Signed = <<"Tcp.listenTls">>,
-        Signature = public_key:sign(Signed, sha256, public_key:pem_entry_decode(KeyEntry)),
+        Key = public_key:pem_entry_decode({Type, Der, not_encrypted}),
+        Signature = public_key:sign(Signed, sha256, Key),
         not public_key:verify(Signed, sha256, Signature, PublicKey)
     catch
         _:_ -> false
     end.
-
-%% Whether an entry in PEM is one the host's ssl reads a key from, so that
-%% the key checked is the one it takes and a file of none or two is its to
-%% refuse.
-is_key_entry({Type, _, _}) ->
-    lists:member(Type, ['RSAPrivateKey', 'DSAPrivateKey', 'ECPrivateKey', 'PrivateKeyInfo']).
 
 %% The public key of a certificate decoded plain, as the host decodes one in
 %% PEM, which public_key:verify/4 takes.
@@ -499,16 +502,23 @@ public_key_of(#'Certificate'{tbsCertificate = #'TBSCertificate'{subjectPublicKey
                                  public_key:der_encode('SubjectPublicKeyInfo', Info),
                                  not_encrypted}).
 
-%% Report Appendix E.18, E.17: a file of a listener's or a check's, by the
-%% name the host's ssl takes, found a regular file as Fs finds the file it
-%% reads: `Invalid` where its path holds U+0000, which names no file, and
-%% where the host cannot reach it or it is no regular file, the file's name
-%% and Io.errorText of what Fs answers for the path, `cert.pem: the wrong
-%% kind of file` for a directory among them (file_error/2).
-regular_file(Path) ->
+%% Report Appendix E.18: the name of a file of a listener's or a check's,
+%% or `Invalid` where its path holds U+0000, which names no file.
+file_named(Path) ->
     case binary:match(Path, <<0>>) of
-        nomatch -> regular(unicode:characters_to_list(Path));
+        nomatch -> {ok, unicode:characters_to_list(Path)};
         _ -> {error, 'Invalid'}
+    end.
+
+%% Report Appendix E.18, E.17: the file of a check's certificates, by the
+%% name the host's ssl takes, found a regular file as Fs finds the file it
+%% reads: where the host cannot reach it or it is no regular file, the
+%% file's name and Io.errorText of what Fs answers for the path, `ca.pem:
+%% the wrong kind of file` for a directory among them (file_error/2).
+regular_file(Path) ->
+    case file_named(Path) of
+        {ok, File} -> regular(File);
+        Error -> Error
     end.
 
 regular(File) ->
@@ -684,11 +694,11 @@ verification('Unverified', _) ->
     [{verify, verify_none}].
 
 %% Report Appendix E.18, E.17: the file of a check's certificates, found a
-%% regular file as listenTls's files are, and read: one the host's decoder
-%% raises on, or from which no certificate decodes, is refused, `ca.pem: no
-%% certificate`, as listenTls refuses a certificate's file that does not
-%% decode or holds none (undecoded/1), and never with the raise, which may
-%% hold a key the file holds. The host decodes the whole file as it
+%% regular file, and read: one the host's decoder raises on, or from which
+%% no certificate decodes, is refused, `ca.pem: no certificate`, as
+%% listenTls refuses a certificate's file that does not decode or holds
+%% none (certificates/1), and never with the raise, which may hold a key
+%% the file holds. The host decodes the whole file as it
 %% connects, where it does not hold it already, so the whole file is
 %% decoded here, before the dial; of its certificates the first that
 %% decodes is enough, so that a check over the host's whole list of
@@ -1115,12 +1125,9 @@ port(ssl, Socket) ->
 %% accept that times out has taken no connection. Report Appendix E.18:
 %% over TLS, the accept is the host's ssl's before the handshake, which
 %% the socket runs (writer/4), so that a client slow to shake hands holds
-%% up no accept; where the host refuses the handover, the worker keeps the
-%% host's socket and asks the handshake for its failure itself
-%% (handed_over/4). The host's accept starts the connection's processes,
-%% and raises where it cannot (failed/2). The socket is opened under Site,
-%% the function that opened it (§6.9), by the worker of the listener
-%% Listener.
+%% up no accept. The host's accept starts the connection's processes, and
+%% raises where it cannot (failed/2). The socket is opened under Site, the
+%% function that opened it (§6.9), by the worker of the listener Listener.
 accept(Listener, #listener{tcp = Tcp, transport = gen_tcp, socket = Socket}, Deadline, Site,
        Owner, Reply) ->
     Open = fun(Accepted) -> socket_process(Tcp, gen_tcp, Accepted, open, Owner, Site) end,
@@ -1211,79 +1218,79 @@ accepted(Result) ->
 %% Report Appendix E.18: a socket is its owner's, the process that opened
 %% it until one is given it, and is killed when its owner dies; a monitor of
 %% an owner that has already ended fires at once. Its writer is made with
-%% it, before its address is given out, and starts from what the handover
-%% answers (handed_over/4), and its closer is made at its end
-%% (close_socket/3).
+%% it, before its address is given out, and starts once the host's socket
+%% is the socket's, and its closer is made at its end (close_socket/3).
 socket_process(Tcp, Transport, Socket, State, Owner, Site) ->
     Made = fun() ->
                Self = erlang:self(),
                erlang:spawn_link(fun() ->
-                                     receive
-                                         {go, Start} -> writer(Transport, Socket, Self, Start)
-                                     end
+                                     receive go -> writer(Transport, Socket, Self, State) end
                                  end)
            end,
-    Loop = fun(MonitorRef, Writer, Start) ->
+    Loop = fun(MonitorRef, Writer) ->
                ern_rt:writes_through(Writer),
-               Writer ! {go, Start},
+               Writer ! go,
                socket_loop(#connection{transport = Transport, socket = Socket, writer = Writer,
                                        owner = Owner, monitor_ref = MonitorRef, state = State})
            end,
     Record = fun(Pid) -> ern_rt:opened(Pid, Site, Owner) end,
-    Handover = fun(Pid) -> handed_over(Transport, Socket, Pid, State) end,
+    Handover = fun(Pid) -> Transport:controlling_process(Socket, Pid) end,
     opened(Tcp, Handover, Made, Loop, Record, Owner).
 
-%% Report Appendix E.18: the host's socket handed to the process Pid of a
-%% listener or a socket, and what the process starts from, a socket's
-%% writer: the State it is given, or, over TLS where accept answered the
-%% socket and the host refuses the handover, the handshake's answer,
-%% `{shaken, Answer}`, which the worker that accepted the socket asks for,
-%% the host's socket its own still. The host's ssl refuses the handover
-%% only where its process of the connection could not read or refused a
-%% listener's file as it started, and holds the reason, or where that
-%% process has ended; in both it answers a handshake at once, whoever
-%% asks, with the reason or `closed`. Asked by the writer, the handshake
-%% would meet the connection the host ends as the worker ends, and answer
-%% `closed`, the reason lost (the log's *A TLS Listener's Refused File Is
-%% Said*).
+%% Report Appendix E.18: the handshake of a socket over TLS that accept
+%% answered, `ok` or its failure in words: the listener's two files are
+%% read as it begins (pair_apart/1), and the host is given the pair they
+%% hold. The host pauses the handshake at the client's first message and
+%% takes the pair as it goes on, since `ssl:handshake/3`, which takes one
+%% too, asks the listener's process on the host, which has ended where the
+%% listener has closed.
 %%
-%% Report Appendix E.18, §11: a file the host cannot decode, a key of a kind
-%% it does not take among them, ends its process of the connection as the
-%% process starts, with a raise. Where that process ends as the handover
-%% asks, ssl raises its reason; where it has ended before, the handover is
-%% refused and the handshake answers `closed`, which a far end's close
-%% before the handover does not make, since the process reads nothing of
-%% the connection until the handshake begins. In both the handshake has
-%% failed over the file, and fails with what `listenTls` answers for it
-%% (undecoded/1), never with the reason, which holds the key.
-handed_over(ssl, Socket, Pid, {handshaking, Files} = State) ->
-    try ssl:controlling_process(Socket, Pid) of
-        {error, closed} ->
-            case ssl:handshake(Socket, infinity) of
-                {error, closed} -> {shaken, {failed, undecoded(Files)}};
-                Answer -> {shaken, handshake(Answer, Files)}
+%% Report Appendix E.18: where a file cannot be read or is refused, the far
+%% end reads the connection's close and no alert. The host is asked for a
+%% handshake of no time, which closes the connection at once; its cancel of
+%% a handshake writes an alert first.
+%%
+%% Where the host's process of the connection ends with a raise, the host's
+%% call raises here too, with the pair in the reason. The connection has
+%% closed then, and the handshake fails as one the far end closes does, the
+%% reason dropped.
+handshake(Socket, Files) ->
+    case pair_apart(Files) of
+        {ok, Pair} ->
+            try given(Pair, ssl:handshake(Socket, infinity)) of
+                {ok, _} -> ok;
+                {error, Error} -> {failed, io_error(ssl, Error)}
+            catch
+                _:_ -> {failed, 'Closed'}
             end;
-        _ ->
-            State
-    catch
-        exit:_ -> {shaken, {failed, undecoded(Files)}}
-    end;
-handed_over(Transport, Socket, Pid, State) ->
-    _ = Transport:controlling_process(Socket, Pid),
-    State.
+        {error, Error} ->
+            _ = guarded(fun() -> ssl:handshake(Socket, 0) end),
+            {failed, Error}
+    end.
 
-%% Report Appendix E.18: the host's answer to the handshake of a socket
-%% over TLS that accept answered, `ok` or its failure in words. A bare
-%% `{keyfile, Reason}`, the host's reason for a key it could not decode as
-%% the connection began, which names no file, is answered as `listenTls`
-%% answers for the listener's key's file, `key.pem: not a key`, and any
-%% other failure as io_error/2 writes it.
-handshake({ok, _}, _) ->
-    ok;
-handshake({error, {keyfile, _}}, {_, KeyFile}) ->
-    {failed, file_other(KeyFile, "not a key")};
-handshake({error, Error}, _) ->
-    {failed, io_error(ssl, Error)}.
+%% The handshake the host has paused, given the pair and gone on with.
+given(Pair, {ok, Paused, _}) ->
+    ssl:handshake_continue(Paused, [{certs_keys, [Pair]}], infinity);
+given(_, Failed) ->
+    Failed.
+
+%% Report Appendix E.18, E.17: pair/1 of a listener's files, read in a
+%% process of its own, since the socket's end kills the writer whenever it
+%% comes, and a process killed as it opens a file leaves the file open
+%% (ern_fs_open). What the files held besides the pair goes with that
+%% process. Report §7.4, §12.5: where the host's table of processes has no
+%% room for it, the handshake fails with that limit (ern_io:limited/0).
+pair_apart(Files) ->
+    Writer = erlang:self(),
+    try erlang:spawn_monitor(fun() -> Writer ! {erlang:self(), pair(Files)} end) of
+        {Reader, MonitorRef} ->
+            receive
+                {Reader, Read} -> erlang:demonitor(MonitorRef, [flush]), Read;
+                {'DOWN', MonitorRef, process, Reader, Reason} -> erlang:error(Reason)
+            end
+    catch
+        error:system_limit -> {error, ern_io:limited()}
+    end.
 
 %% Report Appendix E.18: a socket's writes, one after another in the order
 %% they came, in a process of their own, so that a write the far end holds
@@ -1295,22 +1302,23 @@ handshake({error, Error}, _) ->
 %% Report Appendix E.18: a socket over TLS that accept answered shakes
 %% hands here first, so that the writes given meanwhile wait for the
 %% handshake and the socket's process answers reads, a close and the rest
-%% while it runs; the writer tells the socket's process how it ended. A
-%% handshake the accept's worker asked for comes with its answer
-%% (handed_over/4).
+%% while it runs; the writer tells the socket's process how it ended. The
+%% writer references the pair it gave the host until it is next collected,
+%% which a writer that waits is not, so it is collected here, and holds no
+%% key while the connection lives.
 writer(ssl, Socket, SocketProcess, {handshaking, Files}) ->
-    shaken(handshake(ssl:handshake(Socket, infinity), Files), Socket, SocketProcess);
-writer(ssl, Socket, SocketProcess, {shaken, Answer}) ->
-    shaken(Answer, Socket, SocketProcess);
+    case handshake(Socket, Files) of
+        ok ->
+            SocketProcess ! {handshaken, ok},
+            erlang:garbage_collect(),
+            writing(ssl, Socket, SocketProcess);
+        {failed, Failure} ->
+            SocketProcess ! {handshaken, Failure},
+            erlang:garbage_collect(),
+            handshake_failed(Failure, SocketProcess)
+    end;
 writer(Transport, Socket, SocketProcess, open) ->
     writing(Transport, Socket, SocketProcess).
-
-shaken(ok, Socket, SocketProcess) ->
-    SocketProcess ! {handshaken, ok},
-    writing(ssl, Socket, SocketProcess);
-shaken({failed, Failure}, _, SocketProcess) ->
-    SocketProcess ! {handshaken, Failure},
-    handshake_failed(Failure, SocketProcess).
 
 writing(Transport, Socket, SocketProcess) ->
     receive
@@ -2152,14 +2160,13 @@ is_lax_address(Text) ->
 %% Report Appendix E.1, E.18: Io.Error for what the host's sockets answer, a
 %% code by its constructor or in the host's words, and for what the host's
 %% ssl answers of its own, a file it cannot read, an option it refuses or
-%% an alert, in its words. A certificate, a key or a CA file the host
-%% cannot read or refuses is read from the option the host names, since
-%% its words for it are the term (refused_file/3, docs/otp_bugs.md, 9). An
-%% alert's words end in a line feed, which ends the host's report of it
-%% and no part of the reason, so the white space that ends ssl's text is
-%% left out; a line feed within it, `Bad Certificate\n selfsigned_peer`,
-%% is one space with the white space around it, as in every description of
-%% the host's (ern_io:folded/1).
+%% an alert, in its words. A CA file the host cannot read or refuses is
+%% read from the option the host names, since its words for it are the
+%% term (refused_file/2, docs/otp_bugs.md, 9). An alert's words end in a
+%% line feed, which ends the host's report of it and no part of the reason,
+%% so the white space that ends ssl's text is left out; a line feed within
+%% it, `Bad Certificate\n selfsigned_peer`, is one space with the white
+%% space around it, as in every description of the host's (ern_io:folded/1).
 %%
 %% The host says eagain where its limit of processes leaves its resolver
 %% none, a limit (ern_io:start_error/2). A reason ssl's own words do not
@@ -2169,12 +2176,8 @@ io_error(_, closed) -> 'Closed';
 io_error(_, etimedout) -> 'Timeout';
 io_error(gen_tcp, Error) -> ern_io:start_error(Error, fun inet:format_error/1);
 io_error(ssl, Error) when is_atom(Error) -> ern_io:start_error(Error, fun inet:format_error/1);
-io_error(ssl, {options, {Option, {File, Reason}}})
-  when Option =:= certfile; Option =:= keyfile; Option =:= cacertfile ->
-    refused_file(Option, file_name(File), Reason);
-io_error(ssl, {options, {Option, File, Reason}})
-  when Option =:= certfile; Option =:= keyfile; Option =:= cacertfile ->
-    refused_file(Option, file_name(File), Reason);
+io_error(ssl, {options, {cacertfile, File, Reason}}) ->
+    refused_file(file_name(File), Reason);
 io_error(ssl, Error) ->
     try ssl:format_error(Error) of
         Text -> {'Other', ern_io:folded(unicode:characters_to_binary(string:trim(Text, trailing)))}
@@ -2182,52 +2185,18 @@ io_error(ssl, Error) ->
         error:badarg -> ern_io:other(Error, fun ssl:format_error/1)
     end.
 
-%% Report Appendix E.1, E.18: a certificate's, a key's or a CA file's
-%% failure as the host names it at a listen, a connect or a handshake,
-%% which is what `listenTls` answers for the file. For a key the host
-%% cannot decode, its `wrong_password`, `not a key`. For a certificate's
-%% the host finds no certificate in, `no certificate` where listenTls can
-%% read the file, since at a handshake the host reads only the file's
-%% information and answers so for one it cannot read too. For one the host
-%% could not read, by its code, bare or in its `error`, what Fs answers for
-%% the path as listenTls finds the file (unread/2).
-%%
-%% Report Appendix E.18: for a key's file that holds none or two, `not one
-%% key`, by the keys the host read at a handshake, its entries, and for any
-%% other reason of a key's `not a key`, the lines of a block the host could
-%% not decode among them, which a raise of its decoder holds, never the
-%% host's reason, which may hold the key.
-%%
-%% Report Appendix E.18: for a CA file the host could not decode, `no
-%% certificate`, never the host's reason, which may hold a key the file
-%% holds. The host reads the file again after the dial, where it does not
-%% hold it already, so a file rewritten between authorities/1's read and
-%% the host's answers as authorities/1 answers it. Else as file_error/2
-%% writes it.
-refused_file(keyfile, File, wrong_password) ->
-    file_other(File, "not a key");
-refused_file(_, File, no_certs) ->
-    case readable(File) of
-        ok -> file_other(File, "no certificate");
-        {error, Error} -> Error
-    end;
-refused_file(_, File, {error, Code}) when is_atom(Code) ->
+%% Report Appendix E.1, E.18: a CA file's failure as the host names it at a
+%% connect, which is what `listenTls` answers for such a file. The host
+%% reads the file again after the dial, where it does not hold it already,
+%% so a file rewritten between authorities/1's read and the host's answers
+%% as authorities/1 answers it: for one the host could not read, by its
+%% code, what Fs answers for the path (unread/2), and for one it could not
+%% decode `no certificate`, never the host's reason, which may hold a key
+%% the file holds.
+refused_file(File, {error, Code}) when is_atom(Code) ->
     unread(File, Code);
-refused_file(_, File, Code) when is_atom(Code) ->
-    unread(File, Code);
-refused_file(keyfile, File, Keys) when is_list(Keys) ->
-    case lists:all(fun is_tuple/1, Keys) of
-        true -> file_other(File, "not one key");
-        false -> file_other(File, "not a key")
-    end;
-refused_file(keyfile, File, {unexpected_content, {missing_single_key, _}}) ->
-    file_other(File, "not one key");
-refused_file(keyfile, File, _) ->
-    file_other(File, "not a key");
-refused_file(cacertfile, File, _) ->
-    file_other(File, "no certificate");
-refused_file(_, File, Reason) ->
-    file_error(File, Reason).
+refused_file(File, _) ->
+    file_other(File, "no certificate").
 
 %% Report Appendix E.18: the name of a file the host names, which it gives
 %% as the bytes of the name in the encoding of the host's file names, read
@@ -2235,8 +2204,8 @@ refused_file(_, File, Reason) ->
 file_name(File) ->
     unicode:characters_to_list(list_to_binary(File), file:native_name_encoding()).
 
-%% Report Appendix E.18: what listenTls answers for a file the host could
-%% not read for Code: what Fs answers for the path where it is no regular
+%% Report Appendix E.18: what is answered for a CA file the host could not
+%% read for Code: what Fs answers for the path where it is no regular
 %% file the host can reach (regular/1), and else for Code.
 unread(File, Code) ->
     case regular(File) of
@@ -2244,35 +2213,16 @@ unread(File, Code) ->
         {error, Error} -> Error
     end.
 
-%% Report Appendix E.18: whether a file is one listenTls can read, a regular
-%% file the host may open, and else what listenTls answers for it.
-readable(File) ->
-    case regular(File) of
-        {ok, _} ->
-            case file:open(File, [read, raw]) of
-                {ok, Opened} -> file:close(Opened);
-                {error, Code} -> {error, file_error(File, Code)}
-            end;
-        Error ->
-            Error
-    end.
-
 %% Report Appendix E.1, E.18: a certificate's, a key's or a CA file's
-%% failure, BadFile(text), the file's name and what is wrong on one line: for
-%% a file the host cannot read, Io.errorText of the answer Fs gives for the
-%% path, by the host's code, `cert.pem: permission denied`, so that it is
-%% told from the port's (ern_io:path_error/2); for a key that is not the
-%% certificate's, which the host takes and listening/1 refuses
-%% (`another_key`), Ernest's words; and else the host's reason as it writes
-%% it.
-file_error(File, another_key) ->
-    file_other(File, "not the certificate's key");
+%% failure, BadFile(text), the file's name and what is wrong on one line,
+%% so that it is told from the port's (ern_io:path_error/2): for a file
+%% that cannot be read, Io.errorText of the answer Fs gives for the path,
+%% by the host's code, `cert.pem: permission denied`; and for one that is
+%% refused, Ernest's words (file_other/2).
 file_error(File, not_regular) ->
     ern_io:path_error(File, 'NotAFile');
-file_error(File, Reason) when is_atom(Reason) ->
-    ern_io:path_error(File, ern_io:host_error(Reason, fun file:format_error/1));
 file_error(File, Reason) ->
-    file_other(File, ern_rt:host_term(Reason)).
+    ern_io:path_error(File, ern_io:host_error(Reason, fun file:format_error/1)).
 
 file_other(File, Text) ->
     ern_io:path_error(File, {'Other', Text}).

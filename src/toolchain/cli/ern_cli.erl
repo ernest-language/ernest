@@ -2592,9 +2592,9 @@ quiet_signals() ->
 %%
 %% Report §11, Appendix E.18: the host's report of a crash of its process
 %% of a connection over TLS, and its supervisor's report of the child it
-%% lost, are dropped: a key the host does not take ends that process as it
-%% begins, the handshake fails with the key's words (ern_tcp's
-%% handed_over/4), and both reports hold the whole key.
+%% lost, are dropped: both may hold a listener's whole key, where that
+%% process ends as it is given the pair. ern_tcp gives it no pair known to
+%% end it (ern_tcp's pair/1), and the handshake's failure is answered.
 -spec said_otherwise(logger:log_event(), ets:table()) -> logger:filter_return().
 said_otherwise(#{msg := {report, #{label := {gen_server, terminate}, name := net_kernel,
                                    reason := {system_limit, _}}}}, _) ->

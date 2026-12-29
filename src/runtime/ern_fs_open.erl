@@ -8,7 +8,8 @@
 %% A process killed between the two leaves the descriptor open until the
 %% host ends. So a process that opens a file here is one the runtime makes
 %% for it, which no program can name, and which is killed at a launch's end
-%% alone while it may be opening one (ern_fs, ern_code:compiled_read/1).
+%% alone while it may be opening one (ern_fs, ern_code:compiled_read/1,
+%% ern_tcp:pair_apart/1).
 -module(ern_fs_open).
 
 -export([opened/2, opened/3]).

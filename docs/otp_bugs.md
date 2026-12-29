@@ -405,7 +405,7 @@ Found by measuring a shell that compiles each input to a module of its own and p
 
 ### 9. `ssl:format_error` does not describe the file errors `ssl:listen` returns
 
-Filed 2026-11-15 as [erlang/otp#12211](https://github.com/erlang/otp/issues/12211). Answered on 2026-11-16: the function is little used at OTP, a pull request is welcome, and OTP will not give it time now. The answer was acknowledged with a thumbs-up on 2026-11-17. Found on 2026-11-01, building TLS in `Tcp` (the log's *TLS in `Tcp` and a Terminal in `Os`*); `src/runtime/ern_tcp.erl`'s `file_error/2` reads the file and the reason from the term instead (the log's *Two Lines on TLS*). Closed on 2026-12-11 by [#12335](https://github.com/erlang/otp/pull/12335), merged into `maint` the same day and in no release yet; `file_error/2` goes once Ernest requires the release that holds it.
+Filed 2026-11-15 as [erlang/otp#12211](https://github.com/erlang/otp/issues/12211). Answered on 2026-11-16: the function is little used at OTP, a pull request is welcome, and OTP will not give it time now. The answer was acknowledged with a thumbs-up on 2026-11-17. Found on 2026-11-01, building TLS in `Tcp` (the log's *TLS in `Tcp` and a Terminal in `Os`*); `src/runtime/ern_tcp.erl`'s `refused_file/2` reads the file and the reason from the term instead (the log's *Two Lines on TLS*), for a file of authorities alone since 2026-12-29. Closed on 2026-12-11 by [#12335](https://github.com/erlang/otp/pull/12335), merged into `maint` the same day and in no release yet; `refused_file/2` is read again once Ernest requires the release that holds it.
 
 **Title:** ssl:format_error/1 gives "Invalid TLS option" for a certfile or keyfile ssl:listen cannot read
 
@@ -2753,7 +2753,7 @@ OTP 29.2, compiler 10.0.8, on Linux x86_64.
 
 ### 47. `ssl:handshake/2` answers `{error, {keyfile, Reason}}`, a reason its specification leaves out
 
-Not filed, and no action is planned from us: only `make dialyzer` meets it. It takes `ern_tcp`'s clause for the reason as one that can never match, and Ernest answers the reason as `listenTls` answers for the key's file. Found on 2026-12-22 by `make test-full` in the release review before 0.16.0, after the log's *The Review's Fixes in the Runtime and the Library* added the clause, and reproduced with OTP alone the same day. A search of OTP's tracker on 2026-12-22 found no earlier issue; #12336, open, is another answer of `ssl:handshake/3` that its specification does not give.
+Not filed, and no action is planned from us: nothing of Ernest's meets it since 2026-12-29, when the runtime came to read a listener's key itself (the log's *A TLS Listener Reads Its Own Two Files*). Before that `make dialyzer` met it, and took `ern_tcp`'s clause for the reason as one that can never match. Found on 2026-12-22 by `make test-full` in the release review before 0.16.0, after the log's *The Review's Fixes in the Runtime and the Library* added the clause, and reproduced with OTP alone the same day. A search of OTP's tracker on 2026-12-22 found no earlier issue; #12336, open, is another answer of `ssl:handshake/3` that its specification does not give.
 
 **Title:** ssl:handshake/2 returns {error, {keyfile, Reason}}, which its spec does not list, for a key file it cannot decode as the connection starts
 

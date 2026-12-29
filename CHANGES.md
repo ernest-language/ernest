@@ -2,6 +2,15 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
+## 0.18.0, unreleased
+
+What changed:
+
+### The library
+
+- A listener over TLS serving a certificate and a key written over its files at the next handshake, where the host read them again within 2 minutes. A named pipe in a file's place, or a lease another process holds on it, fails the handshake that meets it, where it held the listener and some calls of `Fs`. A handshake that cannot open the files at the limit of open files fails with `Left(BadFile("cert.pem: too many open files"))`: Appendix E.18.
+- `Tcp.listenTls` refusing a certificate whose public key does not decode, `cert.pem: no certificate`, and a key encrypted with an empty password, `key.pem: not a key`, where it listened and each handshake failed: Appendix E.18.
+
 ## 0.17.2, 2026-12-29
 
 Ernest 0.17.2 is a patch of 0.17.1. It mends what the projects written in Ernest met on 0.17, it closes three holes, and it says two limits that a program on a network has to know. The language is 0.17's, and so is the type of each function the library exports.
