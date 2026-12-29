@@ -1449,7 +1449,7 @@ Returned
 Unknown
 ```
 
-A process that answers and lives on sends its answer to an adapted address (§5.5), and one `receive` takes the answer or the `Down`, whichever comes first:
+A process that answers and lives on sends its answer to an adapted address (§5.5), and one `receive` takes the answer or the `Down`, whichever comes first. That wait stands in a process of its own here, by `Process.run`. What comes second is then sent to a process that has ended, and is dropped. In the mailbox of `main` it would stay, and the next such wait, for another process, would take it for its own:
 
 ```ernest
 type DoorMsg = Close(Address(Unit)) | Remove
@@ -1466,32 +1466,30 @@ fn door() : Unit receiving DoorMsg =
             Unit
     }
 
-fn closed(address : Address(DoorMsg)) : String receiving Msg = {
-    let process = Process.fromAddress(address);
-    monitor(process, Ended);
-    send(address, Close(adapted(self(), Closed)));
-    receive {
-        Closed(_) -> {
-            demonitor(process);
-            "closed"
+fn closed(address : Address(DoorMsg)) : Either(Reason, Unit) = {
+    let came <- Process.run(fn() : Either(Reason, Unit) receiving Msg = {
+        monitor(Process.fromAddress(address), Ended);
+        send(address, Close(adapted(self(), Closed)));
+        receive {
+            Closed(_) -> Right(Unit)
+          | Ended(down) -> Left(down.reason)
         }
-      | Ended(down) ->
-            "ended: " <> Io.show(down.reason)
-    }
+    });
+    came
 }
 
-export fn main() : Unit receiving Msg = {
+export fn main() : Unit = {
     let address = spawn(door);
-    Io.println(closed(address));
+    Io.println("closed: " <> Io.show(Either.isRight(closed(address))));
     send(address, Remove);
-    Io.println(closed(address))
+    Io.println("closed: " <> Io.show(Either.isRight(closed(address))))
 }
 ```
 
 ```console
 $ ern run doors.erc
-closed
-ended: Returned
+closed: true
+closed: false
 ```
 
 `Process.live()` lists the live processes. `Process.status(process)` tells where the process was spawned, how many messages wait for it, and the bytes it holds. The status also tells whether the process runs, waits in a `receive` or calls, and if it calls, on whom and since when. `Process.subscribeFaults(wrap)` sends the subscriber every fault as it happens (report Appendix E.21). `Process.live`, `Process.status` and `Process.subscribeFaults` are for seeing what runs; a program is still written with the addresses it was given.

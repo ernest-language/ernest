@@ -40,6 +40,10 @@ What changed:
 - `Markdown.located` answering a `Markdown.Located` for each block, its `line`, its `block` and `within`, the block quotes and list items the block stands in. So a program tells a document's own heading from one in a quote or a list: Appendix G.2.
 - `Os.read` and `Os.readForever` answering `Exited` as the program exits, after all that was written before the exit, where they waited until no process held the program's output. `Os.run` answers then too. A job that a shell leaves under a terminal, or a process that `setsid` runs, no longer holds the answer back. What it writes after the exit comes before `Exited` or is lost, and its later writes fail, which may end it. A program that read on until such a process ended has the process write to a file, or has the shell wait for it: Appendix E.23.
 
+### The guides
+
+- The wait for a process's answer or its end standing in a process of its own, by `Process.run`. In the caller's mailbox a late message could be taken for the next process's: `guide/language.md`.
+
 ## 0.17.2, 2026-12-29
 
 Ernest 0.17.2 is a patch of 0.17.1. It mends what the projects written in Ernest met on 0.17, it closes three holes, and it says two limits that a program on a network has to know. The language is 0.17's, and so is the type of each function the library exports.

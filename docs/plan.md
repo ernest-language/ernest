@@ -62,11 +62,8 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   the root or through a `use`, and §4.2's outward lookup and its shortest form go, so that a module
   added elsewhere never changes what a name means. It breaks source: 62 of the 151 modules it
   counted need a change. Nothing is built before the decision.
-- **442. The guide's wait for an answer or an end** (#200). In the guide's §5.2, `closed` takes any
-  `Ended` and any `Closed`. Used on two processes in turn, it reads the first one's late `Down` as
-  the second one's end. The example guards its two clauses by the process, the end by `down.process`
-  and the answer by the process its adapted address puts in it, and a sentence says why. The issue's
-  program, which counts the wrong answers, shows it.
+- **442. The guide's wait for an answer or an end** (#200). Built (the log's *A Wait in a Process of
+  Its Own*).
 
 ## Milestone 0.19.0 (the map's square, a socket's sending side)
 
