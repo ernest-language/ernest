@@ -7270,15 +7270,16 @@ callee_ended_without_site_test() ->
 %% `Returned`. The request is one the resource's own module made, captured
 %% through an adapted address's function, and sent again: its reply is the
 %% earlier call's, so the call is never answered. The close comes once the
-%% call's monitor is made, which the function of the address it is made
-%% through tells as the request passes. A regression test: such a caller
-%% faulted with `callee was closed`, a cause §6.6 does not give
+%% caller waits in the call, since its monitor has reached the callee by
+%% then: the host holds a monitor back until its maker sends the callee a
+%% message or stops, and gives two senders no order. A regression test: such
+%% a caller faulted with `callee was closed`, a cause §6.6 does not give
 closed_callee_returned_test() ->
     ern_helpers:tmp("ern_closed_callee_", fun(Dir) ->
         Path = filename:join(Dir, "f"),
         ok = file:write_file(Path, <<"abc">>),
         {ok, Output} = ern_program:run(['M'],
-            "type Msg = Listener(Tcp.ListenerMsg) | File(Fs.FileMsg) | Calling | Caller(Down)\n"
+            "type Msg = Listener(Tcp.ListenerMsg) | File(Fs.FileMsg) | Caller(Down)\n"
             "         | Callee(Down)\n"
             "\n"
             "export fn main() : Unit receiving Msg = {\n"
@@ -7315,19 +7316,15 @@ closed_callee_returned_test() ->
             "// as it waits, and how the caller and the callee ended.\n"
             "fn calledAsClosed(callee : Address(m), request : m, close : () -> Unit) : Unit\n"
             "    receiving Msg = {\n"
-            "    let keeper = self();\n"
-            "    let calling = adapted(callee, fn(message) = {\n"
-            "        send(keeper, Calling);\n"
-            "        message\n"
-            "    });\n"
             "    let caller = spawn(fn() = {\n"
-            "        let never : Int = Address.callForever(calling, fn(_) = request);\n"
+            "        let never : Int = Address.callForever(callee, fn(_) = request);\n"
             "        Io.println(Int.toString(never))\n"
             "    });\n"
             "    monitor(Process.fromAddress(caller), Caller);\n"
             "    monitor(Process.fromAddress(callee), Callee);\n"
-            "    receive {\n"
-            "        Calling -> Unit\n"
+            "    match Test.reaches([Process.fromAddress(caller)], areCalling, 5000) {\n"
+            "        Test.Passed -> Unit\n"
+            "      | Test.Failed(why) -> Io.println(why)\n"
             "    };\n"
             "    close();\n"
             "    receive {\n"
@@ -7336,7 +7333,13 @@ closed_callee_returned_test() ->
             "    receive {\n"
             "        Callee(Down(=reason, =site)) -> Io.println(Io.show(reason) <> \" \" <> site)\n"
             "    }\n"
-            "}\n", #{faults => ern_helpers:reporter()}),
+            "}\n"
+            "\n"
+            "fn areCalling(statuses : List(Process.Status)) : Bool =\n"
+            "    List.all(statuses, fn(status) = match status.activity {\n"
+            "        Process.Calling(limited = false) -> true\n"
+            "      | _ -> false\n"
+            "    })\n", #{faults => ern_helpers:reporter()}),
         ?assertEqual(<<"Fault(\"callee returned without answering\")\nReturned Tcp.listen\n"
                        "Fault(\"callee returned without answering\")\nReturned Fs.open\n">>,
                      Output),
