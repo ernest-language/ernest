@@ -871,7 +871,7 @@ browse_in_the_session_names() ->
                   " mode : Int, user : Int)\n"
                   "abstract type Fs.FileMsg\n"
                   "type Fs.Kind = File | Directory | Link"
-                  " | Other\n">>),
+                  " | Device | Other\n">>),
     has(Output, <<"\nFs.list(path : Path, ms : Int) :"
                   " Either(Io.Error, List(Fs.Entry))\n">>),
     lacks(Output, <<"\nlist(path">>).

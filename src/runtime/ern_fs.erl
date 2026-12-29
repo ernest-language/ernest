@@ -516,10 +516,12 @@ entry(Text, {ok, #file_info{type = Type, mtime = Seconds, size = Size, mode = Mo
 entry(_, Error) ->
     Error.
 
-%% Report Appendix E.17: Fs.Kind.
+%% Report Appendix E.17: Fs.Kind. The host's `other` is a named pipe or a
+%% socket.
 kind(regular) -> 'File';
 kind(directory) -> 'Directory';
 kind(symlink) -> 'Link';
+kind(device) -> 'Device';
 kind(_) -> 'Other'.
 
 %% Report Appendix E.17: a link's target is a Path, whose text is UTF-8.

@@ -28,7 +28,7 @@
 %% (pair/1, handshake/2).
 -module(ern_tcp).
 
--export([loop/0, emptied/1, strict_address/1, is_lax_address/1]).
+-export([loop/0, emptied/1, strict_address/1, address_text/1, is_lax_address/1]).
 
 -include_lib("kernel/include/file.hrl").
 -include_lib("public_key/include/public_key.hrl").
@@ -2194,14 +2194,19 @@ endpoint(closed, _) ->
 endpoint(_, Ask) ->
     case Ask() of
         {ok, {IpAddress, Port}} ->
-            {'Right', {'Endpoint', unicode:characters_to_binary(inet:ntoa(IpAddress)), Port}};
+            {'Right', {'Endpoint', written_address(IpAddress), Port}};
         {error, _} ->
             {'Left', 'Closed'}
     end.
 
+%% Report Appendix E.18: the one text of an address the library writes, the
+%% host's inet:ntoa/1, for an endpoint and for `Tcp.ipAddressText`.
+written_address(IpAddress) ->
+    list_to_binary(inet:ntoa(IpAddress)).
+
 %% Report Appendix E.18: the primitive beneath `Tcp.ipAddress`, the host's
-%% inet:parse_strict_address/1 exactly, which reads what endpoint/2 writes,
-%% the host's inet:ntoa/1: the bytes of the address Text writes, and `None`
+%% inet:parse_strict_address/1 exactly, which reads what written_address/1
+%% writes: the bytes of the address Text writes, and `None`
 %% for a text the host refuses. `Tcp.ipAddress` refuses a sign, a zone and
 %% a leading zero by its own check before it asks, since the host takes
 %% the first two and its documentation leaves the third unstated. The host
@@ -2218,6 +2223,18 @@ strict_address(Text) ->
 %% IPv4's four numbers a byte each, and IPv6's eight two bytes each.
 address_bytes({_, _, _, _} = IpAddress) -> list_to_binary(tuple_to_list(IpAddress));
 address_bytes(IpAddress) -> << <<Part:16>> || Part <- tuple_to_list(IpAddress) >>.
+
+%% Report Appendix E.18: `Tcp.ipAddressText`, the address the bytes hold in
+%% network order, as address_bytes/1 gives them, written as an endpoint's is,
+%% and `None` for a count of bytes that is no address's. The host writes a
+%% tuple of numbers, which no Ernest type describes (E.0 rule 1).
+-spec address_text(binary()) -> {'Some', binary()} | 'None'.
+address_text(<<Bytes:4/binary>>) ->
+    {'Some', written_address(list_to_tuple(binary_to_list(Bytes)))};
+address_text(<<Bytes:16/binary>>) ->
+    {'Some', written_address(list_to_tuple([Part || <<Part:16>> <= Bytes]))};
+address_text(_) ->
+    'None'.
 
 %% Report Appendix E.18: the primitive beneath the four openers' reading of
 %% a host, whether the host's own reader of addresses, inet:parse_address/1

@@ -617,6 +617,7 @@ reaching() ->
         <<"Uri.parseAuthority">> =>
             fun(Size, _) -> [<<(binary:copy(<<"seg.">>, max(Size div 4, 1)))/binary, "com">>] end,
         <<"Tcp.ipAddress">> => Constant([<<"127.0.0.1">>]),
+        <<"Tcp.ipAddressText">> => Constant([<<127, 0, 0, 1>>]),
         <<"Float.acos">> => Constant([0.5]),
         <<"Float.asin">> => Constant([0.5]),
         <<"Char.digitValue">> => Constant([$f, 16]),

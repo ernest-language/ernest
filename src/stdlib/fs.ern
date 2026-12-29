@@ -107,8 +107,9 @@
 //!
 //! since 0.1.0
 
-/// What a path names: a regular file, a directory, a symbolic link, or
-/// something else, a named pipe, a device, or a socket.
+/// What a path names: a regular file, a directory, a symbolic link, a device,
+/// or something else, a named pipe or a socket. A terminal, a disk and
+/// `/dev/null` are devices.
 ///
 /// ### Examples
 ///
@@ -116,7 +117,12 @@
 /// Either.map(Fs.stat(Path("."), 5000), fn(entry) = entry.kind == Fs.Directory)
 /// // => Right(true)
 /// ```
-export type Kind = File | Directory | Link | Other
+///
+/// ```ernest
+/// Either.map(Fs.stat(Path("/dev/null"), 5000), fn(entry) = entry.kind)
+/// // => Right(Fs.Device)
+/// ```
+export type Kind = File | Directory | Link | Device | Other
 
 /// What `Fs.stat` and `Fs.list` tell of a file: its path, its modification
 /// time, its size in bytes, its kind, its permission bits, and the host's

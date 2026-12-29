@@ -6,7 +6,8 @@
 //! `readLine` and `readLineForever` read it a line at a time, and `close` ends
 //! it, over TLS or not. A connection carries bytes, and a program frames its
 //! messages with bitstrings (report §5.11) or lines; there are no socket
-//! options. `ipAddress` reads an IP address's text into its bytes.
+//! options. `ipAddress` reads an IP address's text into its bytes, and
+//! `ipAddressText` writes the bytes as text.
 //!
 //! **A socket is a process.** `accept`, `acceptForever`, `connect` and
 //! `connectTls` answer a socket's address.
@@ -1000,3 +1001,25 @@ fn hasLeadingZero(text : String) : Bool = {
 // whether it takes a leading zero.
 foreign fn strictAddress(text : String) : Option(Bytes) =
     "ern_tcp:strict_address/1"
+
+/// The text of the address that `bytes` hold, 4 for an IPv4 address and 16 for
+/// an IPv6 one, as `remote` and `local` write an address. It answers `None` for
+/// any other count of bytes. `ipAddress` reads the text back as the same bytes.
+///
+/// ### Examples
+///
+/// ```ernest
+/// #(Tcp.ipAddressText(<<192, 0, 2, 1>>), Tcp.ipAddressText(<<192, 0, 2>>))
+/// // => #(Some("192.0.2.1"), None)
+/// ```
+///
+/// An IPv6 address written whole, in the form that `remote` writes:
+///
+/// ```ernest
+/// Option.andThen(Tcp.ipAddress("2001:DB8:0:0:0:0:0:1"), Tcp.ipAddressText)
+/// // => Some("2001:db8::1")
+/// ```
+///
+/// since 0.18.0
+export foreign fn ipAddressText(bytes : Bytes) : Option(String) =
+    "ern_tcp:address_text/1"

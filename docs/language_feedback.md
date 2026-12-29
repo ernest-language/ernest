@@ -7,3 +7,5 @@ What writing Ernest has felt against the principles, and what a reader found tha
 387. **`List.head` has no help.** The name is what a reader of Haskell, Elm or Scala writes first, and the refusal says only that `List` has none, where `Int.fromString` is answered with `String.toInt` (the same review, *C16*). The ask: a help that writes the `match`.
 
 388. **`Test.equal` refuses a tuple that holds an empty list.** `Test.equal(#([], 1), #([], 2))` is `[type-not-known-whole]`, since nothing says the list's elements. §11.5's help for two checks in one test writes just such a tuple (the same review, *K*). The ask: that the help, or the refusal, writes the annotation.
+
+389. **A bitstring match that always holds takes a clause that never runs.** `match <<float:float>>` whose one clause has segments of 1, 11 and 52 bits is refused without a `_`, so `Float.toStringDecimals` has one that faults (item 434, 2026-12-29). The ask: none yet, the one site in the library.

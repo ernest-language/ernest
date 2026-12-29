@@ -4,6 +4,8 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 ## 0.18.0, unreleased
 
+A program written for 0.17.2 changes these things. A match on `Fs.Kind` that names every kind gains a clause for `Device`, and one on `Io.Error` that names each constructor gains one for `Truncated`. A test for `Fs.Other` that meant a device tests for `Fs.Device`, which no refusal shows: Appendix E.1, E.17.
+
 What changed:
 
 ### The language and the report
@@ -27,6 +29,9 @@ What changed:
 - A listener over TLS serving a certificate and a key written over its files at the next handshake, where the host read them again within 2 minutes. A named pipe in a file's place, or a lease another process holds on it, fails the handshake that meets it, where it held the listener and some calls of `Fs`. A handshake that cannot open the files at the limit of open files fails with `Left(BadFile("cert.pem: too many open files"))`: Appendix E.18.
 - `Tcp.listenTls` refusing a certificate whose public key does not decode, `cert.pem: no certificate`, and a key encrypted with an empty password, `key.pem: not a key`, where it listened and each handshake failed: Appendix E.18.
 - `Json.parse` holding at most about 190 bytes for each byte of the text while it reads, where arrays nested in each other took up to about 420. A list of small objects takes about 40, as before: the page of `Json.parse`, Appendix G.6.
+- `Fs.Kind` gaining `Device`, for a terminal, a disk or `/dev/null`, where `Fs.stat` and `Fs.list` answered `Other` for a device as for a named pipe or a socket. A match that names every kind names this one: Appendix E.17.
+- `Float.toStringDecimals(float, count)`, the value with `count` digits after the point and never an exponent, `0.67` for `0.6666666666666666` at 2. It rounds the exact value the `Float` holds to the nearest, a tie to the even digit: Appendix E.9.
+- `Tcp.ipAddressText(bytes)`, the text of an IP address's 4 or 16 bytes as `Tcp.remote` writes it, which `Tcp.ipAddress` reads back, and `None` for another count of bytes: Appendix E.18.
 
 ## 0.17.2, 2026-12-29
 

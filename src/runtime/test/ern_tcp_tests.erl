@@ -2164,7 +2164,8 @@ listen_of_one_family_test() ->
 %% Appendix E.18: `remote` writes its host as the host writes an address,
 %% however it was dialed: an IPv6 address in lower case with its longest
 %% run of zero groups as `::`, and an IPv4-mapped one's last 32 bits
-%% dotted. Written after the code. The loopback's addresses alone are
+%% dotted. `ipAddressText` writes the same text for the address's bytes.
+%% Written after the code, the text of the bytes before it. The loopback's addresses alone are
 %% dialed, so a run of zero groups shorter than another, and a zone, which
 %% a link-local address alone carries, are not covered, nor a machine
 %% without IPv6, where it says so
@@ -2183,8 +2184,14 @@ remote_writes_the_hosts_address_test() ->
                                                          {<<"127.0.0.1">>,
                                                           <<"::FFFF:127.0.0.1">>}]]}
                  end, <<"main">>, ern_helpers:quiet()),
+          Remotes = ern_waits:wait(remotes),
           ?assertEqual([<<"::1">>, <<"::1">>, <<"::ffff:127.0.0.1">>, <<"::ffff:127.0.0.1">>],
-                       ern_waits:wait(remotes))
+                       Remotes),
+          Text = ern_named:loaded('ern@tcp', ipAddressText),
+          Loopback = <<0:120, 1>>,
+          Mapped = <<0:80, 16#ffff:16, 127, 0, 0, 1>>,
+          ?assertEqual([{'Some', Host} || Host <- Remotes],
+                       [Text(Bytes) || Bytes <- [Loopback, Loopback, Mapped, Mapped]])
       end).
 
 %% The host `remote` reads of a connection to a listener on Listening,

@@ -535,12 +535,15 @@ The module holds the operations of the type itself. The primitives are `toString
 
 `Float.toString` gives the shortest digits that read back as the same value. From 0.0001 to below 1.0e16 in magnitude, and at `0.0`, it writes them plain, with at least one digit after the point: `0.001`, `123.0`. Beyond, it writes one digit, the point, at least one more digit, and the exponent: `1.0e16`, `1.5e-7`. The exponent's sign is written only when it is negative.
 
+`Float.toStringDecimals(float, count)` writes the value with `count` digits after the point, never an exponent: `0.67` for `0.6666666666666666` at 2, and `1.0e16` at 1 as `10000000000000000.0`. The value it rounds is the exact one the `Float` holds, to the nearest, a tie to the even digit, as `Float.round` does: `0.125` at 2 is `0.12`, and `1.45` at 1 is `1.4`, since the `Float` is below `1.45`. At 0 it writes no point. A result of zeros alone has no `-`.
+
 ```
 Float.abs : (Float) -> Float
 Float.min : (Float, Float) -> Float
 Float.max : (Float, Float) -> Float
 Float.div : (Float, Float) -> Option(Float) // a / b, None where / would fault
 Float.toString : (Float) -> String // the shortest digits that read back as the same value
+Float.toStringDecimals : (Float, Int) -> String // with that count of digits after the point; a count below 0 is 0
 Float.round : (Float) -> Int // to the nearest, ties to even
 Float.truncate : (Float) -> Int // toward zero
 Float.floor : (Float) -> Int
@@ -736,7 +739,7 @@ An open file may open after the process that asked for it has restarted. No proc
 `close` answers `Unit` once the open file has ended, behind no read, and at once where it had ended already. It does not wait for the host to close the file. On an open file that has ended, however it ended, or that ends while a call waits on it, `readAt` and `statOpen` answer `Left(Closed)`, but one given 0 (E.0 shape rule 8). Through an adapted address with a process of the program's behind it (§6.5), they answer `Left(Closed)` where that process ends and `Left(Timeout)` at once where it restarts. Through such an address, `close` ends that process as it ends an open file, and answers `Unit` once the process has ended.
 
 ```
-type Kind = File | Directory | Link | Other // Other: a named pipe, a device, or a socket
+type Kind = File | Directory | Link | Device | Other // Device: a terminal, a disk, `/dev/null`; Other: a named pipe or a socket
 type Entry = Entry(path : Path, modified : Int, size : Int, kind : Kind, mode : Int, user : Int) // modified in milliseconds since the epoch, as Clock.now, read to the second and so a multiple of 1000, a time before the year 1902 or past the year 9999 read as the first second of 1902 or the last of 9999, as the host reads it; size in bytes; mode the permission bits, 0 to 0o7777 as the host holds them, of which setMode takes all but 0o1000; user the host's number for the user the file belongs to, as Os.user is the program's
 abstract type FileMsg // what an open file takes
 Fs.read : (Path, Int) -> Either(Io.Error, Bytes) // the whole file, however large
@@ -764,7 +767,7 @@ Fs.sync : (Path, Int) -> Either(Io.Error, Unit) // a regular file's bytes or a d
 
 ### Appendix E.18. `tcp.ern` (namespace `Tcp`)
 
-Over TCP's system reference (§8.2). The primitives are `listen`, `listenTls`, `connect` and `connectTls`, which reach TCP's process, and `accept`, `acceptForever`, `read`, `readForever`, `readLine`, `readLineForever`, `write`, `port`, `remote`, `local`, `close` and `closeListener`, which reach the process of the listener or the socket they are given, each through a call private to the module, and two beneath `ipAddress` and the reading of a host (E.0 rule 1).
+Over TCP's system reference (§8.2). The primitives are `listen`, `listenTls`, `connect` and `connectTls`, which reach TCP's process, and `accept`, `acceptForever`, `read`, `readForever`, `readLine`, `readLineForever`, `write`, `port`, `remote`, `local`, `close` and `closeListener`, which reach the process of the listener or the socket they are given, each through a call private to the module, `ipAddressText`, and two beneath `ipAddress` and the reading of a host (E.0 rule 1).
 
 A call of `connect`, `connectTls`, `accept`, `read`, `readLine` or `write` has no time of its own: its request carries the time its callee answers within, and `Process.status` reads its wait as limited (E.21); one of `acceptForever`, `readForever`, `readLineForever`, `port`, `remote`, `local`, `close` or `closeListener` takes no time, and its wait is not limited. `close` and `closeListener` answer `Unit` once their callee has ended, and at once where it has ended already, and on a socket as `close` says (below). `give` is Ernest over the prelude's sends.
 
@@ -808,6 +811,8 @@ With `Unverified` the far end's certificate is not checked. A name is sent to th
 A renegotiation that a client asks for over TLS 1.2 is refused, and the connection goes on unless the client ends it, so a connection's parameters are its handshake's over both versions.
 
 `ipAddress(text)` is the bytes of the address a text writes, as the host reads one: 4 for an IPv4 address written as four decimal numbers, and 16 for an IPv6 address in any of its forms and either case of its letters. It answers `None` for another text, a host's name, a number with a sign, a decimal number with a leading zero, `192.0.2.07`, and an address with a zone among them. It reads what `remote` and `local` write.
+
+`ipAddressText(bytes)` is the text of an address of 4 or 16 bytes, as `remote` and `local` write one, and `None` for any other count of bytes. `ipAddress` reads it back as the same bytes. An IPv6 address is written in lower case and without a zone. The longest run of two zero groups or more, the first of two as long, is written `::`. The last 32 bits are dotted in an IPv4-mapped address, `::ffff:192.0.2.1`, and in one whose first 96 bits are zero, `::192.0.2.1`, but for `::` and `::1`.
 
 The host's process of a connection over TLS hibernates after a millisecond's wait, by the host's own `hibernate_after`.
 
@@ -899,9 +904,10 @@ Tcp.write : (Address(SocketMsg), Bytes, Int) -> Either(Io.Error, Unit)
 Tcp.close : (Address(SocketMsg)) -> Unit
 Tcp.give : (Address(SocketMsg), Process) -> Unit // makes the process the socket's owner
 Tcp.closeListener : (Address(ListenerMsg)) -> Unit // stops listening
-Tcp.remote : (Address(SocketMsg)) -> Either(Io.Error, Endpoint) // the connection's far end, its host the address as the host writes one: an IPv6 address in lower case with its longest run of zero groups as `::`, an IPv4-mapped one's last 32 bits dotted, and no zone
+Tcp.remote : (Address(SocketMsg)) -> Either(Io.Error, Endpoint) // the connection's far end, its host the address as `ipAddressText` writes one
 Tcp.local : (Address(SocketMsg)) -> Either(Io.Error, Endpoint) // the connection's near end
 Tcp.ipAddress : (String) -> Option(Bytes) // the bytes of the address the text writes, 4 or 16; None for another text
+Tcp.ipAddressText : (Bytes) -> Option(String) // the text of an address of 4 or 16 bytes, as remote writes one; None for another count
 ```
 
 ### Appendix E.19. Unused

@@ -67,17 +67,8 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   owner ends or restarts, as a socket is, and `Process.owned` lists it. The runtime's
   `ends_with_caller` only marks a process for that list and ends nothing, so the ending is to be
   built. `Proxy` then uses it, and the mark goes, with Appendix E.21's sentence on it.
-- **433. `Fs.Kind` tells a device** (#180). `stat` answers `Other` for a device and for a named pipe,
-  and `append` takes the one and refuses the other (Appendix E.17). The host tells a device from the
-  rest. To decide with the user: that `Kind` gains `Device`, which is recommended. It changes a type
-  that programs match.
-- **434. A `Float` at a count of decimals** (#186). `Float.toString` writes the shortest digits that
-  read back, `0.6666666666666666`, and a table or a report wants `0.67`. To decide with the user:
-  that `Float` gains the function, which is recommended. Its entry says how it rounds and what it
-  answers for a number the host's own refuses, `1.0e300` among them.
-- **435. An address's bytes as text** (#197). `Tcp.ipAddress` reads an address's text as its bytes,
-  and nothing writes them back (Appendix E.18). To decide with the user: that `Tcp` gains the
-  inverse, which is recommended, `None` for a count other than 4 or 16.
+- **433. `Fs.Kind` tells a device** (#180), **434. a `Float` at a count of decimals** (#186) and
+  **435. an address's bytes as text** (#197). Built (the log's *Three Additions to the Library*).
 - **436. A TLS listener reads its own two files.** Built (the log's *A TLS Listener Reads Its Own
   Two Files*). At the release's deploy, `site/deploy/README.md`, `site/deploy/certbot-deploy.sh`
   and `docs/design/site.md` cease to say that a renewed certificate is served within 2 minutes.

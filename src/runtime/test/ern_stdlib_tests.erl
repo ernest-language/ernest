@@ -2192,6 +2192,39 @@ fs_links_test() ->
                      [filename:basename(Path) || {'Entry', {'Path', Path}, _, _, _, _, _} <- Kept])
     end).
 
+%% report Appendix E.17: an entry's kind is `Device` for `/dev/null`, told
+%% of the path, of a link to it that `stat` follows and of the entry `list`
+%% finds beside it, and `Other` for a named pipe and a socket. Written before
+%% the code, which answered `Other` for a device too
+fs_kind_of_a_device_test() ->
+    Self = self(),
+    Fs = ern_named:functions('ern@fs'),
+    ern_helpers:tmp("ern_kinds_", fun(Dir) ->
+        ok = file:make_symlink("/dev/null", filename:join(Dir, "null")),
+        "" = os:cmd("mkfifo " ++ filename:join(Dir, "pipe")),
+        Socket = ern_helpers:bound(filename:join(Dir, "socket")),
+        InDir = fun(Name) -> {'Path', unicode:characters_to_binary(filename:join(Dir, Name))} end,
+        ?assertEqual(ok, ern_rt:run_main(
+                           fun() ->
+                               [Self ! {fs, Fs(stat)(Path, 5000)}
+                                || Path <- [{'Path', <<"/dev/null">>}, InDir("null"),
+                                            InDir("pipe"), InDir("socket")]],
+                               Self ! {fs, Fs(list)(InDir("."), 5000)},
+                               Self ! {fs, Fs(list)({'Path', <<"/dev">>}, 5000)}
+                           end, <<"fs_kind_of_a_device_test">>, #{})),
+        gen_udp:close(Socket),
+        [Null, Linked, Pipe, Bound, {'Right', Entries}, {'Right', Devices}] =
+            ern_helpers:taken(fs),
+        ?assertEqual(['Device', 'Device', 'Other', 'Other'],
+                     [Kind || {'Right', {'Entry', _, _, _, Kind, _, _}}
+                                  <- [Null, Linked, Pipe, Bound]]),
+        ?assertEqual([{<<"null">>, 'Link'}, {<<"pipe">>, 'Other'}, {<<"socket">>, 'Other'}],
+                     lists:sort([{filename:basename(Path), Kind}
+                                 || {'Entry', {'Path', Path}, _, _, Kind, _, _} <- Entries])),
+        ?assertEqual(['Device'], [Kind || {'Entry', {'Path', <<"/dev/null">>}, _, _, Kind, _, _}
+                                              <- Devices])
+    end).
+
 %% report Appendix E.17: a hard link is a second name for a regular file,
 %% which outlives the first; a path that names something is `Exists`, and
 %% a target that is a directory, a link or nothing is `NotAFile` or
@@ -2464,6 +2497,38 @@ tcp_ip_address_leading_zero_test() ->
                   {'Some', <<16#2001:16, 16#db8:16, 0:80, 1:16>>}],
                  [IpAddressOf(Text) || Text <- [<<"0.0.0.0">>, <<"0001::1">>, <<"2001:0db8::1">>]]).
 
+%% report Appendix E.18: `ipAddressText` is the text of an address of 4 or
+%% 16 bytes as `remote` writes one, the unspecified address, the loopback,
+%% an IPv4-mapped one, one the host writes with IPv4's numbers at its end,
+%% two runs of zeros of one length and a zero group alone among them, and
+%% `None` for another count of bytes. `ipAddress` reads each text back as
+%% the same bytes, an address drawn at random too, its groups zeros half
+%% the time. That a connection's `remote` is that text is ern_tcp_tests'
+%% remote_writes_the_hosts_address_test's. Written before the code
+tcp_ip_address_text_test() ->
+    Tcp = ern_named:functions('ern@tcp'),
+    Written = [{<<192, 0, 2, 1>>, <<"192.0.2.1">>},
+               {<<0, 0, 0, 0>>, <<"0.0.0.0">>},
+               {<<255, 255, 255, 255>>, <<"255.255.255.255">>},
+               {<<0:128>>, <<"::">>},
+               {<<0:120, 1>>, <<"::1">>},
+               {<<0:80, 16#ffff:16, 192, 0, 2, 1>>, <<"::ffff:192.0.2.1">>},
+               {<<0:96, 192, 0, 2, 1>>, <<"::192.0.2.1">>},
+               {<<1:16, 0:32, 2:16, 3:16, 0:32, 4:16>>, <<"1::2:3:0:0:4">>},
+               {<<16#2001:16, 0:16, 1:16, 0:48, 2:16, 3:16>>, <<"2001:0:1::2:3">>},
+               {<<16#2001:16, 16#DB8:16, 0:16, 1:16, 2:16, 3:16, 4:16, 16#ABCD:16>>,
+                <<"2001:db8:0:1:2:3:4:abcd">>}],
+    ?assertEqual([{Bytes, {'Some', Text}} || {Bytes, Text} <- Written],
+                 [{Bytes, Tcp(ipAddressText)(Bytes)} || {Bytes, _} <- Written]),
+    ?assertEqual(lists:duplicate(5, 'None'),
+                 [Tcp(ipAddressText)(binary:copy(<<1>>, Count)) || Count <- [0, 3, 5, 15, 17]]),
+    Group = fun() -> <<((rand:uniform(2) - 1) * (rand:uniform(65536) - 1)):16>> end,
+    Drawn = [rand:bytes(Count) || Count <- [4, 16], _ <- lists:seq(1, 500)]
+        ++ [iolist_to_binary([Group() || _ <- lists:seq(1, 8)]) || _ <- lists:seq(1, 1000)],
+    ?assertEqual([], [Bytes || Bytes <- Drawn ++ [Bytes || {Bytes, _} <- Written],
+                               {'Some', Text} <- [Tcp(ipAddressText)(Bytes)],
+                               Tcp(ipAddress)(Text) =/= {'Some', Bytes}]).
+
 %% The bytes of an IP address as the host holds one: IPv4's four numbers a
 %% byte each, and IPv6's eight two bytes each.
 address_bytes({_, _, _, _} = IpAddress) -> list_to_binary(tuple_to_list(IpAddress));
@@ -2504,6 +2569,43 @@ float_to_string_test() ->
     [?assertEqual({Number, Text}, {Number, Float(toString)(Number)}) || {Number, Text} <- Cases],
     [?assertEqual({'Some', Number}, String(toFloat)(Float(toString)(Number)))
      || {Number, _} <- Cases].
+
+%% report Appendix E.9: `toStringDecimals` writes the exact value a Float
+%% holds to a count of decimals, to the nearest, a tie to the even digit at
+%% 0, 1 and 2 of them: 1.45 is below its literal, and 9.995 too. It writes
+%% no exponent at the largest Float, a carry into a new digit, no point at a
+%% count of 0 or below, zeros past the last digit a Float has, the 1074th,
+%% and no `-` before zeros alone. Written before the code
+float_to_string_decimals_test() ->
+    Float = ern_named:functions('ern@float'),
+    Largest = 1.7976931348623157e308,
+    Smallest = 5.0e-324,
+    Zeros = fun(Count) -> binary:copy(<<"0">>, Count) end,
+    LastDigits = integer_to_binary(lists:foldl(fun(_, Acc) -> Acc * 5 end, 1, lists:seq(1, 1074))),
+    SmallestText = <<"0.", (Zeros(1074 - byte_size(LastDigits)))/binary, LastDigits/binary>>,
+    Cases = [{0.6666666666666666, 2, <<"0.67">>}, {1.0e16, 1, <<"10000000000000000.0">>},
+             {0.125, 2, <<"0.12">>}, {0.375, 2, <<"0.38">>}, {-0.125, 2, <<"-0.12">>},
+             {0.25, 1, <<"0.2">>}, {0.75, 1, <<"0.8">>}, {1.45, 1, <<"1.4">>},
+             {0.5, 0, <<"0">>}, {1.5, 0, <<"2">>}, {2.5, 0, <<"2">>}, {-2.5, 0, <<"-2">>},
+             {9.995, 2, <<"9.99">>}, {0.999, 2, <<"1.00">>}, {99.96, 1, <<"100.0">>},
+             {9.5, 0, <<"10">>}, {-9.5, 0, <<"-10">>}, {9.5, -1, <<"10">>}, {8.5, -3, <<"8">>},
+             {0.0, 0, <<"0">>}, {0.0, 2, <<"0.00">>},
+             {Float(['Float', negate])(0.0), 2, <<"0.00">>},
+             {-0.004, 2, <<"0.00">>}, {-0.5, 0, <<"0">>}, {-0.006, 2, <<"-0.01">>},
+             {0.1, 17, <<"0.10000000000000001">>}, {1.05, 3, <<"1.050">>},
+             {0.1, 60, <<"0.100000000000000005551115123125782702118158340454101562500000">>},
+             {Largest, 0, integer_to_binary(trunc(Largest))},
+             {-Largest, 2, <<"-", (integer_to_binary(trunc(Largest)))/binary, ".00">>},
+             {1.0e300, 1074, <<(integer_to_binary(trunc(1.0e300)))/binary, ".",
+                               (Zeros(1074))/binary>>},
+             {Smallest, 1074, SmallestText},
+             {Smallest, 1073, binary:part(SmallestText, 0, 2 + 1073)},
+             {Smallest, 323, <<"0.", (Zeros(323))/binary>>},
+             {Smallest, 324, <<"0.", (Zeros(323))/binary, "5">>},
+             {Smallest, 5000, <<SmallestText/binary, (Zeros(5000 - 1074))/binary>>},
+             {1.5, 5000, <<"1.5", (Zeros(4999))/binary>>}],
+    [?assertEqual({Real, Count, Text}, {Real, Count, Float(toStringDecimals)(Real, Count)})
+     || {Real, Count, Text} <- Cases].
 
 %% report Appendix E.13: the same seed gives the same sequence, the seed
 %% answered first and moved, and every draw from 0 to below the bound, each

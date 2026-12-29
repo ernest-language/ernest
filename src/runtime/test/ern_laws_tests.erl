@@ -836,6 +836,10 @@ float_laws_test_() ->
            fun float_and_exponent/1, fun float_pow/1},
           {"toString: the shortest digits that read back, plain from 0.0001 to below 1e16",
            fun finite/1, fun float_written/1},
+          {"toStringDecimals: the exact value to the nearest, a tie to the even digit",
+           fun float_and_count/1, fun float_decimals/1},
+          {"toStringDecimals: toString's digits where the value has no more than the count",
+           fun decimal_fraction/1, fun float_few_decimals/1},
           {"exp and the trigonometric functions: the host's, a fault beyond the range, no -0.0",
            fun two_floats/1, fun float_host_functions/1}]).
 
@@ -902,6 +906,35 @@ float_written(Real) ->
     re:run(Written, Shape) =/= nomatch
         andalso String(toFloat)(Written) =:= {'Some', Real}
         andalso significant(Written) =:= significant(float_to_binary(Real, [short])).
+
+%% Report Appendix E.9: the value's exact ratio of two integers, found by
+%% doubling, brought to a count of decimals in whole numbers, and the point
+%% put into the digits by their places.
+float_decimals({Real, Count}) ->
+    Float = ern_named:functions('ern@float'),
+    Places = max(Count, 0),
+    {Numerator, Denominator} = ratio(abs(Real), 1),
+    Scaled = Numerator * power(10, Places),
+    Rounded = case {Scaled div Denominator, 2 * (Scaled rem Denominator)} of
+                  {Below, Twice} when Twice > Denominator -> Below + 1;
+                  {Below, Twice} when Twice =:= Denominator -> Below + Below rem 2;
+                  {Below, _} -> Below
+              end,
+    Digits = string:pad(integer_to_list(Rounded), Places + 1, leading, $0),
+    {Whole, Decimals} = lists:split(lists:flatlength(Digits) - Places, lists:flatten(Digits)),
+    Sign = [$- || Real < 0, Rounded > 0],
+    Point = [$. || Places > 0],
+    Float(toStringDecimals)(Real, Count) =:= list_to_binary([Sign, Whole, Point, Decimals]).
+
+ratio(Real, Denominator) when trunc(Real) == Real -> {trunc(Real), Denominator};
+ratio(Real, Denominator) -> ratio(Real * 2, Denominator * 2).
+
+float_few_decimals({Integer, Count}) ->
+    Float = ern_named:functions('ern@float'),
+    Real = Integer / power(10, Count),
+    [Whole, Decimals] = string:split(Float(toString)(Real), "."),
+    Float(toStringDecimals)(Real, Count)
+        =:= iolist_to_binary([Whole, ".", string:pad(Decimals, Count, trailing, $0)]).
 
 %%
 %% Option and Either
@@ -1485,6 +1518,34 @@ finite(Size) ->
         5 -> (rand:uniform() - 0.5) * 1.0e-10;
         _ -> pick([0.0, 1.0, -1.0, 0.0001, 1.0e16, 9.999999999999998e15, 1.0e300, 5.0e-324])
     end.
+
+%% A float and a count of decimals: any finite float by its bits, so of
+%% every exponent and the subnormals, an eighth, for the ties at 0, 1 and 2
+%% decimals, or one of finite/1.
+float_and_count(Size) ->
+    Real = case rand:uniform(3) of
+               1 -> of_bits(rand:uniform(2) - 1, rand:uniform(2047) - 1,
+                            rand:uniform(1 bsl 52) - 1);
+               2 -> (rand:uniform(16001) - 8001) / 8;
+               3 -> finite(Size)
+           end,
+    Count = case rand:uniform(3) of
+                1 -> rand:uniform(5) - 2;
+                2 -> rand:uniform(30);
+                3 -> rand:uniform(1200)
+            end,
+    {Real, Count}.
+
+%% The float of the sign, the exponent and the fraction; 0.0 for the
+%% host's negative zero, which Ernest has not (report §3.1).
+of_bits(Sign, Exponent, Fraction) ->
+    <<Real/float>> = <<Sign:1, Exponent:11, Fraction:52>>,
+    Real + 0.0.
+
+%% A whole number and a count of decimals, 1 to 4, whose quotient has no
+%% more digits than a float holds, and which toString writes plain.
+decimal_fraction(_) ->
+    {rand:uniform(2000000000001) - 1000000000001, rand:uniform(4)}.
 
 list(Size, Draw) ->
     [Draw(Size) || _ <- lists:seq(1, rand:uniform(Size + 1) - 1)].
