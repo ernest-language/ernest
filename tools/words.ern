@@ -221,7 +221,7 @@ fn reportSections() : List(#(String, String)) =
 
 // The paragraphs of the text past the measure, in order.
 fn paragraphsOf(file : String, text : String, measure : Int) : List(Passage) =
-    List.filterMap(Markdown.located(text), fn(#(line, block)) = match block {
+    List.filterMap(Markdown.located(text), fn(Markdown.Located(=line, =block)) = match block {
         Markdown.Paragraph(inlines) -> {
             let written = Markdown.text(inlines);
             let words = List.size(String.words(written));
@@ -251,7 +251,7 @@ fn shown(passage : Passage) : String =
 // The sentences of the text's paragraphs past the measure, in order.
 fn sentencesOf(file : String, text : String, measure : Int) : List(Passage) = {
     let lines = Map.fromList(List.indexed(String.lines(text)));
-    List.flatMap(Markdown.located(text), fn(#(line, block)) = match block {
+    List.flatMap(Markdown.located(text), fn(Markdown.Located(=line, =block)) = match block {
         Markdown.Paragraph(inlines) ->
             List.filterMap(sentencesIn(inlines), fn(#(index, words)) = {
                 let size = List.size(words);
@@ -497,8 +497,8 @@ fn sectionsOf(text : String) : List(#(String, String)) = {
 
 // The numbered headings of the levels `kept` holds, each by its line, as
 // the section its number names, `§11.2` of `11.2.1 The shell`.
-fn headingsAt(located : List(#(Int, Markdown.Block)), kept : (Int) -> Bool) : Map(Int, String) =
-    Map.fromList(List.filterMap(located, fn(#(line, block)) = match block {
+fn headingsAt(located : List(Markdown.Located), kept : (Int) -> Bool) : Map(Int, String) =
+    Map.fromList(List.filterMap(located, fn(Markdown.Located(=line, =block)) = match block {
         Markdown.Heading(=level, text = title) when kept(level) ->
             Option.map(Citations.numberOf(Markdown.text(title)),
                        fn(key) = #(line, Citations.shownKey(key)))

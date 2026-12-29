@@ -47,8 +47,8 @@
 //! function is about the link itself: `list` describes a link as a `Link`, and
 //! `remove`, `rename` and `readLink` act on it.
 //!
-//! Some answers are seldom met. A path that holds U+0000 names no file,
-//! and is `Left(Io.Invalid)`. A name that is not UTF-8 makes `list` answer
+//! Some answers are seldom met. A path that holds U+0000 names no file, and is
+//! `Left(Io.Invalid(text))`. A name that is not UTF-8 makes `list` answer
 //! `Left(Io.NotUtf8(name))`. `Io.Other(text)` holds the host's own words
 //! for a reason that has no constructor, `"read-only file system"`. A path
 //! with a name longer than the host holds, or longer as a whole than the
@@ -640,7 +640,7 @@ export fn makeTempDir(ms : Int) : Either(Io.Error, Path) = {
 
 /// Sets the modification time, in milliseconds since the epoch as
 /// `Clock.now` gives it, kept to the second as the file system keeps it. A
-/// time the host cannot hold answers `Left(Io.Invalid)`.
+/// time the host cannot hold answers `Left(Io.Invalid(text))`.
 ///
 /// ### Examples
 ///
@@ -660,9 +660,9 @@ export fn setModified(path : Path, modified : Int, ms : Int) : Either(Io.Error, 
 /// directory is made `0o700` while it holds nothing, a file written in it
 /// afterward is kept from others as it is written. A mode outside 0 to
 /// `0o7777`, or with the bit `0o1000`, which the host does not write, is
-/// `Left(Invalid)`. Setting the bits sets the file's access and modification
-/// times to the second of the call, so a program that sets both sets the time
-/// last.
+/// `Left(Invalid(text))`. Setting the bits sets the file's access and
+/// modification times to the second of the call, so a program that sets both
+/// sets the time last.
 ///
 /// ### Examples
 ///

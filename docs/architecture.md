@@ -18,7 +18,7 @@ One Ernest module goes through these stages, each row's modules under `src/toolc
 | diagnostics | `ern_diagnostic`, in `shared`, beneath every stage | a `#diagnostic{}`, the source | the text of §11.5 |
 | chunks | `ern_chunk`, in `shared`, which reads a compiled module's chunk as data alone (§11.1) | a chunk's bytes | the term, or `error` |
 | namespaces | `ern_namespace`, in `shared`, the one mapping between a path's components and a namespace's segments (§4.2, §11.1) | a component or a segment | the other |
-| literals | `ern_literal`, in `shared`, a value as Ernest writes its literal, which `ern_show`, `Float.toString` and the parser's helps write through (§2.5, E.9) | a float, a string or a character | its literal |
+| literals | `ern_literal`, in `shared`, a value as Ernest writes its literal, which `ern_show`, `Float.toString` and the parser's helps write through (§2.5, E.9), and a job's own escape (§11) | a float, a string or a character | its literal |
 | tree | `ern_tree`, in `shared`, the toolchain's tree, the builds of its own under it and its own Erlang (§11.1, §11.2) | a build's path | its directory |
 | job's lines | `ern_job_line`, in `shared`, a line of the toolchain's own on the job's standard error, its device and whether it begins with its time (§11.2, §12.5) | a line | the line on the job's standard error |
 | private directories | `ern_private_dir`, in `shared`, a directory of its owner's alone, which a job writes a file in that not every user may read (§11) and a node's configuration is (§8.3) | a path | the directory, or why it was not made |
@@ -34,7 +34,7 @@ The modules of `builder`, under `src/toolchain/builder/`:
 | Module | Job |
 |---|---|
 | `ern_build` | the build every job reaches (§11.1) |
-| `ern_job` | what §11 says of every job: a refusal's words, a path made absolute, the files a job reads and writes, the job's escape, the shown path and a shell's access to its source root |
+| `ern_job` | what §11 says of every job: a refusal's words, a path made absolute, the files a job reads and writes, the shown path and a shell's access to its source root |
 | `ern_package` | a job's root package read, its manifest's faults and its named packages (§11.9) |
 | `ern_conf` | a JSON file of the toolchain's own read the one way, `ernest.conf` and `package.conf` (§12.5, §11.9) |
 | `ern_page` | §11.4's renderer, the pages of `ern doc` and the shell's `:doc` |
@@ -58,6 +58,7 @@ The shell's host half is `ern_shell`, the shell's front end, beside its Ernest i
 | `ern_carrier`, `ern_tls_dist`, `ern_epmd`, `ern_gateway` | a node's carrier, its distribution module, its port mapper and its gateway (*A node*) |
 | `ern_exchange`, `ern_arrival` | the exchange and the unit an exchange makes (*The exchange and arrivals*) |
 | `ern_code_load` | `Code.load` (E.28, *The code table*) |
+| `ern_code_file` | `Code.hashes` and `Code.docBlocks`, and the read of a compiled module for the three (E.28) |
 
 ### The launcher
 
@@ -387,11 +388,11 @@ The code table's keys are:
 The module's header comment gives each row.
 
 - The table's lookups are `function/2`, `function_text/2`, `value_text/1`, `spawnable/1`, `holders/1`, `linkable/1`, `holder_with_value/1`, `holder/1`, `is_constant/1`, `grounded/1`, `forms/1`, `recorded/2`, `definitions/2`, `decoded/1`, `called/1`, `absent_binding/1,2`, `foreign/2`, `declared/1,2` and `present/1`. Where several units hold an identity, `answering/1` picks one (§8.7, §11.2).
-- `running/1` is `Code.running`, `hashes/1` is `Code.hashes`, and `doc_blocks/1` is `Code.docBlocks`, which reads the documentation chunk through `ern_docs:blocks/2` (E.28).
+- `running/1` is `Code.running` (E.28).
 - `is_free/1`, `is_held/2`, `fresh_unit/1`, `made_beside/3` and `placement/4` name and place a unit for the shell's load and `Code.load`. `binding_keys/1` gives the values a refused load erases.
 - The host's limits (§11.2) are `counts/0`, the sums `ern_code_sums` keeps (`summed/1`), and `nearing/0`. `ern_carrier:say_limits/0` says the lines at a run's start, at each arrival and `Code.load`, and at each load of the shell's.
 
-`Code.load` (E.28, §11.2) is `ern_code_load:load/1`, run in the calling process; its header comment gives its steps. It finds each module on the run's load path, `ern_build:load_path/0`, places it through `ern_code:placement/4`, and makes a unit from forms through `ern_compile:from_compiled/8`. Its units load in one `code:atomic_load/1`, and their bindings are evaluated in an evaluator while the caller waits (`ern_rt:evaluate_load/2`), a refused load undone by `ern_rt:withdraw_load/2`.
+`Code.load` (E.28, §11.2) is `ern_code_load:load/1`, run in the calling process; its header comment gives its steps. It finds each module on the run's load path, `ern_build:load_path/0`, places it through `ern_code:placement/4`, and makes a unit from forms through `ern_compile:from_compiled/8`. Its units load in one `code:atomic_load/1`, and their bindings are evaluated in an evaluator while the caller waits (`ern_rt:evaluate_load/2`), a refused load undone by `ern_rt:withdraw_load/2`. `ern_code_file:hashes/1` is `Code.hashes`, and `ern_code_file:doc_blocks/1` is `Code.docBlocks`, which reads the documentation chunk through `ern_docs:blocks/2`. The three say why they refuse a file through the functions of `ern_build` that `ern run` says it by.
 
 ### The exchange and arrivals
 
@@ -441,11 +442,11 @@ Every lookup by namespace asks `looked_in/3` where to look, a module found out o
 
 `ern_job` holds what §11 says of every job:
 
-- a refusal (`fail/1`);
+- a refusal (`fail/1`), its text in the job's escape, `ern_literal:control_free/1`;
 - a path made absolute (`absolute/1`);
 - the walk of a directory, by one rule of what is passed over (`sources/1`, `outputs/2`, `entries/2`, §11.1, §11.9);
 - a file read where it is a regular file (`regular_bytes/1`), and a file written whole (`write_whole/2`, `write_output/2,3`), one that not every user may read in a directory of the job's own;
-- the job's escape (`control_free/1`) and the path a line shows (`shown/1`), which names a file `ern install` copied by the file it was copied from while the copy is built (`named_as_given/3`, §11.9), as `--verbose`'s lines do not (`shown_in_place/1`);
+- the path a line shows (`shown/1`), which names a file `ern install` copied by the file it was copied from while the copy is built (`named_as_given/3`, §11.9), as `--verbose`'s lines do not (`shown_in_place/1`);
 - a shell's access to its source root (`read_through/2`).
 
 `ern_cli:root_package/3` looks for a manifest's name once, as a job that reads one begins, and gives the job's options its root package. The options carry the named packages, and the lines `--verbose` says, as data. `ern_package:read/4` reads the package and refuses it whole. It refuses a running `ern` earlier than the package's `ernest` first and alone, but in the installation's package (`held_to_release/3`). Of these jobs `ern build` alone holds the package to the build's rules.

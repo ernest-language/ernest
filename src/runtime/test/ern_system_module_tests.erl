@@ -86,15 +86,18 @@ os_run_signal_status_test() ->
 
 %% Appendix E.23: NotFound for a program not found, an empty name among
 %% them, Denied for one that may not be run, and Invalid for an argument no
-%% program could be given. A regression test of the empty name, which
+%% program could be given, its text the argument's place and never the
+%% argument, which may be a secret. A regression test of the empty name, which
 %% faulted as the helper's failure
 os_run_refusals_test() ->
     ?assertEqual({ok, <<"Io.NotFound\n">>},
                  os_run("\"no-such-program-ern\"", "[]", "<<>>", "5000")),
     ?assertEqual({ok, <<"Io.NotFound\n">>}, os_run("\"\"", "[]", "<<>>", "5000")),
     ?assertEqual({ok, <<"Io.Denied\n">>}, os_run("\"/dev/null\"", "[]", "<<>>", "5000")),
-    ?assertEqual({ok, <<"Io.Invalid\n">>},
-                 os_run("\"echo\"", "[\"a\\u{0}b\"]", "<<>>", "5000")).
+    ?assertEqual({ok, <<"Io.Invalid(\"argument 2 holds U+0000\")\n">>},
+                 os_run("\"echo\"", "[\"a\", \"a\\u{0}b\"]", "<<>>", "5000")),
+    ?assertEqual({ok, <<"Io.Invalid(\"the program a\\\\x00b holds U+0000\")\n">>},
+                 os_run("\"a\\u{0}b\"", "[\"c\\u{0}d\"]", "<<>>", "5000")).
 
 %% Appendix E.23: Timeout when the time runs out first, and the program,
 %% still running, killed, so the mark it would leave is never made. The
@@ -567,7 +570,9 @@ os_command_working_directory_test() ->
 %% directory` for no directory and for a path through a file, `the wrong
 %% kind of file` for a file. A variable whose name is empty or holds `=` or
 %% U+0000, or whose value holds U+0000, under either environment, and a
-%% directory that holds U+0000 answer Invalid. A directory the program may
+%% directory that holds U+0000 answer Invalid, whose text names a variable's
+%% name by its place and its value by its name, and holds neither the name
+%% nor the value. A directory the program may
 %% not enter is not covered, since the superuser enters any. Written before
 %% the code, a regression test: the text wrote the answer's constructor,
 %% `build: NotFound`, and the answer was Other
@@ -582,7 +587,8 @@ os_command_refusals_test() ->
          "    Io.println(ran(\"true\", [], Os.Inherited([]), Path(\"", Dir, "/file\")));\n"
          "    Io.println(ran(\"true\", [], Os.Inherited([]), Path(\"", Dir, "/file/x\")));\n"
          "    Io.println(ran(\"true\", [], Os.Inherited([#(\"\", \"x\")]), Os.workingDirectory));\n"
-         "    Io.println(ran(\"true\", [], Os.Only([#(\"A=B\", \"x\")]), Os.workingDirectory));\n"
+         "    Io.println(ran(\"true\", [], Os.Only([#(\"C\", \"\"), #(\"A=B\", \"x\")]),\n"
+         "        Os.workingDirectory));\n"
          "    Io.println(ran(\"true\", [], Os.Inherited([#(\"A\\u{0}\", \"x\")]),\n"
          "        Os.workingDirectory));\n"
          "    Io.println(ran(\"true\", [], Os.Only([#(\"A\", \"x\\u{0}\")]),\n"
@@ -593,8 +599,11 @@ os_command_refusals_test() ->
     ?assertEqual(iolist_to_binary(["Io.BadFile(\"", Dir, "/none: no such file or directory\")\n"
                                    "Io.BadFile(\"", Dir, "/file: the wrong kind of file\")\n"
                                    "Io.BadFile(\"", Dir, "/file/x: no such file or directory\")\n"
-                                   "Io.Invalid\nIo.Invalid\nIo.Invalid\nIo.Invalid\n"
-                                   "Io.Invalid\n"]),
+                                   "Io.Invalid(\"the name of variable 1 is empty\")\n"
+                                   "Io.Invalid(\"the name of variable 2 holds =\")\n"
+                                   "Io.Invalid(\"the name of variable 1 holds U+0000\")\n"
+                                   "Io.Invalid(\"the value of the variable A holds U+0000\")\n"
+                                   "Io.Invalid(\"the path a\\\\x00b holds U+0000\")\n"]),
                  Output).
 
 %% Appendix E.23: `signal` sends the program the signal it names: one it
@@ -784,12 +793,12 @@ fs_path_with_nul_test() ->
     {ok, Output} = ern_program:run(
         "export fn main() : Unit =\n"
         "    Io.println(Io.show(Fs.read(Path(\"a\\u{0}b\"), 1000)))\n"),
-    ?assertEqual(<<"Left(Io.Invalid)\n">>, Output).
+    ?assertEqual(<<"Left(Io.Invalid(\"the path a\\\\x00b holds U+0000\"))\n">>, Output).
 
 %% Appendix E.17, E.1: a path with a name longer than the host holds, 256
 %% bytes where Linux holds 255, or longer as a whole than the host holds,
 %% past Linux's 4096 bytes, is NameTooLong. A regression test: both were
-%% Invalid, which Io.errorText writes `invalid argument`, and then Other in
+%% Invalid, which Io.errorText wrote `invalid argument`, and then Other in
 %% the host's words
 fs_path_too_long_test() ->
     {ok, Output} = ern_program:run(
@@ -986,16 +995,17 @@ read_and_closed(Listen) ->
     read.
 
 %% report Appendix E.18: `listen`, `listenTls`, `connect` and `connectTls`
-%% read a host as `ipAddress` reads an address and look up any other text
-%% as a name. A text `ipAddress` does not read and the host's own reader of
-%% addresses takes for one answers `Left(Invalid)`, each form E.18 names:
-%% fewer than four numbers, octal, hexadecimal, a leading zero, a sign and
-%% a zone, and so does any other that holds `:` or `%`, a zone the host's
+%% read a host as `ipAddress` reads an address and look up any other text as
+%% a name. A text `ipAddress` does not read and the host's own reader of
+%% addresses takes for one answers `Left(Invalid(text))`, each form E.18
+%% names, and so does any other that holds `:` or `%`, a zone the host's
 %% reader refuses and the system's resolver reads among them, or whose last
 %% label, the last that is not empty of what its `.` separate, is digits
 %% alone. So does an IPv6 address in `fe80::/10`, a link-local one,
 %% `fe80::1` and `febf::1` at the two ends of the range, which each host
-%% system refused in its own way, `connectTls` with `Left(Other(text))`.
+%% system refused in its own way, `connectTls` with `Left(Other(text))`. So
+%% does one that holds a character outside U+0021 to U+007E. The text writes
+%% the host as a literal, and says what is wrong with it.
 %%
 %% No request reaches TCP's process, so neither TLS form reads a
 %% file, and a connect given no time answers `Left(Timeout)` first. An
@@ -1005,10 +1015,28 @@ read_and_closed(Listen) ->
 %% no lookup is made, `fec0::1`, the address after the link-local ones,
 %% among them. Written with the code, and the link-local addresses after it
 tcp_host_read_as_ip_address_test() ->
-    Forms = ["127.1", "0177.0.0.1", "0x7f.0.0.1", "2130706433", "127.0.0.010", "0", "+127.0.0.1",
-             "127.0.0.+1", "fe80::1%eth0", "::1%1", "::ffff:127.0.0.1%1", "2001:db8::1%0",
-             "1::2::3", "127.0.0.1%1", "a:b", "192.0.2.08", "999.1.1.1", "1.2.3.4.5",
-             "127.0.0.1.", "example.1", "fe80::1", "febf::1"],
+    Forms = [{Form, Flaw}
+             || {Flaw, Forms}
+                    <- [{"is not an address written in four numbers",
+                         ["127.1", "2130706433", "0", "+127.0.0.1", "127.0.0.+1"]},
+                        {"has a number with a leading zero",
+                         ["0177.0.0.1", "0x7f.0.0.1", "127.0.0.010", "192.0.2.08"]},
+                        {"holds %; write an address without its zone",
+                         ["fe80::1%eth0", "::1%1", "::ffff:127.0.0.1%1", "2001:db8::1%0",
+                          "127.0.0.1%1"]},
+                        {"holds : and is not an IPv6 address, as ::1 is",
+                         ["1::2::3", "a:b", "127.0.0.1:80", "[::1]"]},
+                        {"ends in a number and is not an address",
+                         ["999.1.1.1", "1.2.3.4.5", "127.0.0.1.", "example.1"]},
+                        {"is a link-local address; write one that needs no zone",
+                         ["fe80::1", "febf::1"]},
+                        {"holds a space", ["127.0.0.1 ", "a b"]},
+                        {"holds U+0009", ["localhost\\t"]},
+                        {"holds U+007F", ["\\u{7F}"]},
+                        {"holds U+00E4; write the name in its ASCII form, as xn--rksmrgs-5wao1o.se"
+                         " is",
+                         ["r\\u{E4}ksm\\u{F6}rg\\u{E5}s.se"]}],
+                Form <- Forms],
     Onward = ["127.0.0.1", "::1", "localhost", "1e3", "a.0x1", "example.com", ".", "", "fec0::1"],
     Texts = fun(Hosts) -> ["[\"", lists:join("\", \"", Hosts), "\"]"] end,
     ern_helpers:tmp(
@@ -1021,7 +1049,7 @@ tcp_host_read_as_ip_address_test() ->
                "  | Left(error) -> Io.show(error)\n"
                "}\n"
                "fn opened(host : String, port : Int, missing : Path) : String =\n"
-               "    String.join([host, shown(Tcp.listen(host, 0)),\n"
+               "    String.join([Io.show(host), shown(Tcp.listen(host, 0)),\n"
                "                 shown(Tcp.listenTls(host, 0, missing, missing)),\n"
                "                 shown(Tcp.connect(host, port, 1000)),\n"
                "                 shown(Tcp.connectTls(host, port, Tcp.Verified(missing), 1000))],"
@@ -1043,7 +1071,7 @@ tcp_host_read_as_ip_address_test() ->
                "    Right(listener) -> {\n"
                "        let port = Either.withDefault(Tcp.port(listener), 0);\n"
                "        let missing = Path(\"", Missing, "\");\n"
-               "        List.forEach(", Texts(Forms), ",\n"
+               "        List.forEach(", Texts([Form || {Form, _} <- Forms]), ",\n"
                "                     fn(host) = Io.println(opened(host, port, missing)));\n"
                "        Io.println(shown(Tcp.connect(\"127.1\", port, 0)) <> \" \"\n"
                "                   <> shown(Tcp.connectTls(\"127.1\", port, Tcp.Unverified, 0)));\n"
@@ -1055,8 +1083,14 @@ tcp_host_read_as_ip_address_test() ->
                "    }\n"
                "  | Left(error) -> Io.println(Io.show(error))\n"
                "}\n"]),
-          Invalid = " Io.Invalid Io.Invalid Io.Invalid Io.Invalid\n",
-          ?assertEqual(iolist_to_binary([[[Form, Invalid] || Form <- Forms],
+          Invalid = fun(Form, Flaw) ->
+                        Written = string:replace(Form, "\\u{E4}ksm\\u{F6}rg\\u{E5}", "äksmörgå"),
+                        ["\"", Written, "\"",
+                         lists:duplicate(4, [" Io.Invalid(\"the host \\\"",
+                                             string:replace(Written, "\\", "\\\\"), "\\\" ", Flaw,
+                                             "\")"]), "\n"]
+                    end,
+          ?assertEqual(unicode:characters_to_binary([[Invalid(Form, Flaw) || {Form, Flaw} <- Forms],
                                          "Io.Timeout Io.Timeout\n",
                                          "127.0.0.1 Right\n::1 Right\nlocalhost Right\n",
                                          [[Host, " Io.BadFile(\"", Missing,

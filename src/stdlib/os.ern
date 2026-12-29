@@ -408,9 +408,9 @@ export fn command(program : String, arguments : List(String)) : Command =
 /// - `Left(NotFound)`: the program is not found, or `command.workingDirectory`
 ///   is an empty path.
 /// - `Left(Denied)`: it may not be run.
-/// - `Left(Invalid)`: a name or an argument that holds U+0000, which no program
-///   can be given; a variable whose name is empty or holds `=` or U+0000; or a
-///   value or a directory that holds U+0000.
+/// - `Left(Invalid(text))`: a name or an argument that holds U+0000, which no
+///   program can be given; a variable whose name is empty or holds `=` or
+///   U+0000; or a value or a directory that holds U+0000.
 /// - `Left(NameTooLong)`: the program's name is longer than the host holds.
 /// - `Left(BadFile(text))`: the program cannot be started in
 ///   `command.workingDirectory`, and `text` is the directory and
@@ -503,8 +503,8 @@ export fn start(command : Command) : Either(Io.Error, Address(ProgramMsg)) = {
 /// Where the program takes a line and exits without writing anything after it,
 /// the echo of that line may not arrive.
 ///
-/// - `Left(Invalid)`: rows or columns below 0 or above 65535, or a name or an
-///   argument no program could be given.
+/// - `Left(Invalid(text))`: rows or columns below 0 or above 65535, or a name
+///   or an argument no program could be given.
 /// - `Left(AtLimit(text))`: the limit of open files leaves no room for the
 ///   terminal, or a limit leaves none as for `start`.
 /// - `Left(Other(text))`: the host could not open a terminal, or another
@@ -547,7 +547,7 @@ export fn startTerminal(command : Command,
 /// the first of these that holds:
 ///
 /// - `Left(NotATerminal)`: a program `start` started, whatever the size.
-/// - `Left(Invalid)`: rows or columns below 0 or above 65535.
+/// - `Left(Invalid(text))`: rows or columns below 0 or above 65535.
 /// - `Left(Closed)`: the terminal has been hung up, or its program has exited.
 ///
 /// ### Errors

@@ -4,8 +4,9 @@
 %% the one mapping of the host's errors to it.
 -module(ern_io).
 
--export([show/1, show/2, host_error/2, start_error/2, helper_error/1, helper_error/2,
-         helper_reason/1, path_error/2, error_text/1, other/2, folded/1, limited/0]).
+-export([show/1, show/2, invalid/1, holds_nul/1, nul_path/1, host_error/2, start_error/2,
+         helper_error/1, helper_error/2, helper_reason/1, path_error/2, error_text/1, other/2,
+         folded/1, limited/0]).
 
 %% Report §8.4, §9.4: the function Io.show's declaration names, at the
 %% count of its parameters. The compiler calls show/2, and nothing calls
@@ -15,6 +16,27 @@ show(Value) -> show(Value, any).
 
 -spec show(term(), ern_descriptor:descriptor()) -> binary().
 show(Value, Descriptor) -> ern_show:show(Descriptor, Value).
+
+%% Report Appendix E.1: an argument the host cannot take, Invalid(text),
+%% the text naming the argument and what is wrong with it on one line. What
+%% the text holds of the program's is written in the job's own escape, so
+%% that a path reads there as it does in a job's refusal. A program's
+%% argument and a variable's value are named and never written, since
+%% either may be a secret, so no caller gives them.
+-spec invalid(unicode:chardata()) -> {'Invalid', binary()}.
+invalid(Text) ->
+    {'Invalid', unicode:characters_to_binary(ern_literal:control_free(Text))}.
+
+%% The same of an argument that holds U+0000, which ends a text of the
+%% host's.
+-spec holds_nul(unicode:chardata()) -> {'Invalid', binary()}.
+holds_nul(Named) ->
+    invalid([Named, " holds U+0000"]).
+
+%% The same of a path, named as the program wrote it.
+-spec nul_path(unicode:chardata()) -> {'Invalid', binary()}.
+nul_path(Path) ->
+    holds_nul(["the path ", Path]).
 
 %% Report Appendix E.1: Io.Error for a reason of the host's, the constructor
 %% that names it, or Other.
@@ -39,10 +61,10 @@ host_error(enametoolong, _) -> 'NameTooLong';
 host_error(Limit, Describe) when Limit =:= emfile; Limit =:= enfile ->
     {'AtLimit', described(Limit, Describe)};
 host_error(system_limit, _) -> limited();
-%% an argument the host cannot take, a time it cannot hold among them, by
-%% Erlang's word or the kernel's
-host_error(badarg, _) -> 'Invalid';
-host_error(einval, _) -> 'Invalid';
+%% Report Appendix E.1: an argument the host cannot take, by Erlang's word
+%% or the kernel's, where the host alone knows what is wrong with it.
+host_error(Invalid, _) when Invalid =:= badarg; Invalid =:= einval ->
+    invalid("invalid argument");
 host_error(Error, Describe) -> other(Error, Describe).
 
 %% Report Appendix E.1, E.23: the same for a program of the host's that did

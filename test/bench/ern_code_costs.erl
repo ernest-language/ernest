@@ -405,7 +405,7 @@ reaches() ->
      [io_lib:format("export fn ~s(peer : String, size : Int, variant : Int)"
                     " : Either(Io.Error, ~s) =~n"
                     "    match variant {~n~s"
-                    "      | _ -> Left(Io.Invalid)~n"
+                    "      | _ -> Left(Io.Invalid(\"no such case\"))~n"
                     "    }~n~n",
                     [Name, Answer,
                      lists:join("      | ",
@@ -459,7 +459,7 @@ dispatch(Name, Parameter, Answer, Form, Cases) ->
                    "    match ~s {~n", [Name, Parameter, Answer, Parameter]),
      lists:join("      | ", [io_lib:format("~s -> ~s(peer, ~s, 30000)~n", [Case, Form, Function])
                              || {Case, Function} <- Cases]),
-     "      | _ -> Left(Io.Invalid)\n",
+     "      | _ -> Left(Io.Invalid(\"no such case\"))\n",
      "    }\n\n"].
 
 %% A module of four hundred definitions beside a reach of five of each
@@ -497,7 +497,7 @@ version() ->
      lists:join("          | ", [io_lib:format("~B -> Peer.spawn(peer, ~s, 30000)~n",
                                                [Variant, reach_name(5, 20 + Variant, 1)])
                                || Variant <- lists:seq(1, ?RUNS)]),
-     "          | _ -> Left(Io.Invalid)\n"
+     "          | _ -> Left(Io.Invalid(\"no such case\"))\n"
      "        })\n"].
 
 %% The process the version's binding hands its spawner to as its load
@@ -544,7 +544,7 @@ days() ->
      "    match (index - 1) / 20 {\n",
      lists:join("      | ", [io_lib:format("~B -> Day~B.spawned(peer, index)~n", [Day - 1, Day])
                              || Day <- lists:seq(1, ?DAY div 20)]),
-     "      | _ -> Left(Io.Invalid)\n"
+     "      | _ -> Left(Io.Invalid(\"no such case\"))\n"
      "    }\n"].
 
 day(Day) ->
@@ -604,7 +604,7 @@ fixes() ->
      "    match chain {\n",
      lists:join("      | ", [io_lib:format("~B -> Fix~B.spawnTop(peer, size)~n", [Chain, Chain])
                              || Chain <- lists:seq(1, ?RUNS)]),
-     "      | _ -> Left(Io.Invalid)\n"
+     "      | _ -> Left(Io.Invalid(\"no such case\"))\n"
      "    }\n"].
 
 %% The old build's node, which holds the old fixed modules and waits for

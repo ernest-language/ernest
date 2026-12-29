@@ -16,7 +16,7 @@
 %% Appendix E.23, report §7.4: a write, a read, a read without a time, a
 %% signal, a resize and a `closeInput` that wait while the helper ends fault
 %% their callers, the runtime's own failure, and a resize to a size the host
-%% cannot take answers `Left(Invalid)` as it does while the helper runs; a
+%% cannot take answers `Left(Invalid(_))` as it does while the helper runs; a
 %% read without a time and a `closeInput` after the failure fault too. A
 %% regression test: the process gave them to the port the helper's end had
 %% closed, and crashed with badarg; and of the rule, before which they were
@@ -78,7 +78,8 @@ helper_ends_under_a_write_and_a_read_test() ->
     ?assertEqual(Failed, ern_waits:wait(later)),
     ?assertEqual(Failed, ern_waits:wait(signal)),
     ?assertEqual(Failed, ern_waits:wait(resize)),
-    ?assertEqual({'Left', 'Invalid'}, ern_waits:wait(invalid)),
+    ?assertEqual({'Left', {'Invalid', <<"the rows 65536 are not from 0 to 65535">>}},
+                 ern_waits:wait(invalid)),
     ?assertEqual(Failed, ern_waits:wait(close)),
     ?assertEqual(Failed, ern_waits:wait(later_close)).
 
@@ -1164,7 +1165,7 @@ resize_without_a_terminal_test() ->
 
 %% report Appendix E.23: a count of rows or columns below 0 or above 65535
 %% is one the host cannot take, which `startTerminal` and `resize` answer
-%% `Left(Invalid)`; 0 and 65535 are taken
+%% `Left(Invalid(text))`, the text the count; 0 and 65535 are taken
 terminal_size_out_of_range_test() ->
     Self = self(),
     ok = ern_rt:run_main(
@@ -1177,13 +1178,16 @@ terminal_size_out_of_range_test() ->
                Self ! {answers, {Started, Resized}},
                ern_rt:kill(Cat)
            end, <<"main">>, ern_helpers:quiet()),
-    Invalid = {'Left', 'Invalid'},
-    ?assertEqual({[Invalid, Invalid], [Invalid, Invalid, {'Right', 'Unit'}]},
+    Invalid = fun(Count) ->
+                  {'Left', {'Invalid', <<"the ", Count/binary, " are not from 0 to 65535">>}}
+              end,
+    ?assertEqual({[Invalid(<<"rows -1">>), Invalid(<<"columns 65536">>)],
+                  [Invalid(<<"rows 65536">>), Invalid(<<"columns -1">>), {'Right', 'Unit'}]},
                  ern_waits:wait(answers)).
 
 %% report Appendix E.23: a resize's answers in their order: a program
 %% `start` started answers `Left(NotATerminal)` whatever the size and once
-%% it has exited, then a size the host cannot take answers `Left(Invalid)`,
+%% it has exited, then a size the host cannot take answers `Left(Invalid(_))`,
 %% then a terminal hung up or a program exited answers `Left(Closed)`, as a
 %% write does. The program hung up ignores the hangup, which its `sleep`
 %% inherits, so that it runs on after it. A regression test: before the
@@ -1207,7 +1211,7 @@ resize_answers_in_order_test() ->
                                  [resize(True, Wrong), resize(True, ?SIZE)]}}
            end, <<"main">>, ern_helpers:quiet()),
     NotATerminal = {'Left', 'NotATerminal'},
-    Invalid = {'Left', 'Invalid'},
+    Invalid = {'Left', {'Invalid', <<"the rows 65536 are not from 0 to 65535">>}},
     Closed = {'Left', 'Closed'},
     ?assertEqual({[NotATerminal, NotATerminal], [Invalid, Closed], [Invalid, Closed]},
                  ern_waits:wait(answers)).
@@ -1736,7 +1740,7 @@ ended_with_its_helper(Kind, Signal) ->
 %% report Appendix E.23, E.17: a `workingDirectory` that is empty answers
 %% `Left(NotFound)`, as an empty path does, before the helper is opened,
 %% under pipes, under a terminal and to `run`; one that holds U+0000 answers
-%% `Left(Invalid)`. A regression test: the empty directory reached the
+%% `Left(Invalid(_))`. A regression test: the empty directory reached the
 %% helper, whose `chdir` failed, and the start answered
 %% `Left(Other(": NotFound"))`, a line that named no directory; a directory
 %% the helper cannot enter, whose answer names it, is not covered
@@ -1758,7 +1762,8 @@ empty_working_directory_test() ->
                                  started(In(<<"a", 0>>))]}
            end, <<"main">>, ern_helpers:quiet()),
     ?assertEqual([{'Left', 'NotFound'}, {'Left', 'NotFound'}, {'Left', 'NotFound'},
-                  {'Left', 'Invalid'}], ern_waits:wait(started)).
+                  {'Left', {'Invalid', <<"the path a\\x00 holds U+0000">>}}],
+                 ern_waits:wait(started)).
 
 %% report Appendix E.23: a signal sent once the program has exited answers
 %% `Left(Closed)`, and one the program handles is the program's to act on,

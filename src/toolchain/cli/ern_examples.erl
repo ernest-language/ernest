@@ -197,7 +197,7 @@ in_directory(#example{test_case = {'Case', Name, _}} = Example, Run, ErrorDevice
                     end;
                 {error, Why} ->
                     Run(failed(Name, ["its directory cannot be made under ",
-                                      ern_job:control_free(Base), ": ", Why]))
+                                      ern_literal:control_free(Base), ": ", Why]))
             end;
         {error, Error} ->
             Run(failed(Name, ["the working directory cannot be read: ",
@@ -229,7 +229,7 @@ remove(Name, Dir, ErrorDevice) ->
             io:put_chars(ErrorDevice,
                          unicode:characters_to_binary(
                            ["ern test: the directory of ", ern_show:controls(Name, line), ", ",
-                            ern_job:control_free(Dir), ", cannot be removed: ",
+                            ern_literal:control_free(Dir), ", cannot be removed: ",
                             file:format_error(Error), "\n"]))
     end.
 

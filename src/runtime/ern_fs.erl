@@ -67,12 +67,12 @@ reply_of(Message) ->
     Reply.
 
 %% Report Appendix E.17: a path that holds U+0000 names no file, and the
-%% request is answered so before any work.
+%% request is answered so before any work, the first such path named.
 work(Message, Fs) ->
     Fields = tuple_to_list(Message),
     case [Bytes || {'Path', Bytes} <- Fields, binary:match(Bytes, <<0>>) =/= nomatch] of
         [] -> handle(Message, Fs);
-        _ -> ern_rt:answer(reply_of(Message), {'Left', 'Invalid'})
+        [Path | _] -> ern_rt:answer(reply_of(Message), {'Left', ern_io:nul_path(Path)})
     end.
 
 %% Report Appendix E.17: an open file, opened by a process of its own
@@ -109,8 +109,11 @@ handle({'MakeDir', Path, Reply}) ->
 %% Report Appendix E.17: the permission bits as the host writes them; a
 %% mode beyond them, or with the bit 0o1000, which file:change_mode/2 drops
 %% and answers ok, is an argument the host cannot take whole.
-handle({'SetMode', _Path, Mode, Reply}) when Mode < 0; Mode > 8#7777; Mode band 8#1000 =/= 0 ->
-    ern_rt:answer(Reply, {'Left', 'Invalid'});
+handle({'SetMode', _Path, Mode, Reply}) when Mode < 0; Mode > 8#7777 ->
+    answer(Reply, {error, {invalid, ["the mode ", octal(Mode), " is not from 0 to 0o7777"]}});
+handle({'SetMode', _Path, Mode, Reply}) when Mode band 8#1000 =/= 0 ->
+    answer(Reply, {error, {invalid, ["the mode ", octal(Mode),
+                                     " has the bit 0o1000, which the host does not write"]}});
 handle({'SetMode', Path, Mode, Reply}) ->
     answer(Reply, unit(file:change_mode(text(Path), Mode)));
 %% Report Appendix E.17: a link is removed, not what it leads to.
@@ -173,14 +176,21 @@ handle({'MakeFile', Path, Bytes, Reply}) ->
 handle({'MakeTempDir', Parent, Reply}) ->
     answer(Reply, temp_dir(text(Parent)));
 %% Report Appendix E.17: the modification time, kept to the second, as the
-%% host sets it; the access time is left as it was.
+%% host sets it; the access time is left as it was. The host refuses a
+%% time past its 64-bit seconds as a bad argument.
 handle({'SetModified', Path, ModifiedMs, Reply}) ->
     Text = text(Path),
     answer(Reply, case file:read_file_info(Text, [raw, {time, posix}]) of
                       {ok, #file_info{atime = Atime}} ->
                           Info = #file_info{atime = Atime,
                                             mtime = floor_div(ModifiedMs, 1000)},
-                          unit(file:write_file_info(Text, Info, [raw, {time, posix}]));
+                          case file:write_file_info(Text, Info, [raw, {time, posix}]) of
+                              {error, badarg} ->
+                                  {error, {invalid, ["the time ", integer_to_list(ModifiedMs),
+                                                     " is past the host's 64-bit seconds"]}};
+                              Written ->
+                                  unit(Written)
+                          end;
                       Error ->
                           Error
                   end);
@@ -432,13 +442,21 @@ not_directory(Directory) ->
 %% how the paths end, enotdir, which it says too of a path that leads
 %% through a file, or its error for a path that ends in `.` or `..`, ebusy
 %% on Linux and einval elsewhere. It says einval too of a directory renamed
-%% under itself, and there the error stands.
+%% under itself, which the two paths show where both are written alike, and
+%% elsewhere the error stands.
 not_renamed(From, To, Error) ->
     case {is_directory(From), is_directory(To)} of
         {false, true} -> not_regular;
         {true, false} when Error =/= einval -> not_regular;
         {true, true} when Error =:= enotdir -> not_regular;
+        _ when Error =:= einval -> under_itself(filename:split(From), From, To);
         _ -> Error
+    end.
+
+under_itself(Names, From, To) ->
+    case lists:prefix(Names, filename:split(To)) of
+        true -> {invalid, ["the path ", To, " lies under ", From, ", the directory to rename"]};
+        false -> einval
     end.
 
 %% Whether the path names a directory, no link followed but where a
@@ -580,14 +598,20 @@ gone(Text, Error) ->
     _ = file:delete(Text, [raw]),
     Error.
 
+%% A mode as Ernest writes it in octal, `0o1777`.
+octal(Mode) when Mode < 0 -> [$- | octal(-Mode)];
+octal(Mode) -> ["0o", integer_to_list(Mode, 8)].
+
 %% Seconds from milliseconds, rounded down, a time before the epoch too.
 floor_div(Dividend, Divisor) when Dividend >= 0 -> Dividend div Divisor;
 floor_div(Dividend, Divisor) -> -((-Dividend + Divisor - 1) div Divisor).
 
 %% Report Appendix E.1: Io.Error for what the file module answers, the
 %% runtime's own words for a file that is not regular, a directory that is
-%% not empty and a name that is not UTF-8 among them.
+%% not empty, a name that is not UTF-8 and an argument the host cannot take
+%% among them.
 io_error(not_regular) -> 'NotAFile';
 io_error(not_empty) -> 'NotEmpty';
 io_error({not_utf8, Bytes}) -> {'NotUtf8', Bytes};
+io_error({invalid, Text}) -> ern_io:invalid(Text);
 io_error(Error) -> ern_io:host_error(Error, fun file:format_error/1).

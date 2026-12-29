@@ -73,8 +73,11 @@
 ///   `"key.pem: not a key"`.
 /// - `NotUtf8(bytes)`: text that is not UTF-8, such as a name or the target of
 ///   a link, with its bytes.
-/// - `Invalid`: an argument the host cannot take, such as one that holds
-///   U+0000, a port out of range or a time it cannot hold.
+/// - `Invalid(text)`: an argument the host cannot take. `text` names the
+///   argument and what is wrong with it, on one line, `"the port 70000 is not
+///   from 0 to 65535"`. A program's argument or a variable's value, which may
+///   be a secret, is named by its place or by its variable, and not written.
+///   Where the host alone knows what is wrong, `text` is `"invalid argument"`.
 /// - `NotListed`: `ernest.conf` lists no peer for a service's name, or lists no
 ///   peer with the name given.
 /// - `Unreachable`: no connection to the peer could be opened, the peer's
@@ -123,7 +126,7 @@ export type Error =
   | NameTooLong
   | BadFile(String)
   | NotUtf8(Bytes)
-  | Invalid
+  | Invalid(String)
   | NotListed
   | Unreachable
   | NotOffered
@@ -415,7 +418,7 @@ export fn errorText(error : Error) : String =
       | NameTooLong -> "file name too long"
       | BadFile(text) -> text
       | NotUtf8(_) -> "not UTF-8"
-      | Invalid -> "invalid argument"
+      | Invalid(text) -> text
       | NotListed -> "not listed"
       | Unreachable -> "unreachable"
       | NotOffered -> "not offered"

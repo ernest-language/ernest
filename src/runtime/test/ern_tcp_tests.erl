@@ -2062,21 +2062,25 @@ bytes_ahead_of_the_down_kept_test() ->
     ?assertEqual({'Right', <<"x">>}, ern_waits:wait(read)).
 
 %% Appendix E.18, report §8.6: a port out of range is answered as an error,
-%% `Invalid`, by `listen` and `connect` alike, and the program is still found
-%% deadlocked after. A regression test: the host raised, the request was
+%% `Invalid`, by `listen` and `connect` alike, its text the port, and the
+%% program is still found deadlocked after. A connect given no time answers
+%% `Left(Timeout)` first. A regression test: the host raised, the request was
 %% never answered, and a connect left its wait counted for good, so no
 %% deadlock was found again
 port_out_of_range_test() ->
     Self = self(),
     Result = ern_rt:run_main(
                fun() ->
-                   Self ! {listened, listen(70000)},
-                   Self ! {connected, connect(70000, 1000)},
+                   Self ! {listened, library_listen(<<"127.0.0.1">>, 70000)},
+                   Self ! {connected, [library_connect(<<"127.0.0.1">>, -1, 1000),
+                                       library_connect(<<"127.0.0.1">>, 65536, 0)]},
                    ern_waits:forever()
                end, <<"main">>, ern_helpers:quiet()),
-    Refused = {'Left', 'Invalid'},
-    ?assertEqual(Refused, ern_waits:wait(listened)),
-    ?assertEqual(Refused, ern_waits:wait(connected)),
+    ?assertEqual({'Left', {'Invalid', <<"the port 70000 is not from 0 to 65535">>}},
+                 ern_waits:wait(listened)),
+    ?assertEqual([{'Left', {'Invalid', <<"the port -1 is not from 0 to 65535">>}},
+                  {'Left', 'Timeout'}],
+                 ern_waits:wait(connected)),
     ?assertMatch({fault, <<"deadlock">>, _}, Result).
 
 %% Appendix E.18: a connect to a port where nothing listens, which the far
@@ -2098,11 +2102,11 @@ host_with_nul_test() ->
     Self = self(),
     Result = ern_rt:run_main(
                fun() ->
-                   Self ! {listened, listen(<<"127.0.0.1", 0, "evil">>, 0)},
-                   Self ! {connected, connect(<<"127.0.0.1", 0, "evil">>, 1, 1000)},
+                   Self ! {listened, library_listen(<<"127.0.0.1", 0, "evil">>, 0)},
+                   Self ! {connected, library_connect(<<"127.0.0.1", 0, "evil">>, 1, 1000)},
                    ern_waits:forever()
                end, <<"main">>, ern_helpers:quiet()),
-    Refused = {'Left', 'Invalid'},
+    Refused = {'Left', {'Invalid', <<"the host \"127.0.0.1\\u{0}evil\" holds U+0000">>}},
     ?assertEqual(Refused, ern_waits:wait(listened)),
     ?assertEqual(Refused, ern_waits:wait(connected)),
     ?assertMatch({fault, <<"deadlock">>, _}, Result).
@@ -2247,17 +2251,23 @@ takes_ipv4() ->
     Taken.
 
 %% Appendix E.18: an IPv4 address written as IPv6's, ::ffff:127.0.0.1, is
-%% one a listener of IPv6's family alone takes no connection at, which the
-%% host refuses, `Invalid`. Written after the code, a regression test of
-%% the place E.18 is silent on
+%% one a listener of IPv6's family alone takes no connection at, which
+%% `listen` answers `Invalid`, its text the address to write; and `connect`
+%% takes it
 listen_on_a_mapped_address_test() ->
-    with_ipv6_loopback(
-      fun() ->
-          Self = self(),
-          ok = ern_rt:run_main(fun() -> Self ! {listened, listen(<<"::ffff:127.0.0.1">>, 0)} end,
-                               <<"main">>, ern_helpers:quiet()),
-          ?assertEqual({'Left', 'Invalid'}, ern_waits:wait(listened))
-      end).
+    Self = self(),
+    Mapped = <<"::ffff:127.0.0.1">>,
+    ok = ern_rt:run_main(fun() ->
+                             {'Right', Listener} = listen(0),
+                             {'Right', Port} = port(Listener),
+                             Self ! {listened, library_listen(Mapped, 0)},
+                             Self ! {connected, ern_helpers:side(library_connect(Mapped, Port,
+                                                                                 2000))}
+                         end, <<"main">>, ern_helpers:quiet()),
+    ?assertEqual({'Left', {'Invalid', <<"the host \"::ffff:127.0.0.1\" is an IPv4 address written"
+                                        " as IPv6's; write 127.0.0.1">>}},
+                 ern_waits:wait(listened)),
+    ?assertEqual('Right', ern_waits:wait(connected)).
 
 %% Runs Test where the machine has IPv6's loopback, and says it did not
 %% where it has none.
@@ -2807,7 +2817,7 @@ line_keeps_its_own_bytes_test() ->
 %% counted: a longer line comes in parts of the limit, the rest the next
 %% read's, a line of the limit with its line feed comes whole, and one a
 %% byte longer comes without it, the line feed alone the next read's. A
-%% limit below 1 answers `Left(Invalid)`, on an open socket and on one that
+%% limit below 1 answers `Left(Invalid(_))`, on an open socket and on one that
 %% has ended, the forever twin's too, but with a time of 0 `Left(Timeout)`
 %% first (E.0 shape rule 8). Written with the functions
 read_line_limit_test() ->
@@ -2827,12 +2837,15 @@ read_line_limit_test() ->
            end, <<"main">>, ern_helpers:quiet()),
     FarEnd ! done,
     gen_tcp:close(Listen),
-    Invalid = {'Left', 'Invalid'},
+    Invalid = fun(Limit) ->
+                  {'Left', {'Invalid', <<"the limit ", Limit/binary, " is below 1">>}}
+              end,
+    Zero = Invalid(<<"0">>),
     Timeout = {'Left', 'Timeout'},
     ?assertEqual({[{'Right', Part} || Part <- [<<"abcd">>, <<"efgh">>, <<"i\n">>, <<"abc\n">>,
                                                <<"abcd">>, <<"\n">>]],
-                  [Invalid, Invalid, Invalid, Timeout],
-                  [Invalid, Invalid, Timeout, {'Left', 'Closed'}]},
+                  [Zero, Invalid(<<"-1">>), Zero, Timeout],
+                  [Zero, Zero, Timeout, {'Left', 'Closed'}]},
                  ern_waits:wait(limits)).
 
 %% Appendix E.18: the bytes the far end wrote after its last line feed,
@@ -4305,7 +4318,7 @@ tls_read_forever_waits_for_the_handshake_test() ->
 %% report Appendix E.1, E.17, E.18: what `listenTls` answers for a file it
 %% cannot read or refuses, for one missing, one it may not read and a
 %% directory, a key's file with no key in it and a certificate's with no
-%% certificate; and `Left(Invalid)` for a path that holds U+0000.
+%% certificate; and `Left(Invalid(text))` for a path that holds U+0000.
 %%
 %% A regression test: the host's term stood in `Other(text)`, pretty-printed
 %% over two lines, and a missing file was not `NotFound`, and a directory
@@ -4342,7 +4355,8 @@ listen_tls_refused_test() ->
                   Refused(Garbage, "not one key"),
                   Refused(filename:join(Dir, "missing.pem"), "no such file or directory"),
                   Refused(Empty, "no certificate"),
-                  {'Left', 'Invalid'},
+                  {'Left', {'Invalid', <<"the path ", (list_to_binary(Key))/binary,
+                                         "\\x00 holds U+0000">>}},
                   Refused(Dir, "the wrong kind of file"),
                   Refused(Dir, "the wrong kind of file")],
                  ern_waits:wait(listened)).
@@ -5126,7 +5140,7 @@ listen_tls_passes_a_key_it_cannot_sign_with_test() ->
 %% report Appendix E.17, E.18: `connectTls` to a port where nothing listens
 %% answers `Left(Refused)`, as `connect` does; to one whose far end does not
 %% shake hands within its milliseconds `Left(Timeout)`; a file of
-%% certificates whose path holds U+0000 `Left(Invalid)`; and one that is
+%% certificates whose path holds U+0000 `Left(Invalid(_))`; and one that is
 %% missing, a directory and one that holds no certificate
 %% `Left(BadFile(text))`, as `listenTls`'s files answer, `no such file or
 %% directory`, `the wrong kind of file` and `no certificate` after the
@@ -5161,7 +5175,9 @@ connect_tls_refused_test() ->
     gen_tcp:close(Silent),
     ?assertEqual({'Left', 'Refused'}, ern_waits:wait(refused)),
     ?assertEqual({'Left', 'Timeout'}, ern_waits:wait(timeout)),
-    ?assertEqual({'Left', 'Invalid'}, ern_waits:wait(invalid)),
+    ?assertEqual({'Left', {'Invalid', <<"the path ", (list_to_binary(Ca))/binary,
+                                        "\\x00 holds U+0000">>}},
+                 ern_waits:wait(invalid)),
     Refused = [{'Left', {'BadFile', list_to_binary([File, ": ", What])}}
                || {File, What} <- [{Missing, "no such file or directory"},
                                    {Dir, "the wrong kind of file"},
@@ -7945,6 +7961,12 @@ read_forever(Socket) ->
 
 %% Report Appendix E.18: a line read with a time and without,
 %% `Tcp.readLine` and `Tcp.readLineForever` themselves.
+library_listen(Host, Port) ->
+    (ern_named:loaded('ern@tcp', listen))(Host, Port).
+
+library_connect(Host, Port, Ms) ->
+    (ern_named:loaded('ern@tcp', connect))(Host, Port, Ms).
+
 read_line(Socket, Limit, Ms) ->
     (ern_named:loaded('ern@tcp', readLine))(Socket, Limit, Ms).
 

@@ -39,14 +39,13 @@
 
 %% How a load reads: `reader` is `program`, which loads the modules a module
 %% uses, or `config_dir`, a node started with `--config-dir`, which reads
-%% every module of its load path (§8.7); `stdlib_hash` the standard
-%% library's hash, which each module read is checked against; `say`, which
-%% says each module read (§11.2, --verbose); `package`, the directory of the
-%% job's root package, none where it has none of its own (nowhere_ending/4);
-%% and `takes`, what the job takes (§4.2): `given`, the module it was given
-%% and each it depends on, or `whole`, a node started with `--config-dir`,
-%% its whole load path (taken/3).
--record(reading, {reader, stdlib_hash, say, package = none, takes = given}).
+%% every module of its load path (§8.7); `say`, which says each module read
+%% (§11.2, --verbose); `package`, the directory of the job's root package,
+%% none where it has none of its own (nowhere_ending/4); and `takes`, what
+%% the job takes (§4.2): `given`, the module it was given and each it
+%% depends on, or `whole`, a node started with `--config-dir`, its whole
+%% load path (taken/3).
+-record(reading, {reader, say, package = none, takes = given}).
 
 %% What each launch of a run of cases is given (§11.2): the job's
 %% `error_device`; `node`, the options a node started with `--config-dir`
@@ -281,9 +280,9 @@ long_name(Spec, Key) ->
     hd(["--" ++ Long || {Taken, _, Long, _, _} <- Spec, Taken =:= Key]).
 
 %% Report §11: a refusal before a job, its text holding no control
-%% character (ern_job:control_free/1), and nothing after it.
+%% character (ern_literal:control_free/1), and nothing after it.
 refuse(Message, ErrorDevice) ->
-    io:format(ErrorDevice, "ern: ~ts~n", [ern_job:control_free(Message)]),
+    io:format(ErrorDevice, "ern: ~ts~n", [ern_literal:control_free(Message)]),
     1.
 
 usage(Device) ->
@@ -1085,17 +1084,17 @@ beam_of(Options, Path, ErrorDevice) ->
             %% chunks are not the compiler's is refused and no page begun;
             %% report §11.2: an interface chunk that does not read first,
             %% one whose records are not of their kinds among them, naming
-            %% the build it records as a run does (chunk_refused/3), and
-            %% documentation that does not read so too, where another build
-            %% wrote the file (same_build/2)
+            %% the build it records as a run does (ern_build:unread_form/3),
+            %% and documentation that does not read so too, where another
+            %% build wrote the file (ern_build:same_build/2)
             case {ern_build:interface_chunk(Compiled), ern_docs:read(Compiled)} of
                 {{ok, #{interface := #interface{namespace = Namespace}}}, {ok, _}} ->
                     Say(["read ", ern_namespace:text(Namespace), " from ",
                          ern_job:shown(Path)]),
                     {ok, Compiled};
-                {{error, Error}, _} -> chunk_refused(Path, Compiled, Error);
+                {{error, _}, _} -> ern_job:fail(ern_build:unread_form(Path, Compiled, used));
                 {{ok, Chunk}, {error, Error}} ->
-                    same_build(Path, Chunk),
+                    ern_build:same_build(Path, Chunk),
                     ern_job:fail(ern_job:shown(Path) ++ ": " ++ Error)
             end;
         _ ->
@@ -1878,7 +1877,7 @@ tree_tests([{File, Heading} | Files], Options, Say,
 %% read; and beside the examples is what the job holds after their loads,
 %% which a later module's run takes as held.
 examples(Namespace, LoadPath, Loaded, CaseText, Say, Holding) ->
-    Reading = #reading{reader = program, stdlib_hash = ern_prelude:stdlib_hash(), say = Say},
+    Reading = #reading{reader = program, say = Say},
     Load = fun(Named, Waiting, Acc, HoldingAcc) ->
                load(Named, Waiting, LoadPath, Acc, HoldingAcc, Reading)
            end,
@@ -2407,7 +2406,7 @@ compiled(File, Read) ->
     Beam = read_once(File, Read),
     case ern_chunk:read(Beam, ern_interface:chunk_name()) of
         {ok, _} -> Beam;
-        _ -> ern_job:fail(File ++ " is not a compiled module")
+        _ -> ern_job:fail(ern_build:no_module(File, given))
     end.
 
 %% Report §11.2: a file's bytes, as the job read them before, or read now,
@@ -2454,17 +2453,7 @@ program(File, Options, Say, #holding{read = Read} = Holding) ->
                                  {given_namespace(File, Beam, Options),
                                   Read#{Absolute => {ok, Beam}}}
                          end,
-    ModuleRoot = ern_job:root_of(Absolute, Namespace),
-    %% report §11.2: the path shape of §11.1 holds for each directory
-    %% between the root and the file and for the file's name, refused as
-    %% `ern build` refuses a source's, before the path is held to the
-    %% namespace
-    Relative = ern_job:relative(Absolute, ModuleRoot),
-    shaped_under(File, Relative),
-    Placed = ern_namespace:module_path(Namespace) ++ ".erc",
-    Relative =:= Placed
-        orelse ern_job:fail([File, " is not at ", Placed, ", the path of its namespace ",
-                             ern_namespace:text(Namespace)]),
+    ModuleRoot = ern_build:placed_root(File, Namespace),
     Given = ern_build:load_path(Options),
     %% report §11.9: a file at a named package's namespace outside that
     %% package's build, in the words of one found there, and one in a
@@ -2484,7 +2473,7 @@ program(File, Options, Say, #holding{read = Read} = Holding) ->
                 true -> whole;
                 false -> given
             end,
-    Reading = #reading{reader = program, stdlib_hash = ern_prelude:stdlib_hash(), say = Say,
+    Reading = #reading{reader = program, say = Say,
                        package = proplists:get_value(root_package, Options, none),
                        takes = Takes},
     #loading{units = Loaded, held = Held1, read = Read2} =
@@ -2497,20 +2486,12 @@ given_namespace(File, Beam, Options) ->
     case ern_build:interface_chunk(Beam) of
         {ok, #{interface := #interface{namespace = Found}}} ->
             Found;
-        {error, Error} ->
+        {error, _} ->
             %% report §11.9: the load path's refusals stand before that of
             %% another build's form
             _ = ern_build:load_path(Options),
-            chunk_refused(File, Beam, Error)
+            ern_job:fail(ern_build:unread_form(File, Beam, given))
     end.
-
-%% Report §11.1, §11.2: each component of a `.erc`'s path from its root,
-%% Relative, of the path shape, the refusal naming the file from the
-%% working directory (§11.5).
-shaped_under(File, Relative) ->
-    Shown = ern_job:shown(File),
-    lists:foreach(fun(Component) -> ern_build:shape(Shown, Component) end,
-                  filename:split(filename:rootname(Relative))).
 
 %% Report §11.2: an Erlang module a `foreign fn` names is the host's own or
 %% a `.beam` in a directory of the load path, the host's own found first.
@@ -3424,8 +3405,7 @@ reach(Namespace, Waiting, LoadPath, #loading{seen = Seen, held = Held} = Loading
 %% A unit not held: found, read, checked against the modules it uses,
 %% which are reached first, and loaded, and held from then on.
 read_and_load(Namespace, Waiting, LoadPath, #loading{read = Read} = Given, Reading) ->
-    #reading{reader = Reader, stdlib_hash = StdlibHash, say = Say, package = Package,
-             takes = Takes} = Reading,
+    #reading{reader = Reader, say = Say, package = Package, takes = Takes} = Reading,
     ErlangModule = ern_namespace:erlang_module(Namespace),
     no_cycle(Namespace, Waiting, LoadPath),
     File = compiled_file(Namespace, Waiting, LoadPath, Reader, Package),
@@ -3438,7 +3418,7 @@ read_and_load(Namespace, Waiting, LoadPath, #loading{read = Read} = Given, Readi
                   #{} -> Given
               end,
     #{deps := DependencyHashes} = Chunk = held_chunk(Namespace, File, Beam, Reader),
-    same_build(File, Chunk),
+    ern_build:same_build(File, Chunk),
     say_read(Say, Namespace, File),
     Loading1 = lists:foldl(fun({Dependency, _}, Acc) ->
                                reach(Dependency, [Namespace | Waiting], LoadPath, Acc, Reading)
@@ -3451,7 +3431,7 @@ read_and_load(Namespace, Waiting, LoadPath, #loading{read = Read} = Given, Readi
     lists:foreach(fun({Dependency, Hash}) ->
                       same_interface(Namespace, Dependency, Hash, LoadPath, Taking)
                   end, DependencyHashes),
-    same_stdlib(Namespace, Chunk, StdlibHash),
+    ern_build:same_stdlib(Namespace, Chunk),
     %% report §11.2: the modules its code calls that the host holds none of
     %% yet, for --verbose's lines; a file that does not say them is one the
     %% host will not load, whose refusal stands
@@ -3479,9 +3459,9 @@ loaded_unit(ErlangModule, File, Beam, Chunk, IsGiven) ->
         ok ->
             ok;
         {error, badfile} when IsGiven ->
-            ern_job:fail(ern_job:shown(File) ++ " is not a compiled module");
+            ern_job:fail(ern_build:no_module(ern_job:shown(File), given));
         {error, badfile} ->
-            ern_job:fail(ern_job:shown(File) ++ ": not a compiled module");
+            ern_job:fail(ern_build:no_module(ern_job:shown(File), used));
         {error, Error} ->
             ern_job:fail("cannot load " ++ ern_job:shown(File) ++ ": " ++ atom_to_list(Error))
     end.
@@ -3544,7 +3524,7 @@ whole_build(LoadPath, Say) ->
                      {ok, #{interface := #interface{namespace = Namespace}}}
                          <- [ern_build:interface_chunk(Beam)]],
     Loaded = [ErlangModule || {ErlangModule, _} <- code:all_loaded()],
-    Reading = #reading{reader = config_dir, stdlib_hash = ern_prelude:stdlib_hash(), say = Say,
+    Reading = #reading{reader = config_dir, say = Say,
                        takes = whole},
     lists:foldl(fun(Namespace, Acc) -> reach(Namespace, [], LoadPath, Acc, Reading) end,
                 #loading{units = Loaded, seen = maps:from_keys(Loaded, [])}, Namespaces),
@@ -3604,7 +3584,7 @@ placed(Root, File, Beam, Namespace) ->
             Namespace;
         false ->
             Relative = ern_job:relative(File, Root),
-            shaped_under(File, Relative),
+            ern_build:shaped_under(File, Relative),
             Components = filename:split(filename:rootname(Relative)),
             _ = held_chunk(ern_namespace:namespace(Components), File, Beam, config_dir),
             Namespace
@@ -3683,40 +3663,9 @@ held_chunk(Namespace, File, Beam, Reader) ->
             Chunk;
         {ok, #{interface := #interface{namespace = Held}}} ->
             ern_job:fail(ern_build:held_another(File, Held, Namespace, Advice));
-        {error, Error} ->
-            chunk_refused(ern_job:shown(File), Beam, Error)
+        {error, _} ->
+            ern_job:fail(ern_build:unread_form(ern_job:shown(File), Beam, used))
     end.
-
-%% Report §11.2: a compiled form whose interface chunk does not read, named
-%% as Named, refused as another build's naming the build it records where
-%% it holds a chunk, of another format, of another shape or whose records
-%% are not of their kinds (ern_build:interface_chunk/1,
-%% ern_interface:recorded_build/1), and with the reader's Error where it
-%% holds none.
--spec chunk_refused(file:filename(), binary(), string()) -> no_return().
-chunk_refused(Named, Beam, Error) ->
-    case ern_interface:recorded_build(Beam) of
-        {ok, Recorded} -> ern_job:fail(ern_build:another_build(Named, Recorded));
-        error -> ern_job:fail(Named ++ ": " ++ Error)
-    end.
-
-%% Report §11.2, §11.1: a compiled form another build of `ern` wrote,
-%% another version or the same version's code changed, is refused, naming
-%% the file, since `ern build` compiles it again (ern_build:current/5) and
-%% a run cannot.
-same_build(File, Chunk) ->
-    Recorded = maps:get(compiler, Chunk, none),
-    Recorded =:= ern_build:compiler_build()
-        orelse ern_job:fail(ern_build:another_build(ern_job:shown(File), Recorded)).
-
-%% Report §11.1, §11.2: a compiled form compiled against another standard
-%% library than the run's is refused, naming the module, which a build
-%% compiles again; one that records none is the standard library's own.
-same_stdlib(Namespace, Chunk, StdlibHash) ->
-    Name = ern_namespace:text(Namespace),
-    lists:member(maps:get(stdlib, Chunk, none), [none, StdlibHash])
-        orelse ern_job:fail(Name ++ " was compiled against another standard library"
-                            ++ ern_build:compiles_again(Namespace)).
 
 %% Report §11.2: the module of Namespace, compiled against another
 %% interface of a module it uses, Dependency, than the form the run found,
@@ -3744,8 +3693,7 @@ same_interface(Namespace, Dependency, Hash, LoadPath, Taking) ->
 another_interface(Namespace, Dependency, Found, Chunk, LoadPath, Taking) ->
     case ern_build:taken_hiding(Found, Chunk, ern_tree:libraries(), LoadPath, Taking) of
         none ->
-            ern_namespace:text(Namespace) ++ " was compiled against another "
-                ++ ern_namespace:text(Dependency) ++ ern_build:compiles_again(Namespace);
+            ern_build:against_another(Namespace, ern_namespace:text(Dependency));
         Refusal ->
             Refusal
     end.

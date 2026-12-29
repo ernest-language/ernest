@@ -33,10 +33,7 @@ type Job = Lengths | CitedSections | Terms | Unchecked | Edits
 // A section: its heading's line, level and text, and the blocks after it up
 // to the next, each at its first line.
 type Section =
-    Section(line : Int,
-            level : Int,
-            text : List(Markdown.Inline),
-            blocks : List(#(Int, Markdown.Block)))
+    Section(line : Int, level : Int, text : List(Markdown.Inline), blocks : List(Markdown.Located))
 
 // A block's text: its prose, the runs of its text between its code, and its
 // code, its code spans or a code block's lines.
@@ -90,12 +87,12 @@ fn guideFiles() : List(String) =
 
 // The sections of a document's blocks; a block before the first heading is
 // in none.
-fn sectionsOf(located : List(#(Int, Markdown.Block))) : List(Section) = {
-    let gathered = List.foldLeft(located, [], fn(acc, #(line, block)) = match #(block, acc) {
+fn sectionsOf(located : List(Markdown.Located)) : List(Section) = {
+    let gathered = List.foldLeft(located, [], fn(acc, found) = match #(found.block, acc) {
         #(Markdown.Heading(=level, =text), _) when level <= 3 ->
-            Section(=line, =level, =text, blocks = []) :: acc
+            Section(line = found.line, =level, =text, blocks = []) :: acc
       | #(_, current :: rest) ->
-            Section(..current, blocks = #(line, block) :: current.blocks) :: rest
+            Section(..current, blocks = found :: current.blocks) :: rest
       | #(_, []) ->
             []
     });
@@ -233,7 +230,7 @@ fn lengths() : List(String) = {
 
 // The count of the words of a section's blocks, its heading's aside.
 fn wordCount(section : Section) : Int =
-    List.foldLeft(section.blocks, 0, fn(acc, #(_, block)) = acc + blockWordCount(block))
+    List.foldLeft(section.blocks, 0, fn(acc, found) = acc + blockWordCount(found.block))
 
 // A section's line each: its words, and for a heading of the first or
 // second level the words of the sections under it with its own.
@@ -320,7 +317,7 @@ fn grouped(places : List(String)) : String = {
 // Each citation of the report in the prose of a document's blocks, its key
 // with its place, its block's first line, a block's each once.
 fn citingPlaces(path : String, text : String) : List(#(String, String)) =
-    List.flatMap(Markdown.located(text), fn(#(line, block)) = {
+    List.flatMap(Markdown.located(text), fn(Markdown.Located(=line, =block)) = {
         let keys = List.unique(List.flatMap(writtenOf(block).prose, fn(run) = citedOn(path, run)));
         List.map(keys, fn(key) = #(key, "\{path}:\{line}"))
     })
@@ -377,7 +374,7 @@ fn terms() : List(String) = {
                                               Markdown.Heading(level = section.level,
                                                                text = section.text)
                                                   :: List.map(section.blocks,
-                                                              fn(#(_, block)) = block)));
+                                                              fn(found) = found.block)));
     let glossary = glossaryTerms();
     let guide = List.flatMap(guideFiles(), blocksIn);
     let tour = blocksIn(tourFile);
@@ -407,7 +404,7 @@ fn terms() : List(String) = {
 // A document's blocks, in order.
 fn blocksIn(path : String) : List(Markdown.Block) =
     List.map(Markdown.located(Repository.textOrQuit("documents", Path(path))),
-             fn(#(_, block)) = block)
+             fn(found) = found.block)
 
 // Appendix F's terms, in its order: the bold words each paragraph begins
 // with, an item's.
@@ -416,7 +413,7 @@ fn glossaryTerms() : List(Term) = {
     let glossary =
         List.filter(sections, fn(section) = String.startsWith(titleOf(section), "Appendix F."));
     List.filterMap(List.flatMap(glossary, fn(section) = section.blocks),
-                   fn(#(_, block)) = match block {
+                   fn(found) = match found.block {
                        Markdown.Paragraph(Markdown.Strong(name) :: _) ->
                            Some(termOf(backticked(name)))
                      | _ ->
@@ -643,8 +640,8 @@ fn firstOf(block : Block) : String = {
 }
 
 // A document's code blocks, in order.
-fn blocksOf(path : String, located : List(#(Int, Markdown.Block))) : List(Block) =
-    List.filterMap(located, fn(#(line, block)) = match block {
+fn blocksOf(path : String, located : List(Markdown.Located)) : List(Block) =
+    List.filterMap(located, fn(Markdown.Located(=line, =block)) = match block {
         Markdown.Code(=info, =lines) -> Some(Block(file = path, =line, mark = info, code = lines))
       | _ -> None
     })
@@ -999,7 +996,7 @@ let countsTerms = Test.Case(name = "counts a term in prose and in code", run = f
                                       <> "```\n"
                                       <> "let y = p as q\n"
                                       <> "```\n"),
-                 fn(#(_, block)) = block);
+                 fn(found) = found.block);
     let counted = countedIn(glossary, blocks);
     Test.equal(List.map(glossary, fn(term) = countOf(counted, term)), [2, 2])
 })

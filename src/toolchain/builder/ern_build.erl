@@ -14,18 +14,19 @@
          packages_built/4, held_another/4, verbose/2, unsaid/1, is_saying/1, saying/1,
          package_said/2, modules_of/4, hiding/6, hidden_library/3, library_modules/1, taken_from/2,
          form_hiding/5, taken_hiding/5, outside_package/3, form_out_of_place/3,
-         found_out_of_place/4, installed_ending/2, library_name/1, compiled_in_order/3,
-         module_of/2, module_of/3, shape/2, parse_all/3, source_module/4, order/2,
+         found_out_of_place/4, installed_ending/2, library_name/1, compiled_in_order/3, module_of/2,
+         module_of/3, placed_root/2, shaped_under/2, shape/2, parse_all/3, source_module/4, order/2,
          module_cycle/3, resolved_module/3, namespace_test/3, compiled_dependencies/1,
          source_root/3, build_root/2, doc_root/2, is_stdlib_root/1, taken_namespaces/0,
-         compiled_against/1, checked/4, checked/5, module_types/3, refused_once/1,
-         unknown_hinted/5, compare_hinted/2, equality_hinted/2, lowercase_hinted/4, beginnings/3,
-         ending_in/3, module_taken/3, at_root/3, dependency_interfaces/6, changed_since/3,
-         compiles_again/1, changed_cause/2, gone_since/2, recorded_source/3, load_path/1,
-         load_path_of/1, set_load_path/1, load_path/0, with_root/2, directories/1,
+         compiled_against/1, checked/4, checked/5, module_types/3, refused_once/1, unknown_hinted/5,
+         compare_hinted/2, equality_hinted/2, lowercase_hinted/4, beginnings/3, ending_in/3,
+         module_taken/3, at_root/3, dependency_interfaces/6, changed_since/3, against_another/2,
+         same_stdlib/2, compiles_again/1, changed_cause/2, gone_since/2, recorded_source/3,
+         load_path/1, load_path_of/1, set_load_path/1, load_path/0, with_root/2, directories/1,
          package_builds/1, gives_up_application/1, looked_in/3, compiled_on/1,
-         is_compiled_against/4, compiler_modules/0, compiler_build/0, another_build/2,
-         is_version/1, interface_chunk/1, sweep_documents/5, compile_source/6]).
+         is_compiled_against/4, compiler_modules/0, compiler_build/0, another_build/2, same_build/2,
+         unread_form/3, no_module/2, is_version/1, interface_chunk/1, sweep_documents/5,
+         compile_source/6]).
 
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("checker/include/ern_types.hrl").
@@ -536,7 +537,7 @@ is_held_path(File, Held) ->
 %% Report §11.1, §11.2: what --verbose writes with, a line on the job's
 %% ErrorDevice for each decision as the job makes it, where Options hold
 %% the flag, and nothing where they do not. A path it names is written as
-%% ern_job:control_free/1 writes it (§11).
+%% ern_literal:control_free/1 writes it (§11).
 -spec verbose([term()], io:device()) -> fun((iodata()) -> ok).
 verbose(Options, ErrorDevice) ->
     case lists:member(verbose, Options) of
@@ -560,7 +561,7 @@ is_saying(Say) ->
 %% removed, as verbose/2 writes a line.
 -spec saying(io:device()) -> fun((iodata()) -> ok).
 saying(ErrorDevice) ->
-    fun(Line) -> io:format(ErrorDevice, "~ts~n", [ern_job:control_free(Line)]) end.
+    fun(Line) -> io:format(ErrorDevice, "~ts~n", [ern_literal:control_free(Line)]) end.
 
 %% Report §11.1, §11.2, §11.4, §11.9: what --verbose says of the root
 %% package the job read, its manifest and each named package, which Options
@@ -1120,9 +1121,9 @@ library_name(Library) ->
 
 %% Report §11.1, §11.5: a module's failure, its errors or the refusal of
 %% something it needs, as a refusal of the job is said, its text holding no
-%% control character (§11, ern_job:control_free/1).
+%% control character (§11, ern_literal:control_free/1).
 report_failure(Job, {refused, Refusal}, [], ErrorDevice) ->
-    io:format(ErrorDevice, "~s: ~ts~n", [Job, ern_job:control_free(Refusal)]);
+    io:format(ErrorDevice, "~s: ~ts~n", [Job, ern_literal:control_free(Refusal)]);
 %% report §11.1: a module left uncompiled is named, with the module it uses
 %% that failed, or that was itself left uncompiled
 report_failure(Job, {skipped, Namespace, Dependency, Kind}, [], ErrorDevice) ->
@@ -1365,6 +1366,33 @@ shaped(Shown, Components, SourceRoot, file) ->
                   ern_job:command_clause("; --source-root ", Root,
                                          " leaves it out of the namespace"))
     end.
+
+%% Report §11.2, Appendix E.28: the root that File, a `.erc` a job or a load
+%% is given, stands under, by the namespace of the module it holds, which a
+%% file elsewhere than at the path of its namespace is refused for. The path
+%% shape of §11.1 holds for each directory between the root and the file and
+%% for the file's name, refused as `ern build` refuses a source's, before
+%% the path is held to the namespace.
+-spec placed_root(file:filename(), [atom()]) -> file:filename().
+placed_root(File, Namespace) ->
+    Absolute = ern_job:absolute(File),
+    Root = ern_job:root_of(Absolute, Namespace),
+    Relative = ern_job:relative(Absolute, Root),
+    shaped_under(File, Relative),
+    Placed = ern_namespace:module_path(Namespace) ++ ".erc",
+    Relative =:= Placed
+        orelse ern_job:fail([File, " is not at ", Placed, ", the path of its namespace ",
+                             ern_namespace:text(Namespace)]),
+    Root.
+
+%% Report §11.1, §11.2: each component of a `.erc`'s path from its root,
+%% Relative, of the path shape, the refusal naming the file from the
+%% working directory (§11.5).
+-spec shaped_under(file:filename(), file:filename()) -> ok.
+shaped_under(File, Relative) ->
+    Shown = ern_job:shown(File),
+    lists:foreach(fun(Component) -> shape(Shown, Component) end,
+                  filename:split(filename:rootname(Relative))).
 
 %% Report §11.1: each component of a file's path is words joined by single
 %% `_`, a word a lowercase letter, then lowercase letters and digits
@@ -3397,6 +3425,23 @@ held_advice(_Reader) -> rebuild.
 changed_since(Erc, Source, Namespace) ->
     changed_cause(Erc, Source) ++ compiles_again(Namespace).
 
+%% Report §11.2: the refusal of the module Namespace, compiled against
+%% another interface of a module it uses, or against another standard
+%% library, which What names, and what mends it.
+-spec against_another([atom()], string()) -> string().
+against_another(Namespace, What) ->
+    ern_namespace:text(Namespace) ++ " was compiled against another " ++ What
+        ++ compiles_again(Namespace).
+
+%% Report §11.1, §11.2, Appendix E.28: a compiled form compiled against
+%% another standard library than this node's is refused, naming the module,
+%% which a build compiles again; one that records none is the standard
+%% library's own.
+-spec same_stdlib([atom()], ern_interface:chunk()) -> true.
+same_stdlib(Namespace, Chunk) ->
+    lists:member(maps:get(stdlib, Chunk, none), [none, ern_prelude:stdlib_hash()])
+        orelse ern_job:fail(against_another(Namespace, "standard library")).
+
 %% Report §11, §11.1, §11.2: the ending that says what mends a compiled form
 %% of the module Namespace that no job takes as it is, in every job.
 -spec compiles_again([atom()]) -> string().
@@ -4013,6 +4058,35 @@ compiled_by(Recorded) ->
 -spec another_build(file:filename(), term()) -> string().
 another_build(Named, Recorded) ->
     Named ++ ": " ++ compiled_by(Recorded) ++ "; ern build compiles it again".
+
+%% Report §11.2, §11.1, Appendix E.28: a compiled form another build of
+%% `ern` wrote, another version or the same version's code changed, is
+%% refused, naming the file, since `ern build` compiles it again (current/5)
+%% and what takes it here cannot.
+-spec same_build(file:filename(), ern_interface:chunk()) -> true.
+same_build(File, Chunk) ->
+    Recorded = maps:get(compiler, Chunk, none),
+    Recorded =:= compiler_build()
+        orelse ern_job:fail(another_build(ern_job:shown(File), Recorded)).
+
+%% Report §11.2: the refusal of a compiled form whose interface chunk does
+%% not read, named as Named: another build's, naming the build it records,
+%% where it holds a chunk, of another format, of another shape or whose
+%% records are not of their kinds (interface_chunk/1,
+%% ern_interface:recorded_build/1), and no compiled module where it holds
+%% none (no_module/2).
+-spec unread_form(file:filename(), binary(), given | used) -> string().
+unread_form(Named, Beam, How) ->
+    case ern_interface:recorded_build(Beam) of
+        {ok, Recorded} -> another_build(Named, Recorded);
+        error -> no_module(Named, How)
+    end.
+
+%% Report §11, §11.2: the refusal of a file that is no compiled module, the
+%% one the job was given or one it uses.
+-spec no_module(file:filename(), given | used) -> string().
+no_module(Named, given) -> Named ++ " is not a compiled module";
+no_module(Named, used) -> Named ++ ": not a compiled module".
 
 %% Report §11.1, §11.2: the version of a build of `ern`, what stands before
 %% the last `+` of its text, the digest of its code after it; none where

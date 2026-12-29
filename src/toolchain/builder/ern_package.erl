@@ -115,7 +115,7 @@
 %% fault of its form, and the other groups are said all the same. Every
 %% fault is thrown, a line each, as `{cli_errors, Lines}`, which the job
 %% writes after its name, each holding no control character
-%% (ern_job:control_free/1).
+%% (ern_literal:control_free/1).
 -spec read(file:filename(), working_directory | package_dir | installation, string(),
            [{argument | build_root | doc_root, file:filename()}
             | {entered, {string(), string()}}]) -> package().
@@ -165,7 +165,7 @@ read(Dir, Place, Job, Given) ->
                                                  Installed),
                        entries = Entries, order = in_built_order(Manifests),
                        written_earlier = root_written_earlier(Installed, Shown, Ernest)};
-        Lines -> throw({cli_errors, [ern_job:control_free(Line) || Line <- Lines]})
+        Lines -> throw({cli_errors, [ern_literal:control_free(Line) || Line <- Lines]})
     end.
 
 %% Report §11.9: the refusal of the named package Name that is not under
@@ -198,7 +198,7 @@ held_to_release(true, _Shown, _Ernest) ->
 held_to_release(false, Shown, Ernest) ->
     case written_for(Shown ++ ": written for ern from ", Ernest, running()) of
         [] -> ok;
-        Lines -> throw({cli_errors, [ern_job:control_free(Line) || Line <- Lines]})
+        Lines -> throw({cli_errors, [ern_literal:control_free(Line) || Line <- Lines]})
     end.
 
 %% Report §11.9: `ern format`'s test, started in the directory Dir, which
@@ -218,7 +218,7 @@ release_held(Dir) ->
             #form{ernest = Ernest} = form(Text),
             held_to_release(false, Shown, Ernest);
         {fault, ?LARGER} ->
-            throw({cli_errors, [ern_job:control_free(Shown ++ ": " ++ ?LARGER)]});
+            throw({cli_errors, [ern_literal:control_free(Shown ++ ": " ++ ?LARGER)]});
         {fault, _} ->
             ok
     end.
@@ -364,7 +364,7 @@ entries_read(Manifest) ->
         #form{faults = [], entries = Entries} ->
             {ok, Entries};
         #form{faults = Faults} ->
-            {faults, [ern_job:control_free(ern_conf:faulted(ern_job:shown(Manifest), Fault))
+            {faults, [ern_literal:control_free(ern_conf:faulted(ern_job:shown(Manifest), Fault))
                       || Fault <- Faults]}
     end.
 
@@ -816,7 +816,7 @@ earlier_line(_Said, none, _Remedy, _Running) ->
 earlier_line(Said, Ernest, Remedy, {{Major, Minor, _}, Text}) ->
     {WrittenMajor, WrittenMinor, _} = ern_release:release(Ernest),
     case {WrittenMajor, WrittenMinor} < {Major, Minor} of
-        true -> ern_job:control_free(lists:flatten([Said, Ernest, ", and this is ern ", Text,
+        true -> ern_literal:control_free(lists:flatten([Said, Ernest, ", and this is ern ", Text,
                                                     Remedy]));
         false -> none
     end.

@@ -4,7 +4,8 @@
 %% `Float.toString`, the parser's helps, which write a pattern back, and
 %% the lexer's, which writes an escape, each write a literal so, and the
 %% rule is written once, here, with the set of the characters every escape
-%% escapes (is_escaped/1) and §2.1's set of those that no source holds
+%% escapes (is_escaped/1), a job's own escape of a text that is no literal
+%% (control_free/1), and §2.1's set of the characters that no source holds
 %% (is_in_no_source/1).
 %%
 %% A text is escaped by a walk of its binary that appends to its answer
@@ -14,7 +15,7 @@
 -module(ern_literal).
 
 -export([float_text/1, string_text/1, char_text/1, escape/2, escaped/3, is_escaped/1,
-         is_in_no_source/1, is_bidirectional_or_separator/1]).
+         control_free/1, hex_byte/1, is_in_no_source/1, is_bidirectional_or_separator/1]).
 
 %% Report Appendix E.9: the shortest digits that read back as the same
 %% value, which float_to_list/2's `short` gives, written plain from 0.0001
@@ -111,7 +112,7 @@ escaped(<<>>, Text, Start, _, Acc) ->
 
 %% Report §2.1, §11, Appendix E.1: a character every escape of a written
 %% value escapes, a literal's and a fault's cause's, `\u{FEFF}` (escape/2,
-%% ern_show:controls/2), the job's own (ern_job:control_free/1) and JSON's
+%% ern_show:controls/2), the job's own (control_free/1) and JSON's
 %% (ern_conf:quoted/1): each character §2.1 refuses in source and each
 %% format character, Unicode's general category Cf. A bidirectional control
 %% is a format character, so the set is the control characters, U+0000 to
@@ -126,6 +127,25 @@ is_escaped(Char) when Char < 16#A0 -> false;
 is_escaped(16#2028) -> true;
 is_escaped(16#2029) -> true;
 is_escaped(Char) -> unicode_util:category(Char) =:= {other, format}.
+
+%% Report §11, §2.1: a text as a job writes it on standard output or
+%% standard error, in the job's own escape: each control character, each
+%% format character and each line or paragraph separator (is_escaped/1) as
+%% its bytes in UTF-8, each `\xHH`, and every other character, a backslash
+%% among them, as itself; a text that holds none is as it was. The text of
+%% an Io.Invalid is written so too, on one line (ern_io:invalid/1).
+-spec control_free(unicode:chardata()) -> string().
+control_free(Text) ->
+    lists:append([case is_escaped(Char) of
+                      true -> lists:append([hex_byte(Byte)
+                                            || <<Byte>> <= unicode:characters_to_binary([Char])]);
+                      false -> [Char]
+                  end || Char <- unicode:characters_to_list(Text)]).
+
+%% A byte in the job's own escape, `\xHH`.
+-spec hex_byte(byte()) -> string().
+hex_byte(Byte) ->
+    lists:flatten(io_lib:format("\\x~2.16.0B", [Byte])).
 
 %% Report §2.1: a character that no source holds, wherever it stands: a
 %% control character but tab, line feed and carriage return, a

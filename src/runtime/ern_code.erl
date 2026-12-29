@@ -62,11 +62,10 @@
          holder_with_value/1, holder/1, is_constant/1, grounded/1, forms/1, recorded/2,
          definitions/2, decoded/1, called/1, absent_binding/1, absent_binding/2, foreign/2,
          declared/1, declared/2, present/1, function/2, function_text/2, value_text/1, is_free/1,
-         is_held/2, fresh_unit/1, made_beside/3, placement/4, running/1, hashes/1, doc_blocks/1,
-         compiled_read/1, binding_keys/1, nearing/0, nearing/1, limits_reached/2, counts/0]).
+         is_held/2, fresh_unit/1, made_beside/3, placement/4, running/1, binding_keys/1, nearing/0,
+         nearing/1, limits_reached/2, counts/0]).
 
 -include_lib("checker/include/ern_canonical.hrl").
--include_lib("checker/include/ern_types.hrl").
 -include_lib("emitter/include/ern_unit.hrl").
 -include_lib("kernel/include/file.hrl").
 -include_lib("runtime/include/ern_rt.hrl").
@@ -74,10 +73,9 @@
 -export_type([host_table/0, reach/0]).
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md):
-%% the waits for the table's holder and for the process that reads a
-%% compiled module, neither of which the look can see deliver, and the
-%% holder's own.
--receives({foreign_wait, [table_made/0, compiled_answer/2]}).
+%% the wait for the table's holder, which the look cannot see deliver, and
+%% the holder's own.
+-receives({foreign_wait, [table_made/0]}).
 -receives({own_process, [hold/1]}).
 
 -define(TABLE, ern_code).
@@ -1339,93 +1337,6 @@ frame_function(Module, Function) ->
         _ ->
             Own
     end.
-
-%% Appendix E.28: Code.hashes, the definitions the compiled module at the
-%% path records (§11.1), each its qualified name as text and its hash, the
-%% digest in lowercase hexadecimal, in the order of their forms, which is
-%% the order the module declares them; a foreign declaration has no hash
-%% and no definition (Appendix H). A path that names no file answers
-%% `NotFound`, one that names a named pipe, a device or a socket
-%% `NotAFile`, unopened, and a file that is no `.erc` of this `ern`, whose
-%% interface or forms are of another format or none, `Invalid`; a file the
-%% host cannot read answers the host's reason (Appendix E.1).
--spec hashes({'Path', binary()}) -> {'Right', [{binary(), binary()}]} | {'Left', term()}.
-hashes({'Path', Path}) ->
-    case compiled_read(Path) of
-        {ok, Bytes} ->
-            case {ern_interface:read(Bytes), ern_canonical:read(Bytes)} of
-                {{ok, _}, {ok, #recorded{definitions = Definitions}}} ->
-                    {'Right', [{unicode:characters_to_binary(ern_namespace:text(QualifiedName)),
-                                binary:encode_hex(DefinitionHash, lowercase)}
-                               || #definition{qualified_name = QualifiedName,
-                                              hash = DefinitionHash} <- Definitions]};
-                _ ->
-                    {'Left', 'Invalid'}
-            end;
-        {error, Error} ->
-            {'Left', Error}
-    end.
-
-%% Appendix E.28, report §2.2: Code.docBlocks, the doc blocks the compiled
-%% module at the path records (§11.1), in the source's order, each a
-%% `DocBlock` of what it documents and its lines, each its number and its
-%% text (ern_docs:blocks/2). It answers as hashes/1 does, `Invalid` for a
-%% file whose interface or documentation is of another format or shape or
-%% none, an earlier `ern`'s that records no line among them.
--spec doc_blocks({'Path', binary()}) ->
-          {'Right', [{'DocBlock', binary(), [{pos_integer(), binary()}]}]} | {'Left', term()}.
-doc_blocks({'Path', Path}) ->
-    case compiled_read(Path) of
-        {ok, Bytes} ->
-            case {ern_interface:read(Bytes), ern_docs:read(Bytes)} of
-                {{ok, #{interface := #interface{namespace = Namespace}}}, {ok, Docs}} ->
-                    {'Right', [{'DocBlock', unicode:characters_to_binary(Name), Lines}
-                               || {Name, Lines} <- ern_docs:blocks(Namespace, Docs)]};
-                _ ->
-                    {'Left', 'Invalid'}
-            end;
-        {error, Error} ->
-            {'Left', Error}
-    end.
-
-%% Appendix E.28: the bytes of a compiled module that a path names, read as
-%% Fs.read reads a file (ern_fs:read/1), or why there are none: a directory
-%% is no `.erc`, and anything else that is no regular file is not opened.
-%% They are read in a process of their own, since a kill of the calling
-%% process as it opened the file would leave the file open (ern_fs_open).
-%% No other process waits for the read meanwhile.
--spec compiled_read(binary()) -> {ok, binary()} | {error, term()}.
-compiled_read(Path) ->
-    Caller = erlang:self(),
-    try erlang:spawn_monitor(fun() -> Caller ! {erlang:self(), ern_fs:read(Path)} end) of
-        {Reader, MonitorRef} ->
-            case compiled_answer(Reader, MonitorRef) of
-                {ok, Bytes} -> {ok, Bytes};
-                {error, not_regular} -> {error, 'NotAFile'};
-                {error, Error} -> {error, read_error(Error)}
-            end
-    catch
-        error:system_limit -> {error, ern_io:limited()}
-    end.
-
-%% What the reader answers. Report §8.6: it is no process the look reads, so
-%% the wait is inside foreign code for it.
-compiled_answer(Reader, MonitorRef) ->
-    ern_rt:entered_foreign(),
-    try
-        receive
-            {Reader, Read} -> erlang:demonitor(MonitorRef, [flush]), Read;
-            {'DOWN', MonitorRef, process, Reader, Reason} -> erlang:error(Reason)
-        end
-    after
-        ern_rt:left_foreign()
-    end.
-
-%% Appendix E.28, E.1: a directory is no `.erc`; any other reason the host
-%% gives is its Io.Error, `NotFound` where the path names no file.
--spec read_error(atom()) -> term().
-read_error(eisdir) -> 'Invalid';
-read_error(Error) -> ern_io:host_error(Error, fun file:format_error/1).
 
 %% Report §8.5, §11.2: the keys a unit's top-level bindings keep their
 %% values under, as its '$code'/0 lists them; none for a module that is no

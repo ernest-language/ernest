@@ -5078,7 +5078,7 @@ changed_source_line(Namespace, File, Chunk) ->
     case ern_build:recorded_source(File, Namespace, Chunk) of
         {changed, Source} ->
             [unicode:characters_to_binary(
-               ern_job:control_free(ern_build:changed_since(File, Source, Namespace)))];
+               ern_literal:control_free(ern_build:changed_since(File, Source, Namespace)))];
         _ ->
             []
     end.
@@ -5126,7 +5126,8 @@ changed_at_start(#session{source_hashes = SourceHashes, source_expected = Expect
 
 changed_line(Session, Namespace, {changed, File}, true) ->
     [unicode:characters_to_binary(
-       ern_job:control_free(ern_build:changed_cause(Erc, File) ++ "; :reload compiles it again"))
+       ern_literal:control_free(ern_build:changed_cause(Erc, File)
+                                ++ "; :reload compiles it again"))
      || {_, Erc} <- [held_file(Session, Namespace)]];
 changed_line(Session, Namespace, Source, _) when Source =:= none; Source =:= package ->
     case held_file(Session, Namespace) of
@@ -6360,7 +6361,7 @@ compiled_of(Session, Namespace) ->
         {Dir, File} ->
             case ern_build:found_out_of_place(Dir, File, Namespace, load_path(Session)) of
                 none -> compiled_read(Namespace, File);
-                Refusal -> {error, unicode:characters_to_binary(ern_job:control_free(Refusal))}
+                Refusal -> {error, unicode:characters_to_binary(ern_literal:control_free(Refusal))}
             end;
         none ->
             none
@@ -6402,7 +6403,7 @@ compiled_form(Namespace, File, Beam) ->
                 false -> not_compiled(File)
             end;
         {ok, #{interface := #interface{namespace = Held}}} ->
-            {error, unicode:characters_to_binary(ern_job:control_free(
+            {error, unicode:characters_to_binary(ern_literal:control_free(
                       ern_build:held_another(File, Held, Namespace, rebuild)))};
         {error, _} ->
             unread_form(File, Beam)
@@ -6413,21 +6414,14 @@ unopened_form(File, Error) ->
     {error, unicode:characters_to_binary([ern_job:bytes_text(File), ": ", ern_job:reason(Error)])}.
 
 %% Report §11.2: a compiled form whose interface chunk does not read,
-%% refused as `ern run` refuses one: as another build's, naming the build
-%% it records, where it holds a chunk of another format or of another
-%% shape (ern_interface:recorded_build/1), and as no compiled module where
-%% it holds none.
+%% refused as `ern run` refuses one (ern_build:unread_form/3), and one
+%% whose code the host will not load as no compiled module.
 unread_form(File, Beam) ->
-    case ern_interface:recorded_build(Beam) of
-        {ok, Recorded} ->
-            {error, unicode:characters_to_binary(
-                      ern_build:another_build(ern_job:path_text(File), Recorded))};
-        error ->
-            not_compiled(File)
-    end.
+    {error, unicode:characters_to_binary(
+              ern_build:unread_form(ern_job:path_text(File), Beam, used))}.
 
 not_compiled(File) ->
-    {error, unicode:characters_to_binary([ern_job:path_text(File), ": not a compiled module"])}.
+    {error, unicode:characters_to_binary(ern_build:no_module(ern_job:path_text(File), used))}.
 
 %% Report §11.1: the refusal of a module `:load` takes, its source File,
 %% where its namespace is that of a library's module on which a module the
@@ -6476,7 +6470,7 @@ held_refusal(Session, Namespace, Taking) ->
     end.
 
 refusal_text(none) -> none;
-refusal_text(Refusal) -> unicode:characters_to_binary(ern_job:control_free(Refusal)).
+refusal_text(Refusal) -> unicode:characters_to_binary(ern_literal:control_free(Refusal)).
 
 %% Report §11.1: the compiled modules a load takes, among its compiled
 %% forms, Forms, those found, each with what its interface chunk records
@@ -6654,10 +6648,9 @@ path(File) ->
 file_error('NotFound') -> enoent;
 file_error('Denied') -> eacces;
 file_error('NotAFile') -> unopened;
-file_error('Invalid') -> einval;
 file_error('NameTooLong') -> enametoolong;
 file_error('Timeout') -> {text, "the shell's own node did not answer"};
-file_error({Tag, Text}) when Tag =:= 'Other'; Tag =:= 'AtLimit' ->
+file_error({Tag, Text}) when Tag =:= 'Other'; Tag =:= 'AtLimit'; Tag =:= 'Invalid' ->
     {text, unicode:characters_to_list(Text)};
 file_error(Error) when is_atom(Error) -> {text, atom_to_list(Error)}.
 

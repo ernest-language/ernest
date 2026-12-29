@@ -1198,7 +1198,7 @@ host_port_limit() ->
 %% `Os.resize` before it reads a line, what it is given echoed with a
 %% carriage return before each line feed, and its exit status last; a
 %% resize of a program `Os.start` started answers `Left(NotATerminal)`, and
-%% a size the host cannot take `Left(Invalid)`. Written with the code. Its
+%% a size the host cannot take `Left(Invalid(text))`. Written with the code. Its
 %% steps: the build and the run
 terminal_program_test_() ->
     ern_harness:counted_test({waits, 2}, fun terminal_program/0).
@@ -1249,7 +1249,8 @@ terminal_program() ->
     0 = ern_helpers:build("--source-root build/sized/src --build-root build/sized build/sized/src"),
     ?assertEqual({0, <<"Os.startTerminal\nRight(Unit)\nRight(Unit)\n"
                        "Right(#(Some(\"hi\\r\\n30 100 hi\\r\\n\"), 3))\n"
-                       "Left(Io.NotATerminal)\nIo.Invalid\n">>},
+                       "Left(Io.NotATerminal)\n"
+                       "Io.Invalid(\"the rows -1 are not from 0 to 65535\")\n">>},
                  ern_helpers:sh("../bin/ern run build/sized/sized.erc")).
 
 %% report Appendix E.23: a program is killed by the host's kill signal, sent

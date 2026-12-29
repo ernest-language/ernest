@@ -1476,9 +1476,9 @@ io_read_line_test() ->
     ?assertEqual(ok, Result),
     ?assertEqual([{'Some', <<"one">>}, {'Some', <<"two">>}, 'None'], ern_helpers:taken(read)).
 
-%% report Appendix E.1: errorText is each error in its words, the seventeen
+%% report Appendix E.1: errorText is each error in its words, the sixteen
 %% constructors that hold no text in their order, and the text of BadFile,
-%% NotLoaded, AtLimit and Other
+%% Invalid, NotLoaded, AtLimit and Other
 io_error_text_test() ->
     ErrorText = ern_named:function('ern@io', errorText),
     ?assertEqual([<<"no such file or directory">>, <<"permission denied">>,
@@ -1486,7 +1486,7 @@ io_error_text_test() ->
                   <<"not a terminal">>, <<"the wrong kind of file">>, <<"already exists">>,
                   <<"directory not empty">>, <<"file name too long">>, <<"key.pem: not a key">>,
                   <<"not UTF-8">>,
-                  <<"invalid argument">>, <<"not listed">>, <<"unreachable">>,
+                  <<"the port 70000 is not from 0 to 65535">>, <<"not listed">>, <<"unreachable">>,
                   <<"not offered">>, <<"offered at another type">>,
                   <<"the binding M.limit has no value here">>, <<"too many open files">>,
                   <<"address already in use">>],
@@ -1494,7 +1494,8 @@ io_error_text_test() ->
                            ['NotFound', 'Denied', 'Refused', 'Closed', 'Truncated', 'Timeout',
                             'NotATerminal', 'NotAFile', 'Exists', 'NotEmpty', 'NameTooLong',
                             {'BadFile', <<"key.pem: not a key">>}, {'NotUtf8', <<104, 105, 255>>},
-                            'Invalid', 'NotListed', 'Unreachable', 'NotOffered', 'OtherType',
+                            {'Invalid', <<"the port 70000 is not from 0 to 65535">>},
+                            'NotListed', 'Unreachable', 'NotOffered', 'OtherType',
                             {'NotLoaded', <<"the binding M.limit has no value here">>},
                             {'AtLimit', <<"too many open files">>},
                             {'Other', <<"address already in use">>}])).
@@ -1770,14 +1771,17 @@ fs_around_the_file_server_test() ->
                                               Copy(InDir("source"), InDir("copied"), 2000),
                                               Copy(InDir("source"), InDir("kept"), 2000),
                                               Sync(InDir("written"), 2000),
-                                              ern_code:hashes(InDir("source")),
-                                              ern_code:doc_blocks(InDir("source"))]
+                                              ern_code_file:hashes(InDir("source")),
+                                              ern_code_file:doc_blocks(InDir("source"))]
                                          after erlang:resume_process(Server)
                                          end,
                                Self ! {fs, Answers}
                            end, <<"fs_around_the_file_server_test">>, #{})),
         ?assertEqual([[{'Right', <<"new">>}, 'Unit'] ++ lists:duplicate(5, {'Right', 'Unit'})
-                      ++ lists:duplicate(2, {'Left', 'Invalid'})], ern_helpers:taken(fs)),
+                      ++ lists:duplicate(2, {'Left', {'Invalid',
+                                                      <<(Name("source"))/binary,
+                                                        " is not a compiled module">>}})],
+                     ern_helpers:taken(fs)),
         ?assertEqual({ok, <<"ab">>}, file:read_file(Name("written"))),
         ?assertEqual([{ok, <<"new">>}, {ok, <<"new">>}],
                      [file:read_file(Name(File)) || File <- ["copied", "kept"]])
@@ -1837,7 +1841,8 @@ fs_sync_test() ->
                                                ++ [Sync(InDir("plain"), 0)]}
                            end, <<"fs_sync_test">>, #{})),
         ?assertEqual(lists:duplicate(5, {'Right', 'Unit'})
-                     ++ [{'Left', 'NotFound'}, {'Left', 'NotFound'}, {'Left', 'Invalid'},
+                     ++ [{'Left', 'NotFound'}, {'Left', 'NotFound'},
+                         {'Left', {'Invalid', <<"the path a\\x00 holds U+0000">>}},
                          {'Left', 'NotAFile'}, {'Left', 'NotAFile'}, {'Left', 'Timeout'}],
                      ern_waits:wait(synced))
     end).
@@ -2075,7 +2080,8 @@ fs_append_device_test() ->
 %% report Appendix E.17: `setMode` sets a file's and a directory's
 %% permission bits to the mode, a path that names nothing is NotFound, and a
 %% mode beyond the bits, or with 0o1000, which the host does not write, is
-%% Invalid, whether or not the path names anything. A regression test of
+%% Invalid, whether or not the path names anything, its text the mode in
+%% octal and what is wrong with it. A regression test of
 %% the rule that replaced `makePrivate` with
 %% it, and of 0o1777, which set 0o777 and answered Right(Unit)
 fs_set_mode_test() ->
@@ -2094,10 +2100,13 @@ fs_set_mode_test() ->
                                Self ! {fs, Fs(setMode)(AsPath(Dir ++ "/none"), 8#700, 1000)},
                                Self ! {fs, Fs(setMode)(AsPath(File), 8#10000, 1000)},
                                Self ! {fs, Fs(setMode)(AsPath(Dir), 8#1777, 1000)},
-                               Self ! {fs, Fs(setMode)(AsPath(Dir ++ "/none"), 8#10000, 1000)}
+                               Self ! {fs, Fs(setMode)(AsPath(Dir ++ "/none"), -8, 1000)}
                            end, <<"fs_set_mode_test">>, #{})),
         ?assertEqual([{'Right', 'Unit'}, {'Right', 'Unit'}, {'Left', 'NotFound'},
-                      {'Left', 'Invalid'}, {'Left', 'Invalid'}, {'Left', 'Invalid'}],
+                      {'Left', {'Invalid', <<"the mode 0o10000 is not from 0 to 0o7777">>}},
+                      {'Left', {'Invalid', <<"the mode 0o1777 has the bit 0o1000, which the host"
+                                             " does not write">>}},
+                      {'Left', {'Invalid', <<"the mode -0o10 is not from 0 to 0o7777">>}}],
                      ern_helpers:taken(fs)),
         {ok, FileInfo} = file:read_file_info(File),
         {ok, DirInfo} = file:read_file_info(Dir),
@@ -2312,8 +2321,8 @@ fs_create_modified_test() ->
     end).
 
 %% report Appendix E.17, E.1: `setModified` with a time the host cannot
-%% hold answers Invalid, an argument the host cannot take. A regression
-%% test: it answered Other("bad argument")
+%% hold answers Invalid, an argument the host cannot take, its text the
+%% time. A regression test: it answered Other("bad argument")
 fs_set_modified_past_the_host_test() ->
     Self = self(),
     Fs = ern_named:functions('ern@fs'),
@@ -2326,7 +2335,45 @@ fs_set_modified_past_the_host_test() ->
                                Self ! {fs, Fs(setModified)(Path, 1 bsl 80, 1000)},
                                Self ! {fs, Fs(setModified)(Path, -(1 bsl 80), 1000)}
                            end, <<"fs_set_modified_past_the_host_test">>, #{})),
-        ?assertEqual([{'Left', 'Invalid'}, {'Left', 'Invalid'}], ern_helpers:taken(fs))
+        ?assertEqual([{'Left', {'Invalid', <<"the time ", Sign/binary, "1208925819614629174706176"
+                                             " is past the host's 64-bit seconds">>}}
+                      || Sign <- [<<>>, <<"-">>]],
+                     ern_helpers:taken(fs))
+    end).
+
+%% report Appendix E.17, E.1: a directory renamed to a path under itself
+%% answers Invalid, its text the two paths, and each function given two
+%% paths names the one that holds U+0000. Where the host alone knows what
+%% is wrong, a removal of a path that ends in `.` and a rename to a path
+%% under the directory through a link here, the text is `invalid argument`
+fs_invalid_paths_test() ->
+    Self = self(),
+    Fs = ern_named:functions('ern@fs'),
+    ern_helpers:tmp("ern_invalid_", fun(Dir) ->
+        Name = fun(File) -> unicode:characters_to_binary(filename:join(Dir, File)) end,
+        ok = file:make_dir(Name("old")),
+        ok = file:make_dir(Name("older")),
+        ok = file:make_symlink("old", Name("link")),
+        Old = {'Path', Name("old")},
+        Under = {'Path', Name("old/new")},
+        ?assertEqual(ok, ern_rt:run_main(
+                           fun() ->
+                               Self ! {fs, [Fs(rename)(Old, Under, 1000),
+                                            Fs(rename)(Old, {'Path', <<"b\n", 0>>}, 1000),
+                                            Fs(copy)({'Path', <<"a", 0>>}, {'Path', <<0>>}, 1000),
+                                            Fs(remove)({'Path', Name("old/.")}, 1000),
+                                            Fs(rename)(Old, {'Path', Name("link/new")}, 1000),
+                                            Fs(rename)(Old, {'Path', Name("older/new")}, 1000)]}
+                           end, <<"fs_invalid_paths_test">>, #{})),
+        Invalid = fun(Text) -> {'Left', {'Invalid', iolist_to_binary(Text)}} end,
+        ?assertEqual([Invalid(["the path ", Name("old/new"), " lies under ", Name("old"),
+                               ", the directory to rename"]),
+                      Invalid("the path b\\x0A\\x00 holds U+0000"),
+                      Invalid("the path a\\x00 holds U+0000"),
+                      Invalid("invalid argument"),
+                      Invalid("invalid argument"),
+                      {'Right', 'Unit'}],
+                     ern_waits:wait(fs))
     end).
 
 %% report Appendix E.17: an entry's `modified` before the year 1902 or past

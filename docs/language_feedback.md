@@ -9,3 +9,5 @@ What writing Ernest has felt against the principles, and what a reader found tha
 388. **`Test.equal` refuses a tuple that holds an empty list.** `Test.equal(#([], 1), #([], 2))` is `[type-not-known-whole]`, since nothing says the list's elements. §11.5's help for two checks in one test writes just such a tuple (the same review, *K*). The ask: that the help, or the refusal, writes the annotation.
 
 389. **A bitstring match that always holds takes a clause that never runs.** `match <<float:float>>` whose one clause has segments of 1, 11 and 52 bits is refused without a `_`, so `Float.toStringDecimals` has one that faults (item 434, 2026-12-29). The ask: none yet, the one site in the library.
+
+390. **A doc example's expected value stands on one line.** The example of `Tcp.readLine` had to read shorter lines once `Io.Invalid` held a text, since `// => v` is one line and the source's width bounds it (item 430, 2026-12-29). A value written over several lines leaves the example compiled and not run, which its case's line says. The ask: a `// =>` whose value goes on over the next `//` lines.

@@ -294,22 +294,16 @@ opened(Tcp, Handover, Made, Loop, Record, Owner) ->
 
 %% Report Appendix E.18: a listener on the interface the host's name or
 %% address names, over TCP or over TLS, whose certificate and key are read
-%% and checked first (listening/1). Every request is answered: a port out
-%% of range, and what the host refuses by raising, are errors as much as
-%% what it answers. The port is checked first, then the host, and the
-%% kind's files last, so that a request one of the first refuses reads no
-%% file.
+%% and checked first (listening/1). Every request is answered: what the
+%% host refuses by raising is an error as much as what it answers. The
+%% port and the host are as tcp.ern takes them, which refuses any other
+%% before it asks, so that such a request reads no file. The host is looked
+%% up first, and the kind's files are read last.
 listen(Tcp, Host, Port, Kind, Owner, Reply) ->
-    Answer = case in_range(Port) of
-                 false -> {'Left', 'Invalid'};
-                 true -> listened(Tcp, ip_address(Host, fun looked_up/1), Port, Kind, Owner)
-             end,
-    ern_rt:answer(Reply, Answer).
+    ern_rt:answer(Reply, listened(Tcp, ip_address(Host, fun looked_up/1), Port, Kind, Owner)).
 
 listened(_, {error, Error}, _, _, _) ->
     {'Left', io_error(gen_tcp, Error)};
-listened(_, invalid, _, _, _) ->
-    {'Left', 'Invalid'};
 listened(Tcp, {ok, IpAddress}, Port, Kind, Owner) ->
     case listening(Kind) of
         {error, Error} ->
@@ -379,8 +373,10 @@ listening({tls, {'Path', Certificate}, {'Path', Key}}) ->
                 Refused ->
                     {error, Refused}
             end;
-        _ ->
-            {error, 'Invalid'}
+        {{error, Error}, _} ->
+            {error, Error};
+        {_, {error, Error}} ->
+            {error, Error}
     end.
 
 %% Report Appendix E.18: why `listenTls` refuses its two files, one that
@@ -511,11 +507,11 @@ public_key_of(#'Certificate'{tbsCertificate = #'TBSCertificate'{subjectPublicKey
                                  not_encrypted}).
 
 %% Report Appendix E.18: the name of a file of a listener's or a check's,
-%% or `Invalid` where its path holds U+0000, which names no file.
+%% or `Invalid(text)` where its path holds U+0000, which names no file.
 file_named(Path) ->
     case binary:match(Path, <<0>>) of
         nomatch -> {ok, unicode:characters_to_list(Path)};
-        _ -> {error, 'Invalid'}
+        _ -> {error, ern_io:nul_path(Path)}
     end.
 
 %% Report Appendix E.18, E.17: the file of a check's certificates, by the
@@ -541,27 +537,18 @@ regular(File) ->
 contents(File) ->
     ern_fs:read(unicode:characters_to_binary(File)).
 
-in_range(Port) ->
-    Port >= 0 andalso Port =< 65535.
-
 %% The IP address Host names, or stands for as LookUp answers its name.
-%% Report Appendix E.18: a host that holds a character outside U+0021 to
-%% U+007E names none, whatever the look-up would answer. A host here is an
-%% address `Tcp.ipAddress` reads, which the host's reader of addresses
-%% reads as it does, other than a link-local IPv6 one, or a name, a text
-%% that reader takes for no address, that holds no `:` or `%` and whose
-%% last label is not digits alone: tcp.ern answers any other `Invalid`
-%% before it asks.
+%% Report Appendix E.18: a host here is an address `Tcp.ipAddress` reads,
+%% which the host's reader of addresses reads as it does, other than a
+%% link-local IPv6 one, or a name, a text of the characters U+0021 to
+%% U+007E that reader takes for no address, that holds no `:` or `%` and
+%% whose last label is not digits alone: tcp.ern answers any other
+%% `Invalid(text)` before it asks.
 ip_address(Host, LookUp) ->
     Name = binary_to_list(Host),
-    case lists:all(fun(Byte) -> Byte >= 16#21 andalso Byte =< 16#7E end, Name) of
-        true ->
-            case inet:parse_address(Name) of
-                {ok, IpAddress} -> {ok, IpAddress};
-                {error, _} -> LookUp(Name)
-            end;
-        false ->
-            invalid
+    case inet:parse_address(Name) of
+        {ok, IpAddress} -> {ok, IpAddress};
+        {error, _} -> LookUp(Name)
     end.
 
 %% The IP address the host looks a name up as, IPv4's first, once the
@@ -610,8 +597,7 @@ family(_) -> [].
 %% family alone, the host's IPV6_V6ONLY, so that one on "::" takes no IPv4
 %% connection as ::ffff:a.b.c.d and one on "0.0.0.0" stands beside it on
 %% its port. An IPv4 address written as IPv6's, ::ffff:a.b.c.d, is then
-%% one no listener can take a connection at, which the host refuses as
-%% invalid.
+%% one no listener can take a connection at, which tcp.ern refuses.
 family_alone({_, _, _, _, _, _, _, _}) -> [{ipv6_v6only, true}];
 family_alone(_) -> [].
 
@@ -625,16 +611,11 @@ guarded(Call) ->
 %% Report Appendix E.18: a connect that times out takes no connection, since
 %% the host closes one it completes after its own time limit. A limit past
 %% the host's longest timer is waited in slices, each a new attempt; over
-%% TLS, each attempt's limit holds its handshake too. A port out of range
-%% is answered first, and over TLS the file of the check's certificates is
-%% read before the dial, so that what is wrong with it is answered
-%% whatever the far end does.
+%% TLS, each attempt's limit holds its handshake too. Over TLS the file of
+%% the check's certificates is read before the dial, so that what is wrong
+%% with it is answered whatever the far end does.
 connect(Tcp, Host, Port, Kind, Deadline, Owner, Reply) ->
-    Connecting = case in_range(Port) of
-                     true -> connecting(Kind, Host);
-                     false -> {error, 'Invalid'}
-                 end,
-    case Connecting of
+    case connecting(Kind, Host) of
         {error, Error} ->
             ern_rt:end_source(Reply, {'Left', Error});
         {Transport, Site, KindOptions} ->
@@ -942,8 +923,6 @@ attempt(Transport, Try, Open, Deadline) ->
                      end;
                  {error, Error} ->
                      failed(Transport, Error);
-                 invalid ->
-                     {'Left', 'Invalid'};
                  limited ->
                      {'Left', ern_io:limited()}
              end,

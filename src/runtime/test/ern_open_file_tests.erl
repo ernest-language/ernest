@@ -18,8 +18,8 @@
 %% report Appendix E.17: `open` opens a regular file, a link to one
 %% followed, and answers `Left(NotAFile)` for a directory, a named pipe, a
 %% device and a socket; `Left(NotFound)` for a path that names nothing, an
-%% empty one and one through a regular file; and `Left(Invalid)` for a path
-%% that holds U+0000. Written with the code
+%% empty one and one through a regular file; and `Left(Invalid(text))` for a
+%% path that holds U+0000. Written with the code
 open_test() ->
     Self = self(),
     ern_helpers:tmp("ern_open_", fun(Dir) ->
@@ -43,7 +43,8 @@ open_test() ->
         ok = gen_udp:close(Socket),
         ?assertEqual({lists:duplicate(2, {'Right', <<"hi">>}),
                       lists:duplicate(4, {'Left', 'NotAFile'})
-                      ++ lists:duplicate(3, {'Left', 'NotFound'}) ++ [{'Left', 'Invalid'}]},
+                      ++ lists:duplicate(3, {'Left', 'NotFound'})
+                      ++ [{'Left', {'Invalid', <<"the path a\\x00 holds U+0000">>}}]},
                      ern_waits:wait(opened))
     end).
 
@@ -661,8 +662,8 @@ changed_behind_the_look(Dir, Terminal) ->
                {read, fun(Path) -> Fs(read)(Path, 5000) end},
                {copy_from, fun(Path) -> Fs(copy)(Path, in(Dir, "copied"), 5000) end},
                {sync, fun(Path) -> Fs(sync)(Path, 5000) end},
-               {hashes, fun ern_code:hashes/1},
-               {doc_blocks, fun ern_code:doc_blocks/1}],
+               {hashes, fun ern_code_file:hashes/1},
+               {doc_blocks, fun ern_code_file:doc_blocks/1}],
     Calls = [{write, fun(Path) -> Fs(write)(Path, <<"x">>, 5000) end},
              {append, fun(Path) -> Fs(append)(Path, <<"x">>, 5000) end},
              {copy_to, fun(Path) -> Fs(copy)(Source, Path, 5000) end} | Readers],
@@ -796,7 +797,7 @@ nothing_waited_for() ->
                    Read = [begin
                                {'Right', File} = Fs(open)(in(Dir, "news"), 5000),
                                [Fs(read)(in(Dir, "news"), 5000), Fs(readAt)(File, 0, 9, 5000),
-                                ern_code:hashes(in(Dir, "news"))]
+                                ern_code_file:hashes(in(Dir, "news"))]
                            end || HasNews],
                    Self ! {answered, {Appended, Read}}
                end, <<"main">>, ern_helpers:quiet()),
@@ -904,7 +905,8 @@ compiled_read_apart_test() ->
                    Caller = ern_rt:current(),
                    Tracer = erlang:spawn(fun() -> opened_by(Caller, Self, []) end),
                    1 = erlang:trace(Caller, true, [call, set_on_spawn, {tracer, Tracer}]),
-                   Answers = [ern_code:hashes(in(Dir, "f")), ern_code:doc_blocks(in(Dir, "f"))],
+                   Answers = [ern_code_file:hashes(in(Dir, "f")),
+                              ern_code_file:doc_blocks(in(Dir, "f"))],
                    _ = erlang:trace(Caller, false, [all]),
                    Delivered = erlang:trace_delivered(all),
                    receive {trace_delivered, all, Delivered} -> ok end,
@@ -912,7 +914,10 @@ compiled_read_apart_test() ->
                    Self ! {answered, Answers}
                end, <<"main">>, ern_helpers:quiet()),
         1 = erlang:trace_pattern({ern_fs_open, opened, 3}, false, [local]),
-        ?assertEqual(lists:duplicate(2, {'Left', 'Invalid'}), ern_waits:wait(answered)),
+        {'Path', File} = in(Dir, "f"),
+        ?assertEqual(lists:duplicate(2, {'Left', {'Invalid', <<File/binary,
+                                                               " is not a compiled module">>}}),
+                     ern_waits:wait(answered)),
         ?assertEqual([apart, apart], ern_waits:wait(opened_by))
     end).
 
@@ -953,8 +958,8 @@ leased_file() ->
                                        Fs(write)(Leased, <<"x">>, 5000),
                                        Fs(append)(Leased, <<"x">>, 5000),
                                        Fs(copy)(Leased, Free, 5000), Fs(copy)(Free, Leased, 5000),
-                                       Fs(sync)(Leased, 5000), ern_code:hashes(Leased),
-                                       ern_code:doc_blocks(Leased)]},
+                                       Fs(sync)(Leased, 5000), ern_code_file:hashes(Leased),
+                                       ern_code_file:doc_blocks(Leased)]},
                     Self ! {connected, connect_tls(Leased)}
                 end,
         ok = ern_helpers:leased(Dir, filename:join(Dir, "leased"),

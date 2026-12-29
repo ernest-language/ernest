@@ -35,12 +35,7 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
 
 ## Milestone 0.18.0 (a block's place, a program's exit, an owned process)
 
-- **393. `Markdown` says what a block stands in** (#151). `Markdown.located` answers the blocks in
-  a quote or a list among the others, with each one's line and not its place (Appendix G.2). A
-  tool that holds a document's sections then reads the heading's source line again. Decided with
-  the user, 2026-12-29: `located` answers a `Located` for each block, its line, the block and
-  `within`, the quotes and the items around it. A second function for the blocks at the top alone
-  would be a second way, and a tool of sections needs both answers. Every call changes.
+- **393. `Markdown` says what a block stands in** (#151). Built (the log's *What a Block Stands In*).
 - **406. A string in a bitstring** (#166). Built (the log's *A String in a Bitstring*).
 - **407. `ern test` runs one case** (#163). Built (the log's *One Case of a Module*).
 - **409. A function that ends a socket's sending side** (#170). RFC 9112, section 9.6 has a server
@@ -49,11 +44,7 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   short (`docs/otp_bugs.md`, report 31, erlang/otp#12302, open). To decide with the user: that
   `Tcp` gains the function once a release of OTP that Ernest requires sends the record, which is
   recommended, that it gains it for TCP alone before, or that item 408's sentence is the answer.
-- **430. `Io.Invalid` says which argument** (#172). `Tcp.listen` answers `invalid argument` for a
-  port of 70000 and for a host with a space after it, so a server cannot tell its operator what to
-  mend. Decided with the user, 2026-12-29: `Invalid` carries a text, as `BadFile` does, in every
-  function that answers it, and `Io.errorText` writes it. A program that matches it writes
-  `Io.Invalid(_)`.
+- **430. `Io.Invalid` says which argument** (#172). Built (the log's *The Argument That Is Wrong*).
 - **431. A program's exit is told as it exits** (#173). `Os.read` answers `Exited` once the program
   has exited and nothing holds its output (Appendix E.23). A job that a shell left behind holds its
   terminal, so the exit is told when the job ends. Decided with the user, 2026-12-29, for `start`

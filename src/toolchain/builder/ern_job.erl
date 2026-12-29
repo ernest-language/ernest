@@ -11,12 +11,12 @@
 -module(ern_job).
 
 -export([fail/1, form_fail/1, refused/2, refusal/2, reason/1, path_kind/1, given_refused/2,
-         control_free/1, bytes_text/1, shown/1, named_as_given/3, shown_in_place/1, path_text/1,
-         command_word/1, command_clause/3, absolute/1, relative/2, root_of/2, regular_bytes/1,
-         regular_bytes/2, read/1, sources/1, sources/2, found_path/1, compiled_under/1,
-         compiled_under/2, outputs/2, write_whole/2, write_output/2, write_output/3, make_dirs/1,
-         make_private_dir/1, delete/1, read_through/2, source_read/1, is_source/1, source_bytes/1,
-         entries/2, is_source_directory/1]).
+         bytes_text/1, shown/1, named_as_given/3, shown_in_place/1, path_text/1, command_word/1,
+         command_clause/3, absolute/1, relative/2, root_of/2, regular_bytes/1, regular_bytes/2,
+         read/1, sources/1, sources/2, found_path/1, compiled_under/1, compiled_under/2, outputs/2,
+         write_whole/2, write_output/2, write_output/3, make_dirs/1, make_private_dir/1, delete/1,
+         read_through/2, source_read/1, is_source/1, source_bytes/1, entries/2,
+         is_source_directory/1]).
 
 -include_lib("kernel/include/file.hrl").
 
@@ -39,16 +39,16 @@
 %%
 
 %% Report §11: a refusal, its text holding no control character
-%% (control_free/1).
+%% (ern_literal:control_free/1).
 -spec fail(iodata()) -> no_return().
 fail(Message) ->
-    throw({cli_error, control_free(Message)}).
+    throw({cli_error, ern_literal:control_free(Message)}).
 
 %% Report §11: a refusal of the form of a job's command line, which the job
 %% writes with its help named after it (ern_cli:job/6).
 -spec form_fail(iodata()) -> no_return().
 form_fail(Message) ->
-    throw({cli_usage, control_free(Message)}).
+    throw({cli_usage, ern_literal:control_free(Message)}).
 
 %% Report §11.5: a file named from the working directory, and a name the
 %% host gives as bytes as its bytes.
@@ -107,36 +107,18 @@ given_refused(Path, _) ->
 %% The job's escape, and a file as a line names it (report §11, §11.5, §11.7)
 %%
 
-%% Report §11, §2.1: a text as a job writes it on standard output or
-%% standard error, in the job's own escape: each control character, each
-%% format character and each line or paragraph separator
-%% (ern_literal:is_escaped/1) as its bytes in UTF-8, each `\xHH`, and every
-%% other character, a backslash among them, as itself; a text that holds
-%% none is as it was. A refusal's text is made so where the refusal is
-%% made, and a path where a line that is no refusal names it (path_text/1),
-%% since the path a job opens is the one shown/1 gives.
--spec control_free(unicode:chardata()) -> string().
-control_free(Text) ->
-    lists:append([case ern_literal:is_escaped(Char) of
-                      true -> lists:append([hex_byte(Byte)
-                                            || <<Byte>> <= unicode:characters_to_binary([Char])]);
-                      false -> [Char]
-                  end || Char <- unicode:characters_to_list(Text)]).
-
-hex_byte(Byte) ->
-    lists:flatten(io_lib:format("\\x~2.16.0B", [Byte])).
-
 %% Report §11.1: a name the host could not decode, each byte past ASCII and
-%% each control byte as `\xHH`, and one it could as control_free/1 writes
-%% it. A directory's name may be either, so a name is any path the host
-%% gives.
+%% each control byte as `\xHH`, and one it could as
+%% ern_literal:control_free/1 writes it, as a refusal's text is written
+%% where the refusal is made (fail/1). A directory's name may be either, so
+%% a name is any path the host gives.
 -spec bytes_text(file:filename_all()) -> string().
 bytes_text(Name) when is_list(Name) ->
-    control_free(Name);
+    ern_literal:control_free(Name);
 bytes_text(Name) ->
     lists:append([case Byte >= 16#20 andalso Byte < 16#7F of
                       true -> [Byte];
-                      false -> hex_byte(Byte)
+                      false -> ern_literal:hex_byte(Byte)
                   end || <<Byte>> <= Name]).
 
 %% Report §11.5: a file whose path the host gives as bytes, as a line names
@@ -208,20 +190,20 @@ shown_in_place(File) ->
     end.
 
 %% Report §11, §11.5: a file as a line a job writes names it, named as
-%% shown/1 names it and written as control_free/1 writes a text; what the
-%% job opens is the file as shown/1 gives it.
+%% shown/1 names it and written as ern_literal:control_free/1 writes a text;
+%% what the job opens is the file as shown/1 gives it.
 -spec path_text(file:filename()) -> string().
 path_text(File) ->
-    control_free(shown(File)).
+    ern_literal:control_free(shown(File)).
 
 %% Report §11.7: a path as a help writes it into a command, a word that a
-%% shell reads back as the path: as it is where it holds no character but
-%% an ASCII letter or digit, `/`, `.`, `_`, `-`, `+`, `:`, `@`, `%`, `=`
-%% or `,`, and between single quotes otherwise, the empty path among them,
-%% each single quote in it written `'\''`. One that begins with `-` has
-%% `./` before it, inside the quotes where it stands between them, so that
-%% the command does not read it as an option. None where it holds a
-%% character the job escapes (control_free/1), whose escape a shell would
+%% shell reads back as the path: as it is where it holds no character but an
+%% ASCII letter or digit, `/`, `.`, `_`, `-`, `+`, `:`, `@`, `%`, `=` or
+%% `,`, and between single quotes otherwise, the empty path among them, each
+%% single quote in it written `'\''`. One that begins with `-` has `./`
+%% before it, inside the quotes where it stands between them, so that the
+%% command does not read it as an option. None where it holds a character
+%% the job escapes (ern_literal:control_free/1), whose escape a shell would
 %% read as written, so that the help or the clause that would hold the
 %% command is left out.
 -spec command_word(unicode:chardata()) -> string() | none.

@@ -1,7 +1,7 @@
 %% Appendix E.28: the Code module's four primitives, run as `ern run`
 %% runs a program in this node: Code.load's loads, its refusals and its
-%% undone evaluation (ern_code_load), Code.hashes (ern_code:hashes/1),
-%% Code.docBlocks (ern_code:doc_blocks/1), and Code.running over the
+%% undone evaluation (ern_code_load), Code.hashes and Code.docBlocks
+%% (ern_code_file), and Code.running over the
 %% processes of a run (ern_code:running/1). A regression test, written
 %% after the code, but for Code.docBlocks's, written before it; Code.load
 %% past a count of the host's ends the host, which ern_integration_tests
@@ -50,6 +50,20 @@ ran_said(File, Options) ->
     Before = ern_helpers:captured_output(),
     ?assertEqual(0, ern_cli:ern(["run"] ++ Options ++ [File], Device)),
     {since(Before), ern_helpers:device_bytes(Device)}.
+
+%% What a program prints of an answer `Left(Invalid(text))`, by Io.show.
+%% Report Appendix E.28, §11.2: the text is what `ern run` says where it
+%% refuses the same file, without the job's name.
+invalid(Text) ->
+    iolist_to_binary(["Left(Io.Invalid(\"", Text, "\"))"]).
+
+%% What `ern run` writes on standard error where it refuses File, without
+%% the job's name and the line feed.
+run_refusal(File, Options) ->
+    Device = ern_helpers:device(),
+    ?assertEqual(1, ern_cli:ern(["run"] ++ Options ++ [File], Device)),
+    [<<>>, Text] = binary:split(ern_helpers:device_bytes(Device), <<"ern run: ">>),
+    string:trim(Text, trailing, "\n").
 
 %% What EUnit has captured since it had captured Before.
 since(Before) ->
@@ -120,7 +134,7 @@ load_test() ->
                   <<"Left(Io.Other(\"Plug.Bad.broken:6 faulted: division by zero\"))">>,
                   <<"Left(Io.NotFound)">>,
                   <<"Left(Io.NotFound)">>,
-                  <<"Left(Io.Invalid)">>],
+                  invalid([Dir, "/main.ern is not a compiled module"])],
                  ran(filename:rootname(Main) ++ ".erc")),
     %% report §11.2, Appendix E.28: the faulting load's unit stays, and the
     %% load refused again made no other
@@ -1369,7 +1383,8 @@ load_in_a_wrap_test() ->
                  ran(filename:rootname(Main) ++ ".erc")).
 
 %% Appendix E.28, report §11.2: a module compiled against another
-%% interface of a module it uses than the load path holds is Invalid
+%% interface of a module it uses than the load path holds is Invalid, in
+%% the words of `ern run`
 other_interface_test() ->
     Dir = tmp(),
     Lib = filename:join(Dir, "lib"),
@@ -1384,7 +1399,10 @@ other_interface_test() ->
                  "export fn main() : Unit =\n"
                  "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/plug/user.erc\"))))\n"),
     built(Dir, "main.ern"),
-    ?assertEqual([<<"Left(Io.Invalid)">>], ran(filename:rootname(Main) ++ ".erc")).
+    Text = <<"Plug.User was compiled against another Plug.Base; ern build compiles Plug.User"
+             " again">>,
+    ?assertEqual(Text, run_refusal(Lib ++ "/plug/user.erc", [])),
+    ?assertEqual([invalid(Text)], ran(filename:rootname(Main) ++ ".erc")).
 
 %% Appendix E.28, report §11.1: a compiled form of a program's module at
 %% the namespace of a library's module another library depends on, `Ansi`,
@@ -1407,8 +1425,9 @@ library_hidden_test() ->
                  "    List.forEach([\"" ++ Paths ++ "\"],\n"
                  "                 fn(path) = Io.println(Io.show(Code.load(Path(path)))))\n"),
     built(Dir, "main.ern"),
-    ?assertEqual([<<"Left(Io.Invalid)">>, <<"Left(Io.Invalid)">>, <<"Right(Unit)">>,
-                  <<"Right(Unit)">>],
+    Hides = invalid([ern_job:shown(Hiding), ": Ansi hides the library Ansi, which the library"
+                     " Markdown names; give ansi another name"]),
+    ?assertEqual([Hides, Hides, <<"Right(Unit)">>, <<"Right(Unit)">>],
                  ran(filename:rootname(Main) ++ ".erc")).
 
 %% A module's compiled form under Root, compiled in memory as `ern build`
@@ -1469,7 +1488,15 @@ package_namespace_test() ->
                  "    List.forEach([\"" ++ Paths ++ "\"],\n"
                  "                 fn(path) = Io.println(Io.show(Code.load(Path(path)))))\n"),
     built(Dir, "main.ern"),
-    ?assertEqual([<<"Left(Io.Invalid)">>, <<"Left(Io.Invalid)">>, <<"Left(Io.Invalid)">>,
+    Packages = [" is the package cl_leaf's, which ",
+                ern_job:shown(filename:join(Pkg, "package.conf")), " names; "],
+    ?assertEqual([invalid([ern_job:shown(filename:join(Plug, "cl_leaf.erc")), ": ClLeaf",
+                           Packages, "give cl_leaf another name"]),
+                  invalid([ern_job:shown(filename:join(Decoy, "cl_leaf/inner.erc")),
+                           ": ClLeaf.Inner", Packages, "leave out --load-path ",
+                           ern_job:shown(Decoy), ", or give cl_leaf another name"]),
+                  invalid([ern_job:shown(filename:join(Plug, "cl_leaf.erc")), ": ClLeaf",
+                           Packages, "give cl_leaf another name"]),
                   <<"package">>, <<"Right(Unit)">>, <<"Right(Unit)">>],
                  ran(filename:rootname(Main) ++ ".erc",
                      ["--package-dir", Pkg, "--load-path", Decoy])).
@@ -1521,7 +1548,10 @@ package_build_other_namespace_test() ->
                  "    List.forEach([\"" ++ Paths ++ "\"],\n"
                  "                 fn(path) = Io.println(Io.show(Code.load(Path(path)))))\n"),
     built(Dir, "main.ern"),
-    ?assertEqual([<<"Left(Io.Invalid)">>, <<"Right(Unit)">>],
+    ?assertEqual([invalid([ern_job:shown(filename:join(Build, "co_stray.erc")),
+                           " holds CoStray, and the package co_leaf provides CoLeaf and what"
+                           " stands under it"]),
+                  <<"Right(Unit)">>],
                  ran(filename:rootname(Main) ++ ".erc", ["--package-dir", Pkg])).
 
 %% Appendix E.28, report §11.1, §11.9: a compiled form of a program's module
@@ -1550,7 +1580,9 @@ package_dependent_hidden_test() ->
                  "    List.forEach([\"" ++ Paths ++ "\"],\n"
                  "                 fn(path) = Io.println(Io.show(Code.load(Path(path)))))\n"),
     built(Dir, "main.ern"),
-    ?assertEqual([<<"Left(Io.Invalid)">>, <<"Left(Io.Invalid)">>],
+    Hides = invalid([ern_job:shown(Hiding), ": Base64 hides the library Base64, which the package"
+                     " cd_server names; give base64 another name"]),
+    ?assertEqual([Hides, Hides],
                  ran(filename:rootname(Main) ++ ".erc", ["--package-dir", Pkg])).
 
 %% Appendix E.28, report §11: a compiled form whose code the host will not
@@ -1589,13 +1621,14 @@ code_not_loadable_test() ->
                  " List.size)))\n"
                  "}\n"),
     built(Dir, "main.ern"),
-    ?assertEqual([<<"Left(Io.Invalid)">>, <<"Right(Unit)">>, <<"Left(Io.Invalid)">>,
-                  <<"Right(1)">>],
+    ?assertEqual([invalid([Fresh, " is not a compiled module"]), <<"Right(Unit)">>,
+                  invalid([Held, " is not a compiled module"]), <<"Right(1)">>],
                  ran(filename:rootname(Main) ++ ".erc")).
 
 %% Appendix E.28, report §11.1: a compiled form another build of `ern`
-%% wrote is Invalid, the module loaded and a module it uses alike, and the
-%% form this build wrote loads. Written with the code
+%% wrote is Invalid, the module loaded and a module it uses alike, in the
+%% words of `ern run`, and the form this build wrote loads. Written with
+%% the code
 another_build_test() ->
     Dir = tmp(),
     Lib = filename:join(Dir, "lib"),
@@ -1612,11 +1645,16 @@ another_build_test() ->
                  "    Io.println(Io.show(Code.load(Path(\"" ++ User ++ "\"))))\n"),
     built(Dir, "main.ern"),
     Program = filename:rootname(Main) ++ ".erc",
+    Text = fun(File) ->
+               [ern_job:shown(File), ": compiled by another build of ern " ?VERSION
+                "; ern build compiles it again"]
+           end,
     ok = file:write_file(User, ern_helpers:forge(UserBeam, Another)),
-    ?assertEqual([<<"Left(Io.Invalid)">>], ran(Program)),
+    ?assertEqual([invalid(Text(User))], ran(Program)),
+    ?assertEqual(iolist_to_binary(Text(User)), run_refusal(User, [])),
     ok = file:write_file(User, UserBeam),
     ok = file:write_file(Base, ern_helpers:forge(BaseBeam, Another)),
-    ?assertEqual([<<"Left(Io.Invalid)">>], ran(Program)),
+    ?assertEqual([invalid(Text(Base))], ran(Program)),
     ok = file:write_file(Base, BaseBeam),
     ?assertEqual([<<"Right(Unit)">>], ran(Program)).
 
@@ -1647,12 +1685,16 @@ records_not_of_kind_test() ->
              fun(#{interface := Interface} = Chunk) ->
                      Chunk#{interface => setelement(2, Interface, 42)}
              end],
+    Text = fun(File) ->
+               [ern_job:shown(File), ": compiled by another build of ern " ?VERSION
+                "; ern build compiles it again"]
+           end,
     lists:foreach(fun(Forged) ->
                           ok = file:write_file(User, ern_helpers:forge(UserBeam, Forged)),
-                          ?assertEqual([<<"Left(Io.Invalid)">>], ran(Program)),
+                          ?assertEqual([invalid(Text(User))], ran(Program)),
                           ok = file:write_file(User, UserBeam),
                           ok = file:write_file(Base, ern_helpers:forge(BaseBeam, Forged)),
-                          ?assertEqual([<<"Left(Io.Invalid)">>], ran(Program)),
+                          ?assertEqual([invalid(Text(Base))], ran(Program)),
                           ok = file:write_file(Base, BaseBeam)
                   end, Forms),
     ?assertEqual([<<"Right(Unit)">>], ran(Program)).
@@ -1701,7 +1743,7 @@ forged_forms_test() ->
                                  {Version, Recorded#recorded{definitions = Others}}
                          end),
               ok = file:write_file(Numbers, Forged),
-              ?assertEqual([<<"Left(Io.Invalid)">>], ran(Program))
+              ?assertEqual([invalid([Numbers, " is not a compiled module"])], ran(Program))
       end, [Changed(one), Changed(isOdd), Swapped]),
     ok = file:write_file(Numbers, Beam),
     ?assertEqual([<<"Right(Unit)">>], ran(Program)).
@@ -1719,7 +1761,8 @@ other_literals(Term) -> Term.
 %% path is Invalid, whichever of its modules is loaded: Plug.A uses Plug.B,
 %% and B, compiled against an earlier A that used nothing, uses A. A
 %% regression test, written after the fix: the load faulted its caller
-%% with the host's badkey, placing B before the A it uses
+%% with the host's badkey, placing B before the A it uses. The text is
+%% that of `ern run`, which names the file each was read from
 load_path_cycle_test() ->
     Dir = tmp(),
     [Lib, App, Earlier] = [filename:join(Dir, Leaf) || Leaf <- ["lib", "app", "earlier"]],
@@ -1738,8 +1781,52 @@ load_path_cycle_test() ->
                  "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/plug/b.erc\"))))\n"
                  "}\n"),
     built(Dir, "main.ern"),
-    ?assertEqual([<<"Left(Io.Invalid)">>, <<"Left(Io.Invalid)">>],
-                 ran(filename:rootname(Main) ++ ".erc", ["--load-path", Lib, "--load-path", App])).
+    Options = ["--load-path", Lib, "--load-path", App],
+    Text = iolist_to_binary(["module cycle: Plug.A, Plug.B; ",
+                             ern_job:shown(filename:join(App, "plug/a.erc")), " names Plug.B; ",
+                             ern_job:shown(filename:join(Lib, "plug/b.erc")), " names Plug.A"]),
+    ?assertEqual(Text, run_refusal(filename:join(App, "plug/a.erc"), Options)),
+    ?assertEqual([invalid(Text), invalid(Text)],
+                 ran(filename:rootname(Main) ++ ".erc", Options)).
+
+%% Appendix E.28, report §11.2: a file that does not stand at the path of
+%% the module it holds, given or at the path of a module the load needs, a
+%% component of its path that is no module's, and a form compiled against
+%% another standard library are Invalid, in the words of `ern run`
+out_of_place_test() ->
+    Dir = tmp(),
+    Lib = filename:join(Dir, "lib"),
+    write(Lib, "plug/base.ern", "export fn one() : Int = 1\n"),
+    write(Lib, "plug/user.ern", "export fn two() : Int = Base.one() + 1\n"),
+    built(Lib, "plug/base.ern"),
+    built(Lib, "plug/user.ern"),
+    [Base, User, Astray, Upper, Older] =
+        [filename:join(Lib, Leaf) || Leaf <- ["plug/base.erc", "plug/user.erc", "plug/astray.erc",
+                                              "Plug/base.erc", "older/plug/base.erc"]],
+    {ok, UserBeam} = file:read_file(User),
+    {ok, BaseBeam} = file:read_file(Base),
+    [ok = filelib:ensure_dir(File) || File <- [Upper, Older]],
+    ok = file:write_file(Astray, BaseBeam),
+    ok = file:write_file(Upper, BaseBeam),
+    ok = file:write_file(Older, ern_helpers:forge(BaseBeam, fun(Chunk) ->
+                                                                Chunk#{stdlib => <<"another">>}
+                                                            end)),
+    ok = file:write_file(Base, UserBeam),
+    Files = [Astray, User, Upper, Older],
+    Texts = [[Astray, " is not at plug/base.erc, the path of its namespace Plug.Base"],
+             [ern_job:shown(Base), " holds Plug.User, not Plug.Base; remove it, and build"
+              " Plug.Base from its source root"],
+             [ern_job:shown(Upper), ": path component `Plug` must be lowercase"],
+             "Plug.Base was compiled against another standard library; ern build compiles"
+             " Plug.Base again"],
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit =\n"
+                 "    List.forEach([\"" ++ lists:join("\", \"", Files) ++ "\"],\n"
+                 "                 fn(path) = Io.println(Io.show(Code.load(Path(path)))))\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual([iolist_to_binary(Text) || Text <- Texts],
+                 [run_refusal(File, []) || File <- Files]),
+    ?assertEqual([invalid(Text) || Text <- Texts], ran(filename:rootname(Main) ++ ".erc")).
 
 %% Appendix E.28, report §11.2: a module the node holds other code of
 %% loads beside it, a unit of a name of its own made from its forms, and
@@ -1780,8 +1867,7 @@ beside_moved_test() ->
     built(Lib, "plug/line.ern"),
     built(Moved, "plug/line.ern"),
     [{'Right', LibHashes}, {'Right', MovedHashes}] =
-        [ern_code:hashes({'Path', unicode:characters_to_binary(filename:join(Root,
-                                                                            "plug/line.erc"))})
+        [ern_code_file:hashes({'Path', unicode:characters_to_binary(Root ++ "/plug/line.erc")})
          || Root <- [Lib, Moved]],
     Loads = [Lib, Moved, Lib, Moved],
     Main = write(Dir, "main.ern",
@@ -1863,10 +1949,13 @@ hashes_test() ->
                 || #definition{qualified_name = QualifiedName, hash = Hash} <- Definitions],
     ?assertEqual([<<"Plug.Shapes.Shape">>, <<"Plug.Shapes.size">>, <<"Plug.Shapes.one">>],
                  [Name || {Name, _} <- Expected]),
-    ?assertEqual({'Right', Expected}, ern_code:hashes({'Path', list_to_binary(Erc)})),
+    ?assertEqual({'Right', Expected}, ern_code_file:hashes({'Path', list_to_binary(Erc)})),
     ?assertEqual({'Left', 'NotFound'},
-                 ern_code:hashes({'Path', list_to_binary(filename:join(Dir, "none.erc"))})),
-    ?assertEqual({'Left', 'Invalid'}, ern_code:hashes({'Path', list_to_binary(File)})),
+                 ern_code_file:hashes({'Path', list_to_binary(filename:join(Dir, "none.erc"))})),
+    NoModule = fun(Path) ->
+                   {'Left', {'Invalid', iolist_to_binary([Path, " is not a compiled module"])}}
+               end,
+    ?assertEqual(NoModule(File), ern_code_file:hashes({'Path', list_to_binary(File)})),
     {ok, Beam} = file:read_file(Erc),
     [begin
          Renamed = fun({Version, #recorded{definitions = [First | Rest]} = Recorded}) ->
@@ -1875,8 +1964,17 @@ hashes_test() ->
                                                   | Rest]}}
                    end,
          ok = file:write_file(Erc, ern_helpers:forge(Beam, "ErnC", Renamed)),
-         ?assertEqual({'Left', 'Invalid'}, ern_code:hashes({'Path', list_to_binary(Erc)}))
-     end || Name <- [42, ['Plug', 'a\e[31m']]].
+         ?assertEqual(NoModule(Erc), ern_code_file:hashes({'Path', list_to_binary(Erc)}))
+     end || Name <- [42, ['Plug', 'a\e[31m']]],
+    %% one another build wrote, whose interface this one cannot read
+    ok = file:write_file(Erc, ern_helpers:forge(Beam, fun(Chunk) ->
+                                                          Chunk#{format => 0,
+                                                                 compiler => <<"0.1.0+a">>}
+                                                      end)),
+    ?assertEqual({'Left', {'Invalid', iolist_to_binary([Erc, ": compiled by ern 0.1.0, and this is"
+                                                        " ern " ?VERSION "; ern build compiles it"
+                                                        " again"])}},
+                 ern_code_file:hashes({'Path', list_to_binary(Erc)})).
 
 %% Appendix E.28, Appendix H, report §8.7: a top-level function's qualified
 %% name is in its form, so two functions of one body are two definitions
@@ -1896,7 +1994,7 @@ one_body_two_hashes_test() ->
                  "fn rec2(n : Int) : Int = if n == 0 then 0 else rec2(n - 1)\n"),
     built(Dir, "lib.ern"),
     {'Right', Hashes} =
-        ern_code:hashes({'Path', list_to_binary(filename:rootname(File) ++ ".erc")}),
+        ern_code_file:hashes({'Path', list_to_binary(filename:rootname(File) ++ ".erc")}),
     Hash = fun(Name) -> proplists:get_value(<<"Lib.", Name/binary>>, Hashes) end,
     ?assertEqual(Hash(<<"x">>), Hash(<<"y">>)),
     ?assertNotEqual(Hash(<<"same">>), Hash(<<"same2">>)),
@@ -1917,7 +2015,7 @@ unopened(Dir) ->
 
 %% Appendix E.28: `load` answers `Left(NotAFile)` for a path that names a
 %% named pipe or a device, a link followed, and does not open it; a
-%% directory answers `Left(Invalid)`. A socket is not covered
+%% directory answers `Left(Invalid(text))`. A socket is not covered
 load_unopened_test() ->
     Dir = tmp(),
     Paths = unopened(Dir),
@@ -1928,14 +2026,61 @@ load_unopened_test() ->
                   lists:join(";\n", ["    shown(\"" ++ Path ++ "\")" || Path <- Paths]),
                   "\n}\n"]),
     built(Dir, "main.ern"),
-    ?assertEqual([<<"Left(Io.NotAFile)">>, <<"Left(Io.NotAFile)">>, <<"Left(Io.Invalid)">>],
+    ?assertEqual([<<"Left(Io.NotAFile)">>, <<"Left(Io.NotAFile)">>,
+                  invalid([lists:last(Paths), ": is no regular file"])],
                  ran(filename:rootname(Main) ++ ".erc")).
 
 %% Appendix E.28: `hashes` answers as `load` does of the same paths, and
 %% opens neither the pipe nor the device. A socket is not covered
 hashes_unopened_test() ->
-    ?assertEqual([{'Left', 'NotAFile'}, {'Left', 'NotAFile'}, {'Left', 'Invalid'}],
-                 [ern_code:hashes({'Path', list_to_binary(Path)}) || Path <- unopened(tmp())]).
+    Paths = unopened(tmp()),
+    ?assertEqual([{'Left', 'NotAFile'}, {'Left', 'NotAFile'},
+                  {'Left', {'Invalid', iolist_to_binary([lists:last(Paths),
+                                                         ": is no regular file"])}}],
+                 [ern_code_file:hashes({'Path', list_to_binary(Path)}) || Path <- Paths]).
+
+%% Appendix E.28, E.1: `load`, `hashes` and `docBlocks` answer
+%% `Left(Invalid(text))` for a path that holds U+0000, the text the path
+path_with_nul_test() ->
+    Dir = tmp(),
+    Main = write(Dir, "main.ern",
+                 "let path : Path = Path(\"a\\u{0}b\")\n\n"
+                 "export fn main() : Unit = {\n"
+                 "    Io.println(Io.show(Code.load(path)));\n"
+                 "    Io.println(Io.show(Code.hashes(path)));\n"
+                 "    Io.println(Io.show(Code.docBlocks(path)))\n"
+                 "}\n"),
+    built(Dir, "main.ern"),
+    ?assertEqual(lists:duplicate(3, invalid("the path a\\\\x00b holds U+0000")),
+                 ran(filename:rootname(Main) ++ ".erc")).
+
+%% Appendix E.28, report §11.2: `load` names a file that is no compiled
+%% module as `ern run` names it, a `.` in the path left out, and `hashes`
+%% and `docBlocks` name it as its path was given. A module that uses it is
+%% refused in `ern run`'s words for a file found on the load path
+named_as_the_run_names_test() ->
+    Dir = tmp(),
+    [write(Dir, File, Text) || {File, Text} <- [{"notes.erc", "none"},
+                                                {"plug/base.ern", "export let one : Int = 1\n"},
+                                                {"plug/user.ern", "export let two = Base.one\n"}]],
+    [built(Dir, File) || File <- ["plug/base.ern", "plug/user.ern"]],
+    write(Dir, "plug/base.erc", "none"),
+    [Notes, User] = [Dir ++ File || File <- ["/./notes.erc", "/plug/user.erc"]],
+    Main = write(Dir, "main.ern",
+                 "export fn main() : Unit = {\n"
+                 "    let path = Path(\"" ++ Notes ++ "\");\n"
+                 "    Io.println(Io.show(Code.load(path)));\n"
+                 "    Io.println(Io.show(Code.hashes(path)));\n"
+                 "    Io.println(Io.show(Code.docBlocks(path)));\n"
+                 "    Io.println(Io.show(Code.load(Path(\"" ++ User ++ "\"))))\n"
+                 "}\n"),
+    built(Dir, "main.ern"),
+    [Run, Given] = [iolist_to_binary([File, " is not a compiled module"])
+                    || File <- [Dir ++ "/notes.erc", Notes]],
+    Used = iolist_to_binary([Dir, "/plug/base.erc: not a compiled module"]),
+    ?assertEqual([Run, Used], [run_refusal(File, []) || File <- [Notes, User]]),
+    ?assertEqual([invalid(Text) || Text <- [Run, Given, Given, Used]],
+                 ran(filename:rootname(Main) ++ ".erc")).
 
 %%
 %% Code.docBlocks, Appendix E.28
@@ -2004,7 +2149,7 @@ doc_blocks_test() ->
                              [{16, <<"The size:">>}, {19, <<"its area.">>}]},
                             {'DocBlock', <<"Plug.Shapes.Shape.+">>, [{23, <<"The sum.">>}]},
                             {'DocBlock', <<"Plug.Shapes.hidden">>, [{27, <<"Private.">>}]}]},
-                 ern_code:doc_blocks({'Path', Erc})).
+                 ern_code_file:doc_blocks({'Path', Erc})).
 
 %% Appendix E.28: a program reads a module's doc blocks, which it answers
 %% as `DocBlock` values; NotFound for a path with no file, Invalid for a
@@ -2036,18 +2181,36 @@ doc_blocks_answers_test() ->
                                                          {"Docs", term_to_binary(Unlined)})),
     Older = filename:join(Dir, "older.erc"),
     ok = file:write_file(Older, Earlier),
-    ?assertEqual([{'Left', 'NotFound'}, {'Left', 'Invalid'}, {'Left', 'Invalid'}],
-                 [ern_code:doc_blocks({'Path', list_to_binary(Path)})
-                  || Path <- [filename:join(Dir, "none.erc"), Source, Older]]),
+    NoModule = fun(Path) ->
+                   {'Left', {'Invalid', iolist_to_binary([Path, " is not a compiled module"])}}
+               end,
+    Another = filename:join(Dir, "another.erc"),
+    ok = file:write_file(Another,
+                         ern_helpers:forge(Earlier,
+                                           fun(Chunk) ->
+                                               Chunk#{compiler => <<?VERSION "+another">>}
+                                           end)),
+    AnotherBuild = iolist_to_binary([Another, ": compiled by another build of ern " ?VERSION
+                                     "; ern build compiles it again"]),
+    ?assertEqual([{'Left', 'NotFound'}, NoModule(Source), NoModule(Older),
+                  {'Left', {'Invalid', AnotherBuild}}],
+                 [ern_code_file:doc_blocks({'Path', list_to_binary(Path)})
+                  || Path <- [filename:join(Dir, "none.erc"), Source, Older, Another]]),
     [begin
          Renamed = fun(#{interface := Interface} = Chunk) ->
                        Chunk#{interface => setelement(2, Interface, Namespace)}
                    end,
          ok = file:write_file(Older, ern_helpers:forge(Bytes, Renamed)),
-         ?assertEqual({'Left', 'Invalid'}, ern_code:doc_blocks({'Path', list_to_binary(Older)}))
+         ?assertEqual({'Left', {'Invalid', iolist_to_binary([Older, ": compiled by another build of"
+                                                             " ern " ?VERSION "; ern build compiles"
+                                                             " it again"])}},
+                      ern_code_file:doc_blocks({'Path', list_to_binary(Older)}))
      end || Namespace <- [42, ['Plug', 'a\e[31m']]],
-    ?assertEqual([{'Left', 'NotAFile'}, {'Left', 'NotAFile'}, {'Left', 'Invalid'}],
-                 [ern_code:doc_blocks({'Path', list_to_binary(Path)}) || Path <- unopened(tmp())]).
+    Paths = unopened(tmp()),
+    ?assertEqual([{'Left', 'NotAFile'}, {'Left', 'NotAFile'},
+                  {'Left', {'Invalid', iolist_to_binary([lists:last(Paths),
+                                                         ": is no regular file"])}}],
+                 [ern_code_file:doc_blocks({'Path', list_to_binary(Path)}) || Path <- Paths]).
 
 %%
 %% Code.running, Appendix E.28

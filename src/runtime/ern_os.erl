@@ -121,7 +121,8 @@ site({terminal, _}) -> <<"Os.startTerminal">>.
 %% its environment `Inherited(variables)` or `Only(variables)`, and Kind
 %% `pipes`, or `{terminal, Size}` with Size `Terminal.Size(rows,
 %% columns)`. Report Appendix E.23: what the host cannot take, and a count
-%% of rows or columns it cannot take, are `Left(Invalid)`. Report §12.5,
+%% of rows or columns it cannot take, are `Left(Invalid(text))`, the first
+%% of them named (refusals/5). Report §12.5,
 %% §12, Appendix E.1: a host that holds as many ports as its limit, or as
 %% many files or processes as the operating system's, refuses the helper's,
 %% and the start answers `Left(AtLimit(text))` (ern_io:start_error/2); any
@@ -132,14 +133,14 @@ site({terminal, _}) -> <<"Os.startTerminal">>.
 start({'Command', Program, Arguments, Input, Environment, {'Path', Directory}}, Kind, Owner,
       Reply) ->
     {_, Variables} = Environment,
-    case is_taken(Program, Arguments, Variables, Directory) andalso is_size_taken(Kind) of
-        false ->
-            ern_rt:end_source(Reply, {'Left', 'Invalid'});
-        true when Directory =:= <<>> ->
+    case refusals(Program, Arguments, Variables, Directory, Kind) of
+        [Refusal | _] ->
+            ern_rt:end_source(Reply, {'Left', Refusal});
+        [] when Directory =:= <<>> ->
             %% report Appendix E.23, E.17: an empty directory is not found,
             %% as an empty path is
             ern_rt:end_source(Reply, {'Left', 'NotFound'});
-        true ->
+        [] ->
             try open(helper_arguments(Kind)) of
                 Helper ->
                     case writer(Helper) of
@@ -170,15 +171,31 @@ start({'Command', Program, Arguments, Input, Environment, {'Path', Directory}}, 
             end
     end.
 
-%% Report Appendix E.23: what reaches a program as the host takes it: the
-%% name, each argument, each variable's value and the directory without
-%% U+0000, and each variable's name not empty and without `=`.
-is_taken(Program, Arguments, Variables, Directory) ->
-    lists:all(fun is_word/1, [Program, Directory | Arguments])
-        andalso lists:all(fun({Name, Value}) ->
-                              Name =/= <<>> andalso binary:match(Name, <<"=">>) =:= nomatch
-                                  andalso is_word(Name) andalso is_word(Value)
-                          end, Variables).
+%% Report Appendix E.23, E.1: what the host cannot take of a command, in
+%% the command's order: a program, an argument, a variable's value or a
+%% directory that holds U+0000, a variable's name that is empty or holds
+%% `=` or U+0000, and a terminal's size. An argument is named by its place
+%% from 1 and a value by its variable, and neither is written, since either
+%% may be a secret; a name is named by its place, since one that holds `=`
+%% may hold a value.
+refusals(Program, Arguments, Variables, Directory, Kind) ->
+    [ern_io:holds_nul(["the program ", Program]) || holds_nul(Program)]
+        ++ [ern_io:holds_nul(["argument ", integer_to_list(Place)])
+            || {Place, Argument} <- lists:enumerate(Arguments), holds_nul(Argument)]
+        ++ lists:append([variable_refusals(Place, Name, Value)
+                         || {Place, {Name, Value}} <- lists:enumerate(Variables)])
+        ++ [ern_io:nul_path(Directory) || holds_nul(Directory)]
+        ++ started_size_refusals(Kind).
+
+variable_refusals(Place, Name, Value) ->
+    Named = ["the name of variable ", integer_to_list(Place)],
+    [ern_io:invalid([Named, " is empty"]) || Name =:= <<>>]
+        ++ [ern_io:invalid([Named, " holds ="]) || binary:match(Name, <<"=">>) =/= nomatch]
+        ++ [ern_io:holds_nul(Named) || holds_nul(Name)]
+        ++ [ern_io:holds_nul(["the value of the variable ", Name]) || holds_nul(Value)].
+
+holds_nul(Bytes) ->
+    binary:match(Bytes, <<0>>) =/= nomatch.
 
 %% Report Appendix E.23: the helper's frames of the program's environment:
 %% under `Only` first the frame that empties the helper's own, which holds
@@ -192,17 +209,16 @@ environment_frames({'Only', Variables}) ->
 variable_frames(Variables) ->
     [<<"v", Name/binary, "=", Value/binary>> || {Name, Value} <- Variables].
 
-is_word(Word) ->
-    binary:match(Word, <<0>>) =:= nomatch.
+%% What the host cannot take of the size a kind of run begins with: a run
+%% under pipes has none.
+started_size_refusals(pipes) -> [];
+started_size_refusals({terminal, Size}) -> size_refusals(Size).
 
-%% Whether the host takes the size a kind of run begins with: a run under
-%% pipes has none.
-is_size_taken(pipes) -> true;
-is_size_taken({terminal, Size}) -> is_size(Size).
-
-%% Report Appendix E.23: a size the host takes, each count from 0 to 65535.
-is_size({'Size', Rows, Columns}) ->
-    Rows >= 0 andalso Rows =< 65535 andalso Columns >= 0 andalso Columns =< 65535.
+%% Report Appendix E.23: what the host cannot take of a size, each count
+%% from 0 to 65535.
+size_refusals({'Size', Rows, Columns}) ->
+    [ern_io:invalid(["the ", Named, " ", integer_to_list(Count), " are not from 0 to 65535"])
+     || {Named, Count} <- [{"rows", Rows}, {"columns", Columns}], Count < 0 orelse Count > 65535].
 
 helper_arguments(pipes) ->
     ["run"];
@@ -887,15 +903,15 @@ piece($r, Bytes) -> {'Stderr', Bytes}.
 %% Report Appendix E.23: a resize's first two answers, in their order,
 %% whatever the program's state, without the helper: a program `start`
 %% started has no terminal, and answers `Left(NotATerminal)`, whatever the
-%% size; a size the host cannot take answers `Left(Invalid)`. Any other
+%% size; a size the host cannot take answers `Left(Invalid(text))`. Any other
 %% size is `sized`, the helper's to set or to answer `Left(Closed)`, once
 %% the terminal is hung up or the program has exited, as a signal is.
 sizing(_Size, #program{terminal = false}) ->
     {'Left', 'NotATerminal'};
 sizing(Size, _Program) ->
-    case is_size(Size) of
-        true -> sized;
-        false -> {'Left', 'Invalid'}
+    case size_refusals(Size) of
+        [] -> sized;
+        [Refusal | _] -> {'Left', Refusal}
     end.
 
 %% A resize once the helper has sent its last answer, the exit's or its

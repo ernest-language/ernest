@@ -5,10 +5,10 @@
 //! 0.31 text with GitHub's tables into blocks. CommonMark 0.31 is the
 //! specification at commonmark.org. For a program that names a line, `located`
 //! answers the headings, paragraphs, code blocks, rules, HTML blocks and tables
-//! of a text, each with the number of its first line. `render` lays the blocks
-//! out as rows for a terminal, and `roff` writes them as a manual page. The
-//! shell's `:doc` shows documentation with `render`, and `ern doc` writes
-//! manual pages with `roff`.
+//! of a text, each with the number of its first line and the block quotes and
+//! list items it stands in. `render` lays the blocks out as rows for a
+//! terminal, and `roff` writes them as a manual page. The shell's `:doc` shows
+//! documentation with `render`, and `ern doc` writes manual pages with `roff`.
 //!
 //! The library is on the load path of every job, so a program needs no
 //! option to use it (report Appendix G).
@@ -180,6 +180,41 @@ export type Alignment =
   /// To the right, where the delimiter cell has a colon only at its end.
   | RightAligned
 
+/// A block of a text that holds no block, as `located` answers it.
+///
+/// ### Examples
+///
+/// ```ernest
+/// Markdown.located("> ---")
+/// // => [Markdown.Located(line = 1, block = Markdown.Rule, within = [Markdown.InQuote])]
+/// ```
+///
+/// since 0.18.0
+export type Located = Located(
+    /// The number of the block's first line, counted from 1.
+    line : Int,
+    /// The block.
+    block : Block,
+    /// The block quotes and the list items the block stands in, the outermost
+    /// first. It is `[]` for a block in none.
+    within : List(Container))
+
+/// What a block may stand in: a block quote or an item of a list.
+///
+/// ### Examples
+///
+/// ```ernest
+/// List.map(Markdown.located("- one\n\n  > two"), fn(found) = found.within)
+/// // => [[Markdown.InItem], [Markdown.InItem, Markdown.InQuote]]
+/// ```
+///
+/// since 0.18.0
+export type Container =
+    /// A block quote.
+    InQuote
+  /// An item of a list.
+  | InItem
+
 /// How `render` writes a document: plain, or with the terminal's styles.
 ///
 /// ### Examples
@@ -243,7 +278,7 @@ type Marker = Marker(start : Option(Int), mark : Int)
 // it, the last first: the document, a block quote, a list with its items
 // closed, and a list item, with the columns a line is indented by to
 // continue it and whether it holds anything yet.
-type Container =
+type OpenContainer =
     Document(List(Block))
   | QuoteOpen(List(Block))
   | ListOpen(marker : Marker, items : List(List(Block)))
@@ -268,17 +303,17 @@ type Leaf =
   | TableOpen(number : Int, columns : List(Column), rows : List(TableRow), gained : Int)
 
 // What a reading keeps: the blocks, for `parse`, or the blocks that hold
-// no block, each with its first line's number, for `located`.
+// no block, each as `located` answers it.
 type Keeping = KeepBlocks | KeepLeaves
 
 // What the block reader holds between two lines: the containers open; the
-// block open in the innermost; the blocks that hold no block, with their
-// numbers, the last first, where it keeps them; what it keeps; and where
+// block open in the innermost; the blocks that hold no block, the last
+// first, where it keeps them; what it keeps; and where
 // the last line was blank, if it was.
 type Reading =
-    Reading(outermostFirst : List(Container),
+    Reading(outermostFirst : List(OpenContainer),
             tip : Option(Leaf),
-            leaves : List(#(Int, Block)),
+            leaves : List(Located),
             keeping : Keeping,
             rested : Option(Rested))
 
@@ -289,8 +324,7 @@ type Rested = Rested(depth : Int, columns : Int)
 
 // What the block reader holds as it reads a line: the containers the line
 // continues and those it opens, the leaves and what it keeps.
-type Stack =
-    Stack(innermostFirst : List(Container), leaves : List(#(Int, Block)), keeping : Keeping)
+type Stack = Stack(innermostFirst : List(OpenContainer), leaves : List(Located), keeping : Keeping)
 
 // What the open block does with a line: takes it, closing as the blocks
 // given or staying open as the block given; or closes as the blocks given
@@ -389,22 +423,34 @@ export fn parse(text : String) : List(Block) =
     }
 
 /// Each heading, paragraph, code block, thematic break, HTML block and table
-/// of `text`, in order, with the number of its first line, counted from 1.
-/// Blocks of these kinds inside a block quote or a list are included. The
-/// first line of a code block is the first line of its code, or the line of
-/// its opening fence where it has no code. The lines of a code block or of
-/// an HTML block stand on consecutive lines from the first line of the
-/// block.
+/// of `text`, in order, with the number of its first line, counted from 1,
+/// and the block quotes and list items it stands in. Blocks of these kinds
+/// inside a block quote or a list are included, and `within` tells them from
+/// the text's own. The first line of a code block is the first line of its
+/// code, or the line of its opening fence where it has no code. The lines of
+/// a code block or of an HTML block stand on consecutive lines from the first
+/// line of the block.
 ///
 /// ### Examples
 ///
 /// ```ernest
-/// List.map(Markdown.located("# Title\n\n- one\n\n  ```\n  code\n  ```"), fn(#(line, _)) = line)
+/// List.map(Markdown.located("# Title\n\n- one\n\n  ```\n  code\n  ```"), fn(found) = found.line)
 /// // => [1, 3, 6]
 /// ```
 ///
+/// The headings of a text that stand in no quote and no list, each by its
+/// line:
+///
+/// ```ernest
+/// List.filterMap(Markdown.located("# Title\n\n> # Quoted\n\n## Usage"), fn(found) = match found {
+///     Markdown.Located(=line, block = Markdown.Heading(), within = []) -> Some(line)
+///   | _ -> None
+/// })
+/// // => [1, 5]
+/// ```
+///
 /// since 0.13.0
-export fn located(text : String) : List(#(Int, Block)) =
+export fn located(text : String) : List(Located) =
     List.reverse(read(text, KeepLeaves).leaves)
 
 // The ASCII bytes the readers name, each by its character. Every mark is
@@ -636,8 +682,8 @@ fn lineRead(reading : Reading, line : Line) : Reading = {
 fn restRead(reading : Reading,
             line : Line,
             place : Place,
-            continued : List(Container),
-            left : List(Container)) : Reading = {
+            continued : List(OpenContainer),
+            left : List(OpenContainer)) : Reading = {
     let stack =
         Stack(innermostFirst = continued, leaves = reading.leaves, keeping = reading.keeping);
     match #(left, reading.tip) {
@@ -669,8 +715,8 @@ fn restRead(reading : Reading,
 fn blankRead(reading : Reading,
              line : Line,
              place : Place,
-             continued : List(Container),
-             left : List(Container)) : Reading = {
+             continued : List(OpenContainer),
+             left : List(OpenContainer)) : Reading = {
     let depth = List.size(continued);
     match reading.rested {
         Some(Rested(depth = restedDepth, =columns)) when restedDepth == depth ->
@@ -710,10 +756,11 @@ fn began(stack : Stack, line : Line, place : Place) : Reading = {
 // them, the innermost first; the place after their parts of the line; and
 // the containers left, the outermost first, which are all those after the
 // place where the line is blank from there on.
-fn continuedFrom(outermostFirst : List(Container),
+fn continuedFrom(outermostFirst : List(OpenContainer),
                  line : Line,
                  place : Place,
-                 continued : List(Container)) : #(List(Container), Place, List(Container)) =
+                 continued : List(OpenContainer))
+    : #(List(OpenContainer), Place, List(OpenContainer)) =
     match outermostFirst {
         container :: inner when !isBlankAt(line, place) ->
             match continuation(container, line, place) {
@@ -729,7 +776,7 @@ fn continuedFrom(outermostFirst : List(Container),
 // one column of a space or a tab after it, as CommonMark 0.31 has them, or
 // an item's columns. The document and a list continue at every line, and a
 // list's items decide.
-fn continuation(container : Container, line : Line, place : Place) : Option(Place) =
+fn continuation(container : OpenContainer, line : Line, place : Place) : Option(Place) =
     match container {
         QuoteOpen(_) ->
             if indentAt(place) < 4 && firstByte(line, place) == Some(rightAngle) then
@@ -747,10 +794,10 @@ fn continuation(container : Container, line : Line, place : Place) : Option(Plac
 // `columns`; and those it leaves, the outermost first. It continues a list,
 // and an item that holds something, a block open in it among that, and no
 // quote.
-fn blankContinued(outermostFirst : List(Container),
+fn blankContinued(outermostFirst : List(OpenContainer),
                   tip : Option(Leaf),
-                  continued : List(Container),
-                  columns : Int) : #(List(Container), Int, List(Container)) =
+                  continued : List(OpenContainer),
+                  columns : Int) : #(List(OpenContainer), Int, List(OpenContainer)) =
     match outermostFirst {
         (ItemOpen(columns = own, =filled) as item) :: inner when filled
             || !List.isEmpty(inner)
@@ -779,7 +826,7 @@ fn isLazy(line : Line, place : Place) : Bool =
 
 // The stack with the open block closed, then each container the line
 // leaves, the innermost first.
-fn leftClosed(stack : Stack, tip : Option(Leaf), left : List(Container)) : Stack =
+fn leftClosed(stack : Stack, tip : Option(Leaf), left : List(OpenContainer)) : Stack =
     List.foldLeft(left,
                   tipClosed(Stack(..stack,
                                   innermostFirst = List.reverse(left) <> stack.innermostFirst),
@@ -807,10 +854,23 @@ fn leavesClosed(stack : Stack, closed : List(#(Int, Block))) : Stack =
 fn leafClosed(stack : Stack, number : Int, block : Block) : Stack = {
     let held = blockHeld(stack, block);
     match stack.keeping {
-        KeepLeaves -> Stack(..held, leaves = #(number, block) :: held.leaves)
-      | KeepBlocks -> held
+        KeepLeaves -> {
+            let leaf = Located(line = number, =block, within = containersOf(stack.innermostFirst));
+            Stack(..held, leaves = leaf :: held.leaves)
+        }
+      | KeepBlocks ->
+            held
     }
 }
+
+// Report Appendix G.2: the quotes and the items among the containers open,
+// the outermost first.
+fn containersOf(innermostFirst : List(OpenContainer)) : List(Container) =
+    List.foldLeft(innermostFirst, [], fn(inner, container) = match container {
+        QuoteOpen(_) -> InQuote :: inner
+      | ItemOpen() -> InItem :: inner
+      | _ -> inner
+    })
 
 // The innermost container closed, as a block of the one around it, or an
 // item of its list.
@@ -842,7 +902,7 @@ fn blockHeld(stack : Stack, block : Block) : Stack =
             fault("the document is open while the lines are read")
     }
 
-fn withBlock(container : Container, block : Block, keeping : Keeping) : Container =
+fn withBlock(container : OpenContainer, block : Block, keeping : Keeping) : OpenContainer =
     match #(container, keeping) {
         #(ItemOpen(=columns, =blocks), KeepBlocks) ->
             ItemOpen(=columns, filled = true, blocks = block :: blocks)
@@ -859,7 +919,7 @@ fn withBlock(container : Container, block : Block, keeping : Keeping) : Containe
     }
 
 // The container opened inside the innermost, which then holds something.
-fn opened(stack : Stack, container : Container) : Stack =
+fn opened(stack : Stack, container : OpenContainer) : Stack =
     match stack.innermostFirst {
         ItemOpen(=columns, =blocks) :: outer ->
             Stack(..stack,
@@ -4443,15 +4503,20 @@ let locatedHeadings =
     Test.Case(name = "a heading is located at its first line",
               run = fn() =
                   Test.equal(located("\n# A\nOne\ntwo\n==="),
-                             [#(2, Heading(level = 1, text = [Text("A")])),
-                              #(3, Heading(level = 1, text = [Text("One two")]))]))
+                             [Located(line = 2,
+                                      block = Heading(level = 1, text = [Text("A")]),
+                                      within = []),
+                              Located(line = 3,
+                                      block = Heading(level = 1, text = [Text("One two")]),
+                                      within = [])]))
 
 // report Appendix G.2
 let locatedParagraphs =
     Test.Case(name = "a paragraph is located at its first line",
               run = fn() =
                   Test.equal(located("a\nb\nc\n\n\nd"),
-                             [#(1, Paragraph([Text("a b c")])), #(6, Paragraph([Text("d")]))]))
+                             [Located(line = 1, block = Paragraph([Text("a b c")]), within = []),
+                              Located(line = 6, block = Paragraph([Text("d")]), within = [])]))
 
 // report Appendix G.2: a fenced block's number is its code's first line, or
 // its fence's where it has no code, and an indented block's its first line
@@ -4459,10 +4524,14 @@ let locatedCode =
     Test.Case(name = "a code block is located at its code's first line",
               run = fn() =
                   Test.equal(located("```ern\ncode\n\nmore\n```\n```\n```\n\n    x\n\n    y\nz"),
-                             [#(2, Code(info = "ern", lines = ["code", "", "more"])),
-                              #(6, Code(info = "", lines = [])),
-                              #(9, Code(info = "", lines = ["x", "", "y"])),
-                              #(12, Paragraph([Text("z")]))]))
+                             [Located(line = 2,
+                                      block = Code(info = "ern", lines = ["code", "", "more"]),
+                                      within = []),
+                              Located(line = 6, block = Code(info = "", lines = []), within = []),
+                              Located(line = 9,
+                                      block = Code(info = "", lines = ["x", "", "y"]),
+                                      within = []),
+                              Located(line = 12, block = Paragraph([Text("z")]), within = [])]))
 
 // report Appendix G.2
 let locatedOthers =
@@ -4478,14 +4547,15 @@ let locatedOthers =
                                          <> "| 1 |\n"
                                          <> "***\n"
                                          <> "end"),
-                             [#(1, Raw(["<div>", "x", "</div>"])),
-                              #(5, Raw(["<!-- a", "", "b -->"])),
-                              #(8,
-                                Table(columns = [Column(text = [Text("h")],
-                                                        alignment = LeftAligned)],
-                                      rows = [[[Text("1")]]])),
-                              #(11, Rule),
-                              #(12, Paragraph([Text("end")]))]))
+                             [Located(line = 1, block = Raw(["<div>", "x", "</div>"]), within = []),
+                              Located(line = 5, block = Raw(["<!-- a", "", "b -->"]), within = []),
+                              Located(line = 8,
+                                      block = Table(columns = [Column(text = [Text("h")],
+                                                                      alignment = LeftAligned)],
+                                                    rows = [[[Text("1")]]]),
+                                      within = []),
+                              Located(line = 11, block = Rule, within = []),
+                              Located(line = 12, block = Paragraph([Text("end")]), within = [])]))
 
 // report Appendix G.2: a table under a paragraph's line is located at that
 // line, in a quote and a list item too
@@ -4504,11 +4574,12 @@ let locatedTablesUnderLines =
                                                   <> "  e\n"
                                                   <> "  | j |\n"
                                                   <> "  | - |"),
-                                      fn(#(number, _)) = number),
+                                      fn(found) = found.line),
                              [1, 3, 7, 8, 11, 13]))
 
 // report Appendix G.2: a block in a quote or a list item is located at its
-// own line, an item's first at its marker's
+// own line, an item's first at its marker's, and within the quotes and the
+// items it stands in, the outermost first
 let locatedInside =
     Test.Case(name = "a block in a quote or a list item is located at its own line",
               run = fn() =
@@ -4521,14 +4592,59 @@ let locatedInside =
                                          <> "- three\n"
                                          <> "  - nested\n\n"
                                          <> "    more"),
-                             [#(1, Heading(level = 1, text = [Text("H")])),
-                              #(2, Paragraph([Text("a")])),
-                              #(4, Paragraph([Text("b")])),
-                              #(6, Paragraph([Text("one")])),
-                              #(8, Paragraph([Text("two")])),
-                              #(9, Paragraph([Text("three")])),
-                              #(10, Paragraph([Text("nested")])),
-                              #(12, Paragraph([Text("more")]))]))
+                             [Located(line = 1,
+                                      block = Heading(level = 1, text = [Text("H")]),
+                                      within = [InQuote]),
+                              Located(line = 2, block = Paragraph([Text("a")]), within = [InQuote]),
+                              Located(line = 4, block = Paragraph([Text("b")]), within = [InQuote]),
+                              Located(line = 6,
+                                      block = Paragraph([Text("one")]),
+                                      within = [InItem]),
+                              Located(line = 8,
+                                      block = Paragraph([Text("two")]),
+                                      within = [InItem]),
+                              Located(line = 9,
+                                      block = Paragraph([Text("three")]),
+                                      within = [InItem]),
+                              Located(line = 10,
+                                      block = Paragraph([Text("nested")]),
+                                      within = [InItem, InItem]),
+                              Located(line = 12,
+                                      block = Paragraph([Text("more")]),
+                                      within = [InItem, InItem])]))
+
+// report Appendix G.2: a block stands in every quote and item open where it
+// begins, in their order, whether it ends at a blank line, a line that
+// leaves them or the text's end, and in none that has ended before it
+let locatedWithin =
+    Test.Case(name = "a block is within the quotes and the items it stands in, outermost first",
+              run = fn() = {
+                  let text =
+                      "- a\n"
+                          <> "  > - # B\n"
+                          <> "  >   ```\n"
+                          <> "  >   c\n"
+                          <> "  >   ```\n"
+                          <> "  > ---\n"
+                          <> "- | d |\n"
+                          <> "  | - |\n"
+                          <> "<!-- e -->\n"
+                          <> "> 1. f\n"
+                          <> "# G\n"
+                          <> ">     h\n"
+                          <> "i";
+                  Test.equal(List.map(located(text), fn(found) = #(found.line, found.within)),
+                             [#(1, [InItem]),
+                              #(2, [InItem, InQuote, InItem]),
+                              #(4, [InItem, InQuote, InItem]),
+                              #(6, [InItem, InQuote]),
+                              #(7, [InItem]),
+                              #(9, []),
+                              #(10, [InQuote, InItem]),
+                              #(11, []),
+                              #(12, [InQuote]),
+                              #(13, [])])
+              })
 
 // report Appendix G.2: a lazy line is its paragraph's, which keeps its first
 // line
@@ -4536,9 +4652,13 @@ let locatedLazily =
     Test.Case(name = "a lazy line leaves its paragraph at its first line",
               run = fn() =
                   Test.equal(located("- a\nlazy\n\n> b\nlazier\n\nc"),
-                             [#(1, Paragraph([Text("a lazy")])),
-                              #(4, Paragraph([Text("b lazier")])),
-                              #(7, Paragraph([Text("c")]))]))
+                             [Located(line = 1,
+                                      block = Paragraph([Text("a lazy")]),
+                                      within = [InItem]),
+                              Located(line = 4,
+                                      block = Paragraph([Text("b lazier")]),
+                                      within = [InQuote]),
+                              Located(line = 7, block = Paragraph([Text("c")]), within = [])]))
 
 // report Appendix G.2: a carriage return before a carriage return and a
 // line feed ends a line of its own. A regression test: the two returns and
@@ -4548,8 +4668,10 @@ let returnBeforeReturn =
               run = fn() =
                   Test.equal(#(parse("a\r\r\nb"), located("# a\r\r\nb")),
                              #([Paragraph([Text("a")]), Paragraph([Text("b")])],
-                               [#(1, Heading(level = 1, text = [Text("a")])),
-                                #(3, Paragraph([Text("b")]))])))
+                               [Located(line = 1,
+                                        block = Heading(level = 1, text = [Text("a")]),
+                                        within = []),
+                                Located(line = 3, block = Paragraph([Text("b")]), within = [])])))
 
 // report Appendix G.2: a byte-order mark at the start of the text is
 // passed over, and the line it stands on is the first. A regression test:
@@ -4558,8 +4680,10 @@ let byteOrderMark =
     Test.Case(name = "a byte-order mark at the start is passed over",
               run = fn() =
                   Test.equal(#(located("\u{FEFF}# Title\nText"), parse("a\n\u{FEFF}b")),
-                             #([#(1, Heading(level = 1, text = [Text("Title")])),
-                                #(2, Paragraph([Text("Text")]))],
+                             #([Located(line = 1,
+                                        block = Heading(level = 1, text = [Text("Title")]),
+                                        within = []),
+                                Located(line = 2, block = Paragraph([Text("Text")]), within = [])],
                                [Paragraph([Text("a \u{FEFF}b")])])))
 
 // report Appendix G.2: a line ends in a line feed, a carriage return, or
@@ -4568,10 +4692,12 @@ let locatedLineEnds =
     Test.Case(name = "a line ending in a carriage return is counted as one",
               run = fn() =
                   Test.equal(located("a\r\nb\r\n\r\n# c\rd\r\re"),
-                             [#(1, Paragraph([Text("a b")])),
-                              #(4, Heading(level = 1, text = [Text("c")])),
-                              #(5, Paragraph([Text("d")])),
-                              #(7, Paragraph([Text("e")]))]))
+                             [Located(line = 1, block = Paragraph([Text("a b")]), within = []),
+                              Located(line = 4,
+                                      block = Heading(level = 1, text = [Text("c")]),
+                                      within = []),
+                              Located(line = 5, block = Paragraph([Text("d")]), within = []),
+                              Located(line = 7, block = Paragraph([Text("e")]), within = [])]))
 
 // report Appendix G.2: `located` answers the blocks of `parse`'s answer that
 // hold no block, in order
@@ -4595,8 +4721,7 @@ let locatedLeaves =
                 <> "<div>\n"
                 <> "</div>";
         let found = located(text);
-        Test.equal(#(List.map(found, fn(#(_, block)) = block),
-                     List.map(found, fn(#(number, _)) = number)),
+        Test.equal(#(List.map(found, fn(leaf) = leaf.block), List.map(found, fn(leaf) = leaf.line)),
                    #(List.flatMap(parse(text), leavesOf), [1, 3, 5, 8, 11, 12, 13, 15, 18, 19]))
     })
 

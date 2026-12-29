@@ -12,7 +12,9 @@
 %% checked against the build of `ern` that wrote it, the interfaces it was
 %% compiled against and the standard library the node holds, and a module
 %% of a cycle among them refused (§4.1), and one that hides a library's
-%% module another library depends on (§11.1).
+%% module another library depends on (§11.1). What refuses one is said as
+%% `ern run` says it, by the functions that say it there (ern_build), a
+%% job's refusal answered as `Invalid(text)` (load/1).
 %%
 %% Each module becomes a unit of the node's (§11.2): the node's own where
 %% the node holds that very code under its Erlang name and each module it
@@ -57,6 +59,7 @@
 
 -include_lib("checker/include/ern_types.hrl").
 -include_lib("checker/include/ern_canonical.hrl").
+-include_lib("builder/include/ern_build.hrl").
 
 %% A module of the load as its compiled form gives it: its namespace, the
 %% file it was read from, its bytes, its interface chunk (ern_interface)
@@ -84,7 +87,8 @@ load({'Path', Path}) ->
             false -> ern_rt:in_load_turn(Load)
         end
     catch
-        throw:{refused, Error} -> {'Left', Error}
+        throw:{refused, Error} -> {'Left', Error};
+        throw:{cli_error, Text} -> {'Left', ern_io:invalid(Text)}
     end.
 
 %% Report §8.6: the load's reading of its files, its placing and its load
@@ -130,20 +134,26 @@ cannot(#found{namespace = Namespace}, Reason) ->
 %% is `NotAFile` (found/2); a module of the reach is found where a
 %% regular file stands (compiled_file/2). Report §11.9: a module at a named
 %% package's namespace outside that package's build, and one in a named
-%% package's build at another namespace, is `Invalid`.
+%% package's build at another namespace, is `Invalid(text)`. A module that
+%% hides a library's is refused before the interfaces are compared, as `ern
+%% run` refuses it in place of a module compiled against another interface.
 reach(Path, Given) ->
     names_a_file(Path) orelse refuse('NotFound'),
     File = ern_job:absolute(unicode:characters_to_list(Path)),
-    #found{namespace = Namespace} = Module = found(File, any),
-    Root = root(File, Namespace),
-    ern_build:form_out_of_place(File, Namespace, Given) =:= none orelse refuse('Invalid'),
+    #found{namespace = Namespace} = Module = found(File, given),
+    Root = ern_build:placed_root(unicode:characters_to_list(Path), Namespace),
+    not_refused(ern_build:form_out_of_place(File, Namespace, Given)),
     LoadPath = ern_build:with_root(Root, Given),
     {Order, _} = with_dependencies(Module, LoadPath, [Namespace], {[], #{Namespace => Module}}),
     Reach = lists:reverse(Order),
-    lists:foreach(fun(Found) -> same_interfaces(Found, Reach) end, Reach),
     Libraries = ern_tree:libraries(),
     lists:foreach(fun(Found) -> not_hiding(Found, Libraries, Given) end, Reach),
+    lists:foreach(fun(Found) -> same_interfaces(Found, Reach) end, Reach),
     Reach.
+
+%% A refusal of the build's, where there is one.
+not_refused(none) -> ok;
+not_refused(Refusal) -> ern_job:fail(Refusal).
 
 names_a_file(Path) ->
     case file:read_file_info(Path, [raw]) of
@@ -154,48 +164,48 @@ names_a_file(Path) ->
 %% Appendix E.28, report §11.1: a module of the load at the namespace of a
 %% library's module on which a module of a library or of a named package of
 %% the load path Given depends, its source outside that library's source
-%% root, is `Invalid` (ern_build:form_hiding/5); E.28 names no other module
-%% that depends on it.
+%% root, is `Invalid(text)` (ern_build:form_hiding/5); E.28 names no other
+%% module that depends on it.
 not_hiding(#found{file = File, chunk = Chunk}, Libraries, Given) ->
-    ern_build:form_hiding(File, Chunk, Libraries, Given, fun() -> [] end) =:= none
-        orelse refuse('Invalid').
-
-%% Report §11.2: the directory a module's namespace descends from, the
-%% file at the path its namespace names under it, each directory between
-%% them of §11.1's path shape; a file elsewhere is no `.erc` of its module.
-root(File, Namespace) ->
-    Root = ern_job:root_of(File, Namespace),
-    Relative = ern_namespace:module_path(Namespace) ++ ".erc",
-    ern_job:relative(File, Root) =:= Relative
-        andalso lists:all(fun ern_namespace:is_component/1,
-                          filename:split(filename:rootname(Relative)))
-        orelse refuse('Invalid'),
-    Root.
+    not_refused(ern_build:form_hiding(File, Chunk, Libraries, Given, fun() -> [] end)).
 
 %% Module's dependencies, each found on the load path and its own
 %% dependencies before it, in Order, the last first; Seen by namespace.
 %% Waiting are the modules whose dependencies are being found, Module
 %% first. Appendix E.28, report §4.1, §11.1: a dependency among them uses
-%% itself through the modules between, a cycle, and is `Invalid`.
+%% itself through the modules between, a cycle, and is `Invalid(text)`.
 with_dependencies(#found{chunk = #{deps := Dependencies}} = Module, LoadPath, Waiting,
                   {Order, Seen}) ->
     {Order1, Seen1} =
         lists:foldl(fun({Dependency, _}, {AccOrder, AccSeen}) ->
                             case lists:member(Dependency, Waiting) of
-                                true -> refuse('Invalid');
+                                true -> ern_job:fail(cycle(Dependency, Waiting, AccSeen));
                                 false when is_map_key(Dependency, AccSeen) -> {AccOrder, AccSeen};
                                 false ->
-                                    Found = found(compiled_file(Dependency, LoadPath), Dependency),
+                                    Found = found(compiled_file(Dependency, LoadPath),
+                                                  {used, Dependency}),
                                     with_dependencies(Found, LoadPath, [Dependency | Waiting],
                                                       {AccOrder, AccSeen#{Dependency => Found}})
                             end
                     end, {Order, Seen}, Dependencies),
     {[Module | Order1], Seen1}.
 
+%% Report §4.1, §11.1: the modules between a module and its own use, as `ern
+%% run` refuses a cycle, by the file each was read from
+%% (ern_build:module_cycle/3).
+cycle(Namespace, Waiting, Seen) ->
+    Between = lists:takewhile(fun(User) -> User =/= Namespace end, Waiting),
+    Member = fun(Used) ->
+                 #{Used := #found{file = File, chunk = #{deps := Dependencies}}} = Seen,
+                 #taken_form{namespace = Used, file = File,
+                             uses = [Dependency || {Dependency, _} <- Dependencies]}
+             end,
+    ern_build:module_cycle([Namespace | Between], Member, {none, ern_build:load_path()}).
+
 %% Report §11.2: a module's compiled form found by its namespace on the
 %% load path, the first root that holds it, and report §11.9: a named
-%% package's under its build, one found under another root `Invalid`, as a
-%% file that holds another module is (Appendix E.28,
+%% package's under its build, one found under another root `Invalid(text)`,
+%% as a file that holds another module is (Appendix E.28,
 %% ern_build:found_out_of_place/4); one the load path lacks is `NotFound`.
 compiled_file(Namespace, LoadPath) ->
     Path = ern_namespace:module_path(Namespace),
@@ -204,52 +214,77 @@ compiled_file(Namespace, LoadPath) ->
     case [{Dir, Found} || Dir <- Roots, Found <- [filename:join(Dir, Relative)],
                           filelib:is_regular(Found)] of
         [{Dir, Found} | _] ->
-            ern_build:found_out_of_place(Dir, Found, Namespace, LoadPath) =:= none
-                orelse refuse('Invalid'),
+            not_refused(ern_build:found_out_of_place(Dir, Found, Namespace, LoadPath)),
             Found;
         [] ->
             refuse('NotFound')
     end.
 
-%% Appendix E.28: a compiled form read, of the namespace Expected or of
-%% any: a file of this `ern`, whose interface and forms it can read, the
-%% interface's records of their kinds (ern_build:interface_chunk/1), and
-%% which this build of `ern` wrote (§11.1), which holds that namespace,
-%% each of its definitions its hash, compiled against the standard
-%% library the node holds, and whose code the host will load as the
-%% module's unit (§11), asked here and not at the load, which may make the
-%% unit from its forms instead (place/2); else `Invalid`. The file is read
-%% and refused as `hashes` reads one (ern_code:compiled_read/1).
+%% Appendix E.28: a compiled form read, the file the load was given,
+%% `given`, or the one found for a module a module uses, `{used,
+%% Namespace}`, which holds that module: a file of this `ern`, whose
+%% interface and forms it can read, the interface's records of their kinds
+%% (ern_build:interface_chunk/1), and which this build of `ern` wrote
+%% (§11.1), each of its definitions its hash, compiled against the standard
+%% library the node holds, and whose code the host will load as the module's
+%% unit (§11), asked here and not at the load, which may make the unit from
+%% its forms instead (place/2); else `Invalid(text)`. The file is read as
+%% `hashes` reads one (ern_code_file:read/2).
 found(File, Expected) ->
-    Beam = case ern_code:compiled_read(unicode:characters_to_binary(File)) of
+    Named = ern_job:shown(File),
+    How = case Expected of
+              given -> given;
+              {used, _} -> used
+          end,
+    Beam = case ern_code_file:read(unicode:characters_to_binary(File), Named) of
                {ok, Bytes} -> Bytes;
                {error, Error} -> refuse(Error)
            end,
-    case {ern_build:interface_chunk(Beam), ern_canonical:read(Beam)} of
-        {{ok, #{interface := #interface{namespace = Namespace}} = Chunk},
-         {ok, #recorded{definitions = Definitions} = Recorded}}
-          when Expected =:= any; Expected =:= Namespace ->
-            maps:get(compiler, Chunk, none) =:= ern_build:compiler_build()
-                andalso ern_canonical:is_verified(Definitions)
-                andalso lists:member(maps:get(stdlib, Chunk, none),
-                                     [none, ern_prelude:stdlib_hash()])
+    case ern_build:interface_chunk(Beam) of
+        {ok, #{interface := #interface{namespace = Namespace}} = Chunk} ->
+            holds(File, Namespace, Expected),
+            ern_build:same_build(File, Chunk),
+            Recorded = recorded(Beam),
+            ern_build:same_stdlib(Namespace, Chunk),
+            Recorded =/= none
                 andalso ern_chunk:is_loadable(ern_namespace:erlang_module(Namespace), Beam)
-                orelse refuse('Invalid'),
+                orelse ern_job:fail(ern_build:no_module(Named, How)),
             #found{namespace = Namespace, file = File, beam = Beam, chunk = Chunk,
                    recorded = Recorded};
-        _ ->
-            refuse('Invalid')
+        {error, _} ->
+            ern_job:fail(ern_build:unread_form(Named, Beam, How))
+    end.
+
+%% Report §11.2: a file found at a module's path holds that module.
+holds(File, Held, {used, Namespace}) when Held =/= Namespace ->
+    ern_job:fail(ern_build:held_another(File, Held, Namespace, rebuild));
+holds(_, _, _) ->
+    ok.
+
+%% What a compiled form records of its definitions, each its hash; none
+%% where it does not read or one is not.
+recorded(Beam) ->
+    case ern_canonical:read(Beam) of
+        {ok, #recorded{definitions = Definitions} = Recorded} ->
+            case ern_canonical:is_verified(Definitions) of
+                true -> Recorded;
+                false -> none
+            end;
+        {error, _} ->
+            none
     end.
 
 %% Report §11.2: a module compiled against another interface of a module
-%% it uses than the one the load found is `Invalid`, as `ern run` refuses
-%% one before anything runs.
-same_interfaces(#found{chunk = #{deps := Dependencies}}, Reach) ->
+%% it uses than the one the load found is `Invalid(text)`, as `ern run`
+%% refuses one before anything runs.
+same_interfaces(#found{namespace = User, chunk = #{deps := Dependencies}}, Reach) ->
     lists:foreach(fun({Dependency, Hash}) ->
                           [#found{chunk = #{interface := Interface}}] =
                               [Found || #found{namespace = Namespace} = Found <- Reach,
                                         Namespace =:= Dependency],
-                          ern_interface:hash(Interface) =:= Hash orelse refuse('Invalid')
+                          ern_interface:hash(Interface) =:= Hash
+                              orelse ern_job:fail(ern_build:against_another(
+                                                    User, ern_namespace:text(Dependency)))
                   end, Dependencies).
 
 %%
