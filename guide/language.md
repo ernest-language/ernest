@@ -3486,6 +3486,8 @@ A segment's specifiers follow its `:`, joined with `-`. `size(N)` is the segment
 
 A segment without specifiers is `int` of size 8, which is why `<<0, 1, 2>>` is three bytes. `int` binds to `Int`, `float` to `Float`, the `utf` forms to `Char`, `bytes` to `Bytes`.
 
+A word stands in a `utf` segment as a string literal, which is its characters one after another: `<<"HTTP/":utf8, rest:bytes>>` matches a value that begins with `HTTP/`, and `<<"HTTP/":utf8, version:bytes>>` builds one. Text that the program computes goes in as its bytes, `String.toUtf8(name):bytes`.
+
 In a pattern, `size(bodySize)` may name a variable bound by an earlier segment. A `match` over bitstrings ends with a clause that takes anything, as `parseFrame` does, since the compiler does not decide whether bitstring patterns cover every `Bytes` value.
 
 A bitstring's total width is a whole number of bytes. A value that does not fit the width of its segment fails to match in a pattern, and faults when it is built. Report §5.11 has the rest of the rules.

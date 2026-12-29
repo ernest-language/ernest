@@ -5684,6 +5684,39 @@ example.ern:3:11: [complex-segment-pattern] a segment pattern is a variable, `_`
   |           ^^^
 ```
 
+### `type-mismatch`: A string in a segment that is no `utf` segment (§5.11, §11.5)
+
+```ernest-rejected
+fn version(line : Bytes) : Option(Bytes) =
+    match line {
+        <<"HTTP/", version:bytes>> -> Some(version)
+      | _ -> None
+    }
+```
+
+```console
+$ ern build example.ern
+example.ern:3:11: [type-mismatch] an `int` segment: expected Int, found String
+2 |     match line {
+3 |         <<"HTTP/", version:bytes>> -> Some(version)
+  |           ^^^^^^^
+  | = help: write `"HTTP/":utf8`
+```
+
+### `type-mismatch`: A computed string in a segment (§5.11, §11.5)
+
+```ernest-rejected
+fn greeting(name : String) : Bytes = <<"hello ":utf8, name:utf8>>
+```
+
+```console
+$ ern build example.ern
+example.ern:1:55: [type-mismatch] a `utf8` segment: expected Char, found String
+1 | fn greeting(name : String) : Bytes = <<"hello ":utf8, name:utf8>>
+  |                                                       ^^^^
+  | = help: write `String.toUtf8(name):bytes`
+```
+
 ### `type-mismatch`: A size that is no Int (§5.11)
 
 ```ernest-rejected

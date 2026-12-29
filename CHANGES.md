@@ -6,8 +6,13 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 What changed:
 
+### The language and the report
+
+- A string literal in a `utf` segment of a bitstring, standing for its characters. `<<"HTTP/":utf8, rest:bytes>>` matches a value that begins with the five bytes of `HTTP/`, and `<<"HTTP/":utf8, version:bytes>>` builds one, where a program wrote a segment for each character: §5.11.
+
 ### The compiler and the shell
 
+- A string or a character literal in a segment that is no `utf` segment helped with ``write `"HTTP/":utf8` ``, and a computed `String` in a segment with ``write `String.toUtf8(name):bytes` ``. Both had no help: §11.5.
 - An integer literal that is the cause of an `Int` against a `Float` named in the help, wherever in the definition it stands, alone or in a tuple. For `List.foldLeft(items, 0, fn(sum, item) = sum + item.price)` it is ``help: `0` fixes the type as Int: write `0.0` ``, where there was no help, or `Int.toFloat(...)`, which mended nothing. It is named only where no `Float` then stands where the definition needs an `Int`: §11.5.
 - A list whose rows each leave a type open, as `None` and `[]` do, checked in time that grows with the rows, 10,000 in 0.07 s, where it took 3.5 s: §3.3.
 

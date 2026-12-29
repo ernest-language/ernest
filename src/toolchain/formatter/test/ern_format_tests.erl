@@ -138,6 +138,17 @@ several_positional_patterns_test() ->
 specifiers_together_test() ->
     fixed(["fn f(x) =", "    <<x:int-big>>"]).
 
+%% report §11.6, §5.11: a string literal in a segment stays as written, its
+%% escapes, its specifiers and its parentheses with it, in a pattern and in
+%% a construction
+string_segment_test() ->
+    fixed(["fn f(b) =",
+           "    match b {",
+           "        <<\"HTTP/\":utf8, rest:bytes>> -> rest",
+           "      | <<\"\\r\\n\":utf16-little, (\"a\\u{FEFF}\"):utf8, \"\":utf8>> -> b",
+           "      | _ -> <<\"HTTP/\":utf8, (\"\\t\"):utf32, 1>>",
+           "    }"]).
+
 %% report §11.6, §5.7: the parentheses around a pipe's stage, which make no
 %% node, and a foreign type whose parameters share a name stay as written.
 %% Regression tests, of crashes the programs generated from Appendix A found

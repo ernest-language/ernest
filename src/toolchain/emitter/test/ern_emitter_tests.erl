@@ -5393,6 +5393,76 @@ bitstrings_test() ->
     ?assertEqual(<<"0 1 65 66 \n1: 65 | 66 \nnone\né\n1:15 2:10 \n63 192 0 0 255 2 1 \n2 \nno\n"
                    "104 105 52 \n"/utf8>>, Output).
 
+%% report §5.11: a string literal in a `utf` segment builds the bytes of its
+%% characters in each form, one outside ASCII and one outside the BMP among
+%% them, escapes too, and a pattern takes those bytes and no others
+string_segment_bytes_test() ->
+    Chars = [$h, $\r, $\n, 16#FEFF, 16#E9, 16#1F600],
+    [begin
+         Segment = "\"h\\r\\n\\u{FEFF}é😀\":" ++ Specs,
+         {ok, Output} = ern_program:run(
+             "fn built() : Bytes = <<1, " ++ Segment ++ ", 2>>\n"
+             "fn unread(b : Bytes) : Option(Bytes) = match b {\n"
+             "    <<" ++ Segment ++ ", rest:bytes>> -> Some(rest)\n"
+             "  | _ -> None\n"
+             "}\n"
+             "export fn main() : Unit = {\n"
+             "    let b = built();\n"
+             "    Io.println(Io.show(b));\n"
+             "    Io.println(Io.show(#(unread(Bytes.drop(b, 1)), unread(b),"
+             " unread(Bytes.slice(b, 1, Bytes.size(b) - 3)))))\n"
+             "}\n"),
+         Encoded = unicode:characters_to_binary(Chars, unicode, Encoding),
+         Bytes = [integer_to_list(Byte) || <<Byte>> <= <<1, Encoded/binary, 2>>],
+         ?assertEqual({Specs, iolist_to_binary(["<<", lists:join(", ", Bytes), ">>\n"
+                                                "#(Some(<<2>>), None, None)\n"])},
+                      {Specs, Output})
+     end || {Specs, Encoding} <- [{"utf8", utf8}, {"utf16", utf16},
+                                  {"utf16-little", {utf16, little}}, {"utf32", utf32},
+                                  {"utf32-little", {utf32, little}}]].
+
+%% report §5.11: an empty string literal in a segment is no byte, alone and
+%% beside others, and a pattern of strings alone takes the whole value or
+%% does not match
+string_segments_whole_test() ->
+    {ok, Output} = ern_program:run(
+        "fn whole(b : Bytes) : String = match b {\n"
+        "    <<\"\":utf8>> -> \"empty\"\n"
+        "  | <<\"ab\":utf8>> -> \"ab\"\n"
+        "  | <<(\"ab\"):utf8, \"\":utf32, 'c':utf8>> -> \"abc\"\n"
+        "  | _ -> \"other\"\n"
+        "}\n"
+        "export fn main() : Unit = {\n"
+        "    Io.println(Io.show(#(<<\"\":utf8>>, <<1, \"\":utf16, 2>>, <<(\"a\"):utf8>>)));\n"
+        "    Io.println(Io.show(List.map([\"\", \"ab\", \"abc\", \"a\", \"abd\", \"abcd\"],"
+        " fn(text) = whole(String.toUtf8(text)))))\n"
+        "}\n"),
+    ?assertEqual(<<"#(<<>>, <<1, 2>>, <<97>>)\n"
+                   "[\"empty\", \"ab\", \"abc\", \"other\", \"other\", \"other\"]\n">>, Output).
+
+%% report §5.11, §5.9: a string literal in a pattern beside a segment whose
+%% size an earlier one binds, in each alternative of a clause, and in the
+%% clauses of a `match` in turn
+string_segments_in_clauses_test() ->
+    {ok, Output} = ern_program:run(
+        "fn request(b : Bytes) : String = match b {\n"
+        "    <<\"GET \":utf8, rest:bytes>> or <<\"HEAD \":utf8, rest:bytes>> ->"
+        " \"read \" <> Io.show(rest)\n"
+        "  | <<\"POST \":utf8, rest:bytes>> -> \"write \" <> Io.show(rest)\n"
+        "  | <<size, \"é=\":utf8, value:size(size)-bytes, \";\":utf8, rest:bytes>> ->"
+        " Io.show(#(value, rest))\n"
+        "  | _ -> \"none\"\n"
+        "}\n"
+        "fn field(value : Bytes) : Bytes = {\n"
+        "    let size = Bytes.size(value);\n"
+        "    <<size, \"é=\":utf8, value:size(size)-bytes, \";\":utf8>>\n"
+        "}\n"
+        "export fn main() : Unit =\n"
+        "    List.forEach([<<\"GET /\":utf8>>, <<\"HEAD /\":utf8>>, <<\"POST /\":utf8>>,"
+        " <<field(<<7, 8>>):bytes, 9>>, <<\"PUT /\":utf8>>],"
+        " fn(b) = Io.println(request(b)))\n"),
+    ?assertEqual(<<"read <<47>>\nread <<47>>\nwrite <<47>>\n#(<<7, 8>>, <<9>>)\nnone\n">>, Output).
+
 %% report §5.11: a computed value that does not fit its width faults
 %% with segment overflow, an Int, a Float, a Bytes of another size, the
 %% cause saying what did not fit; a dynamic size that leaves the count

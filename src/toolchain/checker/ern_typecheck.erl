@@ -7481,10 +7481,18 @@ infer(#e_list{elements = Elements} = Expr, Env) ->
 infer(#e_bitstring{span = Span, segments = Segments} = Expr, Env) ->
     %% report §5.11; §5.2: an element is a place
     Check = fun(#bit_segment{value = Value} = Segment, Acc) ->
-                Place = #place{outcome = "so the bitstring is never made"},
-                bit_segment(Segment, construct, placed(Value, Place, Acc))
+                case character_segments(Segment) of
+                    {ok, Characters} ->
+                        {Characters, Acc};
+                    none ->
+                        Place = #place{outcome = "so the bitstring is never made"},
+                        {TypedSegment, Acc1} =
+                            bit_segment(Segment, construct, placed(Value, Place, Acc)),
+                        {[TypedSegment], Acc1}
+                end
             end,
-    {TypedSegments, Env1} = lists:mapfoldl(Check, Env, Segments),
+    {Typed, Env1} = lists:mapfoldl(Check, Env, Segments),
+    TypedSegments = lists:append(Typed),
     alignment(Span, TypedSegments, "the bitstring"),
     {Expr#e_bitstring{segments = TypedSegments, type = ?BYTES}, ?BYTES, Env1};
 infer(#e_block{span = Span, statements = Statements} = Expr, Env) ->
@@ -7956,6 +7964,16 @@ leaf_rule({named, Rule, Named}, Expr, Expected, Actual, Env) ->
     {named, leaf_rule(Rule, Expr, Expected, Actual, Env), Named};
 leaf_rule({annotated, Rule, Annotated}, Expr, Expected, Actual, Env) ->
     {annotated, leaf_rule(Rule, Expr, Expected, Actual, Env), Annotated};
+leaf_rule({segment, Text, Value}, Expr, Expected, Actual, #env{type_state = TypeState} = Env) ->
+    %% report §5.11: Value is the segment's whole value, of which Expr is a
+    %% leaf; a String's bytes stand in a `bytes` segment
+    case ern_types:resolve(Actual, TypeState) of
+        ?STRING ->
+            {help, Text, called_on(ern_namespace:text(code_name("name", ['String'], toUtf8, Env)),
+                                   Value, ":bytes")};
+        _ ->
+            leaf_rule(Text, Expr, Expected, Actual, Env)
+    end;
 leaf_rule(Text, Expr, Expected, Actual, Env) when is_list(Text) ->
     case leaf_help(Expr, Expected, Actual, Env) of
         undefined -> Text;
@@ -7988,13 +8006,17 @@ leaf_help(Expr, Expected, Actual, #env{type_state = TypeState} = Env) ->
     end.
 
 %% Report §11.5: the help that writes the call of the function Call on the
-%% expression Expr where it is a name and on `...` otherwise.
+%% expression Expr where it is a name and on `...` otherwise, and After
+%% after it.
 called_on(Call, Expr) ->
+    called_on(Call, Expr, "").
+
+called_on(Call, Expr, After) ->
     Argument = case Expr of
                    #e_var{} -> ern_ast:help_text(Expr);
                    _ -> "..."
                end,
-    "write `" ++ Call ++ "(" ++ Argument ++ ")`".
+    "write `" ++ Call ++ "(" ++ Argument ++ ")" ++ After ++ "`".
 
 %% Report §11.5: the help of an Int, the expression Expr or `other`, where
 %% a Float is meant: an integer literal is written as the Float it is, and
@@ -10681,10 +10703,16 @@ infer_pattern(#p_bitstring{span = Span, segments = Segments} = Pattern, Env) ->
     %% report §5.11: each segment pattern in turn, the size expressions in
     %% the scope of the earlier segments' variables
     Infer = fun(Segment, {Earlier, Acc}) ->
-                {TypedSegment, SegmentBindings, Acc1} = bit_pattern(Segment, Earlier, Acc),
-                {TypedSegment, {Earlier ++ SegmentBindings, Acc1}}
+                case character_segments(Segment) of
+                    {ok, Characters} ->
+                        {Characters, {Earlier, Acc}};
+                    none ->
+                        {TypedSegment, SegmentBindings, Acc1} = bit_pattern(Segment, Earlier, Acc),
+                        {[TypedSegment], {Earlier ++ SegmentBindings, Acc1}}
+                end
             end,
-    {TypedSegments, {Bindings, Env1}} = lists:mapfoldl(Infer, {[], Env}, Segments),
+    {Typed, {Bindings, Env1}} = lists:mapfoldl(Infer, {[], Env}, Segments),
+    TypedSegments = lists:append(Typed),
     alignment(Span, TypedSegments, "the pattern"),
     last_sizeless(TypedSegments),
     {Pattern#p_bitstring{segments = TypedSegments, type = ?BYTES}, ?BYTES, Bindings, Env1}.
@@ -10746,6 +10774,27 @@ check_alternative(Alternative, First, Type, Names, Env) ->
         orelse alternatives_differ(ern_ast:span(Alternative), Names, AlternativeNames),
     {TypedAlternative, Env2}.
 
+%% Report §5.11: the typed segments a string literal in a `utf` segment
+%% stands for, one for each of its characters, each with the specifiers
+%% written, so that what reads a typed bitstring meets characters alone;
+%% none for any other segment.
+character_segments(#bit_segment{value = #e_literal{kind = string, value = Text} = Literal}
+                   = Segment) ->
+    Character = Literal#e_literal{kind = char, type = ?CHAR},
+    character_segments(Segment, Text, fun(Char) -> Character#e_literal{value = Char} end);
+character_segments(#bit_segment{value = #p_literal{kind = string, value = Text} = Literal}
+                   = Segment) ->
+    Character = Literal#p_literal{kind = char, type = ?CHAR},
+    character_segments(Segment, Text, fun(Char) -> Character#p_literal{value = Char} end);
+character_segments(_) ->
+    none.
+
+character_segments(#bit_segment{span = Span, specs = Specs} = Segment, Text, CharacterOf) ->
+    case segment_type(spec_of(Span, Specs)) of
+        ?CHAR -> {ok, [Segment#bit_segment{value = CharacterOf(Char)} || <<Char/utf8>> <= Text]};
+        _ -> none
+    end.
+
 %% Report §5.11: a segment's value against its specifiers' type.
 bit_segment(#bit_segment{span = Span, value = SegmentValue, specs = Specs} = Segment,
             construct, Env) ->
@@ -10757,8 +10806,8 @@ bit_segment(#bit_segment{span = Span, value = SegmentValue, specs = Specs} = Seg
         _ -> ok
     end,
     {TypedSpecs, Env1} = check_sizes(Specs, Env),
-    {TypedValue, _, Env2} =
-        check_expr(SegmentValue, segment_type(Spec), segment_rule(Spec), undefined, Env1),
+    {TypedValue, _, Env2} = check_expr(SegmentValue, segment_type(Spec),
+                                       value_rule(SegmentValue, Spec), undefined, Env1),
     {Segment#bit_segment{value = TypedValue, specs = TypedSpecs}, Env2}.
 
 bit_pattern(#bit_segment{span = Span, value = SegmentValue, specs = Specs} = Segment,
@@ -10785,8 +10834,13 @@ bit_pattern(#bit_segment{span = Span, value = SegmentValue, specs = Specs} = Seg
                                           effect_origin = Env#env.effect_origin,
                                           declared_none = Env#env.declared_none}),
     {TypedValue, ValueType, ValueBindings, Env2} = infer_pattern(SegmentValue, Env1),
-    Env3 = unify_at(ern_ast:span(SegmentValue), segment_type(Spec), ValueType, Env2,
-                    pattern_rule(segment_rule(Spec), [], SegmentValue, segment_type(Spec), Env2)),
+    Rule = case utf8_literal_help(SegmentValue, Spec) of
+               undefined ->
+                   pattern_rule(segment_rule(Spec), [], SegmentValue, segment_type(Spec), Env2);
+               Help ->
+                   {help, segment_rule(Spec), Help}
+           end,
+    Env3 = unify_at(ern_ast:span(SegmentValue), segment_type(Spec), ValueType, Env2, Rule),
     {Segment#bit_segment{value = TypedValue, specs = TypedSpecs}, ValueBindings, Env3}.
 
 %% Report §5.11: a literal the compiler sees not fitting a segment of
@@ -10915,10 +10969,33 @@ segment_type(#{kind := float}) -> ?FLOAT;
 segment_type(#{kind := Kind}) when Kind =:= utf8; Kind =:= utf16; Kind =:= utf32 -> ?CHAR;
 segment_type(_) -> ?BYTES.
 
-segment_rule(#{kind := Kind})
-  when Kind =:= int; Kind =:= utf8; Kind =:= utf16; Kind =:= utf32 ->
-    "an `" ++ atom_to_list(Kind) ++ "` segment";
+segment_rule(#{kind := int}) -> "an `int` segment";
 segment_rule(#{kind := Kind}) -> "a `" ++ atom_to_list(Kind) ++ "` segment".
+
+%% Report §11.5, §5.11: the Rule of a mismatch at a segment's value in a
+%% construction: the help of a literal (utf8_literal_help/2), and that of a
+%% value that comes out a String (leaf_rule/5), which a `utf16` or a
+%% `utf32` segment has not, since the bytes it writes are UTF-8's.
+value_rule(Value, #{kind := Kind} = Spec) ->
+    Text = segment_rule(Spec),
+    case utf8_literal_help(Value, Spec) of
+        undefined when Kind =:= utf16; Kind =:= utf32 -> Text;
+        undefined -> {segment, Text, Value};
+        Help -> {help, Text, Help}
+    end.
+
+%% Report §11.5, §5.11: a string or a character literal in a segment that
+%% is no `utf` segment has the help that writes it in a `utf8` segment;
+%% undefined for any other value or pattern of a segment.
+utf8_literal_help(Value, Spec) ->
+    case {Value, segment_type(Spec)} of
+        {_, ?CHAR} -> undefined;
+        {#e_literal{kind = Kind}, _} when Kind =:= string; Kind =:= char ->
+            "write `" ++ ern_ast:help_text(Value) ++ ":utf8`";
+        {#p_literal{kind = Kind}, _} when Kind =:= string; Kind =:= char ->
+            "write `" ++ ern_parser:pattern_text(Value) ++ ":utf8`";
+        _ -> undefined
+    end.
 
 spec_of(Span, Specs) ->
     case ern_bitspec:spec(Specs) of
@@ -12148,7 +12225,9 @@ bound(Expected, Actual, #env{type_state = TypeState} = Env) ->
 %% binds, {pattern, Text, Bound}, which the types printed do not use and
 %% which marks the found type a pattern's (found/1), or
 %% the names a callee's declaration gives the variables of its instance,
-%% {named, Rule, Named}, under which the types print (callee_signature/4).
+%% {named, Rule, Named}, under which the types print (callee_signature/4),
+%% or a segment's whole value, {segment, Text, Value}, which the help of a
+%% String there writes the call on (leaf_rule/5).
 %% Rule may stand in {annotated, Rule, Annotated}, the annotation that fixed
 %% the expected type, which a help writes before any other where a function
 %% that receives is found (annotated_help/5).
@@ -12208,6 +12287,7 @@ rule_parts({named, Rule, Named}) ->
     {Text, Help, Taken, Named};
 rule_parts({help, Text, Help}) -> {Text, Help, [], #{}};
 rule_parts({pattern, Text, Bound}) -> {Text, undefined, Bound, #{}};
+rule_parts({segment, Text, _}) -> {Text, undefined, [], #{}};
 rule_parts(Text) -> {Text, undefined, [], #{}}.
 
 %% What a mismatch's found type is the type of: a pattern's, where Rule is

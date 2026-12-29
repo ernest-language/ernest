@@ -8668,6 +8668,127 @@ bitstring_pattern_test() ->
     ?assertEqual("a `let` pattern must be irrefutable",
                  refusal("fn f(b : Bytes) = { let <<x>> = b; x }")).
 
+%% The declaration that builds a bitstring of Segments, and the one that
+%% matches it, for what report §5.11 says of both.
+built(Segments) ->
+    "fn f() : Bytes = <<" ++ Segments ++ ">>\n".
+
+matched(Segments) ->
+    "fn f(b : Bytes) : Int = match b { <<" ++ Segments ++ ">> -> 1 | _ -> 0 }\n".
+
+%% report §5.11: a string literal stands in a `utf` segment, in a
+%% construction and in a pattern, in parentheses or not, the empty one too;
+%% a variable there is a Char as before
+string_literal_segment_test() ->
+    [?assertEqual({Text, ok}, {Text, ok(Text)})
+     || Segments <- ["\"HTTP/\":utf8", "\"HTTP/\":utf16", "\"HTTP/\":utf16-little",
+                     "\"HTTP/\":utf32", "\"HTTP/\":utf32-little", "\"HTTP/\":big-utf16",
+                     "\"\":utf8", "1, \"\":utf8, \"a\":utf8, 2", "(\"ab\"):utf8",
+                     "\"\\r\\n\":utf8", "\"\\u{FEFF}\":utf8", "`a\\b`:utf8"],
+        Text <- [built(Segments), matched(Segments)]],
+    ?assertEqual("(Bytes) -> Option(#(Char, Bytes))",
+                 type_of("export fn f(b) = match b { <<\"s=\":utf8, s:utf8, rest:bytes>> ->"
+                         " Some(#(s, rest)) | _ -> None }", f)),
+    %% what reads the typed tree meets the characters, each with its type
+    [begin
+         {ok, Typed, _, _} = check(Text),
+         ?assertEqual([{$a, {tcon, ['Char'], []}}, {$b, {tcon, ['Char'], []}}],
+                      ern_ast:walk(fun(#e_literal{kind = char, value = Char, type = Type}, Acc) ->
+                                           Acc ++ [{Char, Type}];
+                                      (#p_literal{kind = char, value = Char, type = Type}, Acc) ->
+                                           Acc ++ [{Char, Type}];
+                                      (_, Acc) ->
+                                           Acc
+                                   end, Typed, []))
+     end || Text <- [built("\"ab\":utf8"), matched("\"ab\":utf8")]],
+    %% an empty string stands for no segment, so a `bytes` segment without a
+    %% size before it is the last one
+    ?assertEqual(ok, ok(matched("_:bytes, \"\":utf8"))),
+    ?assertEqual("a `bytes` segment without a size takes the rest, so it is the last segment",
+                 refusal(matched("_:bytes, \"a\":utf8"))).
+
+%% report §5.11: the specifiers of a string's segment are refused as any
+%% segment's are, once and not once a character, in a construction and in a
+%% pattern, those of an empty string too
+string_literal_segment_refused_once_test() ->
+    Little = "`little` applies to an `int`, `float`, `utf16` or `utf32` segment, not a `utf8` one",
+    [?assertEqual({Text, [Message]}, {Text, refusals(Text)})
+     || {Segments, Message} <- [{"\"HTTP/\":utf8-size(40)", "a utf segment has no size"},
+                                {"\"ab\":utf8-little", Little}, {"\"\":utf8-little", Little},
+                                {"\"ab\":utf8-utf16",
+                                 "conflicting bitstring specifiers `utf8` and `utf16`"}],
+        Text <- [built(Segments), matched(Segments)]].
+
+%% report §11.5, §5.11: a string or a character literal in a segment that is
+%% no `utf` segment has the help that writes it in a `utf8` segment, in a
+%% construction and in a pattern, and what the help writes is accepted. A
+%% regression test: each was refused with no help
+literal_in_no_utf_segment_test() ->
+    Int = "an `int` segment: expected Int, found ",
+    Bytes = "a `bytes` segment: expected Bytes, found ",
+    [begin
+         ?assertEqual({Text, {Message, "write `" ++ Advised ++ "`"}},
+                      {Text, refusal_and_help(Text)}),
+         ?assertEqual({Advised, ok}, {Advised, ok(With(Advised))})
+     end || {Segments, Message, Advised} <-
+                [{"\"HTTP/\"", Int ++ "String", "\"HTTP/\":utf8"},
+                 {"\"HTTP/\":bytes", Bytes ++ "String", "\"HTTP/\":utf8"},
+                 {"\"ab\":size(40)", Int ++ "String", "\"ab\":utf8"},
+                 {"\"ab\":float", "a `float` segment: expected Float, found String", "\"ab\":utf8"},
+                 {"\"\\r\\n\"", Int ++ "String", "\"\\r\\n\":utf8"},
+                 {"(\"ab\")", Int ++ "String", "\"ab\":utf8"},
+                 {"'H'", Int ++ "Char", "'H':utf8"},
+                 {"'H':bytes", Bytes ++ "Char", "'H':utf8"}],
+            With <- [fun built/1, fun matched/1],
+            Text <- [With(Segments)]].
+
+%% report §11.5, §5.11: any other expression of type String as a segment's
+%% value has the help that writes its bytes, the call on a name and on `...`
+%% otherwise, and no such help in a `utf16` or a `utf32` segment; what the
+%% help writes is accepted. An expression of another type has none. A
+%% regression test: each was refused with no help
+computed_string_in_a_segment_test() ->
+    Function = fun(Segment) ->
+                   "fn f(s : String, n : Int, c : Char) : Bytes = <<" ++ Segment ++ ">>\n"
+               end,
+    OnName = "write `String.toUtf8(s):bytes`",
+    OnOther = "write `String.toUtf8(...):bytes`",
+    [?assertEqual({Segment, Help},
+                  {Segment, element(2, refusal_and_help(Function(Segment)))})
+     || {Segment, Help} <-
+            [{"s:utf8", OnName}, {"s", OnName}, {"s:bytes", OnName}, {"s:size(16)", OnName},
+             {"s:float", OnName}, {"(s):utf8", OnName}, {"\"a\\{s}\":utf8", OnOther},
+             {"\"a\\{s}\"", OnOther}, {"Int.toString(n):utf8", OnOther},
+             {"\"a\" <> \"b\":utf8", OnOther}, {"(if n == 0 then \"a\" else s):utf8", OnOther},
+             {"(if n == 0 then s else \"a\"):utf8", OnOther}, {"{ s }:utf8", OnOther},
+             {"s:utf16", undefined}, {"s:utf16-little", undefined}, {"s:utf32", undefined},
+             {"\"a\\{s}\":utf16", undefined}, {"n:utf8", undefined}, {"c", undefined},
+             {"c:bytes", undefined}, {"n:float", "write `Int.toFloat(n)`"}]],
+    ?assertEqual("a `utf8` segment: expected Char, found String", refusal(Function("s:utf8"))),
+    ?assertEqual({"a `utf8` segment: expected Char, found () -> String", undefined},
+                 refusal_and_help(Function("(fn() : String = s):utf8"))),
+    [?assertEqual({Segment, ok}, {Segment, ok(Function(Segment))})
+     || Segment <- ["String.toUtf8(s):bytes", "String.toUtf8(\"a\\{s}\"):bytes",
+                    "String.toUtf8(Int.toString(n)):bytes", "String.toUtf8(\"a\" <> \"b\"):bytes"]].
+
+%% report §5.9, §5.11: string literals are judged as the character segments
+%% they stand for are: a `match` over them needs a clause that takes
+%% anything, a clause after an equal one is reached, and one after a clause
+%% that takes anything is not
+string_literal_segment_coverage_test() ->
+    Match = fun(Clauses) ->
+                "fn f(b : Bytes) : Int = match b {" ++ lists:join(" | ", Clauses) ++ "}\n"
+            end,
+    Get = "<<\"GET \":utf8, rest:bytes>> -> Bytes.size(rest)",
+    Post = "<<\"POST \":utf8, rest:bytes>> -> Bytes.size(rest)",
+    ?assertEqual(ok, ok(Match([Get, Post, "_ -> 0"]))),
+    ?assertEqual(ok, ok(Match([Get, Get, "_ -> 0"]))),
+    ?assertEqual(ok, ok(Match(["<<\"a\":utf8>> or <<\"b\":utf8>> -> 1", "_ -> 0"]))),
+    ?assertEqual("match on Bytes is not exhaustive; missing _", refusal(Match([Get, Post]))),
+    ?assertEqual("match on Bytes is not exhaustive; missing _",
+                 refusal(Match(["<<\"\":utf8, rest:bytes>> -> Bytes.size(rest)"]))),
+    ?assertEqual("this clause can never match", refusal(Match(["_ -> 0", Get]))).
+
 %% report §6.3: a receive guard is a guard expression, and calls nothing;
 %% a match guard is any Bool expression. The help offers a `let` before
 %% the `receive` first, which keeps the message in the mailbox. A

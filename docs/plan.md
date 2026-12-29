@@ -37,21 +37,17 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
 
 - **393. `Markdown` says what a block stands in** (#151). `Markdown.located` answers the blocks in
   a quote or a list among the others, with each one's line and not its place (Appendix G.2). A
-  tool that holds a document's sections then reads the heading's source line again. To decide
-  with the user: `located` says of each block what it stands in, or a second function answers the
-  blocks at the top alone. The first changes a type that programs match.
+  tool that holds a document's sections then reads the heading's source line again. Decided with
+  the user, 2026-12-29: `located` answers a `Located` for each block, its line, the block and
+  `within`, the quotes and the items around it. A second function for the blocks at the top alone
+  would be a second way, and a tool of sections needs both answers. Every call changes.
 
 - **394. A job that writes a package's archive** (#155). `ern unpack` and `ern install` hold an
   archive to §11.9's rules, and no job writes one. A package of Ernest alone is packed by
   `git archive`, as the guide has it, and one with Erlang or C by ernest-template's `make release`,
   which states the rules a second time. It needs a proposal first. To decide with the user: that
   the job is built at all, what it packs, and what it leaves to a package's own build.
-- **406. A string in a bitstring** (#166). A `utf8` segment takes a `Char`, so a word in a pattern
-  is written a character at a time (§5.11). Erlang's `<<"HTTP/"/utf8, Rest/binary>>` is what a
-  reader who knows the host predicts (principle 1), and the parser takes the string already. A
-  string literal would stand for its characters' segments, in a pattern and in an expression, for
-  `utf16` and `utf32` too. To decide with the user: that it is built, which is recommended, or
-  that the refusal's help writes the characters out.
+- **406. A string in a bitstring** (#166). Built (the log's *A String in a Bitstring*).
 - **407. `ern test` runs one case** (#163). The log dropped such an option, since a test runs at the
   prompt (*N 17*, 2026-12-04), and that holds only of a test its module exports: the shell refuses a
   private one, and nearly every test is private. To decide with the user: that an option
@@ -65,17 +61,22 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   recommended, that it gains it for TCP alone before, or that item 408's sentence is the answer.
 - **430. `Io.Invalid` says which argument** (#172). `Tcp.listen` answers `invalid argument` for a
   port of 70000 and for a host with a space after it, so a server cannot tell its operator what to
-  mend. To decide with the user: that `Invalid` carries a text, as `BadFile` does, which is
-  recommended. It changes a type that programs match.
-- **431. A program's exit under a terminal** (#173). `Os.read` answers `Exited` once the program has
-  exited and nothing holds its terminal (Appendix E.23). A job that a shell left behind holds it, so
-  the exit is told when the job ends. To decide with the user: that under `startTerminal` `Exited`
-  is answered at the program's own exit, after what it had written, which is recommended, or that
-  the exit has an answer of its own. How the runtime's helper tells the two apart is read first.
-- **432. A process that ends with the one that starts it** (#175). The runtime has such a start, and
-  the toolchain's libraries alone bind it (Appendix E.21). A program writes a monitor, a
-  constructor, a clause and a test for each. To decide with the user: that a program has it too,
-  which is recommended, and its name.
+  mend. Decided with the user, 2026-12-29: `Invalid` carries a text, as `BadFile` does, in every
+  function that answers it, and `Io.errorText` writes it. A program that matches it writes
+  `Io.Invalid(_)`.
+- **431. A program's exit is told as it exits** (#173). `Os.read` answers `Exited` once the program
+  has exited and nothing holds its output (Appendix E.23). A job that a shell left behind holds its
+  terminal, so the exit is told when the job ends. Decided with the user, 2026-12-29, for `start`
+  and `startTerminal` alike: `Exited` is answered at the program's own exit, after what it had
+  written by then, and the terminal is then hung up. What a job writes after is lost. The host says
+  without a wait whether anything written is unread, tried on Linux alone. A job that writes without
+  end must not hold the exit back.
+- **432. A process that ends with the one that starts it** (#175). A program writes a monitor, a
+  constructor, a clause and a test for each helper that should end with its owner. Decided with the
+  user, 2026-12-29: `Process.spawnOwned(f)`, `spawn`'s type and answer. The process is killed as its
+  owner ends or restarts, as a socket is, and `Process.owned` lists it. The runtime's
+  `ends_with_caller` only marks a process for that list and ends nothing, so the ending is to be
+  built. `Proxy` then uses it, and the mark goes, with Appendix E.21's sentence on it.
 - **433. `Fs.Kind` tells a device** (#180). `stat` answers `Other` for a device and for a named pipe,
   and `append` takes the one and refuses the other (Appendix E.17). The host tells a device from the
   rest. To decide with the user: that `Kind` gains `Device`, which is recommended. It changes a type

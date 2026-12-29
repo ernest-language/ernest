@@ -402,10 +402,7 @@ fn escapeError(text : Bytes, sequence : Bytes, index : Int) : Error =
             broken.error
       | _ ->
             match sequence {
-                <<high:size(6)-bytes,
-                  '\\':utf8,
-                  'u':utf8,
-                  hex:size(4)-bytes>> when hexDigits(hex, 0) == 4 ->
+                <<high:size(6)-bytes, "\\u":utf8, hex:size(4)-bytes>> when hexDigits(hex, 0) == 4 ->
                     surrogateAloneError(text, high, index + 6)
               | _ ->
                     UnexpectedSequence(text = String.fromUtf8Lossy(sequence),
@@ -514,9 +511,9 @@ fn loneInString(text : Bytes, unread : Bytes) : Option(#(Bytes, Int)) =
     match unread {
         <<'"':utf8, rest:bytes>> ->
             loneEscape(text, rest)
-      | <<'\\':utf8, 'u':utf8, hex:size(4)-bytes, rest:bytes>> ->
+      | <<"\\u":utf8, hex:size(4)-bytes, rest:bytes>> ->
             match #(surrogate(hex), rest) {
-                #(High, <<'\\':utf8, 'u':utf8, next:size(4)-bytes, beyond:bytes>>) ->
+                #(High, <<"\\u":utf8, next:size(4)-bytes, beyond:bytes>>) ->
                     if surrogate(next) == Low then
                         loneInString(text, beyond)
                     else
@@ -525,7 +522,7 @@ fn loneInString(text : Bytes, unread : Bytes) : Option(#(Bytes, Int)) =
                     if isEscapeBegun(rest) then
                         None
                     else
-                        Some(#(<<'\\':utf8, 'u':utf8, hex:bytes>>, indexOfRest(text, rest)))
+                        Some(#(<<"\\u":utf8, hex:bytes>>, indexOfRest(text, rest)))
               | _ ->
                     loneInString(text, rest)
             }
@@ -542,7 +539,7 @@ fn isEscapeBegun(bytes : Bytes) : Bool =
     match bytes {
         <<>> -> true
       | <<'\\':utf8>> -> true
-      | <<'\\':utf8, 'u':utf8, part:bytes>> -> Bytes.size(part) < 4
+      | <<"\\u":utf8, part:bytes>> -> Bytes.size(part) < 4
       | _ -> false
     }
 
@@ -630,7 +627,7 @@ fn brokenInString(text : Bytes, unread : Bytes) : Option(Broken) =
     match unread {
         <<'"':utf8, rest:bytes>> ->
             firstBroken(text, rest)
-      | <<'\\':utf8, 'u':utf8, rest:bytes>> -> {
+      | <<"\\u":utf8, rest:bytes>> -> {
             let count = hexDigits(rest, 0);
             if count == 4 then
                 brokenInString(text, Bytes.drop(rest, 4))

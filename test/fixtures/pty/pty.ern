@@ -531,7 +531,7 @@ fn painted(grid : Grid, text : Bytes) : Grid =
 // cursor or erases; and any other escape is dropped alone.
 fn escaped(grid : Grid, sequence : Bytes) : #(Grid, Bytes) =
     match sequence {
-        <<'[':utf8, '?':utf8, mode:bytes>> ->
+        <<"[?":utf8, mode:bytes>> ->
             match parametersOf(mode).rest {
                 <<'h':utf8, rest:bytes>> or <<'l':utf8, rest:bytes>> -> #(grid, rest)
               | _ -> #(grid, sequence)

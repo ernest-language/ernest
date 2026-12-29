@@ -217,6 +217,31 @@ bitstring_form_test() ->
                    {clause, wildcard, none, Local(1)}]},
                  body(Text, f)).
 
+%% report §5.11, Appendix H: a string literal in a `utf` segment stands for a
+%% segment for each of its characters, so a function written with one has
+%% the form and the hash of the function written with the characters, in a
+%% pattern and in an expression
+string_segment_form_test() ->
+    Text = fun(Pattern, Expression) ->
+               "fn f(packet : Bytes) : Bytes =\n"
+               "    match packet { <<" ++ Pattern ++ ", rest:bytes>> -> rest | _ -> <<"
+                   ++ Expression ++ ">> }\n"
+           end,
+    Strings = Text("\"aé\":utf8", "\"\":utf8, 1, \"b\\u{1F600}\":utf16-little"),
+    Characters = Text("'a':utf8, 'é':utf8", "1, 'b':utf16-little, '\\u{1F600}':utf16-little"),
+    Segment = fun(Kind, Endian, Char) ->
+                  {segment, Kind, none, 1, Endian, unsigned, {literal, char, Char}}
+              end,
+    ?assertMatch({match, _,
+                  [{clause, {bitstring, [_, _, _]}, none, _},
+                   {clause, wildcard, none, {bitstring, [_, _, _]}}]}, body(Strings, f)),
+    {match, _, [{clause, {bitstring, Pattern}, none, _}, {clause, _, none, {bitstring, Built}}]} =
+        body(Strings, f),
+    ?assertEqual([Segment(utf8, big, $a), Segment(utf8, big, 16#E9)],
+                 lists:droplast(Pattern)),
+    ?assertEqual([Segment(utf16, little, $b), Segment(utf16, little, 16#1F600)], tl(Built)),
+    ?assertEqual(hash(Characters, f), hash(Strings, f)).
+
 %% report Appendix H, §6.3: the form of a `receive`, its clauses and then its
 %% `after`, the time and the body, or `none`. Written after the code
 receive_form_test() ->
