@@ -50,9 +50,17 @@
 
 %% What each launch of a run of cases is given (§11.2): the job's
 %% `error_device`; `node`, the options a node started with `--config-dir`
-%% gives a launch, none without one (with_config_dir/5); and `began`, which
-%% says that a case begins (began/2).
--record(launching, {error_device, node, began}).
+%% gives a launch, none without one (with_config_dir/5); `began`, which
+%% says that a case begins (began/2); and `case_text`, the text that the
+%% name of each case that runs holds, or none where every case runs
+%% (is_picked/2).
+-record(launching, {error_device, node, began, case_text}).
+
+%% What a run of cases came to (§11.2): the cases that ran, those that
+%% failed, those `--case` passed over, the faults outside a case (§11.8),
+%% and whether the names of all its cases were read, which an initializer's
+%% fault comes before.
+-record(tally, {cases = 0, failed = 0, passed_over = 0, outside = 0, is_named = true}).
 
 %%
 %% Entry
@@ -948,6 +956,7 @@ metavariable(doc_root) -> "doc-root";
 metavariable(load_path) -> "dir";
 metavariable(libs_dir) -> "dir";
 metavariable(package_dir) -> "dir";
+metavariable('case') -> "text";
 metavariable(config_dir) -> "dir";
 metavariable(listen) -> "address:port";
 metavariable(peer_dir) -> "dir";
@@ -1548,7 +1557,8 @@ run_options() ->
      verbose_option(), help_option()].
 
 test_options() ->
-    [config_dir_option("the tests' key and peers"), load_path_option(), libs_dir_option(),
+    [{'case', undefined, "case", string, "run only the cases whose name holds the text"},
+     config_dir_option("the tests' key and peers"), load_path_option(), libs_dir_option(),
      package_dir_option(), verbose_option(), help_option()].
 
 shell_options() ->
@@ -1643,9 +1653,13 @@ test(Options, [Path], ErrorDevice) ->
     Say = ern_build:verbose(Options, ErrorDevice),
     %% report §11.2, §11.9: --verbose says the root package first
     ern_build:package_said(Options, Say),
+    CaseText = case proplists:get_value('case', Options) of
+                   undefined -> none;
+                   Word -> word_bytes(Word)
+               end,
     Launching = fun(Node) ->
                     #launching{error_device = ErrorDevice, node = Node,
-                               began = began(Options, ErrorDevice)}
+                               began = began(Options, ErrorDevice), case_text = CaseText}
                 end,
     case ern_job:path_kind(Path) of
         directory ->
@@ -1667,16 +1681,19 @@ test(Options, [Path], ErrorDevice) ->
             with_config_dir(Options, LoadPath, Say,
                             fun(Node) ->
                                 report_tree(tree_tests(headed_files(Held), Options, Say,
-                                                       Launching(Node), Holding))
+                                                       Launching(Node), Holding),
+                                            CaseText)
                             end);
         regular ->
             compiled_given("test", Path, Options),
             {Namespace, LoadPath, Loaded} = program(Path, Options, Say),
             with_config_dir(Options, LoadPath, Say,
                             fun(Node) ->
-                                tallied(run_tests(Namespace, Loaded,
-                                                  examples(Namespace, LoadPath, Loaded, Say), none,
-                                                  Launching(Node)))
+                                {Examples, _} = examples(Namespace, LoadPath, Loaded, CaseText,
+                                                         Say, #holding{}),
+                                tallied(run_tests(Namespace, Loaded, Examples, none,
+                                                  Launching(Node)),
+                                        CaseText)
                             end);
         Kind ->
             ern_job:given_refused(Path, Kind)
@@ -1817,8 +1834,8 @@ heading(File, Namespace, Count) ->
                                  end).
 
 %% Report §11.2: the modules of a directory in the order of their paths,
-%% each with tests run as `ern test file.erc` runs it, in a runtime of its
-%% own, its name before its tests' lines, and one without passed over,
+%% each with cases run as `ern test file.erc` runs it, in a runtime of its
+%% own, its name before its cases' lines, and one without passed over,
 %% loaded and not run; what each run came to (run_tests/5). A run a signal
 %% ended or whose end it cut short (report §11.8), or whose output could no
 %% longer be written, is the last. Say says each module read (--verbose). A
@@ -1833,16 +1850,18 @@ heading(File, Namespace, Count) ->
 %% of every one, read before the first run.
 tree_tests([], _Options, _Say, _Launching, _Holding) ->
     [];
-tree_tests([{File, Heading} | Files], Options, Say, Launching, Holding) ->
+tree_tests([{File, Heading} | Files], Options, Say,
+           #launching{case_text = CaseText} = Launching, Holding) ->
     {{Namespace, LoadPath, Loaded}, Holding1} = program(File, Options, Say, Holding),
     %% report §11.2: a module's doc examples are cases as its tests are
-    {{Examples, _} = Cases, Holding2} = examples(Namespace, LoadPath, Loaded, Say, Holding1),
+    {#examples{picked = Picked, passed_over = PassedOver} = Examples, Holding2} =
+        examples(Namespace, LoadPath, Loaded, CaseText, Say, Holding1),
     case erlang:function_exported(ern_namespace:erlang_module(Namespace), '$tests', 0)
-         orelse Examples =/= [] of
+         orelse Picked =/= [] orelse PassedOver > 0 of
         false ->
             tree_tests(Files, Options, Say, Launching, Holding2);
         true ->
-            case run_tests(Namespace, Loaded, Cases, Heading, Launching) of
+            case run_tests(Namespace, Loaded, Examples, Heading, Launching) of
                 {ran, _, _} = Ran ->
                     [Ran | tree_tests(Files, Options, Say, Launching, Holding2)];
                 Ended ->
@@ -1852,61 +1871,78 @@ tree_tests([{File, Heading} | Files], Options, Say, Launching, Holding) ->
 
 %% Report §11.2: the doc examples of the module Namespace, which the run
 %% loaded from LoadPath with those it uses, Loaded, as ern_examples makes
-%% them: a module an example names is found on LoadPath and loaded as the
-%% run loads a module the documented one uses, said by Say as it is read.
-examples(Namespace, LoadPath, Loaded, Say) ->
-    {Cases, _} = examples(Namespace, LoadPath, Loaded, Say, #holding{}),
-    Cases.
-
-%% The same, where Holding holds the units the job loaded before on
-%% LoadPath, taken as held, and the files it read, and
-%% beside the cases what the job holds after the examples' loads, which a
-%% later module's run takes as held.
-examples(Namespace, LoadPath, Loaded, Say, Holding) ->
+%% them, those compiled that CaseText picks (is_picked/2): a module an
+%% example names is found on LoadPath and loaded as the run loads a module
+%% the documented one uses, said by Say as it is read. Holding holds the
+%% units the job loaded before on LoadPath, taken as held, and the files it
+%% read; and beside the examples is what the job holds after their loads,
+%% which a later module's run takes as held.
+examples(Namespace, LoadPath, Loaded, CaseText, Say, Holding) ->
     Reading = #reading{reader = program, stdlib_hash = ern_prelude:stdlib_hash(), say = Say},
     Load = fun(Named, Waiting, Acc, HoldingAcc) ->
                load(Named, Waiting, LoadPath, Acc, HoldingAcc, Reading)
            end,
-    {Examples, Units, Holding1} = ern_examples:cases(Namespace, Loaded, LoadPath, Load, Holding),
-    {{Examples, Units}, Holding1}.
+    ern_examples:cases(Namespace, Loaded, LoadPath, fun(Name) -> is_picked(CaseText, Name) end,
+                       Load, Holding).
 
-%% Report §11.2, §11.8: a directory without a test says so; status 1 where
-%% a case failed or a fault counted, and the status of the run that ended
-%% the job where one did; and every module's cases counted in one line, as
-%% a module's are (tallied/1).
-report_tree([]) ->
-    io:format("no tests~n"),
-    0;
-report_tree(Runs) ->
-    case lists:last(Runs) of
-        {ended, Status} ->
+%% Report §11.2: whether the case Name runs, which under `--case` it does
+%% where its name, as its line writes it (case_line/3), holds the text. Both
+%% are UTF-8, in which a text holds another where its bytes hold the
+%% other's.
+is_picked(none, _Name) ->
+    true;
+is_picked(CaseText, Name) ->
+    binary:match(ern_show:controls(Name, line), CaseText) =/= nomatch.
+
+%% Report §11.2, §11.8: status 1 where a case failed or a fault counted,
+%% and the status of the run that ended the job where one did; and every
+%% module's cases counted in one line, as a module's are (tallied/2).
+report_tree(Runs, CaseText) ->
+    case [Status || {ended, Status} <- Runs] of
+        [Status] ->
             Status;
-        {ran, _, _} ->
-            Tallies = [Tally || {ran, _, Tally} <- Runs],
-            tallied({ran, lists:max([Status || {ran, Status, _} <- Runs]),
-                     lists:foldl(fun added/2, {0, 0, 0}, Tallies)})
+        [] ->
+            tallied({ran, lists:max([0 | [Status || {ran, Status, _} <- Runs]]),
+                     lists:foldl(fun added/2, #tally{}, [Tally || {ran, _, Tally} <- Runs])},
+                    CaseText)
     end.
 
 %% Report §11.2: what a job that ran its cases came to, its status, and the
 %% line it ends with on standard output, which counts its cases, those that
-%% failed, and the faults that counted for the status (§11.8) and stand in
-%% no case's line, `14 cases, 2 failed, 1 fault outside a case`; none where
-%% it ran no case, which says so where it had none (tests_entry/5), or where
-%% a refusal or a signal ended it.
-tallied({ended, Status}) ->
+%% failed, those `--case` passed over, and the faults that counted for the
+%% status (§11.8) and stand in no case's line, `14 cases, 2 failed, 1 fault
+%% outside a case`; none where a refusal or a signal ended it.
+%%
+%% A job that ran no case says that it has none, or under `--case` is
+%% refused since no case's name holds the text. Where a module's
+%% initializers faulted before its cases were named it can say neither, and
+%% the fault has been reported.
+tallied({ended, Status}, _CaseText) ->
     Status;
-tallied({ran, Status, {0, _, _}}) ->
+tallied({ran, Status, #tally{cases = 0, is_named = false}}, _CaseText) ->
     Status;
-tallied({ran, Status, {Cases, Failed, Outside}}) ->
+tallied({ran, Status, #tally{cases = 0}}, none) ->
+    io:format("no tests~n"),
+    Status;
+tallied({ran, _, #tally{cases = 0}}, CaseText) ->
+    ern_job:fail(["no case's name holds \"", CaseText, "\""]);
+tallied({ran, Status, #tally{cases = Cases, failed = Failed, passed_over = PassedOver,
+                             outside = Outside}}, _CaseText) ->
     io:format("~ts~n", [[plural(Cases, "case"), ", ", integer_to_list(Failed), " failed",
+                         [[", ", integer_to_list(PassedOver), " passed over"] || PassedOver > 0],
                          [[", ", plural(Outside, "fault"), " outside a case"] || Outside > 0]]]),
     Status.
 
 plural(1, Noun) -> ["1 ", Noun];
 plural(Count, Noun) -> [integer_to_list(Count), " ", Noun, "s"].
 
-added({Cases, Failed, Outside}, {CasesAcc, FailedAcc, OutsideAcc}) ->
-    {Cases + CasesAcc, Failed + FailedAcc, Outside + OutsideAcc}.
+added(#tally{cases = Cases, failed = Failed, passed_over = PassedOver, outside = Outside,
+             is_named = IsNamed},
+      #tally{cases = CasesAcc, failed = FailedAcc, passed_over = PassedOverAcc,
+             outside = OutsideAcc, is_named = IsNamedAcc}) ->
+    #tally{cases = Cases + CasesAcc, failed = Failed + FailedAcc,
+           passed_over = PassedOver + PassedOverAcc, outside = Outside + OutsideAcc,
+           is_named = IsNamed andalso IsNamedAcc}.
 
 %% Report §12.5, §11.2: hangup sent to the node that holds the directory's
 %% `ernest.pid`, which reads its configuration again; the directory is read
@@ -2795,6 +2831,11 @@ init_fun(Loaded) ->
 %% examples' compiling loaded go once the last has run. The entry
 %% process's site is `the tests of` and the module's name.
 %%
+%% Under a directory the module's name, Heading, stands on a line before
+%% everything its run writes, its initializers' output among it. Under
+%% `--case` it stands before the first case that runs, a test
+%% (tests_entry/5) or, where no test does, an example.
+%%
 %% It answers what the module's run came to, `{ran, Status, Tally}`, the
 %% status 1 where a case failed or a fault counted (report §11.8), or
 %% `{ended, Status}` where its end ends the job (run_examples/3). A tests'
@@ -2803,24 +2844,38 @@ init_fun(Loaded) ->
 %% (cases_launch/6), ends the module's run with the status that end gives
 %% (report_outcome/3); an example's fails that example alone, but for a
 %% signal's or a stream's (example_launch/2).
-run_tests(Namespace, Loaded, {Examples, Units}, Heading,
-          #launching{error_device = ErrorDevice, node = Node, began = Began} = Launching) ->
+run_tests(Namespace, Loaded,
+          #examples{picked = Examples, passed_over = ExamplesPassedOver, units = Units}, Heading,
+          #launching{error_device = ErrorDevice, node = Node, case_text = CaseText} = Launching) ->
     Caller = self(),
+    Line = [[Heading, "\n"] || Heading =/= none],
+    {AtStart, AtCase} = case CaseText of
+                            none -> {Line, []};
+                            _ -> {[], Line}
+                        end,
     Entry = fun(Running) ->
-                tests_entry(ern_namespace:erlang_module(Namespace), Examples =/= [], Caller,
-                            Running, Began)
+                tests_entry(ern_namespace:erlang_module(Namespace), AtCase, Caller, Running,
+                            Launching)
             end,
+    Init = fun() ->
+               write_lines(AtStart),
+               (init_fun(Loaded))()
+           end,
     Site = unicode:characters_to_binary(["the tests of ", ern_namespace:text(Namespace)]),
-    Ran = case cases_launch(tests, Entry, Site, headed(Heading, init_fun(Loaded)),
-                            ErrorDevice, Node) of
+    Ran = case cases_launch(tests, Entry, Site, Init, ErrorDevice, Node) of
               {told, refused, _} ->
                   {ended, 1};
-              {told, {Cases, Failed}, Outside} ->
-                  run_examples(Examples, {Cases, Failed, Outside}, Launching);
+              {told, #tally{cases = Cases, passed_over = PassedOver} = Tally, Outside} ->
+                  Cases =:= 0 andalso Examples =/= [] andalso io:put_chars(AtCase),
+                  run_examples(Examples, Tally#tally{passed_over = PassedOver + ExamplesPassedOver,
+                                                     outside = Outside},
+                               Launching);
               {ended, Ended, _, Outside} ->
                   case report_outcome(ErrorDevice, Site, Ended) of
-                      Status when Status =:= 0; Status =:= 1 -> {ran, Status, {0, 0, Outside}};
-                      Status -> {ended, Status}
+                      Status when Status =:= 0; Status =:= 1 ->
+                          {ran, Status, #tally{outside = Outside, is_named = false}};
+                      Status ->
+                          {ended, Status}
                   end
           end,
     ern_examples:unload(Units),
@@ -2832,7 +2887,7 @@ run_tests(Namespace, Loaded, {Examples, Units}, Heading,
 %% that failed and the faults outside a case; what the module's run came
 %% to, `{ran, Status, Tally}`, the status 1 where a case failed or a fault
 %% counted (report §11.8), or `{ended, Status}` where its end ends the job.
-run_examples([], {_, Failed, Outside} = Tally, _Launching) ->
+run_examples([], #tally{failed = Failed, outside = Outside} = Tally, _Launching) ->
     case Failed + Outside of
         0 -> {ran, 0, Tally};
         _ -> {ran, 1, Tally}
@@ -2845,7 +2900,9 @@ run_examples([Example | Examples], Tally, #launching{error_device = ErrorDevice}
                          true -> 0;
                          false -> 1
                      end,
-            run_examples(Examples, added({1, Failed, Outside}, Tally), Launching);
+            run_examples(Examples,
+                         added(#tally{cases = 1, failed = Failed, outside = Outside}, Tally),
+                         Launching);
         {ended, Ended} ->
             {ended, Ended}
     end.
@@ -3025,15 +3082,12 @@ reported(Running, Report, {'FaultReport', Process, _, _, _, _, _, _, _, _} = Fau
              end,
     Report(FaultReport, Peer, Suffix).
 
-%% Report §11.2: under a directory the module's name stands on a line
-%% before everything its run writes, its initializers' output among it.
-headed(none, Init) ->
-    Init;
-headed(Heading, Init) ->
-    fun() ->
-        ern_rt:send(ern_rt:system_process(stdout), <<Heading/binary, "\n">>),
-        Init()
-    end.
+%% Lines written by a launch on its standard output, and nothing sent where
+%% there are none.
+write_lines([]) ->
+    ok;
+write_lines(Lines) ->
+    ern_rt:send(ern_rt:system_process(stdout), iolist_to_binary(Lines)).
 
 %% Report §11.2: what says under --verbose that the case Name begins, its
 %% name written as its own line writes it (case_line/3), so that the last
@@ -3051,34 +3105,37 @@ began(Options, ErrorDevice) ->
             fun(_Name) -> ok end
     end.
 
-%% The entry point of a module's tests, which runs them one at a time and
-%% tells Caller how many ran and how many of them failed, or that they were
-%% refused, before the module's doc examples run, which it is told the
-%% module has. Began says that each begins, before its process starts.
-tests_entry(ErlangModule, HasExamples, Caller, Running, Began) ->
+%% The entry point of a module's tests, which runs those `--case` picks one
+%% at a time and tells Caller how many ran, how many of them failed and how
+%% many were passed over, or that they were refused, before the module's
+%% doc examples run. Heading is written before the first. Began says that
+%% each begins, before its process starts.
+tests_entry(ErlangModule, Heading, Caller, Running,
+            #launching{began = Began, case_text = CaseText}) ->
     fun() ->
         Tests = case erlang:function_exported(ErlangModule, '$tests', 0) of
                     true -> ErlangModule:'$tests'();
                     false -> []
                 end,
         Names = [Name || {'Case', Name, _} <- Tests],
-        %% report §11.2: a module without tests or examples says so, and
-        %% one two of whose tests have one name is refused before any runs
-        case {Tests =:= [] andalso not HasExamples, Names -- lists:usort(Names)} of
-            {true, _} ->
-                ern_rt:send(ern_rt:system_process(stdout), <<"no tests\n">>),
-                Caller ! {ern_tests, {0, 0}};
-            {false, [Twice | _]} ->
+        %% report §11.2: a module two of whose tests have one name is
+        %% refused before any runs, those `--case` passes over among them
+        case Names -- lists:usort(Names) of
+            [Twice | _] ->
                 ern_rt:send(ern_rt:system_process(stderr),
                             <<"ern test: two tests are named \"",
                               (ern_show:controls(Twice, line))/binary, "\"\n">>),
                 Caller ! {ern_tests, refused};
-            {false, []} ->
+            [] ->
+                Picked = [Case || {'Case', Name, _} = Case <- Tests, is_picked(CaseText, Name)],
+                Picked =:= [] orelse write_lines(Heading),
                 Passed = [begin
                               Began(Name),
                               run_test(Case, Running, fun(Trace) -> Trace end)
-                          end || {'Case', Name, _} = Case <- Tests],
-                Caller ! {ern_tests, {length(Passed), length([false || false <- Passed])}}
+                          end || {'Case', Name, _} = Case <- Picked],
+                Caller ! {ern_tests, #tally{cases = length(Passed),
+                                            failed = length([false || false <- Passed]),
+                                            passed_over = length(Tests) - length(Picked)}}
         end
     end.
 

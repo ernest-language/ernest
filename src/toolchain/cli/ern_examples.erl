@@ -5,7 +5,7 @@
 %% directory of its own.
 -module(ern_examples).
 
--export([cases/5, in_directory/3, unload/1, laid_out/2]).
+-export([cases/6, in_directory/3, unload/1, laid_out/2]).
 
 -export_type([example/0, load/0]).
 
@@ -83,6 +83,9 @@
 %% which unload/1 takes out once they have run, and what the run holds once
 %% their loads have loaded what they name, from Held.
 %%
+%% Report §11.2: the examples whose name IsPicked holds of are compiled,
+%% and the rest, those `--case` passes over, are counted.
+%%
 %% Report §11.2: an example is named by the declaration it documents and
 %% its number among that declaration's, `List.take example 2`, a member's
 %% by its heading, `List(a) <> List(a) example 1`, the module's own as
@@ -104,9 +107,9 @@
 %% changed since it was compiled, or is gone, is refused before anything
 %% runs, the refusal thrown as the run's, `{cli_error, Refusal}`. Each file
 %% is read as every file a job reads is (report §11).
--spec cases([atom()], [module()], ern_build:load_path(), load(), held()) ->
-          {[example()], [module()], held()}.
-cases(Namespace, [ErlangModule | _] = Loaded, LoadPath, Load, Held) ->
+-spec cases([atom()], [module()], ern_build:load_path(), fun((binary()) -> boolean()), load(),
+            held()) -> {#examples{}, held()}.
+cases(Namespace, [ErlangModule | _] = Loaded, LoadPath, IsPicked, Load, Held) ->
     Erc = code:which(ErlangModule),
     {ok, Documented} = ern_code:documented(ErlangModule),
     Declarations = documented(Namespace, Documented),
@@ -119,8 +122,11 @@ cases(Namespace, [ErlangModule | _] = Loaded, LoadPath, Load, Held) ->
                        <- lists:enumerate([{Where, Block, example_lines(DocLines, Offset)}
                                            || {Where, Doc, DocLines} <- Docs,
                                               {Offset, Block} <- fences(Doc)])],
-    {Compiled, Held1} = compiled(Examples, Namespace, Source, Loaded, LoadPath, {Load, Held}),
-    {[Example || {Example, _} <- Compiled], [Unit || {_, Unit} <- Compiled, Unit =/= none],
+    {Picked, PassedOver} = lists:partition(fun(#found_example{name = Name}) -> IsPicked(Name) end,
+                                           Examples),
+    {Compiled, Held1} = compiled(Picked, Namespace, Source, Loaded, LoadPath, {Load, Held}),
+    {#examples{picked = [Example || {Example, _} <- Compiled], passed_over = length(PassedOver),
+               units = [Unit || {_, Unit} <- Compiled, Unit =/= none]},
      Held1}.
 
 %% Each example compiled, with the unit its compiling loaded, or none, and

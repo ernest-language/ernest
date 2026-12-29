@@ -104,3 +104,8 @@
 %% initializes, the top first (§8.5); and what writes a trace of its fault
 %% with its frames named as its case is (Appendix E.21).
 -record(example, {test_case, initialized = [], frames}).
+
+%% A module's doc examples as the job runs them (report §11.2,
+%% ern_examples:cases/6): those that run, each a #example{}, the count of
+%% those `--case` passed over, and the units their compiling loaded.
+-record(examples, {picked = [], passed_over = 0, units = []}).

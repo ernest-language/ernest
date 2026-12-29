@@ -42,11 +42,7 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   `within`, the quotes and the items around it. A second function for the blocks at the top alone
   would be a second way, and a tool of sections needs both answers. Every call changes.
 - **406. A string in a bitstring** (#166). Built (the log's *A String in a Bitstring*).
-- **407. `ern test` runs one case** (#163). The log dropped such an option, since a test runs at the
-  prompt (*N 17*, 2026-12-04), and that holds only of a test its module exports: the shell refuses a
-  private one, and nearly every test is private. To decide with the user: that an option
-  names the cases to run, which is recommended, and whether it takes a binding's name or the
-  case's text.
+- **407. `ern test` runs one case** (#163). Built (the log's *One Case of a Module*).
 - **409. A function that ends a socket's sending side** (#170). RFC 9112, section 9.6 has a server
   close in stages, its sending side first. Over TCP the host does it. Over TLS its
   `ssl:shutdown(Socket, write)` sends no `close_notify`, so the far end reads a connection cut

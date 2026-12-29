@@ -232,7 +232,7 @@ The words after `file.erc` are the program's, `Os.arguments` (Appendix E.23), ev
 
 An Erlang module that a `foreign fn` names (§8.4) is the host's own or a `.beam` file of that name in a directory of the load path, and the host's own is found first. The host's own is a module of an application the host's installation holds, the toolchain's among them. The toolchain's modules are its own Erlang and the Erlang modules of its libraries (Appendix G), each beside its library's `.erc`, and a `.beam` of such a name in another directory of the load path is not found. The working directory is such a directory only where it is a root of the load path. The path-shape rule of §11.1 applies to every `.erc` opened as a module and to each directory between its load-path root and it. Other files are not checked.
 
-`ern test [--config-dir dir] [--load-path dir]... [--libs-dir dir] [--package-dir dir] [--verbose] file.erc | dir` runs every top-level `let` of type `Test.Case(m)` in the module (Appendix E.24), exported or not, one at a time in the order the module declares them, each in a process of its own whose mailbox type is `m`, an `m` left open being `Never`, as §8.1 has it for an entry point. The test's name alone is its process's spawn site (§6.9), and the entry process's is `the tests of` and the module's name, `the tests of Ini`.
+`ern test [--case text] [--config-dir dir] [--load-path dir]... [--libs-dir dir] [--package-dir dir] [--verbose] file.erc | dir` runs every top-level `let` of type `Test.Case(m)` in the module (Appendix E.24), exported or not, one at a time in the order the module declares them, each in a process of its own whose mailbox type is `m`, an `m` left open being `Never`, as §8.1 has it for an entry point. The test's name alone is its process's spawn site (§6.9), and the entry process's is `the tests of` and the module's name, `the tests of Ini`.
 
 `ern test` refuses, before anything runs, a module whose source, the one its `.erc` records, has changed since the `.erc` was compiled: `build/doubles.erc was compiled from src/doubles.ern, which has changed since; ern build compiles Doubles again`. It refuses so one whose source is not there, `build/doubles.erc was compiled from src/doubles.ern, which is not there`.
 
@@ -257,6 +257,10 @@ An example whose last line is `// refused: c`, on a line of its own, is compiled
 An example refused otherwise than by a diagnostic, as `ern run` refuses a module it depends on, fails with `ern run`'s refusal, whatever its last line.
 
 A case passes where its line says `passed`, `compiled` or `refused`. A job that ran a case, and that no refusal or signal ended, writes last on standard output one line that counts its cases and those that did not pass, `14 cases, 2 failed` or `1 case, 0 failed`, and the faults §11.8 counts that stand in no case's line, `14 cases, 0 failed, 1 fault outside a case`.
+
+Under `--case text`, `ern test` runs only the cases whose name, as the case's line writes it, holds `text`, a doc example's among them. An example passed over is not compiled. A module's initializers run as they do without the option. Under a directory a module's name is written as its first such case begins, after what its initializers wrote, and not at all where it has none. The last line counts the cases passed over, where there is one, `1 case, 0 failed, 112 passed over`.
+
+A job under `--case` in which no case's name holds the text is refused after its last module, ``ern test: no case's name holds "reads a line"``, one that finds no case at all among them. A module whose initializer faults has named no case, so where one did and no case ran, the job says the fault alone.
 
 A trace names a frame of an example's own code by its case and the line of the module's source the frame stands at, `Ex.f example 1:5`, and holds no frame of the function it is compiled into.
 
@@ -742,6 +746,7 @@ Each option, the jobs that take it, and the section that says what it does:
 
 - `--attach name`, of `ern shell`: the listed peer the shell attaches to, with `--config-dir` and no file (§11.2).
 - `--build-root build-root`, of `ern build` and `ern doc`: the root the compiled modules are written under (§11.1), and under `ern doc` read from (§11.4).
+- `--case text`, of `ern test`: the cases to run, those whose name holds the text (§11.2).
 - `--check`, of `ern format`: nothing written back, and each module not in the layout named (§11.6).
 - `--config-dir dir`, of `ern run`, `ern test` and `ern shell`, and of `ern config`, `ern reload` and `ern stop`, which require it: the configuration directory (§8.3, §11.3).
 - `--doc-root doc-root`, of `ern doc` given a directory: the root the documents or the pages are written under, the build root where it is not given (§11.4).

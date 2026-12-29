@@ -2296,7 +2296,7 @@ A test's `run` is `() -> Test.Result receiving m`: it runs in a process whose ma
 
 `ern test` runs every test of the module, one at a time in the order the module declares them, each in a process of its own. It prints each as it ends: passed, failed with its text, faulted with its cause, or killed. Last it prints a line that counts the cases and those that did not pass, and names any fault that counted outside a case, `3 cases, 0 failed, 1 fault outside a case`. It exits with status 1 unless every case passed, the doc examples below included, and no process faulted during the run.
 
-No option picks one case. A test is a value, so a test that its module exports runs alone at the shell's prompt once the module is loaded. With `export let addsTwo`, `Checks.addsTwo.run()` runs the test and answers `Test.Passed`.
+`--case` picks the cases to run by a part of their name: `ern test --case "adds two" build/checks.erc` runs the first case above, and its last line is `1 case, 0 failed, 2 passed over`. A test is a value, so a test that its module exports runs at the shell's prompt too, once the module is loaded. With `export let addsTwo`, `Checks.addsTwo.run()` runs the test and answers `Test.Passed`.
 
 A process that a test started, directly or through another process it started, is killed as the test's process ends, so a later test never meets it (report §11.2). A fault of such a process does not count, and its line names the test, `, started by the case "adds two"`. A fault of a process that `Test.faults` or `Test.faultsWith` started does not count either. A fault of a service the module's bindings started does count (report §11.8).
 

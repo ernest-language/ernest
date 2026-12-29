@@ -16,6 +16,10 @@ What changed:
 - An integer literal that is the cause of an `Int` against a `Float` named in the help, wherever in the definition it stands, alone or in a tuple. For `List.foldLeft(items, 0, fn(sum, item) = sum + item.price)` it is ``help: `0` fixes the type as Int: write `0.0` ``, where there was no help, or `Int.toFloat(...)`, which mended nothing. It is named only where no `Float` then stands where the definition needs an `Int`: §11.5.
 - A list whose rows each leave a type open, as `None` and `[]` do, checked in time that grows with the rows, 10,000 in 0.07 s, where it took 3.5 s: §3.3.
 
+### Tests
+
+- `ern test --case text` running only the cases whose name holds the text, a test's or a doc example's, of a module or of every module under a directory. The last line counts the rest, `1 case, 0 failed, 112 passed over`: §11.2.
+
 ### The library
 
 - `Io.Error` gaining `Truncated`, which `Io.errorText` writes `truncated`. A read of a socket over TLS answers `Left(Truncated)` where the connection ended without the far end's closing alert, as when someone on the network cut it, where it answered `Left(Closed)`. A read's `Left(Closed)` over TLS now says that every byte the far end sent before its alert was read. Some clients never send the alert, `wget` among them, so a server that takes `Left(Closed)` for the ordinary end of a connection takes `Left(Truncated)` for one too. A match on `Io.Error` that names each constructor names this one: Appendix E.1, E.18.

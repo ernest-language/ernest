@@ -464,9 +464,11 @@ Each job that runs Ernest, `ern unpack`, `ern install` and `ern uninstall` among
 
   It then runs each of the module's doc examples in a launch of its own (`run_examples/3`, `example_launch/2`), which initializes the modules the example uses. Where the launch ends before the example returns, that end is the example's line alone, since the reporter knows the entry process's fault by `ern_rt:entry_process/0`.
 
-  Each case heads a spawn chain of its own (`ern_rt:spawn_monitored_root/3`), which `run_test/3` kills as the case's process ends (`ern_rt:kill_started/1`). `reported/4` names the case on the line of a fault of its chain. It counts every other fault reported apart from a case's line, and such a fault fails the launch (§11.8). Each module's run answers its count of cases, those that failed and those faults, and `tallied/1` writes the job's one line from them, a directory's summed by `report_tree/1`.
+  Each case heads a spawn chain of its own (`ern_rt:spawn_monitored_root/3`), which `run_test/3` kills as the case's process ends (`ern_rt:kill_started/1`). `reported/4` names the case on the line of a fault of its chain. It counts every other fault reported apart from a case's line, and such a fault fails the launch (§11.8). Each module's run answers its `#tally{}`, the count of its cases, of those that failed, of those passed over and of those faults. `tallied/2` writes the job's one line from it, a directory's summed by `report_tree/2`.
 
-  `ern_examples:cases/5` compiles the examples before the run, each in a module of its own. An example of a private declaration or of an abstract type's constructor is compiled inside its module's source, in a unit of its own.
+  Under `--case`, `is_picked/2` holds each case's name to the text. `tests_entry/5` runs the tests it picks, and `ern_examples:cases/6` compiles the examples it picks alone.
+
+  `ern_examples:cases/6` compiles the examples before the run, each in a module of its own. An example of a private declaration or of an abstract type's constructor is compiled inside its module's source, in a unit of its own.
 
   Each example is checked in the checker's environment, which is seeded once for the module, as the shell's is between its inputs (`ern_typecheck:seeded/2`). The interfaces of the modules the example names are added to it. `ern_build:compiled_dependencies/1` finds those modules on the load path as a build finds those a source names, and the run's load loads them with those they use.
 

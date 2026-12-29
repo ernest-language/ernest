@@ -10053,6 +10053,262 @@ test_count_of_a_directory_test() ->
                      said(["test", "twins"]))
     end).
 
+%% report §11.2: `--case text` runs the cases whose name, as the case's line
+%% writes it, holds the text, a doc example's among them, and counts the
+%% rest as passed over. The text is a part of a name or the whole of it, of
+%% a test's, of an example's, a member's by its heading and the module's
+%% own among them, it is outside ASCII, or it is an escape as a line writes
+%% it. It is held to the name code point for code point, so another case of
+%% a letter and another form of one hold no name, and the refusal writes a
+%% control character as every refusal does (report §11). Written before the
+%% code
+case_text_test() ->
+    in_directory(case_text_module(), fun() ->
+        Test = fun(Text) -> streams_of(["test", "--case", Text, "build/checks.erc"]) end,
+        Picked = fun(Lines) -> {0, unicode:characters_to_binary(Lines), <<>>} end,
+        ?assertEqual(Picked("adds 2: passed\n"
+                            "adds 3: passed\n"
+                            "Checks.add example 1: passed\n"
+                            "Checks.add example 2: passed\n"
+                            "4 cases, 0 failed, 4 passed over\n"), Test("add")),
+        ?assertEqual(Picked("adds 2: passed\n1 case, 0 failed, 7 passed over\n"), Test("adds 2")),
+        ?assertEqual(Picked("Checks.add example 2: passed\n1 case, 0 failed, 7 passed over\n"),
+                     Test("Checks.add example 2")),
+        ?assertEqual(Picked("module Checks example 1: passed\n1 case, 0 failed, 7 passed over\n"),
+                     Test("module Checks")),
+        ?assertEqual(Picked("Checks.Box <> Checks.Box example 1: compiled\n"
+                            "1 case, 0 failed, 7 passed over\n"), Test("Box <> Checks.Box")),
+        ?assertEqual(Picked("l\x{e4}ser: passed\n1 case, 0 failed, 7 passed over\n"),
+                     Test("\x{e4}s")),
+        ?assertEqual(Picked("red\\u{1B}[31m: passed\n1 case, 0 failed, 7 passed over\n"),
+                     Test("\\u{1B}[")),
+        Refused = fun(Text) -> {1, <<>>, unicode:characters_to_binary(
+                                           ["ern test: no case's name holds \"", Text, "\"\n"])}
+                  end,
+        ?assertEqual(Refused("ADDS"), Test("ADDS")),
+        ?assertEqual(Refused("la\x{308}ser"), Test("la\x{308}ser")),
+        ?assertEqual(Refused("red\\x1B["), Test("red\e["))
+    end).
+
+%% report §11.2: under `--case` an example passed over is not compiled, so
+%% the job reads no module that it alone names, and --verbose says that a
+%% case begins of those that run alone. Written before the code
+case_passed_over_uncompiled_test() ->
+    in_directory(case_text_module(), fun() ->
+        Said = fun(Text) ->
+                   {Errors, 0} = standard_error_of(["test", "--verbose", "--case", Text,
+                                                    "build/checks.erc"]),
+                   Errors
+               end,
+        ?assertEqual(lines(["read Checks from build/checks.erc", "began adds 2",
+                            "began Checks.add example 2"]), Said("2")),
+        ?assertEqual(lines(["read Checks from build/checks.erc", "read Extra from build/extra.erc",
+                            "began Checks.add example 1"]), Said("add example 1"))
+    end).
+
+%% A directory with a module of eight cases, `Checks`, four tests and four
+%% doc examples, and `Extra`, which the first example of `Checks.add` alone
+%% names, built into `build`.
+case_text_module() ->
+    Dir = tmp(),
+    write(Dir, "src/extra.ern", "export fn two() : Int = 2\n"),
+    write(Dir, "src/checks.ern",
+          "//! Sums.\n"
+          "//!\n"
+          "//! ```ernest\n"
+          "//! Checks.add(1, 1)\n"
+          "//! // => 2\n"
+          "//! ```\n"
+          "\n"
+          "export type Box = Box(Int)\n"
+          "\n"
+          "/// The sum of two.\n"
+          "///\n"
+          "/// ```ernest\n"
+          "/// Checks.Box(1) <> Checks.Box(2)\n"
+          "/// ```\n"
+          "export fn Box.<>(Box(m) : Box, Box(n) : Box) : Box = Box(m + n)\n"
+          "\n"
+          "/// The sum.\n"
+          "///\n"
+          "/// ```ernest\n"
+          "/// Checks.add(1, Extra.two())\n"
+          "/// // => 3\n"
+          "/// ```\n"
+          "/// ```ernest\n"
+          "/// Checks.add(2, 2)\n"
+          "/// // => 4\n"
+          "/// ```\n"
+          "export fn add(m : Int, n : Int) : Int = m + n\n"
+          "\n"
+          "let two = Test.Case(name = \"adds 2\", run = fn() = Test.equal(add(1, 2), 3))\n"
+          "let three = Test.Case(name = \"adds 3\", run = fn() = Test.equal(add(1, 3), 4))\n"
+          "let reads = Test.Case(name = \"l\\u{e4}ser\", run = fn() = Test.Passed)\n"
+          "let red = Test.Case(name = \"red\\u{1b}[31m\", run = fn() = Test.Passed)\n"),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    Dir.
+
+%% report §11.2: over a directory, `--case` runs the cases of each module
+%% that hold the text. A module's name is written as its first such case
+%% begins, after what its initializers wrote, which run as without the
+%% option, and a module that has none writes no name; the last line counts
+%% every module's cases passed over. A text no case holds is refused after
+%% the last module, and so is one given a module without cases, or a
+%% directory without any, which write no `no tests`. Written before the
+%% code
+case_text_of_a_directory_test() ->
+    Dir = tmp(),
+    Begins = fun(Name) ->
+                 ["export let begun = Io.println(\"", Name, " begins\")\n"]
+             end,
+    Tested = fun(Binding, Name) ->
+                 ["let ", Binding, " = Test.Case(name = \"", Name,
+                  "\", run = fn() = Test.Passed)\n"]
+             end,
+    write(Dir, "src/a.ern", [Begins("a"), Tested("reads", "reads")]),
+    write(Dir, "src/b.ern",
+          [Begins("b"), "/// ```ernest\n/// B.two()\n/// // => 2\n/// ```\n"
+                        "export fn two() : Int = 2\n", Tested("halves", "two halves")]),
+    write(Dir, "src/c.ern", [Begins("c"), Tested("reads", "reads"), Tested("writes", "writes")]),
+    write(Dir, "src/d.ern", Begins("d")),
+    write(Dir, "none/e.ern", "export fn one() : Int = 1\n"),
+    ok = file:make_dir(filename:join(Dir, "empty")),
+    in_directory(Dir, fun() ->
+        ?assertEqual({0, <<>>}, said(["build", "--build-root", "build", "src"])),
+        ?assertEqual({0, <<>>}, said(["build", "none"])),
+        ?assertEqual({0, <<"a begins\nA\nreads: passed\nb begins\nc begins\nC\nreads: passed\n"
+                           "2 cases, 0 failed, 3 passed over\n">>, <<>>},
+                     streams_of(["test", "--case", "reads", "build"])),
+        ?assertEqual({0, <<"a begins\nb begins\nB\nb begins\nB.two example 1: passed\nc begins\n"
+                           "1 case, 0 failed, 4 passed over\n">>, <<>>},
+                     streams_of(["test", "--case", "B.two", "build"])),
+        ?assertEqual({0, <<"a begins\nb begins\nB\ntwo halves: passed\nb begins\n"
+                           "B.two example 1: passed\nc begins\n"
+                           "2 cases, 0 failed, 3 passed over\n">>, <<>>},
+                     streams_of(["test", "--case", "two", "build"])),
+        None = <<"ern test: no case's name holds \"nothing\"\n">>,
+        ?assertEqual({1, <<"a begins\nb begins\nc begins\n">>, None},
+                     streams_of(["test", "--case", "nothing", "build"])),
+        [?assertEqual({Path, {1, <<>>, None}},
+                      {Path, streams_of(["test", "--case", "nothing", Path])})
+         || Path <- ["none/e.erc", "none", "empty"]]
+    end).
+
+%% report §11.2, §11.8: under `--case` a case that runs passes, fails,
+%% faults or deadlocks as it does without the option, and the status is
+%% that of the cases that ran, whatever those passed over would have come
+%% to; a fault outside a case stands last on the job's line, after the
+%% cases passed over. Written before the code
+case_text_outcomes_test() ->
+    Dir = tmp(),
+    write(Dir, "src/ends.ern",
+          "type Msg = Woken\n"
+          "let passes = Test.Case(name = \"passes\", run = fn() = Test.Passed)\n"
+          "let fails = Test.Case(name = \"fails\", run = fn() = Test.Failed(\"no\"))\n"
+          "let faults = Test.Case(name = \"faults\", run = fn() = fault(\"boom\"))\n"
+          "let waits = Test.Case(name = \"waits\", run = fn() =\n"
+          "    receive { Woken -> Test.Passed })\n"),
+    write(Dir, "src/outside.ern",
+          "type Watch = Gone(Down)\n"
+          "export fn id(n : Int) : Int = n\n"
+          "let started = spawn(fn() = { let _ = 1 / id(0); Unit })\n"
+          "let sees = Test.Case(name = \"sees the end\", run = fn() = {\n"
+          "    monitor(Process.fromAddress(started), Gone);\n"
+          "    receive { Gone(_) -> Test.Passed }\n"
+          "})\n"
+          "let other = Test.Case(name = \"other\", run = fn() = Test.Passed)\n"),
+    in_directory(Dir, fun() ->
+        ?assertEqual({0, <<>>}, said(["build", "--build-root", "build", "src"])),
+        [begin
+             {Status, Output, Errors} = streams_of(["test", "--case", Text, "build/ends.erc"]),
+             ?assertEqual({Expected, <<Line/binary, "\n1 case, ", Failed/binary,
+                                       " failed, 3 passed over\n">>, <<>>},
+                          {Status, untraced(Output), Errors})
+         end || {Text, Expected, Line, Failed} <-
+                    [{"passes", 0, <<"passes: passed">>, <<"0">>},
+                     {"fails", 1, <<"fails: failed: no">>, <<"1">>},
+                     {"faults", 1, <<"faults: faulted: boom">>, <<"1">>},
+                     {"waits", 1, <<"waits: faulted: deadlock">>, <<"1">>}]],
+        {1, Output, Errors} = streams_of(["test", "--case", "sees", "build/outside.erc"]),
+        ?assertEqual(<<"sees the end: passed\n"
+                       "1 case, 0 failed, 1 passed over, 1 fault outside a case\n">>, Output),
+        ?assertEqual(<<"the process <process.N> of Outside.started:3 faulted: division by"
+                       " zero\n">>, ern_helpers:unnumbered(untraced(Errors)))
+    end).
+
+%% report §11.2, §11.8: under `--case` a module whose initializer faults
+%% runs no case, as without the option, and its names being never read, the
+%% job says of none that it does not hold the text: the fault is its word,
+%% with the status 1, alone or beside modules none of whose cases hold it.
+%% Two tests of one name are refused as without the option, those passed
+%% over among them. Written before the code
+case_text_refused_module_test() ->
+    Dir = tmp(),
+    Same = "let same = Test.Case(name = \"same\", run = fn() = Test.Passed)\n",
+    write(Dir, "faults/a.ern", Same),
+    write(Dir, "faults/b.ern", ["export fn id(n : Int) : Int = n\nlet broken = 1 / id(0)\n", Same]),
+    write(Dir, "twins/c.ern",
+          [Same, "let one = Test.Case(name = \"twin\", run = fn() = Test.Passed)\n"
+                 "let two = Test.Case(name = \"twin\", run = fn() = Test.Passed)\n"]),
+    in_directory(Dir, fun() ->
+        [?assertEqual({0, <<>>}, said(["build", Root])) || Root <- ["faults", "twins"]],
+        Test = fun(Text, Path) ->
+                   {Status, Output, Errors} = streams_of(["test", "--case", Text, Path]),
+                   {Status, Output, untraced(Errors)}
+               end,
+        Fault = <<"B.broken:2 faulted: division by zero\n">>,
+        ?assertEqual({1, <<>>, Fault}, Test("same", "faults/b.erc")),
+        ?assertEqual({1, <<>>, Fault}, Test("nothing", "faults/b.erc")),
+        ?assertEqual({1, <<>>, Fault}, Test("nothing", "faults")),
+        ?assertEqual({1, <<"A\nsame: passed\n1 case, 0 failed, 1 fault outside a case\n">>, Fault},
+                     Test("same", "faults")),
+        Twins = <<"ern test: two tests are named \"twin\"\n">>,
+        [?assertEqual({1, <<>>, Twins}, Test(Text, Path))
+         || Text <- ["same", "twin", "nothing"], Path <- ["twins/c.erc", "twins"]]
+    end).
+
+%% report §11, §11.2: `--case` is an option of `ern test` alone, given once
+%% and with a text, which may be spelled as an option is. Written before
+%% the code
+case_option_test() ->
+    in_directory(case_text_module(), fun() ->
+        Described = fun(Line) -> refusal("test", [Line, "; ern test --help describes the job"]) end,
+        [?assertEqual({Words, Expected}, {Words, said(["test" | Words] ++ ["build/checks.erc"])})
+         || {Words, Expected} <-
+                [{["--case", ""], Described("--case is given an empty value")},
+                 {["--case", "a", "--case", "b"], Described("--case is given more than once")},
+                 {["--case=a"], Described("--case=a: an option's value is the next word,"
+                                          " --case value")},
+                 {["--case", "--verbose"],
+                  refusal("test", "no case's name holds \"--verbose\"")}]],
+        ?assertEqual(Described("--case takes a value: --case text"), said(["test", "--case"])),
+        ?assertEqual(refusal("run", "--case is not an option of ern run; ern test takes it"),
+                     said(["run", "--case", "a", "build/checks.erc"])),
+        {Help, 0} = help_of("test"),
+        ?assertNotEqual(nomatch, string:find(Help, "Usage: ern test [--case text] [--config-dir"))
+    end).
+
+%% report §11.2, §8.7: `--case` picks the cases of a run given
+%% `--config-dir` as of any other, a module's tests and its doc examples,
+%% and its refusal ends the node, which leaves no `ernest.pid`. Written
+%% before the code
+case_text_on_a_node_test_() ->
+    {timeout, 60, fun case_text_on_a_node/0}.
+
+case_text_on_a_node() ->
+    Dir = case_text_module(),
+    Node = filename:join(Dir, "node"),
+    ?assertEqual(0, ern_err(["config", "--config-dir", Node])),
+    [begin
+         Said = os:cmd("bin/ern test --config-dir " ++ Node ++ " --case '" ++ Text ++ "' " ++ Dir
+                       ++ "/build 2>&1; echo $?"),
+         ?assertEqual({Text, Expected}, {Text, Said}),
+         ?assertNot(filelib:is_file(filename:join(Node, "ernest.pid")))
+     end || {Text, Expected} <-
+                [{"2", lines(["Checks", "adds 2: passed", "Checks.add example 2: passed",
+                              "2 cases, 0 failed, 6 passed over", "0"])},
+                 {"nothing", lines(["ern test: no case's name holds \"nothing\"", "1"])}]].
+
 %% report §8.5, §11.2: a top-level binding that faults is reported under
 %% its name and line by `ern run` and `ern test`, where `main`'s site and
 %% the test runner's internal name stood. A regression test; the shell's
