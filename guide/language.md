@@ -1940,7 +1940,7 @@ Beneath a fault's line `ern run` writes the fault's trace: where the fault arose
 
 The trace goes no deeper than the program's outermost frame. The runtime's own frames are left out, except where the cause names a host error, a failure of the runtime or what a foreign function raised (report Appendix E.21). A function whose last act is a call leaves no frame, since the call takes its place, as a tail call does (§4.1). So the lambda that called `worker` is not in the trace: a trace shows where the process stood, not every call that led there.
 
-A trace of up to twelve lines is written whole. The trace of a deeper stack keeps its nine innermost lines, a line that counts the frames left out, `... 6 more frames`, and its three outermost. Where the stack holds more frames than the host keeps, the trace is the twelve innermost lines and the line that counts the frames left out (report Appendix E.21). A run of identical lines is one line, so a function that calls itself shows one frame, whatever its depth. A frame in the Ernest code of the standard library or of a library names its line in the release's source, as `Process.run:410` does in the trace of §6.4. An installation does not hold that source, and the repository holds it at the release's tag (report Appendix E.21).
+A trace of up to twelve lines is written whole. The trace of a deeper stack keeps its nine innermost lines, a line that counts the frames left out, `... 6 more frames`, and its three outermost. Where the stack holds more frames than the host keeps, the trace is the twelve innermost lines and the line that counts the frames left out (report Appendix E.21). A run of identical lines is one line, so a function that calls itself shows one frame, whatever its depth. A frame in the Ernest code of the standard library or of a library names its line in the release's source, as `Process.run:455` does in the trace of §6.4. An installation does not hold that source, and the repository holds it at the release's tag (report Appendix E.21).
 
 Where standard error goes to a file or a pipe, and not to a service manager's journal (§9.5), each line begins with the time of the fault (report §11.2).
 
@@ -1978,7 +1978,7 @@ $ ern run tasks.erc
 the process <process.86> of Tasks.supervise:6 faulted: division by zero
     erlang:'div'/2
     Tasks.supervise:6
-    Process.run:410
+    Process.run:455
 0: failed, division by zero
 5: 20
 all jobs done
@@ -1986,7 +1986,7 @@ all jobs done
 
 Each job runs in a process of its own, and that is the restart: the job that faulted ends its own worker, and the next job starts with a fresh worker. In the program only `supervise` prints, so what became of each job is said in one place. The second line, with the trace beneath it, is `ern run`'s report of the fault (§6.3). The last frame of the trace is in `Process.run`, which called the job's function in the worker. The worker's answer comes back to its supervisor, which knows the job and decides what follows.
 
-What must survive a fault lives in the process that does not fault: here the list of jobs is the watcher's. A long-lived process restarts in place instead (§6.5), and a group of them restarts together under the standard library's `Supervisor` (§6.6). A process that must not outlive another monitors it and returns when it dies.
+What must survive a fault lives in the process that does not fault: here the list of jobs is the watcher's. A long-lived process restarts in place instead (§6.5), and a group of them restarts together under the standard library's `Supervisor` (§6.6). A process that must not outlive the one that starts it is started with `Process.spawnOwned` (§6.5).
 
 ### 6.5 A service
 
@@ -2037,6 +2037,8 @@ Some(3)
 `restarting(RestartLimit(restarts = 3, within = 5000), f)` is a function that runs `f`, and runs it again after a fault, in the same process, with the same address. The new run begins with an empty mailbox, and the restart cancels what the process asked the runtime for: an alarm, a monitor, a subscription (report §6.9). Whoever holds the address keeps it, so nothing is handed out again after a restart. What the loop held is gone: the count starts at zero again, as `Some(3)` shows.
 
 A restart also ends what the old run opened and has not given away: a listener, a socket, an open file, a running program. So a server may listen in the function that runs again, as an Erlang `gen_server` listens in its `init`, and the new run takes the port. What the process opened before it called the restarting function lives on, and so does what another process gave it.
+
+A process that has a helper, a reader of its socket for one, starts it with `Process.spawnOwned(f)`. It is `spawn(f)`, but the helper is killed when the process that started it ends or restarts, as a socket is closed, so none is left behind. The helper's own end does nothing to that process, which monitors the helper where it must know (report Appendix E.21).
 
 After three restarts within five seconds, the next fault ends the process; `restarting(Unlimited, f)` restarts with no limit. The binding then names an ended process for the rest of the run, and an `Address.call` to it answers `None` at once. The program goes on, unless a process that monitors the service acts on its end, by ending the program or by starting a new service. A restart is not an end: no `monitor` hears of it, and the process's `Down` comes only when it ends for good. A restart monitor hears of it, as the end of this section shows.
 
@@ -3997,7 +3999,7 @@ Ernest runs on the Erlang runtime, and an Ernest program is processes that send 
 - There is no process dictionary: a process keeps its state in its arguments (§4.1).
 - There is no `logger`. A program writes to standard error with `Io.printlnError`, or with `Io.log`, which puts the time first where the lines of `ern` on standard error carry a time (§8.2). `ern run` itself reports every fault on standard error (§6.3).
 - There is no `hibernate`.
-- A process watches another only through a monitor. A process that must die with another monitors the other and returns: there are no links and no exit signals.
+- A process watches another only through a monitor: there are no links and no exit signals. `Process.spawnOwned` starts a process that is killed when its caller ends or restarts, which is `spawn_link` in one direction (§6.5).
 - A `Down` may come before or after the last message of the process that ended, while Erlang's `'DOWN'` comes after that message. The runtime itself sends the `Down`, and that one way serves across restarts in place and across nodes alike (§5.2).
 - A node keeps no registry of its own processes (§6.5). Code reaches a process through an address the code was given. Where Erlang registers a name for any code to reach the process by, a top-level binding holds its address. Where Erlang registers a name to find the process again after a restart, `restarting` restarts the process in place, so its address stays good across its faults. The binding holds that address for the program's life. Where another node reaches the process by name, the process is offered under a service's name and found there (§8.2). An offer that finds the service held answers with the process that holds it, so a name has one process on a node.
 

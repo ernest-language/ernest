@@ -38,21 +38,11 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
 - **393. `Markdown` says what a block stands in** (#151). Built (the log's *What a Block Stands In*).
 - **406. A string in a bitstring** (#166). Built (the log's *A String in a Bitstring*).
 - **407. `ern test` runs one case** (#163). Built (the log's *One Case of a Module*).
-- **409. A function that ends a socket's sending side** (#170). RFC 9112, section 9.6 has a server
-  close in stages, its sending side first. Over TCP the host does it. Over TLS its
-  `ssl:shutdown(Socket, write)` sends no `close_notify`, so the far end reads a connection cut
-  short (`docs/otp_bugs.md`, report 31, erlang/otp#12302, open). To decide with the user: that
-  `Tcp` gains the function once a release of OTP that Ernest requires sends the record, which is
-  recommended, that it gains it for TCP alone before, or that item 408's sentence is the answer.
 - **430. `Io.Invalid` says which argument** (#172). Built (the log's *The Argument That Is Wrong*).
 - **431. A program's exit is told as it exits** (#173). Built (the log's *A Program's Exit Is Told as
   It Exits*).
-- **432. A process that ends with the one that starts it** (#175). A program writes a monitor, a
-  constructor, a clause and a test for each helper that should end with its owner. Decided with the
-  user, 2026-12-29: `Process.spawnOwned(f)`, `spawn`'s type and answer. The process is killed as its
-  owner ends or restarts, as a socket is, and `Process.owned` lists it. The runtime's
-  `ends_with_caller` only marks a process for that list and ends nothing, so the ending is to be
-  built. `Proxy` then uses it, and the mark goes, with Appendix E.21's sentence on it.
+- **432. A process that ends with the one that starts it** (#175). Built (the log's *A Process That
+  Ends With Its Owner*).
 - **433. `Fs.Kind` tells a device** (#180), **434. a `Float` at a count of decimals** (#186) and
   **435. an address's bytes as text** (#197). Built (the log's *Three Additions to the Library*).
 - **436. A TLS listener reads its own two files.** Built (the log's *A TLS Listener Reads Its Own
@@ -72,8 +62,13 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   the root or through a `use`, and §4.2's outward lookup and its shortest form go, so that a module
   added elsewhere never changes what a name means. It breaks source: 62 of the 151 modules it
   counted need a change. Nothing is built before the decision.
+- **442. The guide's wait for an answer or an end** (#200). In the guide's §5.2, `closed` takes any
+  `Ended` and any `Closed`. Used on two processes in turn, it reads the first one's late `Down` as
+  the second one's end. The example guards its two clauses by the process, the end by `down.process`
+  and the answer by the process its adapted address puts in it, and a sentence says why. The issue's
+  program, which counts the wrong answers, shows it.
 
-## Milestone 0.19.0 (the map's square)
+## Milestone 0.19.0 (the map's square, a socket's sending side)
 
 - **167. The map's square** (the log's *The Raise's Walk Reported* and *The Sentence Alone
   for the Square*). A raise reads a recursion beneath it whole, OTP's defect
@@ -90,3 +85,9 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   leaves a program's own recursion. Item 303 made `partition`, `splitWhile` and `tryMap`
   loops. Neither closes the square, and each is weighed against E.0 rule 1 and against keeping
   no code only for speed.
+- **409. A function that ends a socket's sending side** (#170). RFC 9112, section 9.6 has a server
+  close in stages, its sending side first. Over TCP the host does it. Over TLS its
+  `ssl:shutdown(Socket, write)` sends no `close_notify`, so the far end reads a connection cut
+  short (`docs/otp_bugs.md`, report 31, erlang/otp#12302, open). Moved from 0.18.0 with the user,
+  2026-12-29, since it waits for a release of OTP that sends the record. Once Ernest requires one,
+  `Tcp` gains the function.

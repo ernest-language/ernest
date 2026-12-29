@@ -966,7 +966,7 @@ The parameter is the definition's own or a parameter of a function the definitio
 
 Each use of a definition that keeps a variable has a new variable for each one kept. The new variable belongs to the definition that the use stands in, and is never unfixed. Where nothing there fixes it and that definition's type holds it, the definition is generalized over it (§3.9), and a top-level `let` that is not generalized is refused as above. Where nothing fixes it and that type does not hold it, it stays free, which is no error: `fn begin() = { let p = start(fn() = receive { _ -> Unit }); Unit }`.
 
-A spawn on a peer, `Peer.spawn(name, f, ms)`, is §8.7's.
+A spawn on a peer, `Peer.spawn(name, f, ms)`, is §8.7's. A spawn whose process ends with the caller, `Process.spawnOwned(f)`, is Appendix E.21's.
 
 `spawnMonitored(f, wrap)` starts the process as `spawn(f)` does, and the caller monitors it from its start (§6.9): `wrap(d)` is placed in the caller's mailbox when it ends, with its reason, however soon that is. A `monitor` made once `spawn(f)` has returned gives the reason `Unknown` where the process has already ended (§6.9).
 
@@ -996,7 +996,7 @@ There are three cases of what `f` opens, spawns or asks of the runtime:
 
 - Where the send applies `f`, it is the sender's.
 - On arrival, where the target is on that node, it is the target's, as a wrap's is its recipient's (§6.9).
-- On arrival, where the target is on another node, a resource `f` opens and a monitor, an alarm or a subscription it asks for end with the process kept for the address, and a process it spawns heads a chain of its own (Appendix E.24).
+- On arrival, where the target is on another node, a resource `f` opens, a process it starts with `Process.spawnOwned` and a monitor, an alarm or a subscription it asks for end with the process kept for the address, and any other process it spawns heads a chain of its own (Appendix E.24).
 
 On arrival once a target on that node has ended, a process `f` spawns joins the target's chain or heads one of its own, which is unspecified.
 
@@ -1091,15 +1091,17 @@ The runtime applies a `wrap` as it delivers the message. A fault in it is the fa
 
 The entry process's site is the entry point's name, and a bare node's (§8.1) is `bare node`. With the reason `Unknown` or `Unreachable` it is the empty string, and so it is for a process of another node: a process's site is its node's record, and the node where a process faulted reports the fault with its site (§11.2).
 
-A monitor is the one link a program makes between two processes. A process the program spawns belongs to no one, and ends only as this section says. A process the runtime starts for a resource, a socket, a listener, a program the runtime started or an open file, belongs to the process that opened it or was given it, and is killed when that process dies. Closing the resource ends its process with the reason `Returned`, and killing its process closes it. An alarm is no process and belongs to the process that set it (Appendix E.15).
+A program links two processes in two ways, by a monitor and by an owner. A process the program spawns has no owner, and ends only as this section says. One started with `Process.spawnOwned` belongs to the process that called it, and is killed when that process dies (Appendix E.21). A process the runtime starts for a resource, a socket, a listener, a program the runtime started or an open file, belongs to the process that opened it or was given it, and is killed when that process dies. Closing the resource ends its process with the reason `Returned`, and killing its process closes it. An alarm is no process and belongs to the process that set it (Appendix E.15).
 
 `restarting(RestartLimit(restarts = n, within = t), f)`, §9.5, is a function that runs `f()` and, when `f` faults, runs `f()` again in the same process. The `f` run again is the one given, so a process that has moved to new code by a message of its type (§6.10) runs the code it started with at its next fault.
 
-The process keeps its address, and the new run begins with no value of the old run. What the process spawned or put in a table lives on. Its mailbox is emptied, the message being handled and a fault that stands in the mailbox (§6.3) lost with the rest, and every call waiting for an answer from it ends (§6.6), before its restart monitors are told (above). What the process has asked the runtime for is canceled, with what is on its way to it, whenever it asked, before its first run or in any run: its alarms (Appendix E.15), its monitors, and its subscriptions to the terminal (§12.1), to faults (Appendix E.21) and to the program's end (Appendix E.23). A message that arrives while the process restarts is dropped or taken by the new run. A restart is not a death.
+The process keeps its address, and the new run begins with no value of the old run. What the process put in a table lives on, and so does what it spawned, but for what the old run started with `Process.spawnOwned` (below). Its mailbox is emptied, the message being handled and a fault that stands in the mailbox (§6.3) lost with the rest, and every call waiting for an answer from it ends (§6.6), before its restart monitors are told (above).
 
-The old run is the run that a restart ends, the latest run of the restarting function that restarts. A restart ends each listener, socket, running program and open file that the process opened during the old run, unless a give has made another process its owner (Appendix E.17, E.18, E.23). What decides is the moment the resource opens, not the moment the process asked for it. A resource that opens as the process restarts is opened during the old run or during the new run.
+What the process has asked the runtime for is canceled, with what is on its way to it, whenever it asked, before its first run or in any run: its alarms (Appendix E.15), its monitors, and its subscriptions to the terminal (§12.1), to faults (Appendix E.21) and to the program's end (Appendix E.23). A message that arrives while the process restarts is dropped or taken by the new run. A restart is not a death.
 
-The restart kills each such socket, running program and open file as `kill` kills it, and closes each such listener as `Tcp.closeListener` closes it. The new run begins once the process of each has ended, and a listener's host socket has closed by then. A resource that the process opened before the old run began lives on, and a resource that another process gave the process lives on.
+The old run is the run that a restart ends, the latest run of the restarting function that restarts. A restart ends each process that the process started with `Process.spawnOwned` during the old run (Appendix E.21). It ends each listener, socket, running program and open file that the process opened during the old run, unless a give has made another process its owner (Appendix E.17, E.18, E.23). What decides is the moment the process starts or the resource opens, not the moment it was asked for. What starts or opens as the process restarts is the old run's or the new run's.
+
+The restart kills each such process, socket, running program and open file as `kill` kills it, and closes each such listener as `Tcp.closeListener` closes it. The new run begins once each such process, and the process of each such resource, has ended, and a listener's host socket has closed by then. It does not wait for the end of what such a process owned. What the process started or opened so before the old run began lives on, and a resource that another process gave the process lives on.
 
 When `n` restarts have happened within the last `t` milliseconds, the next fault is not restarted; a window and a count are corrected as §7.4 says. A fault restarts the innermost restarting function the process runs, which counts the fault against its own limit. A restarting function that does not restart the fault gives the fault to the restarting function around it, and where there is none the process dies with the fault's cause. A fault that ends its process at once (§7.3) restarts none. A restarting function counts from when it is entered, so one entered again by the restart of the one around it counts afresh. `restarting(Unlimited, f)` restarts with no limit. `f` returning, a `kill`, and the program's end end the process as they end any other.
 
@@ -1833,7 +1835,7 @@ Every technical term this report introduces, with a gloss and the section that d
 - **operator resolution** — per-type dispatch of arithmetic and `<>` to `Type.<op>`. §4.8.
 - **or-pattern** — patterns joined by `or` in one clause, which matches when any of them does. §5.9.
 - **order** — a function `(T, T) -> Ordering` that keeps §3.10's laws, which a type's `compare` keeps, and `List.sort` and an ordered set or map require of it. §3.10, Appendix E.25.
-- **owner** — of a resource, the process that opened it or was given it, or that made a table or started a process to end with it, with which the resource ends; of a file, the user the host records as owning it. §6.9, §11.2, §11.9, §12.5, Appendix D, E.18, E.21.
+- **owner** — of a resource, the process that opened it or was given it, or that made a table; of a process started with `Process.spawnOwned`, the process that called it, with which each ends; of a file, the user the host records as owning it. §6.9, §11.2, §11.9, §12.5, Appendix D, E.18, E.21.
 - **package** — a directory that holds a manifest, its Ernest under `src`. §11.9.
 - **pattern** — decomposes a value and binds its parts. §5.10.
 - **peer** — another node this node lists in its `ernest.conf`, by a name, a public key and a network address. §8.3, §8.7.

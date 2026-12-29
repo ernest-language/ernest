@@ -30,7 +30,7 @@ The language has the parts that `gen_server` and the supervisors were made of. A
 
 In Ernest, the `code_change` that `gen_server` adds to the loop is a message of the process's own type that carries the new loop. The runtime does the work of `terminate`, since what a process opened ends with the process, and whoever monitors the process hears a `Down` with the reason. `sys`, with its suspend, its state read from outside and its trace, has nothing in its place: a shell attached to the node is the operator's window (the deployment guide's §5).
 
-Failure arrives as a message. A `monitor` turns the end of the watched process, a `Down` with its reason, into a message of the watcher's own type. There are no links, no exit signals and no exceptions. A process is ended from outside by `kill` and by the program's end, and a worker that must end with its owner monitors it (the guide's §5.2, §5.3).
+Failure arrives as a message. A `monitor` turns the end of the watched process, a `Down` with its reason, into a message of the watcher's own type. There are no links, no exit signals and no exceptions. A process is ended from outside by `kill` and by the program's end, and a worker that must end with its owner is started with `Process.spawnOwned` (the guide's §5.2, §5.3 and §6.5).
 
 A process that must come back runs its function under `restarting`, which runs the function again in the same process when it faults, so its address holds. A service is a top-level binding that holds such an address. The binding is made when the program starts and holds the address for the program's life, so a node keeps no registry of its own processes. Past its restart limit the process ends, and the binding names an ended process for the rest of the run (the guide's §6.5).
 

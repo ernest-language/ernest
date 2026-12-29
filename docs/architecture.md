@@ -192,7 +192,7 @@ Each construct's function says how it is written:
 - A top-level `let` whose initializer is a ground term, `ground/2`, is read as its value, `term_form/1`, in its module and in a dependent (§11.1). A dependent has the value through the `term` of the binding's `#back_end{}` in the interface and a `#linked{}`'s `term`. `'$init'/0` gives the binding its value before any initializer runs.
 - A spawn on a peer, `spawned/2`, its captures, `captures/1`, and a service's hash, `service_hash/1` (§8.7, §12.6).
 - A spawn's site, `site_name/2`, is written by `ern_namespace:site_text/2` as a frame of a trace is (§6.9, E.21).
-- A caller-sited declaration, `Process.run` or `Process.runEach`, which `caller_sited/1` names (E.21). Its body reads a last parameter in place of its private `callerSite`, and its arity is one more, in the interface too (`site_arity/1`). Every call passes its own site, `caller_site/3`, and so does every value of the declaration, `caller_sited_value/3`.
+- A caller-sited declaration, `Process.spawnOwned`, `Process.run` or `Process.runEach`, which `caller_sited/1` names (E.21). Its body reads a last parameter in place of its private `callerSite`, and its arity is one more, in the interface too (`site_arity/1`). Every call passes its own site, `caller_site/3`, and so does every value of the declaration, `caller_sited_value/3`.
 - A fault the code meets, `raised/2`, is a call of `ern_rt:fault/1` in a `try` with an empty `after` (§7.3).
 - A requirement's members, `supply_form/2` and `enclosing_members/3` (§4.9).
 - A call of a foreign function of the standard library's, `shim_call/4`, is a call of the host's function its declaration names (§11.1, §12.3). A dependent has that function from the `shim` of the declaration's `#back_end{}` in the interface and a `#linked{}`'s `shim`. The call stands inside the `try` that names the foreign function, but for a host function `raiseless/0` lists. A private foreign function that the library's unit calls in no other way has no function of its own (`foreign_kept/4`).
@@ -229,6 +229,7 @@ Each chunk is read through `ern_chunk`. A name a shell session declares is writt
 | `ern_terminating` | `ern_rt` | `{Subscriber, Address, Told}` | the subscriptions to the program's end (E.23) |
 | `ern_held` | `ern_rt` | `{{source, Holder}, Count}`, `{{opened, Pid}, Owner, Moment}`, `{{open_file, Pid}}`, `{{listener, Pid}}` and `{{spent, Pid}}` | the sources, the processes a system module opened, each with the moment it opened or that it was given, which a restart reads (§6.9), the open files and the listeners among them, and those whose owner is spent (§8.6) |
 | `ern_deliveries` | `ern_rt` | `{{Recipient, Of, Starter, Pid}}`, ordered | the deliveries in flight (§6.9) |
+| `ern_owned` | `ern_rt` | `{{Owner, Pid}, Moment}`, ordered | each process `Process.spawnOwned` started that has not ended, with the moment it started, which a restart of its owner reads (§6.9, E.21) |
 | `ern_checkers` | `ern_rt` | `{{checker, Key}, Checker}` and `{{behind, Checker}, Pid, Address, Key}` | the checkers (§8.4) |
 | `ern_launch` | `ern_rt` | `#launch{}`, keyed `launch`; `{reading, Kind}`, `{entry_process, Pid}`, `{deadlock_victim, Pid}`, `{{left_waiting, Pid}, Lines}`, `{ending, Runner, Launch}`, `{wait_over}`, `{{taken, Word}}`, `{utilization, Utilization}`, `{{chain_killed, Root}}`, `{program_ended}` | the launch in progress, and a row for each of a few facts of its run (§8.6, §8.7, §11.2, §12.1, E.27) |
 | `ern_offers` | `ern_rt` | `{{Name, Hash}, Address, Process}`, ordered | the node's offers (E.27) |
@@ -245,7 +246,7 @@ Each chunk is read through `ern_chunk`. A name a shell session declares is writt
 | `ern_code_sums` | `ern_code`, beside it | a row for each count | the sums of the host's counts (§11.2) |
 | `ern_shell` | `ern_shell`, held by a holder of its own for the host's life | `{{Root, Key}, Value}`, and the node's `{Key, Value}` | each session's state under the root of its processes, each of its units a row of its own, and the node's: the next session's number, the modules the sessions loaded and their version, each session's address by its root, which a reload is said at, each input unit's name, what a detached session left (§11.2) |
 
-`run_main` makes `ern_rt`'s sixteen (`tables/0`), each described where its name is defined, in `ern_rt` or, for the two of `ern_streams`, in `ern_rt.hrl`; `make load` counts their rows ([`memory_checks.md`](memory_checks.md)). `ern test`'s `run_tests/5` keeps the running test in a table of its own.
+`run_main` makes `ern_rt`'s seventeen (`tables/0`), each described where its name is defined, in `ern_rt` or, for the two of `ern_streams`, in `ern_rt.hrl`; `make load` counts their rows ([`memory_checks.md`](memory_checks.md)). `ern test`'s `run_tests/5` keeps the running test in a table of its own.
 
 ### The processes
 

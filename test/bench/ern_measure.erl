@@ -1281,6 +1281,7 @@ process_scenarios() ->
     ProcessLive = Process(live),
     ProcessFromReply = Process(fromReply),
     ProcessSubscribeFaults = Process(subscribeFaults),
+    ProcessSpawnOwned = Process(spawnOwned),
     ProcessOwned = Process(owned),
     ProcessPeer = Process(peer),
     ProcessRun = Process(run),
@@ -1302,6 +1303,10 @@ process_scenarios() ->
                                                            garbage_collection_info])
                              end}},
      {<<"Process.live">>, {fun() -> ProcessLive() end, fun() -> erlang:processes() end}},
+     %% the site last (E.21); the host's process linked to its caller
+     {<<"Process.spawnOwned">>,
+      {fun() -> ProcessSpawnOwned(fun() -> 'Unit' end, <<"ern_measure:spawnOwned">>) end,
+       fun() -> erlang:spawn_link(fun() -> 'Unit' end) end}},
      %% what watches the process, the host's own part of the read
      {<<"Process.owned">>, {made(Me, fun(Mine) -> fun() -> ProcessOwned(Mine) end end),
                             fun() -> erlang:process_info(erlang:self(), monitored_by) end}},

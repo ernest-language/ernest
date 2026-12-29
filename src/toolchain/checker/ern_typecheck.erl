@@ -3640,19 +3640,18 @@ cycle_help(LetName, Body, Between, Fns) ->
             undefined
     end.
 
-%% Report §6.2, Appendix E.27: whether evaluating an expression calls
-%% `spawn`, `spawnMonitored` or one of `Peer`'s of those names, not counting
-%% the body of a function it holds, which runs when that is called. One
-%% whose definition is refused may not be typed, and is read by the names it
-%% writes.
+%% Report §6.2, Appendix E.21, E.27: whether evaluating an expression calls
+%% `spawn`, `spawnMonitored`, one of `Peer`'s of those names or
+%% `Process.spawnOwned`, not counting the body of a function it holds, which
+%% runs when that is called. One whose definition is refused may not be
+%% typed, and is read by the names it writes.
 is_spawning(#e_lambda{}) ->
     false;
 is_spawning(#fn_declaration{}) ->
     false;
 is_spawning(#e_call{callee = #e_var{referent = undefined, namespace = Namespace, name = Name},
                     args = Args}) ->
-    lists:member(Namespace, [[], ['Prelude'], ['Peer']]) andalso is_spawn_name(Name)
-        orelse is_spawning(Args);
+    is_spawn_name(Namespace, Name) orelse is_spawning(Args);
 is_spawning(#e_call{callee = #e_var{referent = Referent}, args = Args}) ->
     is_spawn(Referent) orelse is_spawning(Args);
 is_spawning(Node) when is_tuple(Node) ->
@@ -3663,13 +3662,17 @@ is_spawning(_) ->
     false.
 
 is_spawn({prelude, [Name]}) ->
-    is_spawn_name(Name);
-is_spawn(#remote_declaration{namespace = ['Peer'], member_of = undefined, name = Name}) ->
-    is_spawn_name(Name);
+    is_spawn_name(['Prelude'], Name);
+is_spawn(#remote_declaration{namespace = Namespace, member_of = undefined, name = Name}) ->
+    is_spawn_name(Namespace, Name);
 is_spawn(_) ->
     false.
 
-is_spawn_name(Name) -> Name =:= spawn orelse Name =:= spawnMonitored.
+is_spawn_name(['Process'], Name) ->
+    Name =:= spawnOwned;
+is_spawn_name(Namespace, Name) ->
+    lists:member(Namespace, [[], ['Prelude'], ['Peer']])
+        andalso (Name =:= spawn orelse Name =:= spawnMonitored).
 
 %% Unify a placeholder with what the annotations say, before any body. A
 %% local fn's annotations name the enclosing definition's variables where
@@ -4704,10 +4707,10 @@ spawned_call(_Callee, _Args) ->
 %% Report §6.2, Appendix E.21, E.24, E.27: the position of the function
 %% among the parameters of a name that runs it in a process of its own, as
 %% the checker resolved the name, and the words a refusal names it by:
-%% `spawn`'s, `spawnMonitored`'s, and `Peer`'s spawns' and computes', after
-%% the peer's name where one is taken, are a spawned function, and
-%% `Process.run`'s, `Process.runEach`'s, `Test.faults`'s and
-%% `Test.faultsWith`'s are named as given to them.
+%% `spawn`'s, `spawnMonitored`'s, `Process.spawnOwned`'s, and `Peer`'s
+%% spawns' and computes', after the peer's name where one is taken, are a
+%% spawned function, and `Process.run`'s, `Process.runEach`'s,
+%% `Test.faults`'s and `Test.faultsWith`'s are named as given to them.
 -spec spawned_position(term()) -> {pos_integer(), string()} | none.
 spawned_position({prelude, [spawn]}) -> {1, "a spawned function"};
 spawned_position({prelude, [spawnMonitored]}) -> {1, "a spawned function"};
@@ -4719,11 +4722,14 @@ spawned_position(#remote_declaration{namespace = ['Peer'], member_of = undefined
         computeAnywhere -> {1, "a spawned function"};
         _ -> none
     end;
-spawned_position(#remote_declaration{namespace = ['Process'], member_of = undefined, name = run}) ->
-    {1, "the function given to Process.run"};
 spawned_position(#remote_declaration{namespace = ['Process'], member_of = undefined,
-                                     name = runEach}) ->
-    {2, "the function given to Process.runEach"};
+                                     name = Name}) ->
+    case Name of
+        spawnOwned -> {1, "a spawned function"};
+        run -> {1, "the function given to Process.run"};
+        runEach -> {2, "the function given to Process.runEach"};
+        _ -> none
+    end;
 spawned_position(#remote_declaration{namespace = ['Test'], member_of = undefined, name = Name})
   when Name =:= faults; Name =:= faultsWith ->
     {1, "the function given to Test." ++ atom_to_list(Name)};

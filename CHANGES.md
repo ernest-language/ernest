@@ -6,7 +6,7 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 A program written for 0.17.2 changes these things. A match on `Fs.Kind` that names every kind gains a clause for `Device`, and one on `Io.Error` that names each constructor gains one for `Truncated`. A test for `Fs.Other` that meant a device tests for `Fs.Device`, which no refusal shows: Appendix E.1, E.17. A match on `Io.Invalid` is written `Io.Invalid(_)`, and a program that makes the error gives it a text: Appendix E.1. What reads `#(line, block)` of `Markdown.located` reads `Markdown.Located(=line, =block)`, or `found.line` and `found.block`: Appendix G.2.
 
-One answer changes with no refusal to show it. `Os.read` answers `Exited` at the program's own exit, so what a job it left behind writes after may be lost: Appendix E.23.
+One answer changes with no refusal to show it. `Os.read` answers `Exited` at the program's own exit, so what a job it left behind writes after may be lost: Appendix E.23. The process of a proxy ends with the reason `Killed`, where it was `Returned`, and at a restart of its starter too: Appendix G.7.
 
 What changed:
 
@@ -33,6 +33,7 @@ What changed:
 - `Json.parse` holding at most about 190 bytes for each byte of the text while it reads, where arrays nested in each other took up to about 420. A list of small objects takes about 40, as before: the page of `Json.parse`, Appendix G.6.
 - `Fs.Kind` gaining `Device`, for a terminal, a disk or `/dev/null`, where `Fs.stat` and `Fs.list` answered `Other` for a device as for a named pipe or a socket. A match that names every kind names this one: Appendix E.17.
 - `Float.toStringDecimals(float, count)`, the value with `count` digits after the point and never an exponent, `0.67` for `0.6666666666666666` at 2. It rounds the exact value the `Float` holds to the nearest, a tie to the even digit: Appendix E.9.
+- `Process.spawnOwned(f)`, which starts a process as `spawn(f)` does and kills it when the process that called it ends or restarts, as a socket is closed. A helper written so needs no monitor of its owner, nor a message for the owner's end: Appendix E.21, §6.9.
 - `Tcp.ipAddressText(bytes)`, the text of an IP address's 4 or 16 bytes as `Tcp.remote` writes it, which `Tcp.ipAddress` reads back, and `None` for another count of bytes: Appendix E.18.
 - `Io.Invalid` holding a text, which `Io.errorText` answers, `the port 70000 is not from 0 to 65535` or `the host "127.0.0.1 " holds a space`, where it was `invalid argument`. A program's argument or a variable's value is named by its place or its variable, `argument 3 holds U+0000`, and never written: Appendix E.1, E.17, E.18, E.23.
 - `Code.load`, `Code.hashes` and `Code.docBlocks` saying why they refuse a file, in the words of `ern run`, `m.ern is not a compiled module`: Appendix E.28.

@@ -1628,10 +1628,10 @@ library(Name) ->
 %% Whether the proxy's process, of Status, waits for its next message, in
 %% its function `held`.
 holds(Proxy, Forwarder, Status) ->
-    {Held, 4} = ern_code:function(Proxy, ['Proxy', held]),
+    {Held, 3} = ern_code:function(Proxy, ['Proxy', held]),
     Status =:= waiting
         andalso erlang:process_info(Forwarder, current_function)
-                    =:= {current_function, {Proxy, Held, 4}}.
+                    =:= {current_function, {Proxy, Held, 3}}.
 
 %% What the traced process did, a find, a call of the host's function
 %% Peer.find names, or a message sent and the target it was sent by, a call

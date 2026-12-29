@@ -44,7 +44,8 @@
 -module(ern_rt).
 
 -export([send/2, deliver/2, faulted/3, fault_ended/1, kept/1, acting_for/1, launch_reaper/0,
-         process_of/1, held/4, is_never_given/1, is_started/1, is_address/1, spawn/2, caller_site/0,
+         process_of/1, held/4, is_never_given/1, is_started/1, is_address/1, spawn/2,
+         spawn_owned/2, caller_site/0,
          spawn_monitored/3, spawn_told/3, spawn_root/2, spawn_monitored_root/3, self/0,
          current/0, adapted/2, is_asker_alive/1, call/3, call/4, call_timed/3, call_forever/2,
          call_forever/3,
@@ -77,7 +78,7 @@
          exit_program/1, refused/1, deadlock_victim/1, entry_process/0, signal/1, ended_at_once/0,
          stream_gone/1, taking_stream/2, told_runner/2, initializing/1,
          in_load_turn/1, is_evaluating/0, being_evaluated/1, is_unsettled/1,
-         evaluate/3, evaluate_load/2, made_table/1, ends_with_caller/1, owned/1, owned_tables/1,
+         evaluate/3, evaluate_load/2, made_table/1, owned/1, owned_tables/1,
          withdraw_load/2, made_whole/1,
          binding/1, binding_value/2, is_initialized/1, has_values/1,
          restarting/2, restart_now/0, ask_before/0, ask_restart/1,
@@ -103,7 +104,7 @@
                          turn_waited/2, waited_end/4, evaluated_lives/1, slept/1, sleep_until/2,
                          tracer_answer/2, waited_down/3, reaper_deliveries/1, wait_forever/0]}).
 -receives({answered_at_once, [spawn_with_monitors/4, faults/1, termination/1, ask_monitor/2,
-                              demonitor/1, spawned/7, kill_all/1, opened/3, asked_of_run/1,
+                              demonitor/1, spawned/7, all_ended/2, opened/3, asked_of_run/1,
                               unwatched/2, evaluator_ended/2, settlers_ended/1, checker_for/3,
                               ask_before/0]}).
 -receives({own_process, [said_later/0, wait_for_later/0, kept_loop/2, reaper_loop/2, turns/2,
@@ -172,11 +173,8 @@
 %% tables it made, newest first, which it owns until it ends or a table is
 %% closed, so that what it owns is known without reading every table of the
 %% node: by a load's evaluator at its end (evaluate/3), and by
-%% `Ets.ownedCount` of another (owned_tables/1). Report Appendix E.21: in
-%% a process that started a process to end with it, that process
-%% (ends_with_caller/1, owned/1). Each is owned_listed/3's.
+%% `Ets.ownedCount` of another (owned_tables/1). It is made_table/1's.
 -define(TABLES, '$ern_tables').
--define(ENDING, '$ern_ending').
 %% Report §11.2: in a shell's load's evaluator until it begins its first
 %% binding, its caller and the reference of its outcome, which the
 %% evaluator tells it begins then, or `interrupted`, where an interrupt came
@@ -203,9 +201,8 @@
 %% order (status_of/2).
 -define(STATUS_ASKED, [message_queue_len, {dictionary, ?CALL}, {dictionary, ?LOAD},
                        {dictionary, ?PEER_WAIT}, {dictionary, ?WRITER} | ?HOLDS]).
-%% Report §11.2: the fewest entries a list owned_listed/3 keeps before it
-%% drops those no longer held, so that a process that holds few reads none
-%% again.
+%% Report §11.2: the fewest tables made_table/1 keeps before it drops those
+%% no longer owned, so that a process that owns few reads none again.
 -define(LISTED_FLOOR, 8).
 %% Report §12.5, §11.2: the registered name of the process that says the
 %% lines given it to say later, in order (say_later/2).
@@ -254,6 +251,15 @@
 %% {{Recipient, Of, Starter, Pid}} (counted_link/3), ordered, so that a
 %% restart of the recipient reads its own deliveries and no other process's
 -define(DELIVERIES, ern_deliveries).
+%% Report Appendix E.21, §6.9: each process `Process.spawnOwned` started,
+%% {{Owner, Pid}, Moment}, by its owner, ordered, so that what one process
+%% owns reads as one range (owned_rows/1): by the reaper, which kills it at
+%% the owner's end (owned_killed/1), by a restart of the owner, which ends
+%% what started after the old run began, Moment (owned_ended/1), and by
+%% Process.owned and an evaluator (owned/1). The reaper alone writes a row,
+%% as it starts the process, and takes it at the process's end, by the owner
+%% its #process_row{} names, so that one that has ended leaves nothing.
+-define(OWNED, ern_owned).
 %% report §8.4: each checker, {{checker, Key}, Checker}, Key the address
 %% and the hash of the type it crossed at, and what it stands in front of,
 %% {{behind, Checker}, Pid, Address, Key}, written as
@@ -395,8 +401,8 @@
 %% monitor_refs: #{Pid => MonitorRef}, a process the runtime did not
 %% start, monitored here only while a monitor of it stands. watched:
 %% #{Pid => true}, a process the runtime did not start that holds an offer
-%% or a call's note (report §8.7, Appendix E.27), watched once until it
-%% ends, so that they end with it.
+%% or a call's note (report §8.7, Appendix E.27) or owns a process
+%% (Appendix E.21), watched once until it ends, so that they end with it.
 %%
 %% askers: #{Asker => {MonitorRef, [{Pid, Caller}]}}, a process of the
 %% runtime's own that asked for a monitor for the process it acts for, a
@@ -872,9 +878,19 @@ is_address(_) -> false.
 spawn(Function, Site) ->
     spawn_with_monitors(Function, Site, [], chained).
 
-%% Appendix E.21: the site of a call of Process.run or Process.runEach,
-%% which the compiler passes each and reads in place of this function in
-%% its body (ern_emitter:caller_sited/1), so that it is never called.
+%% Report Appendix E.21, §6.9: a process the caller owns, killed by the
+%% reaper once the caller has ended (owned_killed/1) and by a restart that
+%% ends the run it was started in (owned_ended/1). The caller is the process
+%% a process of the runtime's own acts for (current/0), and one kept for an
+%% address of another node's process owns what its function starts.
+-spec spawn_owned(fun(() -> term()), binary()) -> pid().
+spawn_owned(Function, Site) ->
+    spawn_with_monitors(Function, Site, [], {owned, current()}).
+
+%% Appendix E.21: the site of a call of Process.spawnOwned, Process.run or
+%% Process.runEach, which the compiler passes each and reads in place of
+%% this function in its body (ern_emitter:caller_sited/1), so that it is
+%% never called.
 -spec caller_site() -> no_return().
 caller_site() ->
     erlang:error(caller_site_outside_run).
@@ -916,8 +932,9 @@ spawn_monitored_root(Function, Wrap, Site) ->
 
 %% Chain: chained, where the process's root is its spawner's, sent with the
 %% process the root is read from, the spawner or the process a process of
-%% the runtime's own acts for (current/0); root, where it is its own; or
-%% evaluator, where it is its own and the process is a load's evaluator
+%% the runtime's own acts for (current/0); owned, the same where that
+%% process owns the one spawned (spawn_owned/2); root, where it is its own;
+%% or evaluator, where it is its own and the process is a load's evaluator
 %% (evaluate/3).
 %%
 %% Report §7.4, §12.5: a spawn beyond the host's limit of processes faults
@@ -2140,6 +2157,7 @@ reaper_loop(Reaper, Wait) ->
         {'WATCHED_DOWN', _MonitorRef, process, Pid, ExitReason} ->
             unoffered(Pid),
             drop_callee_notes(Pid, ExitReason),
+            owned_killed(Pid),
             abandoned(Pid),
             reaper_loop(Reaper#reaper{watched = maps:remove(Pid, Reaper#reaper.watched)});
         %% report §8.4: a checker asked for, made here so that it is held
@@ -2162,7 +2180,7 @@ reaper_loop(Reaper, Wait) ->
     end.
 
 %% A process the runtime did not start, watched from here until it ends,
-%% once however many offers and notes it holds.
+%% once however many offers and notes it holds and processes it owns.
 watched(Pid, #reaper{watched = Watched} = Reaper) when is_map_key(Pid, Watched) ->
     Reaper;
 watched(Pid, #reaper{watched = Watched} = Reaper) ->
@@ -2219,30 +2237,50 @@ peer_spawned(From, Ref, Unit, Bindings, Function, Site, Chain, Reaper) ->
 %% the processes it ends (ended_program/2). A spawner of this node that
 %% lives is answered its address all the same. It is monitored as the
 %% spawn asked (spawned/7).
+%%
+%% Report Appendix E.21: one spawned to be owned has its owner in its row,
+%% and a row of OWNED, both there before its spawner is answered, so that
+%% `Process.owned` lists it from then on. An owner the runtime did not
+%% start, whose end reaches the reaper by no monitor of a spawn's, is
+%% watched.
 rowed(Pid, From, Ref, Site, SpawnMonitors, Chain, Reaper) ->
-    {Root, Peer, Expected, Own} = case Chain of
-                                      {chained, Parent} -> {root(Parent, Pid), none, false, none};
-                                      root -> {Pid, none, false, none};
-                                      evaluator -> {Pid, none, true, evaluator};
-                                      {peer, Node} -> {Pid, Node, false, none};
-                                      {compute, Node, _, _} -> {Pid, Node, false, none}
-                                  end,
+    {Root, Peer, Expected, Own, Owner} =
+        case Chain of
+            {chained, Parent} -> {root(Parent, Pid), none, false, none, none};
+            {owned, Parent} -> {root(Parent, Pid), none, false, none, Parent};
+            root -> {Pid, none, false, none, none};
+            evaluator -> {Pid, none, true, evaluator, none};
+            {peer, Node} -> {Pid, Node, false, none, none};
+            {compute, Node, _, _} -> {Pid, Node, false, none, none}
+        end,
     ets:insert(?PROCESSES, #process_row{pid = Pid, site = Site, spawn_order = next_spawn_order(),
                                         root = Root, peer = Peer, expected = Expected,
-                                        own = Own}),
-    case is_standing(Chain, From, Root) andalso is_noted(Chain, Pid) of
-        true ->
-            Pid ! Ref,
-            From ! {Ref, Pid};
-        false ->
-            exit(Pid, {ern, killed}),
-            From ! {Ref, case Chain of
-                             {compute, _, _, _} -> over;
-                             _ -> Pid
-                         end}
-    end,
+                                        own = Own, owner = Owner}),
+    Owner =:= none
+        orelse ets:insert(?OWNED, {{Owner, Pid}, erlang:unique_integer([monotonic])}),
+    Reaper1 = case is_standing(Chain, From, Root) andalso is_noted(Chain, Pid) of
+                  true ->
+                      Pid ! Ref,
+                      From ! {Ref, Pid},
+                      owner_watched(Owner, Reaper);
+                  false ->
+                      exit(Pid, {ern, killed}),
+                      From ! {Ref, case Chain of
+                                       {compute, _, _, _} -> over;
+                                       _ -> Pid
+                                   end},
+                      Reaper
+              end,
     lists:foldl(fun({Caller, Monitor}, Acc) -> monitor_asked(Pid, Caller, From, Monitor, Acc) end,
-                Reaper, SpawnMonitors).
+                Reaper1, SpawnMonitors).
+
+owner_watched(none, Reaper) ->
+    Reaper;
+owner_watched(Owner, Reaper) ->
+    case ets:member(?PROCESSES, Owner) of
+        true -> Reaper;
+        false -> watched(Owner, Reaper)
+    end.
 
 %% Report §11.2, §6.9: whether a spawn of this node stands, asked once the
 %% process's row is written and before it runs. A case's end and a refused
@@ -2259,6 +2297,14 @@ rowed(Pid, From, Ref, Site, SpawnMonitors, Chain, Reaper) ->
 %% peer's spawn runs on where the worker that asked has gone, as where its
 %% connection was lost (Appendix E.27), and a compute where its note stands
 %% (is_noted/2).
+%%
+%% Report Appendix E.21: one to be owned does not stand either where its
+%% owner has ended, which a delivery, a checker or a process kept for an
+%% address may ask for later. An owner that lives here ends after its
+%% process's rows are written, so the reaper finds them at that end
+%% (owned_killed/1).
+is_standing({owned, Owner}, From, Root) ->
+    erlang:is_process_alive(Owner) andalso is_standing({chained, Owner}, From, Root);
 is_standing({chained, _}, From, Root) ->
     erlang:is_process_alive(From) andalso not ets:member(?LAUNCH, {chain_killed, Root});
 is_standing(root, From, _) -> erlang:is_process_alive(From);
@@ -2480,17 +2526,38 @@ monitors_canceled(Caller, #reaper{monitors = Monitors, monitoring = Monitoring,
     Reaper#reaper{monitors = Monitors1, monitoring = maps:remove(Caller, Monitoring),
                   monitor_refs = MonitorRefs1}.
 
-%% A process that ended: its deliveries of Restarted ended first
-%% (restarts_ended/2), each monitor of it told, the requests of Test.ends
-%% that wait for this step answered (ends_answered/3), the monitors of it,
-%% and its own, gone, and the deliveries to it ended (abandoned/1).
+%% A process that ended: what it owned killed (owned_killed/1), its
+%% deliveries of Restarted ended (restarts_ended/2), each monitor of it
+%% told, the requests of Test.ends that wait for this step answered
+%% (ends_answered/3), the monitors of it, and its own, gone, and the
+%% deliveries to it ended (abandoned/1).
 down(Pid, ExitReason, #reaper{monitors = Monitors} = Reaper) ->
     unoffered(Pid),
     drop_callee_notes(Pid, ExitReason),
+    owned_killed(Pid),
     restarts_ended(Pid, Monitors),
     Delivering = delivered_down(Pid, ExitReason, Reaper),
     abandoned(Pid),
     unmonitored_at_end(Pid, ends_answered(Pid, Delivering, Reaper)).
+
+%% Report §6.9, Appendix E.21: the processes a process that has ended owned
+%% killed, by one kill of the launch's killer, which the reaper does not
+%% wait for. Each that had ended before is passed over there.
+owned_killed(Owner) ->
+    killed_together([Pid || {Pid, _} <- owned_rows(Owner)]).
+
+%% The processes Owner owns, each with the moment it started, from OWNED;
+%% none where no run is in progress. One that has ended stands until the
+%% reaper has taken its end. The next key of the ordered table is one of
+%% Owner's where it owns any, so that the end or the restart of a process
+%% that owns none pays that one step.
+owned_rows(Owner) ->
+    try ets:next(?OWNED, {Owner, 0}) of
+        {Owner, _} -> ets:select(?OWNED, [{{{Owner, '$1'}, '$2'}, [], [{{'$1', '$2'}}]}]);
+        _ -> []
+    catch
+        error:badarg -> []
+    end.
 
 unmonitored_at_end(Pid, #reaper{monitors = Monitors, monitoring = Monitoring,
                                 monitor_refs = MonitorRefs} = Reaper) ->
@@ -2553,10 +2620,11 @@ restarts_ended(Pid, Monitors) ->
 %% deliveries it started (ends_answered/3).
 delivered_down(Pid, ExitReason, #reaper{monitors = Monitors, monitor_refs = MonitorRefs}) ->
     Started = case ets:lookup(?PROCESSES, Pid) of
-                  [#process_row{site = Site} = Row] ->
+                  [#process_row{site = Site, owner = Owner} = Row] ->
                       is_host_end(ExitReason) andalso left_call(Pid),
                       died(Row, ExitReason),
                       ets:delete(?PROCESSES, Pid),
+                      Owner =:= none orelse ets:delete(?OWNED, {Owner, Pid}),
                       Down = {'Down', Pid, reason(ExitReason), Site},
                       [case Wrap of
                            {raw, Tag} -> Caller ! {Tag, Site, ExitReason};
@@ -3213,15 +3281,25 @@ spawns_killed(Roots) ->
     end.
 
 %% Report §6.9: each process killed, together (killed_together/1), and
-%% waited for, so that a refused load answers, and a case has ended, once
-%% what it killed has ended (§11.2). The ends come in no order, so each is
-%% taken as it comes, by the tag its monitor gives them all.
+%% waited for, so that a refused load answers, a case has ended, and a
+%% restart begins its new run (owned_ended/1), once what it killed has
+%% ended (§11.2). The ends come in no order, so each is taken as it comes,
+%% by the tag its monitor gives them all.
 -spec kill_all([pid()]) -> ok.
 kill_all(Pids) ->
     Ended = make_ref(),
     lists:foreach(fun(Pid) -> erlang:monitor(process, Pid, [{tag, Ended}]) end, Pids),
     killed_together(Pids),
-    lists:foreach(fun(_) -> receive {Ended, _, process, _, _} -> ok end end, Pids).
+    all_ended(Ended, length(Pids)).
+
+%% The ends of Left processes taken, told under the tag Ended. The host
+%% passes over the messages older than the tag, in a receive of a function
+%% the tag is given to, so that a mailbox full as its process restarts is
+%% not read at each end.
+all_ended(_, 0) ->
+    ok;
+all_ended(Ended, Left) ->
+    receive {Ended, _, process, _, _} -> all_ended(Ended, Left - 1) end.
 
 %% Appendix E.21: Process.live, the live processes the runtime started or
 %% adopted, the system processes excepted, which are the runtime's. Report
@@ -5965,8 +6043,9 @@ outcome_flushed({ended, _}, [Stream | _]) -> {gone, Stream}.
 %% describes and `make load` counts the rows of (docs/memory_checks.md).
 -spec tables() -> [atom()].
 tables() ->
-    [?PROCESSES, ?CALLEES, ?FAULTS, ?TERMINATING, ?HELD, ?DELIVERIES, ?CHECKERS, ?LAUNCH,
-     ?OFFERS, ?OFFERED, ?INITIALIZED, ?UNSETTLED, ?NOTES, ?SCREENS, ?CAPTURES, ?COLLECTORS].
+    [?PROCESSES, ?CALLEES, ?FAULTS, ?TERMINATING, ?HELD, ?DELIVERIES, ?OWNED, ?CHECKERS,
+     ?LAUNCH, ?OFFERS, ?OFFERED, ?INITIALIZED, ?UNSETTLED, ?NOTES, ?SCREENS, ?CAPTURES,
+     ?COLLECTORS].
 
 make_tables() ->
     lists:foreach(fun(Table) -> ets:new(Table, [named_table, public | table_options(Table)]) end,
@@ -6000,6 +6079,7 @@ last_reaper_ended() ->
 %% §8.6's Bookkeeping*, its *Measured* paragraphs).
 table_options(?CALLEES) -> [ordered_set, {write_concurrency, true}];
 table_options(?DELIVERIES) -> [ordered_set];
+table_options(?OWNED) -> [ordered_set];
 table_options(?OFFERS) -> [ordered_set];
 table_options(?OFFERED) -> [bag];
 table_options(?NOTES) -> [ordered_set];
@@ -6567,10 +6647,10 @@ unsettled_row(Unit, How) ->
 %%
 %% Once the bindings have their values the evaluator ends, unless it owns
 %% what a binding opened, a listener, a socket, a running program, a table
-%% or a process started to end with it (Appendix D, E.18, E.21, E.23): it
-%% then lives on until each process it owns has ended, until the program's
-%% end where it owns a table, or until it is killed, as the entry process
-%% lives through a program (§8.5) (evaluated_lives/1).
+%% or a process it started with `Process.spawnOwned` (Appendix D, E.18,
+%% E.21, E.23): it then lives on until each process it owns has ended,
+%% until the program's end where it owns a table, or until it is killed, as
+%% the entry process lives through a program (§8.5) (evaluated_lives/1).
 %%
 %% The caller waits for an end it is told of, so that the load answers once
 %% the evaluator has gone; for one that lives on the load answers at once,
@@ -6925,8 +7005,9 @@ ended_from_outside(Site, ExitReason) ->
 %% Report Appendix E.28: whether the evaluator owns what a binding opened: a
 %% listener, a socket, a running program or an open file, each of which
 %% watches its owner from before its address is given out, and stops when it
-%% is given to another (Appendix E.17, E.18, E.23), a process it started to
-%% end with it (E.21), or a table it made that it still owns (Appendix D):
+%% is given to another (Appendix E.17, E.18, E.23), a process it started with
+%% `Process.spawnOwned` (E.21), or a table it made that it still owns
+%% (Appendix D):
 %% what `Process.owned` and `Ets.ownedCount` answer of it (owned/1,
 %% owned_tables/1), but a running program whose program has exited and a
 %% socket whose connection has closed, which are spent (spent/1). What
@@ -6978,9 +7059,9 @@ evaluated_lives(Watched) ->
 
 %% Watched, with a monitor of each of Owned it does not watch yet.
 watching(Owned, Watched) ->
-    Watching = maps:values(Watched),
+    Watching = maps:from_keys(maps:values(Watched), true),
     maps:merge(Watched, maps:from_list([{erlang:monitor(process, Pid), Pid}
-                                        || Pid <- Owned, not lists:member(Pid, Watching)])).
+                                        || Pid <- Owned, not is_map_key(Pid, Watching)])).
 
 %% The caller's monitor of the evaluator that lives on ended, so that no
 %% end of it reaches the caller's mailbox: one the reaper told before the
@@ -6994,59 +7075,47 @@ unwatched(Evaluator, Ref) ->
 %% Report Appendix G.1, E.28: a table the calling process made, kept among
 %% the tables it made, so that what it owns is known (owned_tables/1,
 %% is_owner/0). `Ets.new` tells it, and answers the table.
+%%
+%% The tables are kept newest first, beside their count and the count at
+%% which those no longer owned are dropped: twice those owned at the last
+%% drop, so that the list stays within twice what the process owns and each
+%% table pays a constant share of the drops.
 -spec made_table(term()) -> term().
 made_table(Table) ->
     Self = erlang:self(),
-    owned_listed(?TABLES, Table, fun(Made) -> ets:info(Made, owner) =:= Self end),
-    Table.
-
-%% Report Appendix E.21: Process, which the calling process started to end
-%% with it, kept among such processes, so that `Process.owned` finds it
-%% (owned/1). It is the function of the runtime's own by which a process is
-%% started to end with another, which the report does not state and the
-%% toolchain's libraries alone bind, a proxy's (G.7).
--spec ends_with_caller(pid()) -> 'Unit'.
-ends_with_caller(Process) ->
-    owned_listed(?ENDING, Process, fun erlang:is_process_alive/1),
-    ?UNIT.
-
-%% Item listed under Key in the calling process's own dictionary, newest
-%% first, beside the count listed and the count at which those no longer
-%% held, by Holds, are dropped: twice those held at the last drop, so that
-%% the list stays within twice what the process holds and each listing
-%% pays a constant share of the drops.
-owned_listed(Key, Item, Holds) ->
-    {Items, Count, Limit} = case erlang:get(Key) of
-                                undefined -> {[], 0, ?LISTED_FLOOR};
-                                Kept -> Kept
-                            end,
+    {Tables, Count, Limit} = case erlang:get(?TABLES) of
+                                 undefined -> {[], 0, ?LISTED_FLOOR};
+                                 Kept -> Kept
+                             end,
     _ = case Count + 1 >= Limit of
             true ->
-                Held = [Item | lists:filter(Holds, Items)],
-                erlang:put(Key, {Held, length(Held), max(?LISTED_FLOOR, 2 * length(Held))});
+                Owned = [Table | [Made || Made <- Tables, ets:info(Made, owner) =:= Self]],
+                erlang:put(?TABLES, {Owned, length(Owned),
+                                     max(?LISTED_FLOOR, 2 * length(Owned))});
             false ->
-                erlang:put(Key, {[Item | Items], Count + 1, Limit})
+                erlang:put(?TABLES, {[Table | Tables], Count + 1, Limit})
         end,
-    ok.
+    Table.
 
 %% Report Appendix E.21, E.17, E.18, E.23: the processes that end with Pid:
 %% each listener, socket, running program and open file it owns, which
 %% watches its owner from before its address is given out until it is given
-%% to another (opened/3), and each process it started to end with it
-%% (ends_with_caller/1); none once it has ended, and none for a process of
-%% another node. Such a resource watches a process too while that process
-%% waits in a read or an accept of it, and the host lists a watcher once
-%% for each monitor, so each watcher is read once, and kept where its row
-%% in the runtime's table names Pid its owner (owner_of/1). What watches it
-%% and what it keeps are its own state, and the rows the runtime's, read
-%% here, and no other process's.
+%% to another (opened/3), and each process it started with
+%% `Process.spawnOwned` (owned_rows/1); none once it has ended, and none for
+%% a process of another node. Such a resource watches a process too while
+%% that process waits in a read or an accept of it, and the host lists a
+%% watcher once for each monitor, so each watcher is read once, and kept
+%% where its row in the runtime's table names Pid its owner (owner_of/1).
+%% What watches it is its own state, and the rows the runtime's, read here,
+%% and no other process's.
 -spec owned(pid()) -> [pid()].
 owned(Pid) when node(Pid) =:= node() ->
-    case erlang:process_info(Pid, [monitored_by, {dictionary, ?ENDING}]) of
-        [{monitored_by, Watchers}, {_, Ending}] ->
+    case erlang:process_info(Pid, monitored_by) of
+        {monitored_by, Watchers} ->
             [Watcher || Watcher <- lists:usort(Watchers), is_pid(Watcher),
                         owner_of(Watcher) =:= Pid]
-                ++ [Process || Process <- kept_items(Ending), erlang:is_process_alive(Process)];
+                ++ [Process || {Process, _} <- owned_rows(Pid),
+                               erlang:is_process_alive(Process)];
         undefined ->
             []
     end;
@@ -7059,14 +7128,11 @@ owned(_) ->
 -spec owned_tables(pid()) -> non_neg_integer().
 owned_tables(Pid) when node(Pid) =:= node() ->
     case erlang:process_info(Pid, {dictionary, ?TABLES}) of
-        {_, Made} -> length([Table || Table <- kept_items(Made), ets:info(Table, owner) =:= Pid]);
-        undefined -> 0
+        {_, {Made, _, _}} -> length([Table || Table <- Made, ets:info(Table, owner) =:= Pid]);
+        _ -> 0
     end;
 owned_tables(_) ->
     0.
-
-kept_items({Items, _, _}) -> Items;
-kept_items(undefined) -> [].
 
 %% Report §11.2, Appendix E.28: a refused load undone, with every load
 %% within it, which settles with it (handed/1): every process their
@@ -7368,9 +7434,9 @@ spawn_order(Pid) ->
     end.
 
 %% Report Appendix E.24, §6.9: Begun is the run's start, after which a
-%% capture begun and a resource opened are the run's own
-%% (ern_streams:captures_ended/1, opened_since/1); a restart takes the next
-%% run's (fresh_run/2).
+%% capture begun, a resource opened and an owned process started are the
+%% run's own (ern_streams:captures_ended/1, opened_since/1, owned_ended/1);
+%% a restart takes the next run's (fresh_run/2).
 restarts(F, Allowed, Times, Level) ->
     restarts(F, Allowed, Times, Level, erlang:unique_integer([monotonic])).
 
@@ -7436,10 +7502,15 @@ restarts(F, Allowed, Times, Level, Begun) ->
 %% teller is asked: a delivery a teller starts once the reaper has answered
 %% finds the subscription it was to tell gone, and delivers nothing to the
 %% new run (told_run/4).
+%%
+%% The processes the run started with `Process.spawnOwned` end after that
+%% answer (owned_ended/1), so that those the deliveries started end too, and
+%% before the mailbox is emptied, so that the new run takes nothing they
+%% sent.
 fresh_run(Begun, Level) ->
     %% report §6.9: the new run's start, taken before the old run's
-    %% resources are read, so that one that opens after the read is the new
-    %% run's (opened_now/1)
+    %% resources and processes are read, so that one that opens or starts
+    %% after the read is the new run's (opened_now/1, owned_ended/1)
     Begun1 = erlang:unique_integer([monotonic]),
     %% report §8.6: an answer on its way from a system process is no
     %% message the look sees in flight, and a delivery waited for is a
@@ -7451,6 +7522,7 @@ fresh_run(Begun, Level) ->
         opened_ended(Begun),
         new_run_told([system_process(clock), system_process(terminal)] ++ gateways()),
         new_run_told([launch_reaper()]),
+        owned_ended(Begun),
         emptied(Level)
     after
         left_foreign()
@@ -7526,6 +7598,19 @@ is_opened_since(Pid, Owner, Begun) ->
         [{_, Owner, Moment}] -> is_integer(Moment) andalso Moment > Begun;
         _ -> false
     end.
+
+%% Report §6.9, Appendix E.21: the processes the calling process started
+%% with `Process.spawnOwned` during the run that began at Begun, those a
+%% delivery to it started among them, killed together and waited for; one
+%% started before that run lives on.
+%%
+%% The reaper has answered the restart when this reads the rows, so each
+%% process it started before that answer has its row here. One it starts
+%% later, for a process kept for an address of the caller's or a check,
+%% which the restart leaves, has a moment after the new run's start. So it
+%% is ended here, or is the new run's, and none falls between two runs.
+owned_ended(Begun) ->
+    kill_all([Pid || {Pid, Moment} <- owned_rows(erlang:self()), Moment > Begun]).
 
 %% Each of Pids asked to take the restart of the calling process, and
 %% waited for until it has answered or ended.

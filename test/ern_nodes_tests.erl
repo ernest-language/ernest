@@ -9886,6 +9886,75 @@ fn serve(main : Address(MainMsg)) : Unit receiving TargetMsg =
     0 = ern_harness:built([Root]),
     filename:join(Root, "kept_returned.erc").
 
+%% report §6.5, Appendix E.21: what an adapted address's function starts
+%% with `Process.spawnOwned` on arrival, for a sender on b, belongs to the
+%% address's target where that is on the address's node: `Process.owned` of
+%% the target lists it, and it is killed as the target is. Where the target
+%% is on b it belongs to the process kept for the address, and is killed as
+%% that process ends, once the message has gone on, the target living on.
+%% The function waits for the program to watch what it started before it
+%% returns
+owned_on_arrival_test_() ->
+    ern_harness:nodes_test({waits, 5}, fun owned_on_arrival/1).
+
+owned_on_arrival(Base) ->
+    Program =
+        ["type Msg = Began(helper : Process, reply : Reply(Unit)) | Arrived | Ended(Down)\n"
+         "\n"
+         "export fn main() : Unit receiving Msg =\n"
+         "    match Os.arguments {\n"
+         "        [bare] -> {\n"
+         "            let main = self();\n"
+         "            let here = spawn(fn() = target(main));\n"
+         "            let helper = started(bare, adapted(here, starting(main)));\n"
+         "            Io.println(\"the target's: \" <> Io.show(\n"
+         "                Process.owned(Process.fromAddress(here)) == [helper]));\n"
+         "            kill(Process.fromAddress(here));\n"
+         "            Io.println(ended());\n"
+         "            match Peer.spawn(bare, fn() = target(main), waitMs()) {\n"
+         "                Right(there) -> {\n"
+         "                    let _ = started(bare, adapted(there, starting(main)));\n"
+         "                    Io.println(ended())\n"
+         "                }\n"
+         "              | Left(failure) -> Io.println(\"no target: \" <> Io.show(failure))\n"
+         "            }\n"
+         "        }\n"
+         "      | _ -> Unit\n"
+         "    }\n"
+         "\n"
+         "fn starting(main : Address(Msg)) : (Int) -> Int = fn(n : Int) = {\n"
+         "    let helper = Process.spawnOwned(fn() : Unit receiving Int ="
+         " receive { _ -> Unit });\n"
+         "    Address.callForever(main, fn(reply) ="
+         " Began(helper = Process.fromAddress(helper), =reply));\n"
+         "    n\n"
+         "}\n"
+         "\n"
+         "fn target(main : Address(Msg)) : Unit receiving Int =\n"
+         "    receive { _ -> { send(main, Arrived); target(main) } }\n"
+         "\n"
+         "// What a send from the peer to the address started, once its message\n"
+         "// has reached the address's target.\n"
+         "fn started(bare : String, address : Address(Int)) : Process receiving Msg = {\n"
+         "    match Peer.spawn(bare, fn() = send(address, 1), waitMs()) {\n"
+         "        Right(_) -> Unit\n"
+         "      | Left(failure) -> Io.println(\"no sender: \" <> Io.show(failure))\n"
+         "    };\n"
+         "    let helper = receive { Began(=helper, =reply) -> {\n"
+         "        monitor(helper, Ended);\n"
+         "        answer(reply, Unit);\n"
+         "        helper\n"
+         "    } };\n"
+         "    receive { Arrived -> helper }\n"
+         "}\n"
+         "\n"
+         "fn ended() : String receiving Msg =\n"
+         "    receive { Ended(down) -> \"ended: \" <> Io.show(down.reason) }\n"],
+    {A, B, WaitB} = ran_beside_bare(Base, "arrival", Program),
+    ern_harness:stop(B, WaitB),
+    {Out, _} = ern_harness:said(A),
+    ?assertEqual("the target's: true\nended: Killed\nended: Killed\n", Out).
+
 %% report §6.5, §8.7, Appendix E.18: a fault in an adapted address's
 %% function is the target's on every node: an address adapted on b over an
 %% address adapted on a over a listener of a, whose outer function faults on

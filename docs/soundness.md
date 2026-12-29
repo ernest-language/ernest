@@ -225,7 +225,7 @@ I1 holds of the mailbox because every address to the process is made in one of s
 
 - by `self`, whose type is the function's own `receiving m`;
 - by `spawn`, whose `Address(n)` is the started function's `receiving n`;
-- by `spawnMonitored`, whose `Address(n)` is of the started function's mailbox type too (§9.4);
+- by `spawnMonitored` or `Process.spawnOwned`, whose `Address(n)` is of the started function's mailbox type too (§9.4, Appendix E.21);
 - by `Code.running`, whose `Address(m)` is the listed function's `receiving m`, or `Address(Never)` (section 7);
 - by `adapted`, which maps into one of these through a function that receives nothing;
 - by a system module, whose address of a system process or of a resource is at the message type its module declares, which section 2 assumes (§8.2, Appendix E.17, E.18, E.23);
@@ -237,7 +237,7 @@ No coverage is asked: a message no clause matches stays, and the process waits.
 
 **`send`.** `send(b, v)` is typed with `b : Address(τ)` and `v : τ`. By I2 one of three holds. `b` is an address of a process with mailbox type `τ`, and the message keeps I1 there. Or `τ` has no constructor, so no value `v` is ever made and the step is never taken. Or `b` is `adapted(b′, f)` with `b′ : Address(M′)`, and `f(v) : M′` goes on to `b′` by this step. Where `M′` has no constructor, `f(v)` never returns and nothing goes on; a fault in `f` reaches the process `b′` ends at as a fault, which is no message (§6.5). `f` receives nothing, so it may run in the sender or on delivery (6.3).
 
-**`spawn`.** `spawn(v)` with `v : () -> Unit receiving N` makes a process of mailbox type `N` whose expression `v()` has type `Unit` at mailbox type `N`, which is I1. The process's address has type `Address(N)`, which is I2. Where `v` receives nothing, `N` is what the context makes it; any type serves, since the body reads no mailbox, and what is sent to the address waits unread. `Process.run`, `Process.runEach`, `Test.faults` and `Test.faultsWith` are Ernest over a monitored spawn of a function of type `Unit`, which sends the value of their `f` as a message, so this step is theirs too ([`src/stdlib/process.ern`](../src/stdlib/process.ern), [`src/stdlib/test.ern`](../src/stdlib/test.ern)).
+**`spawn`.** `spawn(v)` with `v : () -> Unit receiving N` makes a process of mailbox type `N` whose expression `v()` has type `Unit` at mailbox type `N`, which is I1. The process's address has type `Address(N)`, which is I2. Where `v` receives nothing, `N` is what the context makes it; any type serves, since the body reads no mailbox, and what is sent to the address waits unread. `Process.run`, `Process.runEach`, `Test.faults` and `Test.faultsWith` are Ernest over a monitored spawn of a function of type `Unit`, which sends the value of their `f` as a message, so this step is theirs too. `Process.spawnOwned` is this step, and what its owner's end does to the process is a kill ([`src/stdlib/process.ern`](../src/stdlib/process.ern), [`src/stdlib/test.ern`](../src/stdlib/test.ern)).
 
 **`self`.** `self` has the effect `m` and answers `Address(m)`. By claim 3 it runs in a process of mailbox type `m`, so I2 holds of what it answers.
 
@@ -249,7 +249,7 @@ No coverage is asked: a message no clause matches stays, and the process waits.
 
 A message from foreign code is checked on delivery (§8.4). The check's fault is no value in the mailbox but the fault the receiver takes (below), as a fault in an adapted address's function is (§6.5). So I1 holds of what the mailbox holds. A message foreign code sends to an adapted address is checked against the type the address crossed at before the address's function is applied (§8.4). So the function meets a value of that type, at a type variable by section 2's first promise.
 
-**Faults, kills and restarts.** A process that ends takes no further step. What it held is gone, a reply among it. A call whose request was sent to that process ends with the process (§6.6). A call whose reply the process held by another way ends by its deadline or by an answer from another holder, which is of the call's type by I3. A restart runs the same function again in the same process (§6.9), at the same mailbox type, with an empty mailbox, so I1 holds. What the restart ends of what the old run opened (§6.9) is a process a kill or a close ends, which takes no further step.
+**Faults, kills and restarts.** A process that ends takes no further step. What it held is gone, a reply among it. A call whose request was sent to that process ends with the process (§6.6). A call whose reply the process held by another way ends by its deadline or by an answer from another holder, which is of the call's type by I3. A restart runs the same function again in the same process (§6.9), at the same mailbox type, with an empty mailbox, so I1 holds. What the restart ends of what the old run opened, or started with `Process.spawnOwned`, is a process a kill or a close ends (§6.9). So is the process that its owner's death ends. Neither takes a further step.
 
 **A fault met at a receive or a return, a restart at a wait.** A fault another step makes for a process holds no value. It is the fault of a foreign message that failed its check (§8.4), of an adapted address's function (§6.5), of a wrap (§6.9), or of a delivery the runtime had no room to make (§7.4).
 

@@ -1115,11 +1115,11 @@ evaluator_owns_its_table_test() ->
     ?assertEqual({false, undefined}, {ClosedAlive, After}).
 
 %% report Appendix E.28, G.7, E.21: a load's evaluator that owns a process
-%% a binding started to end with it, a proxy's, lives on, `Process.owned`
+%% a binding started with `Process.spawnOwned` lives on, `Process.owned`
 %% of it naming that process; one whose started process has ended owns
-%% nothing and has ended once the load answers. A regression test, written
-%% after the code (the log's *The Input's Process*): the evaluator ended
-%% with the proxy a binding started
+%% nothing and has ended once the load answers. The process ends with the
+%% evaluator. A regression test, written after the code (the log's *The
+%% Input's Process*): the evaluator ended with the proxy a binding started
 evaluator_owns_its_proxy_test() ->
     Self = self(),
     Units = [unit_calling('ern@zz_proxy_kept', kept_proxy),
@@ -1133,10 +1133,8 @@ evaluator_owns_its_proxy_test() ->
                    Seen = {erlang:is_process_alive(Kept), ern_rt:owned(Kept)},
                    {evaluated, Ended} = ern_rt:evaluate(['ern@zz_proxy_ended'],
                                                         <<"S.load:2">>, none),
-                   MonitorRef = erlang:monitor(process, Kept),
                    ern_rt:kill(Kept),
-                   receive {'DOWN', MonitorRef, process, Kept, _} -> ok end,
-                   Proxy ! stop,
+                   ok = ern_waits:ended([Kept, Proxy]),
                    Self ! {owned, {Seen, Proxy, erlang:is_process_alive(Ended)}}
                end, <<"main">>, ern_helpers:quiet())
     after
@@ -1503,23 +1501,19 @@ closed_table() ->
     ok.
 
 %% The bindings of evaluator_owns_its_proxy_test's units, each starting a
-%% process to end with the evaluator, as `Proxy.start` starts one: the
+%% process the evaluator owns, as `Proxy.start` starts one: the
 %% first's waits and is told to the test's main process, the second's has
 %% ended before the binding has its value.
 -spec kept_proxy() -> ok.
 kept_proxy() ->
-    Proxy = spawn(fun() -> receive stop -> ok end end),
-    'Unit' = ern_rt:ends_with_caller(Proxy),
+    Proxy = ern_rt:spawn_owned(fun() -> receive stop -> ok end end, <<"Proxy.start:1">>),
     ern_rt_tests_main ! {proxy, Proxy},
     ok.
 
 -spec ended_proxy() -> ok.
 ended_proxy() ->
-    Proxy = spawn(fun() -> ok end),
-    MonitorRef = erlang:monitor(process, Proxy),
-    receive {'DOWN', MonitorRef, process, Proxy, _} -> ok end,
-    'Unit' = ern_rt:ends_with_caller(Proxy),
-    ok.
+    Proxy = ern_rt:spawn_owned(fun() -> ok end, <<"Proxy.start:1">>),
+    ok = ern_waits:ended([Proxy]).
 
 %% The bindings of evaluators_outlive_no_ending_process_test_'s units: the
 %% first runs a program to its end with `Os.run`, which kills its process
@@ -3465,7 +3459,7 @@ subscribed_as_restart_is_taken_test() ->
            fun() ->
                EntryProcess = erlang:self(),
                Reaper = ern_rt:launch_reaper(),
-               Killer = killer(),
+               Killer = ern_helpers:killer(),
                Left = fun(Asked) ->
                           Asking = fun(_Report) ->
                                        EntryProcess ! {asking, erlang:self()},
@@ -3582,12 +3576,6 @@ is_going(Pid) ->
 %% Report Appendix E.21, E.23: the tables that hold a subscription of Pid.
 subscribed(Pid) ->
     [Table || Table <- [ern_faults, ern_terminating], ets:member(Table, Pid)].
-
-%% The launch's killer, which the reaper holds.
-killer() ->
-    {links, Links} = erlang:process_info(ern_rt:launch_reaper(), links),
-    [Killer] = [Pid || Pid <- Links, is_pid(Pid), is_killer(Pid)],
-    Killer.
 
 %% report §6.9, §9.5: demonitor ends every monitor the caller holds on a
 %% process, a restart monitor beside a monitor, so the process's end tells
@@ -5788,19 +5776,13 @@ killer_holds_no_heap_of_its_kill_test() ->
                MonitorRef = erlang:monitor(process, Victim),
                ern_rt:kill(Victim),
                receive {'DOWN', MonitorRef, process, Victim, _} -> ok end,
-               Killer = killer(),
+               Killer = ern_helpers:killer(),
                Before = memory_at_rest(Killer),
                _ = ern_rt:kill_started([Root]),
                Self ! {killer, {Before, memory_at_rest(Killer)}}
            end, <<"main">>, ern_helpers:quiet()),
     {Before, After} = ern_waits:wait(killer),
     ?assert(After < 2 * Before).
-
-is_killer(Pid) ->
-    case erlang:process_info(Pid, current_function) of
-        {current_function, {ern_rt, killer_loop, _}} -> true;
-        _ -> false
-    end.
 
 %% The memory of Pid once it waits with nothing in its mailbox.
 memory_at_rest(Pid) ->

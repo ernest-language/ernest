@@ -18,6 +18,9 @@
 //! `runEach` runs a function on each element of a list, each in a process of
 //! its own and all at once, and answers once every process has ended.
 //!
+//! `spawnOwned` starts a helper that ends with the process that started it: it
+//! is killed when that process ends or restarts.
+//!
 //! ## Examples
 //!
 //! The caller is among the processes the runtime runs:
@@ -303,15 +306,57 @@ export foreign fn live() : List(Process) =
 export foreign fn peer(process : Process) : Option(String) =
     "ern_peer:peer_of/1"
 
+/// Starts a process that runs `f()`, as `spawn(f)` does, and answers its
+/// address. The caller owns the process: the process is killed once the caller
+/// has ended, however it ended, as a socket is closed.
+///
+/// A restart of the caller kills the process too, where the run that ends
+/// started it, and the new run begins once the process has ended. A process
+/// the caller started before it called its restarting function lives on
+/// (report §6.9).
+///
+/// The end of the process does nothing to the caller. A caller that must know
+/// of it monitors the process. The process cannot be given to another owner.
+///
+/// The site of the process is where `spawnOwned` is written, as the site of a
+/// spawn is where the spawn is written. `owned` lists the process for the
+/// caller until the process has ended.
+///
+/// ### Errors
+///
+/// Faults where the table of processes leaves no room for the process, with
+/// the cause `error:system_limit`, as a spawn beyond the limit does (report
+/// §7.4).
+///
+/// ### Examples
+///
+/// ```ernest
+/// {
+///     let helper = Process.spawnOwned(fn() : Unit receiving Int = receive {
+///         _ -> Unit
+///     });
+///     Process.owned(Process.current()) == [Process.fromAddress(helper)]
+/// }
+/// // => true
+/// ```
+///
+/// ### See also
+///
+/// `run`, for a process whose value the caller waits for.
+///
+/// since 0.18.0
+export fn spawnOwned(f : () -> Unit receiving m) : Address(m) =
+    spawnOwnedAt(f, callerSite())
+
 /// The processes that end with the process, in unspecified order. They are
 /// each listener, socket, running program and open file the process owns, and
-/// each process started to end with it, such as the process of a proxy
-/// (report Appendix G.7). Their sites, which `status` gives, tell them apart:
-/// `Tcp.listen` or `Tcp.listenTls` for a listener, `Tcp.accept`,
-/// `Tcp.acceptForever`, `Tcp.connect` or `Tcp.connectTls` for a socket,
-/// `Os.start` or `Os.startTerminal` for a running program, `Fs.open` for an
-/// open file. The list is empty once the process has ended, and for a process
-/// on another node.
+/// each process it started with `spawnOwned` that has not ended, such as the
+/// process of a proxy (report Appendix G.7). Their sites, which `status`
+/// gives, tell them apart: `Tcp.listen` or `Tcp.listenTls` for a listener,
+/// `Tcp.accept`, `Tcp.acceptForever`, `Tcp.connect` or `Tcp.connectTls` for a
+/// socket, `Os.start` or `Os.startTerminal` for a running program, `Fs.open`
+/// for an open file. The list is empty once the process has ended, and for a
+/// process on another node.
 ///
 /// ### Examples
 ///
@@ -554,6 +599,11 @@ fn gathered(left : Int,
             None
     }
 
+// Report Appendix E.21, §6.9: a process the caller owns, at the site given,
+// the caller's of `spawnOwned`.
+foreign fn spawnOwnedAt(f : () -> Unit receiving m, site : String) : Address(m) =
+    "ern_rt:spawn_owned/2"
+
 // Report §6.9: `spawnMonitored` at the site given, the caller's of `run`
 // or `runEach`.
 foreign fn spawnMonitoredAt(f : () -> Unit receiving m,
@@ -561,8 +611,8 @@ foreign fn spawnMonitoredAt(f : () -> Unit receiving m,
                             site : String) : Address(m) receiving n =
     "ern_rt:spawn_monitored/3"
 
-// Report §6.9: where the call of `run` or `runEach` is written, which the
-// compiler passes each as it passes `spawn` its site, and reads here in its
-// place.
+// Report §6.9: where the call of `spawnOwned`, `run` or `runEach` is written,
+// which the compiler passes each as it passes `spawn` its site, and reads here
+// in its place.
 foreign fn callerSite() : String =
     "ern_rt:caller_site/0"

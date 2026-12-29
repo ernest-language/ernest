@@ -2505,7 +2505,8 @@ expected_fault_not_reported() ->
 %% report §11.2, §6.9, Appendix E.21: the process `Process.run` starts in
 %% a session's input has the input's site, as a spawn there has, where
 %% `run` is called and where it is named as a value, and so does each
-%% process `Process.runEach` starts. A regression test, written after the
+%% process `Process.runEach` starts (`Process.spawnOwned`'s is
+%% owned_process_test_'s). A regression test, written after the
 %% code
 run_site_test_() ->
     ern_harness:counted_test({waits, 1}, fun run_site/0).
@@ -5640,8 +5641,8 @@ pattern_let() ->
 %% report §11.2 *Inputs*, Appendix E.17, E.21, G.1, G.7: where a later
 %% input or `:forget` ends the process of an input that bound a name, the
 %% session says each listener, socket, running program, open file, table
-%% and process started to end with it that the process owned, by its site
-%% alone, with the names the input bound: a listener another name still
+%% and process started with `Process.spawnOwned` that the process owned, by
+%% its site alone, with the names the input bound: a listener another name still
 %% holds ends as its input's name is bound again, a table at `:forget`, and
 %% at `:forget *` the process `Proxy.start` started, a table, a running
 %% program, a socket and its listener, and an open file; a name still in
@@ -5690,6 +5691,42 @@ owned_said() ->
                              <<"Tcp.connect ended with c, d">>,
                              <<"Fs.open ended with f">>]),
                  Ended).
+
+%% report §11.2 *Inputs*, §6.9, Appendix E.21, E.28: a process an input
+%% starts with `Process.spawnOwned` has the input's site, called or named as
+%% a value, lives while a name the input bound is in scope, and is killed
+%% with the input's process, the session saying so by its site and the
+%% names. One a loaded module's binding started belongs to the load's
+%% evaluator, which lives on for it, so that the process answers a later
+%% input
+owned_process_test_() ->
+    ern_harness:counted_test({waits, 1}, fun owned_process/0).
+
+owned_process() ->
+    Dir = ern_helpers:tmp("ern_owned_process_"),
+    ok = file:write_file(filename:join(Dir, "helper.ern"),
+                         "export type Msg = Ask(Reply(Int))\n"
+                         "export let helper : Address(Msg) = Process.spawnOwned(answering)\n"
+                         "fn answering() : Unit receiving Msg =\n"
+                         "    receive { Ask(reply) -> { answer(reply, 42); answering() } }\n"),
+    {0, Output} =
+        source_root_session(
+          Dir, ["fn idle() : Unit receiving Int = receive { _ -> Unit }\n"
+                "let h = Process.spawnOwned(idle)\n"
+                "let #(p, hs) = #(Process.fromAddress(h), List.map([idle], Process.spawnOwned))\n"
+                "Option.map(Process.status(p), fn(s) = s.site)\n"
+                "let h = 5\n"
+                "{ monitor(p, fn(d) = d.reason);"
+                " receive { r -> Io.println(\"ended \" <> Io.show(r)) } }\n"
+                ":forget hs\n"
+                ":forget p\n"
+                ":load Helper\n"
+                "Address.callForever(Helper.helper, Helper.Ask)\n"]),
+    has(Output, <<"> Some(\"$Session1.input 2:1\") : Option(String)\n"
+                  "> h : Int\n$Session1.input 2:1 ended with h\n"
+                  "> ended Unknown\n"
+                  "> > $Session1.input 3:1 ended with p, hs\n">>),
+    has(Output, <<"> 42 : Int\n">>).
 
 %% report §11.2 *Inputs*, §5.5: a `let` with `<-` at the prompt takes its
 %% value apart as in a block, the session standing for the block's rest: a

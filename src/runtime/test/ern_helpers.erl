@@ -4,23 +4,23 @@
 %% run's fault reports; the side of an Either; a run whose standard output
 %% is let go; a supervised child; what EUnit has captured; a manual page's
 %% title; the words allocated and held; an I/O server that keeps its input;
-%% process numbers masked; a process of another node; a host whose tables a
-%% test fills and one under a limit or a mask; a node's certificate; a
-%% document's fenced blocks and their record; a line's time stamp; a
-%% directory removed; an example's doc block and its runs; a build and a
-%% command run to its end, by test/ern_harness.erl's steps; a word quoted
-%% for the shell, the launcher's path among them; and an installation of
-%% Ernest.
+%% process numbers masked; another node's process; the launch's killer; a
+%% host whose tables a test fills and one under a limit or a mask; a
+%% node's certificate; a document's fenced blocks and their record; a
+%% line's time stamp; a directory removed; an example's doc block and its
+%% runs; a build and a command run to its end, by test/ern_harness.erl's
+%% steps; a word quoted for the shell, the launcher's path among them; and
+%% an installation of Ernest.
 -module(ern_helpers).
 
 -export([run_dir/0, tmp/1, tmp/2, write/3, leased/3, bound/1, umask/0, loaded/2, unloaded/1,
          forge/2, forge/3, taken/1, reporter/0, reported/0, side/1, quiet/0, quiet/1, silent/0,
          supervised/1, captured_output/0, roff_escaped/1, allocated/1, applied/1, held/1, device/0,
-         device_bytes/1, stamp/0, line_stamp/0, unnumbered/1, far_process/0, in_a_small_host/3,
-         in_a_host_under/4, filled_table/0, filled_ports/0, filled_files/0, forged_certificate/2,
-         record_checked/3, blocks/1, record_of/1, installation/2, del/1, unstamped_lines/1,
-         unstamped_line/1, doc_lines/1, code_blocks/2, block/2, runs/1, shown/2, quotes/2,
-         is_quoted/2, build/1, sh/1, sh/2, succeed/1, succeed/2, quoted/1, launcher/0]).
+         device_bytes/1, stamp/0, line_stamp/0, unnumbered/1, far_process/0, killer/0,
+         in_a_small_host/3, in_a_host_under/4, filled_table/0, filled_ports/0, filled_files/0,
+         forged_certificate/2, record_checked/3, blocks/1, record_of/1, installation/2, del/1,
+         unstamped_lines/1, unstamped_line/1, doc_lines/1, code_blocks/2, block/2, runs/1, shown/2,
+         quotes/2, is_quoted/2, build/1, sh/1, sh/2, succeed/1, succeed/2, quoted/1, launcher/0]).
 
 -include_lib("kernel/include/file.hrl").
 -include_lib("public_key/include/public_key.hrl").
@@ -326,6 +326,19 @@ unnumbered(Text) ->
 -spec far_process() -> pid().
 far_process() ->
     binary_to_term(<<131, 88, 119, 13, "other@node.er", 0:32, 1:32, 1:32>>).
+
+%% Report §6.9: the launch's killer, which the reaper holds.
+-spec killer() -> pid().
+killer() ->
+    {links, Links} = erlang:process_info(ern_rt:launch_reaper(), links),
+    [Killer] = [Pid || Pid <- Links, is_pid(Pid), is_killer(Pid)],
+    Killer.
+
+is_killer(Pid) ->
+    case erlang:process_info(Pid, current_function) of
+        {current_function, {ern_rt, killer_loop, _}} -> true;
+        _ -> false
+    end.
 
 %% Report §12.5: what the function answers, called in a host of its own,
 %% whose tables hold 1024 processes and 1024 ports and which runs on one

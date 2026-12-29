@@ -22,9 +22,11 @@
 //! The process then faults, naming the service, and the address is dead from
 //! then on.
 //!
-//! The process ends with the process that called `start`. At a shell prompt,
-//! the caller of `start` is the input's process, which ends with the input, so
-//! a proxy used from the prompt is started in a process that lives on.
+//! The process belongs to the process that called `start`, and is killed when
+//! that process ends or restarts, as one started with `Process.spawnOwned`
+//! is. At a shell prompt, the caller of `start` is the input's process, which
+//! ends with the input, so a proxy used from the prompt is started in a
+//! process that lives on.
 //!
 //! **What it is not.** The proxy is an ordinary process in the path of each
 //! message sent through it. A message through the proxy may overtake a
@@ -47,7 +49,7 @@
 //! since 0.4.0
 
 // What the proxy's process takes: a message for the service, and the end
-// of the service it holds or of the process that started it.
+// of the service it holds.
 type ProxyMsg(m) = Message(m) | Went(Down)
 
 // Where the next message goes (report Appendix G.7): to the service, found
@@ -65,8 +67,8 @@ type Target(m) = Found(Address(m)) | Away(Address(m)) | Nowhere
 /// address has ended, and where no address is held. A call through the address
 /// then answers `None` when its own time runs out. A find that answers
 /// `OtherType` faults the process with a cause that names the service,
-/// `the service counter is offered at another type`. The process ends with the
-/// process that called `start`.
+/// `the service counter is offered at another type`. The process is killed
+/// when the caller ends or restarts.
 ///
 /// ### Examples
 ///
@@ -77,21 +79,9 @@ type Target(m) = Found(Address(m)) | Away(Address(m)) | Nowhere
 /// }
 /// // => Unit
 /// ```
-export fn start(service : Peer.Service(m), ms : Int) : Address(m) = {
-    let caller = Process.current();
-    let proxy = spawn(fn() : Unit receiving ProxyMsg(m) = {
-        monitor(caller, Went);
-        held(service, ms, caller, shared(found(service, ms, Nowhere)))
-    });
-    endsWithCaller(Process.fromAddress(proxy));
-    adapted(proxy, Message)
-}
-
-// Report Appendix G.7, E.21: the proxy's process, told to the runtime as
-// one the caller started to end with it, which `Process.owned` of the
-// caller answers.
-foreign fn endsWithCaller(process : Process) : Unit =
-    "ern_rt:ends_with_caller/1"
+export fn start(service : Peer.Service(m), ms : Int) : Address(m) =
+    adapted(Process.spawnOwned(fn() = held(service, ms, shared(found(service, ms, Nowhere)))),
+            Message)
 
 // Where the next message goes: to the service where a find gives it,
 // monitored from then on, and else where `away` says. A service offered at
@@ -131,29 +121,23 @@ fn shared(target : Target(m)) : Target(m) receiving ProxyMsg(m) =
     }
 
 // Each message forwarded, the service found again first where it is away
-// or was never found, until the process that started this one ends.
-fn held(service : Peer.Service(m),
-        ms : Int,
-        caller : Process,
-        target : Target(m)) : Unit receiving ProxyMsg(m) =
+// or was never found, until the process is killed.
+fn held(service : Peer.Service(m), ms : Int, target : Target(m)) : Unit receiving ProxyMsg(m) =
     receive {
         Message(message) ->
             match target {
                 Found(address) -> {
                     send(address, message);
-                    held(service, ms, caller, target)
+                    held(service, ms, target)
                 }
               | _ -> {
                     let next = found(service, ms, target);
                     sent(next, message);
-                    held(service, ms, caller, shared(next))
+                    held(service, ms, shared(next))
                 }
             }
       | Went(down) ->
-            if down.process == caller then
-                Unit
-            else
-                held(service, ms, caller, without(target, down.process))
+            held(service, ms, without(target, down.process))
     }
 
 // The target, away where the process that ended is the service.
@@ -202,7 +186,7 @@ let endsWithItsCaller =
                 monitor(proxy, Ended);
                 send(starter, Unit);
                 receive {
-                    Ended(down) -> Test.equal(down.reason, Returned)
+                    Ended(down) -> Test.equal(down.reason, Killed)
                   | Started(_) -> Test.Failed("a second start")
                 }
             }

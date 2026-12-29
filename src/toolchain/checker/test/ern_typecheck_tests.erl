@@ -5730,6 +5730,55 @@ run_each_mailbox_is_never_test() ->
     ?assertEqual(ok, ok("export fn f() : List(Either(Reason, Int)) =\n"
                         "    Process.runEach([1], fn(_) = receive { n -> n })\n")).
 
+%% report Appendix E.21, §6.2, §8.5, §11.5: `Process.spawnOwned` reads its
+%% function as `spawn` does: a mailbox type nothing fixes is Never, in a
+%% top-level `let`, a block and a `fn` whose result alone holds it, where a
+%% `receive` with a pattern clause is refused, and a send to the process
+%% has the help that gives the function its mailbox type; a parameter's
+%% type, an annotation and a send keep or fix it. An initializer that
+%% depends on itself through such a process is one that spawns. A call
+%% given in the function's place has the general help, which is what §11.5
+%% gives every name but the prelude's two
+owned_spawn_mailbox_is_as_a_spawns_test() ->
+    ?assertEqual("Address(Never)",
+                 type_of("export let p = Process.spawnOwned(fn() = Io.println(\"x\"))", p)),
+    ?assertEqual("() -> Address(Never)",
+                 type_of("export fn make() = Process.spawnOwned(fn() = Unit)", make)),
+    ?assertEqual("(() -> Unit receiving a) -> Address(a)",
+                 type_of("export fn start(f) = Process.spawnOwned(f)", start)),
+    ?assertEqual("() -> Address(n)",
+                 type_of("export fn idle() : Address(n) = Process.spawnOwned(fn() = Unit)", idle)),
+    ?assertEqual("() -> Address(Int)",
+                 type_of("export fn start() = { let p = Process.spawnOwned(fn() = Unit);"
+                         " send(p, 1); p }", start)),
+    ?assertEqual({"a spawned function runs with mailbox Never and cannot receive",
+                  "the wait can never end, since nothing has the type Never; give the mailbox"
+                  " the messages' type, in a pattern or with `receiving`"},
+                 refusal_and_help("export fn main() : Unit = {\n"
+                                  "    let p = Process.spawnOwned(fn() = receive { x -> Unit });\n"
+                                  "    Unit\n}\n")),
+    Unsent = {"the argument does not fit send: expected Never, found Int",
+              "give the spawned function its mailbox type with `receiving`, the type of the"
+              " messages it takes"},
+    [?assertEqual({Text, Unsent}, {Text, refusal_and_help(Text)})
+     || Text <- ["let p = Process.spawnOwned(fn() = Unit)\nfn f() : Unit = send(p, 1)",
+                 "fn f() : Unit = { fn start() = Process.spawnOwned(fn() = Unit);"
+                 " send(start(), 1) }",
+                 "fn start() = Process.spawnOwned(fn() = Unit)\n"
+                 "fn f() : Unit = send(start(), 1)"]],
+    #diagnostic{code = 'cyclic-initializer', help = Cycle} =
+        diagnostic("let tally = Process.spawnOwned(fn() = count(0))\n"
+                   "fn count(n : Int) : Unit receiving Int = {\n"
+                   "    let _ = tally;\n    receive { k -> count(n + k) }\n}\n"),
+    ?assertEqual("count reads tally when it is called; use `self()` in the process, or give count"
+                 " the address as an argument", Cycle),
+    ?assertEqual({"serve needs a mailbox, and main receives nothing",
+                  "write `Process.spawnOwned(fn() = serve(5))`"},
+                 refusal_and_help("fn serve(n : Int) : Unit receiving Int ="
+                                  " receive { x -> serve(n + x) }\n"
+                                  "export fn main() : Unit = {\n"
+                                  "    let _ = Process.spawnOwned(serve(5));\n    Unit\n}\n")).
+
 %% report §6.2, §3.11, §4.6: a spawned function's mailbox type that nothing
 %% fixed by the end of the definition, which no parameter's type holds and
 %% which is not the definition's own mailbox type, is Never: a top-level

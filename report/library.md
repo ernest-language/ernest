@@ -951,7 +951,8 @@ Bytes.fromHex : (String) -> Option(Bytes) // two digits an octet, in either case
 - `fromReply`, which reads the caller's process a `Reply` carries (§12.2);
 - `peer`, which reads the node a process is on and the runtime's record of its peers;
 - a private one beneath `subscribeFaults`, which reaches the runtime's report of faults;
-- two private ones beneath `run` and `runEach`: the site the compiler passes each, where its call is written, as it passes a spawn its own (§6.9), and a monitored spawn at that site.
+- a private one beneath `spawnOwned`, `run` and `runEach`: the site the compiler passes each, where its call is written, as it passes a spawn its own (§6.9);
+- two private ones that spawn at that site, an owned process beneath `spawnOwned` and a monitored one beneath `run` and `runEach`.
 
 A `Process` is the identity of a process (§6.5). It has equality and no ordering, exact as §3.10 says, and nothing can be sent to it; `monitor` and `kill` take one (§6.9). Across nodes a `Process` names its node. `Process.current()` is the short form of `Process.fromAddress(self())`. The exception is in an adapted address's function that a check applies for a target on another node (§6.5, §8.4): there `self()` is the check's address, which `fromAddress` takes through the check to the target, and `current()` is the check's process.
 
@@ -971,7 +972,11 @@ Its `memory` is the bytes the process holds as the host counts them: its stack, 
 
 `live` answers the processes a program spawned, with the entry process and the process `run` or `runEach` keeps while it waits (below), and the listeners, sockets, running programs and open files a system module opened (Appendix E.17, E.18, E.23), that have not ended. No process of the runtime's own, its evaluators among them (E.28), and no system process is among them. In a shell, and on a node a shell is attached to, each session's own processes are excepted too (§11.2).
 
-A process is started to end with another through a function of the runtime's own, which the report does not state and the toolchain's libraries alone bind.
+`spawnOwned(f)` starts a process as `spawn(f)` does (§6.2) and answers its address. The caller owns the process. The process is killed, as `kill` kills it (§6.9), once the caller has died, by its function's return too, and at a restart of the caller as §6.9 says. The end of the process does nothing to the caller, and the process cannot be given to another.
+
+Where the process waits in a call of the caller as the caller dies, it is killed or faults with the call (§6.6), whichever comes first. One that a wrap (§6.9) or an adapted address's function (§6.5) starts for a process that has ended is killed before it runs `f`.
+
+The process's site is where `spawnOwned` is written, as a spawn's is (§6.9). Its mailbox type is `f`'s, read as §6.2 reads a spawned function's, with `spawnOwned` in the spawn's place: `Never` where it is unfixed.
 
 `peer` names the peer the process is on, by its name as the configuration lists it (§8.3), as `spawnedBy` names one. It answers `None` for a process of this node, and for one of a node the configuration does not list.
 
@@ -999,7 +1004,7 @@ Where the host proved that a function's call of another function of the same mod
 
 A frame of a process that waits in a `receive` names the `receive`'s own line. The *waiting frame* of a process is the innermost frame of Ernest code in its stack that is of no module of the standard library's and of no library of Appendix G, and the innermost frame where the stack shows no such one. A bad message's fault, which arose in no function (§8.4), carries the stack of the process that meets it, where it meets it (§6.3), none at its function's return, and has that moment for its `time`.
 
-A frame of Ernest code is written as a spawn site is (§6.9), the name of the top-level declaration the code is written in and the frame's line, `Counter.worker:23`, for a lambda or a local function as for the declaration's own body. A frame of the host's, and a kept frame of the runtime's, is the function as the host writes it, an atom quoted where the host quotes one, then its line, `lists:nth/2:213`, without a line where the host has none. A frame or a site in a module of the standard library or of a library of Appendix G, `Process.run:366`, names a line of the release's source, which an installation does not hold and the repository holds at the release's tag (§11.7).
+A frame of Ernest code is written as a spawn site is (§6.9), the name of the top-level declaration the code is written in and the frame's line, `Counter.worker:23`, for a lambda or a local function as for the declaration's own body. A frame of the host's, and a kept frame of the runtime's, is the function as the host writes it, an atom quoted where the host quotes one, then its line, `lists:nth/2:213`, without a line where the host has none. A frame or a site in a module of the standard library or of a library of Appendix G, `Process.run:455`, names a line of the release's source, which an installation does not hold and the repository holds at the release's tag (§11.7).
 
 Where a trace's cause names a host error and the host says anything of the raise, the trace's first line holds it after its frame, `erlang:binary_to_integer/1, argument 1: not a textual representation of an integer`: each argument the host describes, `argument 1:` and its words, in the arguments' order, then what the host says of no argument, each after `, `.
 
@@ -1014,7 +1019,8 @@ Process.current : () -> Process // the running process, a wrap's recipient, or i
 Process.status : (Process) -> Option(Status) // its spawn site (§6.9), what waits in its mailbox, its activity and the bytes it holds
 Process.live : () -> List(Process) // in unspecified order
 Process.peer : (Process) -> Option(String)
-Process.owned : (Process) -> List(Process) // the processes that end with it: each listener, socket, running program and open file it owns (E.17, E.18, E.23) and each process started to end with it, told apart by their sites; none once it has ended
+Process.spawnOwned : (() -> Unit receiving m) -> Address(m) // `spawn`, the process killed when the caller dies or restarts
+Process.owned : (Process) -> List(Process) // the processes that end with it: each listener, socket, running program and open file it owns (E.17, E.18, E.23) and each process it started with `spawnOwned` that has not ended, told apart by their sites; none once it has ended
 Process.subscribeFaults : ((FaultReport) -> m) -> Unit receiving m // every fault from now on, wrapped, in the caller's mailbox
 Process.run : (() -> a receiving m) -> Either(Reason, a) // the value `f` returned in a process of its own, or the reason it ended with otherwise; waits as a call of `f` would
 Process.runEach : (List(a), (a) -> b receiving m) -> List(Either(Reason, b)) // `f` on each element, each in a process of its own and all at once; what each ended with, in the list's order
@@ -1330,7 +1336,7 @@ A module it depends on whose file is one that the list above refuses answers `Le
 
 `load` evaluates the bindings of the module and of those it depends on that have no value on the node, in §8.5's order, each as a body of mailbox type `Never`, as `ern run` evaluates a program's before `main`. It evaluates them in a process of the runtime's own, its *evaluator*, while the calling process waits. A fault that stands in the evaluator's mailbox once every binding has its value (§6.3) fails the load as a fault of the last binding evaluated does (below).
 
-The evaluator ends once every binding has its value, unless a binding opened what it owns, a listener, a socket, a running program, an open file, a table or a process started to end with it (Appendix D, E.17, E.18, E.21, E.23). It then lives on until each process it owns has ended, until the program's end where it has owned a table, or until it is killed, as the entry process lives through a program (§8.5). A program's process counts as ended once the program has exited, and a socket's once its connection has closed. A process it gave away is counted until its end. A fault that comes to it once the load has answered ends it as a fault ends any process (§6.9), and is reported at the site of the last binding evaluated.
+The evaluator ends once every binding has its value, unless a binding opened what it owns, a listener, a socket, a running program, an open file, a table or a process started with `Process.spawnOwned` (Appendix D, E.17, E.18, E.21, E.23). It then lives on until each process it owns has ended, until the program's end where it has owned a table, or until it is killed, as the entry process lives through a program (§8.5). A program's process counts as ended once the program has exited, and a socket's once its connection has closed. A process it gave away is counted until its end. A fault that comes to it once the load has answered ends it as a fault ends any process (§6.9), and is reported at the site of the last binding evaluated.
 
 `Process.current()` in a binding the evaluator evaluates is the evaluator, as it is the entry process in a binding `ern run` evaluates (Appendix E.21), and the evaluator's site is the binding it evaluates, as the entry process's is (§8.5). A shell's load evaluates in an evaluator the same way (§11.2), and `live` leaves every evaluator out (Appendix E.21).
 
@@ -1553,7 +1559,7 @@ A message that comes while the service is away and whose find fails goes to the 
 
 Where a find answers `OtherType` (E.27), the process faults with a cause naming the service, `the service counter is offered at another type`, reported as every fault is (§11.2), and the address is dead from then on.
 
-The process ends with the process that called `start`, at a shell prompt the input's process (§11.2). It is an ordinary process: a message through it may pass one sent to the service directly, as through any process.
+The process belongs to the process that called `start`, at a shell prompt the input's process (§11.2), and ends with it as one started with `Process.spawnOwned` does (Appendix E.21). It is an ordinary process: a message through it may pass one sent to the service directly, as through any process.
 
 ```
 Proxy.start : (Peer.Service(m), Int) -> Address(m)

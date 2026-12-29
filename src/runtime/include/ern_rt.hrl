@@ -34,7 +34,7 @@
 -define(COLLECTORS, ern_collectors).
 
 -record(process_row, {pid, site, spawn_order, root, peer = none, expected = false,
-                      fault = none, own = none, expected_trace = none}).
+                      fault = none, own = none, owner = none, expected_trace = none}).
 %% pid: the process, the table's key; site: its spawn site (§6.9), which
 %% an initializer's evaluation names (ern_rt:initializing/1); spawn_order:
 %% its place in the order of spawns; root: the process at the head of its
@@ -55,7 +55,10 @@
 %% itself, `evaluator` for a load's evaluator, the runtime's own,
 %% marked as it is spawned, which Process.status knows not, or none; and
 %% Process.live() leaves out each (ern_rt:own/1, ern_rt:evaluate/3,
-%% Appendix E.21, E.28, §11.2); expected_trace: the trace of the fault of
+%% Appendix E.21, E.28, §11.2); owner: the process that started it with
+%% `Process.spawnOwned` and whose end it ends with, by which the reaper
+%% finds its row of `ern_owned` at its end (ern_rt:spawn_owned/2, Appendix
+%% E.21), or none; expected_trace: the trace of the fault of
 %% the last process this one's `Test.faults` or `Test.faultsWith` ran, kept
 %% until its verdict takes it (ern_rt:expected_trace/0), or none.
 
