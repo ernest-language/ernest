@@ -388,11 +388,11 @@ At `HUP` and at `TERM` the wrapper ignores both from then on. Where podman's job
 
 **The shell's slice**, `site/deploy/ernest-shell.slice`, is installed as `/home/httpd/.config/systemd/user/ernest-shell.slice`. It is a slice of the user's systemd instance with `CPUQuota=300%`, so that every visitor's container together takes three of the machine's four cores and leaves the server the fourth.
 
-**The shell's command**, `shell.command`, is the wrapper's path followed by `-it --rm --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges --userns=nomap --log-driver=none --memory 128m --memory-swap 128m --pids-limit 128 --cgroup-parent=ernest-shell.slice --mount type=tmpfs,destination=/home/shell,tmpfs-size=64m,U=true ernest-shell`. By these arguments:
+**The shell's command**, `shell.command`, is the wrapper's path followed by `-it --rm --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges --userns=nomap --log-driver=none --memory 256m --memory-swap 256m --pids-limit 128 --cgroup-parent=ernest-shell.slice --mount type=tmpfs,destination=/home/shell,tmpfs-size=64m,U=true ernest-shell`. By these arguments:
 
 - The container's users are mapped to the user's subordinate numbers alone, so that its root is not `httpd`.
 - There is no log, so that conmon, which stands outside every cap, keeps nothing the program writes.
-- The container has 128 MiB of memory and no swap. Its scratch directory is a tmpfs the memory cap counts, owned by the container's user, so that a program that writes without end ends its own session.
+- The container has 256 MiB of memory and no swap. Its scratch directory is a tmpfs the memory cap counts, owned by the container's user, so that a program that writes without end ends its own session.
 - The container stands in the shell's slice.
 
 **The configuration**, `site/deploy/config.json`, is installed as `node/config.json`. It holds:
@@ -411,7 +411,7 @@ The test below holds what the configuration shares with the site's other files.
 
 - `path` is `/shell/session`, and `client` is `/shell/client.js`, the path the site imports the client from (the server's design, *The client*).
 - `origins` is `["https://ernest-lang.org"]`, and the command is the one above.
-- `most-at-once` is 40, sized to the machine's 8 GB of memory, and `per-address` is 2.
+- `most-at-once` is 20, sized to the machine's 8 GB of memory, and `per-address` is 2.
 - `starts` is 10 within 3600000.
 - `lifetime` is 300000, `warning` 60000, `message-limit` 65536 and `hangup` 5000.
 

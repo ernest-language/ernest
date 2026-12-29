@@ -180,7 +180,7 @@ httpd$ podman info --format '{{.Store.GraphRoot}} {{.Store.RunRoot}}'
 
 A podman without the linger says `The cgroupv2 manager is set to systemd but there is no systemd user session available`, and a container it starts takes no `--memory`.
 
-The configuration holds the member `shell`, as *The deployment* gives it. Its `most-at-once` and the slice's `CPUQuota` are sized to this machine, four cores and 8 GB, and a machine of another size sizes its own. `most-at-once` is the machine's memory less the server's, divided by a container's `--memory`, with room left: 40 at 128 MiB, a container at rest holding about 80 MB of it. The slice's `CPUQuota` takes all the cores but one, `300%` of four, so that the server keeps a core of its own, a shell's start taking about 3.6 seconds of one.
+The configuration holds the member `shell`, as *The deployment* gives it. Its `most-at-once` and the slice's `CPUQuota` are sized to this machine, four cores and 8 GB, and a machine of another size sizes its own. `most-at-once` is the machine's memory less the server's, divided by a container's `--memory`, with room left: 20 at 256 MiB. A container's two nodes hold about 125 MB once they have started, 140 after a compute on the second, and 180 as the shell makes a list of 300,000 numbers. The slice's `CPUQuota` takes all the cores but one, `300%` of four, so that the server keeps a core of its own, a shell's start taking about 3.6 seconds of one.
 
 Then, as `httpd`:
 
@@ -219,7 +219,7 @@ After `:quit`, `podman ps` lists no container. After a terminal closed before `:
 httpd$ printf '1 + 2\nPeer.compute("foo", fn() = 3 + 4, 5000)\n' | podman run -i --rm --network none ernest-shell
 httpd$ ernest-httpd/shell.sh -it --rm --network none --read-only --cap-drop=ALL \
       --security-opt=no-new-privileges --userns=nomap --log-driver=none \
-      --memory 128m --memory-swap 128m --pids-limit 128 --cgroup-parent=ernest-shell.slice \
+      --memory 256m --memory-swap 256m --pids-limit 128 --cgroup-parent=ernest-shell.slice \
       --mount type=tmpfs,destination=/home/shell,tmpfs-size=64m,U=true ernest-shell
 httpd$ podman ps
 ```
@@ -337,10 +337,10 @@ A visitor's session the server started, the shell of the site's page, holds the 
 
 ```console
 > Either.map(Os.run(Os.command("cat", ["/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory.swap.max", "/sys/fs/cgroup/pids.max", "/proc/self/uid_map"]), 5000), fn(done) = String.fromUtf8Lossy(done.stdout))
-Right("134217728\n0\n128\n         0          1      65536\n") : Either(Io.Error, String)
+Right("268435456\n0\n128\n         0          1      65536\n") : Either(Io.Error, String)
 ```
 
-That is 128 MiB of memory, no swap and 128 processes, and the container's root is the first of the user's subordinate numbers, `1` of podman's namespace. A map that names the user's own number, `id -u`'s, as its second, `0 1001 1` where `httpd` is 1001, has `httpd` itself as the container's root: the command without `--userns=nomap`.
+That is 256 MiB of memory, no swap and 128 processes, and the container's root is the first of the user's subordinate numbers, `1` of podman's namespace. A map that names the user's own number, `id -u`'s, as its second, `0 1001 1` where `httpd` is 1001, has `httpd` itself as the container's root: the command without `--userns=nomap`.
 
 ## 12. Looking in
 
