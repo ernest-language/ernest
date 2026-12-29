@@ -695,11 +695,11 @@ A relative path names a file under the working directory, `Os.workingDirectory` 
 
 `read`, `open`, `write`, `append`, `copy` and `sync` look at what a path names before they open the file, and look again at what they have opened. Where another process has changed the path between the two looks, and it names what the function does not work on, the answer is `Left(NotAFile)`. A terminal they open does not become the program's controlling terminal.
 
-No function waits for another process to open a named pipe, to give up a lease on a file, as a file server takes one on Linux, or to read a terminal. The answer is `Left(Other("resource temporarily unavailable"))` for:
+No function waits for another process to open a named pipe, to read a terminal, or to give up a lease on a file, which a file server takes on Linux. The answer is `Left(Other("resource temporarily unavailable"))` for:
 
 - an open that another process's lease forbids, where the kernel then asks the holder to give the lease up;
 - a read of a file of the kernel's, as one under `/sys`, that has nothing to give yet;
-- an `append` to a terminal that has no room for all the bytes, or that another process writes to at that moment. The terminal has then taken the first of the bytes, or none, and the answer does not say which. A long `append` may answer so on any terminal. `Io.println` writes to the program's own terminal and waits for it (§12.1).
+- an `append` to a terminal that has no room for all the bytes, or that another process, one of the program's own among them, writes to at that moment. The terminal has then taken the first of the bytes, or none, and the answer does not say which. A long `append` may answer so on any terminal. `Io.println` writes to the program's own terminal and waits for it (§12.1).
 
 A path that names anything but a directory by a segment before its last, or by its last followed by a separator, leads to nothing: `index.html/x`, `index.html/x/y` and `index.html/` where `index.html` is a regular file. Each function answers `Left(NotFound)` for it, as for a path that names nothing. So does a path through a loop of links, as a link that leads nowhere is answered. The functions that make an entry are the exception where a separator ends the path, `index.html/`: there `makeDir`, `makeSymlink` and `makeHardLink` answer `Left(Exists)`, and `makeFile` answers `Left(NotAFile)`. `write`, `append`, `makeFile` and `copy` answer `Left(NotAFile)` too for such a path whose name nothing has, `new.html/`.
 
@@ -709,7 +709,7 @@ The path `write` and `append` take, and the second path of `copy`, may name noth
 
 `write` empties the file it writes over before it writes the bytes. A write that fails after that leaves the beginning of the new bytes, or no bytes, and nothing of the old. A write that answered `Left(Timeout)` may still be under way, and until it is done the file may hold the same. A program that must keep the old file until the new one is whole writes another beside it and renames it over the first.
 
-A file `copy` writes over keeps its own permission bits. A `copy` of a file onto itself, by one path or by two, leaves the file as it is, and answers `Right(Unit)` where the program may both read and write it. What a copy that fails leaves at its second path is unspecified.
+A file `copy` writes over keeps its own permission bits. A `copy` of a file onto itself, by one path or by two, leaves the file as it is, and answers `Right(Unit)` where the program may read it and may write it. What a copy that fails leaves at its second path is unspecified.
 
 A function follows the symbolic links of the paths it is given, with these exceptions for a link that a path's last segment names. `remove`, `rename` and `readLink` act on the link itself. `makeHardLink` answers `Left(NotAFile)` where its second path names a link. `makeSymlink`, `makeHardLink`, `makeFile` and `makeDir` answer `Left(Exists)` where the path they make names a link that leads nowhere. `list` describes each entry as it is, a link as a `Link`. Each `Other` in an answer here is `Io.Error`'s, which says why, and not `Kind`'s, which is a kind of entry.
 
@@ -781,7 +781,7 @@ A key is found not to be the certificate's where the key of the file's first cer
 
 The host looks at the two files every 2 minutes, and reads one modified since its last look, or one it cannot find, again at the next handshake: a listener serves a pair written over its files within 2 minutes, with no restart. A file it could not read is read again at each handshake until it can be. A pair so read is not checked, and one that is not one fails each handshake. A file the host then cannot read or refuses fails each handshake as it begins, and the far end reads the connection's close. Such a handshake fails with what `listenTls` answers for the file, `Left(BadFile("key.pem: permission denied"))` among them, and no other failed handshake answers `BadFile`; where both files are wrong, the answer names one of them.
 
-Whoever may write the directory of either file is trusted with the whole program. The host reads the two files, and waits for another process where `Fs` does not (E.17): `listenTls` waits for a lease on one. A named pipe put in a file's place holds the listener for good. Its `accept` then gives no answer, whatever time it was given, and some calls of `Fs`, `list` among them, answer `Left(Timeout)`.
+Whoever may write the directory of either file is trusted with the whole program. The host reads the two files, and waits for another process where `Fs` does not (E.17). It waits for a lease on one until the kernel ends the lease. For a named pipe put in a file's place it waits until a process opens the pipe to write, and meanwhile the listener's `accept` gives no answer, whatever time it was given. While it waits for either, some calls of `Fs`, `list` among them, answer `Left(Timeout)`.
 
 A socket `accept` answers on such a listener is accepted before its handshake, which runs in the socket's own process:
 
@@ -791,7 +791,7 @@ A socket `accept` answers on such a listener is accepted before its handshake, w
 
 A `readForever` or a `readLineForever` waits for the handshake without a limit. `remote` and `local` do not wait for it. A handshake that fails over the listener's own file fails as it begins. `remote` may then answer `Left(Closed)`, and the first read says why.
 
-`connectTls` answers once its handshake is done, within its milliseconds, or the `Left` the handshake failed with, `Other(text)`; a handshake the far end closes before it is done answers `Left(Closed)`; a file of certificates it cannot read or refuses answers as `listenTls`'s files do, read before the dial.
+`connectTls` answers once its handshake is done, within its milliseconds, or the `Left` the handshake failed with, `Other(text)`; a handshake the far end closes before it is done answers `Left(Closed)`; a file of certificates it cannot read or refuses answers as `listenTls`'s files do, read before the dial as `Fs.read` reads one (E.17).
 
 A run's first `listenTls` or `connectTls` starts the host's TLS, whose modules the host loads each at its first call (§12). Where the host cannot start it, the call answers `Left(Other(text))`, the host's reason, and a later call tries again.
 
