@@ -572,10 +572,8 @@ matches({tuple, ElementDescriptors}, Value, Bound) ->
 %% host's does
 matches({map, any, any}, Value, _) -> is_map(Value);
 matches({map, KeyDescriptor, ValueDescriptor}, Value, Bound) ->
-    is_map(Value) andalso maps:fold(fun(Key, Item, Acc) ->
-                                        Acc andalso matches(KeyDescriptor, Key, Bound)
-                                            andalso matches(ValueDescriptor, Item, Bound)
-                                    end, true, Value);
+    is_map(Value) andalso entries_match(KeyDescriptor, ValueDescriptor,
+                                        maps:next(maps:iterator(Value)), Bound);
 matches({set, ElementDescriptor}, Value, Bound) ->
     %% report §12.2: a version 2 set is a map from each element to []
     is_map(Value) andalso maps:fold(fun(Item, Mark, Acc) ->
@@ -607,9 +605,30 @@ constructor_fields(Tag, Constructors) ->
         false -> false
     end.
 
-pairwise_match([], [], _) -> true;
+%% Report §8.4: the fields of a tuple or of a constructor, one at the least,
+%% each checked against its descriptor. The last is checked by a last call,
+%% as a list's last element (elements_match/3) and a map's last entry
+%% (entries_match/4) are, so that the check of a value nested deep through
+%% them holds no frame for a level.
+pairwise_match([Descriptor], [Value], Bound) ->
+    matches(Descriptor, Value, Bound);
 pairwise_match([Descriptor | Descriptors], [Value | Values], Bound) ->
     matches(Descriptor, Value, Bound) andalso pairwise_match(Descriptors, Values, Bound).
+
+%% Every entry of a map from the one its iterator gave on, its key checked
+%% against KeyDescriptor and its value against ValueDescriptor.
+entries_match(KeyDescriptor, ValueDescriptor, {Key, Item, Iterator}, Bound) ->
+    case matches(KeyDescriptor, Key, Bound) andalso maps:next(Iterator) of
+        false ->
+            false;
+        none ->
+            matches(ValueDescriptor, Item, Bound);
+        Next ->
+            matches(ValueDescriptor, Item, Bound)
+                andalso entries_match(KeyDescriptor, ValueDescriptor, Next, Bound)
+    end;
+entries_match(_, _, none, _) ->
+    true.
 
 %% Every element of a list checked against ElementDescriptor, the list proper
 %% (report §12.2: a List is a list); an improper one does not match. A list
@@ -618,6 +637,8 @@ elements_match(_, [], _) -> true;
 elements_match(ElementDescriptor, [_ | Items], Bound)
   when ElementDescriptor =:= any; ElementDescriptor =:= foreign ->
     elements_match(ElementDescriptor, Items, Bound);
+elements_match(ElementDescriptor, [Item], Bound) ->
+    matches(ElementDescriptor, Item, Bound);
 elements_match(ElementDescriptor, [Item | Items], Bound) ->
     matches(ElementDescriptor, Item, Bound) andalso elements_match(ElementDescriptor, Items, Bound);
 elements_match(_, _, _) -> false.

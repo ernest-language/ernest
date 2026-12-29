@@ -284,12 +284,9 @@ paragraph_held_test_() ->
                   end}.
 
 %% The most words `Markdown.Function` holds at a collection, its stack among
-%% them, and its answer's words, as it reads 2,000 copies of Piece in a
-%% process whose every collection is a full one (`fullsweep_after` 0), so
-%% that each counts all the process holds, which the host's trace of its
-%% collections reads. A run's process makes the calls that load the units
-%% first, reading one copy (report §11.2), as list_reductions/1 has it, and
-%% is the trace's receiver.
+%% them, and its answer's words, as it reads 2,000 copies of Piece
+%% (ern_helpers:held/1). A run's process makes the calls that load the units
+%% first, reading one copy (report §11.2), as list_reductions/1 has it.
 held(Function, Piece) ->
     Self = self(),
     Text = binary:copy(Piece, 2000),
@@ -297,29 +294,7 @@ held(Function, Piece) ->
            fun() ->
                {Name, 1} = ern_code:function('ern@markdown', ['Markdown', Function]),
                _ = apply('ern@markdown', Name, [Piece]),
-               Main = self(),
-               Reader = spawn_opt(fun() ->
-                                          receive read -> ok end,
-                                          Answer = apply('ern@markdown', Name, [Text]),
-                                          Main ! {answer, self(), erts_debug:flat_size(Answer)}
-                                  end, [{fullsweep_after, 0}]),
-               1 = erlang:trace(Reader, true, [garbage_collection]),
-               Reader ! read,
-               Self ! {held, most_held(Reader, 0)}
+               Read = fun() -> erts_debug:flat_size(apply('ern@markdown', Name, [Text])) end,
+               Self ! {held, ern_helpers:held(Read)}
            end, <<"main">>, ern_helpers:quiet()),
     ern_waits:wait(held).
-
-%% The most words the reader held after a collection, its stack among them,
-%% and then its answer's words; a wait in a test's code, the host's to the
-%% deadlock detector.
-most_held(Reader, Most) ->
-    receive
-        {trace, Reader, gc_major_end, Info} ->
-            {heap_size, Heap} = lists:keyfind(heap_size, 1, Info),
-            {stack_size, Stack} = lists:keyfind(stack_size, 1, Info),
-            most_held(Reader, max(Most, Heap + Stack));
-        {trace, Reader, _, _} ->
-            most_held(Reader, Most);
-        {answer, Reader, Words} ->
-            {Most, Words}
-    end.

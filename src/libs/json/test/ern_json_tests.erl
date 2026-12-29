@@ -1,6 +1,7 @@
 %% The library over the host's `json` (report Appendix G.6), from the
-%% Erlang side, where the decodes the library asks of the host are counted.
-%% libs/json's own cases hold the rest of the section.
+%% Erlang side, where the decodes the library asks of the host are counted
+%% and the memory a parse holds is measured. libs/json's own cases hold the
+%% rest of the section.
 -module(ern_json_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -51,6 +52,39 @@ decodes(Text) ->
     after
         [erlang:trace_pattern(MFA, false, [local]) || MFA <- Decodes]
     end.
+
+%% report Appendix G.6, §8.4: `Json.parse` holds, as it reads, its answer at
+%% most, however deep the text nests: the check of what the host's decoder
+%% answered goes to the value's whole depth and holds nothing for a level.
+%% Each text nests 125,000 levels, and the third holds a `-0.0` innermost,
+%% which the decoder answers as `0.0` (§3.1). Each parse holds 1.00 times
+%% its answer's words, and the bound is an eighth over them. A regression
+%% test, seen to fail without the mend, at 2.54, 2.07 and 2.69 times: the
+%% check kept frames for each level, and made a value that held a negative
+%% zero again to check it once more.
+parse_holds_its_answer_test_() ->
+    Depth = 125000,
+    Texts = [{arrays, <<"[">>, <<>>, <<"]">>},
+             {objects, <<"{\"a\":">>, <<"1">>, <<"}">>},
+             {negative_zero, <<"[">>, <<"-0.0">>, <<"]">>}],
+    {timeout, 60, fun() ->
+                      Parse = json(parse),
+                      Over = [{Name, Held, Words}
+                              || {Name, Open, Innermost, Close} <- Texts,
+                                 {Held, Words} <- [held(Parse, [binary:copy(Open, Depth), Innermost,
+                                                                binary:copy(Close, Depth)])],
+                                 Held > Words * 9 div 8],
+                      ?assertEqual([], Over)
+                  end}.
+
+%% The most words Parse holds at a collection, its stack among them, as it
+%% reads the text (ern_helpers:held/1), and the words of the value read.
+held(Parse, Parts) ->
+    Text = iolist_to_binary(Parts),
+    ern_helpers:held(fun() ->
+                             {'Right', Value} = Parse(Text),
+                             erts_debug:flat_size(Value)
+                     end).
 
 %% The library's function Name, loaded from its `.erc` after the standard
 %% library, which a run loads first (ern_named:function/2), the top-level

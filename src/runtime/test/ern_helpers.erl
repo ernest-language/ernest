@@ -3,7 +3,7 @@
 %% text, loaded, unloaded or forged; a mailbox's messages of one tag; a
 %% run's fault reports; the side of an Either; a run whose standard output
 %% is let go; a supervised child; what EUnit has captured; a manual page's
-%% title; the words a call allocates; an I/O server that keeps its input;
+%% title; the words allocated and held; an I/O server that keeps its input;
 %% process numbers masked; a process of another node; a host whose tables a
 %% test fills and one under a limit or a mask; a node's certificate; a
 %% document's fenced blocks and their record; a line's time stamp; a
@@ -15,7 +15,7 @@
 
 -export([run_dir/0, tmp/1, tmp/2, write/3, leased/3, bound/1, umask/0, loaded/2, unloaded/1,
          forge/2, forge/3, taken/1, reporter/0, reported/0, side/1, quiet/0, quiet/1, silent/0,
-         supervised/1, captured_output/0, roff_escaped/1, allocated/1, applied/1, device/0,
+         supervised/1, captured_output/0, roff_escaped/1, allocated/1, applied/1, held/1, device/0,
          device_bytes/1, stamp/0, line_stamp/0, unnumbered/1, far_process/0, in_a_small_host/3,
          in_a_host_under/4, filled_table/0, filled_ports/0, filled_files/0, forged_certificate/2,
          record_checked/3, blocks/1, record_of/1, installation/2, del/1, unstamped_lines/1,
@@ -238,6 +238,37 @@ allocated(Fun) ->
 -spec applied(fun(() -> T)) -> T.
 applied(Fun) ->
     Fun().
+
+%% The most words a process of its own holds at a collection as it runs
+%% Work, its stack among them, and what Work answers. The process's every
+%% collection is a full one (`fullsweep_after` 0), so that each counts all
+%% the process holds, which the host's trace of its collections reads; the
+%% calling process is the trace's receiver.
+-spec held(fun(() -> Answer)) -> {non_neg_integer(), Answer}.
+held(Work) ->
+    Self = self(),
+    Worker = spawn_opt(fun() ->
+                               receive work -> ok end,
+                               Self ! {answer, self(), Work()}
+                       end, [{fullsweep_after, 0}]),
+    1 = erlang:trace(Worker, true, [garbage_collection]),
+    Worker ! work,
+    most_held(Worker, 0).
+
+%% The most words the worker held after a collection, its stack among them,
+%% and then its answer; a wait in a test's code, the host's to the
+%% deadlock detector.
+most_held(Worker, Most) ->
+    receive
+        {trace, Worker, gc_major_end, Info} ->
+            {heap_size, Heap} = lists:keyfind(heap_size, 1, Info),
+            {stack_size, Stack} = lists:keyfind(stack_size, 1, Info),
+            most_held(Worker, max(Most, Heap + Stack));
+        {trace, Worker, _, _} ->
+            most_held(Worker, Most);
+        {answer, Worker, Answer} ->
+            {Most, Answer}
+    end.
 
 %% An I/O server that keeps what it is given, for a job's error device;
 %% device_bytes/1 ends it.

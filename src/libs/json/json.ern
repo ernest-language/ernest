@@ -172,11 +172,11 @@ export type Error =
 /// object's members up to the name's second appearance.
 ///
 /// What `parse` holds while it reads grows with the text, and what the text
-/// writes decides by how much. A list of small objects takes about 45 bytes
-/// for each byte of the text, and arrays nested in each other up to about 350.
-/// So a text of a few megabytes can take a gigabyte. A program that parses a
-/// text it did not write, such as one from the network, first refuses a text
-/// longer than it expects.
+/// writes decides by how much. A list of small objects takes about 40 bytes
+/// for each byte of the text, and a text written to cost takes up to about
+/// 190. So a text of a few megabytes can take half a gigabyte. A program that
+/// parses a text it did not write, such as one from the network, first refuses
+/// a text longer than it expects.
 ///
 /// ### Examples
 ///

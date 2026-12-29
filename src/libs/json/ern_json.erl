@@ -24,7 +24,10 @@
 %% value, in the order of the text: a number, null and an array or an
 %% object as it ends, and an element or a member's value as it is pushed,
 %% which is where a string and a boolean, which have no decoder, are seen.
-%% It answers the text left after the value, white space among it.
+%% It answers the text left after the value, white space among it. A real
+%% that writes the host's `-0.0` is 0.0, which adding 0.0 makes it, since a
+%% Float has no negative zero (report §3.1), and the check of a return that
+%% holds one makes the whole of it again (ern_boundary).
 %%
 %% The bytes are a text's, or the first bytes of one, which may end inside
 %% a character; the host answers such an end as the text's.
@@ -59,7 +62,7 @@ decoders() ->
       object_push => fun(Name, Member, Acc) -> [{Name, value(Member)} | Acc] end,
       object_finish => fun object/2,
       integer => fun integer/1,
-      float => fun(Digits) -> {'Real', binary_to_float(Digits)} end,
+      float => fun(Digits) -> {'Real', binary_to_float(Digits) + 0.0} end,
       null => 'Null'}.
 
 object(Acc, OldAcc) ->

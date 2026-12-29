@@ -107,41 +107,19 @@ table_module() ->
      "    List.foldLeft(table(), 0, fn(sum, n) = sum + n)\n"].
 
 %% The most words a fresh build of Count such modules under Tree holds at
-%% a collection, its stack among them, built in a process whose every
-%% collection is a full one (`fullsweep_after` 0), so that each counts all
-%% it holds, which the host's trace of its collections reads.
+%% a collection, its stack among them (ern_helpers:held/1), once it has
+%% compiled every one.
 held(Tree, Count) ->
     [ern_helpers:write(Tree, "src/m" ++ integer_to_list(Index) ++ ".ern", table_module())
      || Index <- lists:seq(1, Count)],
-    Self = self(),
-    Builder = spawn_opt(fun() ->
-                                receive build -> ok end,
-                                Status = ern_build:compile("ern build",
+    {Held, 0} = ern_helpers:held(fun() ->
+                                         ern_build:compile("ern build",
                                                            [{build_root,
                                                              filename:join(Tree, "build")}],
                                                            filename:join(Tree, "src"),
-                                                           ern_helpers:device()),
-                                Self ! {built, self(), Status}
-                        end, [{fullsweep_after, 0}]),
-    1 = erlang:trace(Builder, true, [garbage_collection]),
-    Builder ! build,
-    most_held(Builder, 0).
-
-%% The most words the builder held after a collection, its stack among
-%% them, once its build has answered, every module compiled; a wait in a
-%% test's code, the host's to the deadlock detector.
-most_held(Builder, Most) ->
-    receive
-        {trace, Builder, gc_major_end, Info} ->
-            {heap_size, Heap} = lists:keyfind(heap_size, 1, Info),
-            {stack_size, Stack} = lists:keyfind(stack_size, 1, Info),
-            most_held(Builder, max(Most, Heap + Stack));
-        {trace, Builder, _, _} ->
-            most_held(Builder, Most);
-        {built, Builder, Status} ->
-            ?assertEqual(0, Status),
-            Most
-    end.
+                                                           ern_helpers:device())
+                                 end),
+    Held.
 
 %% report §11.1: the modules a module's source names are found in time
 %% that grows with the source and not with its square: a function whose

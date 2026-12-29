@@ -113,13 +113,8 @@ are those of the five releases on 0.17.
   connection ends (the log's *A Connection Cut Over TLS Reads as Closed*). To decide with the user:
   that a cut has a constructor of its own in `Io.Error`, which is recommended, and its name, or that
   the sentence is the answer. It changes a type that programs match.
-- **438. What `Json.parse` holds** (advisory GHSA-gc9q-3hqj-x84m). It peaks at 40 to 50 bytes for
-  each byte of a list of small objects and at up to 340 for arrays nested in each other, where the
-  host's decoder takes about 25 and 100. A `Json.Value` tags each value the host decodes, five words
-  for a list of one where the host has two, and the collector's copy of a heap that grows takes the
-  rest (the log's *What `Json.parse` Holds of a Text*). What of it can go with `Json.Value` as it is
-  gets read first. To decide with the user then: whether a `parse` that takes a limit is built,
-  since a program can bound the text's length itself, and what it limits.
+- **438. What `Json.parse` holds.** Built (the log's *What `Json.parse` Holds, Mended*). It gets no
+  limit.
 - **439. The help for `0.0` in a fold that begins with a tuple.**
   `List.foldLeft(floats, #(0, 0), fn(#(sum, count), x) = #(sum + x, count + 1))` is refused, and the
   message shows `#(Int, Int)` and `#(a, Int)` with no help. Item 413's help comes where the literal

@@ -4217,6 +4217,56 @@ map_of_marks_is_no_set_test() ->
                      "Io.println(Int.toString(Set.size(notSet([Foreign.term(#(1, 2)),"
                      " Foreign.term(#(3, \"x\"))]))))\n")).
 
+%% report §8.4, §12.3: a return is checked to its whole depth, whatever
+%% place a part of another shape has among a list's elements, a
+%% constructor's fields or a map's entries, the first, one between and the
+%% last, in a map of a few entries, which the host keeps in the order of
+%% their keys, and in one of many, which it does not; and at the last place
+%% of each inside another. The cause names the part. A return whose every
+%% part is of its shape is answered as it is
+part_checked_at_every_place_test() ->
+    Row = {con, <<"M">>, [{'Row', [int, int, int]}]},
+    Tree = {mu, 1, {con, <<"M">>, [{'Leaf', [int]}, {'Node', [{list, {ref, 1}}]},
+                                   {'Named', [{map, string, {ref, 1}}]}]}},
+    Nested = fun(Innermost) ->
+                 {'Node', [{'Leaf', 1},
+                           {'Named', #{<<"a">> => {'Leaf', 2},
+                                       <<"b">> => {'Node', [{'Leaf', 3}, {'Leaf', Innermost}]}}}]}
+             end,
+    Many = maps:from_keys(lists:seq(1, 100), 0),
+    Whole = [{{list, int}, [1, 2, 3]}, {Row, {'Row', 1, 2, 3}},
+             {{map, int, int}, #{1 => 1, 2 => 2, 3 => 3}}, {{map, int, int}, #{}},
+             {{map, int, int}, Many}, {Tree, Nested(4)}],
+    ?assertEqual([Value || {_, Value} <- Whole],
+                 [returned(Descriptor, Value) || {Descriptor, Value} <- Whole]),
+    Broken = [{{list, int}, [x, 2, 3], "element 1, is x"},
+              {{list, int}, [1, x, 3], "element 2, is x"},
+              {{list, int}, [1, 2, x], "element 3, is x"},
+              {{list, int}, [1, 2 | 3], "is [1,2|3]"},
+              {Row, {'Row', x, 2, 3}, "field 1, is x"},
+              {Row, {'Row', 1, x, 3}, "field 2, is x"},
+              {Row, {'Row', 1, 2, x}, "field 3, is x"},
+              {{map, int, int}, #{1 => x, 2 => 2, 3 => 3}, "the value of key 1, is x"},
+              {{map, int, int}, #{1 => 1, 2 => x, 3 => 3}, "the value of key 2, is x"},
+              {{map, int, int}, #{1 => 1, 2 => 2, 3 => x}, "the value of key 3, is x"},
+              {{map, string, int}, #{1 => 1, <<"b">> => 2, <<"c">> => 3}, "a key, is 1"},
+              {{map, int, int}, #{1 => 1, 2 => 2, <<"c">> => 3}, "a key, is <<\"c\">>"},
+              {Tree, Nested(x), "field 1, element 2, field 1, the value of key <<\"b\">>, field 1,"
+                                " element 2, field 1, is x"}
+              | [{{map, int, int}, Many#{Key := x},
+                  ["the value of key ", integer_to_list(Key), ", is x"]}
+                 || Key <- maps:keys(Many)]],
+    ?assertEqual([{ern, fault, iolist_to_binary(["bad return: ", Part])}
+                  || {_, _, Part} <- Broken],
+                 [returned(Descriptor, Value) || {Descriptor, Value, _} <- Broken]).
+
+%% What the check of a foreign function's return answers for Value, or the
+%% fault it throws.
+returned(Descriptor, Value) ->
+    try ern_boundary:returned(Descriptor, Value, <<"bad return">>)
+    catch throw:Thrown -> Thrown
+    end.
+
 %% report §11.2, §12.3: a term of the host's that a cause or an
 %% `Other(text)` holds is written as `~0tp` writes it, a binary of UTF-8
 %% as its text, a term of ASCII alone as before; with a limit, the host

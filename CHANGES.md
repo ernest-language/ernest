@@ -10,6 +10,7 @@ What changed:
 
 - A listener over TLS serving a certificate and a key written over its files at the next handshake, where the host read them again within 2 minutes. A named pipe in a file's place, or a lease another process holds on it, fails the handshake that meets it, where it held the listener and some calls of `Fs`. A handshake that cannot open the files at the limit of open files fails with `Left(BadFile("cert.pem: too many open files"))`: Appendix E.18.
 - `Tcp.listenTls` refusing a certificate whose public key does not decode, `cert.pem: no certificate`, and a key encrypted with an empty password, `key.pem: not a key`, where it listened and each handshake failed: Appendix E.18.
+- `Json.parse` holding at most about 190 bytes for each byte of the text while it reads, where arrays nested in each other took up to about 420. A list of small objects takes about 40, as before: the page of `Json.parse`, Appendix G.6.
 
 ## 0.17.2, 2026-12-29
 
