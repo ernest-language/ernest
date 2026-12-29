@@ -170,7 +170,7 @@ fn said(program : Address(Os.ProgramMsg), bytes : Bytes, seen : Bytes) : Either(
       | Left(error) -> Left(Io.show(error))
     }
 
-// The status the program ended with, once its output has ended.
+// The status the program ended with, read past what it wrote.
 fn ended(program : Address(Os.ProgramMsg)) : Either(String, Int) =
     match Os.read(program, Harness.waitMs()) {
         Right(Os.Exited(status)) -> Right(status)

@@ -6,6 +6,8 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 A program written for 0.17.2 changes these things. A match on `Fs.Kind` that names every kind gains a clause for `Device`, and one on `Io.Error` that names each constructor gains one for `Truncated`. A test for `Fs.Other` that meant a device tests for `Fs.Device`, which no refusal shows: Appendix E.1, E.17. A match on `Io.Invalid` is written `Io.Invalid(_)`, and a program that makes the error gives it a text: Appendix E.1. What reads `#(line, block)` of `Markdown.located` reads `Markdown.Located(=line, =block)`, or `found.line` and `found.block`: Appendix G.2.
 
+One answer changes with no refusal to show it. `Os.read` answers `Exited` at the program's own exit, so what a job it left behind writes after may be lost: Appendix E.23.
+
 What changed:
 
 ### The language and the report
@@ -35,6 +37,7 @@ What changed:
 - `Io.Invalid` holding a text, which `Io.errorText` answers, `the port 70000 is not from 0 to 65535` or `the host "127.0.0.1 " holds a space`, where it was `invalid argument`. A program's argument or a variable's value is named by its place or its variable, `argument 3 holds U+0000`, and never written: Appendix E.1, E.17, E.18, E.23.
 - `Code.load`, `Code.hashes` and `Code.docBlocks` saying why they refuse a file, in the words of `ern run`, `m.ern is not a compiled module`: Appendix E.28.
 - `Markdown.located` answering a `Markdown.Located` for each block, its `line`, its `block` and `within`, the block quotes and list items the block stands in. So a program tells a document's own heading from one in a quote or a list: Appendix G.2.
+- `Os.read` and `Os.readForever` answering `Exited` as the program exits, after all that was written before the exit, where they waited until no process held the program's output. `Os.run` answers then too. A job that a shell leaves under a terminal, or a process that `setsid` runs, no longer holds the answer back. What it writes after the exit comes before `Exited` or is lost, and its later writes fail, which may end it. A program that read on until such a process ended has the process write to a file, or has the shell wait for it: Appendix E.23.
 
 ## 0.17.2, 2026-12-29
 

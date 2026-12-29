@@ -253,7 +253,7 @@ killed_host_restored() ->
 %% a pipe too; a hangup and a termination follow, one cutting the wait and
 %% the other ending the flush, in whichever order the host delivers them,
 %% since two different signals are never merged into one. A watcher tells
-%% the end while the harness reads nothing (ern_pty:watched/5); then the
+%% the end while the harness reads nothing (ern_pty:watched/4); then the
 %% harness reads again, and the status is the termination's.
 stalled_terminal_ends_at_once_test_() ->
     ern_harness:counted_test({waits, 3}, fun stalled_terminal_ends_at_once/0).
@@ -261,11 +261,11 @@ stalled_terminal_ends_at_once_test_() ->
 stalled_terminal_ends_at_once() ->
     ok = build("fixtures/terminal/stalled.ern", "fixtures/terminal"),
     Base = ern_helpers:tmp("terminal_stalled_"),
-    [Written, Told, Watched, Ended] =
-        [filename:join(Base, Name ++ ".pipe") || Name <- ["written", "told", "watched", "ended"]],
-    lists:foreach(fun(Pipe) -> [] = os:cmd("mkfifo " ++ Pipe) end, [Written, Told, Watched, Ended]),
+    [Written, Told, Ended] =
+        [filename:join(Base, Name ++ ".pipe") || Name <- ["written", "told", "ended"]],
+    lists:foreach(fun(Pipe) -> [] = os:cmd("mkfifo " ++ Pipe) end, [Written, Told, Ended]),
     Watcher = filename:join(Base, "watcher"),
-    {Status, Screen} = ern_pty:watched(Watcher, Watched, Ended,
+    {Status, Screen} = ern_pty:watched(Watcher, Ended,
                                        "exec ../bin/ern run build/terminal/stalled.erc " ++ Written
                                        ++ " " ++ Told ++ " " ++ ern_harness:wait_ms_text(),
                                        [{expect, "ready"},

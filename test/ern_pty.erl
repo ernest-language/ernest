@@ -6,7 +6,7 @@
 %% one, and a count of what a screen shows.
 -module(ern_pty).
 
--export([run/3, tried/3, watched/5, watcher/0, settings/2, paste_off/0, sh/1,
+-export([run/3, tried/3, watched/4, watcher/0, settings/2, paste_off/0, sh/1,
          count/2]).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -54,45 +54,40 @@ tried(Command, Steps, Options) ->
     [<<"data ", Data/binary>>] = [Line || <<"data ", _/binary>> = Line <- Lines],
     {status(Status), base64:decode(Data), [Line || <<"unmet ", _/binary>> = Line <- Lines]}.
 
-%% Command, its last word an `exec`, run by run/3 with Steps after a watcher
-%% of its end that outlives it: the watcher reads the named pipe Watched,
-%% which the command holds open for writing, to its end, which comes as the
-%% command ends, writes the terminal's settings as `stty -g` reads them,
-%% and opens the named pipe Ended for reading, which a `put` waits for; the
-%% settings the command found are written first (settings/2). So a step
-%% after a stall learns of the end, which the harness reads only with the
-%% rest.
+%% Command, its last word an `exec`, run by run/3 with Steps as the child
+%% of a watcher of its end, the `sh` that is the terminal's program: the
+%% watcher writes the terminal's settings as `stty -g` reads them before
+%% the command starts and again once it has ended (settings/2), opens the
+%% named pipe Ended for reading, which a `put` waits for, and exits with
+%% the command's status. So a step after a stall learns of the end, which
+%% the harness reads only with the rest.
 %%
-%% The watcher has a process group of its own, which the runtime's
-%% kill of the command's group at its end misses, reads the terminal by a
-%% descriptor of its own, since a command the shell runs in the background
-%% reads none, and takes no hangup, which the command's end sends the
-%% terminal's process group. Its group is killed by its number once the
-%% harness has ended, since one whose put was not met waits in its open.
--spec watched(file:filename(), file:filename(), file:filename(), string(), [step()]) ->
+%% The settings are read before the terminal's program exits, since its
+%% exit hangs the terminal up (report Appendix E.23). A signal step reaches
+%% the watcher alone, which sends the command each termination and hangup
+%% it takes; an interrupt it does not, and the command ignores one, as what
+%% `sh` runs in the background does. A wait that a signal cut short is
+%% begun again while the command is there to be waited for. The watcher's
+%% own standard error is not the terminal, which may take nothing: `sh`
+%% says there that a signal ended the command, and would wait to say it.
+-spec watched(file:filename(), file:filename(), string(), [step()]) ->
           {integer() | timeout, binary()}.
-watched(Watcher, Watched, Ended, Command, Steps) ->
-    try
-        run("exec 6<&0; stty -g > " ++ Watcher ++ ".found; set -m; ( trap '' HUP; read _ < "
-            ++ Watched ++ "; stty -g <&6 > " ++ Watcher ++ ".left; : < " ++ Ended
-            ++ " ) & echo $! > " ++ Watcher ++ ".pid; set +m; exec 5> " ++ Watched ++ "; "
-            ++ Command, Steps, [])
-    after
-        case file:read_file(Watcher ++ ".pid") of
-            {ok, Group} -> _ = os:cmd("kill -KILL -" ++ string:trim(binary_to_list(Group)));
-            {error, _} -> ok
-        end
-    end.
+watched(Watcher, Ended, Command, Steps) ->
+    run("stty -g > " ++ Watcher ++ ".found; exec 6<&0 7>&2 2> /dev/null;"
+        " trap 'kill -TERM $!' TERM; trap 'kill -HUP $!' HUP;"
+        " ( " ++ Command ++ " ) <&6 2>&7 6<&- 7>&- &"
+        " while wait $!; status=$?; kill -0 $!; do :; done;"
+        " stty -g > " ++ Watcher ++ ".left; : < " ++ Ended ++ "; exit $status", Steps, []).
 
 %% The name the files of a watcher of a command's end begin with
-%% (watched/5), one of its own under the run's directory.
+%% (watched/4), one of its own under the run's directory.
 -spec watcher() -> file:filename().
 watcher() ->
     filename:join(ern_helpers:run_dir(), "ern_watcher_" ++ os:getpid() ++ "_"
                                         ++ integer_to_list(erlang:unique_integer([positive]))).
 
 %% The terminal's settings as `stty -g` read them, as the command found
-%% them or as it left them, where a watcher (watched/5) wrote them.
+%% them or as it left them, where a watcher (watched/4) wrote them.
 -spec settings(file:filename(), found | left) -> {ok, binary()} | {error, term()}.
 settings(Watcher, When) ->
     file:read_file(Watcher ++ "." ++ atom_to_list(When)).

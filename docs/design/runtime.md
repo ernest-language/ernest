@@ -98,7 +98,11 @@ The helper first puts back, in the environment it inherited, what the launcher k
 
 A signal is a frame the helper sends the program alone, answered by whether the program had already exited. A write waits in a queue of the process's for its answer, and a signal and a resize in a second, each in order, and the program's exit answers what remains.
 
-When the host reports the program's exit, whether or not its outputs have ended, the helper stops taking its input and kills the processes still in its process group. The helper's kill ends the group too (E.23; the log's *A Program's Environment, and a Signal Named Built*, *A Write and a Resize after an Unread Exit*, *The Release Review Before 0.10.0*).
+When the host reports the program's exit, whether or not its outputs have ended, the helper stops taking its input and kills the processes still in its process group. It then takes what the outputs hold and closes them, which hangs a terminal up. It answers the reads that follow from what it took, and the exit once nothing is left. So a process outside the group that holds an output open does not hold the exit back.
+
+What was written before the exit is all in the outputs by then. The helper takes it without waiting, and at most a set count of bytes, since such a process may write without end. For a pipe the count is what the pipe holds, which `FIONREAD` says. A terminal's master counts only a part of what the terminal holds. There the helper reads until nothing is left, and at most 64 KiB, where a full terminal on Linux held 19 KiB.
+
+The helper's kill ends the group too (E.23; the log's *A Program's Environment, and a Signal Named Built*, *A Write and a Resize after an Unread Exit*, *The Release Review Before 0.10.0*, *A Program's Exit Is Told as It Exits*).
 
 A running program's process owns its helper's port, linked to it, and traps exits. It gives every frame to the program's writer, a process of its own that sends each to the helper in the order given, as a socket's writer does. The host holds the writer, and never the program's process, at a port that takes no more. The port's end with a reason of the host's is the helper's failure.
 

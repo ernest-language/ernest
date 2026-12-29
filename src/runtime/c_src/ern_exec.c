@@ -7,11 +7,11 @@
  * signal to the node that holds one (report §12.5); and a job's lock on a
  * file, which waits for another's (report §11.9). It is C99 over
  * POSIX.1-2008 alone, its XSI option among it for the pseudo-terminal, so
- * that any POSIX host builds it, but for two ioctls that Linux and macOS
- * both have beyond it, TIOCSCTTY and TIOCSWINSZ, the watch of a node's
- * process for its end: a pidfd on Linux and kqueue on the BSDs and macOS,
- * which a host with neither builds without (below), and Linux's signal at
- * a parent's death, which ends a program with its helper
+ * that any POSIX host builds it, but for three ioctls that Linux and macOS
+ * both have beyond it, TIOCSCTTY, TIOCSWINSZ and FIONREAD, the watch of a
+ * node's process for its end: a pidfd on Linux and kqueue on the BSDs and
+ * macOS, which a host with neither builds without (below), and Linux's
+ * signal at a parent's death, which ends a program with its helper
  * (ends_with_helper); Ernest runs on Linux and macOS.
  *
  * Run with the argument `run`, the helper runs the program the runtime's
@@ -49,11 +49,18 @@
  *   terminal hung up, one of the two for each 'k' and each 'w' in order;
  *   'o' bytes of its output; 'r' bytes of its standard error, each
  *   answering one 'n', so that a program no one asks waits on its output;
- *   'x' and a 4-byte big-endian status, once it has exited and both its
- *   output and its standard error have ended, the processes still in its
- *   process group killed as the host reports the exit, so that none holds
- *   an output open past it. A status is the program's exit code, or 128
- *   and the signal's number for a program a signal ended.
+ *   'x' and a 4-byte big-endian status, which answers the 'n' that comes
+ *   once the program has exited and all it wrote before has been sent. A
+ *   status is the program's exit code, or 128 and the signal's number for a
+ *   program a signal ended.
+ *
+ *   As the host reports the program's exit, whether or not an 'n' waits, the
+ *   helper kills the processes still in its process group, takes what its
+ *   output and its standard error hold, and closes both. It answers each
+ *   'n' after from what it took. So a process outside the group that holds
+ *   an output open holds back neither 'o', 'r' nor 'x', and its writes fail
+ *   from then on.
+ *
  *   After 'x', 'f', 'p' or 't', the run's last frame, the helper drops what
  *   the runtime sends until fd 0 ends, and then ends.
  *
@@ -70,11 +77,12 @@
  *   big-endian, sets the terminal's size, which the host tells the
  *   terminal's foreground of, answered as a 'k' is. 'e' hangs the terminal
  *   up at once, its master closed: the host sends the program the hangup,
- *   the input it has not taken is dropped, no more of its output is read,
- *   and 'x' comes once it has exited. A terminal that no process holds
- *   open any longer ends its input as the hangup does, since nothing can
- *   read it. Each 'e' is answered 'h' once the terminal is hung up, by it
- *   or before it, ahead of the 'x' that may follow.
+ *   the input it has not taken is dropped, none of its output comes after,
+ *   what was taken at its exit among it, and 'x' comes once it has exited,
+ *   whether or not an 'n' waits. A terminal that no process holds open any
+ *   longer ends its input as the hangup does, since nothing can read it.
+ *   Each 'e' is answered 'h' once the terminal is hung up, by it or before
+ *   it, ahead of the 'x' that may follow.
  *
  * With no argument, the helper writes what the host says of the program as
  * it starts: a 'u' frame, the user it runs as in four bytes, big-endian,
@@ -210,11 +218,11 @@ static pid_t program = -1;
 
 /* Report Appendix E.23: the program's exit wakes the helper as it happens.
    SIGCHLD writes a byte to this pipe, which the helper waits on beside the
-   runtime's frames, so that it drops the program's input and kills its
-   process group when the host reports the exit, whatever its outputs, and
-   reports the exit once they have ended, with no timer between; an exit
-   that comes between the helper's asking and its wait leaves its byte to
-   be read. */
+   runtime's frames, so that it drops the program's input, kills its
+   process group and takes what its outputs hold when the host reports the
+   exit, whatever holds them open, with no timer between; an exit that
+   comes between the helper's asking and its wait leaves its byte to be
+   read. */
 static int exited[2] = {-1, -1};
 
 static void program_exited(int signal_number)
@@ -607,17 +615,82 @@ static void drop_input(int *input)
 
 /* Report Appendix E.23: whether the program has exited, as the host
    reports it, whatever its outputs. Where it has, the processes still in
-   its process group are killed with it, so that none holds an output open
-   past the exit, and its input is dropped, so that a write after the exit
-   is answered as one after its input's end. The program is reaped only as
-   its exit is reported, so its number names its group at each call, and a
-   kill after the first finds none of the group living. */
+   its process group are killed with it, and its input is dropped, so that
+   a write after the exit is answered as one after its input's end. The
+   program is reaped only as its exit is reported, so its number names its
+   group at each call, and a kill after the first finds none of the group
+   living. */
 static int exit_seen(int *input)
 {
     if (!has_exited())
         return 0;
     kill(-program, SIGKILL);
     drop_input(input);
+    return 1;
+}
+
+/* What the program's output and its standard error held at its exit, not
+   yet asked for by the runtime (keep_output). */
+static struct queue kept_out = {NULL, 0, 0, 0}, kept_err = {NULL, 0, 0, 0};
+
+/* Report Appendix E.23: at the program's exit, what its output or its
+   standard error holds, at most limit bytes, taken without waiting and
+   kept, and the descriptor closed, so that a process that still holds the
+   other end does not hold the exit back, and its writes fail. What was
+   written before the exit is all there and comes first; limit ends the
+   taking where such a process writes on. */
+static void keep_output(int *fd, size_t limit, struct queue *kept)
+{
+    fcntl(*fd, F_SETFL, fcntl(*fd, F_GETFL) | O_NONBLOCK);
+    while (limit > 0) {
+        ssize_t got = read(*fd, room(kept, limit), limit);
+        if (got < 0 && errno == EINTR)
+            continue;
+        if (got <= 0)
+            break;
+        kept->size += (size_t)got;
+        limit -= (size_t)got;
+    }
+    close(*fd);
+    *fd = -1;
+}
+
+/* How many bytes a pipe holds. */
+static size_t held_in_pipe(int fd)
+{
+    int held;
+    return ioctl(fd, FIONREAD, &held) == 0 ? (size_t)held : 0;
+}
+
+/* The outputs kept and closed at the program's exit, where they are still
+   open. A pipe says how many bytes it holds. A terminal's master counts
+   only a part of what the terminal holds, so it is read until nothing is
+   left, which it says without waiting, as it takes the program's input
+   without waiting; CHUNK is above what a terminal holds, 19 KiB when full
+   on Linux. */
+static void keep_outputs(int terminal, int *out, int *err)
+{
+    if (*out >= 0)
+        keep_output(out, terminal ? CHUNK : held_in_pipe(*out), &kept_out);
+    if (*err >= 0)
+        keep_output(err, held_in_pipe(*err), &kept_err);
+}
+
+/* A piece of what was kept at the exit sent, as many bytes as a read of a
+   running program's output takes at most, and 0 where nothing is kept.
+   Report Appendix E.23: where both outputs hold bytes their pieces come in
+   turn, out_last saying which was sent last. */
+static int send_kept(int *out_last)
+{
+    int from_err = kept_err.size > 0 && (*out_last || kept_out.size == 0);
+    struct queue *kept = from_err ? &kept_err : &kept_out;
+    size_t size = kept->size < CHUNK ? kept->size : CHUNK;
+
+    if (size == 0)
+        return 0;
+    frame(from_err ? 'r' : 'o', kept->data + kept->start, size);
+    take(kept, size);
+    *out_last = !from_err;
     return 1;
 }
 
@@ -1362,13 +1435,19 @@ int main(int argc, char **argv)
         for (;;) {
             fd_set readable, writable;
             int highest = 0, out_watched = 0, err_watched = 0, in_watched = 0;
-            /* Report Appendix E.23: once both outputs have ended, a hung-up
-               terminal's among them, the run ends when the program exits,
-               unless the runtime lets go of it first; a frame of the
-               runtime's not read whole is dropped */
-            int outputs_ended = program_out < 0 && program_err < 0;
 
-            if (outputs_ended && exit_seen(&program_in)) {
+            while (wanted > 0 && send_kept(&out_last))
+                wanted--;
+            /* Report Appendix E.23: a request that nothing kept answers is
+               answered by the program's exit once both outputs are closed.
+               A program whose input ended with its terminal's hangup has
+               its exit sent unasked, so that no helper waits for a read
+               that may not come, and ahead of what is kept of its output,
+               so that the hangup drops the same whether it came before the
+               exit or after. The runtime may let go of the run first, and a
+               frame of the runtime's not read whole is dropped */
+            if (program_out < 0 && program_err < 0
+                && (wanted > 0 || (terminal && input_ended)) && exit_seen(&program_in)) {
                 report_exit();
                 return wait_for_let_go(0);
             }
@@ -1398,12 +1477,15 @@ int main(int argc, char **argv)
                 return 1;
             }
 
-            /* the exit kills the group, whose outputs then end, and drops
-               the input before a frame sent after it is read */
+            /* the exit kills the group, drops the input and closes the
+               outputs, before a frame sent after it is read; the wait's
+               other answers may be of a descriptor closed here */
             if (FD_ISSET(exited[0], &readable)) {
                 while (read(exited[0], buffer, sizeof buffer) > 0)
                     ;
-                exit_seen(&program_in);
+                if (exit_seen(&program_in))
+                    keep_outputs(terminal, &program_out, &program_err);
+                continue;
             }
 
             if (FD_ISSET(0, &readable)) {

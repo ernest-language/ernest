@@ -547,9 +547,10 @@ starting(#program{helper = Helper} = Program, Directory, Reply) ->
 %% pieces the helper owes, one asked for each read that came with nothing
 %% kept. Kept: the answers the helper gave while no read waited, which the
 %% next reads take, in order. The helper sends one piece of output for
-%% each piece it was asked for, and the exit status once the program has
-%% exited and both its outputs have ended, which it can learn only while a
-%% piece is owed.
+%% each piece it was asked for, and the exit status for the one asked for
+%% once the program has exited and all that was written before the exit has
+%% been sent. After a terminal's hangup it sends the status as the program
+%% exits, whether or not a piece is owed.
 %%
 %% Report Appendix E.23: a read answers `Left(Timeout)` when its
 %% milliseconds pass, the program running on, and the piece asked for it is

@@ -728,8 +728,8 @@ os_write_to_an_input_a_child_holds_test() ->
 %% has exited answer Closed though no read has yet taken its exit, and
 %% though a process the program started holds the terminal open, out of
 %% the program's session and so of its process group, which neither the
-%% exit nor the hangup it sends reaches. The hangup `closeInput` makes ends
-%% the run, as the program has exited
+%% exit nor the hangup it sends reaches. A `closeInput` after them answers,
+%% and the exit is then read
 os_resize_after_an_unread_exit_test() ->
     {ok, Output} = ern_program:run(
         [rest(), read_to(), closed(),

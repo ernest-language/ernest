@@ -13,6 +13,9 @@
 %% `ready` once it has set that.
 -define(IGNORING_HANGUP, <<"trap '' HUP; echo ready; exec sleep 1000">>).
 
+%% A job that says its number and then writes nothing (with_a_job/4).
+-define(SILENT_JOB, <<"echo $$; exec sleep 1000">>).
+
 %% Appendix E.23, report §7.4: a write, a read, a read without a time, a
 %% signal, a resize and a `closeInput` that wait while the helper ends fault
 %% their callers, the runtime's own failure, and a resize to a size the host
@@ -1632,6 +1635,338 @@ running_in(Group) ->
               [ProcessGroup, State] <- [string:lexemes(Line, " ")],
               ProcessGroup =:= Group, hd(State) =/= $Z].
 
+%% report Appendix E.23: `Exited` comes at the program's own exit, whatever
+%% a process outside its process group still holds: a job that writes
+%% nothing holds the program's outputs, or its terminal, and lives as the
+%% exit is read. What the program wrote before the exit comes first, and
+%% each read after answers the exit again. The helper waited for both
+%% outputs to end, which here they never do
+exit_told_with_a_job_behind_test_() ->
+    [{atom_to_list(Kind),
+      {timeout, 30,
+       fun() ->
+           ?assertEqual({{<<"last">>, 3}, {'Right', {'Exited', 3}}, sent},
+                        with_a_job(Kind, ?SILENT_JOB, <<"printf last; exit 3">>,
+                                   fun(Sh, Job) ->
+                                       go(Sh),
+                                       Read = read_to_end(Sh, <<>>),
+                                       {Read, read(Sh, 5000), ern_os:signal(0, Job)}
+                                   end))
+       end}}
+     || Kind <- [pipes, terminal]].
+
+%% report Appendix E.23: a process outside the program's group that writes
+%% without end does not hold the exit back, and what the program wrote
+%% before it comes among what that process writes. The seconds bound a
+%% failure
+exit_told_beside_an_endless_writer_test_() ->
+    [{atom_to_list(Kind),
+      {timeout, 30,
+       fun() ->
+           ?assertEqual({true, 3},
+                        with_a_job(Kind, <<"echo $$; exec yes">>, <<"echo last; exit 3">>,
+                                   fun(Sh, _) ->
+                                       go(Sh),
+                                       Deadline = erlang:monotonic_time(millisecond) + 10000,
+                                       read_past(Sh, <<"last">>, <<>>, Deadline)
+                                   end))
+       end}}
+     || Kind <- [pipes, terminal]].
+
+%% Whether Text is among what the program writes, and its exit status, no
+%% more kept of what it wrote than may hold a part of Text; `endless` where
+%% no exit has come by Deadline.
+read_past(Program, Text, Seen, Deadline) ->
+    Size = byte_size(Seen),
+    Kept = case binary:match(Seen, Text) of
+               nomatch -> binary:part(Seen, Size, -min(Size, byte_size(Text)));
+               _ -> Text
+           end,
+    case read(Program, 5000) of
+        {'Right', {'Exited', Status}} ->
+            {Kept =:= Text, Status};
+        {'Right', {'Stdout', Bytes}} ->
+            case erlang:monotonic_time(millisecond) < Deadline of
+                true -> read_past(Program, Text, <<Kept/binary, Bytes/binary>>, Deadline);
+                false -> endless
+            end
+    end.
+
+%% report Appendix E.23: what the program wrote before its exit and no read
+%% had taken comes whole before `Exited`, whether or not a process outside
+%% its group holds the outputs: 60 KiB on each of the two under pipes, near
+%% all that a pipe holds, and 8,000 bytes under a terminal, more than its
+%% reader's buffer of 4 KiB holds. The first read comes once the program has
+%% exited and its helper has seen it (go_to_the_exit/1)
+unread_output_kept_at_the_exit_test_() ->
+    Piped = {binary:copy(<<0>>, 61440), binary:copy(<<0>>, 61440), 3},
+    Terminal = {binary:copy(<<0>>, 8000), <<>>, 3},
+    [{lists:concat([Kind, ", a job behind: ", Job =/= none]),
+      {timeout, 30,
+       fun() ->
+           ?assertEqual(Whole, with_a_job(Kind, Job, Last, fun(Sh, _) ->
+                                                               ok = go_to_the_exit(Sh),
+                                                               read_both(Sh, <<>>, <<>>)
+                                                           end))
+       end}}
+     || {Kind, Last, Whole} <- [{pipes, <<(zeros(61440))/binary, "; { ", (zeros(61440))/binary,
+                                          "; } >&2; exit 3">>, Piped},
+                                {terminal, <<(zeros(8000))/binary, "; exit 3">>, Terminal}],
+        Job <- [none, ?SILENT_JOB]].
+
+%% report Appendix E.23: 60 KiB written to a terminal while it is read, more
+%% than a terminal holds, come whole before `Exited` with a job behind
+read_output_whole_under_a_terminal_test_() ->
+    Last = <<(zeros(61440))/binary, "; exit 3">>,
+    {timeout, 30,
+     fun() ->
+         ?assertEqual({binary:copy(<<0>>, 61440), 3},
+                      with_a_job(terminal, ?SILENT_JOB, Last,
+                                 fun(Sh, _) -> go(Sh), read_to_end(Sh, <<>>) end))
+     end}.
+
+%% report Appendix E.23: all that a pipe the program made larger holds at
+%% the exit comes, past the 64 KiB of a new one, with a job behind. Where
+%% both outputs hold bytes at the exit their pieces come in turn, the
+%% standard error's first, since the job's number came of the standard
+%% output: 200,000 bytes and 100,000, 65,536 to a piece
+larger_pipe_kept_at_the_exit_test_() ->
+    {timeout, 60, fun larger_pipe_kept_at_the_exit/0}.
+
+larger_pipe_kept_at_the_exit() ->
+    %% 1031 is Linux's F_SETPIPE_SZ, which Python names from 3.10 on
+    Last = <<"exec python3 -c 'import fcntl, os\n"
+             "for fd, bytes in (1, b\"o\" * 200000), (2, b\"e\" * 100000):\n"
+             "    fcntl.fcntl(fd, 1031, 1 << 20)\n"
+             "    os.write(fd, bytes)\n"
+             "os._exit(3)'">>,
+    Of = fun(Stream, Byte, Count) -> {'Right', {Stream, binary:copy(Byte, Count)}} end,
+    ?assertEqual([Of('Stderr', <<"e">>, 65536), Of('Stdout', <<"o">>, 65536),
+                  Of('Stderr', <<"e">>, 34464), Of('Stdout', <<"o">>, 65536),
+                  Of('Stdout', <<"o">>, 65536), Of('Stdout', <<"o">>, 3392),
+                  {'Right', {'Exited', 3}}],
+                 with_a_job(pipes, ?SILENT_JOB, Last,
+                            fun(Sh, _) ->
+                                ok = go_to_the_exit(Sh),
+                                [read(Sh, 5000) || _ <- lists:seq(1, 7)]
+                            end)).
+
+%% report Appendix E.23: a read that timed out before the exit leaves the
+%% piece asked for it to the next read, which answers what the program
+%% wrote as it ended, or the exit where it wrote nothing, with a job behind
+read_timed_out_before_the_exit_test_() ->
+    [{lists:concat([Kind, ", ", Status]),
+      {timeout, 30,
+       fun() ->
+           ?assertEqual({{'Left', 'Timeout'}, {Output, Status}},
+                        with_a_job(Kind, ?SILENT_JOB, Last,
+                                   fun(Sh, _) ->
+                                       TimedOut = read(Sh, 1),
+                                       ok = go_to_the_exit(Sh),
+                                       {TimedOut, read_to_end(Sh, <<>>)}
+                                   end))
+       end}}
+     || Kind <- [pipes, terminal],
+        {Last, Output, Status} <- [{<<"printf last; exit 3">>, <<"last">>, 3},
+                                   {<<"exit 4">>, <<>>, 4}]].
+
+%% report Appendix E.23: at the exit the runtime closes its end of the
+%% output, whether or not a read waits, and hangs a terminal up: a write a
+%% job makes after fails. The job ignores the broken pipe and the hangup,
+%% and writes once it is told to through a named pipe, after the exit is
+%% read, or after the helper has seen it with no read made; it says through
+%% a second named pipe how its write went
+job_write_after_the_exit_fails_test_() ->
+    [{lists:concat([Kind, ", ", Exit]),
+      {timeout, 30, fun() -> ?assertEqual("failed\n", job_write_after_the_exit(Kind, Exit)) end}}
+     || Kind <- [pipes, terminal], Exit <- [read, unread]].
+
+job_write_after_the_exit(Kind, Exit) ->
+    Dir = ern_helpers:tmp("ern_os_job_"),
+    [Told, Said] = [filename:join(Dir, Name) || Name <- ["told", "said"]],
+    [] = os:cmd("mkfifo " ++ Told ++ " " ++ Said),
+    Job = iolist_to_binary(["trap '' PIPE HUP; echo $$; read go < ", Told,
+                            "; if echo late; then how=written; else how=failed; fi;"
+                            " echo $how > ", Said]),
+    with_a_job(Kind, Job, <<"exit 3">>,
+               fun(Sh, _) ->
+                   case Exit of
+                       read -> go(Sh), {<<>>, 3} = read_to_end(Sh, <<>>);
+                       unread -> ok = go_to_the_exit(Sh)
+                   end,
+                   [] = os:cmd("timeout 5 sh -c 'echo go > " ++ Told ++ "'"),
+                   os:cmd("timeout 5 cat " ++ Said)
+               end).
+
+%% report Appendix E.23: with a job behind, `closeInput` before the exit
+%% ends the input under pipes, and the shell goes on to write and exit; under
+%% a terminal it is the hangup, and nothing of the shell's comes but its
+%% exit, by the hangup or, its read of the line having ended first, with 3
+close_input_before_the_exit_with_a_job_behind_test_() ->
+    {timeout, 30, fun close_input_before_the_exit_with_a_job_behind/0}.
+
+close_input_before_the_exit_with_a_job_behind() ->
+    Closed = fun(Kind) ->
+                 with_a_job(Kind, <<"trap '' HUP; echo $$; exec sleep 1000">>,
+                            <<"printf last; exit 3">>,
+                            fun(Sh, _) -> {close_input(Sh), read_to_end(Sh, <<>>)} end)
+             end,
+    ?assertEqual({'Unit', {<<"last">>, 3}}, Closed(pipes)),
+    ?assert(lists:member(Closed(terminal), [{'Unit', {<<>>, Status}} || Status <- [3, 129]])).
+
+%% report Appendix E.23: once a terminal is hung up the program's exit is
+%% told with no read made, so that its helper ends and holds nothing for a
+%% read that may not come. It was so before the outputs were closed at the
+%% exit
+hung_up_program_lets_its_helper_go_test_() ->
+    {timeout, 30, fun hung_up_program_lets_its_helper_go/0}.
+
+hung_up_program_lets_its_helper_go() ->
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               {'Right', Sleep} = start_terminal(<<"sleep">>, [<<"1000">>], ?SIZE),
+               Helper = helper_of(Sleep),
+               PortRef = erlang:monitor(port, Helper),
+               'Unit' = close_input(Sleep),
+               Self ! {closed, receive {'DOWN', PortRef, port, Helper, _} -> closed
+                               after 5000 -> open
+                               end},
+               Self ! {last, read_to_end(Sleep, <<>>)},
+               ern_rt:kill(Sleep)
+           end, <<"main">>, ern_helpers:quiet()),
+    ?assertEqual({closed, {<<>>, 129}}, {ern_waits:wait(closed), ern_waits:wait(last)}).
+
+%% report Appendix E.23: between the exit and the read that answers it a
+%% write, a signal and a resize answer as to a program that has exited, with
+%% a job behind, and what the program wrote before the exit comes after them.
+%% A `closeInput` then answers too: under pipes it drops nothing, and under a
+%% terminal it drops what no read had taken, as before the exit
+requests_between_the_exit_and_its_read_test_() ->
+    Closed = {'Left', 'Closed'},
+    [{lists:concat([Kind, ", ", Close]),
+      {timeout, 30,
+       fun() ->
+           ?assertEqual({[Closed, Closed, Resized], {Output, 3}},
+                        with_a_job(Kind, ?SILENT_JOB, <<"printf last; exit 3">>,
+                                   fun(Sh, _) ->
+                                       ok = go_to_the_exit(Sh),
+                                       Answers = [write(Sh, <<"x">>, 5000),
+                                                  signal(Sh, 'Termination'), resize(Sh, ?SIZE)],
+                                       [close_input(Sh) || Close =:= closed],
+                                       {Answers, read_to_end(Sh, <<>>)}
+                                   end))
+       end}}
+     || {Kind, Close, Resized, Output} <- [{pipes, open, {'Left', 'NotATerminal'}, <<"last">>},
+                                           {pipes, closed, {'Left', 'NotATerminal'}, <<"last">>},
+                                           {terminal, open, Closed, <<"last">>},
+                                           {terminal, closed, Closed, <<>>}]].
+
+%% report Appendix E.23: `run` answers at the program's exit, with the job
+%% it leaves behind alive. The run ends the shell's input at once, so the
+%% shell waits on a named pipe for the job to have left its group, and the
+%% job's number is in a file, by which it is killed however the run went
+run_answers_with_a_job_behind_test_() ->
+    {timeout, 30, fun run_answers_with_a_job_behind/0}.
+
+run_answers_with_a_job_behind() ->
+    Dir = ern_helpers:tmp("ern_os_run_job_"),
+    [Up, Number] = [filename:join(Dir, Name) || Name <- ["up", "number"]],
+    [] = os:cmd("mkfifo " ++ Up),
+    Job = iolist_to_binary(["echo $$ > ", Number, "; echo up > ", Up, "; exec sleep 1000"]),
+    Script = iolist_to_binary(["setsid sh -c \"$0\" & read up < ", Up, "; printf last; exit 3"]),
+    Self = self(),
+    try
+        ok = ern_rt:run_main(
+               fun() ->
+                   Ran = os_run(inheriting(<<"sh">>, [<<"-c">>, Script, Job]), 5000),
+                   Self ! {ran, {Ran, ern_os:signal(0, number_in(Number))}}
+               end, <<"main">>, ern_helpers:quiet()),
+        ?assertEqual({{'Right', {'Finished', 3, <<"last">>, <<>>}}, sent}, ern_waits:wait(ran))
+    after
+        signaled(number_in(Number), "KILL")
+    end.
+
+number_in(File) ->
+    {ok, Line} = file:read_file(File),
+    binary_to_integer(string:trim(Line)).
+
+%% report Appendix E.23: a program that closed both its outputs and runs on
+%% has its exit read as it exits: a read made meanwhile times out
+exit_read_after_the_outputs_closed_test() ->
+    ?assertEqual({{'Left', 'Timeout'}, {<<>>, 3}},
+                 with_a_job(pipes, none, <<"exec > /dev/null 2>&1; read again; exit 3">>,
+                            fun(Sh, _) ->
+                                go(Sh),
+                                TimedOut = read(Sh, 50),
+                                go(Sh),
+                                {TimedOut, read_to_end(Sh, <<>>)}
+                            end)).
+
+%% What Then answers, given a shell under Kind and the number of the job
+%% behind it, a process outside the shell's group that holds its outputs:
+%% one of a session of its own under pipes, and one of the shell's own jobs
+%% under a terminal. Job is the job's script, which first writes its number
+%% on a line, so that it has left the group once the number is read, or
+%% `none`. The shell reads a line (go/1) and then runs Last. The job and the
+%% program are killed however Then goes.
+with_a_job(Kind, Job, Last, Then) ->
+    Self = self(),
+    Behind = case {Kind, Job} of
+                 {pipes, none} -> <<"echo $$;">>;
+                 {pipes, _} -> <<"setsid sh -c \"$0\" &">>;
+                 {terminal, none} -> <<"stty -echo; echo $$;">>;
+                 {terminal, _} -> <<"stty -echo; set -m; sh -c \"$0\" &">>
+             end,
+    Arguments = [<<"-c">>, <<Behind/binary, " read go; ", Last/binary>>]
+        ++ [Job || Job =/= none],
+    ok = ern_rt:run_main(
+           fun() ->
+               {'Right', Sh} = case Kind of
+                                   pipes -> start(<<"sh">>, Arguments);
+                                   terminal -> start_terminal(<<"sh">>, Arguments, ?SIZE)
+                               end,
+               [Number, _] = binary:split(read_until(Sh, <<"\n">>, <<>>), <<"\n">>),
+               try
+                   Self ! {with_a_job, Then(Sh, binary_to_integer(string:trim(Number)))}
+               after
+                   [os:cmd("kill -KILL " ++ binary_to_list(string:trim(Number)))
+                    || Job =/= none],
+                   ern_rt:kill(Sh)
+               end
+           end, <<"main">>, ern_helpers:quiet()),
+    ern_waits:wait(with_a_job).
+
+%% The line a shell of with_a_job/4 waits for.
+go(Sh) ->
+    {'Right', 'Unit'} = write(Sh, <<"go\n">>, 5000),
+    ok.
+
+%% The line given the shell, once the shell has then exited, no read made of
+%% its exit, and its helper has done all it does at an exit. The host wakes
+%% the helper before the helper can answer that the program has exited, so
+%% what it does as it is woken comes before its answer to the second signal.
+go_to_the_exit(Sh) ->
+    Watcher = ern_waits:number_watched(child_number(helper_number(Sh))),
+    ok = go(Sh),
+    ended = ern_waits:number_ended(Watcher),
+    [{'Left', 'Closed'}, {'Left', 'Closed'}] =
+        [signal(Sh, 'Interrupt') || _ <- [seen, woken]],
+    ok.
+
+%% A shell command that writes Count zeros at once.
+zeros(Count) ->
+    <<"dd if=/dev/zero bs=", (integer_to_binary(Count))/binary, " count=1 2> /dev/null">>.
+
+%% What the program wrote to its standard output and to its standard error,
+%% and its exit status, read to its end.
+read_both(Program, Output, Error) ->
+    case read(Program, 5000) of
+        {'Right', {'Stdout', Bytes}} -> read_both(Program, <<Output/binary, Bytes/binary>>, Error);
+        {'Right', {'Stderr', Bytes}} -> read_both(Program, Output, <<Error/binary, Bytes/binary>>);
+        {'Right', {'Exited', Status}} -> {Output, Error, Status}
+    end.
+
 %% report Appendix E.23: `kill` stops a program that has left its process
 %% group, here for its parent's, the helper's, which the group's kill
 %% misses. A regression test, written after the code: without the kill of
@@ -2868,13 +3203,13 @@ helper_says_the_terminal_could_not_be_opened_test() ->
                  receive {Helper, {data, Frame}} -> Frame after 5000 -> none end),
     port_close(Helper).
 
-%% Appendix E.23: a program's exit is reported as it happens, once its
-%% outputs have ended. A regression test: the helper asked for the exit as
-%% they ended and, the program not yet gone, slept 50 ms before asking
-%% again, so `cat`, which ends a moment after its outputs close, was
-%% reported 50 ms late (the log's *MVP 2.99d's First Measurements*). The
-%% fastest of five is held under 25 ms, which a timer of 50 cannot give;
-%% what a loaded host adds to one wake is not covered
+%% Appendix E.23: a program's exit is reported as it happens. A regression
+%% test: the helper asked for the exit as the program's outputs ended and,
+%% the program not yet gone, slept 50 ms before asking again, so `cat`,
+%% which ends a moment after its outputs close, was reported 50 ms late
+%% (the log's *MVP 2.99d's First Measurements*). The fastest of five is held
+%% under 25 ms, which a timer of 50 cannot give; what a loaded host adds to
+%% one wake is not covered
 exit_reported_as_it_happens_test() ->
     ?assert(lists:min([exit_reported_after_input_ends() || _ <- lists:seq(1, 5)]) < 25).
 

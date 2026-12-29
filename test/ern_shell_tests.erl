@@ -10395,20 +10395,19 @@ stalled_flush_ends_at_once() ->
 %%
 %% The subscriber and the write each say where they stand by a named pipe
 %% of the test's that `cat` reads, and the shell's end while the terminal
-%% is not read is told by a watcher that the command starts before the
-%% shell, which reads a named pipe the shell holds open for writing to its
-%% end, then reads the terminal's settings as the shell left them and opens
-%% a third pipe. Then the harness reads again, and the shell's status is
-%% the termination's.
+%% is not read is told by the watcher that runs it, which reads the
+%% terminal's settings as the shell left them and opens a third pipe
+%% (ern_pty:watched/4). Then the harness reads again, and the shell's
+%% status is the termination's.
 stalled_terminal_ends_at_once_test_() ->
     ern_harness:counted_test({waits, 5}, fun stalled_terminal_ends_at_once/0).
 
 stalled_terminal_ends_at_once() ->
-    [Subscribed, Told, Written, Watched, Ended] =
+    [Subscribed, Told, Written, Ended] =
         [scratch_name("ern_" ++ Name ++ "_")
-         || Name <- ["subscribed", "told", "written", "watched", "ended"]],
+         || Name <- ["subscribed", "told", "written", "ended"]],
     lists:foreach(fun(Pipe) -> [] = os:cmd("mkfifo " ++ Pipe) end,
-                  [Subscribed, Told, Written, Watched, Ended]),
+                  [Subscribed, Told, Written, Ended]),
     Watcher = ern_pty:watcher(),
     Read = fun(Pipe) -> "let _ = Os.run(Os.command(\"cat\", [\"" ++ Pipe ++ "\"]), "
                             ++ ern_harness:wait_ms_text() ++ ");" end,
@@ -10417,7 +10416,7 @@ stalled_terminal_ends_at_once() ->
         ++ Read(Subscribed) ++ " receive { _ -> { " ++ Read(Told)
         ++ " receive { _ -> Unit } } } })\r",
     Write = stalled_write() ++ " " ++ Read(Written) ++ " Unit }\r",
-    {Status, Data} = ern_pty:watched(Watcher, Watched, Ended, alone("exec ../bin/ern shell"),
+    {Status, Data} = ern_pty:watched(Watcher, Ended, alone("exec ../bin/ern shell"),
                                      [{expect, "> "},
                                       {send, hex(Subscriber)},
                                       {put, Subscribed},
@@ -10447,10 +10446,10 @@ shell_end_gives_the_terminal_back_test_() ->
     ern_harness:counted_test({waits, 3}, fun shell_end_gives_the_terminal_back/0).
 
 shell_end_gives_the_terminal_back() ->
-    [Watched, Ended] = [scratch_name("ern_" ++ Name ++ "_") || Name <- ["watched", "ended"]],
-    lists:foreach(fun(Pipe) -> [] = os:cmd("mkfifo " ++ Pipe) end, [Watched, Ended]),
+    Ended = scratch_name("ern_ended_"),
+    [] = os:cmd("mkfifo " ++ Ended),
     Watcher = ern_pty:watcher(),
-    {0, Data} = ern_pty:watched(Watcher, Watched, Ended, alone("exec ../bin/ern shell"),
+    {0, Data} = ern_pty:watched(Watcher, Ended, alone("exec ../bin/ern shell"),
                                 [{expect, "> "},
                                  {send, hex("1 + 1\r")},
                                  {expect, "2 : Int"},

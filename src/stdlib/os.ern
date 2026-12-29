@@ -591,10 +591,17 @@ export fn resize(program : Address(ProgramMsg), size : Terminal.Size) : Either(I
 
 /// The next piece of what the program wrote to its standard output or its
 /// standard error, in the order the host delivered the pieces. Last comes the
-/// program's exit status, once it has exited and both streams have ended. A
-/// status other than 0 is the program's answer, not a `Left`. From a program
-/// `startTerminal` started every piece is `Stdout`, its two streams merged by
-/// the terminal.
+/// program's exit status, once it has exited and all that was written to the
+/// two before its exit has been answered. A status other than 0 is the
+/// program's answer, not a `Left`. From a program `startTerminal` started every
+/// piece is `Stdout`, its two streams merged by the terminal.
+///
+/// The exit status does not wait for a process that the program left behind,
+/// such as a job of a shell under a terminal, though that process may still
+/// hold the program's output. What it writes after the exit comes before the
+/// exit status or is lost. At the exit the runtime closes its end of the
+/// output, and hangs up a terminal. A later write of that process fails, which
+/// may end it.
 ///
 /// The host takes the program's output only while a read waits, so a program
 /// whose output no one reads waits on its output. Where `ms` milliseconds pass
@@ -798,7 +805,8 @@ export fn give(program : Address(ProgramMsg), owner : Process) : Unit =
 /// of the caller ends the run during which it started (report §6.9). Once `run`
 /// has read the exit status, it kills the program's process. A kill is
 /// asynchronous, so `Process.live` may still list the program's process as
-/// `run` answers.
+/// `run` answers. It does not wait for a process that the program left behind,
+/// as `read` does not.
 ///
 /// It answers `Left` where the program did not run to its end, as `start` and
 /// `read` answer it. Where the program could not start, the answer is

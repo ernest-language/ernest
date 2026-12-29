@@ -45,13 +45,8 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   `Tcp` gains the function once a release of OTP that Ernest requires sends the record, which is
   recommended, that it gains it for TCP alone before, or that item 408's sentence is the answer.
 - **430. `Io.Invalid` says which argument** (#172). Built (the log's *The Argument That Is Wrong*).
-- **431. A program's exit is told as it exits** (#173). `Os.read` answers `Exited` once the program
-  has exited and nothing holds its output (Appendix E.23). A job that a shell left behind holds its
-  terminal, so the exit is told when the job ends. Decided with the user, 2026-12-29, for `start`
-  and `startTerminal` alike: `Exited` is answered at the program's own exit, after what it had
-  written by then, and the terminal is then hung up. What a job writes after is lost. The host says
-  without a wait whether anything written is unread, tried on Linux alone. A job that writes without
-  end must not hold the exit back.
+- **431. A program's exit is told as it exits** (#173). Built (the log's *A Program's Exit Is Told as
+  It Exits*).
 - **432. A process that ends with the one that starts it** (#175). A program writes a monitor, a
   constructor, a clause and a test for each helper that should end with its owner. Decided with the
   user, 2026-12-29: `Process.spawnOwned(f)`, `spawn`'s type and answer. The process is killed as its
