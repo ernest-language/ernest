@@ -33,23 +33,7 @@ are those of the five releases on 0.17.
 
 ---
 
-## Milestone 0.18.0 (the map's square, a block's place, a package's archive)
-
-- **167. The map's square** (the log's *The Raise's Walk Reported* and *The Sentence Alone
-  for the Square*). A raise reads a recursion beneath it whole, OTP's defect
-  (`docs/otp_bugs.md`, report 28, not filed), so `List.map` over 80,000 texts that `String.toInt`
-  refuses takes 2.7 seconds, against 5 milliseconds where each is an integer. §10 states the
-  cost. Where a release of OTP that Ernest requires bounds the walk, the item closes on a
-  log line.
-
-  To decide with the user otherwise, between two mechanisms and neither. In the first, the
-  primitives that answer a refusal the host raises check before it: `String.toIntBase`,
-  `Bytes.fromHex` and `Float.div`. A refusal then takes no raise and each conversion that
-  succeeds pays a scan, while `Json.parse` and a foreign function's raise stay. In the second,
-  `List`'s recursions become loops, which covers every raise in a function `List` calls and
-  leaves a program's own recursion. Item 303 made `partition`, `splitWhile` and `tryMap`
-  loops. Neither closes the square, and each is weighed against E.0 rule 1 and against keeping
-  no code only for speed.
+## Milestone 0.18.0 (a block's place, a package's archive)
 
 - **393. `Markdown` says what a block stands in** (#151). `Markdown.located` answers the blocks in
   a quote or a list among the others, with each one's line and not its place (Appendix G.2). A
@@ -121,3 +105,21 @@ are those of the five releases on 0.17.
   stands for a type variable that the function's type writes, and here the variable stands for the
   tuple (§11.5). The help is to come where the literal stands inside such a tuple too, and §11.5's
   sentence then says so.
+
+## Milestone 0.19.0 (the map's square)
+
+- **167. The map's square** (the log's *The Raise's Walk Reported* and *The Sentence Alone
+  for the Square*). A raise reads a recursion beneath it whole, OTP's defect
+  (`docs/otp_bugs.md`, report 28, not filed), so `List.map` over 80,000 texts that `String.toInt`
+  refuses takes 2.7 seconds, against 5 milliseconds where each is an integer. §10 states the
+  cost. Where a release of OTP that Ernest requires bounds the walk, the item closes on a
+  log line.
+
+  To decide with the user otherwise, between two mechanisms and neither. In the first, the
+  primitives that answer a refusal the host raises check before it: `String.toIntBase`,
+  `Bytes.fromHex` and `Float.div`. A refusal then takes no raise and each conversion that
+  succeeds pays a scan, while `Json.parse` and a foreign function's raise stay. In the second,
+  `List`'s recursions become loops, which covers every raise in a function `List` calls and
+  leaves a program's own recursion. Item 303 made `partition`, `splitWhile` and `tryMap`
+  loops. Neither closes the square, and each is weighed against E.0 rule 1 and against keeping
+  no code only for speed.
