@@ -17,9 +17,11 @@
 %% Every variable has an entry in the checker's variable table keyed by id().
 %% Its restrictions are the two inferred restrictions of report §3.9:
 %% `equality` (the variable was compared with ==) and `process_only` (it
-%% may not bind to none). A bound variable's binding lives in the
-%% substitution, not in the term, so a type is read through
-%% ern_types:resolve/2 before inspection.
+%% may not bind to none), and in a trial (ern_typecheck's #trial{})
+%% `number`, of an integer literal's variable, which only Int and Float
+%% bind, and `loose`, of one that an Int leaves open. A bound variable's
+%% binding lives in the substitution, not in the term, so a type is read
+%% through ern_types:resolve/2 before inspection.
 %%
 %% A scheme quantifies variables together with their restrictions, which is
 %% what makes the restrictions travel with a function value (report §3.9).
@@ -39,7 +41,8 @@
 %% unknown: whether the variable stands, at a use of a definition whose
 %% check failed, for what the definition's signature leaves open, so that
 %% the use draws no error of its own from it (report §11.5,
-%% ern_types:is_unknown/2)
+%% ern_types:is_unknown/2), or for an integer literal's type in a trial,
+%% which may stay open there (ern_types:fresh_number/2)
 
 -record(scheme, {quantified = [], type, names = #{}, requirement = []}).
 %% quantified: [{id(), restrictions()}]; a monomorphic type is a scheme with

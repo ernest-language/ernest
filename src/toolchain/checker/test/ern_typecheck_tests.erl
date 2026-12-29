@@ -11414,10 +11414,10 @@ int_for_a_float_help_test() ->
 %% report §11.5: an integer literal that fixed the type expected, in an
 %% argument before the one refused or as the first element, branch or
 %% clause, has the help that writes the Float it equals, where the refused
-%% expression then fits. No help names a literal that did not fix the
-%% type, that no Float equals, or whose Float would not mend the mismatch.
-%% A regression test: a sum of floats begun with `0` was refused with no
-%% help
+%% expression then fits, and in a tuple the tuple so written. No help names
+%% a literal that did not fix the type, that no Float equals, or whose
+%% Float would not mend the mismatch. A regression test: a sum of floats
+%% begun with `0` was refused with no help
 literal_that_fixed_the_type_test() ->
     Help = fun(Text) ->
                    element(2, refusal_and_help("fn f(n : Int, xs : List(Float)) = " ++ Text ++ "\n"
@@ -11434,10 +11434,11 @@ literal_that_fixed_the_type_test() ->
              {"List.map([1, 2], fn(x) = x * 1.5)", "1", "1.0"},
              {"List.contains([-1], 2.5)", "-1", "-1.0"},
              {"show([[], [1, 2], [3, 4]], Kind(Float.toString))", "1", "1.0"},
-             {"pair(#(1, 2), #(1.5, 2))", "1", "1.0"},
              {"[1, 2.5]", "1", "1.0"},
              {"if n == 0 then 1 else 2.5", "1", "1.0"},
              {"match n { 0 -> 1 | _ -> 2.5 }", "1", "1.0"}]],
+    ?assertEqual("`#(1, 2)` fixes the type as #(Int, Int): write `#(1.0, 2)`",
+                 Help("pair(#(1, 2), #(1.5, 2))")),
     [?assertEqual({Text, Written}, {Text, Help(Text)})
      || {Text, Written} <-
             [{"List.contains([n, 1], 2.5)", undefined},
@@ -11488,10 +11489,11 @@ tuple_that_fixed_the_type_test() ->
 
 %% report §11.5: the help of a tuple that fixed the type writes as a Float
 %% each literal that an operator of the refused expression makes one, where
-%% the types alone leave it open, and has none where an operator, a
-%% selection or an annotation's variable refuses the program it would
-%% write. An operator refused as it stands is an error of its own, and takes
-%% the help from neither a tuple nor a lone literal
+%% the types alone leave it open, a literal that another's operator alone
+%% makes one among them, and has none where `%` or an annotation's variable
+%% refuses the program it would write. An operator or a selection refused
+%% whatever the literals are is an error of its own, and takes the help from
+%% neither a tuple nor a lone literal
 tuple_mended_for_its_operators_test() ->
     Refused = fun(Text) -> element(2, refusal_and_help(over_floats(Text))) end,
     [begin
@@ -11514,7 +11516,10 @@ tuple_mended_for_its_operators_test() ->
              {"List.foldLeft(xs, #(0, 0), fn(#(sum, _), x) = #(sum + x, \"a\"))",
               "the types differ at Int and String"},
              {"List.foldLeft(xs, #(0, 0), fn(#(sum, last), x) = #(sum + x, last.name))",
-              undefined},
+              "`#(0, 0)` fixes the type as #(Int, Int): write `#(0.0, 0)`"},
+             {"List.map([#(1, 2, 3)], fn(#(p, q, r)) ="
+              " if p == q + q then Float.max(0.5, q * q) else r * 1.5)",
+              "`#(1, 2, 3)` fixes the type as #(Int, Int, Int): write `#(1.0, 2.0, 3.0)`"},
              {"List.foldLeft(xs, #(0, 0), fn(#(sum, _), x) = #(sum + x, any))", undefined},
              {"List.foldLeft(xs, 0, fn(sum, x) = { let _ = sum % sum; sum + x })", undefined}]],
     Before = "{ let _ = fn(o) = { let _ = o + o; let _ : Option(Int) = o; ",
@@ -11526,33 +11531,255 @@ tuple_mended_for_its_operators_test() ->
               "`#(0, 0)` fixes the type as #(Int, Int): write `#(0.0, 0)`"}]].
 
 %% report §11.5: the type a tuple fixed is printed in the help as the
-%% message above it prints it, each variable under its name there, and a
-%% function's own effect variable where it is printed there
-tuple_type_as_its_message_prints_it_test() ->
-    Go = "fn go(_ : Option(b), _ : c, _ : (Option(b), c) -> c) : Unit = Unit\n",
-    ?assertEqual({"the argument does not fit go: expected (Option(b), #(Int, List(a), List(c)))"
-                  " -> #(Int, List(a), List(c)), found (d, #(Float, f, g)) -> #(Float, f, g)",
-                  "`#(0, [], [])` fixes the type as #(Int, List(a), List(c)): write"
-                  " `#(0.0, [], [])`"},
-                 refusal_and_help(Go ++ "fn f() = go(None, #(0, [], []), fn(_, #(sum, low, high)) ="
-                                  " #(sum + 1.5, low, high))\n")),
-    ?assertEqual({"the argument does not fit List.foldLeft: expected (#(Int, (Int) -> Int"
-                  " receiving e), Float) -> #(Int, (Int) -> Int receiving e), found (#(a, b), a)"
-                  " -> #(c, b)",
-                  "`#(0, ...)` fixes the type as #(Int, (Int) -> Int receiving e): write"
-                  " `#(0.0, ...)`"},
-                 refusal_and_help(over_floats("List.foldLeft(xs, #(0, fn(y) = y + 1),"
-                                              " fn(#(sum, next), x) = #(sum + x, next))"))),
-    ?assertEqual({"list elements must have one type: expected #(Int, (Int) -> Int), found"
-                  " #(Float, (Int) -> Int)",
-                  "`#(0, ...)` fixes the type as #(Int, (Int) -> Int): write `#(0.0, ...)`"},
-                 refusal_and_help(over_floats("[#(0, fn(y) = y + 1), #(1.5, fn(y) = y + 1)]"))).
+%% program is written, every literal an Int, whatever the literals inside
+%% its other parts come to be
+tuple_type_as_the_program_is_written_test() ->
+    [?assertEqual({Text, Help}, {Text, element(2, refusal_and_help(over_floats(Text)))})
+     || {Text, Help} <-
+            [{"List.foldLeft(xs, #(0, [], []), fn(#(sum, low, high), x) = #(sum + x, low, high))",
+              "`#(0, [], [])` fixes the type as #(Int, List(a), List(b)): write `#(0.0, [], [])`"},
+             {"List.foldLeft(xs, #(0, fn(y) = y + 1), fn(#(sum, next), x) = #(sum + x, next))",
+              "`#(0, ...)` fixes the type as #(Int, (Int) -> Int): write `#(0.0, ...)`"},
+             {"[#(0, fn(y) = y + 1), #(1.5, fn(y) = y + 1)]",
+              "`#(0, ...)` fixes the type as #(Int, (Int) -> Int): write `#(0.0, ...)`"},
+             {"List.foldLeft(xs, #(0, [0]), fn(#(sum, seen), x) = #(sum + x, x :: seen))",
+              "`#(0, ...)` fixes the type as #(Int, List(Int)): write `#(0.0, ...)`"}]].
 
 %% A module whose function f answers the expression Text, over a list of
 %% floats xs, an Int n and any, a value of a type variable of its
 %% signature.
 over_floats(Text) ->
     "fn f(n : Int, any : v, xs : List(Float)) = " ++ Text ++ "\n".
+
+%% report §11.5: an integer literal that is the cause of an Int against a
+%% Float is named in the help wherever in the definition the two stand: the
+%% refusal at an argument, a field's selection, an operator or a body whose
+%% result is declared, and the literal in an argument, a `let`, a
+%% constructor, a function of the block or beside an operator. The program
+%% so written checks. A regression test: a sum of a field begun with `0` was
+%% refused with no help, and where its result was declared with
+%% `Int.toFloat(...)`, which mends nothing
+literal_that_is_the_cause_test() ->
+    Zero = {"0", "Int", "0.0"},
+    [begin
+         ?assertEqual({Result, Text, "`" ++ Literal ++ "` fixes the type as " ++ Type
+                                     ++ ": write `" ++ Written ++ "`"},
+                      {Result, Text, help_over_items(Result, Text)}),
+         Advised = advised(Text, Literal, Written),
+         ?assertEqual({Result, Advised, ok}, {Result, Advised, ok(over_items(Result, Advised))})
+     end || {Results, Text, {Literal, Type, Written}} <-
+                [{["", " : Float"], "List.foldLeft(items, 0, fn(sum, item) = sum + item.price)",
+                  Zero},
+                 {["", " : Float"], "List.foldLeft(xs, 0, fn(sum, x) = sum + x * x)", Zero},
+                 {["", " : Float"], "List.foldLeft(items, 0, fn(most, item) ="
+                                    " if item.price > most then item.price else most)", Zero},
+                 {["", " : Float"], "{ let start = 0;"
+                                    " List.foldLeft(xs, start, fn(sum, x) = sum + x) }", Zero},
+                 {["", " : Float"], "items |> List.foldLeft(-1, fn(most, item) ="
+                                    " if item.price > most then item.price else most)",
+                  {"-1", "Int", "-1.0"}},
+                 {[" : Float"], "{ let #(sum, count) = List.foldLeft(items, #(0, 0),"
+                                " fn(#(s, c), item) = #(s + item.price, c + 1));"
+                                " sum / Int.toFloat(count) }",
+                  {"#(0, 0)", "#(Int, Int)", "#(0.0, 0)"}},
+                 {[""], "List.foldLeft(items, #(0, 0), fn(#(price, weight), item) ="
+                        " #(price + item.price, weight + item.weight))",
+                  {"#(0, 0)", "#(Int, Int)", "#(0.0, 0.0)"}},
+                 {[""], "List.foldLeft(xs, Some(0), fn(_, x) = Some(x))", Zero},
+                 {[""], "List.map(rows, fn(row) = List.foldLeft(row, 0, fn(sum, x) = sum + x))",
+                  Zero},
+                 {[""], "List.map(items, fn(item) = item.price * 2)", {"2", "Int", "2.0"}},
+                 {[""], "List.filter(items, fn(item) = item.price == 0)", Zero},
+                 {[""], "List.map(items, fn(item) = [0, item.price])", Zero},
+                 {[""], "List.map(items, fn(item) = if item.count == n then 0 else item.price)",
+                  Zero},
+                 {[""], "{ let sum = List.foldLeft(items, 0, fn(s, item) = s + item.price);"
+                        " Float.toString(sum) }", Zero},
+                 {[""], "{ let scale = fn(x) = x * 2; List.map(xs, scale) }",
+                  {"2", "Int", "2.0"}},
+                 {[""], "{ fn scale(x) = x * 2; List.map(xs, scale) }", {"2", "Int", "2.0"}},
+                 {[""], "{ let total = fn(sold : List(Item)) ="
+                        " List.foldLeft(sold, 0, fn(sum, item) = sum + item.price); total(items) }",
+                  Zero},
+                 {[""], "{ fn sold() = List.foldLeft(items, 0, fn(sum, item) = sum + item.price);"
+                        " sold() }", Zero}],
+            Result <- Results],
+    %% the field's own type is not known where the body is refused
+    ?assertEqual("`0` fixes the type as Int: write `0.0`",
+                 element(2, refusal_and_help("fn largest(items) : Float ="
+                                             " List.foldLeft(items, 0, fn(most, item) ="
+                                             " if item.price > most then item.price else most)"
+                                             "\n"))).
+
+%% report §11.5: the help is the same where the operand's type is fixed
+%% only after the call, the list, the `if` or the `match` that holds the
+%% literal, as a lambda's parameter's is by the call around it, a type that
+%% holds a type variable of the signature among them; where the refused
+%% selection is another argument of the call or the value matched, whose
+%% type the literal fixed; and where the literal fixed it only through
+%% another operator
+literal_that_fixed_a_field_known_later_test() ->
+    [begin
+         ?assertEqual({Text, "`0` fixes the type as Int: write `0.0`"},
+                      {Text, help_over_items("", Text)}),
+         ?assertEqual({Text, ok}, {Text, ok(over_items("", advised(Text, "0", "0.0")))})
+     end || Text <-
+                ["List.map(orders, fn(order) ="
+                 " List.foldLeft(order.items, 0, fn(sum, item) = sum + item.price))",
+                 "List.map(orders, fn(order) ="
+                 " List.foldLeft(order.items, 0, fn(sum, item) = sum + item.price + item.weight))",
+                 "List.map(orders, fn(order) = List.foldLeft(order.items, 0, fn(sum, item) ="
+                 " if sum * sum > item.price then sum else sum + sum))",
+                 "List.map(tagged, fn(tags) ="
+                 " List.foldLeft(tags, 0, fn(sum, tag) = sum + tag.price))",
+                 "List.foldLeft(orders, 0, fn(sum, order) ="
+                 " List.foldLeft(order.items, sum, fn(within, item) = within + item.price))",
+                 "List.map(orders, fn(order) ="
+                 " List.foldLeft(order.prices, 0, fn(sum, price) = sum + price))",
+                 "List.map(items, fn(item) = match item.sale { None -> 0 | Some(sale) -> sale })",
+                 "List.map(items, fn(item) = if item.count == n then 0 else"
+                 " if item.count > n then item.price + item.price else item.weight)",
+                 "List.map(orders, fn(order) ="
+                 " largest(order.items, 0, fn(item) = item.price))"]].
+
+%% report §11.5: of two literals, each that fixed a type of its own is
+%% named where that type is refused, a definition's first refused at its
+%% literal, and every one of a block's errors has its own help, one beside
+%% an error of another kind too
+literal_of_each_refusal_test() ->
+    Sum = fun(Start) -> "List.foldLeft(xs, " ++ Start ++ ", fn(sum, x) = sum + x)" end,
+    Named = fun(Literal) ->
+                "`" ++ Literal ++ "` fixes the type as Int: write `" ++ Literal ++ ".0`"
+            end,
+    Helps = fun(Text) ->
+                {error, Diagnostics} = check(over_items("", Text)),
+                [Help || #diagnostic{help = Help} <- Diagnostics]
+            end,
+    ?assertEqual([Named("1"), Named("2"), Named("3")],
+                 Helps("{ let _ = " ++ Sum("1") ++ "; let _ = " ++ Sum("2") ++ "; " ++ Sum("3")
+                       ++ " }")),
+    ?assertEqual(["write `Int.toString(n)`", Named("2")],
+                 Helps("{ let _ = String.size(n); " ++ Sum("2") ++ " }")),
+    ?assertMatch(["type variable v stands for every type" ++ _, undefined,
+                  "`2` fixes the type as Int: write `2.0`"],
+                 Helps("{ let _ : v = 5; let _ : Bool = #(1, 2); " ++ Sum("2") ++ " }")),
+    ?assertEqual([Named("2")], Helps("#(" ++ Sum("2.0") ++ ", " ++ Sum("2") ++ ")")).
+
+%% report §11.5: the literal is named where the Float it becomes then meets
+%% an Int that `Int.toFloat` converts, as a mean divides by a count, before
+%% the refused expression or after it
+literal_named_beside_a_conversion_test() ->
+    Zero = "`0` fixes the type as Int: write `0.0`",
+    [?assertEqual({Result, Text, Zero}, {Result, Text, help_over_items(Result, Text)})
+     || Text <- ["{ let sum = List.foldLeft(xs, 0, fn(s, x) = s + x); sum / List.size(xs) }",
+                 "{ let sum = List.foldLeft(items, 0, fn(s, item) = s + item.price);"
+                 " sum / List.size(items) }",
+                 "List.foldLeft(xs, 0, fn(s, x) = s + x) / List.size(xs)"],
+        Result <- ["", " : Float"]].
+
+%% report §11.5: no help names a literal whose Float would then stand where
+%% an Int is expected in the definition, there or elsewhere: where another
+%% field of the lambda is an Int, where the `let` that holds the literal is
+%% used as an Int too, under `%` among them, and where no literal is the
+%% cause. The conversion's help stands there
+literal_that_is_not_the_cause_test() ->
+    [?assertEqual({Text, Help}, {Text, help_over_items("", Text)})
+     || {Text, Help} <-
+            [{"List.foldLeft(items, 0.0, fn(sum, item) = sum + item.price * item.count)",
+              undefined},
+             {"List.foldLeft(items, 0, fn(sum, item) = sum + item.price * item.count)",
+              undefined},
+             {"List.foldLeft(items, 0, fn(sum, item) = sum + item.count * item.price)",
+              "write `Int.toFloat(...)`"},
+             {"List.foldLeft(items, 0, fn(sum, item) = { let _ = sum % 2; sum + item.price })",
+              undefined},
+             {"List.foldLeft(items, 0, fn(sum, item) = sum + item.name)", undefined},
+             {"List.foldLeft(items, n, fn(sum, item) = sum + item.price)", undefined},
+             {"{ let k = 10; let mean = total / k; #(mean, List.range(1, k)) }",
+              "write `Int.toFloat(k)`"},
+             {"{ let k = 10; let mean = total / k; #(mean, k % 3) }", "write `Int.toFloat(k)`"},
+             {"{ let last = fn(j) = j % 3; let k = 10; let mean = total / k; #(mean, last(k)) }",
+              "write `Int.toFloat(k)`"},
+             %% beside an error of another kind in the statement refused
+             {"{ let k = 10; let _ : Bool = Some(total / k); k % 3 }",
+              "write `Int.toFloat(k)`"}]],
+    %% a member written below takes an Int, whose own literal is no part of
+    %% what is tried
+    ?assertMatch({_, undefined},
+                 refusal_and_help("type V = V(price : Float)\n"
+                                  "fn f(xs : List(Float), v : V) ="
+                                  " { let sum = 0; #(List.foldLeft(xs, sum, fn(s, x) = s + x),"
+                                  " List.range(v * v, sum)) }\n"
+                                  "fn V.*(a : V, b : V) = 3\n")),
+    %% the refused expression is itself the literal
+    [?assertEqual({Text, "write `2.0`"}, {Text, help_over_items("", Text)})
+     || Text <- ["total * 2", "2 * total", "Float.max(total, 2)", "#(total * 2, 1)"]].
+
+%% report §11.5: a definition checked again for its help says nothing of
+%% its own, whatever its literals are given to: a call that needs a
+%% `compare` or a `show`, a hole, an equality, a mailbox and a bitstring
+literal_tried_where_its_type_is_needed_test() ->
+    [?assertEqual({Text, "`0` fixes the type as Int: write `0.0`"},
+                  {Text, help_over_items("", "{ " ++ Text ++ "; let sum = 0; let _ = 7;"
+                                             " List.foldLeft(xs, sum, fn(s, x) = s + x) }")})
+     || Text <- ["let _ = List.sort([3, 1])",
+                 "let shown = fn(k) = Io.show(k + 1)",
+                 "fn shown(k) = Io.show(k + 1)",
+                 "let text = fn(k) = { let next = k + 1; \"\\{next}\" }",
+                 "let even = fn(k) = k % 2 == 0",
+                 "let below = fn(k) = k < 3 && k != 1",
+                 "let _ = Map.get(Map.fromList([#(1, 2)]), 1)",
+                 "let _ = <<1, 2:size(16)>>",
+                 "let less = fn(k) = -(k * 2)",
+                 "let _ = 9007199254740993"]].
+
+%% report §11.5, §3.3: a list is checked in time that grows with its rows,
+%% where each leaves a type open too, and so is one a definition holds that
+%% is refused with an Int against a Float, whose literals the help tries. A
+%% regression test: at four times the rows the work grew about nine
+%% times where each row held a `None`
+rows_without_a_square_test_() ->
+    Rows = fun(Count, Row) ->
+               lists:join(", ", [["#(", integer_to_list(Index), ", ", Row, ")"]
+                                 || Index <- lists:seq(1, Count)])
+           end,
+    {timeout, 60,
+     [?_assert(checking_reductions(["{ let _ = [", Rows(4000, Row), "]; ", Last, " }"])
+               < 8 * checking_reductions(["{ let _ = [", Rows(1000, Row), "]; ", Last, " }"]))
+      || {Row, Last} <- [{"None", "n"}, {"\"a\"", "total / 2"},
+                         {"1", "List.foldLeft(items, 0, fn(sum, item) = sum + item.price)"}]]}.
+
+%% The reductions of checking over_items("", Text).
+checking_reductions(Text) ->
+    {ok, Declarations} = ern_parser:parse_string(over_items("", lists:flatten(Text))),
+    {reductions, Before} = erlang:process_info(self(), reductions),
+    _ = ern_typecheck:check(['M'], Declarations, []),
+    {reductions, After} = erlang:process_info(self(), reductions),
+    After - Before.
+
+%% The text of a program with the literal its help names written as the help
+%% writes it.
+advised(Text, Literal, Written) ->
+    lists:flatten(string:replace(Text, Literal, Written)).
+
+%% The first diagnostic's help of over_items(Result, Text).
+help_over_items(Result, Text) ->
+    element(2, refusal_and_help(over_items(Result, Text))).
+
+%% A module whose function f, whose result is annotated as Result writes it,
+%% answers the expression Text, over a Float total, items with a price,
+%% orders that hold them, rows of floats and tagged items of a type variable
+%% of its signature, beside a function that takes one of an item.
+over_items(Result, Text) ->
+    "type Item = Item(name : String, price : Float, weight : Float, count : Int,"
+    " sale : Option(Float))\n"
+    "type Order = Order(items : List(Item), prices : List(Float))\n"
+    "type Tagged(a) = Tagged(tag : a, price : Float)\n"
+    "fn largest(items : List(Item), least : a, value : (Item) -> a) : a ="
+    " List.foldLeft(items, least, fn(_, item) = value(item))\n"
+    "fn f(n : Int, total : Float, xs : List(Float), items : List(Item), orders : List(Order),"
+    " rows : List(List(Float)), tagged : List(List(Tagged(v))))" ++ Result ++ " = " ++ Text
+    ++ "\n".
 
 %% report §11.5, §3.9: where the types differ inside another type only at a
 %% function type's mailbox, which the expected type gives and the found

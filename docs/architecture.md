@@ -116,7 +116,7 @@ A module is checked in this order:
    - `mark_abstract`, which marks each type's `abstract` and `derives`;
    - `derived_equality`, which refuses a `derives equality` that can give no module equality (§4.4);
    - `check_recursive_groups` (§3.9).
-2. `check_values`: the value declarations in dependency groups (§4.2), each checked by `check_group` when `run_group` reaches it or `demand` asks for it (§4.8), and `let_cycles` after each (§8.5). A demanded definition that asks for one still under inference is checked again with it, as one group (`demand/2`, §3.9).
+2. `check_values`: the value declarations in dependency groups (§4.2), each checked by `check_group` when `run_group` reaches it or `demand` asks for it (§4.8), and `let_cycles` after each (§8.5). A demanded definition that asks for one still under inference is checked again with it, as one group (`demand/2`, §3.9). A group refused with an `Int` against a `Float` is inferred again once every group has been, in a `#trial{}`, for the help that names the integer literal that is the cause (`literals_named/3`, §11.5).
 3. `end_inference` for each member of the group, and then `post_checks` for each, which the module's header comment lists; then `ern_bound:check/2` reads each top-level definition for a spawn on a peer (§3.11) and a `Code.running` (E.28).
 4. `check_abstract` and `check_exports` (§4.2, §4.4).
 5. `interface_of`: the exported types, aliases and values, and the private types they name (`private_types/4`, §4.2, §11.1). The interface holds too the names of the private aliases and types it does not carry, and of every private type's constructors. By these a dependent refuses such a name as private (`private_names/3`, §11.5).

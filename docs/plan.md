@@ -97,6 +97,8 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   limit.
 - **439. The help for `0.0` in a fold that begins with a tuple.** Built (the log's *A Tuple That
   Fixed the Type*).
+- **440. The help for `0.0` wherever the literal is the cause.** Built (the log's *The Literal That
+  Is the Cause*).
 
 ## Milestone 0.19.0 (the map's square)
 

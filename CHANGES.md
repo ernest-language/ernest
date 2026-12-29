@@ -8,7 +8,8 @@ What changed:
 
 ### The compiler and the shell
 
-- A tuple whose integer literals fixed a type where a `Float` follows named in the help, ``help: `#(0, 0)` fixes the type as #(Int, Int): write `#(0.0, 0)` `` for `List.foldLeft(floats, #(0, 0), fn(#(sum, count), x) = #(sum + x, count + 1))`. The help said at most where the types differ. And `0.0` is advised no more where an operator of the refused expression, such as `%`, would refuse it: §11.5.
+- An integer literal that is the cause of an `Int` against a `Float` named in the help, wherever in the definition it stands, alone or in a tuple. For `List.foldLeft(items, 0, fn(sum, item) = sum + item.price)` it is ``help: `0` fixes the type as Int: write `0.0` ``, where there was no help, or `Int.toFloat(...)`, which mended nothing. It is named only where no `Float` then stands where the definition needs an `Int`: §11.5.
+- A list whose rows each leave a type open, as `None` and `[]` do, checked in time that grows with the rows, 10,000 in 0.07 s, where it took 3.5 s: §3.3.
 
 ### The library
 

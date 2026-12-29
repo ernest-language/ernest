@@ -81,7 +81,8 @@
 %% groups: qualified name => the dependency group not yet checked that
 %% declares it, checked on first demand (a reference, or an operator
 %% resolving to it); typed: the declarations of the groups checked so
-%% far, the latest first; diagnostics: their errors
+%% far, the latest first; diagnostics: {Group, Diagnostics} of each group
+%% refused, the latest first
 %% under_way: the groups under inference, each the qualified names of its
 %% declarations and the declarations, the group demanded last first
 %% (demand/2)
@@ -94,6 +95,7 @@
 %% standard library's, whose names a canonical form holds by name (report
 %% Appendix H)
 %%
+%% trial: none, or the #trial{} a refused group is inferred again in
 %% inferring: the definitions whose inference is under way, {global,
 %% QualifiedName} for a top-level group's members and {local, Name} for a
 %% block's local fns, so that a call to one is known as a recursive call
@@ -123,7 +125,7 @@
               aliases = #{}, local_aliases = #{}, alias_bodies = #{}, private_names = #{},
               modules = #{}, own_declarations = #{}, functions = [], use_namespaces = #{},
               reached = #{},
-              is_namespace = none, module_types = none, ambiguous = []}).
+              is_namespace = none, module_types = none, ambiguous = [], trial = none}).
 %% aliases: every alias in scope by its qualified name, the module's own,
 %% the session's and those the interfaces given export, an #alias_info{}
 %% (report §3.12); local_aliases: the module's own by their names, as
@@ -256,6 +258,25 @@
                 #env.generalizing, #env.definition_type, #env.definition_level,
                 #env.parameters, #env.let_locals, #env.lambda_parameters, #env.function,
                 #env.local_fn_params, #env.place, #env.generalized, #env.functions]).
+
+%% Report §11.5: a trial, another inference of a group that was refused with
+%% an Int against a Float, which finds the integer literals that are the
+%% cause: each that some Float equals has a variable for its type, which
+%% Int and Float alone bind (ern_types:fresh_number/2). It is for a help
+%% alone, and nothing else of it is kept (literals_named/3).
+%% refused: the errors of the first inference that the trial repeats, each
+%% with its #cause{} where literals that are Floats mend it (repeated/3)
+%% floats: by their spans, the literals that are Floats from the start
+%% noted: each literal so typed, a `-` before it or not, and each tuple, as
+%% typed, the latest first, a tuple after those in it
+-record(trial, {refused = [], floats = #{}, noted = []}).
+
+%% What mends an error a trial repeats: by their spans, the literals that
+%% are Floats where it stands; the first of them in the source; what the
+%% help names, that one or the outermost tuple that holds it, itself or in a
+%% tuple inside it; and the type of what it names in the program as
+%% written, as text.
+-record(cause, {floats, literal, holder, type}).
 
 %% What fixes the mailbox where an expression stands, which an effect error
 %% names (report §11.5): what receives nothing or has the mailbox, "f",
@@ -2617,7 +2638,9 @@ check_values(Declarations, Env1) ->
     %% first
     Checked = lists:reverse(Env3#env.typed),
     Graph = reference_graph(Checked, Env3),
-    Diagnostics = let_cycles(Checked, Graph) ++ Env3#env.diagnostics,
+    Diagnostics = let_cycles(Checked, Graph)
+        ++ lists:append([literals_named(Group, Refused, Env3)
+                         || {Group, Refused} <- Env3#env.diagnostics]),
     %% restore declaration order for the typed output, a key naming one
     %% declaration (declared_twice/1)
     ByKey = maps:from_list([{declaration_key(Declaration), Declaration}
@@ -2672,7 +2695,8 @@ run_group(Group, #env{groups = UncheckedGroups, under_way = UnderWay} = Env) ->
                     Failed = placeholder_group(Group, Env1),
                     Failed#env{under_way = UnderWay,
                                typed = lists:reverse(Group, Failed#env.typed),
-                               diagnostics = diagnostics(Thrown) ++ Failed#env.diagnostics}
+                               diagnostics = [{Group, diagnostics(Thrown)}
+                                              | Failed#env.diagnostics]}
             end
     end.
 
@@ -4707,10 +4731,10 @@ spawned_position(_) -> none.
 
 %% Report §4.5, §3.9: a `fn` whose result annotation writes an effect
 %% variable that §3.9 makes none receives nothing, and is written so
-%% (needless/5).
+%% (needless/4).
 needless_effect(#fn_declaration{member_of = MemberOf, name = Name, effect = #t_var{} = Effect},
-                Type, #env{type_state = TypeState}) ->
-    needless(local_name(MemberOf, Name), Effect, Type, [], TypeState);
+                Type, Env) ->
+    needless(local_name(MemberOf, Name), Effect, Type, Env);
 needless_effect(_, _, _) ->
     ok.
 
@@ -4719,15 +4743,17 @@ needless_effect(_, _, _) ->
 %% that §3.9 makes none at its end, one that nothing fixed, that no
 %% definition around it holds, that no `receive` made process-only, that stands
 %% nowhere else in its type and that no check waiting for the definition's
-%% end holds (Held), is refused: the variable would be none at every call,
-%% and the printed type already leaves it out. A body that calls `self` or
-%% `monitor` without showing the address is such a body, written `: T`
-%% alone (use_effect/5).
-needless(Declared, #t_var{span = EffectSpan, name = Written}, Type, Held, TypeState) ->
+%% end holds (held_variables/2), is refused: the variable would be none at
+%% every call, and the printed type already leaves it out. A body that calls
+%% `self` or `monitor` without showing the address is such a body, written
+%% `: T` alone (use_effect/5).
+needless(Declared, #t_var{span = EffectSpan, name = Written}, Type,
+         #env{type_state = TypeState} = Env) ->
     case ern_types:substitute(Type, TypeState) of
         {tfn, Params, {tvar, Id}, Result} ->
-            Elsewhere = lists:member(Id, Held ++ ern_types:free_variables(
-                                                    {ttuple, Params ++ [Result]}, TypeState)),
+            Elsewhere = lists:member(Id, held_variables(Type, Env)
+                                         ++ ern_types:free_variables({ttuple, Params ++ [Result]},
+                                                                     TypeState)),
             Receives = lists:member(process_only, ern_types:restrictions(Id, TypeState))
                 orelse ern_types:is_enclosing(Id, TypeState),
             case Elsewhere orelse Receives of
@@ -4743,7 +4769,7 @@ needless(Declared, #t_var{span = EffectSpan, name = Written}, Type, Held, TypeSt
         _ ->
             ok
     end;
-needless(_Declared, _Effect, _Type, _Held, _TypeState) ->
+needless(_Declared, _Effect, _Type, _Env) ->
     ok.
 
 body(#fn_declaration{body = Body}) -> Body;
@@ -5037,8 +5063,8 @@ solve_one(#deferred_operator{span = Span, operator = Operator, operand_type = Op
     case ern_types:resolve(OperandType, Env#env.type_state) of
         {tvar, _} = Variable ->
             case required_operator(Operator, Variable, Env) of
-                {ok, Resolved} ->
-                    {solved, unify_at(Span, Result, Resolved, Env,
+                {ok, Resolved, Env1} ->
+                    {solved, unify_at(Span, Result, Resolved, Env1,
                                       "the result of `" ++ operator_text(Operator) ++ "`",
                                       Origin)};
                 error ->
@@ -5363,8 +5389,8 @@ operator_result(Span, Operator, Operands, OperandType, Env) ->
     case ern_types:resolve(OperandType, Env#env.type_state) of
         {tvar, _} = Variable ->
             case required_operator(Operator, Variable, Env) of
-                {ok, Result} ->
-                    {Result, Env};
+                {ok, Result, Env1} ->
+                    {Result, Env1};
                 error ->
                     {Result, TypeState} = ern_types:fresh(Env#env.type_state),
                     Deferred = #deferred_operator{span = Span, operator = Operator,
@@ -5379,13 +5405,16 @@ operator_result(Span, Operator, Operands, OperandType, Env) ->
 
 %% Report §4.9, §4.8: an operator on a type variable whose member the
 %% requirement in force names resolves to it, with its shape: an ordering
-%% answers Bool, and an operator and `negate` the type itself.
+%% answers Bool, and an operator and `negate` the type itself. So does one
+%% on the type of an open literal, in a trial, which `%` makes an Int,
+%% since a Float has none (report §11.5).
 required_operator(Operator, Variable, Env) ->
     Member = operator_member_name(Operator),
-    case is_in_force(Variable, Member, Env) of
-        true when Member =:= compare -> {ok, ?BOOL};
-        true -> {ok, Variable};
-        false -> error
+    case {is_open_literal(Variable, Env), is_in_force(Variable, Member, Env)} of
+        {true, _} when Operator =:= '%' -> {ok, ?INT, bound(Variable, ?INT, Env)};
+        {false, false} -> error;
+        _ when Member =:= compare -> {ok, ?BOOL, Env};
+        _ -> {ok, Variable, Env}
     end.
 
 operator_member_name(Operator) ->
@@ -7230,14 +7259,21 @@ not_defined(Span, negate, Type, #env{type_state = TypeState} = Env) ->
          "negation is not defined on " ++ ern_types:format(Type, TypeState), [],
          negate_help(ern_types:resolve(Type, TypeState), Env));
 not_defined(Span, Operator, Type, #env{type_state = TypeState}) ->
+    Resolved = ern_types:resolve(Type, TypeState),
     %% report §4.8: strings are joined by `<>`
-    Help = case {Operator, ern_types:resolve(Type, TypeState)} of
+    Help = case {Operator, Resolved} of
                {'+', ?STRING} -> "`<>` joins two strings";
                _ -> undefined
            end,
-    fail(Span, 'undefined-operator',
-         "`" ++ atom_to_list(Operator) ++ "` is not defined on "
-         ++ ern_types:format(Type, TypeState), [], Help).
+    Refusal = refusal(Span, 'undefined-operator',
+                      "`" ++ atom_to_list(Operator) ++ "` is not defined on "
+                      ++ ern_types:format(Type, TypeState), [], Help),
+    %% report §11.5: of the numbers, `%` takes an Int alone
+    Against = case {Operator, Resolved} of
+                  {'%', ?FLOAT} -> float_found;
+                  _ -> false
+              end,
+    throw({type_error, Refusal#diagnostic{int_against_float = Against}}).
 
 %% Report §11.5, §5.1: the help of a negation on a type without `negate`
 %% declares the member where the module or the session declares the type;
@@ -7362,6 +7398,8 @@ open_effect(Type, TypeState) ->
         _ -> {Type, TypeState}
     end.
 
+infer(#e_literal{kind = int} = Expr, #env{trial = #trial{}} = Env) ->
+    open_literal(Expr, Env);
 infer(#e_literal{kind = Kind} = Expr, Env) ->
     Type = literal_type(Kind),
     {Expr#e_literal{type = Type}, Type, Env};
@@ -7422,17 +7460,16 @@ infer(#e_tuple{elements = Elements} = Expr, Env) ->
     {TypedElements, Types, Env1} =
         infer_list(Elements, #place{outcome = "so the tuple is never made"}, Env),
     Type = {ttuple, Types},
-    {Expr#e_tuple{elements = TypedElements, type = Type}, Type, Env1};
+    Typed = Expr#e_tuple{elements = TypedElements, type = Type},
+    {Typed, Type, noted(Typed, Env1)};
 infer(#e_list{elements = Elements} = Expr, Env) ->
     {ElementType, TypeState} = ern_types:fresh(Env#env.type_state),
     Check = fun({Index, Element}, {Acc, Origin}) ->
                 %% report §5.2: an element is a place
                 Place = #place{outcome = "so the list is never made",
                                expected = {type, ElementType}, frame = {element, Elements, Index}},
-                %% report §11.5: the first element fixes the type
-                Rule = {beside, "list elements must have one type",
-                        [{hd(Elements), ElementType}]},
-                {TypedElement, _, Acc1} = check_expr(Element, ElementType, Rule, Origin,
+                {TypedElement, _, Acc1} = check_expr(Element, ElementType,
+                                                     "list elements must have one type", Origin,
                                                      placed(Element, Place, Acc)),
                 {TypedElement, {Acc1, first_origin(Origin, Element, ElementType, Acc1)}}
             end,
@@ -7514,9 +7551,8 @@ infer(#e_call{span = Span, callee = Callee, args = Args} = Expr, #env{place = Pl
                                 end,
                         ArgPlace = #place{outcome = Outcome, expected = {type, ParamType},
                                           frame = Frame},
-                        Given = lists:zip(Args, ParamTypes),
-                        ArgRule1 = {beside, unfixed_mailbox_rule(ArgRule, ParamType, Given, Acc),
-                                    lists:sublist(Given, Index - 1)},
+                        ArgRule1 = unfixed_mailbox_rule(ArgRule, ParamType,
+                                                        lists:zip(Args, ParamTypes), Acc),
                         {TypedArg, _, Acc1} =
                             check_expr(Arg, ParamType, parameter_rule(ArgRule1, Declared, Index),
                                        ArgOrigin, placed(Arg, ArgPlace, Acc)),
@@ -7597,8 +7633,8 @@ infer(#e_negation{span = Span, expr = Operand} = Expr, Env) ->
     {Closed, Env2} = operator_result(Span, negate, [TypedOperand], OperandType, Env1),
     {Type, TypeState} = open_effect(Closed, Env2#env.type_state),
     Member = operator_member(Span, negate, OperandType, Env2),
-    {Expr#e_negation{expr = TypedOperand, member = Member, type = Type}, Type,
-     Env2#env{type_state = TypeState}};
+    Typed = Expr#e_negation{expr = TypedOperand, member = Member, type = Type},
+    {Typed, Type, noted(Typed, Env2#env{type_state = TypeState})};
 infer(#e_binop{span = Span, operator = Operator, left = Left, right = Right} = Expr, Env) ->
     %% report §5.2: an operand is a place, but the right one of `&&` and
     %% `||`, which may go unevaluated
@@ -7696,7 +7732,7 @@ lambda(#e_lambda{span = LambdaSpan, params = Params, result_type = ResultAnnotat
     read_standing(Type, Env3),
     %% report §4.5, §3.9: a `receiving m` that §3.9 makes none at the
     %% lambda's end is refused as a `fn`'s is at its own
-    needless("the lambda", Effect, Type, held_variables(Type, Env3), Env3#env.type_state),
+    needless("the lambda", Effect, Type, Env3),
     Own = own_type(Type, Env3),
     %% the body was checked as the annotation says; a lambda written
     %% without `receiving` stands where one with a mailbox type is
@@ -7920,8 +7956,6 @@ leaf_rule({named, Rule, Named}, Expr, Expected, Actual, Env) ->
     {named, leaf_rule(Rule, Expr, Expected, Actual, Env), Named};
 leaf_rule({annotated, Rule, Annotated}, Expr, Expected, Actual, Env) ->
     {annotated, leaf_rule(Rule, Expr, Expected, Actual, Env), Annotated};
-leaf_rule({beside, Rule, Given}, Expr, Expected, Actual, Env) ->
-    {beside, leaf_rule(Rule, Expr, Expected, Actual, Env), Given};
 leaf_rule(Text, Expr, Expected, Actual, Env) when is_list(Text) ->
     case leaf_help(Expr, Expected, Actual, Env) of
         undefined -> Text;
@@ -8077,7 +8111,6 @@ discard_helped(Rule, Expected, Actual, #env{type_state = TypeState, rigid = Rigi
 %% Rule with Help, where it has no help of its own.
 helped({named, Rule, Named}, Help) -> {named, helped(Rule, Help), Named};
 helped({annotated, Rule, Annotated}, Help) -> {annotated, helped(Rule, Help), Annotated};
-helped({beside, Rule, Given}, Help) -> {beside, helped(Rule, Help), Given};
 helped(Text, Help) when is_list(Text) -> {help, Text, Help};
 helped(Rule, _Help) -> Rule.
 
@@ -8751,7 +8784,7 @@ declaration_scheme(_, _) ->
 %% After the first branch, the expectation's origin is that branch when
 %% nothing outside fixed it.
 sibling(Rule, undefined, SiblingRule, First, What, Expected, Env) ->
-    {default(Rule, {beside, SiblingRule, [{First, Expected}]}),
+    {default(Rule, SiblingRule),
      {ern_ast:span(First), What ++ " has type " ++ ern_types:format(Expected, Env#env.type_state)}};
 sibling(Rule, Origin, _SiblingRule, _First, _What, _Expected, _Env) ->
     {Rule, Origin}.
@@ -9219,6 +9252,8 @@ rigid_mailbox(Span, Name, Effect, Have, Origin, LambdaHelp, TypeState) ->
 %% the definition's end may yet fix, is a mailbox the function needs, and
 %% the call is refused in the words and at the place use_effect/5 refuses
 %% one at once.
+read_standing(_Type, #env{standing = []}) ->
+    ok;
 read_standing(Type, #env{standing = Standing, type_state = TypeState,
                          effect_origin = Origin} = Env) ->
     Held = held_variables(Type, Env),
@@ -12114,13 +12149,12 @@ bound(Expected, Actual, #env{type_state = TypeState} = Env) ->
 %% which marks the found type a pattern's (found/1), or
 %% the names a callee's declaration gives the variables of its instance,
 %% {named, Rule, Named}, under which the types print (callee_signature/4).
-%%
 %% Rule may stand in {annotated, Rule, Annotated}, the annotation that fixed
 %% the expected type, which a help writes before any other where a function
-%% that receives is found (annotated_help/5), and in {beside, Rule, Given},
-%% the expressions that may have fixed the expected type, each with the type
-%% it was checked at, of which a help names an integer literal or a tuple
-%% that holds one (literal_help/5).
+%% that receives is found (annotated_help/5).
+%%
+%% A mismatch that parts at an Int and a Float is marked, so that the
+%% literal that is its cause is looked for (literals_named/3).
 unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = Env, Rule,
          Origin) ->
     {RuleText, RuleHelp, Taken, Named} = rule_parts(Rule),
@@ -12140,28 +12174,34 @@ unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = E
                                       ern_types:named_as_declared(Named, TypeState)),
                     fail(Span, ErrorCode, Message, labels(Origin), Help);
                 _ ->
-                    settle(Span, TypeState, Env#env{type_state = TypeState1})
+                    Env1 = Env#env{type_state = TypeState1},
+                    repeated(Span, TypeState, Env1),
+                    settle(Span, TypeState, Env1)
             end;
         {error, Reason} ->
             Printing = ern_types:named_as_declared(Named, TypeState),
             Help = case annotated_help(annotated(Rule), Reason, Expected, Actual, Env) of
                        undefined when RuleHelp =:= undefined ->
-                           case literal_help(given(Rule), Expected, Actual, Printing, Env) of
-                               undefined -> mismatch_help(Reason, found(Rule), Expected, Actual,
-                                                          Printing, Env);
-                               LiteralHelp -> LiteralHelp
-                           end;
+                           mismatch_help(Reason, found(Rule), Expected, Actual, Printing, Env);
                        undefined -> RuleHelp;
                        Written -> Written
                    end,
             {ErrorCode, Message} =
                 unify_message(RuleText, Reason, Expected, Actual, Taken, Printing),
-            fail(Span, ErrorCode, Message, labels(Origin), Help)
+            Refusal = refusal(Span, ErrorCode, Message, labels(Origin), Help),
+            throw({type_error,
+                   Refusal#diagnostic{int_against_float = int_against_float(Reason, RuleHelp)}})
     end.
 
+%% Whether a mismatch parts at an Int and a Float, and there whether the
+%% Float stands where an Int is expected, `float_found`, which no
+%% conversion mends, since two operands have the help that writes one.
+int_against_float({mismatch, ?INT, ?FLOAT}, undefined) -> float_found;
+int_against_float({mismatch, ?INT, ?FLOAT}, _Help) -> true;
+int_against_float({mismatch, ?FLOAT, ?INT}, _Help) -> true;
+int_against_float(_, _Help) -> false.
+
 rule_parts({annotated, Rule, _Annotated}) ->
-    rule_parts(Rule);
-rule_parts({beside, Rule, _Given}) ->
     rule_parts(Rule);
 rule_parts({named, Rule, Named}) ->
     {Text, Help, Taken, _} = rule_parts(Rule),
@@ -12179,12 +12219,6 @@ found(_) -> value.
 %% Rule carries it, and else undefined.
 annotated({annotated, _Rule, Annotated}) -> Annotated;
 annotated(_) -> undefined.
-
-%% The expressions that may have fixed the expected type of Rule's
-%% mismatch, each with the type it was checked at, in order.
-given({annotated, Rule, _Annotated}) -> given(Rule);
-given({beside, _Rule, Given}) -> Given;
-given(_) -> [].
 
 %% Report §11.5: the names a pattern binds, which a type the message prints
 %% beside it does not give its variables.
@@ -12231,131 +12265,169 @@ rigid_help(Rigid, TypeState) ->
             end
     end.
 
-%% Report §11.5: the help of a mismatch that goes away once an integer
-%% literal, or some of those a tuple holds, are written as the Floats they
-%% equal: the literal or the tuple is the first of the expressions Given to
-%% fix a type variable of Expected, as it stands or as an element of a list
-%% or a tuple written there. Its type is printed as the message prints it,
-%% under Printing. Undefined where no literal so written mends the mismatch.
-literal_help([], _Expected, _Actual, _Printing, _Env) ->
-    undefined;
-literal_help(Given, Expected, Actual, Printing, Env) ->
-    Parts = lists:append([given_parts(Type, Expr) || {Expr, Type} <- Given]),
-    Variables = ern_types:free_variables(Expected, ern_types:new()),
-    Unrefused = without_refused(Env),
-    case [{Id, Expr, Written} || Id <- Variables, {ok, Expr} <- [fixing_part(Id, Parts)],
-                                 {ok, Written} <- [mended(Id, Expr, Expected, Actual,
-                                                          Unrefused)]] of
-        [{Id, Expr, Written} | _] ->
-            "`" ++ fixing_text(Expr, {tvar, Id}, Env#env.type_state) ++ "` fixes the type as "
-                ++ ern_types:format_beside_pair({tvar, Id}, Expected, Actual, Printing)
-                ++ ": write `" ++ Written ++ "`";
+%%
+%% The integer literal that is the cause (report §11.5)
+%%
+
+%% Report §11.5: Diagnostics, the errors of the group Group, refused in
+%% Env, each of an Int against a Float with the help that names the integer
+%% literals that are its cause. Env is of the module's end, where no group
+%% is left for a name to demand, so that no trial runs within another. The
+%% help is all that a trial is for, so one that fails in any way is none.
+literals_named(Group, Diagnostics, Env) ->
+    case against_float(Diagnostics) of
         [] ->
-            undefined
-    end.
-
-%% An expression checked at a type, taken apart as far as a list or a tuple
-%% is written there: each part's type and the part.
-given_parts({tcon, ['List'], [Type]}, #e_list{elements = Elements}) ->
-    lists:append([given_parts(Type, Element) || Element <- Elements]);
-given_parts({ttuple, Types}, #e_tuple{elements = Elements})
-  when length(Types) =:= length(Elements) ->
-    lists:append(lists:zipwith(fun given_parts/2, Types, Elements));
-given_parts(Type, Expr) ->
-    [{Type, Expr}].
-
-%% The first of Parts whose type names the variable Id, which fixed it,
-%% where that type is the variable alone.
-fixing_part(Id, Parts) ->
-    case lists:dropwhile(fun({Type, _}) -> not is_naming(Id, Type) end, Parts) of
-        [{{tvar, Id}, Expr} | _] -> {ok, Expr};
-        _ -> none
-    end.
-
-is_naming(Id, Type) ->
-    ern_types:replace_variables(Type, #{Id => ?FLOAT}) =/= Type.
-
-%% Env without the deferred checks that are refused as they stand: such an
-%% error is its own, whatever a literal is written as.
-without_refused(#env{deferred = Deferred} = Env) ->
-    IsUnrefused = fun(Item) ->
-                      try solve_one(Item, Env) of
-                          _ -> true
-                      catch
-                          throw:_ -> false
-                      end
-                  end,
-    Env#env{deferred = lists:filter(IsUnrefused, Deferred)}.
-
-%% Report §11.5: the text of the expression Expr, which fixed the variable
-%% Id, with the Floats under which Actual fits Expected, or error where
-%% none make it fit. Each integer literal some Float equals has a variable
-%% for its type, which the two types and the operators then fix, and which
-%% is Int, as the literal is written, wherever that fits.
-mended(Id, Expr, Expected, Actual, #env{type_state = TypeState} = Env) ->
-    {Opened, {Literals, TypeState1}} = opened(Expr, {tvar, Id}, {[], TypeState}),
-    Fitted = fitted(ern_types:replace_variables(Expected, #{Id => Opened}), Actual,
-                    Env#env{type_state = TypeState1}),
-    case lists:foldr(fun literal_fitted/2, Fitted, Literals) of
-        {ok, #env{type_state = TypeState2}} -> {ok, fixing_text(Expr, Opened, TypeState2)};
-        error -> error
-    end.
-
-%% The type Type of the expression Expr with a fresh variable for each
-%% integer literal that some Float equals, Expr itself or one in the tuples
-%% written there, and Literals with those variables, the last one first.
-opened(#e_tuple{elements = Elements}, Type, {_, TypeState} = Opening) ->
-    {ttuple, Types} = ern_types:resolve(Type, TypeState),
-    {Opened, Opening1} = lists:mapfoldl(fun({Element, ElementType}, Acc) ->
-                                            opened(Element, ElementType, Acc)
-                                        end, Opening, lists:zip(Elements, Types)),
-    {{ttuple, Opened}, Opening1};
-opened(Expr, Type, {Literals, TypeState} = Opening) ->
-    case as_float(Expr) of
-        undefined ->
-            {Type, Opening};
-        _ ->
-            {Literal, TypeState1} = ern_types:fresh(TypeState),
-            {Literal, {[Literal | Literals], TypeState1}}
-    end.
-
-literal_fitted(_Literal, error) ->
-    error;
-literal_fitted(Literal, {ok, Env}) ->
-    case fitted(Literal, ?INT, Env) of
-        {ok, Env1} -> {ok, Env1};
-        error -> fitted(Literal, ?FLOAT, Env)
-    end.
-
-%% Env where Actual fits Expected, no annotation's variable bound by it
-%% (report §3.9) and no deferred check it settles refused, or error.
-fitted(Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = Env) ->
-    case ern_types:unify(Expected, Actual, TypeState) of
-        {ok, TypeState1} ->
-            try rigid_kept(Rigid, TypeState1) andalso solved(Env#env{type_state = TypeState1}) of
-                false -> error;
-                Env1 -> {ok, Env1}
+            Diagnostics;
+        Refused ->
+            try
+                {Repeated, _} = tried(Group, #trial{refused = Refused}, Env),
+                case [Diagnostic || #diagnostic{int_against_float = #cause{}} = Diagnostic
+                                        <- Repeated] of
+                    [] -> Diagnostics;
+                    Caused -> causes_named(Caused, Group, Diagnostics, Env)
+                end
             catch
-                throw:_ -> error
-            end;
-        {error, _} ->
-            error
+                _:_ -> Diagnostics
+            end
     end.
 
-%% Report §11.5: Expr, of the type Type, as the help writes it: a tuple with
-%% its parts, an integer literal whose type is Float as the Float it equals,
-%% and any other part as a call's argument is written.
-fixing_text(#e_tuple{elements = Elements}, Type, TypeState) ->
-    {ttuple, Types} = ern_types:resolve(Type, TypeState),
-    Texts = lists:zipwith(fun(Element, ElementType) ->
-                              fixing_text(Element, ElementType, TypeState)
-                          end, Elements, Types),
-    "#(" ++ lists:append(lists:join(", ", Texts)) ++ ")";
-fixing_text(Expr, Type, TypeState) ->
-    case {as_float(Expr), ern_types:resolve(Type, TypeState)} of
-        {Float, ?FLOAT} when Float =/= undefined -> Float;
-        _ -> ern_ast:help_text(Expr)
+against_float(Diagnostics) ->
+    [Diagnostic || #diagnostic{int_against_float = Against} = Diagnostic <- Diagnostics,
+                   Against =/= false].
+
+%% Diagnostics with the causes that Caused holds named, where no Float
+%% stands where an Int is expected once the literals of each are Floats.
+causes_named(Caused, Group, Diagnostics, Env) ->
+    Floats = lists:foldl(fun(#diagnostic{int_against_float = #cause{floats = Spans}}, Acc) ->
+                             maps:merge(Acc, Spans)
+                         end, #{}, Caused),
+    {Left, Settled} = tried(Group, #trial{floats = Floats}, Env),
+    case lists:keymember(float_found, #diagnostic.int_against_float, Left) of
+        false -> [cause_named(Diagnostic, Caused, maps:merge(Floats, Settled))
+                  || Diagnostic <- Diagnostics];
+        true -> Diagnostics
     end.
+
+%% The errors of Group inferred again in Trial, and where it has none, by
+%% their spans, the literals that came out as Floats.
+tried(Group, Trial, Env) ->
+    try check_group(Group, Env#env{trial = Trial}) of
+        {_, Env1} -> {[], spans(float_literals(Env1))}
+    catch
+        throw:{Kind, _} = Thrown when Kind =:= type_error; Kind =:= type_errors ->
+            {diagnostics(Thrown), #{}}
+    end.
+
+%% In a trial, the error of the first inference at Span thrown again, with
+%% its cause, where a unification has made a literal a Float, Before the
+%% types as the unification met them.
+repeated(_Span, _Before, #env{trial = none}) ->
+    ok;
+repeated(Span, Before, #env{trial = #trial{refused = Refused}} = Env) ->
+    case lists:keyfind(ern_diagnostic:span(Span), #diagnostic.span, Refused) of
+        false ->
+            ok;
+        Diagnostic ->
+            case float_literals(Env) of
+                [] ->
+                    ok;
+                Literals ->
+                    {_, _, Literal, Holder} = lists:min(Literals),
+                    Cause = #cause{floats = spans(Literals), literal = Literal, holder = Holder,
+                                   type = type_as_written(Holder, Before)},
+                    throw({type_error, Diagnostic#diagnostic{int_against_float = Cause}})
+            end
+    end.
+
+%% The literals a trial has made Floats, each {Start, Index, Literal,
+%% Holder}, so that the least is the first in the source, held by the
+%% outermost tuple it stands in, itself or in a tuple inside, or by none.
+float_literals(#env{trial = #trial{noted = Noted}, type_state = TypeState}) ->
+    [{start_of(ern_ast:span(Literal)), Index, Literal, Holder}
+     || {Index, Holder} <- lists:enumerate(Noted), Literal <- literals(Holder),
+        ern_types:resolve(node_type(Literal), TypeState) =:= ?FLOAT].
+
+spans(FloatLiterals) ->
+    #{ern_ast:span(Literal) => true || {_, _, Literal, _} <- FloatLiterals}.
+
+%% The integer literals that some Float equals, of an expression that is
+%% one or a tuple.
+literals(#e_tuple{elements = Elements}) ->
+    lists:append([literals(Element) || Element <- Elements]);
+literals(Expr) ->
+    [Expr || as_float(Expr) =/= undefined].
+
+%% The type of a typed expression of a trial as text, each literal whose
+%% type is still open the Int it is written as.
+type_as_written(Typed, TypeState) ->
+    Type = ern_types:substitute(node_type(Typed), TypeState),
+    Open = [Id || Id <- ern_types:free_variables(Type, TypeState),
+                  lists:member(number, ern_types:restrictions(Id, TypeState))],
+    ern_types:format(ern_types:replace_variables(Type, maps:from_keys(Open, ?INT)), TypeState).
+
+%% Report §11.5: Diagnostic with the help that names its cause, where
+%% Caused holds it, and writes it with the literals Floats holds as Floats.
+%% The help that writes the refused literal itself as its Float stays.
+cause_named(#diagnostic{help = Help, int_against_float = Against} = Diagnostic, Caused, Floats) ->
+    case [Cause || #diagnostic{int_against_float = #cause{} = Cause} = Repeated <- Caused,
+                   Repeated#diagnostic{int_against_float = Against} =:= Diagnostic] of
+        [#cause{literal = Literal, holder = Holder, type = Type} | _] ->
+            case "write `" ++ as_float(Literal) ++ "`" of
+                Help ->
+                    Diagnostic;
+                _ ->
+                    Diagnostic#diagnostic{help = "`" ++ literal_text(Holder, #{})
+                                                 ++ "` fixes the type as " ++ Type ++ ": write `"
+                                                 ++ literal_text(Holder, Floats) ++ "`"}
+            end;
+        [] ->
+            Diagnostic
+    end.
+
+%% Report §11.5: an expression as the help writes it: a tuple with its
+%% parts, an integer literal Floats holds as the Float it equals, and any
+%% other part as a call's argument is written.
+literal_text(#e_tuple{elements = Elements}, Floats) ->
+    Texts = [literal_text(Element, Floats) || Element <- Elements],
+    "#(" ++ lists:append(lists:join(", ", Texts)) ++ ")";
+literal_text(Expr, Floats) ->
+    case is_map_key(ern_ast:span(Expr), Floats) of
+        true -> as_float(Expr);
+        false -> ern_ast:help_text(Expr)
+    end.
+
+%% In a trial, an integer literal with its type open where some Float
+%% equals it, or that Float where the trial says it is one.
+open_literal(Expr, #env{trial = #trial{refused = Refused, floats = Floats},
+                        type_state = TypeState} = Env) ->
+    {Type, TypeState1} = case {as_float(Expr), is_map_key(ern_ast:span(Expr), Floats)} of
+                             {undefined, _} -> {?INT, TypeState};
+                             {_, true} -> {?FLOAT, TypeState};
+                             %% while the cause is looked for, an Int
+                             %% leaves it open: a deferred check that makes
+                             %% it a Float may be solved after the Int is met
+                             {_, false} -> ern_types:fresh_number([loose || Refused =/= []],
+                                                                  TypeState)
+                         end,
+    Typed = Expr#e_literal{type = Type},
+    {Typed, Type, noted(Typed, Env#env{type_state = TypeState1})}.
+
+%% In a trial, Env with the typed expression noted, one that may be or hold
+%% a literal the help names.
+noted(_Typed, #env{trial = none} = Env) ->
+    Env;
+noted(Typed, #env{trial = #trial{noted = Noted} = Trial} = Env) ->
+    Env#env{trial = Trial#trial{noted = [Typed | Noted]}}.
+
+%% Whether a type, resolved, is an open literal's.
+is_open_literal(_Type, #env{trial = none}) ->
+    false;
+is_open_literal({tvar, Id}, #env{type_state = TypeState}) ->
+    lists:member(number, ern_types:restrictions(Id, TypeState)).
+
+%%
+%% A mismatch's help (report §11.5)
+%%
 
 %% Report §11.5: a mismatch's help line, the part in which the types
 %% differ, or, where they differ whole, the constructor that mends it, or,
@@ -12872,9 +12944,11 @@ fail(Span, ErrorCode, Message) ->
            io_lib:chars(), [{ern_diagnostic:span(), string()}], string() | undefined) ->
           no_return().
 fail(Span, ErrorCode, Message, Labels, Help) ->
-    throw({type_error, #diagnostic{span = ern_diagnostic:span(Span), code = ErrorCode,
-                                   message = lists:flatten(Message),
-                                   labels = Labels, help = Help}}).
+    throw({type_error, refusal(Span, ErrorCode, Message, Labels, Help)}).
+
+refusal(Span, ErrorCode, Message, Labels, Help) ->
+    #diagnostic{span = ern_diagnostic:span(Span), code = ErrorCode,
+                message = lists:flatten(Message), labels = Labels, help = Help}.
 
 %% A program the checks before would have refused: a defect of the
 %% toolchain, not of the program, raised as the emitter raises its own for

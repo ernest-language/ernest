@@ -4647,6 +4647,26 @@ example.ern:2:32: [type-mismatch] the argument does not fit List.foldLeft: expec
   | = help: `#(0, 0)` fixes the type as #(Int, Int): write `#(0.0, 0)`
 ```
 
+### `type-mismatch`: A body whose type an integer literal in it fixed (§5.2, §11.5)
+
+```ernest-rejected
+type Item = Item(name : String, price : Float)
+
+fn total(items : List(Item)) : Float =
+    List.foldLeft(items, 0, fn(sum, item) = sum + item.price)
+```
+
+```console
+$ ern build example.ern
+example.ern:4:5: [type-mismatch] the body does not have the declared result type: expected Float, found Int
+2 |
+3 | fn total(items : List(Item)) : Float =
+  |                                ----- result type Float declared here
+4 |     List.foldLeft(items, 0, fn(sum, item) = sum + item.price)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | = help: `0` fixes the type as Int: write `0.0`
+```
+
 ### `type-mismatch`: A lambda whose value is discarded where `Unit` is expected (§5.2, §5.4, §11.5)
 
 ```ernest-rejected

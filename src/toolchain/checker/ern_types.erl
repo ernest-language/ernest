@@ -3,19 +3,17 @@
 %% is in #type_state{} and threaded; nothing is mutated.
 -module(ern_types).
 
--export([new/0, fresh/1, fresh/2, fresh_named/2, annotation_name/2, restrictions/2,
+-export([new/0, fresh/1, fresh/2, fresh_named/2, fresh_number/2, annotation_name/2, restrictions/2,
          add_restriction/3, is_marked_in_value_position/2, settled_none/2, is_unknown/2,
          unknown_marked/2, unfixed/2, is_enclosing/2, is_enclosing/3, level/1, enter/1, leave/1,
          at_level/2, resolve/2, substitute/2, unify/3, free_variables/2, monomorphic/1,
          generalize/2, generalize/3, instantiate/2, instance/2, unknown_instance/2,
          value_positions_marked/2, replace_variables/2, mismatch_pair/3, format/2,
-         format_annotation/2, format_pair/4, format_pair/5, format_beside_pair/4,
-         instance_names/3, named_as_declared/2, value_variables/2, equality_variables/2,
-         value_args/3, value_positions/2, set_scope/5, printing/1, from_root/2, set_forms/2,
-         code_namespace/2, set_reached/2, as_code/1, set_effect_params/2, set_held_params/2,
-         with_in_scope/2,
-         type_name_text/2, format_scheme/2, format_with_requirement/3, format_call/4,
-         format_params/3, format_error/1]).
+         format_annotation/2, format_pair/4, format_pair/5, instance_names/3, named_as_declared/2,
+         value_variables/2, equality_variables/2, value_args/3, value_positions/2, set_scope/5,
+         printing/1, from_root/2, set_forms/2, code_namespace/2, set_reached/2, as_code/1,
+         set_effect_params/2, set_held_params/2, with_in_scope/2, type_name_text/2, format_scheme/2,
+         format_with_requirement/3, format_call/4, format_params/3, format_error/1]).
 
 -export_type([type_state/0, type/0, effect/0, qualified_name/0, id/0, restrictions/0]).
 
@@ -23,8 +21,9 @@
 
 -type id() :: pos_integer().
 -type qualified_name() :: [atom()].
-%% Report §3.9's two inferred restrictions.
--type restriction() :: equality | process_only.
+%% Report §3.9's two inferred restrictions, and an integer literal's in a
+%% trial (fresh_number/2), `loose` of one that an Int leaves open.
+-type restriction() :: equality | process_only | number | loose.
 -type restrictions() :: [restriction()].
 -type effect() :: none | type().
 -type type() :: {tvar, id()} | {tcon, qualified_name(), [type()]} | {ttuple, [type()]}
@@ -91,6 +90,22 @@ fresh_named(Name, TypeState) ->
     Variable = maps:get(Id, Variables),
     Named = Variable#type_variable{name = Name},
     {Type, TypeState1#type_state{variables = Variables#{Id => Named}}}.
+
+%% Report §11.5: the type of an integer literal in a trial, which finds
+%% whether a Float in its place mends a mismatch (ern_typecheck's
+%% #trial{}): a variable that Int and Float alone bind, a value's type and
+%% so never none. It is of the outermost level, since one literal has one
+%% type and no definition around it is generalized over that, and unknown,
+%% since it may stay open where the literal's Int would be known. One of
+%% the restriction `loose` fits an Int and stays open, so that a Float that
+%% comes after fits it too.
+-spec fresh_number([loose], type_state()) -> {type(), type_state()}.
+fresh_number(Loose, TypeState) ->
+    {{tvar, Id} = Type, #type_state{variables = Variables} = TypeState1} =
+        fresh(TypeState, [number | Loose]),
+    Variable = maps:get(Id, Variables),
+    Number = Variable#type_variable{level = 0, value_position = true, unknown = true},
+    {Type, TypeState1#type_state{variables = Variables#{Id => Number}}}.
 
 %% The name of the annotation that wrote a type, a variable resolved, or
 %% none where it is no variable an annotation names (report §11.5), a
@@ -257,6 +272,10 @@ unify(Expected, Actual, TypeState) ->
 
 unify_resolved(Type, Type, TypeState) ->
     TypeState;
+%% Of two variables the older stands for both, so that the rows of a list,
+%% each with a variable of its own, leave no chain that each later one walks.
+unify_resolved({tvar, Id} = Variable, {tvar, OtherId} = Other, TypeState) when Id < OtherId ->
+    bind_variable(OtherId, Other, Variable, TypeState);
 unify_resolved({tvar, Id} = Variable, Type, TypeState) ->
     bind_variable(Id, Variable, Type, TypeState);
 unify_resolved(Type, {tvar, Id} = Variable, TypeState) ->
@@ -306,7 +325,7 @@ bind_variable(Id, Variable, none, #type_state{variables = Variables} = TypeState
                 false -> bind(Id, none, TypeState)
             end
     end;
-bind_variable(Id, _Variable, {tvar, SurvivorId}, TypeState) ->
+bind_variable(Id, Variable, {tvar, SurvivorId} = Type, TypeState) ->
     %% two variables: merge the restrictions and the marks into the
     %% survivor, keep the lower level and the annotation's name, if only the
     %% bound one has it (§11.5)
@@ -317,6 +336,10 @@ bind_variable(Id, _Variable, {tvar, SurvivorId}, TypeState) ->
                    name = SurvivorName, value_position = SurvivorInValue,
                    unknown = SurvivorUnknown} = Survivor = maps:get(SurvivorId, Variables),
     KeptName = case SurvivorName of undefined -> Name; _ -> SurvivorName end,
+    %% report §3.9: an annotation's variable means every type, and is no
+    %% number's
+    KeptName =/= undefined andalso lists:member(number, Restrictions ++ SurvivorRestrictions)
+        andalso throw({unify_error, {mismatch, Variable, Type}}),
     Merged = Survivor#type_variable{level = min(Level, SurvivorLevel),
                                     restrictions = lists:usort(Restrictions
                                                                ++ SurvivorRestrictions),
@@ -329,9 +352,20 @@ bind_variable(Id, Variable, Type, TypeState) ->
     case occurs(Id, Type, TypeState) of
         true -> throw({unify_error, {occurs, Variable, Type}});
         false ->
-            TypeState1 = adjust_levels(Id, Type, TypeState),
-            bind(Id, Type, pass_unknown(Id, Type, pass_equality(Id, Type, TypeState1)))
+            lists:member(number, restrictions(Id, TypeState)) andalso not is_numeric(Type)
+                andalso throw({unify_error, {mismatch, Variable, Type}}),
+            case Type =:= {tcon, ['Int'], []}
+                 andalso lists:member(loose, restrictions(Id, TypeState)) of
+                true ->
+                    TypeState;
+                false ->
+                    TypeState1 = adjust_levels(Id, Type, TypeState),
+                    bind(Id, Type, pass_unknown(Id, Type, pass_equality(Id, Type, TypeState1)))
+            end
     end.
+
+is_numeric(Type) ->
+    Type =:= {tcon, ['Int'], []} orelse Type =:= {tcon, ['Float'], []}.
 
 %% Report §3.10: a variable with the equality restriction passes it to the
 %% variables the type it is bound to holds (equality_variables/2), so that
@@ -684,30 +718,21 @@ format_pair(Expected, Actual, Taken, TypeState) ->
 %% binding the mismatch is (report §11.5).
 -spec format_pair(type(), type(), [string()], [id()], type_state()) -> {string(), string()}.
 format_pair(Expected, Actual, Taken, Kept, TypeState) ->
-    [ExpectedText, ActualText] = format_together([Expected, Actual], Taken, Kept, TypeState),
-    {ExpectedText, ActualText}.
-
-%% Report §11.5: the type Type, which stands in Expected, as format_pair/4
-%% prints it there, for the help beside the message that shows the pair.
--spec format_beside_pair(type(), type(), type(), type_state()) -> string().
-format_beside_pair(Type, Expected, Actual, TypeState) ->
-    lists:last(format_together([Expected, Actual, Type], [], [], TypeState)).
-
-%% Types printed together, a variable's name one in all. The first two are
-%% the pair, in which a function's own effect variable is lone or not.
-format_together(Types, Taken, Kept, TypeState) ->
-    Substituted = [substitute(Type, TypeState) || Type <- Types],
-    Counts = lists:foldl(fun count_variables/2, #{}, lists:sublist(Substituted, 2)),
+    {ttuple, [SubstitutedExpected, SubstitutedActual]} = Substituted =
+        substitute({ttuple, [Expected, Actual]}, TypeState),
+    Counts = count_variables(Substituted, #{}),
     Unmarked = unmarked(TypeState),
     Elides = fun(Id) -> Unmarked(Id) andalso not lists:member(Id, Kept) end,
-    Elided = [elided_own_effect(Type, Counts, Elides, TypeState) || Type <- Substituted],
-    EffectOnly = effect_only_variables({ttuple, Elided}, TypeState),
+    {ttuple, [ElidedExpected, ElidedActual]} = Elided =
+        {ttuple, [elided_own_effect(SubstitutedExpected, Counts, Elides, TypeState),
+                  elided_own_effect(SubstitutedActual, Counts, Elides, TypeState)]},
+    EffectOnly = effect_only_variables(Elided, TypeState),
     Names = #variable_names{effect_only = EffectOnly, taken = Taken,
                             claimed = maps:merge(in_scope(TypeState),
-                                                 claimed({ttuple, Elided}, TypeState))},
-    {Texts, _} = lists:mapfoldl(fun(Type, Acc) -> format_type(Type, TypeState, Acc) end, Names,
-                                Elided),
-    [lists:flatten(Text) || Text <- Texts].
+                                                 claimed(Elided, TypeState))},
+    {ExpectedText, Names1} = format_type(ElidedExpected, TypeState, Names),
+    {ActualText, _} = format_type(ElidedActual, TypeState, Names1),
+    {lists:flatten(ExpectedText), lists:flatten(ActualText)}.
 
 %% Report §11.5: the names Scheme's declaration gives its variables, by the
 %% ids of the variables of Instance, an instance of the scheme's type, that

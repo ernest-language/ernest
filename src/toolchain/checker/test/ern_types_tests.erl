@@ -89,6 +89,30 @@ instantiate_copies_restrictions_test() ->
     ?assertEqual(FirstId, SecondId),
     ?assertEqual([equality], ern_types:restrictions(FirstId, TypeState3)).
 
+%% report §11.5: the type of an integer literal while its Float is tried is
+%% bound by Int and Float alone, alike once another variable is tied to it:
+%% no other type, no function that receives nothing, and no variable of an
+%% annotation, which means every type (§3.9)
+fresh_number_test() ->
+    Float = {tcon, ['Float'], []},
+    {Number, TypeState} = ern_types:fresh_number([], ern_types:enter(ern_types:new())),
+    {Tied, TypeState1} = ern_types:fresh(TypeState),
+    {Named, TypeState2} = ern_types:fresh_named(a, unify_ok(Tied, Number, TypeState1)),
+    [begin
+         ?assertMatch({ok, _}, ern_types:unify(Type, int(), TypeState2)),
+         ?assertMatch({ok, _}, ern_types:unify(Float, Type, TypeState2)),
+         ?assertMatch({error, {mismatch, _, _}}, ern_types:unify(Type, bool(), TypeState2)),
+         ?assertMatch({error, {mismatch, _, _}}, ern_types:unify(list(int()), Type, TypeState2)),
+         ?assertMatch({error, {mismatch, _, _}}, ern_types:unify(Type, Named, TypeState2)),
+         ?assertMatch({error, {mismatch, _, _}}, ern_types:unify(Named, Type, TypeState2)),
+         ?assertMatch({error, {none_vs_mailbox, _}}, ern_types:unify(Type, none, TypeState2)),
+         %% one literal has one type, which no definition around it is
+         %% generalized over
+         ?assertMatch(#scheme{quantified = []},
+                      ern_types:generalize({tfn, [Type], none, Type},
+                                           ern_types:leave(TypeState2)))
+     end || Type <- [Number, Tied]].
+
 %% report §3.9, §6.1, §11.5: a function's own effect variable that occurs
 %% nowhere else is none, in a result's function type too; one within a
 %% parameter's type stays, since none would refuse a function with a

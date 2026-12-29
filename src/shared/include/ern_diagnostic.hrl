@@ -9,7 +9,8 @@
                      nearest_help = undefined, near_name_help = undefined,
                      uncompared = undefined, lowercase_module = undefined,
                      found_nowhere = undefined, unequal = undefined, misplaced_use = false,
-                     use_target = undefined, target_name = undefined}).
+                     use_target = undefined, target_name = undefined,
+                     int_against_float = false}).
 %% span: ern_diagnostic:span(), the primary span.
 %% code: ern_error_code:code(), the error code, one of Appendix I's, the
 %%   quoted atom spelled as the appendix spells it, `'no-equality'`, which
@@ -97,6 +98,12 @@
 %%   gives an unknown type written unqualified, for the shell to answer
 %%   with the `:load` of the module that stands there or declares it
 %%   (§11.2, ern_shell:unloaded/2); `undefined` for every other failure.
+%% int_against_float: true of a mismatch whose types part at an Int and a
+%%   Float, in either order, and `float_found` where the Float stands where
+%%   an Int is expected and no conversion mends it, `%` on a Float among
+%%   them. The checker infers the definition of either again to find the
+%%   integer literal that is the cause, which it holds here meanwhile
+%%   (§11.5, ern_typecheck:literals_named/3); false for every other failure.
 
 %% Where a constructor's field's name stands, kind `field`; or where its
 %% first argument would stand and could be a field's name or a value,
