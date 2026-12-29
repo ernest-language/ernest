@@ -22,99 +22,16 @@ entry that decided it; how it came to be is the log's.
 
 ## Where we are
 
-**Ernest 0.17.1 is the last release**, of 2026-12-27, a patch of 0.17.0 of the same day, and the
-checkout works toward 0.18.0. The tag is `v0.17.1` at `983aa70a`, published on GitHub with its
-archive (the log's *Ernest 0.17.1*). Ernest stays at 0.x, with no promise of stability, and 1.0
-has no date (the log's *Ernest Stays at 0.x*).
+**Ernest 0.17.2 is the last release**, of 2026-12-29, a patch of 0.17.1, and the checkout works
+toward 0.18.0. The tag is `v0.17.2` at `45935b1d`, published on GitHub with its archive (the
+log's *Ernest 0.17.2*). Ernest stays at 0.x, with no promise of stability, and 1.0 has no date
+(the log's *Ernest Stays at 0.x*).
 
-ernest-lang.org shows 0.17.1's site and runs 0.17.1 in the visitor's shell, its server
-ernest-httpd 0.8.0 on Ernest 0.17.1, since 2026-12-28 (the log's *The Site on Ernest 0.17.1*).
-Its packages' pages are those of the five releases on 0.17.
+ernest-lang.org shows 0.17.2's site and runs 0.17.2 in the visitor's shell since 2026-12-29. Its
+server is ernest-httpd 0.8.0 on Ernest 0.17.1 (the log's *Ernest 0.17.2*). Its packages' pages
+are those of the five releases on 0.17.
 
 ---
-
-## Milestone 0.17.2 (a patch of what the projects meet on 0.17)
-
-What the projects meet as they release on 0.17, where a patch may change it: no library's
-listing, no type of the standard library's, not the form's version and not the protocol's
-(§12.5).
-
-- **395. A discarded test result's help says what to write** (#157). Built (the log's *Five Helps
-  That Say What to Write, Built*).
-- **387. Where a release's digest stands** (#156). Built (the log's *The Library's Sentences and
-  the Guides, Built*).
-- **388. `ern install` names the command that opens a checkout's files** (#149). Built (the log's
-  *What the Installation Says, Built*).
-- **396. A package with no name is held against no other** (#158). Built (the log's *What the
-  Installation Says, Built*).
-- **397. `make install` over a link left behind.** Built (the log's *What the Installation Says,
-  Built*).
-- **389. `each` names `forEach`** (#147). Built (the log's *Five Helps That Say What to Write,
-  Built*).
-- **390. A misplaced compiled module's refusal names its path** (#148). Built (the log's *What
-  the Installation Says, Built*).
-- **391. The words of `shallow-heading`** (#150). Built (the log's *Five Helps That Say What to
-  Write, Built*).
-- **392. Where a file of data stands** (#152). Built (the log's *A Package's Example and Its
-  Pages, Built*).
-- **398. The advice where a package's example is built** (#159). Built (the log's *A Package's
-  Example and Its Pages, Built*).
-- **399. A package's own examples in the guide** (#160). Built (the log's *A Package's Example
-  and Its Pages, Built*).
-- **402. A failed `Test.equal` says which element differs** (#164). Built (the log's *A Failed
-  `Test.equal` Names the Element, Built*).
-- **400. What a failed `Fs.write` leaves** (#161). Built (the log's *The Library's Sentences and
-  the Guides, Built*).
-- **401. A reset over TLS** (#169). Built (the log's *The Library's Sentences and the Guides,
-  Built*).
-- **403. `split` and `splitOnce` say "as whole graphemes"** (#162). Built (the log's *The
-  Library's Sentences and the Guides, Built*).
-- **404. A part of a `Bytes` keeps the whole** (#165). Built (the log's *The Library's Sentences
-  and the Guides, Built*).
-- **405. A deadline over several reads** (#168). Built (the log's *The Library's Sentences and
-  the Guides, Built*).
-- **408. A socket has no end of its sending side alone** (#170). Built (the log's *The Library's
-  Sentences and the Guides, Built*).
-- **410. The page of the releases nears the server's bound.** Built (the log's *A Page for Each
-  Release, Built*).
-- **411. `ern` starts through a link to its directory** (#199). Built (the log's *What the
-  Installation Says, Built*).
-- **412. The help for a call in a `receive`'s guard** (#181). Built (the log's *Five Helps That
-  Say What to Write, Built*).
-- **413. A mismatch over an integer literal says what to write** (#189). Built (the log's *Five
-  Helps That Say What to Write, Built*).
-- **414. The refusal of one application held twice names a remedy** (#196). Built (the log's
-  *What the Installation Says, Built*).
-- **415. `ern install` says that it replaced a package of the same version** (#190). Built (the
-  log's *What the Installation Says, Built*).
-- **416. Where a page lists a type's constructors** (#192). Built (the log's *A Package's Example
-  and Its Pages, Built*).
-- **417. A long signature on a manual page** (#193). Built (the log's *A Package's Example and
-  Its Pages, Built*).
-- **418. What a failed handshake leaves to ask** (#171, #179). Built (the log's *The Library's
-  Sentences and the Guides, Built*).
-- **419. What a program that `Os` starts takes with it, and what outlives it** (#174, #184).
-  Built (the log's *The Library's Sentences and the Guides, Built*).
-- **420. The wait after a write that timed out** (#176). Built (the log's *The Library's
-  Sentences and the Guides, Built*).
-- **421. How a server reads its limit of open files** (#185). Built (the log's *The Library's
-  Sentences and the Guides, Built*).
-- **422. Stopping a process that may have ended** (#182). Built (the log's *The Library's
-  Sentences and the Guides, Built*).
-- **423. A `<-` block whose steps fail with different types** (#178). Built (the log's *The
-  Library's Sentences and the Guides, Built*).
-- **424. Memory a foreign value holds** (#188). Built (the log's *The Library's Sentences and the
-  Guides, Built*).
-- **425. `Path.from` reads no `..` away** (#183). Built (the log's *The Library's Sentences and
-  the Guides, Built*).
-- **426. Comparing two values of an abstract type in a test** (#191). Built (the log's *The
-  Library's Sentences and the Guides, Built*).
-- **427. How a temporary directory is removed** (#194). Built (the log's *The Library's Sentences
-  and the Guides, Built*).
-- **428. Text the host answers as a list** (#187). Built (the log's *The Library's Sentences and
-  the Guides, Built*).
-- **429. A package's old address on the site** (#195). Built (the log's *The Library's Sentences
-  and the Guides, Built*).
 
 ## Milestone 0.18.0 (the map's square, a block's place, a package's archive)
 
