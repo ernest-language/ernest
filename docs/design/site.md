@@ -51,7 +51,7 @@ The site's files as served.
     /assets/js/                     xterm.js, its fit addon, site.<digest>.js
     /assets/img/icons/              the Lucide icons and their LICENSE
     /assets/img/icons.<digest>.svg  the same icons, one symbol each
-    /assets/img/cube.webp           the Examples door's cube, its frames
+    /assets/img/cube.webp           the cube before Packages, its frames
     /assets/img/packages/           each package's icon, <project>.png
     /assets/<logo>                  the logos the site shows, at their paths in assets/
 
@@ -107,15 +107,15 @@ The log's *The Generator's First Stage*, *The Generator's Second Stage* and *The
 - Under the opening's text, at its left edge, stands the example's button, "Try it", alone, the page's one action and its one strong color. It is the counter's Paste made prominent, and its label never changes. The counter's block shows Copy alone. The button puts the example's code into the shell, opening the panel and starting a session where needed, and the code waits there for Enter.
 - On a phone the button stands above the list. It opens `/shell/` with the code waiting, and without the script it is a link to `/shell/`.
 - After the example stand four doors of one weight, each with its request. In this order they are Tour, "Show me the language."; Guide, "Help me write programs."; Examples, "Show me programs."; and Install, "Put it on my machine." The first three are ways to read of Ernest, and Install is the step after them. It shows no command to copy, since Ernest needs OTP 29 first, which the Install page says. On a phone a door's sentence stands under its name, its arrow at the right.
-- The Examples door's icon is a cube of dots that turns, there and back without end, at the other icons' size. It is `cube.webp`, 46 transparent frames side by side, which the stylesheet steps through and gives a green of the theme's. For a visitor who asks for less motion it stands still.
 - Why is the link in the sentence that ends the opening's first paragraph, "Why Ernest".
 - Deployment is reached from Install, the guide, the tour, Why, the questions and the footer, never from the homepage's body.
 
-The log's *The Site's Look, by Hand*, *The README Recut*, *The Site's Proposal Read*, *The Homepage and the Shell's Editing Planned* and *The Homepage Built* argue the homepage. So do the log's *A Cube on the Examples Row*, *A Line Above the Homepage's Heading*, *The Homepage's Proposal Read*, *An Install Row on the Homepage*, *The Homepage Shows a Refused Send* and *The Claims and the Examples, Read Again*.
+The log's *The Site's Look, by Hand*, *The README Recut*, *The Site's Proposal Read*, *The Homepage and the Shell's Editing Planned* and *The Homepage Built* argue the homepage. So do the log's *A Line Above the Homepage's Heading*, *The Homepage's Proposal Read*, *An Install Row on the Homepage*, *The Homepage Shows a Refused Send* and *The Claims and the Examples, Read Again*.
 
 ## Every page
 
 - The header holds Why, Tour, Guide, Report, Library, Packages, Shell, Install, and Source, the GitHub link. Library is what comes with Ernest, and Packages what a program takes besides. The terminal is labeled Shell, as `ern shell` names it. Under 56.25em, 900 px, the gaps between them close up, so that the links and the panel's button stand on one line down to the width where the menu folds.
+- Before Packages in the header, and in the phone's menu, a cube of dots turns, there and back without end, at the icons' size. It is `cube.webp`, 46 transparent frames side by side, which the stylesheet steps through and gives a green of the theme's. The stylesheet alone puts it there. For a visitor who asks for less motion it stands still.
 - There is one footer, the homepage's too, in two lines. The first holds the rooms the header leaves out: Examples, the questions, Deployment and Releases.
 - The second holds the page: "This page:" and its source file's path in the repository, with its last commit date at the tag, which the checkout's `git log` gives, since an export has no history. Then come the version the site is built from, "0BSD license", "Report a defect" for the issues, and "Built and served by Ernest programs". In that last text "Built" links to the generator and "served" to ernest-httpd.
 - A package's module's page names its source in the package's repository, at the release's tag. The path is the one in the last line of the page `ern doc` wrote, linked to the file on GitHub, then "of" and the project and the tag: "src/epx/gc.ern of ernest-epx v0.5.0". It gives no date, since the export holds no history of the package. "Report a defect" stays Ernest's.
@@ -123,7 +123,7 @@ The log's *The Site's Look, by Hand*, *The README Recut*, *The Site's Proposal R
 - On a narrow screen the header is the stoat with "Ernest" and a `<details>` menu holding its links, folded as the contents list is, by the browser and no script.
 - Each page has a title, a one-line description and `ernest-social-light.png` as the image a shared link shows. The description is the page's first sentence, which ends where `tools/sentence.ern` says, as the documents' listing of sentences reads it. A label that opens its paragraph, `**Note.**`, is passed over. Three kinds of page take their description elsewhere. A tour chapter takes its line from the book's opening. A library's contents page and a package's take their heading. For the homepage and the shell's page the generator states the sentence.
 
-The log's *The Pages Read Against the Principles*, *The Site's Proposal Read*, *Projects Becomes Packages* and *The Claims and the Examples, Read Again* argue it.
+The log's *The Pages Read Against the Principles*, *The Site's Proposal Read*, *Projects Becomes Packages*, *The Claims and the Examples, Read Again*, *A Cube on the Examples Row* and *The Cube Moves to Packages* argue it.
 
 ## The other pages
 
@@ -158,7 +158,7 @@ The log's *Projects, a Page of Their Own*, *Projects Becomes Packages*, *A Form 
 - No inline script, since the server's `Content-Security-Policy` allows only its own scripts (*The deployment*). No inline style in the site's own pages; the policy allows inline style, which xterm.js sets.
 - System sans-serif for prose, system monospace for code and the terminal.
 - The browser's light or dark preference. Neutral backgrounds, dark text, and one accent color for links, active navigation and focus. The logo's brown and cream are for warmth, not on every control.
-- Thin rules between sections. No cards, shadows, oversized panels or decorative illustration, but for the Examples door's cube (*The homepage*).
+- Thin rules between sections. No cards, shadows, oversized panels or decorative illustration, but for the cube before Packages (*Every page*).
 - A page prints its text alone, in black: no header, footer, sidebar or control of the script's, and no panel or notice. With the panel open it prints as with the panel closed.
 - Prose is 70 to 80 characters wide, code and the terminal wider. A block of code scrolls sideways, but for the homepage's session, which wraps. A long word or run of inline code breaks where it would leave its line. So no page scrolls sideways on a phone. A narrow contents sidebar stands on a desktop. On a phone it is a list folded under the label "On this page", above the page's title, which one tap opens. The stylesheet alone folds it, so no script moves the page as it loads; a browser without `::details-content` folds it on a desktop too, under its label.
 - Keyboard focus is visible.
@@ -205,7 +205,7 @@ The log's *The Generator's First Stage*, *The Generator's Third Stage*, *The Sta
 
 - The HTML is written to be read, by hand in a template and by the generator in a page alike, so that a page's source reads as its template does. Each block element stands on a line of its own, indented four spaces a level, as `docs/code_style.md`'s *Every language* says of every file. Inline content stays on its block's line, a paragraph one line however long. A `<pre>` begins at its line's indentation and holds its body as shown, from the line's start.
 - HTML5 as written today: lower case, every attribute quoted with `"`, no `/>` on a void element, and every end tag written, `</p>` and `</li>` among them. A plain token's escape leaves `'`, which an attribute quoted so holds.
-- An icon but the Examples door's cube is one line, a `<use>` of its symbol in the icons' file, `{{icons}}#name` in a template, which the generator gathers from the icon files as it writes the site. `site/root/` holds the icon files alone.
+- An icon but the cube before Packages is one line, a `<use>` of its symbol in the icons' file, `{{icons}}#name` in a template, which the generator gathers from the icon files as it writes the site. `site/root/` holds the icon files alone.
 - The stylesheet lays out with flex and grid and their gaps, so the whitespace between elements never shows.
 - No control the script works stands in the HTML. The script makes Copy, Paste and Load, a transcript's Paste for each input, a package's Copy, the example's button and the panel's toggle, and a page without the script shows none. The HTML holds what the generator decided, and the script reads it: a block's `data-shell="paste"` or `"load"`, a signature's `data-tools="none"`, a package's entry, `data-entry`, and `home.html`'s own `data-shell="start"` for the example's button.
 - A template is a flat token file, cut at its tokens once and joined with the values. There is no templating language.

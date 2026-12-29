@@ -268,6 +268,37 @@ button:disabled {
     text-decoration: none;
 }
 
+/* The cube before Packages: 46 frames side by side, which mask a green of
+   the theme's. It turns there and back without end, and stands still for a
+   visitor who asks for less motion. */
+.site-header nav a[href="/packages/"]::before {
+    content: "";
+    display: inline-block;
+    width: 1.05em;
+    height: 1.05em;
+    margin-right: .35em;
+    vertical-align: -.15em;
+    background: #0b6b1f;
+    mask: url("/assets/img/cube.webp") 44.4444% 0 / 4600% 100% no-repeat;
+}
+
+@media (prefers-color-scheme: dark) {
+    .site-header nav a[href="/packages/"]::before {
+        background: #4dff5a;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .site-header nav a[href="/packages/"]::before {
+        animation: cube 3.22s steps(46, jump-none) infinite alternate;
+    }
+}
+
+@keyframes cube {
+    from { mask-position: 0 0; }
+    to { mask-position: 100% 0; }
+}
+
 /* The shell panel's two buttons, beside and below. */
 .panel-toggle {
     display: inline-flex;
@@ -487,31 +518,6 @@ main:has(> .home-intro) {
 
 .door span {
     color: var(--muted);
-}
-
-/* The Examples door's cube: 46 frames side by side, which mask a green of
-   the theme's. It turns there and back without end, and stands still for a
-   visitor who asks for less motion. */
-.cube {
-    background: #0b6b1f;
-    mask: url("/assets/img/cube.webp") 44.4444% 0 / 4600% 100% no-repeat;
-}
-
-@media (prefers-color-scheme: dark) {
-    .cube {
-        background: #4dff5a;
-    }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .cube {
-        animation: cube 3.22s steps(46, jump-none) infinite alternate;
-    }
-}
-
-@keyframes cube {
-    from { mask-position: 0 0; }
-    to { mask-position: 100% 0; }
 }
 
 
