@@ -6,6 +6,10 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 What changed:
 
+### The compiler and the shell
+
+- A tuple whose integer literals fixed a type where a `Float` follows named in the help, ``help: `#(0, 0)` fixes the type as #(Int, Int): write `#(0.0, 0)` `` for `List.foldLeft(floats, #(0, 0), fn(#(sum, count), x) = #(sum + x, count + 1))`. The help said at most where the types differ. And `0.0` is advised no more where an operator of the refused expression, such as `%`, would refuse it: §11.5.
+
 ### The library
 
 - `Io.Error` gaining `Truncated`, which `Io.errorText` writes `truncated`. A read of a socket over TLS answers `Left(Truncated)` where the connection ended without the far end's closing alert, as when someone on the network cut it, where it answered `Left(Closed)`. A read's `Left(Closed)` over TLS now says that every byte the far end sent before its alert was read. Some clients never send the alert, `wget` among them, so a server that takes `Left(Closed)` for the ordinary end of a connection takes `Left(Truncated)` for one too. A match on `Io.Error` that names each constructor names this one: Appendix E.1, E.18.

@@ -7967,26 +7967,26 @@ called_on(Call, Expr) ->
 %% `Int.toFloat` is called on any other, as on a literal that is no Float's
 %% value.
 to_float_help(Expr, Env) ->
-    case as_float_help(Expr) of
+    case as_float(Expr) of
         undefined ->
             called_on(ern_namespace:text(code_name("name", ['Int'], toFloat, Env)), Expr);
-        Help ->
-            Help
+        Float ->
+            "write `" ++ Float ++ "`"
     end.
 
-%% Report §11.5: the help that writes the expression Expr, an integer
-%% literal, as the Float it equals; undefined where it is no such literal
-%% or where no Float equals it.
-as_float_help(#e_literal{kind = int, value = Value}) ->
-    float_literal_help(Value);
-as_float_help(#e_negation{expr = #e_literal{kind = int, value = Value}}) ->
-    float_literal_help(-Value);
-as_float_help(_Expr) ->
+%% Report §11.5: the text of the Float that the expression Expr, an integer
+%% literal, equals; undefined where it is no such literal or where no Float
+%% equals it.
+as_float(#e_literal{kind = int, value = Value}) ->
+    equal_float(Value);
+as_float(#e_negation{expr = #e_literal{kind = int, value = Value}}) ->
+    equal_float(-Value);
+as_float(_Expr) ->
     undefined.
 
-float_literal_help(Value) when Value =:= trunc(Value / 1) ->
-    "write `" ++ ern_literal:float_text(float(Value)) ++ "`";
-float_literal_help(_Value) ->
+equal_float(Value) when Value =:= trunc(Value / 1) ->
+    ern_literal:float_text(float(Value));
+equal_float(_Value) ->
     undefined.
 
 %% Report §11.5: where a String is expected of an expression of the type
@@ -10687,13 +10687,13 @@ check_field_pattern(#field_pattern{span = FieldSpan, name = FieldName,
 %% integer literal where a Float is has the help that writes it as the
 %% Float it is.
 pattern_rule(Text, Bound, Pattern, Expected, #env{type_state = TypeState}) ->
-    Help = case {Pattern, ern_types:resolve(Expected, TypeState)} of
-               {#p_literal{kind = int, value = Value}, ?FLOAT} -> float_literal_help(Value);
-               _ -> undefined
-           end,
-    case Help of
+    Float = case {Pattern, ern_types:resolve(Expected, TypeState)} of
+                {#p_literal{kind = int, value = Value}, ?FLOAT} -> equal_float(Value);
+                _ -> undefined
+            end,
+    case Float of
         undefined -> {pattern, Text, Bound};
-        _ -> {help, Text, Help}
+        _ -> {help, Text, "write `" ++ Float ++ "`"}
     end.
 
 %% Report §5.9: an alternative after the first, of its type and binding its
@@ -12119,8 +12119,8 @@ bound(Expected, Actual, #env{type_state = TypeState} = Env) ->
 %% the expected type, which a help writes before any other where a function
 %% that receives is found (annotated_help/5), and in {beside, Rule, Given},
 %% the expressions that may have fixed the expected type, each with the type
-%% it was checked at, of which a help names an integer literal
-%% (literal_help/4).
+%% it was checked at, of which a help names an integer literal or a tuple
+%% that holds one (literal_help/5).
 unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = Env, Rule,
          Origin) ->
     {RuleText, RuleHelp, Taken, Named} = rule_parts(Rule),
@@ -12146,7 +12146,7 @@ unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = E
             Printing = ern_types:named_as_declared(Named, TypeState),
             Help = case annotated_help(annotated(Rule), Reason, Expected, Actual, Env) of
                        undefined when RuleHelp =:= undefined ->
-                           case literal_help(given(Rule), Expected, Actual, Env) of
+                           case literal_help(given(Rule), Expected, Actual, Printing, Env) of
                                undefined -> mismatch_help(Reason, found(Rule), Expected, Actual,
                                                           Printing, Env);
                                LiteralHelp -> LiteralHelp
@@ -12232,19 +12232,26 @@ rigid_help(Rigid, TypeState) ->
     end.
 
 %% Report §11.5: the help of a mismatch that goes away once an integer
-%% literal is written as the Float it equals: the literal is the first of
-%% the expressions Given to fix a type variable of Expected, as it stands or
-%% as an element of a list or a tuple written there. Undefined where no
-%% literal does, or where no Float equals it.
-literal_help([], _Expected, _Actual, _Env) ->
+%% literal, or some of those a tuple holds, are written as the Floats they
+%% equal: the literal or the tuple is the first of the expressions Given to
+%% fix a type variable of Expected, as it stands or as an element of a list
+%% or a tuple written there. Its type is printed as the message prints it,
+%% under Printing. Undefined where no literal so written mends the mismatch.
+literal_help([], _Expected, _Actual, _Printing, _Env) ->
     undefined;
-literal_help(Given, Expected, Actual, Env) ->
+literal_help(Given, Expected, Actual, Printing, Env) ->
     Parts = lists:append([given_parts(Type, Expr) || {Expr, Type} <- Given]),
     Variables = ern_types:free_variables(Expected, ern_types:new()),
-    case [Help || Id <- Variables, Help <- fixing_literal_help(Id, Parts),
-                  is_float_mending(Id, Expected, Actual, Env)] of
-        [Help | _] -> Help;
-        [] -> undefined
+    Unrefused = without_refused(Env),
+    case [{Id, Expr, Written} || Id <- Variables, {ok, Expr} <- [fixing_part(Id, Parts)],
+                                 {ok, Written} <- [mended(Id, Expr, Expected, Actual,
+                                                          Unrefused)]] of
+        [{Id, Expr, Written} | _] ->
+            "`" ++ fixing_text(Expr, {tvar, Id}, Env#env.type_state) ++ "` fixes the type as "
+                ++ ern_types:format_beside_pair({tvar, Id}, Expected, Actual, Printing)
+                ++ ": write `" ++ Written ++ "`";
+        [] ->
+            undefined
     end.
 
 %% An expression checked at a type, taken apart as far as a list or a tuple
@@ -12257,27 +12264,97 @@ given_parts({ttuple, Types}, #e_tuple{elements = Elements})
 given_parts(Type, Expr) ->
     [{Type, Expr}].
 
-%% The help that writes as a Float the first of Parts whose type names the
-%% variable Id, where that part is a literal some Float equals.
-fixing_literal_help(Id, Parts) ->
+%% The first of Parts whose type names the variable Id, which fixed it,
+%% where that type is the variable alone.
+fixing_part(Id, Parts) ->
     case lists:dropwhile(fun({Type, _}) -> not is_naming(Id, Type) end, Parts) of
-        [{{tvar, Id}, Literal} | _] ->
-            ["`" ++ ern_ast:help_text(Literal) ++ "` fixes the type as Int: " ++ Help
-             || Help <- [as_float_help(Literal)], Help =/= undefined];
-        _ ->
-            []
+        [{{tvar, Id}, Expr} | _] -> {ok, Expr};
+        _ -> none
     end.
 
 is_naming(Id, Type) ->
     ern_types:replace_variables(Type, #{Id => ?FLOAT}) =/= Type.
 
-%% Whether the expected type fits the found one once its variable Id is
-%% Float, no annotation's variable bound by it (report §3.9).
-is_float_mending(Id, Expected, Actual, #env{type_state = TypeState, rigid = Rigid}) ->
-    Mended = ern_types:replace_variables(Expected, #{Id => ?FLOAT}),
-    case ern_types:unify(Mended, Actual, TypeState) of
-        {ok, TypeState1} -> rigid_kept(Rigid, TypeState1);
-        {error, _} -> false
+%% Env without the deferred checks that are refused as they stand: such an
+%% error is its own, whatever a literal is written as.
+without_refused(#env{deferred = Deferred} = Env) ->
+    IsUnrefused = fun(Item) ->
+                      try solve_one(Item, Env) of
+                          _ -> true
+                      catch
+                          throw:_ -> false
+                      end
+                  end,
+    Env#env{deferred = lists:filter(IsUnrefused, Deferred)}.
+
+%% Report §11.5: the text of the expression Expr, which fixed the variable
+%% Id, with the Floats under which Actual fits Expected, or error where
+%% none make it fit. Each integer literal some Float equals has a variable
+%% for its type, which the two types and the operators then fix, and which
+%% is Int, as the literal is written, wherever that fits.
+mended(Id, Expr, Expected, Actual, #env{type_state = TypeState} = Env) ->
+    {Opened, {Literals, TypeState1}} = opened(Expr, {tvar, Id}, {[], TypeState}),
+    Fitted = fitted(ern_types:replace_variables(Expected, #{Id => Opened}), Actual,
+                    Env#env{type_state = TypeState1}),
+    case lists:foldr(fun literal_fitted/2, Fitted, Literals) of
+        {ok, #env{type_state = TypeState2}} -> {ok, fixing_text(Expr, Opened, TypeState2)};
+        error -> error
+    end.
+
+%% The type Type of the expression Expr with a fresh variable for each
+%% integer literal that some Float equals, Expr itself or one in the tuples
+%% written there, and Literals with those variables, the last one first.
+opened(#e_tuple{elements = Elements}, Type, {_, TypeState} = Opening) ->
+    {ttuple, Types} = ern_types:resolve(Type, TypeState),
+    {Opened, Opening1} = lists:mapfoldl(fun({Element, ElementType}, Acc) ->
+                                            opened(Element, ElementType, Acc)
+                                        end, Opening, lists:zip(Elements, Types)),
+    {{ttuple, Opened}, Opening1};
+opened(Expr, Type, {Literals, TypeState} = Opening) ->
+    case as_float(Expr) of
+        undefined ->
+            {Type, Opening};
+        _ ->
+            {Literal, TypeState1} = ern_types:fresh(TypeState),
+            {Literal, {[Literal | Literals], TypeState1}}
+    end.
+
+literal_fitted(_Literal, error) ->
+    error;
+literal_fitted(Literal, {ok, Env}) ->
+    case fitted(Literal, ?INT, Env) of
+        {ok, Env1} -> {ok, Env1};
+        error -> fitted(Literal, ?FLOAT, Env)
+    end.
+
+%% Env where Actual fits Expected, no annotation's variable bound by it
+%% (report §3.9) and no deferred check it settles refused, or error.
+fitted(Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = Env) ->
+    case ern_types:unify(Expected, Actual, TypeState) of
+        {ok, TypeState1} ->
+            try rigid_kept(Rigid, TypeState1) andalso solved(Env#env{type_state = TypeState1}) of
+                false -> error;
+                Env1 -> {ok, Env1}
+            catch
+                throw:_ -> error
+            end;
+        {error, _} ->
+            error
+    end.
+
+%% Report §11.5: Expr, of the type Type, as the help writes it: a tuple with
+%% its parts, an integer literal whose type is Float as the Float it equals,
+%% and any other part as a call's argument is written.
+fixing_text(#e_tuple{elements = Elements}, Type, TypeState) ->
+    {ttuple, Types} = ern_types:resolve(Type, TypeState),
+    Texts = lists:zipwith(fun(Element, ElementType) ->
+                              fixing_text(Element, ElementType, TypeState)
+                          end, Elements, Types),
+    "#(" ++ lists:append(lists:join(", ", Texts)) ++ ")";
+fixing_text(Expr, Type, TypeState) ->
+    case {as_float(Expr), ern_types:resolve(Type, TypeState)} of
+        {Float, ?FLOAT} when Float =/= undefined -> Float;
+        _ -> ern_ast:help_text(Expr)
     end.
 
 %% Report §11.5: a mismatch's help line, the part in which the types

@@ -95,12 +95,8 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   ends the limit.
 - **438. What `Json.parse` holds.** Built (the log's *What `Json.parse` Holds, Mended*). It gets no
   limit.
-- **439. The help for `0.0` in a fold that begins with a tuple.**
-  `List.foldLeft(floats, #(0, 0), fn(#(sum, count), x) = #(sum + x, count + 1))` is refused, and the
-  message shows `#(Int, Int)` and `#(a, Int)` with no help. Item 413's help comes where the literal
-  stands for a type variable that the function's type writes, and here the variable stands for the
-  tuple (§11.5). The help is to come where the literal stands inside such a tuple too, and §11.5's
-  sentence then says so.
+- **439. The help for `0.0` in a fold that begins with a tuple.** Built (the log's *A Tuple That
+  Fixed the Type*).
 
 ## Milestone 0.19.0 (the map's square)
 

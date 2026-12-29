@@ -4630,6 +4630,23 @@ example.ern:1:57: [type-mismatch] the argument does not fit List.foldLeft: expec
   | = help: `0` fixes the type as Int: write `0.0`
 ```
 
+### `type-mismatch`: An argument at a type a tuple's integer literals fixed (§5.2, §11.5)
+
+```ernest-rejected
+fn sumAndCount(xs : List(Float)) : #(Float, Int) =
+    List.foldLeft(xs, #(0, 0), fn(#(sum, count), x) = #(sum + x, count + 1))
+```
+
+```console
+$ ern build example.ern
+example.ern:2:32: [type-mismatch] the argument does not fit List.foldLeft: expected (#(Int, Int), Float) -> #(Int, Int), found (#(a, Int), a) -> #(b, Int)
+1 | fn sumAndCount(xs : List(Float)) : #(Float, Int) =
+2 |     List.foldLeft(xs, #(0, 0), fn(#(sum, count), x) = #(sum + x, count + 1))
+  |     ------------- List.foldLeft : (List(a), b, (b, a) -> b receiving e) -> b receiving e
+  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | = help: `#(0, 0)` fixes the type as #(Int, Int): write `#(0.0, 0)`
+```
+
 ### `type-mismatch`: A lambda whose value is discarded where `Unit` is expected (§5.2, §5.4, §11.5)
 
 ```ernest-rejected
