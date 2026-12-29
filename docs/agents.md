@@ -12,6 +12,14 @@ A cold reading is given only the sentences, and is asked whether each one decide
 
 Agents whose work is bound by the processor run one at a time, and each runs its programs one after another. Such work is a race's probe, a run under a sanitizer, a load test or a run whose time is measured. Side by side is for work that waits or reads, a test that fails by running out its deadline among it. The brief sorts the agent's runs into the two kinds and names the kind of each. A session reads the machine's load before it starts an agent bound by the processor. A load another session makes is said to the user, who says whether the agent waits.
 
+A run that fuzzes, or that breaks the code on purpose, has a cap on its memory and a limit on its time, since a defect may fill the machine. The brief gives its agent the command, with the seconds the run needs:
+
+```sh
+systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 timeout 300 <command>
+```
+
+The kernel then kills that run alone, which ends with status 137, and `timeout` ends the run's node too, with status 124. The timeout of a script that starts the run through a shell ends only the shell, and the node runs on.
+
 An agent follows `CLAUDE.md`, and its brief tells it in one line to leave untracked files alone and says which style document it reads first, as `CLAUDE.md`'s *Read when the job starts* has it. A review's reader follows its brief instead, which stands in place of `CLAUDE.md` as [`reviews/full.md`](reviews/full.md)'s *How it runs* says.
 
 ## An agent's report
