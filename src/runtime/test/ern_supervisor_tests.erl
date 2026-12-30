@@ -153,6 +153,55 @@ restart_asked_for_is_no_fault_test() ->
         " receive { _ -> reports(n + 1) | after 0 -> n }\n"),
     ?assertEqual(<<"1\n">>, Output).
 
+%% report §6.9, §6.10, Appendix E.22: a child that moved to new code is back
+%% on the code it started with once its supervisor has restarted it for a
+%% sibling's fault, with no fault of its own. Under OneForAll the child
+%% answers 1, as before its move
+sibling_fault_undoes_a_move_test() ->
+    ?assertEqual(<<"1 2 Restarted 1\n">>, answers_of_a_moved_child("OneForAll")).
+
+%% report §6.9, §6.10, Appendix E.22: a sibling's fault that does not restart
+%% the child leaves it on the code it moved to. Under OneForOne the child
+%% answers 2 still
+sibling_fault_leaves_a_move_test() ->
+    ?assertEqual(<<"1 2 Restarted 2\n">>, answers_of_a_moved_child("OneForOne")).
+
+%% What a child of a group of Strategy answers before its move, after it and
+%% after a sibling's fault, with what main's restart monitor of the sibling
+%% is told before the last. The sibling runs again only once each child its
+%% fault restarts has restarted (Appendix E.22), so main asks the child once
+%% the sibling's new run has answered.
+answers_of_a_moved_child(Strategy) ->
+    {ok, Output} = ern_program:run(
+        ["type Msg = Get(Reply(Int)) | Upgrade(next : () -> Unit receiving Msg) | Boom\n"
+         "let sup : Address(Supervisor.GroupMsg) = spawn(Supervisor.group(Supervisor.",
+         Strategy, ", ", ?LIMIT, "))\n"
+         "let child : Address(Msg) = spawn(Supervisor.child(sup, answersOne))\n"
+         "let sibling : Address(Msg) = spawn(Supervisor.child(sup, answersOne))\n"
+         "fn answersOne() : Unit receiving Msg = receive {\n"
+         "    Get(reply) -> { answer(reply, 1); answersOne() }\n"
+         "  | Upgrade(=next) -> next()\n"
+         "  | Boom -> fault(\"crashed\")\n"
+         "}\n"
+         "fn answersTwo() : Unit receiving Msg = receive {\n"
+         "    Get(reply) -> { answer(reply, 2); answersTwo() }\n"
+         "  | Upgrade(=next) -> next()\n"
+         "  | Boom -> fault(\"crashed\")\n"
+         "}\n"
+         "fn asked(address : Address(Msg)) : String =\n"
+         "    Int.toString(Address.callForever(address, Get))\n"
+         "export fn main() : Unit receiving Down = {\n"
+         "    let before = asked(child);\n"
+         "    send(child, Upgrade(next = answersTwo));\n"
+         "    let moved = asked(child);\n"
+         "    monitorRestarts(Process.fromAddress(sibling), fn(down) = down);\n"
+         "    send(sibling, Boom);\n"
+         "    let told = receive { Down(=reason) -> Io.show(reason) };\n"
+         "    let _ = asked(sibling);\n"
+         "    Io.println(String.join([before, moved, told, asked(child)], \" \"))\n"
+         "}\n"]),
+    Output.
+
 %% report §6.6, §6.9, Appendix E.22: a call waiting on a child when its
 %% supervisor restarts it ends, and callForever faults with the cause that
 %% says so; the child restarts at the wait inside its handling of the
