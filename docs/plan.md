@@ -57,11 +57,15 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   Fixed the Type*).
 - **440. The help for `0.0` wherever the literal is the cause.** Built (the log's *The Literal That
   Is the Cause*).
-- **441. Absolute namespaces.** To discuss with the user:
+- **441. Absolute namespaces.** Decided with the user on 2026-12-30 and not yet built:
   [`proposals/use/proposal.md`](proposals/use/proposal.md). A qualified name is written whole from
   the root or through a `use`, and §4.2's outward lookup and its shortest form go, so that a module
-  added elsewhere never changes what a name means. It breaks source: 62 of the 151 modules it
-  counted need a change. Nothing is built before the decision.
+  added elsewhere never changes what a name means. A taken name binds the first segment of a
+  module's namespace alone, an unused `use` is an error, and a program's root module still hides a
+  library's. It breaks source: 62 of the 151 modules it counted need a change. In order: the
+  proposal is read against each owner it touches and the user calls it ready, the report's
+  sentences are written and read cold once, the log gets its entry, and the code follows.
+  ernest-httpd and ernest-libsodium then add their `use` lines by the compiler's helps.
 - **442. The guide's wait for an answer or an end** (#200). Built (the log's *A Wait in a Process of
   Its Own*).
 
