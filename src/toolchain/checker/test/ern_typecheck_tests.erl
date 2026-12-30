@@ -10090,12 +10090,39 @@ fill_namespace_resolved_test() ->
     ?assertEqual(ok, imported("fn quiet() : Int = quiet()\n", Ops ++ Given("A"))),
     ?assertEqual("unknown type A.Nope", imported(Exporter, Ops ++ Given("A.Nope"))).
 
+%% report §11.5: an unknown qualified name keeps what it was looked for as,
+%% and beside it, where the module declares that name, exported or not, a
+%% value, a type, an alias or a constructor each, the form that names the
+%% declaration where the error stands, plain, and whole where a local hides
+%% it, for the help that writes it; a name the module does not declare as
+%% that has none
+unknown_name_keeps_the_modules_own_form_test() ->
+    Asked = fun(Text) ->
+                {error, [#diagnostic{unknown_kind = Kind, written_forms = Forms}]} =
+                    ern_typecheck:check_string(['Shop', 'Order'],
+                                               ["type Status = Open | Closed\n"
+                                                "type alias Count = Int\n"
+                                                "fn total(x : Int) : Int = x\n", Text]),
+                {Kind, Forms}
+            end,
+    Own = fun(Name, Form) -> #{['Shop', 'Order', Name] => Form} end,
+    [?assertEqual({Text, Expected}, {Text, Asked(Text)})
+     || {Text, Expected} <-
+            [{"fn f() : Int = Order.total(1)\n", {"name", Own(total, [total])}},
+             {"fn f(total : Int) : Int = Order.total(total)\n",
+              {"name", Own(total, ['Shop', 'Order', total])}},
+             {"fn f() = Order.Closed\n", {"constructor", Own('Closed', ['Closed'])}},
+             {"fn f(x : Order.Status) : Int = 1\n", {"type", Own('Status', ['Status'])}},
+             {"fn f(x : Order.Count) : Int = 1\n", {"type", Own('Count', ['Count'])}},
+             {"fn f() : Int = Order.none()\n", {"name", #{}}},
+             {"fn f() = Order.Status\n", {"constructor", #{}}}]].
+
 %% report §11.5, §5.6: a fill's namespace that names nothing is refused at
 %% each use as the type of its name is, whether a field is filled from it
 %% or every field is given beside it, the namespace kept for the build and
 %% the prompt, which name a first segment found nowhere as a module, with
 %% its near name or once in a module, as they name a qualified name's
-%% (ern_build:found_nowhere/4); under a first segment found it is unknown
+%% (ern_build:found_nowhere/3); under a first segment found it is unknown
 %% as such a type is. A namespace that is there, a type, a module of the
 %% library's or a module given, and lacks the field keeps §5.6's refusal.
 %% A regression test: a field filled from a namespace that names nothing

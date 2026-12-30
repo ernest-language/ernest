@@ -9,7 +9,7 @@
 %% count and the source's size, and not the two multiplied.
 -module(ern_diagnostic).
 
--export([span/1, short/2, format/3, use_help/1, load_first/1, lined/1, source_lines/1,
+-export([span/1, short/2, format/3, use_help/1, load_first/2, lined/1, source_lines/1,
          without_bom/1, without_return/1]).
 
 -export_type([position/0, span/0, diagnostic/0, lined/0]).
@@ -63,24 +63,45 @@ format(File, #lined{} = Lines,
 format(File, Source, Diagnostic) ->
     format(File, lined(Source), Diagnostic).
 
-%% Report §11.5: the help that writes the `use` of the module Target, its
-%% type names as given, and the segment that then names the module, its
-%% last, and no name under it, since no help reads what the module
-%% exports.
--spec use_help([atom(), ...]) -> string().
-use_help(Target) ->
-    "write `use " ++ ern_namespace:text(Target) ++ "`, and `"
-        ++ ern_namespace:text([lists:last(Target)]) ++ "` then names it".
+%% Report §11.5: the help that writes a `use` of each of the modules
+%% Targets, whose last segments are one, each target's type names as given,
+%% and the segment that then names the module, and no name under it, since
+%% no help says that the module exports it.
+-spec use_help([[atom(), ...], ...]) -> string().
+use_help([Target | _] = Targets) ->
+    uses_written(Targets) ++ ", and `" ++ ern_namespace:text([lists:last(Target)])
+        ++ "` then names it".
 
-%% Report §11.5: Diagnostic, whose help writes the `use` of a module the
-%% shell's session has not loaded and `:load` would load, with that
-%% `:load` first, the module named whole, as an input at the prompt writes
-%% the `use`'s target.
--spec load_first(diagnostic()) -> diagnostic().
-load_first(#diagnostic{use_target = Target, help = Help} = Diagnostic) ->
-    Use = use_help(Target),
-    Loaded = [":load ", ern_namespace:text(Target), ", then ", Use],
-    Diagnostic#diagnostic{help = unicode:characters_to_list(string:replace(Help, Use, Loaded))}.
+%% Report §11.5: what writes a `use` of one of Targets: ``write `use A.Order` ``,
+%% ``write `use A.Order` or `use B.Order` ``, and three as
+%% ``write `use A.Order`, `use B.Order` or `use C.Order` ``.
+uses_written(Targets) ->
+    {First, [Last]} = lists:split(length(Targets) - 1, [use_code(Target) || Target <- Targets]),
+    "write " ++ case First of
+                    [] -> Last;
+                    _ -> lists:append(lists:join(", ", First)) ++ " or " ++ Last
+                end.
+
+use_code(Target) ->
+    "`use " ++ ern_namespace:text(Target) ++ "`".
+
+%% Report §11.5: Diagnostic, whose help writes the `use`s of its targets,
+%% with the `:load` of each target in Unloaded, a module the shell's session
+%% has not loaded and `:load` would load, before that target's `use`, the
+%% module named whole, as an input at the prompt writes a target. Where one
+%% of several is unloaded each `use` is written in full, `or` between them.
+-spec load_first(diagnostic(), [[atom(), ...]]) -> diagnostic().
+load_first(Diagnostic, []) ->
+    Diagnostic;
+load_first(#diagnostic{use_targets = Targets, help = Help} = Diagnostic, Unloaded) ->
+    Written = [case lists:member(Target, Unloaded) of
+                   true -> ":load " ++ ern_namespace:text(Target) ++ ", then write "
+                               ++ use_code(Target);
+                   false -> "write " ++ use_code(Target)
+               end || Target <- Targets],
+    Loaded = lists:join(", or ", Written),
+    Replaced = string:replace(Help, uses_written(Targets), Loaded),
+    Diagnostic#diagnostic{help = unicode:characters_to_list(Replaced)}.
 
 %% Report §2.1, §11.5: a source lined for its diagnostics, its lines where
 %% the lexer counts them (source_lines/1), none of them yet decoded. A line

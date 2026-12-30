@@ -6091,7 +6091,7 @@ filled(#e_constructor{span = Span, name = Name,
 %% lacks is told of a namespace that is there; its whole namespace is the
 %% one the shell offers to load, and the build and the prompt name its
 %% first segment found nowhere as no module, as a qualified name's
-%% (ern_build:found_nowhere/4, §11.5).
+%% (ern_build:found_nowhere/3, §11.5).
 named_namespace(Span, Namespace, Env) ->
     is_module_or_type(Namespace, Env) orelse named_type_namespace(Span, Namespace, Env).
 
@@ -12982,8 +12982,31 @@ unknown(Span, What, QualifiedName, Env) ->
            #diagnostic{span = ern_diagnostic:span(Span), code = 'unknown-name',
                        message = "unknown " ++ What ++ " " ++ ern_namespace:text(QualifiedName),
                        help = Help, unknown_namespace = Namespace,
-                       unknown_qualified_name = QualifiedName,
+                       unknown_qualified_name = QualifiedName, unknown_kind = What,
+                       written_forms = written_forms(What, Name, Env),
                        nearest_help = NearestHelp, near_name_help = NearName}}).
+
+%% Report §11.5: the whole names a name Name of What's kind has where code
+%% here writes it in another form than through its module's shortest, each
+%% with that form: the module's own declaration of the name, exported or
+%% not, where a form reaches it (code_name/4), and a type a `use` reaches,
+%% whose name the module, the session and the prelude give no type or alias.
+written_forms(What, Name, #env{namespace = Own, use_namespaces = Uses} = Env) ->
+    Declared = [{Own ++ [Name], Form}
+                || is_declared(What, Name, Env), Form <- [code_name(What, Own, Name, Env)],
+                   Form =:= [Name] orelse ern_resolve:whole(lists:droplast(Form), Uses) =:= Own],
+    Reached = [{maps:get(Name, Uses), [Name]}
+               || What =:= "type", is_map_key(Name, Uses),
+                  not lists:member(Name, plain_names(types, Env))],
+    maps:from_list(Declared ++ Reached).
+
+%% Whether the module declares a name Name of What's kind, exported or not.
+is_declared("name", Name, #env{local_values = LocalValues}) ->
+    is_map_key(Name, LocalValues);
+is_declared("type", Name, #env{local_types = LocalTypes, local_aliases = LocalAliases}) ->
+    is_map_key(Name, LocalTypes) orelse is_map_key(Name, LocalAliases);
+is_declared("constructor", Name, #env{local_constructors = LocalConstructors}) ->
+    is_map_key(Name, LocalConstructors).
 
 %% Report §11.5: the help that names the name of What's kind Namespace
 %% exports that is nearest to Name (nearest/2), beside it again where one
@@ -13030,7 +13053,7 @@ nearest_help(What, Namespace, Name, Env) ->
 %% Report §11.5: the help that names after `the nearest name is` the name
 %% of Names nearest to Written (nearest/2), of an unknown type or
 %% constructor written unqualified and of a first segment found nowhere
-%% (ern_build:found_nowhere/4); undefined where none is.
+%% (ern_build:found_nowhere/3); undefined where none is.
 -spec plain_nearest_help(atom(), [atom()]) -> string() | undefined.
 plain_nearest_help(Written, Names) ->
     case nearest(Written, Names) of

@@ -14,10 +14,10 @@
 %% root (out_of_reach/4).
 -module(ern_resolve).
 
--export([resolved/1, resolved/2, uses/1, whole/2, shortest/2, first_segment/3, out_of_reach/4,
-         refused_use/3, toolchain_named/3, name_span/2]).
+-export([resolved/1, resolved/2, uses/1, whole/2, shortest/2, reaching/2, first_segment/3,
+         out_of_reach/4, through/2, refused_use/3, toolchain_named/3, name_span/2]).
 
--export_type([is_namespace/0, uses/0, named/0, writer/0]).
+-export_type([is_namespace/0, uses/0, named/0, writer/0, elsewhere/0]).
 
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("shared/include/ern_diagnostic.hrl").
@@ -40,6 +40,12 @@
 %% a name a `use` hides names: a module's, an input's at the shell's
 %% prompt, or the shell's session's.
 -type writer() :: module | input | session.
+
+%% Report §4.2: what else the last segment of a `use`'s target could mean,
+%% for the help of a name unknown under the target: a namespace at the
+%% root, which the `use` hides; or, where none stands there, another module
+%% of that last segment that exports the name, with the name through it.
+-type elsewhere() :: at_root | {through, [atom(), ...], [atom(), ...]} | none.
 
 %% Report §4.2: Parsed with each qualified name's namespace whole, its
 %% `written` the namespace as the source writes it.
@@ -88,6 +94,16 @@ shortest([Segment | Before] = Reversed, After, Uses) ->
     case Uses of
         #{Segment := Target} -> [Segment | After];
         #{} -> shortest(Before, [Segment | After], Uses)
+    end.
+
+%% Report §4.2, §11.5: the shortest form that names Namespace under Uses, for
+%% a help that writes a name through it; none where no form reaches it.
+-spec reaching([atom(), ...], uses()) -> {ok, [atom(), ...]} | none.
+reaching(Namespace, Uses) ->
+    Form = shortest(Namespace, Uses),
+    case whole(Form, Uses) of
+        Namespace -> {ok, Form};
+        _ -> none
     end.
 
 %% Report §4.2, §11.5: the namespace a name, Segment, names read as a
@@ -142,8 +158,9 @@ rewritten_base(Base, Uses) ->
 %%
 
 %% Report §4.2, §11.5: Diagnostic, a qualified name unknown under the target
-%% of one of Uses, with the help that names the target and the module of the
-%% `use`'s last segment that it hides at the root, where AtRoot finds one:
+%% of one of Uses, with the help that names the target and what Elsewhere
+%% finds for it: the module of the `use`'s last segment that it hides at the
+%% root, or the name through another module that exports it. The help is
 %% begun by the nearest name's in place of its first clause where the target
 %% exports a name near the one written. A target that names nothing has no
 %% unknown qualified name.
@@ -151,11 +168,11 @@ rewritten_base(Base, Uses) ->
 %% Report §11.2: the `use` of a target is Writer's, a module's, an input's,
 %% or the shell's session's, whose hidden module `:forget` reaches again,
 %% where a module and an input drop the `use`.
--spec out_of_reach(ern_diagnostic:diagnostic(), uses(), fun((atom()) -> boolean()),
+-spec out_of_reach(ern_diagnostic:diagnostic(), uses(), fun(([atom(), ...]) -> elsewhere()),
                    fun(([atom(), ...]) -> writer())) -> ern_diagnostic:diagnostic().
 out_of_reach(#diagnostic{unknown_namespace = [_ | _] = Namespace, help = undefined,
                          unknown_qualified_name = [_ | _], near_name_help = NearName} = Diagnostic,
-             Uses, AtRoot, Writer) ->
+             Uses, Elsewhere, Writer) ->
     %% the target the name was written through, the longest of those before it
     case lists:sort([{length(Target), Target} || Target <- maps:values(Uses),
                                                  lists:prefix(Target, Namespace)]) of
@@ -163,8 +180,7 @@ out_of_reach(#diagnostic{unknown_namespace = [_ | _] = Namespace, help = undefin
             Diagnostic;
         Targets ->
             {_, Target} = lists:last(Targets),
-            Segment = lists:last(Target),
-            Name = atom_to_list(Segment),
+            Name = atom_to_list(lists:last(Target)),
             {Whose, Reach} = case Writer(Target) of
                                  module -> {"this module's", "drop the `use` to reach"};
                                  input -> {"this input's", "drop the `use` to reach"};
@@ -175,15 +191,23 @@ out_of_reach(#diagnostic{unknown_namespace = [_ | _] = Namespace, help = undefin
                                         ++ Whose ++ " `use` names";
                        _ -> NearName
                    end,
-            case AtRoot(Segment) of
-                true ->
+            case Elsewhere(Target) of
+                at_root ->
                     Diagnostic#diagnostic{help = Head ++ "; " ++ Reach ++ " the root's " ++ Name};
-                false ->
+                {through, Module, Code} ->
+                    Diagnostic#diagnostic{help = Head ++ "; " ++ through(Module, Code)};
+                none ->
                     Diagnostic
             end
     end;
-out_of_reach(Diagnostic, _Uses, _AtRoot, _Writer) ->
+out_of_reach(Diagnostic, _Uses, _Elsewhere, _Writer) ->
     Diagnostic.
+
+%% Report §4.2, §11.5: the clause of a help that writes a name, Code, through
+%% the module Module that exports it.
+-spec through([atom(), ...], [atom(), ...]) -> string().
+through(Module, Code) ->
+    "write `" ++ ern_namespace:text(Code) ++ "` to reach " ++ ern_namespace:text(Module).
 
 %%
 %% The `use`s a module writes

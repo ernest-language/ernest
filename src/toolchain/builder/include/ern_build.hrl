@@ -64,10 +64,25 @@
 %% directory of the project it read as its root package, `{Job, file |
 %% directory, Dir}`, by which a refusal of one of that package's own
 %% modules names the commands that build against it
-%% (ern_build:against_package/3), or none. ern_build makes and reads it
-%% (load_path/1, looked_in/3); no other module looks inside it.
+%% (ern_build:against_package/3), or none; and `root_given`, false for a
+%% build or an `ern doc` given no `--source-root`, whose refusal of a module
+%% found nowhere may name one (ern_build:source_root_hinted/4), and true for
+%% any other job. ern_build makes and reads it (load_path/1, looked_in/3);
+%% no other module looks inside it.
 -record(load_path, {roots = [], named = [], given_alone = [], root_ebin = none, own = [],
-                    versions_installed = none, stale_under = none, built_in = none}).
+                    versions_installed = none, stale_under = none, built_in = none,
+                    root_given = true}).
+
+%% What the helps of a name, or of a `use`'s target, that names nothing read
+%% of the job that refuses it (report §4.2, §11.5, ern_build:unknown_hinted/3):
+%% the namespace of the module it is written in, `namespace`, `[]` at the
+%% prompt; the `use`s it is read under, `uses`, by their last segments; and
+%% functions that answer the file the job took for a module at the root,
+%% `took`; whether a segment names a namespace at the root, `at_root`; the
+%% first segments a name may begin with there, `beginnings`; the modules
+%% whose namespaces end in the segments given and have more, `ending_in`;
+%% and what a module exports, `exports` (ern_build:exports/3).
+-record(lookup, {namespace = [], uses = #{}, took, at_root, beginnings, ending_in, exports}).
 
 %% A compiled module a job takes (report §11.1, §11.2): its namespace, its
 %% file and the modules its compiled form records that it depends on, which

@@ -3974,7 +3974,8 @@ use_names_its_target_test() ->
 %% names a type, an alias or a constructor, with the help that writes the
 %% `use` of its module, or that names it where that `use` would shorten
 %% nothing; one of one segment, which shortens nothing; one written from
-%% the writer's own namespace, which names none at the root; and a second
+%% the writer's own namespace, which names none at the root, with the help
+%% that writes it whole; and a second
 %% `use` of one last segment, the first labeled, with the help that tells
 %% two targets apart
 use_refused_test() ->
@@ -4019,7 +4020,7 @@ use_refused_test() ->
               [<<"help: `Io` names it already\n">>]},
              {"top/shell.ern", "use Command\n",
               <<"top/shell.ern:1:5: [unknown-module] no module Command under the source root or"
-                " on the load path\n">>, []},
+                " on the load path\n">>, [<<"help: write `use Top.Shell.Command`\n">>]},
              {"main.ern", "use Lib.SecretBox\nuse Lib.SecretBox\n",
               <<"main.ern:2:5: [duplicate-use] Lib.SecretBox has two `use`s\n">>,
               [<<"1 | use Lib.SecretBox\n  |     ------------- first written here\n">>]},
@@ -4144,9 +4145,10 @@ use_two_of_one_segment_help_test() ->
 %% report §4.2, §11.5: a `use` hides the namespace at the root of its last
 %% segment. A name unknown under the target, a fill's namespace among them,
 %% has the help that names the two, which drops the `use`; where none
-%% stands at the root, though one does beside the writer, it has none. The
-%% target's name written whole under the `use` is accepted beside the form
-%% the `use` gives, and a help that writes code writes the shortest
+%% stands at the root, the help writes the name through the module of that
+%% last segment that exports it. The target's name written whole under the
+%% `use` is accepted beside the form the `use` gives, and a help that writes
+%% code writes the shortest
 use_hides_test() ->
     [begin
          Dir = tmp(),
@@ -4176,7 +4178,55 @@ use_hides_test() ->
                    <<"help: write `Box.Key(x)`\n">>]}},
              {false, "export fn main() : Int = Box.open()\n",
               {1, [<<"unknown name Lib.Box.open\n2 |\n3 | export fn main() : Int = Box.open()\n"
-                     "  |                          ^^^^^^^^\n\n">>]}}]].
+                     "  |                          ^^^^^^^^\n"
+                     "  | = help: Box here is Lib.Box, which this module's `use` names; write"
+                     " `Top.Box.open` to reach Top.Box\n\n">>]}}]].
+
+%% report §4.2, §11.5: under a `use` whose last segment names nothing at the
+%% root, the help of a name unknown under the target writes it through the
+%% closest other module of that segment that exports it, a function, a type
+%% and a constructor each, and in place of its first clause names the near
+%% name the target exports. A module that keeps the name private, or whose
+%% type is abstract, or that no form reaches, its first segment another
+%% `use`'s last, is passed over; and the name is written in the shortest form
+%% there, through a `use` that shortens it or plain in the module itself
+use_target_lacks_another_modules_name_test() ->
+    Here = "help: Box here is Lib.Box, which this module's `use` names; write ",
+    [?assertEqual({File, {1, Refused}},
+                  {File, reach_built([{"lib/box.ern", "export fn opened() : Int = 1\n"},
+                                      {"acme/box.ern", "fn secret() : Int = 1\n\n"
+                                                       "export abstract type Lid = Shut\n\n"
+                                                       "export fn far() : Int = 1\n"},
+                                      {"top/box.ern", "export type Lid = Shut\n\n"
+                                                      "export fn far() : Int = 2\n\n"
+                                                      "export fn open() : Int = 2\n"},
+                                      {"acme/top.ern", "export fn one() : Int = 1\n"},
+                                      {File, Text}])})
+     || {File, Text, Refused} <-
+            [{"top/app.ern", "use Lib.Box\n\nfn a() : Int = Box.far()\n\n"
+                             "fn b(x : Box.Lid) : Int = 1\n\nfn c() = Box.Shut\n\n"
+                             "fn d() : Int = Box.open()\n\nfn e() : Int = Box.secret()\n",
+              [<<"src/top/app.ern:3:16: [unknown-name] unknown name Lib.Box.far">>,
+               list_to_binary(Here ++ "`Top.Box.far` to reach Top.Box"),
+               <<"src/top/app.ern:5:10: [unknown-name] unknown type Lib.Box.Lid">>,
+               list_to_binary(Here ++ "`Top.Box.Lid` to reach Top.Box"),
+               <<"src/top/app.ern:7:10: [unknown-name] unknown constructor Lib.Box.Shut">>,
+               list_to_binary(Here ++ "`Top.Box.Shut` to reach Top.Box"),
+               <<"src/top/app.ern:9:16: [unknown-name] unknown name Lib.Box.open">>,
+               <<"help: the nearest name Lib.Box exports is `Box.opened`; write `Top.Box.open`"
+                 " to reach Top.Box">>,
+               <<"src/top/app.ern:11:16: [unknown-name] unknown name Lib.Box.secret">>]},
+             {"zed/app.ern", "use Lib.Box\nuse Acme.Top\n\nfn a() : Int = Box.far()\n\n"
+                             "fn b() : Int = Box.open()\n",
+              [<<"src/zed/app.ern:4:16: [unknown-name] unknown name Lib.Box.far">>,
+               list_to_binary(Here ++ "`Acme.Box.far` to reach Acme.Box"),
+               <<"src/zed/app.ern:6:16: [unknown-name] unknown name Lib.Box.open">>,
+               <<"help: the nearest name Lib.Box exports is `Box.opened`">>]},
+             {"zed/box.ern", "use Lib.Box\n\nexport fn mine() : Int = Box.mine()\n\n"
+                             "fn kept() : Int = Box.kept()\n",
+              [<<"src/zed/box.ern:3:26: [unknown-name] unknown name Lib.Box.mine">>,
+               list_to_binary(Here ++ "`mine` to reach Zed.Box"),
+               <<"src/zed/box.ern:5:19: [unknown-name] unknown name Lib.Box.kept">>]}]].
 
 %% report §4.2, §11.5: under a `use`, where the target exports a name near
 %% the one written, the help begins with the nearest name's in place of its
@@ -4209,14 +4259,14 @@ use_hides_near_name_test() ->
               [<<"help: A here is Lib.Box.A, which this module's `use` names; drop the `use` to"
                  " reach the root's A\n">>]}]].
 
-%% report §11.5: where one module the job reaches, and no other, has a
-%% first segment found nowhere as the last of two or more, the help writes
-%% its `use` and the module the `use` then names, at each use, and no name
-%% under it, which the help does not read: `Order.None` where `Shop.Order`
-%% exports no `None` has it too; where two have it, neither is named, and
-%% the segment is refused once. Written with the fix, and a regression
-%% test of issue 125: the help wrote `Order.None` then names it, which the
-%% `use` it wrote refused again
+%% report §11.5: where a module the job reaches has a first segment found
+%% nowhere as the last of two or more, the help writes its `use` and the
+%% module the `use` then names, at each use, and no name under it, which the
+%% help does not read: `Order.None` where `Shop.Order` exports no `None` has
+%% it too. Where several have it, the help writes a `use` of each of the
+%% closest three. Written with the fix, and a regression test of issue 125:
+%% the help wrote `Order.None` then names it, which the `use` it wrote
+%% refused again
 module_named_by_its_last_segment_test() ->
     Dir = tmp(),
     write(Dir, "src/shop/order.ern", "export fn parse(s : String) : Int = 1\n"),
@@ -4229,10 +4279,289 @@ module_named_by_its_last_segment_test() ->
     ?assertEqual(nomatch, binary:match(Said, <<"Order.None` then">>)),
     ?assertEqual(3, length(binary:matches(Said, <<"[unknown-module] no module Order under the"
                                                   " source root or on the load path\n">>))),
-    write(Dir, "src/other/order.ern", "export fn x() : Int = 1\n"),
-    {1, Two} = said(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"]),
-    ?assertEqual(nomatch, binary:match(Two, <<"help:">>)),
-    ?assertEqual(1, length(binary:matches(Two, <<"[unknown-module]">>))).
+    [begin
+         write(Dir, "src/" ++ File, "export fn x() : Int = 1\n"),
+         {1, Several} = said(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"]),
+         ?assertEqual({File, 3}, {File, length(binary:matches(Several, Written))}),
+         ?assertEqual(3, length(binary:matches(Several, <<"[unknown-module]">>)))
+     end
+     || {File, Written} <-
+            [{"other/order.ern", <<"help: write `use Other.Order` or `use Shop.Order`, and `Order`"
+                                   " then names it\n">>},
+             {"acme/order.ern", <<"help: write `use Acme.Order`, `use Other.Order` or"
+                                  " `use Shop.Order`, and `Order` then names it\n">>},
+             {"zed/order.ern", <<"help: write `use Acme.Order`, `use Other.Order` or"
+                                 " `use Shop.Order`, and `Order` then names it\n">>}]].
+
+%% report §11.5, §4.2: the closest modules are those that share the most
+%% leading segments with the module where the name is written, and of two as
+%% close the one whose namespace is first by code point, `Acme.Order` before
+%% `Acme2.Order`; one at a namespace no module takes, under the standard
+%% library's, the prelude's or the toolchain's, or with a segment `Prelude`,
+%% is passed over
+closest_modules_first_test() ->
+    Order = "export fn parse() : Int = 1\n",
+    Files = [{Path, Order} || Path <- ["zed/shop/order.ern", "zed/order.ern", "acme2/order.ern",
+                                       "acme/order.ern", "zed/shop/deep/order.ern"]],
+    [begin
+         Dir = tmp(),
+         [write(Dir, Path, Text) || {Path, Text} <- Files],
+         [write(Dir, Path, Order) || Path <- ["fs/order.ern", "address/order.ern",
+                                              "ernest/order.ern", "abc/prelude/order.ern"]],
+         write(Dir, File, "fn a() : Int = Order.parse()\n"),
+         {1, Said} = in_directory(Dir, fun() -> said(["build", File]) end),
+         ?assertEqual([<<(list_to_binary(File))/binary, ":1:16: [unknown-module] no module Order"
+                         " under the source root or on the load path">>,
+                       <<"help: write ", Uses/binary, ", and `Order` then names it">>],
+                      refusal_lines(Said))
+     end
+     || {File, Uses} <-
+            [{"main.ern", <<"`use Acme.Order`, `use Acme2.Order` or `use Zed.Order`">>},
+             {"zed/shop/app.ern",
+              <<"`use Zed.Shop.Deep.Order`, `use Zed.Shop.Order` or `use Zed.Order`">>},
+             {"acme2/app.ern", <<"`use Acme2.Order`, `use Acme.Order` or `use Zed.Order`">>}]].
+
+%% report §11.5: in the module whose last segment is the first found
+%% nowhere, a name it declares, exported or not, a function, a type or a
+%% constructor, has the help that writes the name plain, in place of a `use`
+%% of another module of that segment too, and whole where a local hides it;
+%% a name it does not declare has the `use`
+own_name_after_its_last_segment_test() ->
+    Refusal = fun(Place) ->
+                  <<"src/shop/order.ern:", Place/binary, ": [unknown-module] no module Order under"
+                    " the source root or on the load path">>
+              end,
+    ?assertEqual({1, [Refusal(<<"3:10">>), <<"help: write `Closed`">>,
+                      Refusal(<<"5:10">>), <<"help: write `Status`">>,
+                      Refusal(<<"7:21">>), <<"help: write `total`">>,
+                      Refusal(<<"9:27">>), <<"help: write `Shop.Order.total`">>,
+                      Refusal(<<"11:16">>), <<"help: write `use Shop.Order` or `use Acme.Order`,"
+                                              " and `Order` then names it">>]},
+                 reach_built([{"acme/order.ern", "export fn total(x : Int) : Int = x\n"},
+                              {"shop/order.ern",
+                               "type Status = Open | Closed\n\n"
+                               "fn a() = Order.Closed\n\n"
+                               "fn b(x : Order.Status) : Int = 1\n\n"
+                               "fn total(x : Int) = Order.total(x)\n\n"
+                               "fn c(total : Int) : Int = Order.total(total)\n\n"
+                               "fn d() : Int = Order.none()\n"}])).
+
+%% report §11.5: a name unknown under a namespace at the root, a module's of
+%% the program or of the standard library, has the help that writes it
+%% through the closest module of that last segment that exports it, a
+%% function, a type, an alias and a constructor each, in place of the
+%% nearest name's; the module it is written in counts where it keeps the
+%% name private, and writes it plain. A module that keeps it private, or
+%% whose type is abstract, or that no form reaches under the `use`s there,
+%% is passed over, and a name none exports keeps its own help
+name_under_the_root_through_another_module_test() ->
+    Through = fun(Name, Code, Module) ->
+                  <<"help: ", Name/binary, " here is the root's ", Name/binary, "; write `",
+                    Code/binary, "` to reach ", Module/binary>>
+              end,
+    Watch = [{"watch.ern", "export fn start() : Int = 1\n"},
+             {"acme/watch.ern", "export fn mine() : Int = 1\n\nfn kept() : Int = 1\n\n"
+                                "export abstract type Level = Low\n\n"
+                                "export fn starts() : Int = 1\n"},
+             {"shop/watch.ern", "export fn mine() : Int = 1\n\n"
+                                "export type Level = Low | High\n\n"
+                                "export type alias Name = String\n"},
+             {"shop/list.ern", "export fn each(x : Int) : Int = x\n"}],
+    Refusal = fun(Place, What) ->
+                  <<"src/", Place/binary, ": [unknown-name] unknown ", What/binary>>
+              end,
+    ?assertEqual({1, [Refusal(<<"shop/app.ern:1:16">>, <<"name Watch.mine">>),
+                      Through(<<"Watch">>, <<"Shop.Watch.mine">>, <<"Shop.Watch">>),
+                      Refusal(<<"shop/app.ern:3:10">>, <<"type Watch.Level">>),
+                      Through(<<"Watch">>, <<"Shop.Watch.Level">>, <<"Shop.Watch">>),
+                      Refusal(<<"shop/app.ern:5:10">>, <<"type Watch.Name">>),
+                      Through(<<"Watch">>, <<"Shop.Watch.Name">>, <<"Shop.Watch">>),
+                      Refusal(<<"shop/app.ern:7:10">>, <<"constructor Watch.Low">>),
+                      Through(<<"Watch">>, <<"Shop.Watch.Low">>, <<"Shop.Watch">>),
+                      Refusal(<<"shop/app.ern:9:16">>, <<"name Watch.kept">>),
+                      Refusal(<<"shop/app.ern:11:16">>, <<"name Watch.starts">>),
+                      Through(<<"Watch">>, <<"Acme.Watch.starts">>, <<"Acme.Watch">>),
+                      Refusal(<<"shop/app.ern:13:16">>, <<"name Watch.stat">>),
+                      <<"help: the nearest name Watch exports is `Watch.start`">>,
+                      Refusal(<<"shop/app.ern:15:16">>, <<"name List.siz">>),
+                      <<"help: the nearest name List exports is `List.size`">>]},
+                 reach_built(Watch ++ [{"shop/app.ern",
+                                        "fn a() : Int = Watch.mine()\n\n"
+                                        "fn b(x : Watch.Level) : Int = 1\n\n"
+                                        "fn c(x : Watch.Name) : Int = 1\n\n"
+                                        "fn d() = Watch.Low\n\n"
+                                        "fn e() : Int = Watch.kept()\n\n"
+                                        "fn f() : Int = Watch.starts()\n\n"
+                                        "fn g() : Int = Watch.stat()\n\n"
+                                        "fn h() : Int = List.siz([1])\n"}])),
+    ?assertEqual({1, [Refusal(<<"top/app.ern:3:16">>, <<"name Watch.mine">>),
+                      Through(<<"Watch">>, <<"Acme.Watch.mine">>, <<"Acme.Watch">>),
+                      Refusal(<<"top/app.ern:5:10">>, <<"constructor Watch.High">>)]},
+                 reach_built(Watch ++ [{"net/shop.ern", "export fn one() : Int = 1\n"},
+                                       {"top/app.ern", "use Net.Shop\n\n"
+                                                       "fn a() : Int = Watch.mine()\n\n"
+                                                       "fn b() = Watch.High\n"}])),
+    ?assertEqual({1, [Refusal(<<"top/watch.ern:3:16">>, <<"name Watch.kept">>),
+                      Through(<<"Watch">>, <<"kept">>, <<"Top.Watch">>)]},
+                 reach_built(Watch ++ [{"top/watch.ern", "fn kept(x : Int) : Int = x\n\n"
+                                                         "fn a() : Int = Watch.kept(1)\n"}])).
+
+%% report §11.5, §4.2: a `use` whose target is the end of a module's
+%% namespace has the help that writes a `use` of the closest such module, of
+%% one segment and of more, where the target's first segment names a
+%% namespace at the root too; where the target written whole through another
+%% `use` names a namespace, the help is that one's; and a module at a
+%% namespace no module takes is passed over
+use_target_ends_a_namespace_test() ->
+    [begin
+         Dir = tmp(),
+         [write(Dir, Path, "export fn one() : Int = 1\n")
+          || Path <- ["acme/shop/price.ern", "zed/shop/price.ern", "shop/order.ern",
+                      "fs/tariff.ern"]],
+         write(Dir, File, Uses ++ "\nexport fn main() : Unit = Unit\n"),
+         {1, Said} = in_directory(Dir, fun() -> said(["build", File]) end),
+         ?assertEqual({Uses, Help}, {Uses, tl(refusal_lines(Said))})
+     end
+     || {File, Uses, Help} <-
+            [{"main.ern", "use Shop.Price\n", [<<"help: write `use Acme.Shop.Price`">>]},
+             {"zed/app.ern", "use Shop.Price\n", [<<"help: write `use Zed.Shop.Price`">>]},
+             {"main.ern", "use Price\n", [<<"help: write `use Acme.Shop.Price`">>]},
+             {"main.ern", "use Zed.Shop\nuse Shop.Price\n",
+              [<<"help: write `use Zed.Shop.Price`">>]},
+             {"main.ern", "use Shop.Nope\n", []},
+             {"main.ern", "use Tariff\n", []}]].
+
+%% report §4.2, §11.5: a `use` of a module at a namespace the standard
+%% library or the prelude takes is refused as one that names no namespace,
+%% though its file stands there and is built alone, and a name of it has no
+%% help that writes such a `use`
+use_of_a_taken_namespace_test() ->
+    Dir = tmp(),
+    [write(Dir, Path, "export fn one() : Int = 1\n")
+     || Path <- ["fs/mine.ern", "address/mine.ern", "ours/mine.ern"]],
+    [begin
+         write(Dir, "main.ern", Text),
+         ?assertEqual({Text, {Status, Lines}},
+                      {Text, in_directory(Dir, fun() ->
+                                                   {Built, Said} = said(["build", "main.ern"]),
+                                                   {Built, refusal_lines(Said)}
+                                               end)})
+     end
+     || {Text, Status, Lines} <-
+            [{"use Fs.Mine\n\nfn a() : Int = 1\n", 1,
+              [<<"main.ern:1:5: [unknown-module] no module Fs.Mine under the source root or on the"
+                 " load path">>]},
+             {"use Address.Mine\n\nfn a() : Int = 1\n", 1,
+              [<<"main.ern:1:5: [unknown-module] no module Address.Mine under the source root or on"
+                 " the load path">>]},
+             {"use Ours.Mine\n\nfn a() : Int = 1\n", 0, []},
+             {"fn a() : Int = Mine.one()\n", 1,
+              [<<"main.ern:1:16: [unknown-module] no module Mine under the source root or on the"
+                 " load path">>,
+               <<"help: write `use Ours.Mine`, and `Mine` then names it">>]}]].
+
+%% report §11.5, §11.1: `ern build` and `ern doc` given no `--source-root`
+%% help a module found nowhere that stands under a directory `src` above
+%% the source, below the source root, with the `--source-root` that finds
+%% it, in place of any help, of a file and of a directory given; the
+%% deepest `src` that has it is named, the path from the working directory
+%% and a word of the command, and as much of the namespace as stands there,
+%% a `use`'s target among them. The segment is refused once. Given a source
+%% root the help is another's, and so it is where no `src` holds the module,
+%% where the source root is the `src`, where the word would hold a
+%% character the job escapes, and where no module of that `src` may stand at
+%% the namespace, `Fs.Mine`
+source_root_of_a_src_test() ->
+    Nowhere = fun(Place, Module) ->
+                  <<Place/binary, ": [unknown-module] no module ", Module/binary,
+                    " under the source root or on the load path">>
+              end,
+    One = "export fn one() : Int = 1\n",
+    Util = "fn a() : Int = Util.one()\n\nfn b() : Int = Util.one()\n",
+    [begin
+         Dir = tmp(),
+         [write(Dir, Path, Text) || {Path, Text} <- Files],
+         {1, Said} = in_directory(Dir, fun() -> said(Args) end),
+         ?assertEqual({Args, Lines}, {Args, refusal_lines(Said)})
+     end
+     || {Files, Args, Lines} <-
+            [{[{"src/util.ern", One}, {"src/main.ern", Util}], Args,
+              [Nowhere(<<"src/main.ern:1:16">>, <<"Util">>),
+               <<"help: build with --source-root src, Util's source root">>]}
+             || Args <- [["build", "src/main.ern"], ["build", "."], ["doc", "src/main.ern"],
+                         ["doc", "."]]]
+         ++ [{[{"src/util.ern", One}, {"src/main.ern", Util}],
+              ["build", "--source-root", ".", "src/main.ern"],
+              [Nowhere(<<"src/main.ern:1:16">>, <<"Util">>),
+               <<"help: write `use Src.Util`, and `Util` then names it">>,
+               Nowhere(<<"src/main.ern:3:16">>, <<"Util">>),
+               <<"help: write `use Src.Util`, and `Util` then names it">>]},
+             {[{"proj/src/net/http.ern", One},
+               {"proj/src/main.ern", "fn a() : Int = Net.Http.one()\n\n"
+                                     "fn b() : Int = Zed.one()\n"}],
+              ["build", "proj/src/main.ern"],
+              [Nowhere(<<"proj/src/main.ern:1:16">>, <<"Net">>),
+               <<"help: build with --source-root proj/src, Net.Http's source root">>,
+               Nowhere(<<"proj/src/main.ern:3:16">>, <<"Zed">>)]},
+             {[{"src/net/http.ern", One},
+               {"src/main.ern", "use Net.Http\n\nfn a() : Int = Http.one()\n"}],
+              ["build", "src/main.ern"],
+              [Nowhere(<<"src/main.ern:1:5">>, <<"Net.Http">>),
+               <<"help: build with --source-root src, Net.Http's source root">>]},
+             {[{"src/fs/mine.ern", One}, {"src/main.ern", "use Fs.Mine\n\nfn a() : Int = 1\n"}],
+              ["build", "src/main.ern"],
+              [Nowhere(<<"src/main.ern:1:5">>, <<"Fs.Mine">>),
+               <<"help: write `use Src.Fs.Mine`">>]},
+             {[{"src/util.ern", One}, {"src/more.ern", One}, {"src/a/src/util.ern", One},
+               {"src/a/src/b/app.ern", "fn a() : Int = Util.one()\n\nfn b() : Int = More.one()\n"}],
+              ["build", "src/a/src/b/app.ern"],
+              [Nowhere(<<"src/a/src/b/app.ern:1:16">>, <<"Util">>),
+               <<"help: build with --source-root src/a/src, Util's source root">>,
+               Nowhere(<<"src/a/src/b/app.ern:3:16">>, <<"More">>),
+               <<"help: build with --source-root src, More's source root">>]},
+             {[{"my dir/src/util.ern", One},
+               {"my dir/src/main.ern", "fn a() : Int = Util.one()\n"}],
+              ["build", "my dir"],
+              [Nowhere(<<"my dir/src/main.ern:1:16">>, <<"Util">>),
+               <<"help: build with --source-root 'my dir/src', Util's source root">>]},
+             {[{"my\tdir/src/util.ern", One},
+               {"my\tdir/src/main.ern", "fn a() : Int = Util.one()\n"}],
+              ["build", "my\tdir"],
+              [Nowhere(<<"my\\x09dir/src/main.ern:1:16">>, <<"Util">>),
+               <<"help: write `use Src.Util`, and `Util` then names it">>]},
+             {[{"shop/order.ern", One}, {"shop/cart.ern", "fn a() : Int = Order.one()\n"}],
+              ["build", "shop/cart.ern"],
+              [Nowhere(<<"shop/cart.ern:1:16">>, <<"Order">>),
+               <<"help: write `use Shop.Order`, and `Order` then names it">>]},
+             {[{"src/shop/order.ern", One}, {"src/shop/cart.ern", "fn a() : Int = Order.one()\n"}],
+              ["build", "src"],
+              [Nowhere(<<"src/shop/cart.ern:1:16">>, <<"Order">>),
+               <<"help: write `use Shop.Order`, and `Order` then names it">>]}]].
+
+%% report §11.5, §11.9: a source beside a project's `src` that names one of
+%% its modules has the commands that build it against the package, where a
+%% `src` above the source holds a module of that name too, and a module that
+%% `src` alone holds has the `--source-root`
+source_root_of_a_src_beside_a_package_test() ->
+    in_directory(tmp(), fun() ->
+        One = "export fn one() : Int = 1\n",
+        write(".", "package.conf", manifest_of([])),
+        write(".", "src/pack.ern", One),
+        write(".", "examples/src/pack.ern", One),
+        write(".", "examples/src/util.ern", One),
+        write(".", "examples/src/hello.ern",
+              "fn a() : Int = Pack.one()\n\nfn b() : Int = Util.one()\n"),
+        {1, Said} = said(["build", "examples/src/hello.ern"]),
+        ?assertEqual([<<"examples/src/hello.ern:1:16: [unknown-module] no module Pack under the"
+                        " source root or on the load path">>,
+                      <<"help: `ern build src && ern build --source-root examples --build-root"
+                        " examples/build --load-path build examples/src/hello.ern` builds it"
+                        " against the package's modules">>,
+                      <<"examples/src/hello.ern:3:16: [unknown-module] no module Util under the"
+                        " source root or on the load path">>,
+                      <<"help: build with --source-root examples/src, Util's source root">>],
+                     refusal_lines(Said))
+    end).
 
 %% report §11.5, §4.2: the help writes the `use` of the one module whose
 %% last segment is the first found nowhere whole, from the root, wherever
@@ -4511,8 +4840,10 @@ module_found_nowhere_refused_once_test() ->
 %% report §11.5, §11.9: a module whose first segments are found nowhere at
 %% many sites lists the source root and the load path once, and reads the
 %% installation's manifest once, whatever the count of its refusals; each
-%% refusal keeps its help. A regression test: each refusal listed them, and
-%% read the manifest, again
+%% refusal keeps its help, a name unknown under a namespace at the root and
+%% under a `use`'s target among them, for which each module that ends in the
+%% segment is read once. A build with no refusal lists nothing. A regression
+%% test: each refusal listed them, and read the manifest, again
 module_found_nowhere_listed_once_test() ->
     in_directory(tmp(), fun() ->
         write(".", "package.conf", manifest_of([])),
@@ -4533,7 +4864,28 @@ module_found_nowhere_listed_once_test() ->
                      calls_of({ern_package, installed_versions, 0}, ["build", "m.ern"])}
                 end,
         {Listed, 1} = Asked(2),
-        ?assertEqual({Listed, 1}, Asked(8))
+        ?assertEqual({Listed, 1}, Asked(8)),
+        Lacking = fun(Count) ->
+                      write(".", "deep/list.ern", "export fn lacks(x : Int) : Int =\n    x\n"),
+                      write(".", "deep/order.ern", "export fn lacks(x : Int) : Int =\n    x\n"),
+                      write(".", "m.ern",
+                            ["use Shop.Order\n\n",
+                             [["fn ", Name, integer_to_list(N), "(x : Int) : Int =\n    ", Under,
+                               ".lacks(x)\n\n"]
+                              || N <- lists:seq(1, Count),
+                                 {Name, Under} <- [{"f", "List"}, {"g", "Order"}]]]),
+                      {0, _} = said(["build", "shop/order.ern"]),
+                      {1, Said} = said(["build", "m.ern"]),
+                      [?assertEqual(Count, length(binary:matches(Said, Help)))
+                       || Help <- [<<"write `Deep.List.lacks` to reach Deep.List\n">>,
+                                   <<"write `Deep.Order.lacks` to reach Deep.Order\n">>]],
+                      {local_calls_of({ern_build, modules_under, 3}, ["build", "m.ern"]),
+                       local_calls_of({ern_build, source_declarations, 1}, ["build", "m.ern"])}
+                  end,
+        {Walked, 2} = Lacking(2),
+        ?assertEqual({Walked, 2}, Lacking(8)),
+        write(".", "m.ern", "use Shop.Order\n\nexport fn g() : Int =\n    Order.count()\n"),
+        ?assertEqual(0, local_calls_of({ern_build, modules_under, 3}, ["build", "m.ern"]))
     end).
 
 %% report §4.2: a qualified name is written whole, a declaration's
@@ -7562,6 +7914,90 @@ private_doc_example_has_module_uses_test() ->
                    " no example of a private declaration; an example of a private declaration"
                    " has its module's `use`s\n"
                    "3 cases, 2 failed\n">>,
+                 captured()).
+
+%% report §11.2, §4.2: an example's value is shown by the standard library's
+%% `Io.show` under a `use` that gives `Io` to another module, the example's
+%% own `use` and, in a private declaration's example, its module's, where
+%% that module exports a `show` and where it exports none, while the
+%% example's own `Io` names the module the `use` names; the place of an
+%% error and a trace's lines are the example's as without the `use`. A
+%% regression test: the runner called the other module's `show`
+doc_example_shows_under_a_use_of_io_test() ->
+    Shows = ["", "\nexport fn show(x : a) : String = \"acme\"\n",
+             "\nexport fn show(x : Int) : Int = x\n"],
+    [begin
+         Dir = tmp(),
+         write(Dir, "src/acme/io.ern", ["export fn two() : Int = 2\n" | Show]),
+         write(Dir, "src/main.ern",
+               "use Acme.Io\n"
+               "\n"
+               "/// Doubles.\n"
+               "///\n"
+               "/// ```ernest\n"
+               "/// doubled(Io.two())\n"
+               "/// // => 4\n"
+               "/// ```\n"
+               "///\n"
+               "/// ```ernest\n"
+               "/// doubled(Io.two()) + nope\n"
+               "/// // => 4\n"
+               "/// ```\n"
+               "fn doubled(n : Int) : Int = n * 2\n"
+               "\n"
+               "/// Triples.\n"
+               "///\n"
+               "/// ```ernest\n"
+               "/// use Acme.Io\n"
+               "///\n"
+               "/// Main.tripled(Io.two())\n"
+               "/// // => 6\n"
+               "/// ```\n"
+               "///\n"
+               "/// ```ernest\n"
+               "/// use Acme.Io\n"
+               "/// Main.tripled(Io.two()) / 0\n"
+               "/// // => 6\n"
+               "/// ```\n"
+               "export fn tripled(n : Int) : Int = doubled(n) + n\n"),
+         ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+         ?assertEqual(1, ern(["test", Dir ++ "/build/main.erc"]))
+     end || Show <- Shows],
+    Said = <<"Main.doubled example 1: passed\n"
+             "Main.doubled example 2: failed: 11:21: [unknown-name] unknown name nope\n"
+             "Main.tripled example 1: passed\n"
+             "Main.tripled example 2: faulted: division by zero\n"
+             "    erlang:'div'/2\n"
+             "    Main.tripled example 2:27\n"
+             "4 cases, 2 failed\n">>,
+    ?assertEqual(binary:copy(Said, length(Shows)), captured()).
+
+%% report §11.5, §11.2: in an example in a module of its own every module is
+%% as close, so that the help writes the `use`s of the modules of a last
+%% segment by code point; in a private declaration's example, compiled
+%% inside its module, the closest to that module stands first, and the
+%% module's own name of its last segment is written plain
+doc_example_closest_modules_test() ->
+    Dir = tmp(),
+    [write(Dir, "src/" ++ Path, "export fn one() : Int = 1\n")
+     || Path <- ["shop/order.ern", "acme/order.ern"]],
+    write(Dir, "src/shop/cart.ern",
+          "/// Out.\n///\n/// ```ernest\n/// Order.one()\n/// ```\n"
+          "export fn out() : Int = inside()\n\n"
+          "/// In.\n///\n/// ```ernest\n/// Order.one()\n/// ```\n///\n"
+          "/// ```ernest\n/// Cart.inside()\n/// ```\n"
+          "fn inside() : Int = 2\n"),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    ?assertEqual(1, ern(["test", Dir ++ "/build/shop/cart.erc"])),
+    ?assertEqual(<<"Shop.Cart.out example 1: failed: 4:1: [unknown-module] no module Order under"
+                   " the source root or on the load path; write `use Acme.Order` or"
+                   " `use Shop.Order`, and `Order` then names it\n"
+                   "Shop.Cart.inside example 1: failed: 11:1: [unknown-module] no module Order"
+                   " under the source root or on the load path; write `use Shop.Order` or"
+                   " `use Acme.Order`, and `Order` then names it\n"
+                   "Shop.Cart.inside example 2: failed: 15:1: [unknown-module] no module Cart"
+                   " under the source root or on the load path; write `inside`\n"
+                   "3 cases, 3 failed\n">>,
                  captured()).
 
 %% report §11.2: a trace names a frame of an example's own code by its case

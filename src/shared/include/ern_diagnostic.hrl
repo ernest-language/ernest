@@ -5,11 +5,12 @@
 -record(diagnostic, {span, code :: ern_error_code:code(), message, labels = [], help,
                      incomplete = false,
                      expected = undefined, within = undefined, unknown_namespace = undefined,
-                     unknown_qualified_name = undefined, unknown_name = undefined,
+                     unknown_qualified_name = undefined, unknown_kind = undefined,
+                     written_forms = #{}, unknown_name = undefined,
                      nearest_help = undefined, near_name_help = undefined,
                      uncompared = undefined, lowercase_module = undefined,
                      found_nowhere = undefined, unequal = undefined, misplaced_use = false,
-                     use_target = undefined, target_name = undefined,
+                     use_targets = [], target_name = undefined,
                      int_against_float = false}).
 %% span: ern_diagnostic:span(), the primary span.
 %% code: ern_error_code:code(), the error code, one of Appendix I's, the
@@ -35,7 +36,7 @@
 %%   helps that answer one: the module at the root that a `use` hides
 %%   (ern_resolve:out_of_reach/4), the module that hides a library's
 %%   (ern_build:library_hidden/2), the refusal of a first segment found
-%%   nowhere (ern_build:found_nowhere/4), and at the shell the `:load` that
+%%   nowhere (ern_build:found_nowhere/3), and at the shell the `:load` that
 %%   would put it in scope (§11.2) and the `:browse` that lists the
 %%   namespace's names (ern_shell's load_hinted/2 and browse_hinted/2);
 %%   `undefined` for every other failure.
@@ -43,6 +44,16 @@
 %%   namespace unknown_namespace, a fill's namespace whole; `undefined` for
 %%   every other failure, the refusal of a `use`'s target among them, which
 %%   has no help of a name a `use` hides (ern_resolve:out_of_reach/4).
+%% unknown_kind: "name", "type" or "constructor", what the qualified name that
+%%   names nothing was looked for as, for the helps that write it through
+%%   another module that exports it (§4.2, §11.5, ern_build:exported_through/3);
+%%   `undefined` for every other failure.
+%% written_forms: #{[atom(), ...] => [atom(), ...]}, of the qualified name that
+%%   names nothing, the whole names its last segment has where code there
+%%   writes it otherwise than after its module's shortest form, each with the
+%%   form it takes (§11.5's *shortest resolving form*): the module's own
+%%   declaration, exported or not, and a type a `use` reaches. A declaration of
+%%   the module's own that no form reaches there has none.
 %% unknown_name: an unqualified name that names nothing, a block `let`'s own
 %%   name in its initializer among them (§5), for a doc example's help to
 %%   write a name its module exports qualified (ern_examples:qualifying/2);
@@ -71,7 +82,7 @@
 %%   failure.
 %% found_nowhere: atom(), the first segment of a qualified name refused as a
 %%   module found nowhere with no namespace near and no other help
-%%   (ern_build:found_nowhere/4), which a module or an input at the prompt
+%%   (ern_build:found_nowhere/3), which a module or an input at the prompt
 %%   refuses once, at its first use (§11.5, ern_build:refused_once/1);
 %%   `undefined` for every other failure.
 %% unequal: {Namespace, Name}, another module's abstract type Name, of the
@@ -87,10 +98,10 @@
 %%   where a `use` stands (§11.5), for a doc example inside its module to
 %%   give §11.2's help in its place (ern_examples:diagnosed/3); false for
 %%   every other failure.
-%% use_target: [atom(), ...], the target of the `use` the help writes, as
-%%   it writes it (ern_diagnostic:use_help/1), for the shell to write the
-%%   `:load` first where the session has not loaded the module (§11.5,
-%%   ern_diagnostic:load_first/1); `undefined` for every other failure, a
+%% use_targets: [[atom(), ...]], the targets of the `use`s the help writes, in
+%%   its order and as it writes them (ern_diagnostic:use_help/1), for the shell
+%%   to write a `:load` first where the session has not loaded the module
+%%   (§11.5, ern_diagnostic:load_first/2); `[]` for every other failure, a
 %%   help that names a declaration under the module among them.
 %% target_name: [atom(), ...], the whole name that a `use` refused for naming
 %%   a type, an alias or a constructor has as its target, or that a `use`

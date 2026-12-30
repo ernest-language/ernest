@@ -476,21 +476,14 @@ use_completion() ->
 %% at the root, which such a `use` hides, `Net.Http`, above which no module
 %% `Net` stands, and `Far.Away` and `Lib.Box.Sub`, which no test loads.
 use_root() ->
-    Dir = ern_helpers:tmp("ern_use_"),
-    Files = [{"lib/box.ern", "//! A box under Lib.\n\n/// Seals it.\n"
-                             "export fn seal(x : Int) : Int = x + 1\n\n"
-                             "export type Key = Key(n : Int)\n"},
-             {"other/box.ern", "export fn seal(x : Int) : Int = x + 100\n"},
-             {"box.ern", "export fn open(x : Int) : Int = x * 2\n"},
-             {"net/http.ern", "export fn parse(s : String) : String = s\n"},
-             {"far/away.ern", "export fn f() : Int = 7\n"},
-             {"lib/box/sub.ern", "export fn f() : Int = 3\n"}],
-    lists:foreach(fun({File, Text}) ->
-                          Path = filename:join(Dir, File),
-                          ok = filelib:ensure_dir(Path),
-                          ok = file:write_file(Path, Text)
-                  end, Files),
-    Dir.
+    source_root([{"lib/box.ern", "//! A box under Lib.\n\n/// Seals it.\n"
+                                 "export fn seal(x : Int) : Int = x + 1\n\n"
+                                 "export type Key = Key(n : Int)\n"},
+                 {"other/box.ern", "export fn seal(x : Int) : Int = x + 100\n"},
+                 {"box.ern", "export fn open(x : Int) : Int = x * 2\n"},
+                 {"net/http.ern", "export fn parse(s : String) : String = s\n"},
+                 {"far/away.ern", "export fn f() : Int = 7\n"},
+                 {"lib/box/sub.ern", "export fn f() : Int = 3\n"}]).
 
 %% report §11.2, §2.3: `:type` checks its expression as an input is and
 %% takes no input's number, so that it makes no name of the host's: the
@@ -8880,6 +8873,78 @@ use_help_after_a_refused_load() ->
     has(Output, <<"= help: :load Shop.Order was refused: ">>),
     lacks(Output, <<":load Shop.Order, then">>).
 
+%% report §11.5, §11.2: at the prompt the help of a first segment found
+%% nowhere that several modules have as their last writes a `use` of each by
+%% code point, every module being as close, and where one is to be loaded
+%% first each in full with that module's `:load` before its own; one whose
+%% `:load` was refused, and one at a namespace no module takes, is passed
+%% over. A `use`'s target that is the end of a module's namespace has the
+%% `use` of that module, its `:load` first
+helps_of_several_modules_at_the_prompt_test_() ->
+    ern_harness:counted_test({waits, 1}, fun helps_of_several_modules_at_the_prompt/0).
+
+helps_of_several_modules_at_the_prompt() ->
+    Parse = "export fn parse(x : Int) : Int = x\n",
+    Dir = source_root([{"shop/order.ern", Parse}, {"billing/order.ern", Parse},
+                       {"fs/order.ern", Parse}, {"broken/order.ern", "fn f() : Int = nope\n"},
+                       {"acme/shop/price.ern", Parse}]),
+    {0, Output} =
+        source_root_session(Dir, ":load Broken.Order\nOrder.parse(1)\n:load Shop.Order\n"
+                                 "Order.parse(1)\n:load Billing.Order\nOrder.parse(1)\n"
+                                 "use Shop.Price\n"),
+    [has(Output, <<"  | = help: ", Help/binary, "\n">>)
+     || Help <- [<<":load Billing.Order, then write `use Billing.Order`, or :load Shop.Order, then"
+                   " write `use Shop.Order`, and `Order` then names it">>,
+                 <<":load Billing.Order, then write `use Billing.Order`, or write"
+                   " `use Shop.Order`, and `Order` then names it">>,
+                 <<"write `use Billing.Order` or `use Shop.Order`, and `Order` then names it">>,
+                 <<":load Acme.Shop.Price, then write `use Acme.Shop.Price`">>]],
+    has(Output, <<"[unknown-module] no module Shop.Price is in scope\n">>),
+    [lacks(Output, Passed) || Passed <- [<<"use Broken.Order">>, <<"use Fs.Order">>]].
+
+%% report §11.5, §4.2, §11.2: at the prompt a name unknown under a namespace
+%% at the root, and under a `use`'s target whose last segment names nothing
+%% there, has the help that writes it through the first module by code point
+%% that exports it, loaded or not, in place of the nearest name's and
+%% `:browse`'s, and a name of a module not loaded has its `:load` before
+%% either. What a loaded module exports is what the session loaded, though
+%% its source has changed since; and a module `:load` compiles from under a
+%% `src` has no `--source-root` help
+names_through_another_module_at_the_prompt_test_() ->
+    ern_harness:counted_test({waits, 1}, fun names_through_another_module_at_the_prompt/0).
+
+names_through_another_module_at_the_prompt() ->
+    Dir = source_root([{"watch.ern", "export fn mines() : Int = 1\n"},
+                       {"shop/watch.ern", "export fn mine() : Int = 1\n"},
+                       {"top/watch.ern", "export fn mine() : Int = 1\n"},
+                       {"lib/box.ern", "export fn seal() : Int = 1\n"},
+                       {"top/box.ern", "export type Lid = Shut\n"},
+                       {"src/util.ern", "export fn one() : Int = 1\n"},
+                       {"src/main.ern", "export fn a() : Int = Util.one()\n"}]),
+    {0, Output} =
+        source_root_session(Dir, ["Watch.mine()\n:load Watch\nWatch.mine()\n:load Shop.Watch\n",
+                                  "Fs.write(Path(\"", Dir, "/shop/watch.ern\"),"
+                                  " String.toUtf8(\"export fn other() : Int = 1\\n\"), 2000)\n",
+                                  "1 + Watch.mine()\n2 + Watch.other()\n",
+                                  ":load Lib.Box\nuse Lib.Box\nBox.Shut\n:load Src.Main\n"]),
+    [has(Output, Said)
+     || Said <- [<<"input 1:1:1: [unknown-name] unknown name Watch.mine\n1 | Watch.mine()\n"
+                   "  | ^^^^^^^^^^\n  | = help: :load Watch puts it in scope\n">>,
+                 <<"input 3:1:1: [unknown-name] unknown name Watch.mine\n1 | Watch.mine()\n"
+                   "  | ^^^^^^^^^^\n  | = help: Watch here is the root's Watch; write"
+                   " `Shop.Watch.mine` to reach Shop.Watch\n">>,
+                 <<"1 | 1 + Watch.mine()\n  |     ^^^^^^^^^^\n  | = help: Watch here is the root's"
+                   " Watch; write `Shop.Watch.mine` to reach Shop.Watch\n">>,
+                 <<"1 | 2 + Watch.other()\n  |     ^^^^^^^^^^^\n"
+                   "  | = help: :browse Watch lists Watch's names\n">>,
+                 <<"unknown constructor Lib.Box.Shut\n1 | Box.Shut\n  | ^^^^^^^^\n  | = help: Box"
+                   " here is Lib.Box, which the session's `use` names; write `Top.Box.Shut` to"
+                   " reach Top.Box\n">>,
+                 <<"  | = help: write `use Src.Util`, and `Util` then names it\n">>]],
+    ?assertEqual({ok, <<"export fn other() : Int = 1\n">>},
+                 file:read_file(filename:join(Dir, "shop/watch.ern"))),
+    lacks(Output, <<"--source-root">>).
+
 %% report §11.5, §5.6, §11.2: at the prompt a fill's namespace that a field
 %% is filled from is refused as a qualified name's is: one whose first
 %% segment is found nowhere by naming the module, with the nearest
@@ -11782,6 +11847,16 @@ fed(Command, Inputs) ->
 %% what it wrote. The two-argument form gives no load path.
 source_root_session(Dir, Inputs) ->
     source_root_session(Dir, [], Inputs).
+
+%% A source root that holds Files, each a path under it and its text.
+source_root(Files) ->
+    Dir = ern_helpers:tmp("ern_source_root_"),
+    lists:foreach(fun({File, Text}) ->
+                          Path = filename:join(Dir, File),
+                          ok = filelib:ensure_dir(Path),
+                          ok = file:write_file(Path, Text)
+                  end, Files),
+    Dir.
 
 source_root_session(Dir, LoadPath, Inputs) ->
     Options = lists:append([" --load-path " ++ Root || Root <- LoadPath]),

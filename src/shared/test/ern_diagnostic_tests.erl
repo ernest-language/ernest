@@ -173,10 +173,36 @@ span_test() ->
 %% fix
 use_help_test() ->
     Use = "write `use Shop.Order`, and `Order` then names it",
-    ?assertEqual(Use, ern_diagnostic:use_help(['Shop', 'Order'])),
-    Import = #diagnostic{help = "there is no `import`: " ++ Use,
-                         use_target = ['Shop', 'Order']},
+    Target = ['Shop', 'Order'],
+    ?assertEqual(Use, ern_diagnostic:use_help([Target])),
+    Import = #diagnostic{help = "there is no `import`: " ++ Use, use_targets = [Target]},
     ?assertEqual("there is no `import`: :load Shop.Order, then " ++ Use,
-                 (ern_diagnostic:load_first(Import))#diagnostic.help),
+                 (ern_diagnostic:load_first(Import, [Target]))#diagnostic.help),
     ?assertEqual(":load Shop.Order, then " ++ Use,
-                 (ern_diagnostic:load_first(Import#diagnostic{help = Use}))#diagnostic.help).
+                 (ern_diagnostic:load_first(Import#diagnostic{help = Use},
+                                            [Target]))#diagnostic.help),
+    ?assertEqual(Import, ern_diagnostic:load_first(Import, [])).
+
+%% report §11.5: the help of several modules of one last segment writes a
+%% `use` of each, two joined by `or`, and of three the first two by a comma;
+%% where a module among them is to be loaded first, each `use` is written in
+%% full with that module's `:load` before its own, and the help of a `use`'s
+%% target that ends a module's namespace takes its `:load` the same way
+use_help_of_several_test() ->
+    [Billing, Shop, Zed] = Targets = [['Billing', 'Order'], ['Shop', 'Order'], ['Zed', 'Order']],
+    Two = #diagnostic{help = ern_diagnostic:use_help([Billing, Shop]),
+                      use_targets = [Billing, Shop]},
+    ?assertEqual("write `use Billing.Order` or `use Shop.Order`, and `Order` then names it",
+                 Two#diagnostic.help),
+    ?assertEqual("write `use Billing.Order`, `use Shop.Order` or `use Zed.Order`, and `Order`"
+                 " then names it", ern_diagnostic:use_help(Targets)),
+    Loaded = fun(Unloaded) ->
+                 (ern_diagnostic:load_first(Two, Unloaded))#diagnostic.help
+             end,
+    ?assertEqual(":load Billing.Order, then write `use Billing.Order`, or write `use Shop.Order`,"
+                 " and `Order` then names it", Loaded([Billing])),
+    ?assertEqual("write `use Billing.Order`, or :load Shop.Order, then write `use Shop.Order`,"
+                 " and `Order` then names it", Loaded([Shop])),
+    Ending = #diagnostic{help = "write `use Zed.Order`", use_targets = [Zed]},
+    ?assertEqual(":load Zed.Order, then write `use Zed.Order`",
+                 (ern_diagnostic:load_first(Ending, [Zed]))#diagnostic.help).

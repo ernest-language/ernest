@@ -3578,6 +3578,7 @@ diagnostic(Position, ErrorCode, Message, Help) ->
 with_help(Diagnostic, misplaced_use) ->
     Diagnostic#diagnostic{help = use_placed_help(), misplaced_use = true};
 with_help(Diagnostic, {use, Lead, Target}) ->
-    Diagnostic#diagnostic{help = Lead ++ ern_diagnostic:use_help(Target), use_target = Target};
+    Diagnostic#diagnostic{help = Lead ++ ern_diagnostic:use_help([Target]),
+                          use_targets = [Target]};
 with_help(Diagnostic, Help) ->
-    Diagnostic#diagnostic{help = Help, use_target = undefined}.
+    Diagnostic#diagnostic{help = Help, use_targets = []}.

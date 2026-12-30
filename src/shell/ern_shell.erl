@@ -1219,17 +1219,18 @@ check_module(#session{scope = Scope} = Given, Namespace, InputOrigin, Input, Par
                     {'Left', diagnostic(Session, InputOrigin, Input, [Diagnostic])}
             end;
         {error, Diagnostics} ->
-            UseHinted = fun(Diagnostic) ->
-                                use_hinted(Session, SessionUses, OwnUses, Diagnostic)
-                        end,
-            Hinted = [in_scope_refused(Diagnostic,
-                                       quit_hinted(Session, Input,
-                                                   previous_hinted(Session,
-                                                                   session_hinted(Session,
-                                                                                  Diagnostic,
-                                                                                  UseHinted))))
-                      || Refused <- Diagnostics, Diagnostic <- [unloaded(Session, Refused)]],
-            {'Left', diagnostic(Session, InputOrigin, Input, ern_build:refused_once(Hinted))}
+            Lookup = lookup(Session, maps:merge(SessionUses, OwnUses)),
+            UseHinted = fun(Diagnostic) -> use_hinted(Diagnostic, OwnUses, Lookup) end,
+            Hinted = fun(Refused) ->
+                         Diagnostic = unloaded(Session, Refused),
+                         Helped = session_hinted(Session, Diagnostic, Lookup, UseHinted),
+                         in_scope_refused(Diagnostic,
+                                          quit_hinted(Session, Input,
+                                                      previous_hinted(Session, Helped)))
+                     end,
+            %% what a help reads is read once for all the input's refusals
+            Shown = ern_build:reading_once(fun() -> lists:map(Hinted, Diagnostics) end),
+            {'Left', diagnostic(Session, InputOrigin, Input, ern_build:refused_once(Shown))}
     end.
 
 %% Report §4.2, §11.2: whether a namespace holds a module in scope in the
@@ -1292,19 +1293,20 @@ in_scope_refused(_Diagnostic, Hinted) ->
 
 %% Report §11.2's **Scope**, §4.2: a name unknown under the target of a
 %% `use`, where the root holds a module of its last segment, which the
-%% `use` hides, has the help that names the two (ern_resolve:out_of_reach/4),
-%% the root read as an unknown name's first segment is (is_found/2): under
-%% a `use` of the session's, SessionUses, the `:forget` that reaches the
+%% `use` hides, or another module of that segment exports the name, has the
+%% help that names the two (ern_resolve:out_of_reach/4), as Lookup answers
+%% them: under a `use` of the session's, the `:forget` that reaches the
 %% root's, and under the input's own, OwnUses, the `use` to drop.
-use_hinted(Session, SessionUses, OwnUses, Diagnostic) ->
+use_hinted(Diagnostic, OwnUses, #lookup{uses = Uses} = Lookup) ->
     Owner = fun(Target) ->
                 case lists:member(Target, maps:values(OwnUses)) of
                     true -> input;
                     false -> session
                 end
             end,
-    ern_resolve:out_of_reach(Diagnostic, maps:merge(SessionUses, OwnUses),
-                             fun(Segment) -> is_found(Session, Segment) end, Owner).
+    ern_resolve:out_of_reach(Diagnostic, Uses,
+                             fun(Target) -> ern_build:elsewhere(Diagnostic, Target, Lookup) end,
+                             Owner).
 
 %% Report §11.2: the interfaces the checker is given in the session: the
 %% loaded modules', the inputs' and the holders', and the previous
@@ -3006,7 +3008,8 @@ refused_suffix(Session, Text) ->
 %% Report §11.2's **Scope**: the help of a name whose first segment is the
 %% last segment of a session's `use` where the root holds a module of that
 %% segment, which the `use` hides, in the words an input's diagnostic has
-%% (ern_resolve:out_of_reach/4); none for any other name.
+%% (ern_resolve:out_of_reach/4); none for any other name, one another module
+%% exports among them, since a command's name is looked for as no kind.
 use_help(Session, Text) ->
     [First | _] = binary:split(without_dot(Text), <<".">>),
     case use_target(Session, First) of
@@ -3015,8 +3018,12 @@ use_help(Session, Text) ->
             Unknown = #diagnostic{code = 'unknown-name', unknown_namespace = Target,
                                   unknown_qualified_name = Target},
             case ern_resolve:out_of_reach(Unknown, #{lists:last(Target) => Target},
-                                          fun(Segment) -> is_found(Session, Segment) end,
-                                          fun(_) -> session end) of
+                                          fun(_) ->
+                                              case is_found(Session, lists:last(Target)) of
+                                                  true -> at_root;
+                                                  false -> none
+                                              end
+                                          end, fun(_) -> session end) of
                 #diagnostic{help = undefined} -> none;
                 #diagnostic{help = Help} -> {ok, Help}
             end;
@@ -3784,15 +3791,12 @@ read_beam(File) ->
 %% gives it. A qualified name that names nothing in scope, of a module the
 %% session could load, has the `:load` that puts it there as its help.
 %% Report §4.2, §11.5: where it has none, it has the helps the build gives
-%% (ern_build:unknown_hinted/5), the module that hides a library's being
-%% one the session loaded (took/2), and the module found nowhere one
-%% neither loaded nor found at the root (is_found/2), with the nearest of
-%% the segments a name may begin with at the prompt (beginnings/1); where
-%% none of them stands, the `:browse` that lists its namespace's names
-%% (browse_hinted/2). The input refuses a module found nowhere with none
-%% near once, at its first use (ern_build:refused_once/1), and a help that
-%% writes a module's `use` has the `:load` first where it is not loaded
-%% (load_hinted/2).
+%% (ern_build:unknown_hinted/3), from what the session reaches, Lookup
+%% (lookup/2); where none of them stands, the `:browse` that lists its
+%% namespace's names (browse_hinted/2). The input refuses a module found
+%% nowhere with none near once, at its first use (ern_build:refused_once/1),
+%% and a help that writes a module's `use` has the `:load` first where it is
+%% not loaded (load_hinted/2).
 %%
 %% Report §11.5: any other diagnostic has the build's help that gives
 %% another module's type a compare, where the session compiled the
@@ -3801,36 +3805,40 @@ read_beam(File) ->
 %% equality`, declared again where it is the session's (equality_hinted/2),
 %% or the help of an unknown name before a field's selection
 %% (lowercase_hinted/2).
-session_hinted(Session, Diagnostic) ->
-    session_hinted(Session, Diagnostic, fun(Unhinted) -> Unhinted end).
+session_hinted(Session, Diagnostic, Lookup) ->
+    session_hinted(Session, Diagnostic, Lookup, fun(Unhinted) -> Unhinted end).
 
 %% The same, an input's, where the `:load` that puts it in scope is
 %% answered first, and then the help UseHinted gives a name a `use` hides
-%% (use_hinted/4), in place of the build's (report §11.2's **Scope**).
+%% (use_hinted/3), in place of the build's (report §11.2's **Scope**).
 session_hinted(Session, #diagnostic{unknown_namespace = [_ | _] = Namespace,
-                                    help = undefined} = Diagnostic, UseHinted) ->
+                                    help = undefined} = Diagnostic, Lookup, UseHinted) ->
     case load_help(Session, [atom_to_list(Segment) || Segment <- Namespace]) of
         {ok, Help} ->
             Diagnostic#diagnostic{help = unicode:characters_to_list(Help)};
         none ->
             case UseHinted(Diagnostic) of
                 #diagnostic{help = undefined} ->
-                    Took = fun(Root) -> took(Session, Root) end,
-                    IsFound = fun(Segment) -> is_found(Session, Segment) end,
-                    Near = {fun() -> beginnings(Session) end,
-                            fun(Segment) -> ending(Session, Segment) end},
-                    load_hinted(Session,
-                               browse_hinted(Session,
-                                             ern_build:unknown_hinted(Diagnostic, Took, IsFound,
-                                                                      Near,
-                                                                      load_path(Session))));
+                    Helped = ern_build:unknown_hinted(Diagnostic, Lookup, load_path(Session)),
+                    load_hinted(Session, browse_hinted(Session, Helped));
                 Hinted ->
                     Hinted
             end
     end;
-session_hinted(Session, Diagnostic, _UseHinted) ->
-    Took = fun(Root) -> took(Session, Root) end,
+session_hinted(Session, Diagnostic, #lookup{took = Took}, _UseHinted) ->
     lowercase_hinted(Session, equality_hinted(ern_build:compare_hinted(Diagnostic, Took), Took)).
+
+%% Report §4.2, §11.5: what an input's helps read of the session, the input's
+%% names read under Uses: the module that hides a library's is one the
+%% session loaded (took/2), and a first segment is at the root where it
+%% names one loaded or one a load would find (is_found/2). An input stands
+%% in no module, so that every module is as close to it.
+lookup(Session, Uses) ->
+    #lookup{uses = Uses, took = fun(Root) -> took(Session, Root) end,
+            at_root = fun(Segment) -> is_found(Session, Segment) end,
+            beginnings = fun() -> beginnings(Session) end,
+            ending_in = fun(Ending) -> ending_in(Session, Ending) end,
+            exports = fun(Module) -> exports(Session, Module) end}.
 
 %% Report §11.5, §11.2: a refusal that meets an abstract type that derives
 %% no equality, of an input's, with the help that declares it again with
@@ -3863,18 +3871,15 @@ lowercase_hinted(_Session, Diagnostic) ->
 
 %% Report §11.5, §11.2: a help that writes the `use` of a module the
 %% session has not loaded, where `:load` would load it, has that `:load`
-%% first (ern_diagnostic:load_first/1), a parser's help among them; any
+%% first (ern_diagnostic:load_first/2), a parser's help among them; any
 %% other diagnostic as it is. A module whose last `:load` was refused, and
 %% one that §11.1 refuses (hidden/2), is not one `:load` would load, and
 %% a parser's help writes its `use` alone, the `:load` help naming the
 %% refusal (load_help/2).
-load_hinted(Session, #diagnostic{use_target = [_ | _] = Target} = Diagnostic) ->
-    case is_unloaded_namespace(Session, Target) andalso not is_load_refused(Session, Target) of
-        true -> ern_diagnostic:load_first(Diagnostic);
-        false -> Diagnostic
-    end;
-load_hinted(_Session, Diagnostic) ->
-    Diagnostic.
+load_hinted(Session, #diagnostic{use_targets = Targets} = Diagnostic) ->
+    ern_diagnostic:load_first(Diagnostic,
+                              [Target || Target <- Targets, is_unloaded_namespace(Session, Target),
+                                         not is_load_refused(Session, Target)]).
 
 %% Whether `:load` would refuse a module the session has not loaded, as it
 %% refused it last, or as §11.1 refuses one.
@@ -3908,24 +3913,35 @@ is_found(#session{interfaces = Interfaces, source_root = SourceRoot} = Session, 
                                         IsNamespace([Segment])
                                     end).
 
-%% Report §11.5: the modules of two segments or more whose last is Segment
-%% that the session reaches, each written whole, as an input under the
-%% root names it: those it loaded, and those a build finds
-%% (ern_build:ending_in/3), the source root's read through the session's
-%% local half; none in the place of one that `:load` would refuse, whose
-%% `use` no help writes.
-ending(#session{interfaces = Interfaces, source_root = SourceRoot} = Session, Segment) ->
-    Found = lists:usort([Namespace || #interface{namespace = [_, _ | _] = Namespace} <- Interfaces,
-                                      lists:last(Namespace) =:= Segment]
-                        ++ ern_job:read_through(source_access(Session),
-                                                fun() ->
-                                                    ern_build:ending_in(Segment, SourceRoot,
-                                                                        load_path(Session))
-                                                end)),
-    [case is_unloaded_namespace(Session, Namespace) andalso is_load_refused(Session, Namespace) of
-         true -> none;
-         false -> Namespace
-     end || Namespace <- Found].
+%% Report §11.5: the modules that end in the segments Ending and have more
+%% that the session reaches, each written whole, as an input under the root
+%% names it: those it loaded, and those a build finds (ern_build:ending_in/3),
+%% the source root's read through the session's local half, but one that
+%% `:load` would refuse, which no help names.
+ending_in(#session{interfaces = Interfaces, source_root = SourceRoot} = Session, Ending) ->
+    Loaded = [Namespace || #interface{namespace = Namespace} <- Interfaces, Namespace =/= Ending,
+                           lists:suffix(Ending, Namespace)],
+    Found = ern_job:read_through(source_access(Session),
+                                 fun() ->
+                                     ern_build:ending_in(Ending, SourceRoot, load_path(Session))
+                                 end),
+    [Namespace || Namespace <- lists:usort(Loaded ++ Found),
+                  not is_unloaded_namespace(Session, Namespace)
+                      orelse not is_load_refused(Session, Namespace)].
+
+%% Report §4.2, §11.5: what a module exports: one the session loaded as it
+%% loaded it, and any other as a build finds it (ern_build:exports/3), the
+%% source root's read through the session's local half.
+exports(#session{interfaces = Interfaces, source_root = SourceRoot} = Session, Module) ->
+    case lists:keyfind(Module, #interface.namespace, Interfaces) of
+        #interface{} = Interface ->
+            ern_build:interface_exports(Interface);
+        false ->
+            ern_job:read_through(source_access(Session),
+                                 fun() ->
+                                     ern_build:exports(Module, SourceRoot, load_path(Session))
+                                 end)
+    end.
 
 %% Report §4.2, §11.5: the first segments a name may begin with at the
 %% prompt: a module's the session loaded, and those a build finds at the
@@ -5824,7 +5840,9 @@ compiled_again(Namespace, #reloading{session = Session, changed = Changed, lines
                     gone(Namespace, Origin, Refusal, Reloading)
             end;
         {error, Diagnostics} ->
-            Hinted = [previous_hinted(Session, session_hinted(Session, Diagnostic))
+            Lookup = lookup(Session, maps:merge(maps:get(uses, Scope, #{}),
+                                                ern_resolve:uses(Declarations))),
+            Hinted = [previous_hinted(Session, session_hinted(Session, Diagnostic, Lookup))
                       || Diagnostic <- Diagnostics],
             Shown = diagnostic(Session, Origin, Text, ern_build:refused_once(Hinted)),
             gone(Namespace, Origin, Shown, Reloading)

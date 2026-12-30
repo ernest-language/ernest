@@ -614,12 +614,12 @@ source_line(Number, BeforeLines, SourceLines) ->
 %% (placed/4, frames/2).
 %%
 %% An example with a value runs: `docExample` gives its value to `Io.show`,
-%% its whole name, which Io itself writes too (§4.2), so that the example's
-%% last call leaves its frame, and `docShown` calls it. One without a
-%% value, a refused one among them, is called by nothing. Neither function
-%% is annotated, so `docShown` receives what the example receives, and the
-%% case's process, spawned as a test's is (ern_cli:run_test/3), has that
-%% mailbox type, an open one being Never.
+%% the standard library's whatever a `use` above it says (toolchain_named/1),
+%% so that the example's last call leaves its frame, and `docShown` calls
+%% it. One without a value, a refused one among them, is called by nothing.
+%% Neither function is annotated, so `docShown` receives what the example
+%% receives, and the case's process, spawned as a test's is
+%% (ern_cli:run_test/3), has that mailbox type, an open one being Never.
 -spec laid_out(binary(), binary()) ->
           {{iodata(), #seam{}} | {error, #diagnostic{}},
            {value, binary()} | {refused, binary()} | none}.
@@ -716,9 +716,10 @@ checked(Text, #example_module{namespace = Namespace, where = Where, env = Seeded
               end,
     case ern_parser:parse_string(Text, Options) of
         {ok, Laid} ->
-            Parsed = toolchain_named(Laid),
-            #build_module{declarations = Declarations} = Resolved =
-                ern_build:resolved_module(#build_module{namespace = Namespace}, Parsed),
+            #build_module{declarations = Read} = Module1 =
+                ern_build:resolved_module(#build_module{namespace = Namespace}, Laid),
+            Declarations = toolchain_named(Read),
+            Resolved = Module1#build_module{declarations = Declarations},
             case named(Declarations, Module, Naming, Held) of
                 {{ok, Uses, Named}, Held1} ->
                     case ern_build:checked(Resolved, Named, Seeded, none, LoadPath) of
@@ -734,17 +735,22 @@ checked(Text, #example_module{namespace = Namespace, where = Where, env = Seeded
             {{error, [Diagnostic]}, Held}
     end.
 
-%% Report §11.2, §4.8: the declarations of an example's module, Laid, with
-%% the functions its layout declares last (laid_out/2), `docExample` and
-%% `docShown`, named as no program names a function, as the prompt names an
-%% input's, so that the checker knows them for the toolchain's and names
-%% neither (ern_typecheck).
+%% Report §11.2, §4.8: the declarations of an example's module, Laid, its
+%% names resolved, with the functions its layout declares last (laid_out/2),
+%% `docExample` and `docShown`, named as no program names a function, as the
+%% prompt names an input's, so that the checker knows them for the
+%% toolchain's and names neither (ern_typecheck). The `Io.show` the layout
+%% calls is the standard library's, where a `use` of the example or of its
+%% module gives `Io` to another module (§4.2), and no dependency of the
+%% example's.
 toolchain_named(Laid) ->
     case lists:reverse(Laid) of
         [#fn_declaration{name = docShown, body = #e_call{callee = Callee} = Call} = Shown,
-         #fn_declaration{name = docExample} = Example | Declared] ->
+         #fn_declaration{name = docExample, body = #e_call{callee = Io} = Given} = Example
+         | Declared] ->
             Called = Call#e_call{callee = Callee#e_var{name = ?EXAMPLE}},
-            lists:reverse(Declared, [Example#fn_declaration{name = ?EXAMPLE},
+            Showing = Given#e_call{callee = Io#e_var{namespace = ['Io']}},
+            lists:reverse(Declared, [Example#fn_declaration{name = ?EXAMPLE, body = Showing},
                                      Shown#fn_declaration{name = ?SHOWN, body = Called}]);
         [#fn_declaration{name = docExample} = Example | Declared] ->
             lists:reverse(Declared, [Example#fn_declaration{name = ?EXAMPLE}])
