@@ -1029,7 +1029,8 @@ blank_lines_test() ->
                        "fn g() = 2"])).
 
 %% report §11.6: a doc block is kept as written, and an Ernest example in
-%% it that is a body alone is laid out as a function's body is
+%% it that is a body alone is laid out as a function's body is; the lines
+%% its value goes on over (§11.2) stand as written, their spaces with them
 doc_examples_test() ->
     ?assertEqual([<<"/// Adds one.">>,
                   <<"///">>,
@@ -1040,6 +1041,12 @@ doc_examples_test() ->
                   <<"/// }">>,
                   <<"/// // => true">>,
                   <<"/// ```">>,
+                  <<"///">>,
+                  <<"/// ```ernest">>,
+                  <<"/// #(f(1), 3)">>,
+                  <<"/// // => #(2,">>,
+                  <<"/// //      3)">>,
+                  <<"/// ```">>,
                   <<"export fn f(n : Int) : Int =">>,
                   <<"    n + 1">>],
                  laid(["/// Adds one.",
@@ -1047,6 +1054,12 @@ doc_examples_test() ->
                        "/// ```ernest",
                        "/// match f(1) { 2 -> true | _ -> false }",
                        "/// // => true",
+                       "/// ```",
+                       "///",
+                       "/// ```ernest",
+                       "/// #( f(1),3 )",
+                       "/// // => #(2,",
+                       "/// //      3)",
                        "/// ```",
                        "export fn f(n : Int) : Int = n + 1"])).
 

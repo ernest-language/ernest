@@ -6519,6 +6519,49 @@ doc_example_value_trailing_blanks_test() ->
                    "1 case, 0 failed\n">>,
                  captured()).
 
+%% report §11.2: a doc example's `// => v` goes on over the `//` lines after
+%% it to the example's end, the text of each after one space, so that a
+%% value over two lines or three passes, and a wrong one fails with the
+%% joined text. The value begins at the last `// => ` line, whose spaces at
+%% its end are no part of it, or on the line after one that is `// =>`
+%% alone, which with no line after it is compiled and not run. A last line
+%% `// refused: c` is a refusal under one, and a `//` line after a blank
+%% line goes on no value, so that example is compiled and not run. Written
+%% with the rule: a value over several lines was compiled and not run
+doc_example_value_goes_on_test() ->
+    Dir = tmp(),
+    Example = fun(Lines) ->
+                  ["/// ```ernest\n", [["/// ", Line, "\n"] || Line <- Lines], "/// ```\n"]
+              end,
+    Examples = [["Pair.place(1)", "// => #(\"one\",", "//      1)"],
+                ["[Pair.place(1), Pair.place(2)]", "// => [#(\"one\", 1),", "//\t#(\"one\",\s\t",
+                 "//2)]\s"],
+                ["Pair.place(1)", "// => #(\"one\",", "//      99)"],
+                ["2", "// => 1", "// => 2"],
+                ["1 + $a", "// => 1", "// refused: type-mismatch"],
+                ["1", "// => 2", "", "// a note"],
+                ["Pair.place(1)", "// => #(\"one\",\s\t", "//      1)"],
+                ["Pair.place(1)", "// =>\s", "//   #(\"one\",", "//      99)"],
+                ["1", "// =>"]],
+    write(Dir, "src/pair.ern",
+          [lists:join("///\n", [Example(Lines) || Lines <- Examples]),
+           "export fn place(n : Int) : #(String, Int) = #(\"one\", n)\n"]),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    ?assertEqual(1, ern(["test", Dir ++ "/build/pair.erc"])),
+    ?assertEqual(<<"Pair.place example 1: passed\n"
+                   "Pair.place example 2: passed\n"
+                   "Pair.place example 3: failed: expected #(\"one\", 99), got #(\"one\", 1),"
+                   " differing at character 10\n"
+                   "Pair.place example 4: passed\n"
+                   "Pair.place example 5: refused\n"
+                   "Pair.place example 6: compiled\n"
+                   "Pair.place example 7: passed\n"
+                   "Pair.place example 8: failed: expected #(\"one\", 99), got #(\"one\", 1),"
+                   " differing at character 10\n"
+                   "Pair.place example 9: compiled\n"
+                   "9 cases, 2 failed\n">>,
+                 captured()).
+
 %% report §11.2: a doc example whose last line is `// refused: c` fails
 %% where it compiles, and where its first diagnostic has another error
 %% code, with that diagnostic's place, code and message as an example

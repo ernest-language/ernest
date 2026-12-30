@@ -389,11 +389,11 @@ taken(_Line) ->
 %%
 %% Report §11.2, Appendix E.0 shape rule 6: an example that does not
 %% compile fails with the first of its errors (diagnosed/3), or with the
-%% refusal of a module it names that the run would refuse; one whose last
-%% line is `// => v`, standing alone, runs, and fails where `Io.show` of
-%% its value is not `v`; one whose last line is `// refused: c`, standing
-%% alone, is `refused` where its first error has the error code `c`, and
-%% fails otherwise, and before it is compiled where `c` is no error code
+%% refusal of a module it names that the run would refuse; one that ends in
+%% `// => v`, standing alone, runs, and fails where `Io.show` of its value
+%% is not `v`; one whose last line is `// refused: c`, standing alone, is
+%% `refused` where its first error has the error code `c`, and fails
+%% otherwise, and before it is compiled where `c` is no error code
 %% (promised/1); any other is `compiled` where it compiles. Neither of the
 %% last two runs anything (laid_out/2).
 %%
@@ -414,7 +414,7 @@ example(Name, Block, SourceLines,
              Held1}
     end.
 
-%% Report §11.2, §11.5: what an example's last line, Last, promises, its
+%% Report §11.2, §11.5: what an example's end, Last, promises, its
 %% value, the refusal of an error code of Appendix I, or none; or the
 %% failure of an error code the appendix does not list, which names the
 %% nearest code by the measure for a near name (ern_typecheck:nearest/2)
@@ -435,7 +435,7 @@ promised(Last) ->
     Last.
 
 %% An example's case and the unit its compiling loaded, or none, from what
-%% its check came to, Checked, and what its last line promised, Promised;
+%% its check came to, Checked, and what its end promised, Promised;
 %% Origin is the example's seam, or none where its text was its own, the
 %% lines of the text before the example's, and the lines of the source its
 %% lines stand on, or none (placed/4).
@@ -604,7 +604,7 @@ source_line(Number, BeforeLines, SourceLines) ->
 %% Report §11.2, Appendix E.0 shape rule 6: the text of the module that an
 %% example, Block, is compiled in, after Before, with its seam, or the
 %% refusal of its declarations or body; and beside it what the example's
-%% last line promises (split_result/1). The parser reads the example's
+%% end promises (split_result/1). The parser reads the example's
 %% `use`s and declarations, and where its body begins, by its tokens alone
 %% (ern_parser:example_parts/1). The body is the body of `docExample`,
 %% whose head stands on the body's first line, before its first token and
@@ -775,16 +775,55 @@ named(Declarations, #example_module{namespace = Namespace, uses = Uses, waiting 
         throw:{cli_error, Refusal} -> {{error, Refusal}, Held}
     end.
 
-%% Report §11.2: an example's body and what its last line promises, the
-%% line standing alone and read without the spaces and tabs it ends with,
-%% which `ern format` keeps in a doc comment: `// => v` the value v,
-%% `{value, V}`, and `// refused: c` the refusal with the error code c,
-%% as written, `{refused, Written}`; none where the last line is neither.
+%% Report §11.2: an example's body and what its end promises, its last line
+%% read without the spaces and tabs it ends with, which `ern format` keeps
+%% in a doc comment: `// => v`, a line standing alone, and the `//` lines
+%% after it the value v, `{value, V}` (value/2), and a last line
+%% `// refused: c` the refusal with the error code c, as written,
+%% `{refused, Written}`; none where it ends in neither.
 split_result(Block) ->
-    Lines = binary:split(Block, <<"\n">>, [global]),
-    Body = iolist_to_binary(lists:join(<<"\n">>, lists:droplast(Lines))),
-    case string:trim(lists:last(Lines), trailing, " \t") of
-        <<"// => ", Value/binary>> -> {Body, {value, Value}};
-        <<"// refused: ", Written/binary>> -> {Body, {refused, Written}};
-        _ -> {Block, none}
+    [Last | Above] = lists:reverse(binary:split(Block, <<"\n">>, [global])),
+    case string:trim(Last, trailing, " \t") of
+        <<"// refused: ", Written/binary>> ->
+            {text(Above), {refused, Written}};
+        Read ->
+            case value([Read | Above], []) of
+                {Before, Value} -> {text(Before), {value, Value}};
+                none -> {Block, none}
+            end
     end.
+
+%% Report §11.2: the lines before an example's value and the value, from the
+%% example's lines, the last first: the value begins at the last `// => `
+%% line, or on the line after one that is `// =>` alone, and goes on over
+%% the comments after it, each one's text after one space, GoingOn those
+%% read, and each line read without the spaces and tabs it ends with; none
+%% where another line stands first.
+value([Line | Above], GoingOn) ->
+    case string:trim(Line, trailing, " \t") of
+        <<"// => ", Value/binary>> ->
+            {Above, iolist_to_binary([Value | GoingOn])};
+        <<"// =>">> when GoingOn =/= [] ->
+            {Above, iolist_to_binary(tl(GoingOn))};
+        <<"//", Text/binary>> = Read ->
+            case is_comment(Read) of
+                true -> value(Above, [" ", string:trim(Text, leading, " \t") | GoingOn]);
+                false -> none
+            end;
+        _ ->
+            none
+    end;
+value([], _GoingOn) ->
+    none.
+
+%% Report §2.2: whether a line begins an ordinary comment, `//` or `////`,
+%% and no doc comment, `///` or `//!`.
+is_comment(<<"////", _/binary>>) -> true;
+is_comment(<<"///", _/binary>>) -> false;
+is_comment(<<"//!", _/binary>>) -> false;
+is_comment(<<"//", _/binary>>) -> true;
+is_comment(_) -> false.
+
+%% The text of lines given the last first.
+text(Lines) ->
+    iolist_to_binary(lists:join(<<"\n">>, lists:reverse(Lines))).

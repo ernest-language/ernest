@@ -219,7 +219,7 @@ Eleven *shape rules* give a function its shape. The shape rules hold in every li
 
      An example shows the ordinary call, and an edge the text states where a line shows it. An example is an expression. Where the call needs a declaration, a `fn` that `Code.running` names (Appendix E.28), declarations may stand before the expression, as in a module. The page shows the block as written.
 
-     An example that shows a value ends in its `// => v` line, and one that shows a program the toolchain refuses in its `// refused: c` line (§11.2); what the example itself prints comes before its `// =>` line and is not part of `v`.
+     An example that shows a value ends in its `// => v` line and the lines `v` goes on over, and one that shows a program the toolchain refuses in its `// refused: c` line (§11.2); what the example itself prints comes before its `// =>` line and is not part of `v`.
 
      An example that does not end where the page's examples run, or whose value there differs from run to run, has no `// =>` line and is only compiled (§11.2): one whose value holds an address, a `Process` or a value of a foreign type, or depends on the program's arguments, environment, input or terminal, on a file outside the example's own directory, or on a socket another program answers. One whose value holds a value of an abstract type the example's module cannot see into, which `Io.show` writes `<abstract>` (E.1), has none either.
 7. A type or an alias a module exports is listed in its section as its functions are, `abstract type Seed derives equality` in E.13, and is named for what it is within the module, never for the module. A prelude operation a module provides is listed in §9 and not in the module's section.

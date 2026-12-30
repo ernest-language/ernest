@@ -124,10 +124,13 @@ passed(Erc, Blocks) ->
                  {length(binary:matches(Output, <<": passed\n">>)),
                   length(binary:matches(Output, <<": compiled\n">>))}).
 
-%% Report §11.2: whether an example's last line is `// => v`.
+%% Report §11.2: whether an example ends in `// => v`, whose value may go on
+%% over the `//` lines after it.
 is_run(Block) ->
     Lines = [Line || Line <- binary:split(Block, <<"\n">>, [global]), Line =/= <<>>],
-    string:prefix(lists:last(Lines), <<"// =>">>) =/= nomatch.
+    Ending = lists:takewhile(fun(Line) -> string:prefix(Line, <<"//">>) =/= nomatch end,
+                             lists:reverse(Lines)),
+    lists:any(fun(Line) -> string:prefix(Line, <<"// =>">>) =/= nomatch end, Ending).
 
 %% Appendix E, Appendix G, report §11.5, §3.9: every listed function's type
 %% is the type its module's interface prints, its inferred restrictions
