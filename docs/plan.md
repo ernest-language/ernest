@@ -74,8 +74,17 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   say what the runtime does of a lost spawn, a failed load, `Code.running`, a call through a
   node that is lost and a restart that a sibling's fault asks for. E.27 gains the promise that a
   failed monitored spawn has not run its function. The example of a move has `move` and prints
-  what it sent. The proposal is `docs/proposals/narrower_promises/` (the same entry). To build,
-  before entries 387 to 391 of the language feedback are taken up.
+  what it sent. The proposal is `docs/proposals/narrower_promises/` (the
+  log's *Three Items From Two Reviews of the Report*). To build.
+- **447. A peer's lambda that a node refused once.** A lambda refused for a binding without a
+  value is refused for the node's life, though a later load gives the value, since the node links
+  what a lambda calls once, as it arrives (§12.7). On a shell started with `--config-dir` over a
+  build, `:load Caller` mends the refusal of a peer's `Caller.call`, and not that of
+  `fn() = Caller.call() <> "!"`. A lambda whose two calls are linked to two versions, after a
+  `:reload` that faults, is refused so too. The node is to keep no lambda that it refuses, and
+  the next spawn then links it anew. The report is silent on it and gains its sentence first (the
+  log's *An Older Version Answers a Peer*). To build, after 446, and before entries 387 to 391 of
+  the language feedback are taken up.
 
 ## Milestone 0.19.0 (the map's square, a socket's sending side)
 
