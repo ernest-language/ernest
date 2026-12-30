@@ -165,7 +165,7 @@ A late answer finds the alias let go and is dropped (§12.6, *A restart's frames
 
 What a spawn's frame and a compute's carry is §12.6's (*A spawn's frame*; §11.1), the function named as `ern_peer`'s `spawned()`.
 
-The peer's worker looks the identity up in the node's code table. Where the node holds the function, the worker starts the process through the node's runtime or answers `NotLoaded(text)`. The process's row holds the peer whose spawn started it, and `text` is the words the gateway says of the spawn. Where the node lacks the function, the worker hands the spawn to the node's exchange. The answer goes back through the spawner's gateway, which kills a process no one waits for any more (§8.7 and Appendix E.27, *A spawn*; the log's *The Spawn by Hash, Built*).
+The peer's worker looks the identity up in the node's code table. Where the node holds the function, the worker starts the process through the node's runtime or answers `NotLoaded(text)`. The process's row holds the peer whose spawn started it, and `text` is the words the gateway says of the spawn. Where the node lacks the function, or lacks it again once the run has refused it (§12.7), the worker hands the spawn to the node's exchange. The answer goes back through the spawner's gateway, which kills a process no one waits for any more (§8.7 and Appendix E.27, *A spawn*; the log's *The Spawn by Hash, Built*).
 
 A spawn's row in `ern_spawns` goes when its answer comes, when the spawner gives up, or at a loss of the peer's connection that the gateway learned of after the row was written. A monitored spawn's process waits on the peer until its spawner has made the monitor or has ended.
 

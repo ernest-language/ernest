@@ -656,7 +656,7 @@ framed(From, Body, #worker{node = Node, kept = Kept, addresses = Addresses} = St
         {adapted, Address, Message} ->
             {Kept1, Addresses1} = handed(Address, Message, Kept, Addresses),
             State#worker{kept = Kept1, addresses = Addresses1};
-        {exchange, Identity} ->
+        {exchange, Identity, _} ->
             ern_exchange:lacking(From, Body, Identity),
             State;
         {restart_waits, Deliveries, Answer} ->

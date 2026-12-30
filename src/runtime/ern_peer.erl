@@ -35,7 +35,7 @@
          utilization_answered/2, peers/0, utilizations/0, set_utilization/1, hold_utilization/3,
          hold_answer/3, drop_utilization/1, frame/2, restart_told/1, watchers_told/1, lacking/1,
          lacked_text/2, is_lack/1, failed/4, unstarted/2, time_limit/1, reach_lacked/2,
-         foreign_lacked/1, lost/2]).
+         foreign_lacked/1, key/1, absent/1, lost/2]).
 -export_type([lack/0]).
 
 -export_type([identity/0]).
@@ -87,6 +87,13 @@
 %% declaration.
 -type identity() :: {function, binary()} | {lambda, binary(), pos_integer()}
                   | {foreign, [binary()]}.
+
+%% The function a spawn's or a compute's frame names, as this node runs it
+%% (process_function/1): function, which runs it over its captures; held,
+%% the #held_function{} the code table answers for it; identity, its
+%% identity(), by which an exchange asks for it where the node lacks it,
+%% though a unit holds it (not_loaded/4).
+-record(found, {function, held, identity}).
 
 %% Report §8.7, §12.7: what a node lacked of a spawn's or a compute's
 %% reach, as it crosses to the asking node, which writes its text naming
@@ -602,8 +609,10 @@ drop_utilization(Node) ->
 %% its process answering its caller, the gateway having noted it as it came
 %% (ern_rt:note_compute/2). A spawn or a compute of a function this node
 %% lacks gives the identity the exchange asks the peer for (ern_exchange),
-%% which answers it. A spawn's answer is handed to the process that waits
-%% for it, where it lives, or else its process is ended.
+%% which answers it, with `none`, or with what the node lacked of a
+%% function it holds and lacks again (ern_code:is_lacked/1). A spawn's
+%% answer is handed to the process that waits for it, where it lives, or
+%% else its process is ended.
 %%
 %% A message to an adapted address this node made, the address and the
 %% message, the worker hands to the process it keeps for the address
@@ -626,7 +635,7 @@ drop_utilization(Node) ->
 %% to the exchange.
 -spec frame(pid(), term()) ->
           ok | unreadable | {not_loaded, spawn | compute, binary(), iodata()}
-          | {exchange, identity()} | {adapted, ern_rt:address(), term()}
+          | {exchange, identity(), none | lack()} | {adapted, ern_rt:address(), term()}
           | {restart_waits, [pid()], fun(() -> term())}.
 %% report §12.6: a find is answered through the asker's alias, which is of
 %% the peer's node, so that a frame naming another node's is one this node
@@ -646,10 +655,14 @@ frame(From, #spawn{ref = Ref, function = Spawned, site = Site, monitored = Monit
   when is_reference(Ref), is_binary(Site), is_boolean(Monitored), is_integer(Ms) ->
     with_function(Spawned, Site,
                   fun(Found) ->
-                      {Answer, Read} = spawned_here(Found, Ref, From, Monitored, Site),
-                      erlang:send({ern_gateway, node(From)},
-                                  {ern_frame, erlang:self(), {answer, Ref, Answer}}),
-                      Read
+                      case spawned_here(Found, Ref, From, Monitored, Site) of
+                          {exchange, _, _} = Exchange ->
+                              Exchange;
+                          {Answer, Read} ->
+                              erlang:send({ern_gateway, node(From)},
+                                          {ern_frame, erlang:self(), {answer, Ref, Answer}}),
+                              Read
+                      end
                   end);
 %% report §12.6: a compute's site, read as a spawn's is
 frame(From, #compute{alias = Alias, function = Spawned, site = Site, ms = Ms})
@@ -657,6 +670,8 @@ frame(From, #compute{alias = Alias, function = Spawned, site = Site, ms = Ms})
     with_function(Spawned, Site,
                   fun(Found) ->
                       case computed_here(Found, Alias, From, Site) of
+                          {exchange, _, _} = Exchange ->
+                              Exchange;
                           {started, Read} ->
                               Read;
                           {{failed, Error}, Read} ->
@@ -730,8 +745,8 @@ with_function(Spawned, Site, Start) ->
     case ern_fs:is_utf8(Site) andalso process_function(Spawned) of
         false -> unreadable;
         unreadable -> unreadable;
-        {lacks, Identity} -> {exchange, Identity};
-        Found -> Start(Found)
+        {lacks, Identity} -> {exchange, Identity, none};
+        #found{} = Found -> Start(Found)
     end.
 
 %% Report §12.6, *A restart's frames*: the restart's ask of Node, which
@@ -783,10 +798,9 @@ watchers_told({Alias, MonitorRef}) ->
 %% (ern_io:limited/0), answered as a spawn of its own faults, since the
 %% peer's spawn faults for nothing the peer does (§7.4, §12.5, Appendix
 %% E.27); the exchange answers one so too (ern_exchange).
-spawned_here({found, Function, Unit, {Bindings, Foreigns}}, Ref, From, Monitored, Site) ->
+spawned_here(#found{function = Function, held = Held} = Found, Ref, From, Monitored, Site) ->
     Released = released_by_spawner(Function, Ref, From, Monitored),
-    case started_here(spawn, Unit, Foreigns, Site,
-                      {spawn, Released, Unit, Bindings, Site, node(From)}) of
+    case started_here(spawn, Found, Site, {spawn, Released, Held, Site, node(From)}) of
         {started, Pid} -> {{spawned, Pid}, ok};
         Failed -> Failed
     end.
@@ -799,9 +813,9 @@ spawned_here({found, Function, Unit, {Bindings, Foreigns}}, Ref, From, Monitored
 %% start, its caller no longer waiting, or never was written, the compute
 %% having come between two runs (ern_rt:asked_of_run/1), or `AtLimit` where
 %% its table of processes is full (ern_io:limited/0).
-computed_here({found, Function, Unit, {Bindings, Foreigns}}, Alias, From, Site) ->
-    case started_here(compute, Unit, Foreigns, Site,
-                      {compute, Function, Unit, Bindings, Site, node(From), From, Alias}) of
+computed_here(#found{function = Function, held = Held} = Found, Alias, From, Site) ->
+    case started_here(compute, Found, Site,
+                      {compute, Function, Held, Site, node(From), From, Alias}) of
         {started, _} -> {started, ok};
         Failed -> Failed
     end.
@@ -811,28 +825,36 @@ computed_here({found, Function, Unit, {Bindings, Foreigns}}, Alias, From, Site) 
 %% function the reach's foreign declarations call: `{started, Pid}`, or what
 %% the peer is answered, with what the node says of it, where none starts,
 %% as spawned_here/5 and computed_here/4 say.
-started_here(Kind, Unit, Foreigns, Site, Asked) ->
+started_here(Kind, #found{held = #held_function{unit = Unit, reach = {_, Foreigns}},
+                          identity = Identity}, Site, Asked) ->
     case absent_host_function(Unit, Foreigns) of
         none ->
             case ern_rt:asked_of_run(Asked) of
                 {answered, Pid} when is_pid(Pid) -> {started, Pid};
                 {answered, over} -> {{failed, 'Unreachable'}, ok};
-                {answered, {absent, Binding}} -> not_loaded(Kind, Site, absent(Binding));
+                {answered, {absent, Binding}} -> not_loaded(Kind, Identity, Site, absent(Binding));
                 {answered, system_limit} -> {{failed, ern_io:limited()}, ok};
                 none -> {{failed, 'Unreachable'}, ok}
             end;
         Lack ->
-            not_loaded(Kind, Site, Lack)
+            not_loaded(Kind, Identity, Site, Lack)
     end.
 
+%% Report §12.7: a spawn or a compute refused for Lack: the exchange that
+%% links the function anew, where this node lacks it again
+%% (ern_code:is_lacked/1), and else
+%%
 %% Report §8.7, §12.5, §11.2: the `NotLoaded` that carries what this node
 %% lacked, Lack, of which the spawner makes its text (lacking/1); and what
 %% the gateway says of the spawn or the compute after `was not loaded:`,
 %% the same words with `here` (lacked_text/2), the site the caller's words
 %% as they came, read as UTF-8 as the frame arrived (frame/2), and written
 %% as they are, as a fault's line and the end's lines write a site.
-not_loaded(Kind, Site, Lack) ->
-    {{failed, lacking(Lack)}, {not_loaded, Kind, Site, lacked_text(Lack, here)}}.
+not_loaded(Kind, Identity, Site, Lack) ->
+    case ern_code:is_lacked(key(Identity)) of
+        true -> {exchange, Identity, Lack};
+        false -> {{failed, lacking(Lack)}, {not_loaded, Kind, Site, lacked_text(Lack, here)}}
+    end.
 
 %% Report §8.7, §12.7: the `NotLoaded` a peer is answered, carrying what
 %% this node lacked as data, of which the peer's node makes the text that
@@ -1042,35 +1064,44 @@ process_function({restarting, {'RestartLimit', Restarts, Within} = Limit, Inner}
   when is_integer(Restarts), is_integer(Within), element(1, Inner) =/= restarting ->
     restarting(Limit, process_function(Inner));
 process_function({function, Hash} = Identity) when is_binary(Hash), byte_size(Hash) =:= 32 ->
-    unit_function(ern_code:spawnable({hash, Hash}), [], Identity);
+    unit_function(Identity, []);
 process_function({lambda, Hash, Position, Captures})
   when is_binary(Hash), byte_size(Hash) =:= 32, is_integer(Position), Position > 0,
        is_list(Captures) ->
-    unit_function(ern_code:spawnable({lambda, Hash, Position}), Captures,
-                  {lambda, Hash, Position});
+    unit_function({lambda, Hash, Position}, Captures);
 process_function({foreign, Names}) when is_list(Names), Names =/= [] ->
     case lists:all(fun(Name) -> is_binary(Name) andalso ern_fs:is_utf8(Name) end, Names) of
         false -> unreadable;
-        true -> unit_function(ern_code:spawnable({foreign, Names}), [], {foreign, Names})
+        true -> unit_function({foreign, Names}, [])
     end;
 process_function(_) ->
     unreadable.
 
-restarting(Limit, {found, Function, Unit, Reach}) ->
-    {found, ern_rt:restarting(Limit, Function), Unit, Reach};
+restarting(Limit, #found{function = Function} = Found) ->
+    Found#found{function = ern_rt:restarting(Limit, Function)};
 restarting(_, Other) ->
     Other.
 
 %% The function a unit runs over the captures, where the unit's function
 %% takes as many as came; a function of the identity that takes another
 %% number is one no compiler writes a frame for.
-unit_function(#held_function{unit = Unit, function = Function, arity = Arity, reach = Reach},
-              Captures, _) when length(Captures) =:= Arity ->
-    {found, fun() -> Unit:'$spawned'(Function, Captures) end, Unit, Reach};
-unit_function(#held_function{}, _, _) ->
-    unreadable;
-unit_function(none, _, Identity) ->
-    {lacks, Identity}.
+unit_function(Identity, Captures) ->
+    case ern_code:spawnable(key(Identity)) of
+        #held_function{unit = Unit, function = Function, arity = Arity} = Held
+          when length(Captures) =:= Arity ->
+            #found{function = fun() -> Unit:'$spawned'(Function, Captures) end, held = Held,
+                   identity = Identity};
+        #held_function{} ->
+            unreadable;
+        none ->
+            {lacks, Identity}
+    end.
+
+%% The key the code table holds an identity under (ern_code:spawnable/1).
+-spec key(identity()) -> {hash, binary()} | {lambda, binary(), pos_integer()}
+                         | {foreign, [binary()]}.
+key({function, Hash}) -> {hash, Hash};
+key(Identity) -> Identity.
 
 existing_atoms(Names) ->
     try [binary_to_existing_atom(Name) || Name <- Names]
@@ -1130,6 +1161,7 @@ linked_to_fault(#foreign_function{host_module = HostModule} = Declaration, Named
     end.
 
 %% A binding of the reach without its value here, as what this node lacked.
+-spec absent({[atom() | binary()], binary()}) -> {binding, binary()}.
 absent({QualifiedName, _}) ->
     {binding, qualified_text(QualifiedName)}.
 

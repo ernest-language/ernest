@@ -1789,7 +1789,9 @@ attached_sessions_own_exit_faults_test() ->
     ?assertEqual(ok, ern_rt:run_main(
                        fun() ->
                            {answered, Attached} =
-                               ern_rt:asked_of_run({spawn, Exiting(3), ern_rt_tests, [],
+                               ern_rt:asked_of_run({spawn, Exiting(3),
+                                                    #held_function{unit = ern_rt_tests,
+                                                                   reach = {[], []}},
                                                     <<"S.attached:1">>, 'a@nowhere'}),
                            %% the reaper reports a fault before it tells a monitor
                            'Unit' = ern_rt:monitor(Attached, fun(Down) -> {down, Down} end),

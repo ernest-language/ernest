@@ -380,8 +380,9 @@ no_run_test() ->
         ok = ern_peer:frame(self(), {restarted, Restarted}),
         ?assertEqual({watchers_told, Restarted}, receive {ern_frame, _, Told} -> Told end),
         %% the reaper of a run that has ended answers nothing
-        ?assertEqual(none, ern_rt:asked_of_run({spawn, fun() -> ok end, Unit, [], <<"M.f:1">>,
-                                                node()})),
+        ?assertEqual(none, ern_rt:asked_of_run({spawn, fun() -> ok end,
+                                                #held_function{unit = Unit, reach = {[], []}},
+                                                <<"M.f:1">>, node()})),
         ?assertEqual(none, ern_rt:asked_of_run({offered, <<"k">>, <<0:256>>}))
     after
         unregister(ern_gateway),
@@ -540,9 +541,10 @@ spawn_by_identity_and_a_quoted_lack_test() ->
                              <- [lists:nth(Index, Before) || Index <- [2, 7, 8, 10]]]),
         ?assertError(badarg, binary_to_existing_atom(<<"Peernone">>)),
         ?assertEqual(unreadable, Wrong),
-        ?assertEqual([{exchange, {function, <<7:256>>}}, {exchange, {lambda, <<8:256>>, 2}},
-                      {exchange, {function, <<9:256>>}},
-                      {exchange, {foreign, [<<"Peernone">>, <<"never">>]}}], Lacking),
+        ?assertEqual([{exchange, {function, <<7:256>>}, none},
+                      {exchange, {lambda, <<8:256>>, 2}, none},
+                      {exchange, {function, <<9:256>>}, none},
+                      {exchange, {foreign, [<<"Peernone">>, <<"never">>]}, none}], Lacking),
         ?assertMatch({{spawned, _}, ok}, After)
     after
         ern_helpers:unloaded(Unit)

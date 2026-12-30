@@ -689,7 +689,12 @@ union({Bindings, Foreigns}, {MoreBindings, MoreForeigns}) ->
 %% qualified name and its position; Others, the reach of each definition
 %% of another unit its forms reference by hash. A unit made from forms that
 %% arrived, or from a compiled form, has no checker to give them.
--spec unit_reaches([#definition{}], #{binary() => reach()}) -> #{term() => reach()}.
+%%
+%% A reach is taken in as Others has it, its two lists sorted, so that
+%% an arrival's link names beside each binding the unit it is read in
+%% (ern_arrival) and finds both in the reaches answered.
+-spec unit_reaches([#definition{}], #{binary() => {[term()], [[atom()]]}}) ->
+          #{term() => {[term()], [[atom()]]}}.
 unit_reaches(Definitions, Others) ->
     Reaches = reaches(Definitions, Others),
     maps:from_list(

@@ -649,6 +649,173 @@ in_let_test() ->
         unloaded(Arrival)
     end.
 
+-define(GREETER,
+        "let greeting : String = if true then \"hello\" else \"bye\"\n"
+        "export fn hello() : String = greeting\n").
+
+-define(CALLER, "export fn call() : String = Exgreeter.hello()\n").
+
+%% report §12.7, §8.7: a node holds a build's greeter and caller, whose
+%% initializers have not run, and a greeter it has loaded, whose binding has
+%% its value. A peer's first lambda, which reads no binding, runs. The
+%% second, written in the same definition, calls the caller, so its code
+%% would read the build's greeter: it is NotLoaded, as the caller's function
+%% is, and so is a third, which reads the loaded greeter too. No refusal
+%% leaves a unit, and the first lambda still ships nothing.
+%%
+%% Once the caller is loaded, linked to the loaded greeter, the second
+%% lambda is linked anew and answered, and ships nothing after that, with
+%% the third beside it. The defect: the lambda stayed linked to the build's
+%% caller for the node's life
+refused_lambda_linked_anew_after_a_load_test() ->
+    Greeting = <<"Exgreeter.greeting">>,
+    Refused = fun(Shipped) -> {Shipped, {'NotLoaded', {binding, Greeting}}} end,
+    Answered =
+        beside_a_build(
+          computes("String", ["\"plain\"", "Excaller.call() <> \"!\"",
+                              "Excaller.call() <> Exgreeter.hello()"]),
+          fun(Ask, Load) ->
+              First = Ask({main, 1}),
+              Held = arrivals(),
+              Before = [Ask(Asked) || Asked <- [{main, 2}, {main, 2}, {main, 3}, call, {main, 1}]],
+              Kept = arrivals() -- Held,
+              ok = Load(),
+              {First, Before, Kept,
+               [Ask(Asked) || Asked <- [{main, 2}, {main, 2}, {main, 3}, call, {main, 1}]]}
+          end),
+    ?assertEqual({{[main], <<"plain">>},
+                  [Refused([main]), Refused([main]), Refused([main]), Refused([]),
+                   {[], <<"plain">>}],
+                  [],
+                  [{[main], <<"hello!">>}, {[], <<"hello!">>}, {[], <<"hellohello">>},
+                   {[], <<"hello">>}, {[], <<"plain">>}]},
+                 Answered).
+
+%% report §12.7, §8.7: a lambda that reaches the caller through a helper of
+%% its own module is refused and answered as one that calls it is, the
+%% helper, `shout`, lacked again with it. A helper that reads no binding,
+%% `mark`, stays held, in the first unit an exchange made, whose other
+%% functions read the build's greeter: a lambda that calls it and the caller
+%% is answered once the caller is loaded, since its code reads the binding
+%% through the caller alone
+helpers_of_a_refused_lambda_test() ->
+    Refused = {'NotLoaded', {binding, <<"Exgreeter.greeting">>}},
+    ?assertEqual({{[mark, shout, main], <<"plain?">>}, {[shout, main], Refused},
+                  {[shout, main], Refused},
+                  {[shout, main], <<"hello!">>}, {[], <<"hello?">>}},
+                 beside_a_build(
+                   "fn mark(text : String) : String = text <> \"?\"\n"
+                   "fn shout() : String = Excaller.call() <> \"!\"\n"
+                   ++ computes("String", ["mark(\"plain\")", "shout()", "mark(Excaller.call())"]),
+                   fun(Ask, Load) ->
+                       [Plain, Shout, Mark] = [Ask({main, Position}) || Position <- [1, 2, 3]],
+                       ok = Load(),
+                       {Plain, Shout, Mark, Ask({main, 2}), Ask({main, 3})}
+                   end)).
+
+%% The text of a `main` that computes on a peer a lambda of each of Bodies,
+%% whose value is of type Type.
+computes(Type, Bodies) ->
+    lists:flatten(["export fn main() : List(Either(Io.Error, ", Type, ")) =\n    [",
+                   lists:join(",\n     ", [["Peer.compute(\"p\", fn() = ", Body, ", 100)"]
+                                          || Body <- Bodies]),
+                   "]\n"]).
+
+%% The answers Steps gives of a node that holds the build's greeter and
+%% caller, never evaluated, and a second greeter, loaded: called with Ask,
+%% which computes a function of the peer's module on the node, its text
+%% Sender (asked/3), and with Load, which loads a caller linked to the
+%% second greeter.
+beside_a_build(Sender, Steps) ->
+    [GreeterName, CallerName] = [['Exgreeter'], ['Excaller']],
+    [SecondGreeter, SecondCaller] = ['ern@exgreeter$2', 'ern@excaller$2'],
+    {Greeter, GreeterBeam, GreeterInterface, Greets} = made(GreeterName, ?GREETER, [], #{}),
+    {Caller, CallerBeam, CallerInterface, Calls} =
+        made(CallerName, ?CALLER, [GreeterInterface], #{}),
+    {_, SecondGreeterBeam, _, _} =
+        made(GreeterName, ?GREETER, [], #{GreeterName => SecondGreeter}),
+    {_, SecondCallerBeam, _, _} =
+        made(CallerName, ?CALLER, [GreeterInterface],
+             #{GreeterName => SecondGreeter, CallerName => SecondCaller}),
+    {_, _, _, Sends} = made(['Exsender'], Sender, [GreeterInterface, CallerInterface], #{}),
+    Greeting = maps:get(GreeterName ++ [greeting], Greets),
+    Definitions = [[Definition]
+                   || #definition{kind = function} = Definition
+                          <- maps:values(Greets) ++ maps:values(Calls)
+                                 ++ [maps:get(['Exsender', Name], Sends)
+                                     || Name <- [mark, shout, main],
+                                        is_map_key(['Exsender', Name], Sends)]],
+    Main = fun() ->
+               ok = ern_rt:init_modules([SecondGreeter]),
+               Load = fun() ->
+                          loaded(SecondCaller, SecondCallerBeam),
+                          ern_rt:init_modules([SecondCaller])
+                      end,
+               Steps(fun(Named) -> asked(Named, Definitions, [Greeting]) end, Load)
+           end,
+    with_units([{Greeter, GreeterBeam}, {Caller, CallerBeam}, {SecondGreeter, SecondGreeterBeam}],
+               [SecondCaller], Main).
+
+%% report §12.7, §8.7, §11.2: after a reload that faulted, a peer's lambda may
+%% call two versions of a module: `read` of the first, where the binding it
+%% reads has its value, and `free`, whose reach names none, of the latest,
+%% where that binding has none. It is answered at once, since no code it
+%% runs reads the binding in the latest. The defect: each version its unit
+%% calls was asked for the value, so it was refused for the node's life
+lambda_of_two_versions_reads_the_one_with_the_value_test() ->
+    Namespace = ['Exversions'],
+    Text = "let base : Int = List.size([1, 2])\n"
+           "export fn read() : Int = base\n"
+           "export fn free() : Int = 5\n",
+    Second = 'ern@exversions$2',
+    {First, FirstBeam, Interface, Versions} = made(Namespace, Text, [], #{}),
+    {Second, SecondBeam, _, _} = made(Namespace, Text, [], #{Namespace => Second}),
+    {_, _, _, Sends} = made(['Exsender'],
+                            computes("Int", ["Exversions.read() + Exversions.free()"]),
+                            [Interface], #{}),
+    Definitions = [[Definition] || #definition{kind = function} = Definition
+                                       <- maps:values(Versions) ++ maps:values(Sends)],
+    Main = fun() ->
+               ok = ern_rt:init_modules([First, Second]),
+               [Base] = ern_code:binding_keys(Second),
+               persistent_term:erase(Base),
+               Answer = asked({main, 1}, Definitions, [maps:get(Namespace ++ [base], Versions)]),
+               {Answer,
+                [begin
+                     #held_function{unit = Unit} =
+                         ern_code:linkable((maps:get(Namespace ++ [Name], Versions))
+                                           #definition.hash),
+                     Unit
+                 end || Name <- [read, free]]}
+           end,
+    ?assertEqual({{[main], 7}, [First, Second]},
+                 with_units([{First, FirstBeam}, {Second, SecondBeam}], [], Main)).
+
+%% report §12.7, §8.7, Appendix H: a type's `compare` that reads a binding of
+%% that type is one group with both, and crosses with them where the node's
+%% unit holds it unexported. A lambda that calls it reads the node's value of
+%% the binding, and the group's `compare` names it in its reach as the node
+%% does. The defect: the reach named the binding by its code frame's text,
+%% by which no unit holds it, so the lambda was NotLoaded
+group_that_holds_a_binding_test() ->
+    Text = "type Rank = Rank(Int)\n"
+           "let least : Rank = Rank(List.size([0]))\n"
+           "fn Rank.compare(a : Rank, b : Rank) : Ordering =\n"
+           "    if a == least then Less else if b == least then Greater else Equal\n",
+    {Unit, Beam, _, _} = made(['Exranked'], Text, [], #{}),
+    {_, _, _, Sends} = made(['Exranked'],
+                            Text ++ computes("Ordering", ["compare(Rank(1), Rank(2))"]), [], #{}),
+    [Type, Least, Compare, Lambda] =
+        [maps:get(['Exranked', Name], Sends) || Name <- ['Rank', least, 'Rank.compare', main]],
+    ?assertMatch([#definition{group = {Group, 1}}, #definition{group = {Group, 2}},
+                  #definition{group = {Group, 3}}], [Type, Least, Compare]),
+    Main = fun() ->
+               ok = ern_rt:init_modules([Unit]),
+               asked({main, 1}, [[Type, Least, Compare], [Lambda]], [Least])
+           end,
+    ?assertEqual({['Rank', least, 'Rank.compare', main], 'Less'},
+                 with_units([{Unit, Beam}], [], Main)).
+
 held_identities(Beam) ->
     {ok, #recorded{definitions = Definitions}} = ern_canonical:read(Beam),
     [Hash || #definition{hash = Hash} <- Definitions].
@@ -1001,33 +1168,42 @@ joined_peer_lost_test() ->
                  Said()).
 
 %% report §12.7: a reach that arrives whole and does not hold the function
-%% the spawn asked for answers the spawn Other, saying so, which the node
-%% says too
+%% the spawn asked for, a function's or a lambda at a position its definition
+%% has none at, answers the spawn Other, saying so, which the node says too
 reach_without_its_function_test() ->
-    {_, _, Defined} = compiled(['Exother'], "export fn held() : Int = 40 + 6\n"),
-    #definition{hash = Hash} = Held = maps:get(['Exother', held], Defined),
-    Work = {function, <<15:256>>},
+    {_, _, Defined} = compiled(['Exother'], "export fn held() : Int = 40 + 6\n"
+                                            "export fn beside() : Int = 40 + 7\n"),
+    [Held, #definition{hash = Beside} = BesideDefinition] =
+        [maps:get(['Exother', Name], Defined) || Name <- [held, beside]],
+    Asked = [{{function, <<15:256>>}, {function, <<15:256>>}, Held},
+             {{lambda, Beside, 7}, {lambda, Beside, 7, []}, BesideDefinition}],
     Self = self(),
     Main = fun() ->
                true = register(ern_gateway, self()),
                ok = ern_exchange:start(),
-               SpawnRef = make_ref(),
-               ok = ern_exchange:lacking(self(), spawned(SpawnRef, Work), Work),
-               {Exchange, Ref} = receive {ern_frame, From, {reach_request, R, _}} -> {From, R} end,
-               Exchange ! {ern_frame, self(), {reach, Ref, [Hash], [], []}},
-               [Hash] = receive {ern_frame, _, {lacks, Ref, L}} -> L end,
-               Exchange ! {ern_frame, self(), code_frame(Ref, [Held])},
-               Answer = receive {ern_frame, _, {answer, SpawnRef, A}} -> A end,
+               Answers =
+                   [begin
+                        SpawnRef = make_ref(),
+                        Spawn = {spawn, SpawnRef, Function, <<"M.f:1">>, false, ?MS},
+                        ok = ern_exchange:lacking(self(), Spawn, Identity),
+                        {Exchange, Ref} = receive {ern_frame, From, {reach_request, R, _}} ->
+                                                  {From, R}
+                                          end,
+                        Exchange ! {ern_frame, self(), {reach, Ref, [Hash], [], []}},
+                        [Hash] = receive {ern_frame, _, {lacks, Ref, L}} -> L end,
+                        Exchange ! {ern_frame, self(), code_frame(Ref, [Brought])},
+                        receive {ern_frame, _, {answer, SpawnRef, A}} -> A end
+                    end || {Identity, Function, #definition{hash = Hash} = Brought} <- Asked],
                ok = catch_up(),
-               Self ! {answered, Answer}
+               Self ! {answered, Answers}
            end,
     {Said, Options} = stderr_kept(),
     ?assertEqual(ok, run(Main, Options)),
     Text = <<"the reach that arrived does not hold the function">>,
-    ?assertEqual({answered, {failed, {'Other', Text}}},
-                 receive {answered, _} = Got -> Got end),
-    ?assertEqual([<<"the node nohost's spawn at M.f:1 was not loaded: ", Text/binary, "\n">>],
-                 Said()).
+    Answer = {failed, {'Other', Text}},
+    ?assertEqual({answered, [Answer, Answer]}, receive {answered, _} = Got -> Got end),
+    Line = <<"the node nohost's spawn at M.f:1 was not loaded: ", Text/binary, "\n">>,
+    ?assertEqual([Line, Line], Said()).
 
 %% report §7.4, §12.5, Appendix E.27: a reach that arrives while the host's
 %% table of processes is full, which keeps the host's compiler from
@@ -1178,13 +1354,96 @@ run(Main, Options) ->
 %% A module compiled as the build compiles it, and its definitions by their
 %% qualified names, which no code table holds until it is loaded.
 compiled(Namespace, Text) ->
-    {ok, Typed, Interface, Env} = ern_typecheck:check_string(Namespace, Text),
-    Build = #{source_hash => <<>>, deps => []},
+    {Unit, Beam, _, Definitions} = made(Namespace, Text, [], #{}),
+    {Unit, Beam, Definitions}.
+
+%% The same, compiled against Interfaces, each namespace Units names called
+%% as that unit, its own among them, as the shell compiles a version, with
+%% its interface as compiled before its definitions.
+made(Namespace, Text, Interfaces, Units) ->
+    {ok, Declarations} = ern_parser:parse_string(Text),
+    {ok, Typed, Interface, Env} = ern_typecheck:check(Namespace, Declarations, Interfaces),
+    Build = #{source_hash => <<>>, deps => [], units => Units},
     {ok, Unit, Beam} = ern_compile:compile(Namespace, Typed, Interface, Env, Build),
+    {ok, #{interface := Compiled}} = ern_interface:read(Beam),
     {ok, #recorded{definitions = Definitions}} = ern_canonical:read(Beam),
-    {Unit, Beam, maps:from_list([{QualifiedName, Definition}
-                                 || #definition{qualified_name = QualifiedName} = Definition
-                                        <- Definitions])}.
+    {Unit, Beam, Compiled, maps:from_list([{QualifiedName, Definition}
+                                           || #definition{qualified_name = QualifiedName}
+                                                  = Definition <- Definitions])}.
+
+%% What Steps answers, run in a program on a node that holds Units, each
+%% with its compiled bytes, its exchange started, the test its gateway and
+%% its peer; those units, the units Loads names, which Steps loads, and
+%% each an exchange makes are unloaded after.
+with_units(Units, Loads, Steps) ->
+    Self = self(),
+    Before = arrivals(),
+    Main = fun() ->
+               true = register(ern_gateway, self()),
+               ok = ern_exchange:start(),
+               Self ! {steps, Steps()}
+           end,
+    [loaded(Unit, Beam) || {Unit, Beam} <- Units],
+    try
+        ?assertEqual(ok, run(Main, ern_helpers:silent())),
+        receive {steps, Answered} -> Answered end
+    after
+        [unloaded(Unit) || Unit <- [Of || {Of, _} <- Units] ++ Loads ++ (arrivals() -- Before)]
+    end.
+
+%% The units exchanges have made on this host.
+arrivals() ->
+    [Unit || {Unit, _} <- code:all_loaded(), lists:prefix("ern$", atom_to_list(Unit))].
+
+%% A compute on this node of the function Named, or of the lambda at its
+%% position in it, from its peer, the test, as the gateway's worker reads
+%% it: the names of the definitions that crossed for it, and its value or
+%% the error it is answered. Its reach is every definition of Definitions,
+%% the members of each one code frame, and Bindings.
+asked(Named, Definitions, Bindings) ->
+    Alias = erlang:alias([reply]),
+    ok = ern_rt:note_compute(self(), Alias),
+    Hash = fun(Name) ->
+               hd([Of || #definition{qualified_name = QualifiedName, hash = Of}
+                             <- lists:append(Definitions),
+                         lists:last(QualifiedName) =:= Name])
+           end,
+    Function = case Named of
+                   {Name, Position} -> {lambda, Hash(Name), Position, []};
+                   Name -> {function, Hash(Name)}
+               end,
+    Frame = {compute, Alias, Function, <<"M.f:3">>, ?MS},
+    case ern_peer:frame(self(), Frame) of
+        {exchange, Identity, _} -> ok = ern_exchange:lacking(self(), Frame, Identity);
+        _ -> ok
+    end,
+    answered(Alias, Definitions, Bindings, []).
+
+answered(Alias, Definitions, Bindings, Crossed) ->
+    receive
+        {ern_frame, Exchange, {reach_request, Ref, _}} ->
+            Exchange ! {ern_frame, self(),
+                        {reach, Ref,
+                         [Hash || #definition{hash = Hash} <- lists:append(Definitions)],
+                         [{ern_namespace:text_segments(QualifiedName), Hash}
+                          || #definition{qualified_name = QualifiedName, hash = Hash} <- Bindings],
+                         []}},
+            answered(Alias, Definitions, Bindings, Crossed);
+        {ern_frame, Exchange, {lacks, Ref, Lacked}} ->
+            Frames = [Members || Members <- Definitions,
+                                 lists:any(fun(#definition{hash = Hash}) ->
+                                                   lists:member(Hash, Lacked)
+                                           end, Members)],
+            [Exchange ! {ern_frame, self(), code_frame(Ref, Members)} || Members <- Frames],
+            answered(Alias, Definitions, Bindings,
+                     Crossed ++ [lists:last(QualifiedName)
+                                 || #definition{qualified_name = QualifiedName}
+                                        <- lists:append(Frames)]);
+        {Alias, computed, Value} ->
+            {Crossed, Value};
+        {Alias, failed, Error} ->
+            {Crossed, Error}
+    end.
 
 %% The unit loaded and in the code table, its forms kept beside its code as
 %% a shell keeps a unit's that no file holds.

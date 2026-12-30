@@ -32,7 +32,7 @@ A unit is a compiled module of the host's that holds definitions: one per source
 
 A node's code table is kept for the host's life by a holder of its own (`ern_code`), and is read from each unit's `'$code'/0` as the unit loads. A node's start loads the shell's units of its build of `ern`, its load path's and the standard library's (§8.7, §11.2). The table maps:
 
-- each function's hash to its unit, function, arity and reach;
+- each function's hash to its unit, function, arity and reach, and, in an arrival, to where its code reads each binding of the reach;
 - each lambda or local function a spawn may start to its entry, the function of its unit that runs it over its captures;
 - each type's hash to its unit;
 - each binding by its identity to the key its value is kept under, and by its hash to the unit that holds its form, which the exchange ships for a lambda written in it;
@@ -56,7 +56,9 @@ Such units pile up on a node, so the row keeps each definition's form and its fo
 
 The runner reads and checks a unit's interface chunk as it loads the unit. The chunk is kept in a row of the unit's own from the load, and so is the unit's documentation (`ern_code:load/4`, `chunk/1`, `documented/1`). So what reads a running module's interface or its documentation reads the code the node runs, and never a file a build wrote again or took away. A shell's view of its node's modules, a reload's dependencies, `:doc` and the doc examples `ern test` runs read them so (the log's *The Claims, the README and the Tour*). The runner reads no unit of the shell's, so none has those rows, and none is in a session's scope.
 
-A unit loaded again with other code replaces its rows. A definition another unit's code may reach by its hash is *linkable*: a type, or a function its unit exports. A definition a peer holds in no unit that exports its function must be sent to the peer, as if the peer lacked it (`ern_code:linkable/1`).
+A unit loaded again with other code replaces its rows. A definition another unit's code may reach by its hash is *linkable*: a type, or a function its unit exports. A definition a peer holds in no unit that exports its function must be sent to the peer, as if the peer lacked it (`ern_code:linkable/1`). So must a function that arrivals alone export, where none of them reads a value for every binding of its reach.
+
+Whether a function's bindings have their values is asked where its code reads them (`ern_code:absent_read/1`). The code of a build's, a load's or a session's unit calls one version of each module. So the unit is asked as a whole, through every unit its code calls. An arrival is linked one definition at a time, and may call two versions of a module. So each of its functions is asked on its own, as *Arrivals* says.
 
 ## Units, placement and versions
 
@@ -78,6 +80,8 @@ A session's own units, an input's and a holder's, are the exception. The session
 
 A peer that lacks a spawn's identity, or a compute's, asks the spawner's node through one registered process of the exchange's on each node, which plays both parts for every peer (§12.7, *The exchange*). As the spawner's node it answers a request for a reach from the code table and the forms kept beside the code. The answer holds, beside what §12.7 lists, the constants the reach names, which cross as definitions do, the other bindings the reach names and each foreign function's type.
 
+A spawn asks for no exchange because of a binding's value until the run has refused it, so a spawn that starts pays nothing. A refused one whose function is an arrival's, and is lacked again, goes to the exchange, which links the function to what the node holds by then (`ern_code:is_lacked/1`, `ern_peer:not_loaded/4`; §12.7). A spawn refused once more after its exchange is answered `NotLoaded`, and asks for no second one.
+
 A code frame holds the sourced form with its lines, a binding's name and a function's where its code shows another than its form's, a session's input's or a version's (§12.7, *The exchange*; Appendix H).
 
 The arrival names a type, and a function the frame gave no name, by the qualified name its form holds, as atoms the form's decoding made. It names a binding, and a function the frame named, by the frame's name, as text (`ern_exchange:frame_name/1`). A function the frame named is a session's input's or a reload's version's. How a mutually recursive group and a lambda cross is §12.7's (the log's *The Full Review Before 0.5.0*).
@@ -87,6 +91,7 @@ A peer whose wait for a reach has run out answers nothing, since the spawner's o
 The peer holds each exchange it asked for, with the code frames it verified, apart from the code table. It holds it until one of these comes:
 
 - the reach is received, made a unit and loaded, or refused with its reason;
+- the reach is received and linked, and the spawned function would read no value for a binding of its reach, which answers `NotLoaded`. The unit is dropped before the host compiles it, so a refused spawn leaves nothing on the node (`ern_arrival:received/6`);
 - the reach gives `NotLoaded`, or says that the spawner's node no longer holds it, at the request or at the lacks;
 - a frame of the spawner's node is faulty;
 - the spawner's node is lost, or the wait for the reach runs out, as above.
@@ -108,6 +113,14 @@ A node has no checker's environment of the sender's. So what the forms reference
 - a binding by its identity, through its getter, to the unit that holds it, the latest loaded of those with its value;
 - a binding that no unit holds with its value, to the latest loaded of all that hold it, whose code reads it once a load gives it its value;
 - a constant to the value a unit lists, the arrival's own among them.
+
+The link is made once, for the node's life. As it is made, each function of the arrival records, for each binding of its reach, the units its own code reads the binding through (`ern_arrival`, `ern_code:reads()`):
+
+- the unit that holds the binding, where the function's code names it;
+- the unit linked to, where a function of a build's, a load's or a session's unit reads it;
+- what that function recorded, where the unit linked to is another arrival. So no check follows a binding through an arrival.
+
+A constant needs no unit, and a binding the node lacked has none that will do. The spawned function's bindings are asked through this record before the host compiles the arrival, and again as each spawn starts.
 
 What the standard library and the prelude declare is linked by its name, as the build links them, from the prelude's environment. That environment is built at the host's first need of it, a session's, an arrival's or a load's from forms. It is kept for the node's life, about 370 KB (the log's *The Report for Code with a Spawn*). A name that environment does not describe is a program's foreign type, and is linked as one (§12.7, Appendix H).
 

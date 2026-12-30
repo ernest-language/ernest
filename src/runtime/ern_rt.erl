@@ -2087,15 +2087,13 @@ reaper_loop(Reaper, Wait) ->
         %% report §8.7: a peer's question, answered until the end ends the
         %% program's processes (asked_of_run/1, ended_program/0): a spawn
         %% starts where every binding its function's reach names has its
-        %% value, as the code of the unit that runs it reads it
-        %% (ern_code:absent_binding/2)
-        {asked, From, Ref, {spawn, Function, Unit, Bindings, Site, Peer}} ->
-            reaper_loop(peer_spawned(From, Ref, Unit, Bindings, Function, Site, {peer, Peer},
-                                     Reaper));
+        %% value, as the function's code reads it (ern_code:absent_read/1)
+        {asked, From, Ref, {spawn, Function, Held, Site, Peer}} ->
+            reaper_loop(peer_spawned(From, Ref, Held, Function, Site, {peer, Peer}, Reaper));
         %% report §8.7: a compute starts as a spawn does, its process
         %% running the function for its caller (computing/2)
-        {asked, From, Ref, {compute, Function, Unit, Bindings, Site, Peer, Caller, Alias}} ->
-            reaper_loop(peer_spawned(From, Ref, Unit, Bindings, computing(Function, Alias), Site,
+        {asked, From, Ref, {compute, Function, Held, Site, Peer, Caller, Alias}} ->
+            reaper_loop(peer_spawned(From, Ref, Held, computing(Function, Alias), Site,
                                      {compute, Peer, Caller, Alias}, Reaper));
         %% report §6.9, §8.7: a restart of a process of another node,
         %% which its node tells this one, told to the restart monitors held
@@ -2218,11 +2216,11 @@ spawned(From, Ref, Function, Site, SpawnMonitors, Chain, Reaper) ->
     end.
 
 %% Report §8.7: a process a peer's spawn or compute asked for, spawned as
-%% Function where every binding its function's reach names has its value,
-%% as the code of the unit that runs it reads it (ern_code:absent_binding/2),
-%% and else the first binding without one answered.
-peer_spawned(From, Ref, Unit, Bindings, Function, Site, Chain, Reaper) ->
-    case ern_code:absent_binding(Unit, Bindings) of
+%% Function where every binding the reach of the function it asked for, Held,
+%% names has its value, as that function's code reads it
+%% (ern_code:absent_read/1), and else the first binding without one answered.
+peer_spawned(From, Ref, Held, Function, Site, Chain, Reaper) ->
+    case ern_code:absent_read(Held) of
         none ->
             spawned(From, Ref, Function, Site, [], Chain, Reaper);
         Absent ->
@@ -7220,7 +7218,7 @@ binding(Key) ->
     end.
 
 %% Report §8.7: a top-level binding's value, kept under Key, in the run in
-%% progress, as a peer's spawn finds it (ern_code:absent_binding/2): its
+%% progress, as a peer's spawn finds it (ern_code:absent_read/1): its
 %% value where the initializers of its unit have run, and absent where they
 %% have not, or where its load did not finish (§8.5, §11.2).
 -spec binding_value(module(), term()) -> {value, term()} | absent.
@@ -7998,13 +7996,13 @@ program_utilization() ->
 %% (end_program/3), so that no answer reads a table that is gone: what this
 %% node offers under a name at a type's hash (offered/2), or a process
 %% started on this node for the peer of node Peer, as spawn/2 starts one but
-%% heading a chain of its own, where every binding of the function's reach,
-%% each by its identity, has its value here as the code of the unit that
-%% runs it reads it, else `{absent, Binding}`, the first that has none; or a
-%% process started so for a compute, which runs the function for its caller,
-%% or `over` where its note has gone (is_noted/2); or the deliveries that
-%% tell this node's restart monitors of a process of another node of its
-%% restart (peer_restarted/1).
+%% heading a chain of its own, where every binding of the reach of the
+%% function the code table answered, each by its identity, has its value
+%% here as that function's code reads it, else `{absent, Binding}`, the
+%% first that has none; or a process started so for a compute, which runs
+%% the function for its caller, or `over` where its note has gone
+%% (is_noted/2); or the deliveries that tell this node's restart monitors
+%% of a process of another node of its restart (peer_restarted/1).
 %%
 %% None is answered where no run is in progress: from the moment its end
 %% ends the program's processes, which the reaper answers once they have
@@ -8015,10 +8013,9 @@ program_utilization() ->
 %% asks waits on the reaper's end as well as on its answer, since a frame
 %% comes at any time.
 -spec asked_of_run({offered, binary(), binary()}
-                   | {spawn, fun(() -> term()), module(), [{[atom()], binary()}], binary(),
-                      node()}
-                   | {compute, fun(() -> term()), module(), [{[atom()], binary()}], binary(),
-                      node(), pid(), reference()}
+                   | {spawn, fun(() -> term()), #held_function{}, binary(), node()}
+                   | {compute, fun(() -> term()), #held_function{}, binary(), node(), pid(),
+                      reference()}
                    | {restarted, pid()}) ->
           {answered, term()} | none.
 asked_of_run(Question) ->

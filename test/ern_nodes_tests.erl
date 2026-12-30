@@ -9854,14 +9854,21 @@ shell_node_faulted_reload(Base) ->
 %% there. A regression test, written after the fix, found on reading back a
 %% fix of the log's *MVP 3.1 Read*: the binding was found by its identity
 %% in the session's greeter, the build's caller ran, and its process
-%% faulted, the binding read in the build's greeter having no value
+%% faulted, the binding read in the build's greeter having no value.
+%%
+%% A lambda of the peer's that calls the caller, whose module the shell does
+%% not hold, is refused and then runs beside it, linked anew to the caller
+%% loaded (§12.7), as ern_exchange_tests asks in one host. A regression
+%% test: it was refused for the node's life
 shell_node_reach_test_() ->
-    ern_harness:nodes_test({waits, 11}, fun shell_node_reach/1).
+    ern_harness:nodes_test({waits, 14}, fun shell_node_reach/1).
 
 shell_node_reach(Base) ->
     Root = filename:join(Base, "build"),
     Source = filename:join(Base, "src"),
-    [ok = filelib:ensure_path(Dir) || Dir <- [Root, Source]],
+    %% what the desk holds of the build, the store's own module not among it
+    Held = filename:join(Base, "held"),
+    [ok = filelib:ensure_path(Dir) || Dir <- [Root, Source, Held]],
     %% the binding computed, since a constant has its value wherever its code
     %% is (§11.1)
     Greet = "let greeting : String = \"hello from\" <> \" the greeter\"\n"
@@ -9871,7 +9878,8 @@ shell_node_reach(Base) ->
     ok = file:write_file(filename:join(Root, "greet.ern"), Greet),
     ok = file:write_file(filename:join(Root, "caller.ern"), Caller),
     ok = file:write_file(filename:join(Root, "store.ern"),
-                         "// A spawn on the shell's node of Caller.call at each line.\n"
+                         "// A spawn on the shell's node of Caller.call at each line, or of a\n"
+                         "// lambda that calls it.\n"
                          "\n"
                          "export fn main() : Unit receiving Unit = {\n"
                          "    Io.println(\"ready\");\n"
@@ -9880,23 +9888,33 @@ shell_node_reach(Base) ->
                          "\n"
                          "fn spawning() : Unit =\n"
                          "    match Io.readLine() {\n"
-                         "        Some(name) -> {\n"
-                         "            let spawned = Peer.spawn(\"desk\", Caller.call, waitMs());\n"
-                         "            let answer = match spawned {\n"
-                         "                Right(_) -> \"Right\"\n"
-                         "              | Left(failure) -> Io.show(failure)\n"
-                         "            };\n"
-                         "            Io.println(name <> \": \" <> answer);\n"
-                         "            spawning()\n"
-                         "        }\n"
+                         "        Some(\"lambda\") -> told(\"lambda\","
+                         " Peer.spawn(\"desk\", fn() = {\n"
+                         "            Caller.call();\n"
+                         "            Io.println(\"called by a lambda\")\n"
+                         "        }, waitMs()))\n"
+                         "      | Some(name) -> told(name, Peer.spawn(\"desk\", Caller.call,"
+                         " waitMs()))\n"
                          "      | None -> Unit\n"
-                         "    }\n" ++ ern_harness:wait_ms_declaration()),
+                         "    }\n"
+                         "\n"
+                         "fn told(name : String, spawned : Either(Io.Error, Address(Never)))"
+                         " : Unit = {\n"
+                         "    let answer = match spawned {\n"
+                         "        Right(_) -> \"Right\"\n"
+                         "      | Left(failure) -> Io.show(failure)\n"
+                         "    };\n"
+                         "    Io.println(name <> \": \" <> answer);\n"
+                         "    spawning()\n"
+                         "}\n" ++ ern_harness:wait_ms_declaration()),
     0 = ern_harness:built([Root]),
+    [{ok, _} = file:copy(filename:join(Root, File), filename:join(Held, File))
+     || File <- ["greet.erc", "caller.erc"]],
     Other = "\nexport fn other() : Unit = Io.println(\"other\")\n",
     ok = file:write_file(filename:join(Source, "greet.ern"), [Greet, Other]),
     ok = file:write_file(filename:join(Source, "caller.ern"), Caller),
     {{Store, StoreInput, WaitStore}, {Desk, DeskInput, WaitDesk}} =
-        store_and_desk_started(Base, Root, Source, [Root]),
+        store_and_desk_started(Base, Root, Source, [Held]),
     true = port_command(DeskInput, ":load Greet\n"),
     ern_harness:prints(Desk,
                        "Greet, compiled from " ++ ern_job:shown(filename:join(Source,
@@ -9908,6 +9926,8 @@ shell_node_reach(Base) ->
     ern_harness:prints(Desk, ?SPAWNED),
     true = port_command(StoreInput, "first\n"),
     ern_harness:prints(Store, "first: Io.NotLoaded"),
+    true = port_command(StoreInput, "lambda\n"),
+    ern_harness:prints(Store, "lambda: Io.NotLoaded"),
     true = port_command(DeskInput, ":load Caller\n"),
     ern_harness:prints(Desk,
                        "Caller, compiled from " ++ ern_job:shown(filename:join(Source,
@@ -9915,14 +9935,17 @@ shell_node_reach(Base) ->
     true = port_command(StoreInput, "second\n"),
     ern_harness:prints(Store, "second: Right"),
     ern_harness:prints(Desk, "hello from the greeter"),
+    true = port_command(StoreInput, "lambda\n"),
+    ern_harness:prints(Store, "lambda: Right"),
+    ern_harness:prints(Desk, "called by a lambda"),
     true = port_command(DeskInput, ":quit\n"),
     ?assertEqual(0, WaitDesk()),
     ern_harness:stop(Store, WaitStore),
     {DeskOut, DeskErr} = ern_harness:said(Desk),
     %% the shell writes the node's lines on its screen
-    ern_harness:has(DeskOut,
-                    "the peer store's spawn at Store.spawning:11 was not loaded: the binding"
-                    " Greet.greeting has no value here"),
+    [ern_harness:has(DeskOut,
+                     ["the peer store's spawn at Store.spawning:", Line, " was not loaded: the"
+                      " binding Greet.greeting has no value here"]) || Line <- ["11", "15"]],
     [?assertEqual(nomatch, string:find(Text, "fault")) || Text <- [DeskOut, DeskErr]].
 
 %% report §11.2, §6.9, §8.7: on a shell started with `--config-dir` over a

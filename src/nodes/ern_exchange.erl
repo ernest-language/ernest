@@ -376,8 +376,7 @@ reached(Ref, #exchange{reach = {Identities, Bindings, Foreigns}, node = Node} = 
                     kept(Ref, Exchange1, State)
             end;
         Lack ->
-            answered(Exchange#exchange.waiting, ern_peer:lacking(Lack),
-                     ern_peer:lacked_text(Lack, here)),
+            not_loaded(Exchange#exchange.waiting, Lack),
             ended(Ref, State)
     end.
 
@@ -394,9 +393,11 @@ arrived(Ref, #exchange{lacked = Lacked, arrived = Arrived} = Exchange, Members, 
 
 %% Report §12.7: the reach complete and verified, received, one unit loaded
 %% whole before any of it runs, and every spawn and compute that waits read
-%% again as the gateway's worker reads it, which starts it; where the node
-%% could not take the reach, each answered `Other` with its reason, which
-%% the node says. Report §7.4, Appendix E.27: where its full table of
+%% again as the gateway's worker reads it, which starts it; where the
+%% spawned function would read no value for a binding of its reach as the
+%% unit is linked, nothing loaded and each answered `NotLoaded`; where the
+%% node could not take the reach, each answered `Other` with its reason,
+%% which the node says. Report §7.4, Appendix E.27: where its full table of
 %% processes kept the host's compiler from starting, each is answered as a
 %% spawn it cannot start, `AtLimit("error:system_limit")`, and nothing is
 %% said, as the gateway's worker says nothing of one.
@@ -413,6 +414,8 @@ completed(Ref, #exchange{identity = Identity, waiting = Waiting, arrived = Arriv
             Limited = ern_io:limited(),
             lists:foreach(fun({From, Body}) -> _ = ern_peer:failed(From, Body, Limited, "") end,
                           Waiting);
+        {absent, Binding} ->
+            not_loaded(Waiting, ern_peer:absent(Binding));
         {error, Text} ->
             answered(Waiting, {'Other', Text}, Text)
     end,
@@ -425,34 +428,36 @@ completed(Ref, #exchange{identity = Identity, waiting = Waiting, arrived = Arriv
 %% nothing where none arrived and the node now holds the identity, another
 %% exchange having brought it, a foreign function's declaration among them.
 received(Identity, Arrived, Declared, Reach, State) ->
-    case Arrived =:= [] andalso ern_code:spawnable(key(Identity)) =/= none of
+    Spawned = ern_peer:key(Identity),
+    case Arrived =:= [] andalso ern_code:spawnable(Spawned) =/= none of
         true -> {ok, State};
-        false -> unit_received(Arrived, Declared, Reach, State)
+        false -> unit_received(Spawned, Arrived, Declared, Reach, State)
     end.
 
-unit_received(Arrived, Declared, Reach, #state{next = Next} = State) ->
+unit_received(Spawned, Arrived, Declared, Reach, #state{next = Next} = State) ->
     {Unit, Taken} = ern_arrival:name(Next),
-    case ern_arrival:received(Unit, Arrived, Declared, Reach, ern_typecheck:held_prelude_env()) of
+    case ern_arrival:received(Unit, Spawned, Arrived, Declared, Reach,
+                              ern_typecheck:held_prelude_env()) of
         ok -> {ok, State#state{next = Taken}};
         Failed -> {Failed, State}
     end.
 
-key({function, Hash}) -> {hash, Hash};
-key({lambda, Hash, Position}) -> {lambda, Hash, Position};
-key({foreign, Names}) -> {foreign, Names}.
-
 %% Report §12.7: a spawn or a compute that waited, read again now its reach
 %% is loaded, and what its reading tells the node said, as the gateway's
 %% worker says it; one whose function the unit did not bring after all is
-%% answered `Other`, saying so.
+%% answered `Other`, saying so, and one whose function lost a binding's
+%% value since the unit was linked `NotLoaded`, neither with an exchange
+%% of its own.
 started({From, Body}) ->
     Read = try ern_peer:frame(From, Body)
            catch _:_ -> unreadable
            end,
     case Read of
-        {exchange, _} ->
+        {exchange, _, none} ->
             Text = <<"the reach that arrived does not hold the function">>,
             answered([{From, Body}], {'Other', Text}, Text);
+        {exchange, _, Lack} ->
+            not_loaded([{From, Body}], Lack);
         _ ->
             ok = ern_gateway:outcome(node(From), Read)
     end.
@@ -465,6 +470,11 @@ no_longer_held(Ref, #exchange{node = Node, identity = Identity, waiting = Waitin
     {Asked, Others} = lists:partition(fun({From, _}) -> node(From) =:= Node end, Waiting),
     answered(Asked, {'Other', ?NO_LONGER_HELD}, ?NO_LONGER_HELD),
     again(Identity, Others, Deadline, ended(Ref, State)).
+
+%% Report §8.7: each frame that waits answered `NotLoaded` with what this
+%% node lacked, and said with the same words.
+not_loaded(Waiting, Lack) ->
+    answered(Waiting, ern_peer:lacking(Lack), ern_peer:lacked_text(Lack, here)).
 
 %% Each frame that waits answered with Error, and said with Lacked.
 answered(Waiting, Error, Lacked) ->

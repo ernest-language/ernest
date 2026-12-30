@@ -74,15 +74,8 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   From Two Reviews of the Report* and *An Older Version Answers a Peer*).
 - **446. Sentences that promise more than the runtime does.** Built (the log's *Three Items From
   Two Reviews of the Report* and *The Report Promises What the Runtime Does*).
-- **447. A peer's lambda that a node refused once.** A lambda refused for a binding without a
-  value is refused for the node's life, though a later load gives the value, since the node links
-  what a lambda calls once, as it arrives (§12.7). On a shell started with `--config-dir` over a
-  build, `:load Caller` mends the refusal of a peer's `Caller.call`, and not that of
-  `fn() = Caller.call() <> "!"`. A lambda whose two calls are linked to two versions, after a
-  `:reload` that faults, is refused so too. The node is to keep no lambda that it refuses, and
-  the next spawn then links it anew. The report is silent on it and gains its sentence first (the
-  log's *An Older Version Answers a Peer*). To build, before entries 387 to 391 of the language
-  feedback are taken up.
+- **447. A peer's lambda that a node refused once.** Built (the log's *A Refused Lambda Is Linked
+  Anew*).
 - **448. Whether Ernest takes contributions from 1.0.0 on.** `CONTRIBUTING.md` takes none before
   1.0, and says nothing of after. To decide with the user before the release.
 

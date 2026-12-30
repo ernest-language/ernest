@@ -38,6 +38,10 @@ definitions(Beam) ->
 hash(QualifiedName, Definitions) ->
     (maps:get(QualifiedName, Definitions))#definition.hash.
 
+%% The first of Bindings without its value as the code of Unit reads it.
+absent_in(Unit, Bindings) ->
+    ern_code:absent_read(#held_function{unit = Unit, reach = {Bindings, []}}).
+
 -define(SOURCE,
         "export type Box = Box(Int)\n"
         "export fn Box.compare(a : Box, b : Box) : Ordering = Equal\n"
@@ -256,7 +260,7 @@ unit_load_fills_table_test() ->
         Missing = {['Tablefill', missing], <<0:256>>},
         Self = self(),
         Entry = fun() ->
-                    Self ! {absent, [ern_code:absent_binding(Unit, [Identity])
+                    Self ! {absent, [absent_in(Unit, [Identity])
                                      || Identity <- [Answer, Missing]]}
                 end,
         ok = ern_rt:run_main(Entry, <<"main">>, ern_helpers:quiet()),
@@ -462,10 +466,10 @@ binding_value_test() ->
         Unknown = {['Tableran', gone], <<0:256>>},
         Self = self(),
         Entry = fun() ->
-                    Self ! {absent, [ern_code:absent_binding('ern@tableran', [Ran]),
-                                     ern_code:absent_binding('ern@tablenotrun', [Unrun]),
-                                     ern_code:absent_binding('ern@tablenotrun', [Fixed]),
-                                     ern_code:absent_binding('ern@tableran', [Ran, Unknown])]}
+                    Self ! {absent, [absent_in('ern@tableran', [Ran]),
+                                     absent_in('ern@tablenotrun', [Unrun]),
+                                     absent_in('ern@tablenotrun', [Fixed]),
+                                     absent_in('ern@tableran', [Ran, Unknown])]}
                 end,
         ok = ern_rt:run_main(Entry, <<"main">>,
                              ern_helpers:quiet(#{init => fun() ->
@@ -512,7 +516,7 @@ versions_answer_the_evaluated_unit_test() ->
         Entry = fun() ->
                     #held_function{unit = Unit, function = '$2', arity = 1} =
                         ern_code:spawnable({hash, Same}),
-                    Self ! {answered, Unit, ern_code:absent_binding(Unit, [Answer])}
+                    Self ! {answered, Unit, absent_in(Unit, [Answer])}
                 end,
         Answered = fun(Initialized) ->
                        Init = fun() -> ern_rt:init_modules(Initialized) end,
@@ -562,10 +566,10 @@ version_with_the_values_answers_test() ->
     Entry = fun() ->
                 Self ! {answered,
                         [begin
-                             #held_function{unit = Unit, reach = {Bindings, []}} = Held =
+                             #held_function{unit = Unit} = Held =
                                  ern_code:spawnable({hash, Hash(Name)}),
                              ?assertEqual(Held, ern_code:linkable(Hash(Name))),
-                             {Name, Unit, ern_code:absent_binding(Unit, Bindings)}
+                             {Name, Unit, ern_code:absent_read(Held)}
                          end || Name <- [readsBase, readsOther, readsFixed]]}
             end,
     %% what answers once both are evaluated and Faulted are without `base`,
@@ -598,12 +602,17 @@ version_with_the_values_answers_test() ->
 %% loaded and put in the table: its unit, its interface as compiled, and
 %% its definitions.
 compiled(Namespace, Text, Interfaces, Units) ->
+    compiled(Namespace, Text, Interfaces, Units, whole).
+
+%% The same, its functions reading the bindings of their reaches at Reads
+%% (ern_code:loaded/4), as those of a unit an exchange made do.
+compiled(Namespace, Text, Interfaces, Units, Reads) ->
     {ok, Declarations} = ern_parser:parse_string(Text),
     {ok, Typed, Interface, Env} = ern_typecheck:check(Namespace, Declarations, Interfaces),
     Build = #{source_hash => <<>>, deps => [], units => Units},
     {ok, Unit, Beam} = ern_compile:compile(Namespace, Typed, Interface, Env, Build),
     {module, Unit} = code:load_binary(Unit, "test", Beam),
-    ok = ern_code:loaded(Unit, Beam),
+    ok = ern_code:loaded(Unit, Beam, none, Reads),
     {ok, #{interface := Compiled}} = ern_interface:read(Beam),
     {Unit, Compiled, definitions(Beam)}.
 
@@ -643,7 +652,7 @@ reach_read_where_the_code_reads_test() ->
         Self = self(),
         Entry = fun() ->
                     #held_function{unit = Answers} = ern_code:spawnable(Called),
-                    Self ! {read, {[ern_code:absent_binding(Unit, [Greeting])
+                    Self ! {read, {[absent_in(Unit, [Greeting])
                                     || Unit <- ['ern@tablecaller', 'ern@tablecaller$2']],
                                    Answers}}
                 end,
@@ -659,6 +668,90 @@ reach_read_where_the_code_reads_test() ->
     after
         [persistent_term:erase(Key) || Unit <- Units, Key <- ern_code:binding_keys(Unit)],
         [ern_helpers:unloaded(Unit) || Unit <- Units]
+    end.
+
+%% report §12.7: a function that only a unit an exchange made exports is
+%% lacked while a unit that its code reads a binding of its reach through has
+%% no value for it, for a peer's spawn (is_lacked/1) and for a unit an
+%% exchange links (linkable/1) alike: `call` reads the binding through one
+%% greeter, and `both` through two, each of which must have the value; one
+%% whose reach names no binding, `plain`, is held throughout. spawnable/1
+%% answers each all the while, since the run's check refuses the spawn
+arrival_without_the_value_is_lacked_test() ->
+    Namespace = ['Tablearrival'],
+    Arrival = 'ern$900001',
+    Second = 'ern@tablearrived$2',
+    Greet = "let greeting : String = if true then \"hello\" else \"bye\"\n"
+            "export fn hello() : String = greeting\n",
+    {First, Interface, _} = compiled(['Tablearrived'], Greet, [], #{}),
+    {Second, _, _} = compiled(['Tablearrived'], Greet, [], #{['Tablearrived'] => Second}),
+    {Arrival, _, Definitions} =
+        compiled(Namespace,
+                 "export fn call() : String = Tablearrived.hello()\n"
+                 "export fn both() : String = Tablearrived.hello() <> \"!\"\n"
+                 "export fn plain() : Int = 1\n",
+                 [Interface], #{Namespace => Arrival},
+                 #{Namespace ++ [call] => [[First]], Namespace ++ [both] => [[First, Second]],
+                   Namespace ++ [plain] => []}),
+    Hashes = [hash(Namespace ++ [Name], Definitions) || Name <- [call, both, plain]],
+    {Lacked, Held} = {{true, none, Arrival}, {false, Arrival, Arrival}},
+    try
+        ?assertEqual([Lacked, Lacked, Held], asked_as_a_peer_asks(Hashes, [])),
+        ?assertEqual([Held, Lacked, Held], asked_as_a_peer_asks(Hashes, [First])),
+        ?assertEqual([Lacked, Lacked, Held], asked_as_a_peer_asks(Hashes, [Second])),
+        ?assertEqual([Held, Held, Held], asked_as_a_peer_asks(Hashes, [First, Second]))
+    after
+        [ern_helpers:unloaded(Unit) || Unit <- [Arrival, First, Second]]
+    end.
+
+%% report §12.7, §11.1: a function whose value a unit an exchange made does
+%% not read, held by a build's unit too: one that the build's unit exports is
+%% not lacked, though no unit reads the value; one that it holds unexported
+%% is, and another unit's code is linked to neither's, though the build's
+%% unit reads the value, since the one it could call reads none
+arrival_beside_a_build_test() ->
+    Namespace = ['Tablebeside'],
+    Arrival = 'ern$900002',
+    Text = "let greeting : String = if true then \"hello\" else \"bye\"\n"
+           "export fn shown() : String = greeting <> \"!\"\n"
+           "fn hidden() : String = greeting\n"
+           "export fn calls() : String = hidden()\n",
+    {Build, _, Definitions} = compiled(Namespace, Text, [], #{}),
+    {Arrival, _, _} = compiled(Namespace,
+                               lists:flatten(string:replace(Text, "\nfn", "\nexport fn")), [],
+                               #{Namespace => Arrival},
+                               #{Namespace ++ [Name] => [[Arrival]]
+                                 || Name <- [shown, hidden, calls]}),
+    Hashes = [hash(Namespace ++ [Name], Definitions) || Name <- [shown, hidden]],
+    try
+        ?assertEqual([{false, Arrival, Arrival}, {true, none, Arrival}],
+                     asked_as_a_peer_asks(Hashes, [])),
+        ?assertEqual([{false, Build, Build}, {false, none, Build}],
+                     asked_as_a_peer_asks(Hashes, [Build]))
+    after
+        [ern_helpers:unloaded(Unit) || Unit <- [Arrival, Build]]
+    end.
+
+%% Of each function of Hashes, in a run that gives the bindings of the units
+%% Initialized their values and no other's: whether the node lacks it, the
+%% unit another's code is linked to, or none, and the unit that runs it.
+asked_as_a_peer_asks(Hashes, Initialized) ->
+    Self = self(),
+    Entry = fun() ->
+                Self ! {asked, [{ern_code:is_lacked({hash, Hash}),
+                                 case ern_code:linkable(Hash) of
+                                     none -> none;
+                                     #held_function{unit = Linked} -> Linked
+                                 end,
+                                 (ern_code:spawnable({hash, Hash}))#held_function.unit}
+                                || Hash <- Hashes]}
+            end,
+    Init = fun() -> ern_rt:init_modules(Initialized) end,
+    try
+        ok = ern_rt:run_main(Entry, <<"main">>, ern_helpers:quiet(#{init => Init})),
+        receive {asked, Answers} -> Answers end
+    after
+        [persistent_term:erase(Key) || Unit <- Initialized, Key <- ern_code:binding_keys(Unit)]
     end.
 
 %% report §8.7: a module a foreign declaration names is on the node where it

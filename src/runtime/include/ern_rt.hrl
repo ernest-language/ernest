@@ -72,11 +72,13 @@
 %% counts them (Appendix E.15). A fault thrown with its trace or its time
 %% none takes the stack and the moment where it is met (ern_rt:met/3).
 
--record(held_function, {unit, function, arity, reach}).
+-record(held_function, {unit, function, arity, reach, reads = whole}).
 %% unit: the unit that holds it; function: its function there, named by
 %% its number (§11.1); arity: how many values it takes, a lambda's the
 %% values it captured; reach: the bindings and the foreign declarations it
-%% names, {[{QualifiedName, Hash}], [QualifiedName]} (ern_code:reach()).
+%% names, {[{QualifiedName, Hash}], [QualifiedName]} (ern_code:reach());
+%% reads: where its code reads each binding of its reach
+%% (ern_code:reads()).
 
 -record(restartable, {cause, alias, asks, taken = 0}).
 %% The process's outermost restarting function's (§6.9, §10, §12.9,

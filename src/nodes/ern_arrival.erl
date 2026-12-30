@@ -60,7 +60,7 @@
 %% told the module and a code frame shipped onward carries it.
 -module(ern_arrival).
 
--export([received/5, name/1]).
+-export([received/6, name/1]).
 
 -include_lib("checker/include/ern_canonical.hrl").
 -include_lib("emitter/include/ern_unit.hrl").
@@ -69,7 +69,8 @@
 %% What the link gathers as it takes each reference outside the unit
 %% (external/4): functions, each reference to a function or a binding
 %% with where it is, #linked{}; others, the reach of each definition of
-%% another unit referenced by hash; types, the type references; and
+%% another unit referenced by hash, each binding of it with the place it is
+%% read (placed_reach/1); types, the type references; and
 %% lacking, what the node lacks beyond the spawned function's reach, each
 %% a #lacked{}, the last first.
 -record(linking, {functions = #{}, others = #{}, types = [], lacking = []}).
@@ -91,14 +92,26 @@
 %% and in the code table; or the reason this node could not, in a line,
 %% which the spawns that wait are answered with as `Other(text)`. Env is
 %% the prelude's environment.
--spec received(atom(), [#definition{}], [#foreign_function{}],
+%%
+%% Where the spawned function, Spawned its key in the code table, reads no
+%% value for a binding of its reach as the unit is linked, the first such
+%% binding is answered, and the unit is dropped before it is compiled, so
+%% that a refused spawn leaves nothing on the node.
+-spec received(atom(), {hash, binary()} | {lambda, binary(), pos_integer()}
+                       | {foreign, [binary()]},
+               [#definition{}], [#foreign_function{}],
                {[{[binary()], binary()}], [#foreign_function{}]}, ern_typecheck:env()) ->
-          ok | limited | {error, binary()}.
-received(Unit, Arrived, Declared, Reach, Env) ->
+          ok | limited | {absent, {[atom()], binary()}} | {error, binary()}.
+received(Unit, Spawned, Arrived, Declared, Reach, Env) ->
     try
         case made(Unit, Arrived, Declared, Reach, Env) of
-            {ok, Made, Recorded} -> compiled(Made, Recorded);
-            {error, _} = Error -> Error
+            {ok, Made, Recorded, Reads} ->
+                case absent_read(Spawned, Made, Reads) of
+                    none -> compiled(Made, Recorded, Reads);
+                    Absent -> {absent, Absent}
+                end;
+            {error, _} = Error ->
+                Error
         end
     catch
         error:{emitter_defect, _, Message} ->
@@ -129,18 +142,18 @@ reason(Text) ->
 
 %% The unit compiled by the host, loaded by the host's atomic load, one
 %% batch, off the code path and without `-on_load`, and in the code table
-%% with what it records; and the node says where its loads near a limit of
-%% the host's (§11.2). Report §7.4, §12.5, Appendix E.27: the host's
-%% compiler runs in a process of its own, which a full table of processes
-%% keeps from being made, and the arrival is then `limited`, as a spawn
-%% the node cannot start is.
-compiled(#unit{name = Unit} = Made, Recorded) ->
+%% with what it records and where its functions read their bindings; and
+%% the node says where its loads near a limit of the host's (§11.2). Report
+%% §7.4, §12.5, Appendix E.27: the host's compiler runs in a process of its
+%% own, which a full table of processes keeps from being made, and the
+%% arrival is then `limited`, as a spawn the node cannot start is.
+compiled(#unit{name = Unit} = Made, Recorded, Reads) ->
     {Forms, _} = ern_emitter:unit(Made),
     try ern_compile:compiled(Forms, []) of
         {ok, Unit, Beam} ->
             case code:atomic_load([{Unit, atom_to_list(Unit), Beam}]) of
                 ok ->
-                    ok = ern_code:loaded(Unit, Beam, Recorded),
+                    ok = ern_code:loaded(Unit, Beam, Recorded, Reads),
                     ern_carrier:say_limits();
                 {error, [{_, What} | _]} ->
                     reason(["the host did not load it, ", atom_to_list(What)])
@@ -169,20 +182,94 @@ made(Unit, Arrived, Declared, {Bindings, Foreigns}, Env) ->
             ForeignFunctions = [foreign_function(Foreign) || Foreign <- Foreigns] ++ Called,
             case linked(Unit, Compiled, ForeignFunctions, {Bindings, Lacking}, Env) of
                 {ok, Link, Others, Lacked} ->
+                    {Reaches, Reads} =
+                        read_places(ern_canonical:unit_reaches(Compiled, Others), Link, Unit),
                     {ok, #unit{namespace = [], name = Unit, definitions = Compiled,
                                foreign_functions = ForeignFunctions,
                                exported = [QualifiedName || #definition{kind = function,
                                                                         qualified_name =
                                                                             QualifiedName}
                                                                 <- Compiled],
-                               reaches = ern_canonical:unit_reaches(Compiled, Others),
+                               reaches = Reaches,
                                link = Link, code = true, form_namespace = [],
                                site_namespace = [], lacked = Lacked},
                      #recorded{definitions = Arrived,
-                               foreign = ForeignFunctions ++ LackedDeclarations}};
+                               foreign = ForeignFunctions ++ LackedDeclarations},
+                     Reads};
                 {error, _} = Error ->
                     Error
             end
+    end.
+
+%% Report §8.7, §12.7: where the unit's functions read the bindings of their
+%% reaches. A binding is read at a place: a unit, asked for the value with
+%% the units its code calls; `constant`, a value the reading code holds; or
+%% `lacked`, a function of the arrival's own that faults.
+%%
+%% The reach of a function of another unit, each binding with each place it
+%% is read (ern_code:reads()): for a unit an exchange made, the places that
+%% unit's own link gave, so that no walk goes through an arrival, and for
+%% any other the unit itself.
+placed_reach(#held_function{unit = Unit, reach = {Bindings, Foreigns}, reads = whole}) ->
+    {[{Binding, Unit} || Binding <- Bindings], Foreigns};
+placed_reach(#held_function{reach = {Bindings, Foreigns}, reads = Reads}) ->
+    {lists:usort([{Binding, Place} || {Binding, Units} <- lists:zip(Bindings, Reads),
+                                      Place <- case Units of
+                                                   [] -> [constant];
+                                                   _ -> Units
+                                               end]),
+     Foreigns}.
+
+%% The reach of each function of the unit, and its reads (ern_code:reads()),
+%% from its Placed reach: a binding the unit's own code names, which is read
+%% where the link took it, among those that the functions of other units it
+%% calls read, each with its place.
+read_places(Placed, Link, Unit) ->
+    Read = maps:map(fun(_, {Bindings, Foreigns}) ->
+                        Places = lists:usort([with_place(Binding, Link, Unit)
+                                              || Binding <- Bindings]),
+                        Reached = lists:usort([Binding || {Binding, _} <- Places]),
+                        {{Reached, Foreigns},
+                         [[Place || {Of, Place} <- Places, Of =:= Binding, Place =/= constant]
+                          || Binding <- Reached]}
+                    end, Placed),
+    {maps:map(fun(_, {Reach, _}) -> Reach end, Read),
+     maps:map(fun(_, {_, Reads}) -> Reads end, Read)}.
+
+%% A binding that arrived as a member of its group is named in the group's
+%% reach by its code frame's text, and is the binding the forms name.
+with_place({{_, _}, _} = WithPlace, _, _) ->
+    WithPlace;
+with_place({Name, Hash}, #link{functions = Functions}, Unit) ->
+    Binding = {[case Segment of
+                    _ when is_binary(Segment) -> binary_to_existing_atom(Segment);
+                    _ -> Segment
+                end || Segment <- Name], Hash},
+    {QualifiedName, _} = Binding,
+    {Binding, case Functions of
+                  #{{binding, QualifiedName, Hash} := #linked{term = {term, _}}} -> constant;
+                  #{{binding, QualifiedName, Hash} := #linked{unit = Unit}} -> lacked;
+                  #{{binding, QualifiedName, Hash} := #linked{unit = Holder}} -> Holder;
+                  %% a constant that arrived, which the unit lists itself
+                  #{} -> constant
+              end}.
+
+%% The first binding of the spawned function's reach that it reads no value
+%% for, asked of the unit that is not yet loaded as a spawn asks it of a
+%% loaded one (ern_code:absent_read/1); none where the unit does not hold
+%% the function, as where the peer named one its reach did not bring.
+absent_read(Spawned, #unit{name = Unit, definitions = Definitions, reaches = Reaches}, Reads) ->
+    Functions = [case Spawned of
+                     {lambda, _, Position} -> {QualifiedName, Position};
+                     _ -> QualifiedName
+                 end || #definition{qualified_name = QualifiedName, hash = Hash} <- Definitions,
+                        Hash =:= element(2, Spawned)],
+    case maps:to_list(maps:with(Functions, Reaches)) of
+        [{Function, Reach}] ->
+            ern_code:absent_read(#held_function{unit = Unit, reach = Reach,
+                                                reads = maps:get(Function, Reads)});
+        [] ->
+            none
     end.
 
 %% Report Appendix H, §8.7, §12.7: each binding that crossed as a member of its
@@ -378,12 +465,12 @@ external({hash, Hash} = Reference,
     case ern_code:linkable(Hash) of
         {type, _} ->
             Linking#linking{others = Others#{Hash => {[], []}}, types = [Reference | Types]};
-        #held_function{unit = Unit, function = Function, arity = Arity, reach = Reach} ->
+        #held_function{unit = Unit, function = Function, arity = Arity} = Held ->
             Linking#linking{functions = Functions#{Reference => #linked{unit = Unit,
                                                                          function = Function,
                                                                          arity = Arity,
                                                                          identity = Hash}},
-                            others = Others#{Hash => Reach}};
+                            others = Others#{Hash => placed_reach(Held)}};
         none ->
             throw({unlinked, ["it references a definition this node does not hold, ",
                               binary:encode_hex(Hash, lowercase)]})
