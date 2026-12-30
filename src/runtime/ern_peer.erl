@@ -1026,14 +1026,15 @@ has_value(QualifiedName, Hash) ->
                end.
 
 %% Report §8.7: the function a spawn or a compute frame names, as this node
-%% runs it: the unit the code table answers for its identity, one whose
-%% bindings have their values where one holds it (§11.2), runs it over the
-%% values it captured ('$spawned'/2), in the process, and `restarting` runs
-%% it so; with that unit and the reach it names, or the identity this node
-%% lacks, which the exchange asks for, a foreign function's its qualified
-%% name as text, whose declaration crosses, or unreadable where the frame
-%% names it in no way the compiler writes. A peer's names make no atom
-%% here: the code table holds a foreign function by its name as text.
+%% runs it: the unit the code table answers for its identity, one in which
+%% each binding its reach names has its value where a unit holds it so
+%% (§11.2), runs it over the values it captured ('$spawned'/2), in the
+%% process, and `restarting` runs it so; with that unit and the reach it
+%% names, or the identity this node lacks, which the exchange asks for, a
+%% foreign function's its qualified name as text, whose declaration
+%% crosses, or unreadable where the frame names it in no way the compiler
+%% writes. A peer's names make no atom here: the code table holds a foreign
+%% function by its name as text.
 process_function({restarting, 'Unlimited' = Limit, Inner})
   when element(1, Inner) =/= restarting ->
     restarting(Limit, process_function(Inner));

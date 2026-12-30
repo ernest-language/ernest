@@ -568,8 +568,8 @@ holders(Key) ->
 %% Report §8.7, §11.1: a definition of this node that another unit's code
 %% can reach by its hash: a type, which has no function, in the first unit
 %% loaded that holds it, or a function in a unit that exports it, the one
-%% whose initializers have run, the latest loaded, as a peer's spawn is
-%% answered (answering/1), with its reach; none where no unit holds it so.
+%% of those that would run a peer's spawn of it (answering/1), with its
+%% reach; none where no unit holds it so.
 %% A build's unit exports the functions its module exports, and an
 %% exchange's every function it holds (§11.1), so a definition a unit
 %% holds unexported is no definition another unit's code can call: a
@@ -875,21 +875,40 @@ texts(QualifiedName) ->
 %% start and never evaluated, beside the units its loads and its reloads
 %% brought, each evaluated.
 %%
-%% A function's code reads its own unit's bindings, so the unit that
-%% answers is one whose initializers have run, the latest loaded of them,
-%% as the session uses its latest version; where none has run, the latest
-%% loaded, since a function whose reach names no binding runs from any
-%% unit, and the reach's check (absent_binding/2) refuses one whose code
-%% reads a binding without its value. No other unit is tried where it does.
+%% The unit that answers is the first in which each binding that the
+%% function's reach names has its value as the unit's code reads it
+%% (absent_binding/2), so an older unit answers where a reload that faulted
+%% left the latest without the value. They are asked in one order: those
+%% whose initializers have run, the latest loaded first, and then the
+%% others, the latest loaded first. A refused load's unit is no version of
+%% the session, and stands among the others, so that a function whose reach
+%% names no binding, which any unit could run, does not move to it.
+%%
+%% Where none has the values, the first in that order answers, and the
+%% check of the reach as the function is spawned refuses it, naming the
+%% binding. A lone unit is asked nothing here, since that check asks it.
 %% The table is a bag, which keeps one key's rows in the order they were
 %% inserted, so the last row is the latest unit loaded.
 answering([]) ->
     none;
+answering([Row]) ->
+    Row;
 answering(Rows) ->
-    case [Row || {_, Unit, _} = Row <- Rows, ern_rt:is_initialized(Unit)] of
-        [] -> lists:last(Rows);
-        Initialized -> lists:last(Initialized)
+    {Initialized, Others} = lists:partition(fun({_, Unit, _}) -> ern_rt:is_initialized(Unit) end,
+                                            lists:reverse(Rows)),
+    [Preferred | _] = Asked = Initialized ++ Others,
+    case lists:search(fun reach_has_values/1, Asked) of
+        {value, Row} -> Row;
+        false -> Preferred
     end.
+
+%% Whether each binding that the reach of a row's function names has its
+%% value as the code of the row's unit reads it; a foreign function's reach
+%% names none.
+reach_has_values({_, Unit, {function, _, _, {Bindings, _}}}) ->
+    absent_binding(Unit, Bindings) =:= none;
+reach_has_values({_, _, {foreign, _, _, _, _}}) ->
+    true.
 
 %% Whether a module a foreign declaration names is on this node: loaded, or
 %% where the host loads it from, the host's own or a `.beam` of the load

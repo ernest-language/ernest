@@ -312,7 +312,7 @@ held_without_code_test() ->
 %% function its unit holds without exporting it is not reached, since a
 %% build's unit exports the functions its module exports, so a peer's
 %% exchange counts it lacked. A regression test, written after the code;
-%% it does not cover two units holding one hash
+%% two units that hold one hash are version_with_the_values_answers_test's
 linkable_test() ->
     Beam = loaded(['Tablelink'], ?SOURCE),
     Unit = 'ern@tablelink',
@@ -479,9 +479,9 @@ binding_value_test() ->
 
 %% report §8.7, §11.2: two versions of a module, each a unit of its own as
 %% the shell's load and reload make them, hold the definitions the second
-%% did not change under one identity; a lookup answers, for the function,
-%% the latest loaded of the units whose initializers have run, whose code
-%% reads its own bindings, and where none has run, the latest loaded, its
+%% did not change under one identity; a lookup answers, for a function
+%% whose reach names no binding, the latest loaded of the units whose
+%% initializers have run, and where none has run, the latest loaded, its
 %% binding then without its value. The first is the build's of a node
 %% started with `--config-dir`, loaded at its start and never evaluated,
 %% beside a unit the shell's load brought; then both evaluated, as a reload
@@ -530,8 +530,67 @@ versions_answer_the_evaluated_unit_test() ->
         ?assertEqual({answered, 'ern@tableversions$2', none},
                      Answered(['ern@tableversions', 'ern@tableversions$2']))
     after
-        [persistent_term:erase({Unit, answer}) || {Unit, _} <- Versions],
+        [persistent_term:erase(Key) || {Unit, _} <- Versions, Key <- ern_code:binding_keys(Unit)],
         [ern_helpers:unloaded(Unit) || {Unit, _} <- Versions]
+    end.
+
+%% report §8.7, §11.2: of two versions of a module, both evaluated, the
+%% latest in which each binding a function's reach names has its value
+%% answers, for a peer's spawn (spawnable/1) and for a unit an exchange
+%% links (linkable/1) alike. The second version is left as a reload that
+%% faulted leaves one, a binding without its value: a function that reads
+%% the binding is the first version's, and one that reads another, or a
+%% constant (§4.6), the second's. Where the binding has its value in
+%% neither, the second answers, and the reach's check names the binding. A
+%% regression test: the second answered whatever its bindings lacked, so a
+%% peer was refused a function that the first version runs
+version_with_the_values_answers_test() ->
+    Namespace = ['Tablefaulted'],
+    First = 'ern@tablefaulted',
+    Second = 'ern@tablefaulted$2',
+    Text = "let base : Int = 40 + 2\n"
+           "let other : Int = 6 * 7\n"
+           "let fixed : Int = 7\n"
+           "export fn readsBase() : Int = base\n"
+           "export fn readsOther() : Int = other\n"
+           "export fn readsFixed() : Int = fixed\n",
+    Definitions = definitions(loaded(Namespace, Text)),
+    _ = loaded(Namespace, Text, #{Namespace => Second}),
+    Hash = fun(Name) -> hash(['Tablefaulted', Name], Definitions) end,
+    Base = {['Tablefaulted', base], Hash(base)},
+    Self = self(),
+    Entry = fun() ->
+                Self ! {answered,
+                        [begin
+                             #held_function{unit = Unit, reach = {Bindings, []}} = Held =
+                                 ern_code:spawnable({hash, Hash(Name)}),
+                             ?assertEqual(Held, ern_code:linkable(Hash(Name))),
+                             {Name, Unit, ern_code:absent_binding(Unit, Bindings)}
+                         end || Name <- [readsBase, readsOther, readsFixed]]}
+            end,
+    %% what answers once both are evaluated and Faulted are without `base`,
+    %% the first binding declared
+    Answered = fun(Faulted) ->
+                   Init = fun() ->
+                              ok = ern_rt:init_modules([First, Second]),
+                              [persistent_term:erase(hd(ern_code:binding_keys(Unit)))
+                               || Unit <- Faulted]
+                          end,
+                   ok = ern_rt:run_main(Entry, <<"main">>, ern_helpers:quiet(#{init => Init})),
+                   receive {answered, Found} -> Found end
+               end,
+    try
+        ?assertEqual([{readsBase, First, none}, {readsOther, Second, none},
+                      {readsFixed, Second, none}],
+                     Answered([Second])),
+        ?assertEqual([{readsBase, Second, Base}, {readsOther, Second, none},
+                      {readsFixed, Second, none}],
+                     Answered([First, Second]))
+    after
+        [begin
+             lists:foreach(fun persistent_term:erase/1, ern_code:binding_keys(Unit)),
+             ern_helpers:unloaded(Unit)
+         end || Unit <- [First, Second]]
     end.
 
 %% A module compiled against Interfaces, each namespace Units names called
@@ -556,7 +615,12 @@ compiled(Namespace, Text, Interfaces, Units) ->
 %% again against the second version reads the second's. A regression test,
 %% written after the fix, found by a read-back: the binding was found by
 %% its identity alone, in the second version, and the build's caller then
-%% ran and read the build's greeter, which had no value
+%% ran and read the build's greeter, which had no value.
+%%
+%% Of the two callers, neither of whose units has been evaluated, the
+%% latest loaded that reads a greeter with the value answers, the first
+%% where the first greeter alone has been. A regression test: the latest
+%% caller answered whichever greeter had been
 reach_read_where_the_code_reads_test() ->
     Greeter = ['Tablegreet'],
     Caller = ['Tablecaller'],
@@ -572,25 +636,28 @@ reach_read_where_the_code_reads_test() ->
     try
         Greeting = {['Tablegreet', greeting],
                     hash(['Tablegreet', greeting], BuildGreetDefinitions)},
-        #held_function{reach = {[Greeting], []}} =
-            ern_code:spawnable({hash, hash(['Tablecaller', call], CallDefinitions)}),
+        Called = {hash, hash(['Tablecaller', call], CallDefinitions)},
+        #held_function{reach = {[Greeting], []}} = ern_code:spawnable(Called),
         ?assertEqual(#{'ern@tablecaller' => true, 'ern@tablegreet' => true},
                      ern_code:called('ern@tablecaller')),
         Self = self(),
         Entry = fun() ->
-                    Self ! {absent, [ern_code:absent_binding(Unit, [Greeting])
-                                     || Unit <- ['ern@tablecaller', 'ern@tablecaller$2']]}
+                    #held_function{unit = Answers} = ern_code:spawnable(Called),
+                    Self ! {read, {[ern_code:absent_binding(Unit, [Greeting])
+                                    || Unit <- ['ern@tablecaller', 'ern@tablecaller$2']],
+                                   Answers}}
                 end,
-        Absent = fun(Initialized) ->
-                     Init = fun() -> ern_rt:init_modules(Initialized) end,
-                     ok = ern_rt:run_main(Entry, <<"main">>,
-                                          ern_helpers:quiet(#{init => Init})),
-                     receive {absent, Found} -> Found end
-                 end,
-        ?assertEqual([Greeting, none], Absent(['ern@tablegreet$2'])),
-        ?assertEqual([none, none], Absent(['ern@tablegreet', 'ern@tablegreet$2']))
+        Read = fun(Initialized) ->
+                   Init = fun() -> ern_rt:init_modules(Initialized) end,
+                   ok = ern_rt:run_main(Entry, <<"main">>, ern_helpers:quiet(#{init => Init})),
+                   receive {read, Found} -> Found end
+               end,
+        ?assertEqual({[Greeting, none], 'ern@tablecaller$2'}, Read(['ern@tablegreet$2'])),
+        ?assertEqual({[none, Greeting], 'ern@tablecaller'}, Read(['ern@tablegreet'])),
+        ?assertEqual({[none, none], 'ern@tablecaller$2'},
+                     Read(['ern@tablegreet', 'ern@tablegreet$2']))
     after
-        [persistent_term:erase({Unit, greeting}) || Unit <- Units],
+        [persistent_term:erase(Key) || Unit <- Units, Key <- ern_code:binding_keys(Unit)],
         [ern_helpers:unloaded(Unit) || Unit <- Units]
     end.
 

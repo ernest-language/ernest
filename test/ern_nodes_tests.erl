@@ -9284,12 +9284,12 @@ shell_node(Base) ->
     ?assertEqual(nomatch, string:find(StoreErr, "was not loaded")).
 
 %% report §8.7, §11.2: a shell started with `--config-dir` over a build
-%% answers a peer from the latest unit whose bindings have their values, as
-%% the session uses it. Before anything is loaded the build's unit, read at
-%% the node's start and never evaluated, answers no peer whose function's
-%% reach names a binding: the spawn is NotLoaded and the node says the
-%% binding has no value here, which is true. After `:load` of the module's
-%% source, changed in another function, the same spawn runs in the
+%% answers a peer from the latest unit in which the binding the function's
+%% reach names has its value. Before anything is loaded the build's unit,
+%% read at the node's start and never evaluated, answers no peer whose
+%% function's reach names a binding: the spawn is NotLoaded and the node
+%% says the binding has no value here, which is true. After `:load` of the
+%% module's source, changed in another function, the same spawn runs in the
 %% session's unit, its service the session's. After a `:reload` that leaves
 %% the service binding unchanged, evaluated again and so a service of its
 %% own, a peer's spawn sends to the new version's service, which the
@@ -9393,6 +9393,102 @@ shell_node_versions(Base) ->
                     "the peer store's spawn at Store.spawning:11 was not loaded: the binding"
                     " Greet.greeter has no value here"),
     ?assertEqual(1, length(string:split(DeskOut ++ DeskErr, "has no value here", all)) - 1).
+
+%% report §11.2, §8.7: a peer that holds a module's first version asks a
+%% shell started with `--config-dir` for a function of it after each of
+%% three versions, and is answered each time from the latest version that
+%% holds the function with its binding's value. The second version changes
+%% the binding. The third has the first's again, under a binding that
+%% faults before it, so that it holds the function by the identity the
+%% first has, and the binding without its value. A lambda of the peer's
+%% that calls the function, sent after the third, links to the first
+%% version too (§12.7).
+%%
+%% The choice is a peer's alone: the function named at the prompt is the
+%% third version's, and faults, and a process that holds the first
+%% version's function runs it on.
+%%
+%% A regression test: the latest version evaluated was asked alone, so the
+%% third spawn and the lambda were NotLoaded, the binding said to have no
+%% value here
+shell_node_faulted_reload_test_() ->
+    ern_harness:nodes_test({waits, 13}, fun shell_node_faulted_reload/1).
+
+shell_node_faulted_reload(Base) ->
+    Root = filename:join(Base, "build"),
+    Source = filename:join(Base, "src"),
+    [ok = filelib:ensure_path(Dir) || Dir <- [Root, Source]],
+    %% the binding computed, since a constant has its value wherever its code
+    %% is (§11.1)
+    Probe = fun(Dir, Gate, Value) ->
+                ok = file:write_file(filename:join(Dir, "probe.ern"),
+                                     ["let gate : Int = ", Gate, "\n"
+                                      "\n"
+                                      "let base : Int = ", Value, "\n"
+                                      "\n"
+                                      "export fn read() : Int = base\n"])
+            end,
+    Probe(Root, "1", "40 + 2"),
+    ok = file:write_file(filename:join(Root, "store.ern"),
+                         "// A compute on the shell's node at each line.\n"
+                         "\n"
+                         "export fn main() : Unit receiving Unit = {\n"
+                         "    Io.println(\"ready\");\n"
+                         "    computing()\n"
+                         "}\n"
+                         "\n"
+                         "fn computing() : Unit =\n"
+                         "    match Io.readLine() {\n"
+                         "        Some(\"lambda\") -> told(\"lambda\","
+                         " Peer.compute(\"desk\", fn() = Probe.read() + 1, waitMs()))\n"
+                         "      | Some(name) -> told(name, Peer.compute(\"desk\", Probe.read,"
+                         " waitMs()))\n"
+                         "      | None -> Unit\n"
+                         "    }\n"
+                         "\n"
+                         "fn told(name : String, answer : Either(Io.Error, Int)) : Unit = {\n"
+                         "    Io.println(\"\\{name}: \\{Io.show(answer)}\");\n"
+                         "    computing()\n"
+                         "}\n" ++ ern_harness:wait_ms_declaration()),
+    0 = ern_harness:built([Root]),
+    Probe(Source, "1", "40 + 2"),
+    {{Store, StoreInput, WaitStore}, {Desk, DeskInput, WaitDesk}} =
+        store_and_desk_started(Base, Root, Source, []),
+    Asked = fun(Name, Answer) ->
+                true = port_command(StoreInput, [Name, "\n"]),
+                ern_harness:prints(Store, Name ++ ": " ++ Answer)
+            end,
+    %% the desk dials the store, which does not hold the lambda, and is sent
+    %% its form, which it compiles and starts
+    true = port_command(DeskInput,
+                        [":load Probe\n"
+                         "let holder = spawn({\n"
+                         "    let read = Probe.read;\n"
+                         "    fn() : Unit receiving Unit = receive {\n"
+                         "        _ -> Io.println(\"held: \\{read()}\")\n"
+                         "    }\n"
+                         "})\n"
+                         "Peer.spawn(\"store\", fn() = Unit, ", ern_harness:wait_ms_text(), ")\n"]),
+    ern_harness:prints(Desk, ?SPAWNED),
+    Asked("first", "Right(42)"),
+    Probe(Source, "1", "40 + 3"),
+    true = port_command(DeskInput, ":reload\n"),
+    ern_harness:prints(Desk, "Probe, compiled again"),
+    Asked("second", "Right(42)"),
+    Probe(Source, "1 / List.size([])", "40 + 2"),
+    true = port_command(DeskInput, ":reload\nProbe.read()\n"),
+    ern_harness:prints(Desk, "fault: the binding has no value, since its load did not finish"),
+    Asked("third", "Right(42)"),
+    Asked("lambda", "Right(43)"),
+    true = port_command(DeskInput, "send(holder, Unit)\n"),
+    ern_harness:prints(Desk, "held: 42"),
+    true = port_command(DeskInput, ":quit\n"),
+    ?assertEqual(0, WaitDesk()),
+    ern_harness:stop(Store, WaitStore),
+    {DeskOut, _} = ern_harness:said(Desk),
+    ern_harness:has(DeskOut, "Probe$3.gate:1 faulted: division by zero"),
+    %% the shell writes the node's lines on its screen
+    ?assertEqual(nomatch, string:find(DeskOut, "was not loaded")).
 
 %% report §8.7, §11.2: a shell started with `--config-dir` over a build
 %% answers a peer's spawn of a build function only where every binding its
