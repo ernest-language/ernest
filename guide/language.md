@@ -3207,10 +3207,10 @@ type CounterMsg = Inc(Int) | Get(Reply(Int)) | Upgrade(next : (Int) -> Unit rece
 export fn main() : Unit = {
     let counter = spawn(fn() = count(0));
     send(counter, Inc(2));
-    let _ = Address.call(counter, Get, 1000);
+    let _ = Address.callForever(counter, Get);
     let old = Code.running(count);
     List.forEach(old, fn(counter) = send(counter, Upgrade(next = countAloud)));
-    Io.println("\{List.size(old)} moved");
+    Io.println("Upgrade sent to \{List.size(old)}");
     send(counter, Inc(3));
     Io.println("total: \{Io.show(Address.call(counter, Get, 1000))}")
 }
@@ -3244,7 +3244,7 @@ fn countAloud(total : Int) : Unit receiving CounterMsg =
 
 ```console
 $ ern run moved.erc
-1 moved
+Upgrade sent to 1
 inc 3
 total: Some(5)
 ```
@@ -3269,9 +3269,9 @@ The type of `handoff(counter)` does not name `CounterMsg`. So a program that mad
 
 `stateOf` sends a function that answers the total and returns, which ends the old counter. The new counter starts from that total, `spawn(fn() = count(total))`. The call has no deadline, since an answer that came after the deadline would be dropped, and the total lost with it. A change to the type of the state changes the type of the address too. Where such a change may come, `handoff` gives the state in a type that stays, such as a list of pairs.
 
-On a peer, the move is made at the peer's own prompt, from a shell attached to it (§9.2). Its inputs run on the peer. `:reload`, or `:load` for a module the peer does not hold, sends the new build's source there as text, which the peer compiles as its own. A function of the new build called at that prompt runs `Code.running` on the peer and sends each counter its `Upgrade` there, so no function value crosses in a message (§8.3). Take a counter of the first build of `examples/upgrade` on the peer `b`, which lists the operator's node `ops`. The second build's `moved` moves the counters of `b` and answers how many. The deployment guide's §6.3 shows the session: `:reload` at `b`'s prompt, and `Counter.moved()` answering `1 : Int` and then `0 : Int`.
+On a peer, the move is made at the peer's own prompt, from a shell attached to it (§9.2). Its inputs run on the peer. `:reload`, or `:load` for a module the peer does not hold, sends the new build's source there as text, which the peer compiles as its own. A function of the new build called at that prompt runs `Code.running` on the peer and sends each counter its `Upgrade` there, so no function value crosses in a message (§8.3). Take a counter of the first build of `examples/upgrade` on the peer `b`, which lists the operator's node `ops`. The second build's `move` sends each counter of `b` its `Upgrade` and answers how many. The deployment guide's §6.3 shows the session: `:reload` at `b`'s prompt, and `Counter.move()` answering `1 : Int` and then `0 : Int`.
 
-`b`'s build holds `Counter`, so `:reload` compiles the second build there as the module's next version, including `countAloud`, which `b` never had. `count`'s message type is the same in both builds, so `Code.running(count)` in `moved` lists the counter `b`'s build started. `Code.running(count)` would list the counter after a fix in `count` or in a function `count` calls, too. After a change to `CounterMsg` it would not, since nothing of the new type can be sent to the counter (report Appendix E.28).
+`b`'s build holds `Counter`, so `:reload` compiles the second build there as the module's next version, including `countAloud`, which `b` never had. `count`'s message type is the same in both builds, so `Code.running(count)` in `move` lists the counter `b`'s build started. `Code.running(count)` would list the counter after a fix in `count` or in a function `count` calls, too. After a change to `CounterMsg` it would not, since nothing of the new type can be sent to the counter (report Appendix E.28).
 
 A reload starts a service binding's service a second time, beside the old (§9.3), and the old version's processes run on.
 
@@ -3340,7 +3340,7 @@ total: Some(8)
 
 `counter.ern` names nothing of `Twice`, so the run holds that module only once `Code.load` has read it. Its binding is evaluated while `main` waits in the load, and the `Inc(3)` after it adds 6. A node makes one load at a time. A load that a binding asks for is part of the load that evaluates the binding. Where the outer load fails, the inner load is undone with it. A failed load undoes the bindings it evaluated and ends the processes it started on its node. What it wrote, sent or started on another node is not undone (report Appendix E.28).
 
-The example `examples/upgrade` is the whole move: a counter's two builds, [`v1/counter.ern`](../examples/upgrade/v1/counter.ern) and [`v2/counter.ern`](../examples/upgrade/v2/counter.ern). The second build has `moved`, called at a node's prompt, and a tool that moves the first build's counters here and spawns the move on every peer.
+The example `examples/upgrade` is the whole move: a counter's two builds, [`v1/counter.ern`](../examples/upgrade/v1/counter.ern) and [`v2/counter.ern`](../examples/upgrade/v2/counter.ern). The second build has `move`, called at a node's prompt, and a tool that moves the first build's counters here and spawns the move on every peer.
 
 ### 8.5 Foreign types and functions
 

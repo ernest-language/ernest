@@ -75,6 +75,7 @@ What changed:
 
 - When a value is written in its hole and when it is bound first, and which quote a string takes: `guide/style.md`.
 - The wait for a process's answer or its end standing in a process of its own, by `Process.run`. In the caller's mailbox a late message could be taken for the next process's: `guide/language.md`.
+- The function that moves the counters in `examples/upgrade` named `move`, where it was `moved`, and its line `here: Upgrade sent to 1`, where it was `here: 1 moved`. The function sends each counter the message on which it moves, and does not know that it has: `guide/deployment.md`.
 
 ## 0.17.2, 2026-12-29
 

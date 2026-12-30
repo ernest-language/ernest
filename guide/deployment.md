@@ -375,7 +375,7 @@ A running process keeps its code until a message of its own type hands it the ne
 
 A running service is moved to new code by the program's own message, never by the runtime. The service is written to take a message that hands it its new function. A function of the new build lists the processes running the old function and sends each of them that message (report §6.10, Appendix E.28). The language guide's §8.4 says how a service is written to take that message; the operator calls the new build's function at the node's prompt.
 
-The example `examples/upgrade/` is one module, `Counter`, in two builds. The first, [`v1/counter.ern`](../examples/upgrade/v1/counter.ern), is the counter alone, which section 8 starts on the peers. The second, [`v2/counter.ern`](../examples/upgrade/v2/counter.ern), is the counter with a new loop, `countAloud`; a function `moved`, which moves the counters of its node to the new loop and answers how many it moved; and a tool. A shell attached to `b` from `ops` (section 5) moves a counter of the first build that section 8 starts on `b`. The operator runs the shell from `examples/`, with the second build's directory as its source root:
+The example `examples/upgrade/` is one module, `Counter`, in two builds. The first, [`v1/counter.ern`](../examples/upgrade/v1/counter.ern), is the counter alone, which section 8 starts on the peers. The second, [`v2/counter.ern`](../examples/upgrade/v2/counter.ern), is the counter with a new loop, `countAloud`; a function `move`, which sends each counter of its node the message that moves it to the new loop, and answers how many; and a tool. A shell attached to `b` from `ops` (section 5) moves a counter of the first build that section 8 starts on `b`. The operator runs the shell from `examples/`, with the second build's directory as its source root:
 
 ```
 $ ern shell --config-dir ops --attach b --source-root upgrade/v2
@@ -383,16 +383,16 @@ the peer b connected
 Ernest 0.18.0, session 1. :help for help.
 > :reload
 Counter, compiled again
-> Counter.moved()
+> Counter.move()
 1 : Int
-> Counter.moved()
+> Counter.move()
 0 : Int
 > :quit
 ```
 
-`:reload` finds that the source of `b`'s `Counter` has changed, and `b` compiles the second build from the text the shell sends. `Counter.moved()` runs on `b`, and the shell prints its value with its type. Inside `moved`, `Code.running` lists the processes running the old loop, `count`, by the loop's name and message type, which both builds write alike. Here the list holds the counter that `serve` started. `moved` sends each the `Upgrade` that hands it `countAloud`. Called again once the counter has taken its `Upgrade`, `moved` finds no process on the old loop.
+`:reload` finds that the source of `b`'s `Counter` has changed, and `b` compiles the second build from the text the shell sends. `Counter.move()` runs on `b`, and the shell prints its value with its type. Inside `move`, `Code.running` lists the processes running the old loop, `count`, by the loop's name and message type, which both builds write alike. Here the list holds the counter that `serve` started. `move` sends each the `Upgrade` that hands it `countAloud`. Called again once the counter has taken its `Upgrade`, `move` finds no process on the old loop.
 
-The tool, the second build's `main`, makes the move from a node of its own, for every peer at once. It moves a counter of its own first. Then the tool spawns a process on each peer. The process moves the peer's counters and tells the tool how many, and the tool writes one line for each peer. The spawn carries `countAloud` to a peer at the first build, which lacks it and keeps it. Section 8 runs the tool. For a peer where the tool could not start that process, the tool writes a line with the failure, `c: unreachable`. For a peer that is lost before its process has told the tool how many it moved, the tool waits five seconds and writes `c: no word of the move`.
+The tool, the second build's `main`, makes the move from a node of its own, for every peer at once. It moves a counter of its own first. Then the tool spawns a process on each peer. The process sends the peer's counters their `Upgrade` and tells the tool how many, and the tool writes one line for each peer. The spawn carries `countAloud` to a peer at the first build, which lacks it and keeps it. Section 8 runs the tool. For a peer where the tool could not start that process, the tool writes a line with the failure, `c: unreachable`. For a peer that is lost before its process has told the tool how many, the tool waits five seconds and writes `c: no word of the move`.
 
 A service under `restarting`, started so that the runtime restarts it at a fault, stays on the new code only until its next fault. The restart then runs the function the service was started with, the old code (report §6.9). A child of a `Supervisor` is back on its old code at a sibling's fault too, where the group's strategy restarts it with that sibling. Such a service takes new code as a new service, started when the new build's binding is evaluated. That happens at `Code.load`, the program loading a build into itself (the language guide's §8.4), or at a shell's `:reload`, which loads a module's new source in place of the old (report §11.2, Appendix E.28).
 
@@ -509,21 +509,21 @@ $ ern reload --config-dir b
 
 `b` says `ernest.conf was read again` and `the peer d was added`. Nothing connects until `d` dials in.
 
-**Move the counters to new code.** Build `upgrade/v2`, which adds the new loop `countAloud`, the function `moved` and the tool, and run the tool on `a`:
+**Move the counters to new code.** Build `upgrade/v2`, which adds the new loop `countAloud`, the function `move` and the tool, and run the tool on `a`:
 
 ```console
 $ ern build upgrade/v2
 $ ern run --config-dir a upgrade/v2/counter.erc
-here: 1 moved
+here: Upgrade sent to 1
 inc 3
 total: Some(5)
-b: 1 moved
-c: 1 moved
+b: Upgrade sent to 1
+c: Upgrade sent to 1
 ```
 
 `a` moves a counter of its own first. On its new loop that counter says each increment message it takes, an `Inc`, in a line such as `inc 3`. Asked for its total, it answers, and the tool prints `total: Some(5)`; `Some` is how Ernest prints a value that is there.
 
-Then `a` dials `b` and `c`. Each says `the peer a connected`, and `a` says `the peer b connected` and `the peer c connected` on its standard error, which the block leaves out. On each peer `a` spawns a process that lists the counters on the old loop and sends each its message. The spawn carries `countAloud`, which the peers at the first build lack. The two peers' lines come in the order they answer, each saying that it moved its one counter to the new code. `a` ends with status 0, and each peer says `the peer a ended`.
+Then `a` dials `b` and `c`. Each says `the peer a connected`, and `a` says `the peer b connected` and `the peer c connected` on its standard error, which the block leaves out. On each peer `a` spawns a process that lists the counters on the old loop and sends each its message. The spawn carries `countAloud`, which the peers at the first build lack. The two peers' lines come in the order they answer, each saying that the peer's one counter was sent its message. `a` ends with status 0, and each peer says `the peer a ended`.
 
 **Stop in order.**
 

@@ -10588,10 +10588,10 @@ upgrade_example(Base) ->
     ?assertEqual(0, (ern_harness:start(A, Second, []))()),
     ern_harness:stop(B, WaitB),
     {OutA, _} = ern_harness:said(A),
-    ?assert(ern_helpers:quotes("upgrade/v2/counter.ern", "b: 1 moved")),
+    ?assert(ern_helpers:quotes("upgrade/v2/counter.ern", "b: Upgrade sent to 1")),
     ?assertEqual(ern_helpers:shown("upgrade/v2/counter.ern",
                                              "ern run upgrade/v2/counter.erc")
-                 ++ [<<"b: 1 moved">>],
+                 ++ [<<"b: Upgrade sent to 1">>],
                  lines(OutA)).
 
 %% report §6.7, §8.7, Appendix E.21, E.27: examples/mandelbrot.ern as two

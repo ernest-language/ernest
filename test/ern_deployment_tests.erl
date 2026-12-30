@@ -284,7 +284,7 @@ statuses(Base) ->
 %% Appendix E.28: a counter of the example's first build on b, as section 8
 %% starts it, and the session the section shows, a shell attached to b from
 %% ops with the second build's directory as its source root, whose
-%% `:reload` compiles the second build on b and whose `Counter.moved()`
+%% `:reload` compiles the second build on b and whose `Counter.move()`
 %% moves b's counter, which b's build started, then finds none; `:quit`
 %% ends the shell with status 0.
 %%

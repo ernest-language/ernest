@@ -18,16 +18,16 @@
 //!   first build started. It would find them the same way after a fix in
 //!   `count` that left the message type as it is (report §8.7, Appendix
 //!   E.28).
-//! - `moving` spawns a process on a peer, and the process moves the peer's
-//!   counters and tells the tool how many it moved. To a peer of the first
-//!   build, the spawn carries each thing that its function names and the
-//!   peer lacks, `countAloud`, `moved` and `ToolMsg` among them (report
+//! - `moving` spawns a process on a peer, and the process sends the peer's
+//!   counters their `Upgrade` and tells the tool how many. To a peer of the
+//!   first build, the spawn carries each thing that its function names and
+//!   the peer lacks, `countAloud`, `move` and `ToolMsg` among them (report
 //!   §8.7).
 //! - Where the tool cannot spawn on a peer, it says the peer and the
 //!   failure, which is a value, and passes the peer over. It waits five
-//!   seconds at most for each process to tell how many it moved, and names
+//!   seconds at most for each process to tell how many it sent to, and names
 //!   each peer whose process did not tell.
-//! - `moved` is exported, so that it runs at the prompt of a shell attached
+//! - `move` is exported, so that it runs at the prompt of a shell attached
 //!   to a node of the first build. At that prompt, `:reload` first compiles
 //!   this build on the node from its source (report §11.2; the deployment
 //!   guide's §6.3).
@@ -37,7 +37,7 @@
 //!
 //!     $ ern build upgrade/v2
 //!     $ ern run upgrade/v2/counter.erc
-//!     here: 1 moved
+//!     here: Upgrade sent to 1
 //!     inc 3
 //!     total: Some(5)
 //!
@@ -54,20 +54,20 @@
 //!     ern run --config-dir b --main serve upgrade/v1/counter.erc
 //!     ern run --config-dir a upgrade/v2/counter.erc
 //!
-//! `a` prints the three lines above, and then `b: 1 moved`: `b`'s counter
-//! runs `countAloud` though `b` never held it. `ern stop --config-dir b` ends
-//! `b`.
+//! `a` prints the three lines above, and then `b: Upgrade sent to 1`: `b`'s
+//! counter runs `countAloud` though `b` never held it.
+//! `ern stop --config-dir b` ends `b`.
 //!
 //! Or move the counter of `b` at the prompt of `b` itself. Attach from a node
 //! `ops` that `b` lists without an address (the deployment guide's §5), and
-//! type `:reload` and then `Counter.moved()` there:
+//! type `:reload` and then `Counter.move()` there:
 //!
 //!     ern shell --config-dir ops --attach b --source-root upgrade/v2
 
 type CounterMsg = Inc(Int) | Get(Reply(Int)) | Upgrade(next : (Int) -> Unit receiving CounterMsg)
 
 // What a process spawned on a peer tells the tool: the peer, and how many of its processes
-// it moved.
+// were sent their Upgrade.
 type ToolMsg = Moved(node : String, count : Int)
 
 // The tool: a counter of its own moved, and then every peer's.
@@ -75,8 +75,8 @@ export fn main() : Unit receiving ToolMsg = {
     let counter = spawn(fn() = count(0));
     send(counter, Inc(2));
     // the call is answered from count, so the counter runs count when Code.running looks
-    let _ = Address.call(counter, Get, 1000);
-    Io.println("here: \{moved()} moved");
+    let _ = Address.callForever(counter, Get);
+    Io.println("here: Upgrade sent to \{move()}");
     send(counter, Inc(3));
     Io.println("total: \{Io.show(Address.call(counter, Get, 1000))}");
     let me = self();
@@ -111,17 +111,17 @@ fn countAloud(total : Int) : Unit receiving CounterMsg =
             next(total)
     }
 
-/// Every process of this node that runs `count` sent its `Upgrade`, and how many there were.
-export fn moved() : Int = {
+/// Sends each process that `Code.running` finds on `count` its `Upgrade`, and answers how many.
+export fn move() : Int = {
     let old = Code.running(count);
     List.forEach(old, fn(process) = send(process, Upgrade(next = countAloud)));
     List.size(old)
 }
 
 // Whether a process started on the peer to move its counters, which tells the tool how many
-// it moved; a peer it could not start on is said, and passed over.
+// it sent to; a peer it could not start on is said, and passed over.
 fn moving(node : String, tool : Address(ToolMsg)) : Bool =
-    match Peer.spawn(node, fn() = send(tool, Moved(=node, count = moved())), 5000) {
+    match Peer.spawn(node, fn() = send(tool, Moved(=node, count = move())), 5000) {
         Right(_) ->
             true
       | Left(failure) -> {
@@ -137,7 +137,7 @@ fn told(left : List(String)) : Unit receiving ToolMsg =
         Unit
     else receive {
         Moved(=node, =count) -> {
-            Io.println("\{node}: \{count} moved");
+            Io.println("\{node}: Upgrade sent to \{count}");
             told(List.filter(left, fn(peer) = peer != node))
         }
       | after 5000 ->
