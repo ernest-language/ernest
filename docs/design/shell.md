@@ -292,7 +292,7 @@ The load orders the set (`ern_build:order/2`) and places every module of it, a m
 
 Each evaluator is the root of what its evaluation started. So a refused load kills what each started, whatever code it runs, and erases what its bindings stored, while the units it brought stay loaded out of scope (§11.2).
 
-`:reload` finds a changed source by the hash its compiled module carries (§11.1). It also finds a module one of whose names would now resolve elsewhere, or be refused for its form. It reads the qualifiers the module records, resolved again with no parse (`ern_resolve:is_resolved_as/3`, §4.2). It compiles every changed module, and every loaded module `ern build` would compile again for it, before it installs any.
+`:reload` finds a changed source by the hash its compiled module carries (§11.1). It also finds a module that has a `use` whose target names no namespace any longer (§4.2). It reads the targets the module records, with no parse (`is_target_gone/2`). It compiles every changed module, and every loaded module `ern build` would compile again for it, before it installs any.
 
 A loaded module with no source under the source root is its compiled form's (`held_form/2`). `:reload` reads the file the module was loaded from, on the session's node, and holds what its interface chunk records against what the loaded one records. The source's hash alone would not do. A module is compiled again where one it uses changed, its own source as it was, and records then other hashes of what it uses. Another form is placed among the modules compiled, as a unit made from its forms beside the version that runs, never one whose bindings are evaluated (`compiled_unit/5`). An idle `:reload` over forty such modules of 38 KB took 24 ms, 2026-12-26.
 

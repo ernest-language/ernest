@@ -57,24 +57,10 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   Fixed the Type*).
 - **440. The help for `0.0` wherever the literal is the cause.** Built (the log's *The Literal That
   Is the Cause*).
-- **441. Absolute namespaces.** Decided with the user on 2026-12-30 (the log's *Absolute
-  Namespaces, Decided*), the report written and read cold, and four of its five builds done:
-  [`proposals/use/proposal.md`](proposals/use/proposal.md). A qualified name is written whole from
-  the root or through a `use`, and §4.2's outward lookup and its shortest form go, so that a module
-  added elsewhere never changes what a name means. A taken name binds the first segment of a
-  module's namespace alone, a `use` makes no dependency, and a program's root module still hides a
-  library's. It breaks source: 62 of the 151 modules it counted need a change. Its builds, in order:
-  - the migration's script. Written (the log's *The Migration's Script*): 23 sources change, and
-    neither silent case stands in the repository;
-  - the resolver, the checker and the build (§4.2, §5.6, §11.1), with the migrated sources. Built
-    (the log's *The Resolver Reads the File Alone*);
-  - the helps (§4.2, §11.5) and the examples' runner (§11.2). Built (the log's *The Helps Follow
-    the File*);
-  - the shell (§11.2's **Scope** and **Completion**) and its note. Built (the log's *The Shell Takes
-    Every Form That Resolves*);
-  - the guide's §7.1, `guide/style.md`, the notes and `CHANGES.md`.
-
-  ernest-httpd and ernest-libsodium then add their `use` lines by the compiler's helps.
+- **441. Absolute namespaces.** Built (the log's *Absolute Namespaces, Decided*, and its five
+  builds, the last *The Documents Follow the Names*). ernest-httpd and ernest-libsodium add their
+  `use` lines by the compiler's helps, each at its first release on 0.18.0, which it then needs,
+  since 0.17.2 refuses such a `use`.
 - **442. The guide's wait for an answer or an end** (#200). Built (the log's *A Wait in a Process of
   Its Own*).
 

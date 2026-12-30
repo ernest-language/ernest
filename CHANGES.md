@@ -4,7 +4,11 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 ## 0.18.0, unreleased
 
-A program written for 0.17.2 changes these things. A match on `Fs.Kind` that names every kind gains a clause for `Device`, and one on `Io.Error` that names each constructor gains one for `Truncated`. A test for `Fs.Other` that meant a device tests for `Fs.Device`, which no refusal shows: Appendix E.1, E.17. A match on `Io.Invalid` is written `Io.Invalid(_)`, and a program that makes the error gives it a text: Appendix E.1. What reads `#(line, block)` of `Markdown.located` reads `Markdown.Located(=line, =block)`, or `found.line` and `found.block`: Appendix G.2.
+A program written for 0.17.2 whose modules stand in directories writes some of its names anew. A qualified name is now written whole, from the root, or through a `use`, wherever the module that writes it stands: §4.2. In `shop/cart.ern`, `Order.parse` no longer names the `parse` of `shop/order.ern` beside it. The module gains `use Shop.Order` at its head, or writes `Shop.Order.parse`. A `use`'s target is written whole too. `ern build` refuses each name and each `use` that names nothing, and its help says what to write. A source that 0.17.2 is to build too writes such a name whole, since 0.17.2 refuses a `use` of a module beside the one that writes it. A program whose modules all stand at the root changes no name.
+
+Two changes of the names have no refusal to show them. The first takes two modules of one last segment, one of them at the root or a library's. `Json.parse` in a module beside `shop/json.ern` named that file's `parse`, and now names the library's. Where the types fit, nothing is reported: §4.2. The second is a module that a program names in a `use` alone, with no name under it. It is no longer taken, so its top-level bindings are not evaluated: §11.1.
+
+A program changes these things too. A match on `Fs.Kind` that names every kind gains a clause for `Device`, and one on `Io.Error` that names each constructor gains one for `Truncated`. A test for `Fs.Other` that meant a device tests for `Fs.Device`, which no refusal shows: Appendix E.1, E.17. A match on `Io.Invalid` is written `Io.Invalid(_)`, and a program that makes the error gives it a text: Appendix E.1. What reads `#(line, block)` of `Markdown.located` reads `Markdown.Located(=line, =block)`, or `found.line` and `found.block`: Appendix G.2.
 
 One answer changes with no refusal to show it. `Os.read` answers `Exited` at the program's own exit, so what a job it left behind writes after may be lost: Appendix E.23. The process of a proxy ends with the reason `Killed`, where it was `Returned`, and at a restart of its starter too: Appendix G.7.
 
@@ -12,10 +16,22 @@ What changed:
 
 ### The language and the report
 
+- A qualified name's first segment naming what a `use` of the module gives, or else a namespace at the root, whatever directory the module stands in. It was looked up under the module, then beside it, then beside each namespace around it, and last at the root. So a module added nearer took a name over, and beside `shop/json.ern` no name reached the library `Json`. No module added elsewhere now changes which namespace a name means: §4.2.
+- A `use`'s target written whole, from the root: `use Shop.Cart.Item` in `shop/order.ern`, where `use Cart.Item` was accepted: §4.2.
+- A `use` of a module beside the one that writes it accepted, `use Shop.Order` in `shop/cart.ern`, and one of the module itself. Each was refused, ``a `use` of Shop.Order shortens nothing``: §4.2.
+- A qualified name accepted in every form that resolves to it. Under `use Acme.Shop` and `use Acme.Shop.Price`, `Shop.Price.format` was refused, as neither the shortest form nor the whole. `Prelude.Some` is still refused where the plain `Some` is the prelude's: §4.2.
+- A name of the prelude's or the standard library's namespaces, and `Ernest`, refused as the first segment of a module's namespace alone. `shop/supervisor.ern` builds, as `Shop.Supervisor`, where such a name was refused at any depth. `Prelude` still is: §4.2, §11.1.
+- The namespace after `..` read as any qualified name's first segments are. A fill from the module's own declarations is `Ops(..Shop.Order)` in `shop/order.ern`, or `Ops(..Order)` under `use Shop.Order`, where `Ops(..Order)` needed no `use`: §5.6.
+- A `use` making no dependency by itself. A module that only a `use` named was taken by a run, its top-level bindings evaluated, and a build refused a module cycle through it: §11.1.
 - A string literal in a `utf` segment of a bitstring, standing for its characters. `<<"HTTP/":utf8, rest:bytes>>` matches a value that begins with the five bytes of `HTTP/`, and `<<"HTTP/":utf8, version:bytes>>` builds one, where a program wrote a segment for each character: §5.11.
 
 ### The compiler and the shell
 
+- A name whose first segment is found nowhere helped with a `use` of each module that ends in it, the closest three at most. It had no help where more than one did. It is now ``help: write `use Billing.Order` or `use Shop.Order`, and `Order` then names it``: §11.5.
+- A name unknown under a namespace at the root helped with a module that ends in that segment and exports the name. In `shop/app.ern` it is ``help: Supervisor here is the root's Supervisor; write `Shop.Supervisor.mine` to reach Shop.Supervisor``: §4.2, §11.5.
+- `ern build src/main.ern`, given no `--source-root`, saying which to give, ``help: build with --source-root src, Util's source root``. It said that `src/util.erc` was missing: §11.5.
+- `:doc` and `:browse` of a name they do not find helped as an input that writes the name is, ``no documentation for Order.parse; write `use Shop.Order`, and `Order` then names it``: §11.2.
+- `Tab` in the shell completing a name in every form an input takes, whole and through each `use`, where it completed a name under a `use` in one form alone. After `use` it completes the modules of two segments or more, where it offered types: §11.2.
 - A string or a character literal in a segment that is no `utf` segment helped with ``write `"HTTP/":utf8` ``, and a computed `String` in a segment with ``write `String.toUtf8(name):bytes` ``. Both had no help: §11.5.
 - An integer literal that is the cause of an `Int` against a `Float` named in the help, wherever in the definition it stands, alone or in a tuple. For `List.foldLeft(items, 0, fn(sum, item) = sum + item.price)` it is ``help: `0` fixes the type as Int: write `0.0` ``, where there was no help, or `Int.toFloat(...)`, which mended nothing. It is named only where no `Float` then stands where the definition needs an `Int`: §11.5.
 - A list whose rows each leave a type open, as `None` and `[]` do, checked in time that grows with the rows, 10,000 in 0.07 s, where it took 3.5 s: §3.3.
