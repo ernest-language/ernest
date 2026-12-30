@@ -196,7 +196,7 @@ A loaded module that depends on what a reload changes, and has neither a source 
 
 A module reloaded has two versions in the session, each its own by its hashes (§8.7): what a reload brings becomes a unit of its own, and nothing a load or a reload gave the session is unloaded while it runs. A process still running the previous version keeps it, as §6.10 requires, and so does a binding that holds a function of it.
 
-Where the session holds a definition in two versions, a peer that names it by its identity (§8.7) finds it in the latest version whose bindings, as its code reads them, have their values, as the session does. A function runs for a peer only where each binding its reach names has its value in the unit its code reads it from. So a function of a unit the session never evaluated, its build's, runs for a peer only where its reach reads no binding there.
+Where the session holds a definition in two versions, a peer that names it by its identity (§8.7) finds it in the latest version in which each binding its reach names has its value, in the unit that version's code reads it from. A function runs for a peer in no other unit, and is refused where there is none. So a function of a unit the session never evaluated, its build's, runs for a peer only where its reach reads no binding there.
 
 A type in the session is its hash, so a binding made before a reload keeps the type it was checked under. A type of a reloaded module whose hash the reload changes, or which the new version does not declare, is the previous version's wherever the session held it before the reload. A previous version's type whose hash a later reload declares again is that version's no longer, but the current version's wherever the session held it.
 
