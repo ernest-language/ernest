@@ -63,7 +63,7 @@ Two of the projects' rewrites asked about this on 2026-12-01, and the answer was
    char = "$" ( character | escape ) .
    ```
 
-   A letter or a digit directly after a character literal is an error, `$ab`, as one after a number is.
+   A `$` with a line break or the input's end after it is an error. A letter, a digit or an `_` directly after a character literal is an error, `$ab`, as one after a number is.
 
 3. **`Io.show`** writes a `Char` as its literal is written, `$a` (Appendix E.1).
 
@@ -75,11 +75,11 @@ Two of the projects' rewrites asked about this on 2026-12-01, and the answer was
    hole = '\{' Expr '}' .
    ```
 
-5. **The string's end.** A string ends at the first quote of its own kind that is no escape, as it does today. So a hole holds no string of the quote around it.
-6. **A string in a hole** takes the other quote: `"fields: \{String.join(fields, ', ')}"`. It is a string as any other, with its escapes, `'\n'`. Where it holds a hole of its own, that hole can take neither quote, so an interpolation stands in a hole of another and no deeper.
+5. **The string's end.** A string ends at the first quote of its own kind that is no escape, as it does today. The end is found before the holes are read: a `\` is passed over with the character after it, in a hole as in the text. So a hole holds no string of the quote around it.
+6. **A string in a hole** takes the other quote: `"fields: \{String.join(fields, ', ')}"`. It is a string as any other, with its escapes, `'\n'`. Where it holds a hole of its own, a string in that hole can take neither quote and is written between backticks, so an interpolation stands in a hole of another and no deeper.
 7. **A quote in a hole.** The quote of a string around a hole stands in the hole only as its escape: in a string of the other quote, `'say \"hi\"'`, and in a character literal, `$\"`. A raw string in a hole keeps a `\` as it keeps one anywhere, so it holds that quote only behind a `\` that it keeps.
-8. **One line, no comment.** A hole holds no line break, as the string around it holds none, and no comment.
-9. **Braces.** A `{` in a hole is closed by its own `}`, and the hole ends at the next `}` after that. A `}` in a string or a character literal closes nothing.
+8. **One line, no comment.** A hole holds no line break, as the string around it holds none, in a raw string too, and no comment.
+9. **Braces.** A `{` in a hole is closed by its own `}`, and the hole ends at the next `}` after that. A `}` in a string, a character literal or an interpolation in the hole closes nothing, since each is one token.
 10. **Types.** A hole takes the six types it takes today, a `String`, a `Char`, an `Int`, a `Float`, a `Bool` and a `Path`. A hole whose type nothing fixes stays an error.
 11. **Evaluation.** An interpolation is still the `<>` chain of Appendix H, each hole one operand. Its holes are evaluated left to right, each once.
 12. **Where no hole stands.** A pattern, a `receive` guard and a foreign declaration's string take no hole, as today. A raw string holds none.
@@ -125,24 +125,26 @@ The language takes a block, a `match`, a `receive` and an interpolation in a hol
 
 ## Errors
 
-The table has each text and help that changes or is new. An error in a hole is reported inside the string. The code `malformed-hole` holds the first two rows.
+The table has each text and help that changes or is new. An error in a hole is reported inside the string, and asks the shell for no more input. The code `malformed-hole` holds the first two rows. `empty-character` stays, for a `$` that no character follows. `multi-character-literal` leaves Appendix I, since `'ab'` is a string, and `letter-after-character` enters for the last row.
 
 | Where | Text | Help |
 |---|---|---|
-| a hole that is empty, or that a quote of its string or the line's end meets before its `}` | ``\{` needs an expression followed by `}` `` | ``a string in a hole takes the other quote, `'...'` in `"..."`; a raw string takes `\{` as written`` |
+| a hole that is empty, or that a quote of its string or the line's end meets before its `}` | ``\{` needs an expression followed by `}` `` | ``a string in a hole takes the other quote, `'...'` in `"..."`; a raw string takes `\{` as written``, the example by the quote around the hole |
 | a comment in a hole | `a hole holds no comment` | none |
 | a hole of another type that holds a name or a field | as today, `` `\{items}` needs a String, a Char, an Int, a Float, a Bool or a Path, and items is a List(Int)`` | ``write `\{Io.show(items)}` ``, or the type's `toString` where it has one |
 | a hole of another type that holds any other expression | `a hole needs a String, a Char, an Int, a Float, a Bool or a Path, and this one holds a List(Int)` | ``write `\{Io.show(...)}` ``, as §11.5 writes a call on an expression that is no name |
 | a `\` in a hole, outside a string and a character literal | as today outside a string, ``illegal character `\` `` | `a raw string, between backticks, takes a backslash as written` |
-| a string of one character where a `Char` is wanted, `Char.isDigit('7')` | the mismatch as today | ``a character is written `$7` `` |
+| a hole whose type nothing fixes, that holds any other expression | `the type of this hole is not determined`, where a name has ``the type of `\{count}` is not determined`` | the annotation's, as today (§4.8) |
+| a call that never returns, in a hole | as §5.2's refusal, `` `tick(0)` never returns, so the string is never made `` | as §5.2's refusal has it |
+| a string of one character where a `Char` is wanted, an expression or a pattern, `Char.isDigit('7')` | the mismatch as today | ``a character is written `$7` `` |
 | a `$` that no character follows | `` `$` needs a character after it`` | none |
-| a letter or a digit directly after a character literal, `$ab` | as a number's, `` `b` cannot follow a character literal directly`` | none |
+| a letter, a digit or an `_` directly after a character literal, `$ab` | as a number's, `` `b` cannot follow a character literal directly`` | none |
 
-The first row serves three slips with one text: a `}` forgotten, a string of the same quote written in a hole, and a pattern such as `"a\{3\}"` meant as text. The lexer cannot tell the first two apart, since both end at a quote with the hole open, so the help names both ways out. The fifth row is the third slip's, once its `\{3` reads as a hole.
+The first row serves three slips with one text: a `}` forgotten, a string of the same quote written in a hole, and a pattern such as `"a\{3\}"` meant as text. The lexer cannot tell the first two apart, since both end at a quote with the hole open, so the help names both ways out. The row of a `\` in a hole is the third slip's, once its `\{3` reads as a hole.
 
 Any other error in a hole is the one its expression would have outside a string: `"\{count +}"` is the parser's and `"\{count + name}"` the checker's, each at its own column. A reserved word in a hole no longer needs a case of its own.
 
-A hole at a type variable of the signature keeps its text, and its help becomes ``under `needs a.show`, write `\{Io.show(value)}` ``.
+A hole at a type variable of the signature keeps its text, and its help becomes ``under `needs a.show`, write `\{Io.show(value)}` ``. A help that writes a call on a hole's expression writes the expression where it is a name or a field, and `...` otherwise, as §11.5 does elsewhere.
 
 ## The style guide
 
@@ -219,7 +221,7 @@ Not counted: the Ernest that the Erlang tests hold in their strings, and the fen
 
 The projects are rewritten by their own sessions, against an archive of the release, as item 193 asked them on 2026-12-01 ([`clean_room.md`](../../clean_room.md)).
 
-**A rewritten line of text changes its definition's hash**, so a reload after the sweep reads each such definition as changed. A character literal's hash is its value's and does not move.
+**A `let` moved into a hole changes its definition's hash**, so a reload after the sweep reads each such definition as changed. A chain made one interpolation is the chain it was (Appendix H), and a character literal's hash is its value's, so neither moves a hash.
 
 ## Compatibility
 
@@ -287,34 +289,109 @@ No entry of the log decides the character literal's form or the string's quote. 
 
 **A hole colored as code** in the Emacs mode and on the site. It would show that a hole computes. The site reads the compiler's tokens and could do it, and the Emacs mode would need a matcher that counts braces inside a string. It can come later and breaks nothing.
 
+## The report's sentences
+
+What each section says once the form is built. A sentence that is not given here stands as it is. The sentences of §2.5 were read cold once, on 2026-12-30, and stand here as mended after that reading.
+
+**§2.1**, its last paragraph:
+
+> Outside a comment, a doc block, a literal and the text of an interpolation around its holes (§2.5), a character that begins no token is an error, `§`, and so is a `#` that no `(` follows.
+
+**§2.5**, four rules of its grammar:
+
+```
+char     = "$" ( character | escape ) .
+string   = '"' { character | escape } '"' | "'" { character | escape } "'" | "`" { rawchar } "`" .
+interpolation = '"' { character | escape } hole { character | escape | hole } '"'
+              | "'" { character | escape } hole { character | escape | hole } "'" .
+hole          = '\{' Expr '}' .
+```
+
+**§2.5**, in place of its text after the table of escapes:
+
+> `\u{...}` denotes a Unicode scalar value, U+0000 through U+10FFFF excluding the surrogates U+D800 through U+DFFF. One that names a surrogate or a value above U+10FFFF is an error: `$\u{D800}`. A `character` is any code point other than `\`, U+000A and U+000D. In a `string` or an `interpolation` between quotes, the quote that opened it is no `character` either.
+>
+> A string or an interpolation between single quotes has the value it has between double quotes: `'foo'` is `"foo"`. A double quote stands between single quotes as itself, and a single quote between double quotes: `'say "hi"'`, `"don't"`. A raw string, `` `\d+\.\d+` ``, is a `String` whose text is taken as written: `rawchar` is any code point other than the backtick, there are no escapes, and it may span lines, a line break in it being a line feed, with a carriage return before it dropped.
+>
+> A character is written after a `$`: `$a`, `$\n`, `$\u{1F600}`, a space `$ ` and a quote `$"` or `$\"`. A `$` with a line break or the input's end after it is an error. A letter, a digit or an `_` directly after a character literal is an error: `$ab`.
+>
+> A *hole*, `\{count}`, stands in a string between quotes and makes it an *interpolation*: `"count is \{count} of \{total}"`. A hole holds one expression, the `Expr` of §5, in the tokens of this section: `"took \{micros / 1000} ms"`. An interpolation in a hole is one token of that hole.
+>
+> The quote that ends an interpolation is found before its holes are read. From the opening quote to the line's end, a `\` is passed over with the character after it, in a hole as in the text. The first quote of the opening kind that is not passed over ends the interpolation. So a string in a hole is written between backticks, or between a quote that opened no interpolation around the hole: `"fields: \{String.join(fields, ', ')}"`. A quote that did open one stands in the hole only where it is passed over: `'say \"hi\"'`, `$\"`.
+>
+> A line break in a hole is an error, in a raw string too, and so is a comment. A hole ends at the first `}` token that closes no `{` token of the hole. A hole that holds no expression is an error: `"\{}"`. So is a hole that has no such `}` before the interpolation's end or the line's end: `"\{count"`, `"\{String.join(rows, ", ")}"`.
+>
+> An interpolation is an expression of type `String` and no literal: the text around its holes and each hole's text, joined in order. A hole's text is its expression's value where that is a `String`, and what `Char.toString`, `Int.toString`, `Float.toString`, `Bool.toString` or `Path.toString` gives of it where it is of the type that function takes (Appendix E.6 to E.9, E.14). A hole of another type is a type error, whose help writes the type's `toString` where it has one (§11.5), and `Io.show` otherwise.
+
+**§4.8**:
+
+> A hole (§2.5) is resolved in the same way, against its expression's type, and no requirement reaches it.
+
+**§5.1** gains a sentence:
+
+> An interpolation's holes are evaluated left to right (§2.5).
+
+**§5.2** names a hole among the places where a call that never returns is an error:
+
+> ... as an element of a tuple, a list or a bitstring, as a hole's expression (§2.5), or as a field's value or the base of an update (§5.6).
+
+**§11.5**:
+
+> A hole of such a type has the help that writes the call in the hole, on the hole's expression where it is a name or a field's selection and on `...` otherwise, ``help: write `\{Uri.toString(reference)}` ``. Where the type has no `toString`, the help writes `Io.show`, ``help: write `\{Io.show(items)}` ``. Where the type is a type variable of the signature, `a`, the hole's help is ``help: under `needs a.show`, write `\{Io.show(x)}` `` (§2.5, §4.9).
+
+> A string literal of one character where a `Char` is expected, an expression or a pattern, has the help that writes it as a character, ``help: a character is written `$7` ``.
+
+> An error in a hole's expression is reported inside the string, where it is reported outside one, and asks for no more input (§11.2). A hole that holds no expression, or that does not close, is reported at its `\{` (§2.5), with the help ``a string in a hole takes the other quote, `'...'` in `"..."`; a raw string takes `\{` as written``, the example written by the quote around the hole. A comment in a hole is refused at the comment. A `\` in a hole outside a literal is refused as a character that begins no token is (§2.1), with the help `a raw string, between backticks, takes a backslash as written`.
+
+Its sentence on §5.2's message gains ``for a hole's expression `so the string is never made` ``. Its sentence on a reserved word in a hole goes.
+
+**§11.6**, after the sentence that a literal keeps its spelling:
+
+> An interpolation is one token, written whole as it was written, and a field in its holes is made no pun.
+
+**Appendix E.1**:
+
+> `Io.show` writes each value as its literal or construction is written: a negative number with `-` before it, `-1`, a `Char` as `$a`, `Bytes` as `<<104, 105>>`, a named constructor with its fields in their declared order (§3.5), `Main.Snap(dir = "x", seen = 2)`. A `String` is written between double quotes, a double quote in it as `\"`, and a quote after a `Char`'s `$` as itself, `$'`. In either, a backslash is written `\\`, and a tab, a line feed and a carriage return `\t`, `\n` and `\r`.
+
+**Appendix G.6**:
+
+> A character is written as `Io.show` writes the `String` of it (E.1), `unexpected "<" at line 1, column 1`, and a sequence between backticks, ``unexpected `1e400` at line 1, column 2``.
+
+**Appendix F**:
+
+> - **hole** — `\{count}`, an expression standing in a string between quotes, which makes it an interpolation. §2.5.
+> - **interpolation** — a string between quotes that holds a hole at least, an expression of type `String` and no literal. §2.5, Appendix H.
+
+**Appendix H**:
+
+> An interpolation (§2.5) is the `<>` chain the checker makes of it, joined left to right: each run of its text before, between or after its holes a string literal where it is not empty, and each hole its expression, or the call of its type's `toString` on it.
+
+**Appendix I** loses `multi-character-literal` and gains `letter-after-character`, of §2.5.
+
+**`docs/soundness.md`**, §3's line:
+
+> an interpolation is `String.<>` over its text and its holes, each hole its expression where that is a `String`, or the call of its type's `toString` on it (§2.5, Appendix H);
+
 ## What changes where
 
-- **Report:**
-  - §2.5: the grammar's `string`, `char` and `hole`; the sentence on a `character`, whose enclosing quote is the string's own; and the paragraph on the hole, which gains rules 5 to 9.
-  - §2.1: the sentence on a character that begins no token, which holds in a hole too.
-  - §4.8: a hole is resolved against its expression's type.
-  - §5.1: an interpolation evaluates its holes left to right.
-  - §11.5: the texts and helps of *Errors*, and the sentence on a reserved word in a hole, which goes.
-  - §11.6: one sentence, that a hole and a string's quotes are written as they were written.
-  - Appendix E.1: what `Io.show` writes of a `Char`.
-  - Appendix G.6: `Json.errorText` writes a character as `Io.show` writes a `Char`, `unexpected '<'`. It writes it as `Io.show` writes the string of it, `unexpected "<"`, since its reader is no programmer. No other message of the report shows a `Char`.
-  - Every example in the report that writes a character literal.
-  - Appendix F's *hole*, and Appendix H's sentence, where a hole is its expression.
-  - Appendix A's `Primary` and Appendix I stand as they are.
-- **`docs/soundness.md`:** the line on an interpolation, whose hole is an expression typed as any other. No rule is added.
+- **Report:** the sentences of *The report's sentences*, and every example in the report that writes a character literal: §12.1's keys, E.5's `List.contains(String.toList("\r\n"), $\r)`. Appendix A's `Primary` stands as it is.
+- **`docs/soundness.md`:** §3's line on an interpolation. No rule is added.
+- **`docs/known_issues.md`** gains two lines:
+  - A doc example cannot give a space `Char` as its value, since §11.2 reads the example's last line without the spaces it ends with, and `// => $ ` then asks for `$`.
+  - A help that writes a string for a place inside a hole writes it between double quotes, as `Io.show` does (§11.5), and that text cannot be pasted into a hole of a string between double quotes.
 - **Guide:** the language guide's passages on strings and characters, the style guide's rules and its word *hole*, and the tour.
 - **Code:**
-  - The lexer: the second quote, `$a`, and a hole's tokens, read to the `}` that closes it.
-  - The parser: a hole's tokens are read as `Expr`.
-  - The checker: the texts for a hole that holds no name, and the help for a string of one character where a `Char` is wanted.
-  - `ern_literal:char_text/1`, by which `Io.show` writes a `Char`.
-  - The style test: the chain rule, the quote rule, and a `{` and a `\{` in a hole.
-  - The Emacs mode: `'` opens a string, and `$` takes the character after it out of the syntax, where it holds a rule for `'a'` today.
+  - The lexer: the second quote, `$a`, and a hole's tokens, read to the `}` that closes it, after the string's end is found.
+  - The parser: a hole's tokens are read as `Expr`. The hole's `}` ends them, so an error at a hole's end names the `}` and is never read as an input that more lines may finish. The text of a token that a help writes back gives a string in a hole the other quote.
+  - The checker: the texts for a hole that holds no name, the help for a string of one character where a `Char` is wanted, and §5.2's refusal in a hole. Every walk of the tree but three clauses is generic, and the build reads each for a hole that holds a block, a lambda or a `match`.
+  - `ern_literal:char_text/1`, by which `Io.show` writes a `Char`, and a help writes a pattern back.
+  - The shell's reload, `ern_shell:written_tokens/1`, which reads the tokens of a hole and must read those of an interpolation in a hole too.
+  - The style test: the chain rule, the quote rule, and a `{` and a `\{` in a hole. Its reader of a long text finds a hole's end by the next `}`, and takes the lexer's hole instead.
+  - `test/ern_lexical_tests.erl`, which reads §2's rules, for a rule that names `Expr`.
+  - The Emacs mode: `'` opens a string, and `$` takes the character after it out of the syntax, where it holds a rule for `'a'` today. `$` is given no syntax of its own in the table, since `"cost: $"` would then keep its string open.
   - `docs/diagnostics.md`, written by `make diagnostics`.
-- **Not changed:** the formatter, the emitter, the canonical form, `tools/ern_lexemes.erl` and the shell's reload, which already reads every token of a hole. `tools/clones.ern` keeps an interpolation as one literal, so two lines that differ only in a hole's expression read as one clone.
+- **Not changed:** the formatter, which cuts each token from the source, the emitter, the canonical form and `tools/ern_lexemes.erl`. `tools/clones.ern` keeps an interpolation as one literal, so two lines that differ only in a hole's expression read as one clone. The shell's bracket matching reads the lexer's tokens, and an unfinished string gives it none.
 - **To check in the build:** the shell's completion in a hole. A line that does not parse is completed as an expression (`ern_shell:slot/1`), so a name in a hole is offered. Whether a field after a `.` is offered there was not run.
-
-The changed sentences of §2.5 get one cold reading before any code is written.
 
 ## What is decided, and what is next
 
@@ -328,8 +405,16 @@ The changed sentences of §2.5 get one cold reading before any code is written.
 - `Json.errorText` writes a character as `Io.show` writes the string of it, `unexpected "<" at line 1, column 1`. The member's name beside it is written so already, and the sender's controls stay escaped.
 - The errors' texts and helps, as *Errors* has them.
 
-**Next, before any code:**
+**Settled by the reading against the owners, 2026-12-30**, each following a decision above or a rule of the report:
 
-1. The proposal is read against each owner it touches, the sections and files of *What changes where*.
-2. The report's changed sentences are written, and those of §2.5 are read cold once.
-3. The user calls the proposal ready. The log then gains its entry, with a mark on each entry of *What it reverses*, and entry 386 leaves the language feedback.
+- The string's end is found before its holes are read (rule 5), which is what "as today" means for a raw string in a hole.
+- An `_` directly after a character literal is refused with the letter and the digit, and a `$` with nothing after it on its line is an error.
+- A call that never returns is refused in a hole (§5.2), since a hole is an operand of the `<>` chain.
+- The text for a hole of no fixed type that holds no name, by the pattern of the decided texts.
+- The codes of Appendix I, and the help's example by the quote around the hole.
+- `Io.show` writes a space `Char` as `$ `, as rule 3 has it, and the doc example that cannot say so is a known issue.
+
+**Next:**
+
+1. The user calls the proposal ready. The log then gains its entry, with a mark on each entry of *What it reverses*, and entry 386 leaves the language feedback.
+2. The build, by agents: the report and `docs/soundness.md` first, then the lexer, the parser and the checker, then the sweep of Ernest's own sources, the guide and the style test.
