@@ -408,14 +408,19 @@ accept(Kind, Stack, Printer) ->
                           trailing, " "),
     Tried#printer.code =< Tried#printer.width andalso not Tried#printer.passed andalso
         case Kind of
-            _ when Kind =:= hug; Kind =:= branch -> ends_with(Written, <<"{">>);
+            _ when Kind =:= hug; Kind =:= branch -> ends_in_brace(Written);
             _ when Kind =:= whole; Kind =:= result -> Tried#printer.marked;
-            block_result -> Tried#printer.marked andalso ends_with(Written, <<"{">>);
-            body -> Tried#printer.marked orelse ends_with(Written, <<"{">>)
+            block_result -> Tried#printer.marked andalso ends_in_brace(Written);
+            body -> Tried#printer.marked orelse ends_in_brace(Written)
                         orelse ends_with(Written, <<" then">>);
-            lambda_body -> Tried#printer.marked orelse ends_with(Written, <<"{">>);
+            lambda_body -> Tried#printer.marked orelse ends_in_brace(Written);
             alternative -> Tried#printer.marked orelse ends_with(Written, <<"(">>)
         end.
+
+%% The `{` of the character literal `${` opens nothing (report §2.5). The
+%% layout writes no other `{` directly after a `$`.
+ends_in_brace(Text) ->
+    ends_with(Text, <<"{">>) andalso not ends_with(Text, <<"${">>).
 
 ends_with(Text, Ending) ->
     string:find(Text, Ending, trailing) =:= Ending.

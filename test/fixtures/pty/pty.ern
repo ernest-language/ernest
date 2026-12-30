@@ -410,7 +410,7 @@ fn kindOf(step : Step) : String =
 // The text a reader sees
 //
 
-let escape = <<'\u{1B}':utf8>>
+let escape = <<$\u{1B}:utf8>>
 
 // The screen with the bytes shown: every byte seen, and the text a reader
 // sees, a sequence the bytes end inside held until the next piece.
@@ -433,7 +433,7 @@ fn cutAt(chunk : Bytes) : Int =
 
 fn isCut(sequence : Bytes) : Bool =
     match sequence {
-        <<'[':utf8, control:bytes>> -> Bytes.isEmpty(parametersOf(control).rest)
+        <<$[:utf8, control:bytes>> -> Bytes.isEmpty(parametersOf(control).rest)
       | _ -> Bytes.isEmpty(sequence)
     }
 
@@ -449,9 +449,9 @@ fn uncolored(text : Bytes) : Bytes =
 // both where the part begins the rest of a color sequence.
 fn colorless(part : Bytes) : Bytes =
     match part {
-        <<'[':utf8, control:bytes>> ->
+        <<$[:utf8, control:bytes>> ->
             match parametersOf(control).rest {
-                <<'m':utf8, text:bytes>> -> text
+                <<$m:utf8, text:bytes>> -> text
               | _ -> escape <> part
             }
       | _ ->
@@ -462,7 +462,7 @@ fn colorless(part : Bytes) : Bytes =
 // both the text a reader sees and the screen.
 fn parametersOf(bytes : Bytes) : Parameters = {
     let size = parametersSize(bytes);
-    let numbers = Bytes.split(Bytes.slice(bytes, 0, size), <<';':utf8>>) |> List.map(numberOf);
+    let numbers = Bytes.split(Bytes.slice(bytes, 0, size), <<$;:utf8>>) |> List.map(numberOf);
     let #(first, second) = match numbers {
         first :: second :: _ -> #(first, second)
       | [first] -> #(first, None)
@@ -474,7 +474,7 @@ fn parametersOf(bytes : Bytes) : Parameters = {
 // How many bytes the parameters take, digits and `;`s.
 fn parametersSize(bytes : Bytes) : Int =
     match bytes {
-        <<char:utf8, rest:bytes>> when Char.isAsciiDigit(char) || char == ';' ->
+        <<char:utf8, rest:bytes>> when Char.isAsciiDigit(char) || char == $; ->
             1 + parametersSize(rest)
       | _ ->
             0
@@ -511,13 +511,13 @@ fn rendered(bytes : Bytes, size : Terminal.Size) : String = {
 // begins a sequence, and any other character is written.
 fn painted(grid : Grid, text : Bytes) : Grid =
     match text {
-        <<'\u{1B}':utf8, sequence:bytes>> -> {
+        <<$\u{1B}:utf8, sequence:bytes>> -> {
             let #(grid, rest) = escaped(grid, sequence);
             painted(grid, rest)
         }
-      | <<'\r':utf8, rest:bytes>> ->
+      | <<$\r:utf8, rest:bytes>> ->
             painted(Grid(..grid, column = 0), rest)
-      | <<'\n':utf8, rest:bytes>> ->
+      | <<$\n:utf8, rest:bytes>> ->
             painted(lineFed(grid), rest)
       | <<char:utf8, rest:bytes>> ->
             painted(written(grid, char), rest)
@@ -533,10 +533,10 @@ fn escaped(grid : Grid, sequence : Bytes) : #(Grid, Bytes) =
     match sequence {
         <<"[?":utf8, mode:bytes>> ->
             match parametersOf(mode).rest {
-                <<'h':utf8, rest:bytes>> or <<'l':utf8, rest:bytes>> -> #(grid, rest)
+                <<$h:utf8, rest:bytes>> or <<$l:utf8, rest:bytes>> -> #(grid, rest)
               | _ -> #(grid, sequence)
             }
-      | <<'[':utf8, control:bytes>> ->
+      | <<$[:utf8, control:bytes>> ->
             controlled(grid, parametersOf(control), sequence)
       | _ ->
             #(grid, sequence)
@@ -560,15 +560,15 @@ fn moved(grid : Grid, parameters : Parameters, final : Char) : Grid = {
     let count = Option.withDefault(parameters.first, 1);
     let column = Option.withDefault(parameters.second, 1);
     match final {
-        'H' -> Grid(..grid, row = count - 1, column = column - 1)
-      | 'A' -> Grid(..grid, row = Int.max(0, grid.row - count))
-      | 'B' -> Grid(..grid, row = Int.min(grid.size.rows - 1, grid.row + count))
-      | 'C' -> Grid(..grid, column = Int.min(grid.size.columns - 1, grid.column + count))
-      | 'D' -> Grid(..grid, column = Int.max(0, grid.column - count))
-      | 'K' when parameters.first == Some(2) -> withCursorLine(grid, Map.empty)
-      | 'K' -> rowErased(grid)
-      | 'J' when Option.withDefault(parameters.first, 0) == 0 -> belowErased(rowErased(grid))
-      | 'J' -> Grid(..grid, cells = Map.empty)
+        $H -> Grid(..grid, row = count - 1, column = column - 1)
+      | $A -> Grid(..grid, row = Int.max(0, grid.row - count))
+      | $B -> Grid(..grid, row = Int.min(grid.size.rows - 1, grid.row + count))
+      | $C -> Grid(..grid, column = Int.min(grid.size.columns - 1, grid.column + count))
+      | $D -> Grid(..grid, column = Int.max(0, grid.column - count))
+      | $K when parameters.first == Some(2) -> withCursorLine(grid, Map.empty)
+      | $K -> rowErased(grid)
+      | $J when Option.withDefault(parameters.first, 0) == 0 -> belowErased(rowErased(grid))
+      | $J -> Grid(..grid, cells = Map.empty)
       | _ -> grid
     }
 }
@@ -619,7 +619,7 @@ fn withCursorLine(grid : Grid, line : Map(Int, Char)) : Grid =
 fn rowText(grid : Grid, row : Int) : String = {
     let line = lineOf(grid, row);
     List.range(0, grid.size.columns - 1)
-        |> List.map(fn(column) = Option.withDefault(Map.get(line, column), ' '))
+        |> List.map(fn(column) = Option.withDefault(Map.get(line, column), $ ))
         |> String.fromList
         |> String.trimEnd
 }

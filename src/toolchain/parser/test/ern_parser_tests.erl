@@ -78,8 +78,9 @@ stopped_within(Text) ->
 literals_test() ->
     ?assertMatch(#e_literal{kind = int, value = 42}, expression("42")),
     ?assertMatch(#e_literal{kind = float, value = 1.5}, expression("1.5")),
-    ?assertMatch(#e_literal{kind = char, value = $a}, expression("'a'")),
+    ?assertMatch(#e_literal{kind = char, value = $a}, expression("$a")),
     ?assertMatch(#e_literal{kind = string, value = <<"hi">>}, expression("\"hi\"")),
+    ?assertMatch(#e_literal{kind = string, value = <<"hi">>}, expression("'hi'")),
     ?assertMatch(#e_literal{kind = bool, value = true}, expression("true")).
 
 %% report §2.3, §4.2
@@ -535,10 +536,10 @@ or_inside_a_pattern_test() ->
     Help = fun(Text) -> "write the clause's alternatives out: `" ++ Text ++ "`" end,
     ?assertEqual({Refused, Help("#(Paste, _) or #(Load, _)")}, Clause("#(Paste or Load, _)")),
     ?assertEqual({Refused, Help("[1, 3] or [2, 3] or []")}, Clause("[1 or 2, 3] or []")),
-    ?assertEqual({Refused, Help("Some(\"a\\n\" as s) or Some('b' as s)")},
-                 Clause("Some(\"a\\n\" as s or 'b' as s)")),
-    ?assertEqual({Refused, Help("Some(\"a\\u{202E}b\") or Some('\\u{2028}')")},
-                 Clause("Some(\"a\\u{202e}b\" or '\\u{2028}')")),
+    ?assertEqual({Refused, Help("Some(\"a\\n\" as s) or Some($b as s)")},
+                 Clause("Some(\"a\\n\" as s or $b as s)")),
+    ?assertEqual({Refused, Help("Some(\"a\\u{202E}b\") or Some($\\u{2028})")},
+                 Clause("Some(\"a\\u{202e}b\" or $\\u{2028})")),
     ?assertEqual({Refused, Help("P(=x, y = -1) or P(=x, y = 2.5)")},
                  Clause("P(=x, y = -1 or 2.5)")),
     ?assertEqual({Refused, Help("#(A, C) as t or #(A, D) as t or #(B, C) as t or #(B, D) as t")},
@@ -950,7 +951,8 @@ patterns_test() ->
     %% test, it was the host's negative zero, which no value matched
     ?assertMatch(#p_literal{kind = float, value = +0.0}, pattern_of("-0.0")),
     ?assertMatch(#p_literal{kind = string, value = <<"let">>}, pattern_of("\"let\"")),
-    ?assertMatch(#p_literal{kind = char, value = $-}, pattern_of("'-'")),
+    ?assertMatch(#p_literal{kind = string, value = <<"let">>}, pattern_of("'let'")),
+    ?assertMatch(#p_literal{kind = char, value = $-}, pattern_of("$-")),
     ?assertMatch(#p_literal{kind = bool, value = false}, pattern_of("false")).
 
 %% report §5.10
@@ -983,7 +985,7 @@ compound_patterns_test() ->
     ?assertMatch(#p_cons{head = #p_var{name = h}, tail = #p_var{name = t}}, pattern_of("h :: t")),
     ?assertMatch(#p_cons{head = #p_literal{value = $-},
                          tail = #p_cons{head = #p_literal{value = $>}}},
-                 pattern_of("'-' :: '>' :: r")),
+                 pattern_of("$- :: $> :: r")),
     ?assertMatch(#p_as{pattern = #p_cons{}, name = all}, pattern_of("x :: rest as all")).
 
 %% report §5.10, Appendix A's AtomPat: a pattern in parentheses is that
@@ -1857,7 +1859,8 @@ token_found_test() ->
     ?assertEqual("the reserved word `true`", Found("true")),
     ?assertEqual("a string literal", Found("\"s\"")),
     ?assertEqual("an interpolation", Found("\"s \\{x}\"")),
-    ?assertEqual("a character literal", Found("'c'")),
+    ?assertEqual("a character literal", Found("$c")),
+    ?assertEqual("a string literal", Found("'c'")),
     ?assertEqual("`}`", Found("}")),
     ?assertEqual("expected an expression instead of a doc block",
                  refusal("fn f() : Int =\n/// D.\nfn g() : Int = 1")),
@@ -2283,8 +2286,9 @@ bitstrings_test() ->
 %% report §11.2, §2.5: an input the parser cannot finish is marked, so
 %% that the shell takes another line for it. It ran out of tokens where
 %% more were expected, or the lexer ended inside a raw string or a block
-%% comment, both of which may span lines; a string or a char literal may
-%% not, so an unfinished one is an error whatever follows.
+%% comment, both of which may span lines; a string between quotes or a
+%% character literal may not, so an unfinished one is an error whatever
+%% follows.
 incomplete_test() ->
     ?assert(is_incomplete_expression("1 + ")),
     ?assert(is_incomplete_expression("{ 1")),
@@ -2292,7 +2296,9 @@ incomplete_test() ->
     ?assert(is_incomplete_expression("`a raw string")),
     ?assertNot(is_incomplete_expression("1 + * 2")),
     ?assertNot(is_incomplete_expression("\"a string")),
-    ?assertNot(is_incomplete_expression("'c")),
+    ?assertNot(is_incomplete_expression("'a string")),
+    ?assertNot(is_incomplete_expression("$")),
+    ?assertNot(is_incomplete_expression("$\\")),
     ?assert(is_incomplete_program("fn f() =")),
     ?assert(is_incomplete_program("type T = A | ")),
     ?assert(is_incomplete_program("/* a comment")),

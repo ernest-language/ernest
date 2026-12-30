@@ -89,6 +89,68 @@ interpolation_test() ->
                   <<"    \"count is \\{count}\\t\\{Config.port}\" <> \"\\{r.a.b}\"">>],
                  laid(["fn f(count,r)=\"count is \\{count}\\t\\{Config.port}\"<>\"\\{r.a.b}\""])).
 
+%% report §2.5, §11.6: a space's character literal, `$ `, keeps its space
+%% where it ends a line, and is apart from the word after it as any literal
+%% is, by a space of the layout's
+space_character_test() ->
+    fixed(["let space = $ ",
+           "",
+           "fn f(x) =",
+           "    match x {",
+           "        1 ->",
+           "            $ ",
+           "      | 2 ->",
+           "            // why",
+           "            $ ",
+           "      | _ ->",
+           "            $a",
+           "    }",
+           "",
+           "fn g(x) = {",
+           "    let y = if x == $  then 1 else 2;",
+           "    // why",
+           "    $ ",
+           "}"]),
+    laid_as(["fn f(x) = {", "    let y = $ ;", "    [$ , $,, $ ]", "}"],
+            ["fn f(x) = {", "  let y =   $ ;", "  [ $ ,$,,$  ]", "}"]),
+    laid_as(["fn f(x) =", "    $  // why"], ["fn f(x) = $ // why"]),
+    laid_as(["fn f(x) =", "    x == $  /* a */ && x != $a"],
+            ["fn f(x) = x == $ /* a */ && x != $a"]).
+
+%% report §2.5, §11.6: a doc example's line that ends in `$ ` keeps its
+%% space, and the literal in a doc example takes its two columns
+space_character_in_an_example_test() ->
+    fixed(["/// A space.",
+           "///",
+           "/// ```",
+           "/// let space = $ ",
+           "///",
+           "/// fn f() = space",
+           "/// ```",
+           "let space = $ "]).
+
+%% report §2.5, §11.6: a space's character literal takes two columns, so
+%% a line of 100 that holds one stands and a line of 101 breaks
+space_character_columns_test() ->
+    Name = lists:duplicate(100 - length("let  = f($ , $ )"), $a),
+    fixed(["let " ++ Name ++ " = f($ , $ )"]),
+    laid_as(["let a" ++ Name ++ " =", "    f($ , $ )"], ["let a" ++ Name ++ " = f($ , $ )"]).
+
+%% report §2.5, §11.6: a line that ends in the character literal `${` opens
+%% no brace, so a body whose first line ends in it begins the next line
+brace_character_test() ->
+    laid_as(["fn f(x) = {",
+             "    let separator =",
+             "        firstCharacterOf(x) == ${ || secondCharacterOf(x) == $}"
+             " || thirdCharacterOf(x) == $[ || x;",
+             "    separator",
+             "}"],
+            ["fn f(x) = {",
+             "    let separator = firstCharacterOf(x) == ${ || secondCharacterOf(x) == $}"
+             " || thirdCharacterOf(x) == $[ || x;",
+             "    separator",
+             "}"]).
+
 %% report §11.6, §3.5: a constructor's several positional fields, which
 %% the checker refuses, are laid out as written, one a line where they do
 %% not fit. A regression test: the formatter crashed on them

@@ -68,14 +68,14 @@ bidirectional_and_separators() ->
 %% their literals are written, and a literal writes a bidirectional
 %% control, U+061C, U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069,
 %% and a line or a paragraph separator, U+2028 and U+2029, as `\u{...}`,
-%% since no source holds one: `"a\u{202E}b"`, `'\u{200F}'`. U+00A0 and
+%% since no source holds one: `"a\u{202E}b"`, `$\u{200F}`. U+00A0 and
 %% U+00E9, beside them, are written as themselves. A regression test: a
 %% string Io.show wrote kept U+202E as itself
 show_bidirectional_test() ->
     lists:foreach(fun({Char, Written}) ->
                       ?assertEqual({Char, <<"\"a", Written/binary, "b\"">>},
                                    {Char, ern_show:show(string, <<"a", Char/utf8, "b">>)}),
-                      ?assertEqual({Char, <<"'", Written/binary, "'">>},
+                      ?assertEqual({Char, <<"$", Written/binary>>},
                                    {Char, ern_show:show(char, Char)}),
                       ?assertEqual({Char, <<"[\"", Written/binary, "\"]">>},
                                    {Char, ern_show:show({list, string}, [<<Char/utf8>>])})
@@ -84,7 +84,7 @@ show_bidirectional_test() ->
 
 %% report Appendix E.1, §2.1, §11: Io.show writes a format character,
 %% Unicode's category Cf, one beyond U+FFFF among them, as its escape in a
-%% string and as a character, `"a\u{FEFF}b"`, `'\u{200B}'`, and a fault's
+%% string and as a character, `"a\u{FEFF}b"`, `$\u{200B}`, and a fault's
 %% cause writes it so too; a no-break space, category Zs, and U+00E9 are
 %% written as themselves. A regression test: Io.show wrote each format
 %% character but a bidirectional control as itself, which the eye does not
@@ -93,7 +93,7 @@ show_format_test() ->
     lists:foreach(fun({Char, Written}) ->
                       ?assertEqual({Char, <<"\"a", Written/binary, "b\"">>},
                                    {Char, ern_show:show(string, <<"a", Char/utf8, "b">>)}),
-                      ?assertEqual({Char, <<"'", Written/binary, "'">>},
+                      ?assertEqual({Char, <<"$", Written/binary>>},
                                    {Char, ern_show:show(char, Char)}),
                       ?assertEqual({Char, <<"a", Written/binary, "b">>},
                                    {Char, ern_show:controls(<<"a", Char/utf8, "b">>, line)})
@@ -105,9 +105,25 @@ show_format_test() ->
     ?assertEqual(<<"\"\\u{FEFF}\\u{FEFF}{}\"">>,
                  ern_show:show(string, <<16#FEFF/utf8, 16#FEFF/utf8, "{}">>)).
 
+%% report Appendix E.1, §2.5: a character is written after a `$`, a
+%% letter, a space and each quote as itself, a backslash and the three
+%% named controls by their escapes, and another control as `\u{...}`; the
+%% lexer reads each back as the one character it was
+character_shown_test() ->
+    [begin
+         ?assertEqual(Written, ern_show:show(char, Char)),
+         ?assertMatch({Char, {ok, [{char, _, Char}, {eof, _}]}},
+                      {Char, ern_lexer:tokenize(Written)})
+     end || {Char, Written} <- [{$a, <<"$a">>}, {$7, <<"$7">>}, {$_, <<"$_">>}, {$$, <<"$$">>},
+                                {$', <<"$'">>}, {$", <<"$\"">>}, {$`, <<"$`">>},
+                                {$\s, <<"$ ">>}, {$\\, <<"$\\\\">>}, {$\n, <<"$\\n">>},
+                                {$\t, <<"$\\t">>}, {$\r, <<"$\\r">>},
+                                {16#1B, <<"$\\u{1B}">>}, {16#FEFF, <<"$\\u{FEFF}">>},
+                                {16#E9, <<"$\x{e9}"/utf8>>}, {16#1F600, <<"$\x{1F600}"/utf8>>}]].
+
 %% report Appendix E.1: by the descriptor of the argument's type
 by_type_test() ->
-    ?assertEqual(<<"'a'">>, ern_show:show(char, $a)),
+    ?assertEqual(<<"$a">>, ern_show:show(char, $a)),
     %% a negative number with `-` before it; a regression test, written after
     %% the code
     ?assertEqual(<<"#(-1, -2.5)">>, ern_show:show({tuple, [int, float]}, {-1, -2.5})),

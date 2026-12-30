@@ -238,7 +238,7 @@ let yearMinus9999 = -377705116800000
 // text a binary, as a String is.
 let rfc3339Options : List(#(Foreign.Term, Foreign.Term)) =
     [#(Foreign.atom("unit"), Foreign.atom("millisecond")),
-     #(Foreign.atom("offset"), Foreign.term(['Z'])),
+     #(Foreign.atom("offset"), Foreign.term([$Z])),
      #(Foreign.atom("return"), Foreign.atom("binary"))]
 
 foreign fn rfc3339(time : Int, options : List(#(Foreign.Term, Foreign.Term))) : String =

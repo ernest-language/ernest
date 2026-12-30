@@ -481,7 +481,7 @@ host_compare_test() ->
            "    [compare(said(\"left\", 1), said(\"right\", 2)), compare(2, 2), compare(3, 2),\n"
            "     compare(1.5, 2.5), compare(0.0, -0.0), compare(2.5, 1.5),\n"
            "     compare(\"a\", \"b\"), compare(\"é\", \"é\"), compare(\"b\", \"a\"),\n"
-           "     compare('a', 'b'), compare('z', 'z'), compare('é', 'e'),\n"
+           "     compare($a, $b), compare($z, $z), compare($é, $e),\n"
            "     compare(false, true), compare(true, true), compare(true, false)]\n"
            "\n"
            "export fn main() : Unit = Io.println(Io.show(compared()))\n",
@@ -1430,15 +1430,34 @@ examples_test_() ->
 
 %% report §2.5, Appendix H, Appendix E.6 to E.9, E.14: a hole of each type
 %% it takes is its value's text, a String as it is and any other as its
-%% type's `toString` writes it, `'a'` as `a`, `-5` as `-5` and the Path
+%% type's `toString` writes it, `$a` as `a`, `-5` as `-5` and the Path
 %% `a//b/` as written, a field selected from a record among them, joined
-%% with the text around it and the escapes beside it
+%% with the text around it and the escapes beside it, between either quote
 interpolation_program_test() ->
     {Namespace, Source} = example("interpolation"),
     ?assertEqual({ok, <<"name Ada, initial a, count -5\n"
                         "ratio 2.5, done true, path a//b/\n"
-                        "3 at a//b/\tA\n">>},
+                        "3 at a//b/\tA\n\"Ada\"\n">>},
                  ern_program:run(Namespace, Source)).
+
+%% report §2.5, §5.10, §8.4: a string between single quotes is one value
+%% with the one between double quotes, in an expression, a pattern and a
+%% foreign declaration, and a character after a `$`, a space and a quote
+%% among them, is the character
+either_quote_test() ->
+    Source =
+        "foreign fn band(a : Int, b : Int) : Int = 'erlang:band/2'\n"
+        "fn kind(text : String) : Int =\n"
+        "    match text { 'it\\'s' -> 1 | \"say \\\"hi\\\"\" -> 2 | _ -> 0 }\n"
+        "fn named(char : Char) : String =\n"
+        "    match char { $  -> 'space' | $' -> 'quote' | $\" -> 'double' | _ -> 'other' }\n"
+        "export fn main() : Unit = {\n"
+        "    Io.println(Io.show(#(band(6, 3), kind(\"it's\"), kind('say \"hi\"'), kind('no'))));\n"
+        "    Io.println(Io.show(#('a' == \"a\", List.map(String.toList(\" '\\\"a\"), named))))\n"
+        "}\n",
+    ?assertEqual({ok, <<"#(2, 1, 2, 0)\n"
+                        "#(true, [\"space\", \"quote\", \"double\", \"other\"])\n">>},
+                 ern_program:run(Source)).
 
 %% report §11.1, §11.4: a compiled module without the Docs chunk reads as
 %% an error that names the chunk and quotes no bytes. A regression test:
@@ -1690,7 +1709,7 @@ ground_terms_test() ->
            "export let anInt = 16777216\n"
            "export let aFloat = 1.5\n"
            "export let aString = \"> \"\n"
-           "export let aChar = 'c'\n"
+           "export let aChar = $c\n"
            "export let aBool = true\n"
            "export let aUnit = Unit\n"
            "export let negated = -1\n"
@@ -1990,10 +2009,10 @@ local_fn_shows_variables_type_test() ->
         "    fn whole() : String = Io.show(items);\n"
         "    fn both() : String = whole() <> Io.show(#(other, items));\n"
         "    fn own(item : c) : String needs c.show = Io.show(#(item, Some(other)));\n"
-        "    String.join(List.map([whole, both], fn(shown) = shown()), \" \") <> own('c')\n"
+        "    String.join(List.map([whole, both], fn(shown) = shown()), \" \") <> own($c)\n"
         "}\n"
         "export fn main() : Unit = Io.println(described([1, 2], \"x\"))\n"),
-    ?assertEqual(<<"[1, 2] [1, 2]#(\"x\", [1, 2])#('c', Some(\"x\"))\n">>, Output).
+    ?assertEqual(<<"[1, 2] [1, 2]#(\"x\", [1, 2])#($c, Some(\"x\"))\n">>, Output).
 
 %% report §3.11, §5.4: a spawn on a peer takes a lambda a `let` binds that
 %% holds local fns, one bound outside the local fn that spawns it, alone
@@ -2152,7 +2171,7 @@ long_literals() ->
 %% folds in time that grows with the square of the elements, 10,000 in 8 s
 long_literals_of_constants_test() ->
     Count = 300,
-    Row = fun(N) -> lists:concat(["#(-", N, ", -1.5, -0.0, \"row\", 'r', true, Some(", N,
+    Row = fun(N) -> lists:concat(["#(-", N, ", -1.5, -0.0, \"row\", $r, true, Some(", N,
                                   "), None, [", N, "])"]) end,
     Negatives = lists:join(", ", [integer_to_list(-N) || N <- lists:seq(1, Count)]),
     Text = iolist_to_binary(
@@ -2175,7 +2194,7 @@ long_literals_of_constants_test() ->
                   || N <- lists:seq(1, Count)],
                  erl_parse:normalise(Rows)),
     ?assertEqual(list_to_tuple(lists:seq(-1, -Count, -1)), erl_parse:normalise(Wide)),
-    ?assertEqual({ok, iolist_to_binary(["Some(#(-300, -1.5, 0.0, \"row\", 'r', true, Some(300),"
+    ?assertEqual({ok, iolist_to_binary(["Some(#(-300, -1.5, 0.0, \"row\", $r, true, Some(300),"
                                         " None, [300]))\n#(", Negatives, ")\n"])},
                  ern_program:run(Text)).
 
@@ -2852,17 +2871,17 @@ io_debug_test() ->
         "    let _ = Io.debug(fn(x : Int) = x);\n"
         "    let _ = Io.debug(#(true, false));\n"
         "    let _ = Io.debug(\"é中\");\n"
-        "    let _ = Io.debug(#('a', '\\'', Some('\\n')));\n"
+        "    let _ = Io.debug(#($a, $\\', Some($\\n)));\n"
         "    let _ = Io.debug(#(Ready, 1));\n"
         "    let _ = Io.debug(<<104, 105>>);\n"
-        "    let _ = List.map(['x'], Io.debug);\n"
+        "    let _ = List.map([$x], Io.debug);\n"
         "    Unit\n"
         "}\n"),
     ?assertEqual(<<"4\n5\n[M.Circle(-3), M.Dot]\n#(1.5, \"a\\nb\", true, Unit)\n"
                    "M.Snap(seen = 2, dir = \"x\")\n"
                    "Map.fromList([#(\"k\", [1])])\nSet.fromList([1, 2])\n<function>\n"
-                   "#(true, false)\n\"é中\"\n#('a', '\\'', Some('\\n'))\n#(M.Ready, 1)\n"
-                   "<<104, 105>>\n'x'\n"/utf8>>, Output).
+                   "#(true, false)\n\"é中\"\n#($a, $', Some($\\n))\n#(M.Ready, 1)\n"
+                   "<<104, 105>>\n$x\n"/utf8>>, Output).
 
 %% report Appendix E.1: Io.show writes a value by its type at the call, as
 %% a function value too, and pure
@@ -2872,10 +2891,10 @@ show_test() ->
         "fn pure(c : Char) : String = Io.show(Some(c))\n"
         "export fn main() : Unit = {\n"
         "    Io.println(Io.show(Snap(dir = \"x\", seen = 2)));\n"
-        "    Io.println(pure('a'));\n"
+        "    Io.println(pure($a));\n"
         "    Io.println(String.join(List.map([<<1>>, <<2, 3>>], Io.show), \" \"))\n"
         "}\n"),
-    ?assertEqual(<<"M.Snap(seen = 2, dir = \"x\")\nSome('a')\n<<1>> <<2, 3>>\n">>, Output).
+    ?assertEqual(<<"M.Snap(seen = 2, dir = \"x\")\nSome($a)\n<<1>> <<2, 3>>\n">>, Output).
 
 %% report §6.6, Appendix E.1: a server keeps the replies it cannot answer
 %% yet as it keeps any value, in a list, in a map and captured by a lambda
@@ -3035,7 +3054,7 @@ structural_compare_test() ->
         "fn largest(list : List(a)) : Option(a) needs a.compare =\n"
         "    List.foldLeft(list, None, fn(acc, x) = if Some(x) > acc then Some(x) else acc)\n"
         "export fn main() : Unit = {\n"
-        "    Io.println(Io.show(#(#(1, \"b\") < #(1, \"c\"), #(2, 'a') <= #(1, 'z'))));\n"
+        "    Io.println(Io.show(#(#(1, \"b\") < #(1, \"c\"), #(2, $a) <= #(1, $z))));\n"
         "    Io.println(Io.show(#([1, 2] < [1, 2, 0], [] < [0], [3] >= [2, 9])));\n"
         "    Io.println(Io.show(#(None < Some(0), Some(2) < Some(1))));\n"
         "    let right : Either(Int, Int) = Right(1);\n"
@@ -3071,7 +3090,7 @@ prelude_compare_test() ->
         "    let pairs = [#(\"pear\", 2), #(\"fig\", 3), #(\"pear\", 1)];\n"
         "    Io.println(Io.show(List.sort(pairs)));\n"
         "    let order = compare;\n"
-        "    Io.println(Io.show(#(order('b', 'a'), 5 |> compare(5))))\n"
+        "    Io.println(Io.show(#(order($b, $a), 5 |> compare(5))))\n"
         "}\n"),
     ?assertEqual(<<"#(Less, Greater, Equal)\n#(Less, Greater)\n#(Greater, Less)\n"
                    "[#(\"fig\", 3), #(\"pear\", 1), #(\"pear\", 2)]\n#(Greater, Equal)\n">>,
@@ -5370,7 +5389,7 @@ bitstrings_test() ->
         "    };\n"
         "    match parseFrame(<<0>>) {"
         " Some(_) -> Io.println(\"some\") | None -> Io.println(\"none\") };\n"
-        "    match <<'é':utf8, 0>> { <<c:utf8, _:bytes>> -> Io.println(String.fromList([c]))"
+        "    match <<$é:utf8, 0>> { <<c:utf8, _:bytes>> -> Io.println(String.fromList([c]))"
         " | _ -> Io.println(\"?\") };\n"
         "    Io.println(nibbles(<<31, 42>>));\n"
         "    Io.println(show(<<1.5:size(32)-float, -1:size(8)-signed, 258:size(16)-little>>));\n"
@@ -5417,7 +5436,7 @@ string_segments_whole_test() ->
         "fn whole(b : Bytes) : String = match b {\n"
         "    <<\"\":utf8>> -> \"empty\"\n"
         "  | <<\"ab\":utf8>> -> \"ab\"\n"
-        "  | <<(\"ab\"):utf8, \"\":utf32, 'c':utf8>> -> \"abc\"\n"
+        "  | <<(\"ab\"):utf8, \"\":utf32, $c:utf8>> -> \"abc\"\n"
         "  | _ -> \"other\"\n"
         "}\n"
         "export fn main() : Unit = {\n"
@@ -7224,12 +7243,12 @@ show_composed_test() ->
         "export fn main() : Unit = {\n"
         "    Io.println(showAll([1, 2]));\n"
         "    Io.println(showOne(\"hi\"));\n"
-        "    let inner = Node(left = Leaf, item = 'c', right = Leaf);\n"
+        "    let inner = Node(left = Leaf, item = $c, right = Leaf);\n"
         "    Io.println(showTree(Node(left = Leaf, item = Some(inner), right = Leaf)));\n"
         "    Io.println(twice([Some(1.5)]))\n"
         "}\n"),
     ?assertEqual(<<"[1, 2]\nSome(#(\"hi\", 1))\n"
-                   "M.Node(left = M.Leaf, item = Some(M.Node(left = M.Leaf, item = 'c',"
+                   "M.Node(left = M.Leaf, item = Some(M.Node(left = M.Leaf, item = $c,"
                    " right = M.Leaf)), right = M.Leaf)\n"
                    "[[Some(1.5)], [Some(1.5)]]\n">>, Output).
 

@@ -412,17 +412,17 @@ fn commentBlocks(text : String) : List(List(Word)) = {
 fn commentOf(line : String) : Option(String) = {
     let trimmed = String.trimStart(line);
     let marker = if String.startsWith(trimmed, "%%") then
-        Some('%')
+        Some($%)
     else if String.startsWith(trimmed, "//") then
-        Some('/')
+        Some($/)
     else
         None;
     Option.map(marker, fn(mark) = {
         let #(_, rest) = List.splitWhile(String.toList(trimmed), fn(char) = char == mark);
         let rest = if String.startsWith(trimmed, "//!") then List.drop(rest, 1) else rest;
         match rest {
-            ' ' :: text -> String.fromList(text)
-          | '\t' :: text -> String.fromList(text)
+            $  :: text -> String.fromList(text)
+          | $\t :: text -> String.fromList(text)
           | text -> String.fromList(text)
         }
     })

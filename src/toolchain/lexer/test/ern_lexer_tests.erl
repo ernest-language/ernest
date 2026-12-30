@@ -203,7 +203,23 @@ negative_is_prefix_operator_test() ->
 chars_test() ->
     ?assertEqual([{char, $a}, {char, $\n}, {char, $'}, {char, $\\}, {char, 16#1F600},
                   {char, $"}],
-                 tokens("'a' '\\n' '\\'' '\\\\' '\\u{1F600}' '\"'")).
+                 tokens("$a $\\n $\\' $\\\\ $\\u{1F600} $\"")),
+    %% a quote needs no escape and takes one, and each character that is a
+    %% symbol or begins a comment elsewhere is the character
+    ?assertEqual([{char, $'}, {char, $"}, {char, $"}, {char, $`}, {char, $$}, {char, $_},
+                  {char, $\t}, {char, $/}, {char, 16#E9}],
+                 tokens("$' $\" $\\\" $` $$ $_ $\t $/ $\x{e9}")),
+    ?assertEqual(['(', {char, $)}, ')', {char, ${}, '}', {char, $a}, '<>', {string, <<"b">>}],
+                 tokens("($)) ${} $a<>\"b\"")).
+
+%% report §2.5: a space after a `$` is the character, wherever its line
+%% ends, and the space that parts the literal from a word is the next
+space_character_test() ->
+    ?assertEqual([{char, $\s}], tokens("$ ")),
+    ?assertEqual([{char, $\s}, {ident, b}], tokens("$ \nb")),
+    ?assertEqual([{ident, x}, '==', {char, $\s}, then], tokens("x == $  then")),
+    ?assertEqual({1, 8, "`t` cannot follow a character literal directly"},
+                 refusal("x == $ then")).
 
 %% report §2.5
 strings_test() ->
@@ -212,6 +228,21 @@ strings_test() ->
     ?assertEqual([{string, <<"é"/utf8>>}], tokens("\"\\u{e9}\"")),
     ?assertEqual([{string, <<"ö"/utf8>>}], tokens(<<"\"ö\""/utf8>>)),
     ?assertEqual([{string, <<>>}], tokens("\"\"")).
+
+%% report §2.5: a string is written between either quote, with the same
+%% escapes and the same value, and the other quote stands in it as itself
+strings_either_quote_test() ->
+    ?assertEqual(tokens("\"foo\""), tokens("'foo'")),
+    ?assertEqual([{string, <<>>}], tokens("''")),
+    ?assertEqual([{string, <<"a">>}], tokens("'a'")),
+    ?assertEqual([{string, <<"say \"hi\"">>}], tokens("'say \"hi\"'")),
+    ?assertEqual([{string, <<"don't">>}], tokens("\"don't\"")),
+    ?assertEqual([{string, <<"'">>}, {string, <<"'">>}], tokens("'\\'' \"\\'\"")),
+    ?assertEqual([{string, <<"\"">>}, {string, <<"\"">>}], tokens("'\\\"' \"\\\"\"")),
+    ?assertEqual([{string, <<"a\nb\r\tc\"'\\é"/utf8>>}],
+                 tokens("'a\\nb\\r\\tc\\\"\\'\\\\\\u{e9}'")),
+    %% neither a comment nor a character literal begins in one
+    ?assertEqual([{string, <<"// $a">>}, {ident, x}], tokens("'// $a' x")).
 
 %% report §2.6
 symbols_max_munch_test() ->
@@ -370,7 +401,22 @@ position_after_multiline_things_test() ->
         ern_lexer:tokenize("\"a\\u{e9}\" b"),
     {ok, [{doc, {1, 1, _, _}, _}, {ident, {3, 1, _, _}, a} | _]} =
         ern_lexer:tokenize("/// x\n/// y\na"),
-    {ok, [{char, {1, 1, _, _}, _}, {ident, {1, 6, _, _}, b} | _]} = ern_lexer:tokenize("'\\n' b").
+    {ok, [{char, {1, 1, _, _}, _}, {ident, {1, 5, _, _}, b} | _]} = ern_lexer:tokenize("$\\n b").
+
+%% report §2.5, §11.5: a character literal ends after its character or its
+%% escape, a space at the input's end among them, and a string between
+%% single quotes after its closing quote
+character_positions_test() ->
+    ?assertEqual({ok, [{ident, {1, 1, {1, 2}, {1, 1}}, x}, {char, {1, 3, {1, 5}, {1, 2}}, $\s},
+                       {eof, {1, 5, {1, 5}, {1, 5}}}]},
+                 ern_lexer:tokenize("x $ ")),
+    ?assertEqual({ok, [{char, {1, 1, {1, 11}, {1, 1}}, 16#1F600},
+                       {char, {1, 11, {1, 14}, {1, 11}}, $"}, {',', {1, 14, {1, 15}, {1, 14}}},
+                       {eof, {1, 15, {1, 15}, {1, 15}}}]},
+                 ern_lexer:tokenize("$\\u{1F600}$\\\",")),
+    ?assertEqual({ok, [{string, {1, 1, {1, 7}, {1, 1}}, <<"a\"b">>},
+                       {ident, {1, 8, {1, 9}, {1, 7}}, c}, {eof, {1, 9, {1, 9}, {1, 9}}}]},
+                 ern_lexer:tokenize("'a\\\"b' c")).
 
 %% report §2.1
 bom_is_stripped_test() ->
@@ -398,7 +444,11 @@ string_literal_errors_test() ->
     ?assertEqual({1, 1, "the string literal never closes"}, refusal("\"abc")),
     ?assertEqual({1, 5, "a line break in a string literal"}, refusal("\"abc\ndef\"")),
     %% report §11.5: the fix stands in the help line
-    ?assertMatch({error, #diagnostic{help = "use `\\n`"}}, ern_lexer:tokenize("\"abc\ndef\"")).
+    ?assertMatch({error, #diagnostic{help = "use `\\n`"}}, ern_lexer:tokenize("\"abc\ndef\"")),
+    %% the closing quote is the one that opened the string
+    ?assertEqual({1, 1, "the string literal never closes"}, refusal("'abc\"")),
+    ?assertEqual({1, 1, "the string literal never closes"}, refusal("\"don't")),
+    ?assertEqual({1, 5, "a line break in a string literal"}, refusal("'abc\ndef'")).
 
 %% report §2.5: an escape is one of §2.5's, and `\u{...}` names a Unicode
 %% scalar value in one to six hex digits
@@ -435,19 +485,32 @@ unknown_escape_help_test() ->
     {error, #diagnostic{message = Message, help = Hole}} = ern_lexer:tokenize("\"n is \\(n)\""),
     ?assertEqual({"unknown escape `\\(`", "a hole is written `\\{...}`"}, {Message, Hole}).
 
-%% report §2.5: a char literal holds one code point and closes on its line
-char_literal_errors_test() ->
-    ?assertEqual({1, 1, "empty character literal"}, refusal("''")),
-    %% a literal of two code points is closed, and named as what it is; a
-    %% regression test, the catalog of diagnostics having found it called
-    %% unterminated
-    ?assertEqual({1, 1, "a character literal holds one code point"}, refusal("'ab'")),
-    ?assertMatch({error, #diagnostic{help = "a string is written between double quotes"}},
-                 ern_lexer:tokenize("'ab'")),
-    ?assertEqual({1, 1, "the character literal never closes"}, refusal("'a")),
-    ?assertEqual({1, 1, "the character literal never closes"}, refusal("'ab\n'")),
-    ?assertEqual({1, 1, "a line break in a character literal"}, refusal("'\n'")),
-    ?assertMatch({error, #diagnostic{help = "use `'\\n'`"}}, ern_lexer:tokenize("'\n'")).
+%% report §2.5, §11.2: a `$` needs a character after it on its line, and
+%% the refusal, at the `$`, has no help and asks for no more input
+character_without_one_test() ->
+    [?assertMatch({Text, {error, #diagnostic{span = {1, 3, {1, 4}}, code = 'empty-character',
+                                             message = "`$` needs a character after it",
+                                             help = undefined, incomplete = false}}},
+                  {Text, ern_lexer:tokenize(Text)})
+     || Text <- ["x $", "x $\n", "x $\r\n", "x $\ra"]],
+    %% an escape in one is refused as it is in a string
+    ?assertEqual({1, 2, "the input ends inside an escape"}, refusal("$\\")),
+    ?assertEqual({1, 2, "a line break cannot follow `\\`"}, refusal("$\\\n")),
+    ?assertEqual({1, 2, "unknown escape `\\q`"}, refusal("$\\q")),
+    ?assertEqual({1, 2, "`\\u{D800}` is not a Unicode scalar value"}, refusal("$\\u{D800}")).
+
+%% report §2.5: a letter, a digit or an `_` directly after a character
+%% literal is refused where it stands, with no help
+letter_after_character_test() ->
+    [?assertMatch({Text, {error, #diagnostic{span = {1, Column, _}, code = 'letter-after-character',
+                                             message = Message, help = undefined,
+                                             incomplete = false}}},
+                  {Text, ern_lexer:tokenize(Text)})
+     || {Text, Column, Next} <- [{"$ab", 3, "b"}, {"$\\nx", 4, "x"}, {"$a_", 3, "_"},
+                                 {"$a1", 3, "1"}, {"$__", 3, "_"}, {"$'Z", 3, "Z"},
+                                 {"$\\u{41}b", 8, "b"}, {"$$a", 3, "a"}],
+        Message <- ["`" ++ Next ++ "` cannot follow a character literal directly"]],
+    ?assertEqual([{char, $a}, {char, $b}], tokens("$a$b")).
 
 %% report §2.1, §2.3: a character no token begins with is refused where it
 %% stands
@@ -528,10 +591,10 @@ parts(Text) ->
          _ -> Part
      end || Part <- Parts].
 
-%% report §2.5: a hole makes a string between double quotes an
-%% interpolation, its text runs and its holes in order, a run that is empty
-%% left out: a hole first, last, alone and beside another; a string without
-%% one is a string literal still
+%% report §2.5: a hole makes a string between quotes an interpolation, its
+%% text runs and its holes in order, a run that is empty left out: a hole
+%% first, last, alone and beside another; a string without one is a string
+%% literal still
 interpolation_parts_test() ->
     ?assertEqual([<<"count is ">>, [{ident, count}]], parts("\"count is \\{count}\"")),
     ?assertEqual([[{ident, count}], <<" left">>], parts("\"\\{count} left\"")),
@@ -539,7 +602,8 @@ interpolation_parts_test() ->
     ?assertEqual([[{ident, first}], [{ident, last}]], parts("\"\\{first}\\{last}\"")),
     ?assertEqual([<<"a ">>, [{ident, x}], <<" b ">>, [{ident, y}], <<" c">>],
                  parts("\"a \\{x} b \\{y} c\"")),
-    ?assertEqual([{string, <<"count is {count}">>}], tokens("\"count is {count}\"")).
+    ?assertEqual([{string, <<"count is {count}">>}], tokens("\"count is {count}\"")),
+    ?assertEqual([<<"\"">>, [{ident, count}], <<"\"'">>], parts("'\"\\{count}\"\\''")).
 
 %% report §2.5: a hole holds a name, qualified or not, or a field selected
 %% from one at any depth, its tokens those the name has outside a string
@@ -625,7 +689,7 @@ word_read_by_position_in_hole_test() ->
 %% literal has no hole, `\{` being an unknown escape there
 no_hole_in_raw_string_or_char_test() ->
     ?assertEqual([{string, <<"a\\{b}">>}], tokens("`a\\{b}`")),
-    ?assertEqual({1, 2, "unknown escape `\\{`"}, refusal("'\\{'")).
+    ?assertEqual({1, 2, "unknown escape `\\{`"}, refusal("$\\{")).
 
 %% report §2.5, §11.2: under `no_new_names` a name in a hole the host has
 %% not met is the stand-in, as an identifier's is outside a string

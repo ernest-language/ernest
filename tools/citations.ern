@@ -162,7 +162,7 @@ let titleNumber : Regex.Pattern =
 /// or `Appendix E.17`.
 export fn shownKey(key : String) : String =
     match String.toList(key) {
-        letter :: '.' :: _ when Char.isUpper(letter) -> "Appendix \{key}"
+        letter :: $. :: _ when Char.isUpper(letter) -> "Appendix \{key}"
       | _ when String.startsWith(key, "Appendix ") -> key
       | _ -> "§\{key}"
     }

@@ -1057,12 +1057,12 @@ The error codes of §11.5, each with the sections whose rules it names, ordered 
 | `empty-character` | §2.5 |
 | `float-too-large` | §2.5 |
 | `hole-type` | §2.5 |
+| `letter-after-character` | §2.5 |
 | `letter-after-number` | §2.5 |
 | `line-break-in-literal` | §2.5 |
 | `malformed-hole` | §2.5 |
 | `malformed-unicode-escape` | §2.5 |
 | `misplaced-underscore` | §2.5 |
-| `multi-character-literal` | §2.5 |
 | `non-scalar-escape` | §2.5 |
 | `unknown-escape` | §2.5 |
 | `uppercase-base-prefix` | §2.5 |

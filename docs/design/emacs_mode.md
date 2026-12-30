@@ -8,7 +8,9 @@ Status: the Emacs mode's design note, which changes when the mode does. It is no
 
 Derived from `prog-mode`, not from CC Mode.
 
-- A syntax table for comments, strings and raw strings, and a `syntax-propertize-function` for char literals. Comments are `//` and `/* */`; `///` and `//!` are doc comments with a face of their own, and `////` is an ordinary comment. In a string `\` escapes, so that a hole's `\{` opens no bracket. A raw string stands in backticks and may span lines.
+- A syntax table for comments, strings and raw strings, and a `syntax-propertize-function` for character literals. Comments are `//` and `/* */`; `///` and `//!` are doc comments with a face of their own, and `////` is an ordinary comment. In a string `\` escapes, so that a hole's `\{` opens no bracket. A raw string stands in backticks and may span lines.
+
+  A character literal, `$a`, is marked as a string of its own, from its `$` to its last character, so that the quote of `$"` opens nothing and no bracket or operator after a `$` is read as one. The syntax table gives `$` nothing, and the mark is made only where the `$` stands outside a string and a comment, since the `$` of `"cost: $"` is text. A line that ends in `$=` or `$(` opens no body and no bracket.
 - Font lock from report §2: reserved words, uppercase-initial names as types and constructors, the name a declaration introduces, qualified names, operators, and the numeric literals of §2.5. The words read by their position are painted where they stand, `use` before its target among them (§4.2).
 - Indentation to the layout `ern format` writes (report §11.6).
 - `imenu`, `beginning-of-defun`, `end-of-defun` and `add-log-current-defun-function`.

@@ -129,32 +129,45 @@ declares an identifier alone.")
     (modify-syntax-entry ?/ ". 124" table)
     (modify-syntax-entry ?* ". 23bn" table)
     (modify-syntax-entry ?\n ">" table)
-    ;; a string, and a raw string that may span lines
+    ;; a string between either quote, and a raw string that may span lines
     (modify-syntax-entry ?\" "\"" table)
+    (modify-syntax-entry ?' "\"" table)
     (modify-syntax-entry ?` "\"" table)
     (modify-syntax-entry ?\\ "\\" table)
-    ;; an apostrophe is punctuation until `ernest-syntax-propertize'
-    ;; makes a char literal of it, so prose cannot unbalance a buffer
-    (modify-syntax-entry ?' "." table)
     (modify-syntax-entry ?_ "_" table)
     (dolist (c '(?+ ?- ?< ?> ?= ?! ?& ?| ?: ?%))
       (modify-syntax-entry c "." table))
     table)
   "Syntax table for `ernest-mode'.")
 
+(defun ernest--propertize-character ()
+  "Give the character literal just matched, `$a', its syntax.
+It is a string of its own, from its `$' to its last character, so that
+no quote, bracket, `/' or operator after the `$' is one.  In a string or
+a comment a `$' is text: nothing is marked, and the search goes on after
+the `$', so that the quote of \"cost: $\" closes its string."
+  (let ((start (match-beginning 0))
+        (last (1- (match-end 0)))
+        (fence (string-to-syntax "|")))
+    (if (nth 8 (save-excursion (save-match-data (syntax-ppss start))))
+        (goto-char (1+ start))
+      (put-text-property start (1+ start) 'syntax-table fence)
+      ;; the backslash of an escape must not escape the end
+      (put-text-property (1+ start) last 'syntax-table (string-to-syntax "."))
+      (put-text-property last (1+ last) 'syntax-table fence))
+    nil))
+
 (defun ernest-syntax-propertize (start end)
-  "Give char literals and raw strings between START and END their syntax.
-An apostrophe is punctuation until it is found to quote a char literal,
-so prose in a comment cannot unbalance a buffer.  A quote marked inside
-a comment or a string is harmless: a scanner already in one ignores it.
-A backslash in a raw string is punctuation, since a raw string has no
-escapes (report §2.5).  A bitstring's `<<' and `>>' are a
-bracket pair (report §5.11)."
+  "Give characters and raw strings between START and END their syntax.
+`ernest--propertize-character' marks a character literal.  A backslash
+in a raw string is punctuation, since a raw string has no escapes
+\(report §2.5).  A bitstring's `<<' and `>>' are a bracket pair
+\(report §5.11)."
   (funcall
    (syntax-propertize-rules
-    ;; a char literal, report §2.5: 'a', '\n', '\u{1b}'
-    ("\\('\\)\\(?:\\\\u{[[:xdigit:]]+}\\|\\\\.\\|[^'\\\\\n]\\)\\('\\)"
-     (1 "\"") (2 "\""))
+    ;; a character literal, report §2.5: $a, $\n, $\u{1b}, a space, $"
+    ("\\$\\(?:\\\\u{[[:xdigit:]]+}\\|\\\\.\\|[^\\\\\n]\\)"
+     (0 (ernest--propertize-character)))
     ("\\\\"
      (0 (when (eq (nth 3 (save-excursion
                             (save-match-data (syntax-ppss (match-beginning 0)))))
@@ -360,6 +373,16 @@ follow, `x + /* a */ // b', is trailing too."
       (skip-chars-backward " \t")
       (point))))
 
+(defun ernest--code-end-re-p (end re width)
+  "Whether the code on this line, which ends at END, ends in RE.
+RE matches at most WIDTH characters.  The last character of a character
+literal is no token, `$=' no `=' and `$(' no bracket (report §2.5)."
+  (and (> end (line-beginning-position))
+       (not (nth 3 (syntax-ppss (1- end))))
+       (save-excursion
+         (goto-char end)
+         (looking-back re (max (point-min) (- end width))))))
+
 (defun ernest--code-line (step)
   "Move STEP lines at a time, -1 or 1, to the nearest line holding code.
 Return non-nil when there is one."
@@ -402,17 +425,11 @@ After `,', `;' or an opening bracket a leading `-' is a negation, and
 the line starts an element rather than carrying the line above on."
   (save-excursion
     (and (ernest--previous-code-line)
-         (let ((end (ernest--code-line-end)))
-           (and (> end (line-beginning-position))
-                (memq (char-before end) '(?, ?\; ?\( ?\[ ?\{)))))))
+         (ernest--code-end-re-p (ernest--code-line-end) "[,;([{]" 1))))
 
 (defun ernest--opens-body-p ()
   "Whether the code on this line ends where a body or a continuation follows."
-  (let ((end (ernest--code-line-end)))
-    (and (> end (line-beginning-position))
-         (save-excursion
-           (goto-char end)
-           (looking-back ernest--body-opener-re (max (point-min) (- end 5)))))))
+  (ernest--code-end-re-p (ernest--code-line-end) ernest--body-opener-re 5))
 
 (defconst ernest--operator-end-re
   "\\(?:[-+*%]\\|[^/*]/\\|<>\\|[=!<>]=\\|[^<]<\\|[^>-]>\\|&&\\|||\\|::\\)"
@@ -423,11 +440,7 @@ which open a body, and `<<' and `>>', which are brackets.")
 
 (defun ernest--ends-in-operator-p ()
   "Whether the code on this line ends in a binary operator."
-  (let ((end (ernest--code-line-end)))
-    (and (> end (line-beginning-position))
-         (save-excursion
-           (goto-char end)
-           (looking-back ernest--operator-end-re (max (point-min) (- end 3)))))))
+  (ernest--code-end-re-p (ernest--code-line-end) ernest--operator-end-re 3))
 
 (defconst ernest--declaration-re
   "\\(?:export[ \t]+\\)?\\(?:foreign[ \t]+\\|abstract[ \t]+\\)*\\(?:fn\\|type\\|let\\)\\_>"
@@ -478,7 +491,7 @@ on a line of its own where it does not fit beside them (report §11.6)."
                (not (eq (char-after (1+ (point))) ?:))
                (ernest--previous-code-line))
       (let* ((end (ernest--code-line-end))
-             (open (and (eq (char-before end) ?\))
+             (open (and (ernest--code-end-re-p end ")" 1)
                         (ignore-errors (scan-lists end -1 0)))))
         (when (and open
                    (save-excursion

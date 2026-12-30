@@ -42,17 +42,17 @@ export fn guarded(count : Int, char : Char, acc : Int) : Int =
 
 fn classified(char : Char) : Int =
     match char {
-        ' ' -> 0
+        $  -> 0
       | _ when isDigit(char) -> 1
       | _ when isLetter(char) -> 2
       | _ -> 3
     }
 
 fn isDigit(char : Char) : Bool =
-    char >= '0' && char <= '9'
+    char >= $0 && char <= $9
 
 fn isLetter(char : Char) : Bool =
-    char >= 'a' && char <= 'z'
+    char >= $a && char <= $z
 
 // Report §5.6: a record update of one field of four.
 export fn updated(count : Int, account : Account) : Account =

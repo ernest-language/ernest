@@ -12,11 +12,12 @@
 %% ordinary comment is a token {comment, Position, Text} too, one among a
 %% doc block's lines after the block's token (tokenize/2).
 %%
-%% A string between double quotes that holds a hole is {interpolation,
-%% Position, Parts} (report §2.5): its text runs, each a binary that is not
-%% empty, and its holes, each {hole, Position, Tokens}, the tokens of the
-%% name or the field it holds at their own columns, as they are lexed
-%% outside a string. One without a hole is a `string` token.
+%% A string between quotes, `"foo"` or `'foo'`, that holds a hole is
+%% {interpolation, Position, Parts} (report §2.5): its text runs, each a
+%% binary that is not empty, and its holes, each {hole, Position, Tokens},
+%% the tokens of the name or the field it holds at their own columns, as
+%% they are lexed outside a string. One without a hole is a `string` token,
+%% and so is a raw string; no token says which quote its source wrote.
 -module(ern_lexer).
 
 -export([tokenize/1, tokenize/2, doc_text/1, symbol/1, position/1]).
@@ -155,8 +156,8 @@ lex([Char | _] = Input, Line, Column, PreviousEnd, Acc, Lexing)
     refuse_word_after_number(Rest, Line, EndColumn),
     lex(Rest, Line, EndColumn, {Line, EndColumn},
         [{Kind, {Line, Column, {Line, EndColumn}, PreviousEnd}, Value} | Acc], Lexing);
-lex([$" | Rest], Line, Column, PreviousEnd, Acc, Lexing) ->
-    {Parts, Rest1, EndColumn} = string_body(Rest, Line, Column + 1, Column, [], [], Lexing),
+lex([Quote | Rest], Line, Column, PreviousEnd, Acc, Lexing) when Quote =:= $"; Quote =:= $' ->
+    {Parts, Rest1, EndColumn} = string_body(Rest, Quote, Line, Column + 1, Column, [], [], Lexing),
     Position = {Line, Column, {Line, EndColumn}, PreviousEnd},
     lex(Rest1, Line, EndColumn, {Line, EndColumn}, [quoted(Position, Parts) | Acc], Lexing);
 lex([$` | Rest], Line, Column, PreviousEnd, Acc, Lexing) ->
@@ -165,8 +166,9 @@ lex([$` | Rest], Line, Column, PreviousEnd, Acc, Lexing) ->
     lex(Rest1, EndLine, EndColumn, {EndLine, EndColumn},
         [{string, {Line, Column, {EndLine, EndColumn}, PreviousEnd},
           unicode:characters_to_binary(Chars)} | Acc], Lexing);
-lex([$' | Rest], Line, Column, PreviousEnd, Acc, Lexing) ->
+lex([$$ | Rest], Line, Column, PreviousEnd, Acc, Lexing) ->
     {Char, Rest1, EndColumn} = char_body(Rest, Line, Column),
+    refuse_word_after_character(Rest1, Line, EndColumn),
     lex(Rest1, Line, EndColumn, {Line, EndColumn},
         [{char, {Line, Column, {Line, EndColumn}, PreviousEnd}, Char} | Acc], Lexing);
 lex([Char | _] = Input, Line, Column, PreviousEnd, Acc, Lexing)
@@ -475,36 +477,40 @@ exponent(Rest) ->
     {"", 0, Rest}.
 
 %%
-%% Strings and chars. Content excludes the quote, backslash, LF, and CR.
+%% Strings and characters, report §2.5. Both take the escapes, and a line
+%% break stands in neither.
 %%
 
-%% A string between double quotes on its line, which begins at StartColumn:
-%% its parts, the rest and the column after its closing quote. Chars is
-%% the text run being read and Parts the parts before it, both reversed.
-string_body([], Line, _Column, StartColumn, _Chars, _Parts, _Lexing) ->
+%% A string between quotes on its line, which begins at StartColumn: its
+%% parts, the rest and the column after its closing quote. Quote is the one
+%% that opened it, which closes it, and the other stands in it as itself.
+%% Chars is the text run being read and Parts the parts before it, both
+%% reversed.
+string_body([], _Quote, Line, _Column, StartColumn, _Chars, _Parts, _Lexing) ->
     error_at(Line, StartColumn, 'unclosed-delimiter', "the string literal never closes");
-string_body([$" | Rest], _Line, Column, _StartColumn, Chars, Parts, _Lexing) ->
+string_body([Quote | Rest], Quote, _Line, Column, _StartColumn, Chars, Parts, _Lexing) ->
     {lists:reverse(with_text(Chars, Parts)), Rest, Column + 1};
-string_body([Char | _], Line, Column, _StartColumn, _Chars, _Parts, _Lexing)
+string_body([Char | _], _Quote, Line, Column, _StartColumn, _Chars, _Parts, _Lexing)
   when Char =:= $\n; Char =:= $\r ->
     error_at(Line, Column, 'line-break-in-literal', "a line break in a string literal",
              "use `\\n`");
-string_body([$\\, ${ | Rest], Line, Column, StartColumn, Chars, Parts, Lexing) ->
+string_body([$\\, ${ | Rest], Quote, Line, Column, StartColumn, Chars, Parts, Lexing) ->
     {Hole, Rest1, EndColumn} = hole(Rest, Line, Column, Lexing),
-    string_body(Rest1, Line, EndColumn, StartColumn, [], [Hole | with_text(Chars, Parts)],
+    string_body(Rest1, Quote, Line, EndColumn, StartColumn, [], [Hole | with_text(Chars, Parts)],
                 Lexing);
-string_body([$\\ | Rest], Line, Column, StartColumn, Chars, Parts, Lexing) ->
+string_body([$\\ | Rest], Quote, Line, Column, StartColumn, Chars, Parts, Lexing) ->
     {Char, Rest1, Length} = escape(Rest, Line, Column),
-    string_body(Rest1, Line, Column + 1 + Length, StartColumn, [Char | Chars], Parts, Lexing);
-string_body([Char | Rest], Line, Column, StartColumn, Chars, Parts, Lexing) ->
-    string_body(Rest, Line, Column + 1, StartColumn, [Char | Chars], Parts, Lexing).
+    string_body(Rest1, Quote, Line, Column + 1 + Length, StartColumn, [Char | Chars], Parts,
+                Lexing);
+string_body([Char | Rest], Quote, Line, Column, StartColumn, Chars, Parts, Lexing) ->
+    string_body(Rest, Quote, Line, Column + 1, StartColumn, [Char | Chars], Parts, Lexing).
 
 %% The parts read so far with the text run Chars, where it is not empty.
 with_text([], Parts) -> Parts;
 with_text(Chars, Parts) -> [unicode:characters_to_binary(lists:reverse(Chars)) | Parts].
 
-%% Report §2.5: a string between double quotes is a `string` token where it
-%% holds no hole, and an `interpolation` where it holds one.
+%% Report §2.5: a string between quotes is a `string` token where it holds
+%% no hole, and an `interpolation` where it holds one.
 quoted(Position, []) -> {string, Position, <<>>};
 quoted(Position, [Text]) when is_binary(Text) -> {string, Position, Text};
 quoted(Position, Parts) -> {interpolation, Position, Parts}.
@@ -595,37 +601,28 @@ raw_body([$\n | Rest], Line, _Column, StartLine, StartColumn, Acc) ->
 raw_body([Char | Rest], Line, Column, StartLine, StartColumn, Acc) ->
     raw_body(Rest, Line, Column + 1, StartLine, StartColumn, [Char | Acc]).
 
+%% Report §2.5: a character literal after its `$`, which stands at Column:
+%% the code point, the rest, and the column after the literal. It holds one
+%% character or escape and has no closing quote, so a space or a quote after
+%% the `$` is the character; more input finishes no `$` that has none.
 char_body([$\\ | Rest], Line, Column) ->
     {Char, Rest1, Length} = escape(Rest, Line, Column + 1),
-    closed_char(Char, Rest1, Line, Column, Column + 2 + Length);
-char_body([$' | _], Line, Column) ->
-    error_at(Line, Column, 'empty-character', "empty character literal");
-char_body([Char | _], Line, Column) when Char =:= $\n; Char =:= $\r ->
-    error_at(Line, Column, 'line-break-in-literal', "a line break in a character literal",
-             "use `'\\n'`");
-char_body([Char | Rest], Line, Column) ->
-    closed_char(Char, Rest, Line, Column, Column + 2);
-char_body([], Line, Column) ->
-    error_at(Line, Column, 'unclosed-delimiter', "the character literal never closes").
+    {Char, Rest1, Column + 2 + Length};
+char_body([Char | Rest], _Line, Column) when Char =/= $\n, Char =/= $\r ->
+    {Char, Rest, Column + 2};
+char_body(_, Line, Column) ->
+    error_at(Line, Column, 'empty-character', "`$` needs a character after it").
 
-closed_char(Char, [$' | Rest], _Line, _StartColumn, QuoteColumn) ->
-    {Char, Rest, QuoteColumn + 1};
-closed_char(_Char, Rest, Line, StartColumn, _QuoteColumn) ->
-    case is_closed_on_line(Rest) of
-        true -> error_at(Line, StartColumn, 'multi-character-literal',
-                         "a character literal holds one code point",
-                         "a string is written between double quotes");
-        false -> error_at(Line, StartColumn, 'unclosed-delimiter',
-                          "the character literal never closes")
-    end.
-
-%% Whether a quote closes a char literal later on its line, past more than
-%% one code point.
-is_closed_on_line([$' | _]) -> true;
-is_closed_on_line([$\\, Char | Rest]) when Char =/= $\n, Char =/= $\r -> is_closed_on_line(Rest);
-is_closed_on_line([Char | _]) when Char =:= $\n; Char =:= $\r -> false;
-is_closed_on_line([_ | Rest]) -> is_closed_on_line(Rest);
-is_closed_on_line([]) -> false.
+%% Report §2.5: nothing word-like directly after a character literal, so
+%% that `$ab` is not read as `$a` and `b`.
+refuse_word_after_character([Next | _], Line, Column) ->
+    case is_word_char(Next) of
+        true -> error_at(Line, Column, 'letter-after-character',
+                         [$`, Next, $`] ++ " cannot follow a character literal directly");
+        false -> ok
+    end;
+refuse_word_after_character([], _, _) ->
+    ok.
 
 %% After the backslash: the code point, the rest, and the characters the
 %% escape took after the backslash.
@@ -737,8 +734,9 @@ error_at(Line, Column, ErrorCode, Message, Help) ->
     throw({lex_error, Diagnostic#diagnostic{help = Help}}).
 
 %% Report §11.2, §2.5: a raw string and a block comment may span lines, so
-%% more input can finish one, and the diagnostic says so; a string or a
-%% char literal may not, and an unfinished one is an error whatever follows.
+%% more input can finish one, and the diagnostic says so; a string between
+%% quotes and a character literal may not, and an unfinished one is an error
+%% whatever follows.
 -spec unfinished_at(pos_integer(), pos_integer(), ern_error_code:code(), string()) ->
           no_return().
 unfinished_at(Line, Column, ErrorCode, Message) ->

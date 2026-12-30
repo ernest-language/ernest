@@ -54,15 +54,15 @@ builtin_types() ->
       """/utf8>>},
      {'Char', 0,
       <<"""
-      One Unicode scalar value, written `'a'`. A letter as a reader sees it may
+      One Unicode scalar value, written `$a`. A letter as a reader sees it may
       be several, a letter and its accent; `String.graphemes` gives those
       whole.
 
       ### Examples
 
       ```ernest
-      Char.toUpper('a')
-      // => 'A'
+      Char.toUpper($a)
+      // => $A
       ```
       """/utf8>>},
      {'String', 0,

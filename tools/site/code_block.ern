@@ -750,7 +750,7 @@ fn isBefore(at : Position, until : Position) : Bool =
     at.line < until.line || at.line == until.line && at.column < until.column
 
 fn advanced(at : Position, char : Char) : Position =
-    if char == '\n' then
+    if char == $\n then
         Position(line = at.line + 1, column = 1)
     else
         Position(line = at.line, column = at.column + 1)

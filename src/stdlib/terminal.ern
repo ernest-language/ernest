@@ -51,16 +51,16 @@ export type Size = Size(rows : Int, columns : Int)
 /// interrupt, a paste, or a new size (report §12.1).
 ///
 /// A key the terminal sends as one character, a control character among them,
-/// is `Key` of that character. Enter is `Key('\r')`, or `Key('\n')` where the
-/// terminal sends a line feed. Backspace is `Key('\u{7f}')` or `Key('\u{8}')`,
-/// and Tab is `Key('\t')`. An escape sequence the runtime does not name arrives
+/// is `Key` of that character. Enter is `Key($\r)`, or `Key($\n)` where the
+/// terminal sends a line feed. Backspace is `Key($\u{7f})` or `Key($\u{8})`,
+/// and Tab is `Key($\t)`. An escape sequence the runtime does not name arrives
 /// as `Escape` and the characters after it.
 ///
 /// ### Examples
 ///
 /// ```ernest
-/// match Terminal.Key('\r') {
-///     Terminal.Key('\r') or Terminal.Key('\n') -> "enter"
+/// match Terminal.Key($\r) {
+///     Terminal.Key($\r) or Terminal.Key($\n) -> "enter"
 ///   | Terminal.Key(char) -> String.fromList([char])
 ///   | _ -> "other"
 /// }

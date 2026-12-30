@@ -182,8 +182,8 @@ fn decode(line : String) : String =
 
 fn undo(rest : List(Char), acc : List(Char)) : List(Char) =
     match rest {
-        '\\' :: 'n' :: more -> undo(more, '\n' :: acc)
-      | '\\' :: '\\' :: more -> undo(more, '\\' :: acc)
+        $\\ :: $n :: more -> undo(more, $\n :: acc)
+      | $\\ :: $\\ :: more -> undo(more, $\\ :: acc)
       | char :: more -> undo(more, char :: acc)
       | [] -> acc
     }

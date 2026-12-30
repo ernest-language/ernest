@@ -90,15 +90,15 @@ fn lex(chars : List(Char), index : Int, acc : List(Token)) : Either(LexError, Li
     match chars {
         [] ->
             Right(List.reverse(acc))
-      | ' ' :: rest ->
+      | $  :: rest ->
             lex(rest, index + 1, acc)
-      | '(' :: rest ->
+      | $( :: rest ->
             lex(rest, index + 1, OpenParen :: acc)
-      | ')' :: rest ->
+      | $) :: rest ->
             lex(rest, index + 1, CloseParen :: acc)
-      | '=' :: rest ->
+      | $= :: rest ->
             lex(rest, index + 1, Equals :: acc)
-      | '-' :: '>' :: rest ->
+      | $- :: $> :: rest ->
             lex(rest, index + 2, Arrow :: acc)
       | char :: _ when Char.isAsciiDigit(char) -> {
             let #(digits, rest) = List.splitWhile(chars, Char.isAsciiDigit);
@@ -116,7 +116,7 @@ fn lex(chars : List(Char), index : Int, acc : List(Token)) : Either(LexError, Li
             };
             lex(rest, index + List.size(word), token :: acc)
         }
-      | char :: rest when List.contains(['+', '-', '*', '/'], char) ->
+      | char :: rest when List.contains([$+, $-, $*, $/], char) ->
             lex(rest, index + 1, Operator(char) :: acc)
       | char :: _ ->
             Left(BadChar(=char, =index))
@@ -152,10 +152,10 @@ fn parseExpression(tokens : List(Token)) : Parsed =
     }
 
 fn parseSum(tokens : List(Token)) : Parsed =
-    leftAssociative(tokens, ['+', '-'], parseProduct)
+    leftAssociative(tokens, [$+, $-], parseProduct)
 
 fn parseProduct(tokens : List(Token)) : Parsed =
-    leftAssociative(tokens, ['*', '/'], parseApplication)
+    leftAssociative(tokens, [$*, $/], parseApplication)
 
 // A run of what `next` parses, joined by the operators named from the left,
 // `1 - 2 - 3` as `(1 - 2) - 3`.
@@ -252,11 +252,11 @@ fn arithmetic(operator : Char, left : Value, right : Value) : Either(EvalError, 
     match #(left, right) {
         #(Integer(first), Integer(second)) ->
             match operator {
-                '+' ->
+                $+ ->
                     Right(Integer(first + second))
-              | '-' ->
+              | $- ->
                     Right(Integer(first - second))
-              | '*' ->
+              | $* ->
                     Right(Integer(first * second))
               | _ ->
                     match Int.div(first, second) {

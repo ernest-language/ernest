@@ -32,7 +32,7 @@ fn keyOf(chars : List(Char)) : Either(String, #(String, List(Char))) = {
 
 fn expectEquals(chars : List(Char), line : String) : Either(String, List(Char)) =
     match chars {
-        '=' :: rest -> Right(rest)
+        $= :: rest -> Right(rest)
       | _ -> Left("expected =: \{line}")
     }
 

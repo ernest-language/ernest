@@ -1062,7 +1062,7 @@ fn beginsOther(line : Line, place : Place) : Bool =
 // text loses the spaces and tabs at its ends, and keeps other white space,
 // as CommonMark 0.31 has an ATX heading (report Appendix G.2).
 fn atx(line : String) : Option(Block) = {
-    let #(marks, rest) = List.splitWhile(String.toList(line), fn(char) = char == '#');
+    let #(marks, rest) = List.splitWhile(String.toList(line), fn(char) = char == $#);
     let level = List.size(marks);
     let text = String.fromList(rest);
     if level < 1 || level > 6 then
@@ -1077,7 +1077,7 @@ fn atx(line : String) : Option(Block) = {
 
 fn withoutClosingMarks(text : String) : String = {
     let chars = List.reverse(String.toList(text));
-    let #(marks, rest) = List.splitWhile(chars, fn(char) = char == '#');
+    let #(marks, rest) = List.splitWhile(chars, fn(char) = char == $#);
     match #(marks, rest) {
         #([], _) ->
             text
@@ -1267,9 +1267,10 @@ fn underlineAt(line : Line, place : Place) : Int =
 fn underlineLevel(line : String) : Int = {
     let #(_, marks) = List.splitWhile(List.reverse(String.toList(line)), isSpaceOrTab);
     match marks {
-        char :: rest when (char == '=' || char == '-')
-            && List.all(rest, fn(other) = other == char) -> if char == '=' then 1 else 2
-      | _ -> 0
+        char :: rest when (char == $= || char == $-) && List.all(rest, fn(other) = other == char) ->
+            if char == $= then 1 else 2
+      | _ ->
+            0
     }
 }
 
@@ -1309,7 +1310,7 @@ fn isBlank(line : String) : Bool =
     List.all(String.toList(line), isSpaceOrTab)
 
 fn isSpaceOrTab(char : Char) : Bool =
-    char == ' ' || char == '\t'
+    char == $  || char == $\t
 
 // A line's structure is read by code point, as CommonMark 0.31 reads it,
 // and not by grapheme, of which a space and a combining mark after it are
@@ -1327,10 +1328,10 @@ fn holds(text : String, part : String) : Bool =
 // (report Appendix G.2).
 fn fenceOf(line : String) : Option(#(Int, String)) =
     match String.toList(line) {
-        mark :: _ when mark == '`' || mark == '~' -> {
+        mark :: _ when mark == $` || mark == $~ -> {
             let #(marks, rest) = List.splitWhile(String.toList(line), fn(char) = char == mark);
             let info = strippedText(String.fromList(rest));
-            if List.size(marks) < 3 || (mark == '`' && holds(info, "`")) then
+            if List.size(marks) < 3 || (mark == $` && holds(info, "`")) then
                 None
             else
                 Some(#(List.size(marks), info))
@@ -1446,7 +1447,7 @@ fn closingMark(line : String) : Option(String) =
     else if begins(line, "<![CDATA[") then
         Some("]]>")
     else match String.toList(line) {
-        '<' :: '!' :: letter :: _ when Char.isAsciiLetter(letter) -> Some(">")
+        $< :: $! :: letter :: _ when Char.isAsciiLetter(letter) -> Some(">")
       | _ -> None
     }
 
@@ -1550,12 +1551,12 @@ fn fitted(row : TableRow, count : Int) : TableRow =
 fn cellTexts(line : String) : List(String) = {
     let chars = stripped(String.toList(line));
     let opened = match chars {
-        '|' :: rest -> rest
+        $| :: rest -> rest
       | _ -> chars
     };
     let closed = match List.reverse(opened) {
-        '|' :: '\\' :: _ -> opened
-      | '|' :: before -> List.reverse(before)
+        $| :: $\\ :: _ -> opened
+      | $| :: before -> List.reverse(before)
       | _ -> opened
     };
     List.map(pipeSeparated(closed, [], []), strippedText)
@@ -1567,8 +1568,8 @@ fn cellTexts(line : String) : List(String) = {
 fn pipeSeparated(chars : List(Char), current : List(Char), acc : List(String)) : List(String) =
     match chars {
         [] -> List.reverse(String.fromList(List.reverse(current)) :: acc)
-      | '\\' :: '|' :: rest -> pipeSeparated(rest, '|' :: current, acc)
-      | '|' :: rest -> pipeSeparated(rest, [], String.fromList(List.reverse(current)) :: acc)
+      | $\\ :: $| :: rest -> pipeSeparated(rest, $| :: current, acc)
+      | $| :: rest -> pipeSeparated(rest, [], String.fromList(List.reverse(current)) :: acc)
       | char :: rest -> pipeSeparated(rest, char :: current, acc)
     }
 
@@ -1586,7 +1587,7 @@ fn alignmentOf(cell : String) : Option(Alignment) = {
     let right = String.endsWith(cell, ":");
     let dashes =
         String.slice(cell, if left then 1 else 0, String.size(cell) - (if right then 1 else 0));
-    if String.isEmpty(dashes) || !List.all(String.toList(dashes), fn(char) = char == '-') then
+    if String.isEmpty(dashes) || !List.all(String.toList(dashes), fn(char) = char == $-) then
         None
     else if left && right then
         Some(Centered)
@@ -2987,7 +2988,7 @@ fn partedPiece(piece : Piece) : List(#(Bool, Piece)) =
     else
         List.map(parted(String.toList(piece.text), [], []),
                  fn(chars) =
-                     #(List.contains(chars, ' '), Piece(..piece, text = String.fromList(chars))))
+                     #(List.contains(chars, $ ), Piece(..piece, text = String.fromList(chars))))
 
 // The characters in runs of spaces and runs of other characters,
 // alternately, in order.
@@ -2997,7 +2998,7 @@ fn parted(chars : List(Char), current : List(Char), acc : List(List(Char))) : Li
             List.reverse(if current == [] then acc else List.reverse(current) :: acc)
       | char :: rest ->
             match current {
-                previous :: _ when (previous == ' ') != (char == ' ') ->
+                previous :: _ when (previous == $ ) != (char == $ ) ->
                     parted(rest, [char], List.reverse(current) :: acc)
               | _ ->
                     parted(rest, char :: current, acc)
@@ -3286,14 +3287,14 @@ fn escaped(text : String) : String =
 
 fn escapedChar(char : Char) : String =
     match char {
-        '\\' -> "\\(rs"
-      | '-' -> "\\-"
-      | '\'' -> "\\(aq"
-      | '`' -> "\\(ga"
-      | '"' -> "\\(dq"
-      | '~' -> "\\(ti"
-      | '^' -> "\\(ha"
-      | '\n' -> " "
+        $\\ -> "\\(rs"
+      | $- -> "\\-"
+      | $' -> "\\(aq"
+      | $` -> "\\(ga"
+      | $" -> "\\(dq"
+      | $~ -> "\\(ti"
+      | $^ -> "\\(ha"
+      | $\n -> " "
       | other -> Char.toString(other)
     }
 

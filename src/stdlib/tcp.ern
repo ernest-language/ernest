@@ -367,7 +367,7 @@ fn refusedHost(host : String, flaw : String) : Either(Io.Error, a) = {
 // address. And the host's own reader of addresses does not take it for one,
 // so that the two readings cannot part.
 fn isName(host : String) : Bool =
-    List.all(String.toList(host), fn(char) = isVisible(char) && char != ':' && char != '%')
+    List.all(String.toList(host), fn(char) = isVisible(char) && char != $: && char != $%)
         && !hasNumericLastLabel(host)
         && !isLaxAddress(host)
 
@@ -380,7 +380,7 @@ fn isVisible(char : Char) : Bool = {
 // operator who is to write another reads it.
 fn hostFlaw(host : String) : String =
     match List.find(String.toList(host), fn(char) = !isVisible(char)) {
-        Some(' ') ->
+        Some($ ) ->
             "holds a space"
       | Some(char) ->
             invisible(char)
@@ -1044,7 +1044,7 @@ export fn local(socket : Address(SocketMsg)) : Either(Io.Error, Endpoint) =
 ///
 /// since 0.11.0
 export fn ipAddress(text : String) : Option(Bytes) =
-    if List.any(String.toList(text), fn(char) = List.contains(['%', '+', '-'], char))
+    if List.any(String.toList(text), fn(char) = List.contains([$%, $+, $-], char))
         || hasLeadingZero(text) then
         None
     else

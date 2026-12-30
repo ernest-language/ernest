@@ -79,7 +79,7 @@ fn read(name : String) : Either(String, Counts) = {
 // `Char`s, since a search of the text finds none inside a carriage return
 // and a line feed, which are one grapheme (report Appendix E.5).
 fn measured(text : String, size : Int) : Counts =
-    Counts(lines = List.size(List.filter(String.toList(text), fn(char) = char == '\n')),
+    Counts(lines = List.size(List.filter(String.toList(text), fn(char) = char == $\n)),
            words = List.size(String.words(text)),
            bytes = size)
 

@@ -42,8 +42,7 @@ fn isSource(line : String) : Bool =
     match String.splitOnce(line, "|") {
         Some(#(gutter, _)) ->
             !String.isEmpty(gutter)
-                && List.all(String.toList(gutter),
-                            fn(char) = char == ' ' || Char.isAsciiDigit(char))
+                && List.all(String.toList(gutter), fn(char) = char == $  || Char.isAsciiDigit(char))
       | None ->
             line == "..."
     }

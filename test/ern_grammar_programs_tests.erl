@@ -442,12 +442,13 @@ spellings(int) ->
 spellings(float) ->
     ["1.5", "0.0", "2.5e3", "1e10", "3.141_592", "1.0E-9"];
 spellings(char) ->
-    ["'a'", "'\\n'", "'\\''", "'\\u{1F600}'", "'\x{e9}'", "'\"'"];
+    ["$a", "$\\n", "$\\'", "$\\u{1F600}", "$\x{e9}", "$\"", "$'", "$ ", "$)"];
 spellings(string) ->
-    ["\"\"", "\"hi\"", "\"a\\tb\"", "\"\\u{41}\"", "`raw\\d`", "\"\x{e9}\"", "\"'\""];
+    ["\"\"", "\"hi\"", "\"a\\tb\"", "\"\\u{41}\"", "`raw\\d`", "\"\x{e9}\"", "\"'\"",
+     "''", "'hi'", "'say \"hi\"'", "'a\\'b'"];
 spellings(interpolation) ->
     ["\"\\{x}\"", "\"a \\{x} b\"", "\"\\{T.y}\\{x.z.w}\"", "\"\\t\\{Foo.B2.go}\\u{41}\"",
-     "\"\\{_x}\x{e9}\""].
+     "\"\\{_x}\x{e9}\"", "'a \\{x} \"b\"'"].
 
 %% The tokens as source text, whitespace between each two: mostly a
 %% space, sometimes a line break, a blank line or a tab, none of which

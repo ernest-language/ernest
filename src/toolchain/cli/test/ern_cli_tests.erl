@@ -6627,8 +6627,8 @@ failure_says_where_test() ->
           "//! ```\n"
           "//!\n"
           "//! ```ernest\n"
-          "//! 'a'\n"
-          "//! // => 'b'\n"
+          "//! $a\n"
+          "//! // => $b\n"
           "//! ```\n"
           "\n"
           "let lists = Test.Case(name = \"lists\", run = fn() = Test.equal([1, 2], [1, 2, 3]))\n"
@@ -6645,7 +6645,7 @@ failure_says_where_test() ->
                    "differing at character 4\n"
                    "module Marks example 2: failed: expected 123, got 12, "
                    "differing at character 3\n"
-                   "module Marks example 3: failed: expected 'b', got 'a'\n"
+                   "module Marks example 3: failed: expected $b, got $a\n"
                    "6 cases, 6 failed\n">>,
                  captured()).
 
@@ -6663,7 +6663,7 @@ equal_names_the_element_test() ->
           "\n"
           "let several =\n"
           "    Test.Case(name = \"several\",\n"
-          "              run = fn() = Test.equal(#(1, \"odd\", 'c'), #(1, \"even\", 'd')))\n"
+          "              run = fn() = Test.equal(#(1, \"odd\", $c), #(1, \"even\", $d)))\n"
           "\n"
           "let long =\n"
           "    Test.Case(name = \"long\",\n"
@@ -10542,8 +10542,10 @@ case_text_on_a_node() ->
     Node = filename:join(Dir, "node"),
     ?assertEqual(0, ern_err(["config", "--config-dir", Node])),
     [begin
-         Said = os:cmd("bin/ern test --config-dir " ++ Node ++ " --case '" ++ Text ++ "' " ++ Dir
-                       ++ "/build 2>&1; echo $?"),
+         %% `cat` reads until the helper that holds the node's lock, which
+         %% keeps the node's standard error, has removed the file and ended
+         Said = os:cmd("{ bin/ern test --config-dir " ++ Node ++ " --case '" ++ Text ++ "' " ++ Dir
+                       ++ "/build 2>&1; echo $?; } | cat"),
          ?assertEqual({Text, Expected}, {Text, Said}),
          ?assertNot(filelib:is_file(filename:join(Node, "ernest.pid")))
      end || {Text, Expected} <-
@@ -11887,18 +11889,20 @@ built(Source) ->
     write(Dir, "a.ern", unicode:characters_to_binary(Source)),
     said(["build", "--build-root", Dir ++ "/build", Dir]).
 
-%% report §2.5, §11.5: a character literal the input ends inside never
-%% closes, and one that a quote closes later on its line, past an escaped
-%% quote, holds more than one code point
+%% report §2.5, §11.5: a `$` that no character follows on its line is
+%% refused at the `$`, and a letter directly after a character literal at
+%% the letter, neither with a help
 character_literal_errors_test() ->
-    {1, Ended} = built("export fn f() : Char = '"),
+    {1, Empty} = built("export fn f() : Char = $\n"),
     ?assertMatch({_, _},
-                 binary:match(Ended, <<":1:24: [unclosed-delimiter] the character literal never"
-                                       " closes\n">>)),
-    {1, Long} = built("export fn f() : Char = 'a\\'b'\n"),
+                 binary:match(Empty, <<":1:24: [empty-character] `$` needs a character"
+                                       " after it\n">>)),
+    ?assertEqual(nomatch, binary:match(Empty, <<"help:">>)),
+    {1, Long} = built("export fn f() : Char = $'b\n"),
     ?assertMatch({_, _},
-                 binary:match(Long, <<":1:24: [multi-character-literal] a character literal holds"
-                                      " one code point\n">>)).
+                 binary:match(Long, <<":1:26: [letter-after-character] `b` cannot follow a"
+                                      " character literal directly\n">>)),
+    ?assertEqual(nomatch, binary:match(Long, <<"help:">>)).
 
 %% report §11.5: an excerpt draws DEL as its picture and a C1 control as
 %% U+FFFD, one column each, and the caret stands under it

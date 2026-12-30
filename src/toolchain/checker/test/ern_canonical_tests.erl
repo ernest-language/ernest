@@ -97,7 +97,9 @@ literal_hashes_test() ->
                  "25b3d80add00cd5dc9027fd7183efd34257d6e236dbb7e2083486d492d3644a6"},
                 {"fn f() : String = \"hé\"",
                  "518d81c4e3b35d135cc34ada08791f9e6cd5bada3386f95e87485ebdb43a41ac"},
-                {"fn f() : Char = 'é'",
+                {"fn f() : String = 'hé'",
+                 "518d81c4e3b35d135cc34ada08791f9e6cd5bada3386f95e87485ebdb43a41ac"},
+                {"fn f() : Char = $é",
                  "c7cad619f89dfc56f15a2be381fa450986e8179b8577ad184baa7ea8309fa65f"}],
     [?assertEqual({Text, list_to_binary(Hex)},
                   {Text, binary:encode_hex(hash(Text, f), lowercase)})
@@ -228,7 +230,7 @@ string_segment_form_test() ->
                    ++ Expression ++ ">> }\n"
            end,
     Strings = Text("\"aé\":utf8", "\"\":utf8, 1, \"b\\u{1F600}\":utf16-little"),
-    Characters = Text("'a':utf8, 'é':utf8", "1, 'b':utf16-little, '\\u{1F600}':utf16-little"),
+    Characters = Text("$a:utf8, $é:utf8", "1, $b:utf16-little, $\\u{1F600}:utf16-little"),
     Segment = fun(Kind, Endian, Char) ->
                   {segment, Kind, none, 1, Endian, unsigned, {literal, char, Char}}
               end,
@@ -813,7 +815,17 @@ changed_literal_test() ->
     ?assertNotEqual(hash("fn f() : Int = 1", f), hash("fn f() : Int = 2", f)),
     ?assertNotEqual(hash("fn f() : String = \"a\"", f), hash("fn f() : String = \"b\"", f)),
     %% a character is not the integer of its code point
-    ?assertNotEqual(form("fn f() : Char = 'a'", f), form("fn f() : Int = 97", f)).
+    ?assertNotEqual(form("fn f() : Char = $a", f), form("fn f() : Int = 97", f)).
+
+%% report §2.5, §8.7: a string between single quotes is the literal it is
+%% between double quotes, so a definition hashes as one whichever stand in
+%% its expressions, its patterns and its interpolations
+either_quote_hashes_as_one_test() ->
+    Body = fun(Quote) ->
+                   lists:flatten(["fn f(s : String) : String = match s { ", Quote, "a\\n", Quote,
+                                  " -> ", Quote, "b \\{s}", Quote, " | _ -> ", Quote, Quote, " }"])
+           end,
+    ?assertEqual(hash(Body("\""), f), hash(Body("'"), f)).
 
 %% report §8.7: two hashes for one definition and one hash for two are what
 %% the hash guards against: one body under two names is two definitions,

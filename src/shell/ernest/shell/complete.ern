@@ -481,7 +481,7 @@ export fn wordAt(line : String, cursor : Int) : String = {
 // Report §2.3: a name's letters and digits are ASCII.
 fn inName(grapheme : String) : Bool =
     match String.toList(grapheme) {
-        ['.'] or ['_'] -> true
+        [$.] or [$_] -> true
       | [char] -> Char.isAsciiLetter(char) || Char.isAsciiDigit(char)
       | _ -> false
     }

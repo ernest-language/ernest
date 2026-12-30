@@ -336,8 +336,8 @@ export fn writeError(bytes : Bytes) : Unit =
 /// ### Examples
 ///
 /// ```ernest
-/// Io.show(#('a', Some([1, 2]), <<104, 105>>))
-/// // => "#('a', Some([1, 2]), <<104, 105>>)"
+/// Io.show(#($a, Some([1, 2]), <<104, 105>>))
+/// // => "#($a, Some([1, 2]), <<104, 105>>)"
 /// ```
 ///
 /// ```ernest

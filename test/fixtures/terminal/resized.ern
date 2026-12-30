@@ -24,7 +24,7 @@ export fn main() : Unit receiving Msg = {
 
 fn loop(signals : Foreign.Term) : Unit receiving Msg =
     receive {
-        Key(Terminal.Key('x')) -> {
+        Key(Terminal.Key($x)) -> {
             let first = self();
             let _ = spawn(fn() = subscribing(first));
             loop(signals)

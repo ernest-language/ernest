@@ -178,46 +178,30 @@ example.ern:1:39: [line-break-in-literal] a line break in a string literal
   | = help: use `\n`
 ```
 
-### `empty-character`: An empty character literal (§2.5)
+### `empty-character`: A character literal without its character (§2.5)
 
 ```ernest-rejected
-export fn blank() : Char = ''
+export fn blank() : Char = $
 ```
 
 ```console
 $ ern build example.ern
-example.ern:1:28: [empty-character] empty character literal
-1 | export fn blank() : Char = ''
+example.ern:1:28: [empty-character] `$` needs a character after it
+1 | export fn blank() : Char = $
   |                            ^
 ```
 
-### `line-break-in-literal`: A line break inside a character literal (§2.5)
+### `letter-after-character`: A letter directly after a character literal (§2.5)
 
 ```ernest-rejected
-export fn newline() : Char = '
-'
+export fn letter() : Char = $ab
 ```
 
 ```console
 $ ern build example.ern
-example.ern:1:30: [line-break-in-literal] a line break in a character literal
-1 | export fn newline() : Char = '
-  |                              ^
-  | = help: use `'\n'`
-```
-
-### `multi-character-literal`: A character literal of two characters (§2.5)
-
-```ernest-rejected
-export fn letter() : Char = 'ab'
-```
-
-```console
-$ ern build example.ern
-example.ern:1:29: [multi-character-literal] a character literal holds one code point
-1 | export fn letter() : Char = 'ab'
-  |                             ^
-  | = help: a string is written between double quotes
+example.ern:1:31: [letter-after-character] `b` cannot follow a character literal directly
+1 | export fn letter() : Char = $ab
+  |                               ^
 ```
 
 ### `malformed-unicode-escape`: A Unicode escape with no digit (§2.5)

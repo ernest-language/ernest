@@ -1015,7 +1015,7 @@ fn keyLoop(state : State, screen : Address(ScreenMsg)) : Unit receiving ShellMsg
 // Report §11.2: an input, which may have been typed while the one before it
 // ran and so waited for it.
 fn taking(state : State, screen : Address(ScreenMsg), line : String) : Unit receiving ShellMsg =
-    match String.trim(line) {
+    match Command.trimmed(line) {
         "" -> {
             prompt(screen);
             keyLoop(state, screen)
@@ -1236,7 +1236,7 @@ fn printLines(screen : Address(ScreenMsg), lines : List(String)) : Unit =
 // Report §11.2: a command line, trimmed as an input is, whose refusal
 // names what was typed as a fault's cause is written, in Ernest's escape.
 fn perform(state : State, screen : Address(ScreenMsg), input : String) : Next receiving ShellMsg =
-    match Command.parse(String.trim(input)) {
+    match Command.parse(Command.trimmed(input)) {
         Left(text) -> refuseCommand(state, screen, escaped(text))
       | Right(#(action, argument)) -> obey(state, screen, action, argument, argumentColumn(input))
     }
@@ -2192,7 +2192,7 @@ fn lineLoop(state : State, screen : Address(ScreenMsg)) : Unit receiving ShellMs
 fn takingLine(state : State, screen : Address(ScreenMsg), line : String) : Unit receiving ShellMsg =
     if String.isEmpty(String.trim(line)) then
         lineLoop(state, screen)
-    else match submit(state, screen, String.trim(moreLines(state, screen, line))) {
+    else match submit(state, screen, Command.trimmed(moreLines(state, screen, line))) {
         Leave -> leaveLines(state, screen)
       | Continue(state) -> lineLoop(state, screen)
     }

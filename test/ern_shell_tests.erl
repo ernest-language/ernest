@@ -1689,14 +1689,14 @@ prompt_shows_as_io_show() ->
                     "type Msg = Ping", "let a : Address(Msg) = self()",
                     "let none : Option(Int) = None", "let empty : List(Int) = []",
                     "let either : Either(String, Int) = Left(\"e\")"],
-    Values = ["42", "-7", "1.5", "-0.0", "1.0e100", "true", "'a'", "'\\n'", "\"a\\\"b\\n\"",
-              "<<1, 2, 255>>", "#(1, \"a\", 'c')", "[1, 2, 3]", "empty",
+    Values = ["42", "-7", "1.5", "-0.0", "1.0e100", "true", "$a", "$\\n", "$ ", "$'",
+              "\"a\\\"b\\n\"", "<<1, 2, 255>>", "#(1, \"a\", $c)", "[1, 2, 3]", "empty",
               "Set.fromList([3, 1, 2])", "Map.fromList([#(1, \"a\"), #(2, \"b\")])", "Some(1)",
               "none", "either", "Circle(3)", "Rect(width = 2, height = 3)", "Dot",
               "Node(left = Leaf, item = 1, right = Node(left = Leaf, item = 2, right = Leaf))",
               "fn(x : Int) = x + 1", "a", "Process.fromAddress(a)", "Foreign.term(1)",
               "Path(\"a/b\")", "Less", "OrderedSet.fromList([2, 1])",
-              "#(Some([Circle(1)]), Map.fromList([#(\"k\", Set.fromList(['x']))]))"],
+              "#(Some([Circle(1)]), Map.fromList([#(\"k\", Set.fromList([$x]))]))"],
     Inputs = [[Line, "\n"] || Line <- Declarations]
         ++ [[Value, "\nIo.println(Io.show(", Value, "))\n"] || Value <- Values],
     {0, Output} = line_session(Inputs),
@@ -3524,7 +3524,7 @@ keys_at_once() ->
          " let screen = own(\"Ernest.Shell.spawned:\"); atRest([reader, screen]);"
          " let before = work(reader) + work(screen); let _ = hold(reader);"
          " List.forEach(List.range(1, count), fn(_) = {"
-         " let _ = post(reader, Foreign.term(Key(Terminal.Key('a')))); Unit });"
+         " let _ = post(reader, Foreign.term(Key(Terminal.Key($a)))); Unit });"
          " let _ = release(reader); atRest([reader, screen]);"
          " #(count, work(reader) + work(screen) - before) }"],
     Declared = lists:append([[{send, hex(Line ++ "\r")}, {expect, Said}]
@@ -5621,6 +5621,8 @@ opening_test() ->
     ?assertEqual('None', ern_shell:opening(<<"\"(\" )">>)),
     ?assertEqual('None', ern_shell:opening(<<"\"a)">>)),
     ?assertEqual('None', ern_shell:opening(<<"')'">>)),
+    ?assertEqual('None', ern_shell:opening(<<"($)">>)),
+    ?assertEqual({'Some', 0}, ern_shell:opening(<<"($))">>)),
     ?assertEqual('None', ern_shell:opening(<<"g(1) // )">>)),
     ?assertEqual('None', ern_shell:opening(<<"/* ( */ )">>)).
 

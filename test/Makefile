@@ -256,7 +256,7 @@ prepare:
 pty: prepare
 	@../bin/ern build --source-root fixtures/pty --build-root build/pty fixtures/pty/pty.ern
 
-diagnostics: $(EBIN)/ern_guide_tests.beam $(EBIN)/ern_pty.beam
+diagnostics: $(EBIN)/ern_guide_tests.beam $(EBIN)/ern_pty.beam $(HELPERS)
 	erl -noshell $(CODE_PATH) -pa $(EBIN) -eval \
 	  'ern_guide_tests:write_diagnostics(), halt().'
 

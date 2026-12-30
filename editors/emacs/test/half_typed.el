@@ -21,6 +21,7 @@
     ("block.ern" . "kept")              ; an unclosed block comment
     ("brace.ern" . "4")                 ; a block whose } is missing
     ("clause.ern" . "8")                ; a match with no closing brace
+    ("character.ern" . "4")             ; lines a character literal ends, report §2.5
     ("comma.ern" . "22")                ; a constructor with a trailing comma
     ("comment.ern" . "0")               ; a comment before a closing brace
     ("comment_ends.ern" . "8")          ; a block comment that ends a call's line

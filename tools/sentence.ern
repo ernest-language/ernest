@@ -26,7 +26,7 @@ export fn codeMasked(inlines : List(Markdown.Inline)) : List(Markdown.Inline) =
         Markdown.CodeSpan(code) ->
             Markdown.CodeSpan(String.fromList(List.map(String.toList(code),
                                                        fn(char) =
-                                                           if isStop(char) then '_' else char)))
+                                                           if isStop(char) then $_ else char)))
       | Markdown.Emphasis(inner) ->
             Markdown.Emphasis(codeMasked(inner))
       | Markdown.Strong(inner) ->
@@ -38,7 +38,7 @@ export fn codeMasked(inlines : List(Markdown.Inline)) : List(Markdown.Inline) =
     })
 
 fn isStop(char : Char) : Bool =
-    char == '.' || char == '?' || char == '!'
+    char == $. || char == $? || char == $!
 
 //
 // Tests

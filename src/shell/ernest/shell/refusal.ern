@@ -50,7 +50,7 @@ fn controlFreeChar(char : Char) : String =
 /// the shell's line of a fault's cause or of what was typed as Ernest's
 /// `\u{202E}`.
 export fn isEscaped(char : Char) : Bool =
-    Char.isControl(char) || Char.isFormat(char) || char == '\u{2028}' || char == '\u{2029}'
+    Char.isControl(char) || Char.isFormat(char) || char == $\u{2028} || char == $\u{2029}
 
 /// Report §2.1: a bidirectional control, U+061C, U+200E, U+200F, U+202A to
 /// U+202E and U+2066 to U+2069, or a line or a paragraph separator, U+2028
@@ -58,13 +58,13 @@ export fn isEscaped(char : Char) : Bool =
 /// U+FFFD where one is typed (§11.2). Any other format character is drawn,
 /// so that an emoji joined by U+200D stays one picture.
 export fn isBidirectionalOrSeparator(char : Char) : Bool =
-    char == '\u{61C}'
-        || char == '\u{200E}'
-        || char == '\u{200F}'
-        || char == '\u{2028}'
-        || char == '\u{2029}'
-        || char >= '\u{202A}' && char <= '\u{202E}'
-        || char >= '\u{2066}' && char <= '\u{2069}'
+    char == $\u{61C}
+        || char == $\u{200E}
+        || char == $\u{200F}
+        || char == $\u{2028}
+        || char == $\u{2029}
+        || char >= $\u{202A} && char <= $\u{202E}
+        || char >= $\u{2066} && char <= $\u{2069}
 
 // One byte as `\xHH`, its digits in upper case, as §11 writes them.
 fn hexByte(byte : Int) : String =

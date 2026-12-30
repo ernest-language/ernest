@@ -138,7 +138,7 @@ export fn String.compare(left : String, right : String) : Ordering =
 /// ```ernest
 /// #(String.contains("\r\n", "\n"),
 ///   String.contains("\r\n", "\r"),
-///   List.contains(String.toList("\r\n"), '\r'))
+///   List.contains(String.toList("\r\n"), $\r))
 /// // => #(true, false, true)
 /// ```
 export fn contains(text : String, part : String) : Bool =

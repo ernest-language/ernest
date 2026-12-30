@@ -12,8 +12,9 @@
 %% form but a bitstring and a literal of another type than Int,
 %% constructors positional and named, records with selection and update,
 %% tuples, lists, lambdas, helper functions, structural recursion, and the
-%% operations of Int and String with a few of List and Option; each prints
-%% `Io.show` of its value. The processes, a few shapes around
+%% operations of Int and String with a few of List and Option; a string
+%% stands between either quote, and a character may be a space, a quote or
+%% a bracket; each prints `Io.show` of its value. The processes, a few shapes around
 %% the same expressions: a worker that sends its value back, a server that
 %% answers a call, a receive that times out, and a receive that nothing
 %% will answer, a deadlock.
@@ -377,6 +378,7 @@ changed(Expression, Target, Seen) ->
 %% annotation of another type, a field no record has.
 mutations({int, _}) -> [{string, <<"x">>}, {bool, true}];
 mutations({string, _}) -> [{int, 1}];
+mutations({char, _}) -> [{string, <<"x">>}];
 mutations({bool, _}) -> [{int, 0}, {string, <<"x">>}];
 mutations(unit) -> [{int, 0}];
 mutations({var, Name}) -> [{var, Name ++ "unbound"}];
@@ -415,6 +417,7 @@ other_operator(_) -> '&&'.
 %% A type other than Type.
 other_type(int) -> string;
 other_type(string) -> int;
+other_type(char) -> string;
 other_type(bool) -> int;
 other_type(unit) -> int;
 other_type(shape) -> point;
@@ -562,9 +565,9 @@ first([First | _] = Failures) -> [First#{failures => length(Failures)}].
 %% Types
 %%
 
-%% Int, String, Bool, Unit, List(t), Option(t), #(t, u), Shape, Point,
+%% Int, String, Bool, Char, Unit, List(t), Option(t), #(t, u), Shape, Point,
 %% Box(t): a base type, or one built of them to a depth.
-base_type() -> pick([int, int, string, bool]).
+base_type() -> pick([int, int, string, bool, char]).
 
 any_type(0) ->
     base_type();
@@ -583,6 +586,7 @@ any_type(Depth) ->
 type_text(int) -> "Int";
 type_text(string) -> "String";
 type_text(bool) -> "Bool";
+type_text(char) -> "Char";
 type_text(unit) -> "Unit";
 type_text(shape) -> "Shape";
 type_text(point) -> "Point";
@@ -627,7 +631,8 @@ own_forms(int) ->
 own_forms(bool) ->
     [{comparison, 3}, {logic, 2}, {'not', 1}, {is_empty, 1}, {is_some, 1}, {contains, 1}];
 own_forms(string) ->
-    [{concat, 3}, {to_string, 2}, {to_upper, 1}, {repeat, 1}, {select_box, 1}];
+    [{concat, 3}, {to_string, 2}, {to_upper, 1}, {repeat, 1}, {select_box, 1},
+     {char_to_string, 1}];
 own_forms({list, int}) ->
     [{range, 1} | own_forms({list, any})];
 own_forms({list, _}) ->
@@ -778,10 +783,11 @@ form(select_point, int, Scope, Depth) ->
 form(select_box, Type, Scope, Depth) ->
     {select, generate({box, Type}, Scope, Depth), item};
 form(comparison, bool, Scope, Depth) ->
-    Operand = pick([int, int, string, bool]),
+    Operand = pick([int, int, string, bool, char]),
     Operator = case Operand of
                    int -> pick(['<', '<=', '>', '>=', '==', '!=']);
                    string -> pick(['<', '==', '!=']);
+                   char -> pick(['<', '<=', '>', '>=', '==', '!=']);
                    bool -> pick(['<', '<=', '>', '>=', '==', '!='])
                end,
     {binop, Operator, generate(Operand, Scope, Depth), generate(Operand, Scope, Depth)};
@@ -800,6 +806,8 @@ form(concat, string, Scope, Depth) ->
     {binop, '<>', generate(string, Scope, Depth), generate(string, Scope, Depth)};
 form(to_string, string, Scope, Depth) ->
     {call, {qualified, "Int.toString"}, [generate(int, Scope, Depth)]};
+form(char_to_string, string, Scope, Depth) ->
+    {call, {qualified, "Char.toString"}, [generate(char, Scope, Depth)]};
 form(to_upper, string, Scope, Depth) ->
     {call, {qualified, "String.toUpper"}, [generate(string, Scope, Depth)]};
 form(repeat, string, Scope, Depth) ->
@@ -905,7 +913,8 @@ literal(Type, Scope) ->
 literal(int, _, _) ->
     {int, pick([0, 1, 2, 7, -3, rand:uniform(201) - 101, rand:uniform(1 bsl 70)])};
 literal(string, _, _) ->
-    {string, list_to_binary([pick("ab yz09") || _ <- lists:seq(1, rand:uniform(5) - 1)])};
+    {string, list_to_binary([pick("ab yz09'\"") || _ <- lists:seq(1, rand:uniform(5) - 1)])};
+literal(char, _, _) -> {char, pick("azAZ09_ '\"`\\$)}/")};
 literal(bool, _, _) -> {bool, pick([true, false])};
 literal(unit, _, _) -> unit;
 literal({list, Element}, Scope, Depth) ->
@@ -935,6 +944,10 @@ fresh(Prefix) ->
 pick(Choices) ->
     lists:nth(rand:uniform(length(Choices)), Choices).
 
+%% One of Choices, the same for the same Value.
+pick_by(Value, Choices) ->
+    lists:nth(erlang:phash2(Value, length(Choices)) + 1, Choices).
+
 shuffle(List) ->
     [Element || {_, Element} <- lists:sort([{rand:uniform(), Element} || Element <- List])].
 
@@ -951,7 +964,16 @@ params_text(Params) ->
 
 expression_text({int, Int}) when Int >= 0 -> integer_to_list(Int);
 expression_text({int, Int}) -> ["(-", integer_to_list(-Int), ")"];
-expression_text({string, Text}) -> [$", Text, $"];
+expression_text({string, Text}) ->
+    %% report §2.5: between either quote, which its text decides, so that a
+    %% program has one text
+    Quote = pick_by(Text, [$", $']),
+    [Quote, [case Char of
+                 Quote -> [$\\, Quote];
+                 _ -> Char
+             end || <<Char>> <= Text], Quote];
+expression_text({char, $\\}) -> "$\\\\";
+expression_text({char, Char}) -> [$$, Char];
 expression_text({bool, Bool}) -> atom_to_list(Bool);
 expression_text(unit) -> "Unit";
 expression_text({var, Name}) -> Name;
@@ -1025,12 +1047,13 @@ pattern_text({alternatives_pattern, Patterns}) ->
 
 %%
 %% The interpreter: the program's value by the report's rules, a value an
-%% Erlang term, a constructor `{con, Name, Fields}` and a closure
-%% `{closure, Params, Body, Env}`; a fault thrown as `{fault, Cause}`
+%% Erlang term, a constructor `{con, Name, Fields}`, a character `{char,
+%% Char}` and a closure `{closure, Params, Body, Env}`; a fault thrown as `{fault, Cause}`
 %%
 
 evaluate({int, Int}, _, _) -> Int;
 evaluate({string, Text}, _, _) -> Text;
+evaluate({char, Char}, _, _) -> {char, Char};
 evaluate({bool, Bool}, _, _) -> Bool;
 evaluate(unit, _, _) -> unit;
 evaluate({var, Name}, Env, _) -> maps:get(Name, Env);
@@ -1185,6 +1208,7 @@ library("String.contains", [Text, Part], _) ->
     Part =:= <<>> orelse binary:match(Text, Part) =/= nomatch;
 library("String.toUpper", [Text], _) -> string:uppercase(Text);
 library("String.repeat", [Text, Count], _) -> binary:copy(Text, max(Count, 0));
+library("Char.toString", [{char, Char}], _) -> <<Char>>;
 library("Int.toString", [Int], _) -> integer_to_binary(Int);
 library("Int.abs", [Int], _) -> abs(Int);
 library("Int.min", [First, Second], _) -> min(First, Second);
@@ -1192,7 +1216,10 @@ library("Int.max", [First, Second], _) -> max(First, Second).
 
 %% What `Io.show` writes for a value (Appendix E.1).
 show(Int) when is_integer(Int) -> integer_to_binary(Int);
-show(Text) when is_binary(Text) -> <<$", Text/binary, $">>;
+show(Text) when is_binary(Text) ->
+    iolist_to_binary([$", string:replace(Text, "\"", "\\\"", all), $"]);
+show({char, $\\}) -> <<"$\\\\">>;
+show({char, Char}) -> <<$$, Char>>;
 show(true) -> <<"true">>;
 show(false) -> <<"false">>;
 show(unit) -> <<"Unit">>;

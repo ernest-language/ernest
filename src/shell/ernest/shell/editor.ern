@@ -200,7 +200,7 @@ export fn typedChar(editing : Editing, event : Terminal.Event) : Option(Char) =
 // them: none below a space, which it binds or passes over, and not
 // `Backspace`'s, DEL; every other, U+0080 to U+009F among them.
 fn isInserted(char : Char) : Bool =
-    char >= ' ' && char != '\u{7f}'
+    char >= $  && char != $\u{7f}
 
 /// Report §11.2: what a run of characters that came together does, each
 /// one that `typedChar` gave for `editing`: the run is put in as `typed`
@@ -211,7 +211,7 @@ fn isInserted(char : Char) : Bool =
 export fn editTyped(editing : Editing, text : String) : Edit = {
     let edited = typed(editing, text);
     match List.last(String.toList(text)) {
-        Some(')') or Some(']') or Some('}') -> Matching(edited)
+        Some($)) or Some($]) or Some($}) -> Matching(edited)
       | _ -> Edited(edited)
     }
 }
@@ -268,11 +268,11 @@ fn isApart(last : String, chars : List(Char), next : String) : Bool =
 fn sequence(editing : Editing, before : Previous, begun : String, event : Terminal.Event) : Edit =
     match event {
         Terminal.Key(char) ->
-            if char >= ' ' && char <= '?' then
+            if char >= $  && char <= $? then
                 Edited(Editing(..editing,
                                pending = Sequence(begun <> Char.toString(char)),
                                previous = before))
-            else if char >= '@' && char <= '~' then
+            else if char >= $@ && char <= $~ then
                 keyNamed(editing, begun <> Char.toString(char))
             else
                 plain(editing, before, event)
@@ -329,27 +329,27 @@ fn forwardChar(editing : Editing) : Editing =
 fn character(editing : Editing, before : Previous, char : Char) : Edit = {
     let Editing(=text, =cursor, =killed) = editing;
     match char {
-        '\r' or '\n' -> Submit(editing) // Enter
-      | '\u{1}' -> Edited(Editing(..editing, cursor = lineStart(text, cursor))) // C-a
-      | '\u{5}' -> Edited(Editing(..editing, cursor = lineEnd(text, cursor))) // C-e
-      | '\u{2}' -> Edited(backwardChar(editing)) // C-b
-      | '\u{6}' -> Edited(forwardChar(editing)) // C-f
-      | '\u{4}' -> if String.isEmpty(text) then Quit else Edited(deleteAt(editing, cursor)) // C-d
-      | '\u{8}' or '\u{7f}' -> Edited(deleteBefore(editing)) // Backspace and C-h
-      | '\u{b}' -> Edited(killForwardTo(editing, before, lineKillEnd(text, cursor))) // C-k
-      | '\u{15}' -> Edited(killBackTo(editing, before, lineStart(text, cursor))) // C-u
-      | '\u{17}' -> Edited(killBackTo(editing, before, wordLeft(text, cursor, unspaced))) // C-w
-      | '\u{19}' -> Edited(insert(editing, killed)) // C-y
-      | '\u{c}' -> ClearScreen(editing) // C-l
-      | '\t' -> Completing(editing) // the reader has the names to complete against
-      | '\u{10}' -> Edited(up(editing, before)) // C-p
-      | '\u{e}' -> Edited(down(editing, before)) // C-n
-      | '\u{12}' -> Edited(search(editing, false)) // C-r
-      | '\u{13}' -> Edited(search(editing, true)) // C-s
+        $\r or $\n -> Submit(editing) // Enter
+      | $\u{1} -> Edited(Editing(..editing, cursor = lineStart(text, cursor))) // C-a
+      | $\u{5} -> Edited(Editing(..editing, cursor = lineEnd(text, cursor))) // C-e
+      | $\u{2} -> Edited(backwardChar(editing)) // C-b
+      | $\u{6} -> Edited(forwardChar(editing)) // C-f
+      | $\u{4} -> if String.isEmpty(text) then Quit else Edited(deleteAt(editing, cursor)) // C-d
+      | $\u{8} or $\u{7f} -> Edited(deleteBefore(editing)) // Backspace and C-h
+      | $\u{b} -> Edited(killForwardTo(editing, before, lineKillEnd(text, cursor))) // C-k
+      | $\u{15} -> Edited(killBackTo(editing, before, lineStart(text, cursor))) // C-u
+      | $\u{17} -> Edited(killBackTo(editing, before, wordLeft(text, cursor, unspaced))) // C-w
+      | $\u{19} -> Edited(insert(editing, killed)) // C-y
+      | $\u{c} -> ClearScreen(editing) // C-l
+      | $\t -> Completing(editing) // the reader has the names to complete against
+      | $\u{10} -> Edited(up(editing, before)) // C-p
+      | $\u{e} -> Edited(down(editing, before)) // C-n
+      | $\u{12} -> Edited(search(editing, false)) // C-r
+      | $\u{13} -> Edited(search(editing, true)) // C-s
       // report §11.2: the reader shows the bracket it closes
-      | ')' or ']' or '}' -> Matching(insert(editing, Char.toString(char)))
+      | $) or $] or $} -> Matching(insert(editing, Char.toString(char)))
       // every other control character is not bound and does nothing
-      | _ -> if char < ' ' then Edited(editing) else Edited(insert(editing, Char.toString(char)))
+      | _ -> if char < $  then Edited(editing) else Edited(insert(editing, Char.toString(char)))
     }
 }
 
@@ -359,25 +359,25 @@ fn meta(editing : Editing, before : Previous, event : Terminal.Event) : Edit = {
     match event {
         // report §11.2: another line, though the parser could run what
         // is typed
-        Terminal.Key('\r') or Terminal.Key('\n') ->
+        Terminal.Key($\r) or Terminal.Key($\n) ->
             Edited(newline(editing))
       // report §12.1: `Escape [` and `Escape O` begin a sequence
       // `Terminal.Event` does not name (Appendix E.16)
-      | Terminal.Key('[') ->
+      | Terminal.Key($[) ->
             Edited(Editing(..editing, pending = Sequence("["), previous = before))
-      | Terminal.Key('O') ->
+      | Terminal.Key($O) ->
             Edited(Editing(..editing, pending = Sequence("O"), previous = before))
-      | Terminal.Key('<') ->
+      | Terminal.Key($<) ->
             Edited(walkTo(editing, List.size(editing.history)))
-      | Terminal.Key('>') ->
+      | Terminal.Key($>) ->
             Edited(walkTo(editing, 0))
-      | Terminal.Key('b') ->
+      | Terminal.Key($b) ->
             Edited(Editing(..editing, cursor = wordLeft(text, cursor, alphanumeric)))
-      | Terminal.Key('f') ->
+      | Terminal.Key($f) ->
             Edited(Editing(..editing, cursor = wordRight(text, cursor, alphanumeric)))
-      | Terminal.Key('d') ->
+      | Terminal.Key($d) ->
             Edited(killForwardTo(editing, before, wordRight(text, cursor, alphanumeric)))
-      | Terminal.Key('\u{8}') or Terminal.Key('\u{7f}') ->
+      | Terminal.Key($\u{8}) or Terminal.Key($\u{7f}) ->
             Edited(killBackTo(editing, before, wordLeft(text, cursor, alphanumeric)))
       | Terminal.Key(_) ->
             Edited(editing) // an unbound Meta key does nothing
@@ -526,23 +526,23 @@ fn search(editing : Editing, forward : Bool) : Editing =
 
 fn searching(editing : Editing, search : Search, event : Terminal.Event) : Edit =
     match event {
-        Terminal.Key('\r') or Terminal.Key('\n') ->
+        Terminal.Key($\r) or Terminal.Key($\n) ->
             Submit(stop(editing))
       | Terminal.Interrupt ->
             Cancel(stop(editing))
       | Terminal.Resized(_) ->
             Edited(editing)
-      | Terminal.Key('\u{12}') ->
+      | Terminal.Key($\u{12}) ->
             Edited(seek(editing, Search(..search, forward = false))) // C-r
-      | Terminal.Key('\u{13}') ->
+      | Terminal.Key($\u{13}) ->
             Edited(seek(editing, Search(..search, forward = true))) // C-s
-      | Terminal.Key('\u{7}') ->
+      | Terminal.Key($\u{7}) ->
             Edited(abandon(editing, search)) // C-g
       // Backspace
-      | Terminal.Key('\u{8}') or Terminal.Key('\u{7f}') ->
+      | Terminal.Key($\u{8}) or Terminal.Key($\u{7f}) ->
             Edited(shorten(editing, search))
       | Terminal.Key(char) ->
-            if char < ' ' then edit(stop(editing), event) else Edited(narrow(editing, search, char))
+            if char < $  then edit(stop(editing), event) else Edited(narrow(editing, search, char))
       | _ ->
             edit(stop(editing), event)
     }
@@ -752,68 +752,67 @@ fn alphanumeric(text : String, index : Int) : Bool =
 /// reads them. A control key that sends the character of a key here, `C-m`
 /// that of `Enter`, is not listed.
 export fn boundKeys() : List(Row) =
-    [Row(keys = [Key(name = "Enter", sends = [[Terminal.Key('\r')], [Terminal.Key('\n')]])],
+    [Row(keys = [Key(name = "Enter", sends = [[Terminal.Key($\r)], [Terminal.Key($\n)]])],
          help = "runs a finished input, and adds a line to an unfinished one"),
      Row(keys = [Key(name = "M-Enter", sends = [escaped("\r"), escaped("\n")])],
          help = "adds a line"),
      Row(keys = [Key(name = "C-c", sends = [[Terminal.Interrupt]])],
          help = "abandons the input, and ends the one that runs"),
-     Row(keys = [Key(name = "C-d", sends = [[Terminal.Key('\u{4}')]])],
+     Row(keys = [Key(name = "C-d", sends = [[Terminal.Key($\u{4})]])],
          help = "deletes the character at the cursor, and leaves the shell on an empty input"),
-     Row(keys = [Key(name = "Tab", sends = [[Terminal.Key('\t')]])],
+     Row(keys = [Key(name = "Tab", sends = [[Terminal.Key($\t)]])],
          help = "completes the name before the cursor, and lists the candidates"),
      Row(keys = [Key(name = "Shift-Tab", sends = [escaped("[Z")])],
          help = "shows what the name at the cursor is, and its documentation when pressed again"),
-     Row(keys = [Key(name = "C-b", sends = [[Terminal.Key('\u{2}')]]),
+     Row(keys = [Key(name = "C-b", sends = [[Terminal.Key($\u{2})]]),
                  Key(name = "Left", sends = [[Terminal.ArrowLeft]])],
          help = "moves back a character"),
-     Row(keys = [Key(name = "C-f", sends = [[Terminal.Key('\u{6}')]]),
+     Row(keys = [Key(name = "C-f", sends = [[Terminal.Key($\u{6})]]),
                  Key(name = "Right", sends = [[Terminal.ArrowRight]])],
          help = "moves forward a character"),
      Row(keys = [Key(name = "M-b", sends = [escaped("b")])], help = "moves back a word"),
      Row(keys = [Key(name = "M-f", sends = [escaped("f")])], help = "moves forward a word"),
-     Row(keys = [Key(name = "C-a", sends = [[Terminal.Key('\u{1}')]]),
+     Row(keys = [Key(name = "C-a", sends = [[Terminal.Key($\u{1})]]),
                  Key(name = "Home",
                      sends = [escaped("[H"), escaped("OH"), escaped("[1~"), escaped("[7~")])],
          help = "moves to the start of the line"),
-     Row(keys = [Key(name = "C-e", sends = [[Terminal.Key('\u{5}')]]),
+     Row(keys = [Key(name = "C-e", sends = [[Terminal.Key($\u{5})]]),
                  Key(name = "End",
                      sends = [escaped("[F"), escaped("OF"), escaped("[4~"), escaped("[8~")])],
          help = "moves to the end of the line"),
-     Row(keys = [Key(name = "C-p", sends = [[Terminal.Key('\u{10}')]]),
+     Row(keys = [Key(name = "C-p", sends = [[Terminal.Key($\u{10})]]),
                  Key(name = "Up", sends = [[Terminal.ArrowUp]])],
          help = "moves to the line above, and from the first line back in the history"),
-     Row(keys = [Key(name = "C-n", sends = [[Terminal.Key('\u{e}')]]),
+     Row(keys = [Key(name = "C-n", sends = [[Terminal.Key($\u{e})]]),
                  Key(name = "Down", sends = [[Terminal.ArrowDown]])],
          help = "moves to the line below, and from the last line forward in the history"),
      Row(keys = [Key(name = "M-<", sends = [escaped("<")])],
          help = "goes to the history's first input"),
      Row(keys = [Key(name = "M->", sends = [escaped(">")])],
          help = "goes to the input being typed"),
-     Row(keys = [Key(name = "C-r", sends = [[Terminal.Key('\u{12}')]])],
+     Row(keys = [Key(name = "C-r", sends = [[Terminal.Key($\u{12})]])],
          help = "searches the history backward"),
-     Row(keys = [Key(name = "C-s", sends = [[Terminal.Key('\u{13}')]])],
+     Row(keys = [Key(name = "C-s", sends = [[Terminal.Key($\u{13})]])],
          help = "searches the history forward"),
-     Row(keys = [Key(name = "C-g", sends = [[Terminal.Key('\u{7}')]])],
+     Row(keys = [Key(name = "C-g", sends = [[Terminal.Key($\u{7})]])],
          help = "leaves a search for the input it began from"),
-     Row(keys = [Key(name = "Backspace",
-                     sends = [[Terminal.Key('\u{7f}')], [Terminal.Key('\u{8}')]]),
-                 Key(name = "C-h", sends = [[Terminal.Key('\u{8}')]])],
+     Row(keys = [Key(name = "Backspace", sends = [[Terminal.Key($\u{7f})], [Terminal.Key($\u{8})]]),
+                 Key(name = "C-h", sends = [[Terminal.Key($\u{8})]])],
          help = "deletes the character before the cursor"),
      Row(keys = [Key(name = "Delete", sends = [escaped("[3~")])],
          help = "deletes the character at the cursor"),
-     Row(keys = [Key(name = "C-k", sends = [[Terminal.Key('\u{b}')]])],
+     Row(keys = [Key(name = "C-k", sends = [[Terminal.Key($\u{b})]])],
          help = "kills to the end of the line"),
-     Row(keys = [Key(name = "C-u", sends = [[Terminal.Key('\u{15}')]])],
+     Row(keys = [Key(name = "C-u", sends = [[Terminal.Key($\u{15})]])],
          help = "kills back to the start of the line"),
-     Row(keys = [Key(name = "C-w", sends = [[Terminal.Key('\u{17}')]])],
+     Row(keys = [Key(name = "C-w", sends = [[Terminal.Key($\u{17})]])],
          help = "kills back to a space"),
      Row(keys = [Key(name = "M-Backspace", sends = [escaped("\u{7f}"), escaped("\u{8}")])],
          help = "kills back a word"),
      Row(keys = [Key(name = "M-d", sends = [escaped("d")])], help = "kills forward a word"),
-     Row(keys = [Key(name = "C-y", sends = [[Terminal.Key('\u{19}')]])],
+     Row(keys = [Key(name = "C-y", sends = [[Terminal.Key($\u{19})]])],
          help = "puts back what the last kill took"),
-     Row(keys = [Key(name = "C-l", sends = [[Terminal.Key('\u{c}')]])], help = "clears the screen")]
+     Row(keys = [Key(name = "C-l", sends = [[Terminal.Key($\u{c})]])], help = "clears the screen")]
 
 // `Escape` and the characters after it, as a terminal sends a Meta key and
 // a sequence the runtime does not name (report §12.1).
@@ -835,24 +834,22 @@ let typing =
 let combining =
     Test.Case(name = "a mark that joins the letter before it leaves the cursor after both",
               run = fn() =
-                  reads(play(keys("e") <> [Terminal.Key('\u{301}'), Terminal.Key('\u{7f}')]),
-                        "",
-                        0))
+                  reads(play(keys("e") <> [Terminal.Key($\u{301}), Terminal.Key($\u{7f})]), "", 0))
 
 let ends =
     Test.Case(name = "C-a and C-e go to the ends of the line",
               run = fn() =
-                  reads(play(keys("abc") <> [ctrl('a')] <> keys("X") <> [ctrl('e')] <> keys("Y")),
+                  reads(play(keys("abc") <> [ctrl($a)] <> keys("X") <> [ctrl($e)] <> keys("Y")),
                         "XabcY",
                         5))
 
 let backspace =
     Test.Case(name = "backspace deletes what is before the cursor",
-              run = fn() = reads(play(keys("abc") <> [Terminal.Key('\u{7f}')]), "ab", 2))
+              run = fn() = reads(play(keys("abc") <> [Terminal.Key($\u{7f})]), "ab", 2))
 
 let forwardDelete =
     Test.Case(name = "C-d deletes what is under the cursor",
-              run = fn() = reads(play(keys("abc") <> [ctrl('a'), ctrl('d')]), "bc", 0))
+              run = fn() = reads(play(keys("abc") <> [ctrl($a), ctrl($d)]), "bc", 0))
 
 let killAndYank =
     Test.Case(name = "C-k kills to the end and C-y puts it back",
@@ -860,19 +857,19 @@ let killAndYank =
                   reads(play(keys("abcdef")
                                  <> [Terminal.ArrowLeft,
                                      Terminal.ArrowLeft,
-                                     ctrl('k'),
-                                     ctrl('a'),
-                                     ctrl('y')]),
+                                     ctrl($k),
+                                     ctrl($a),
+                                     ctrl($y)]),
                         "efabcd",
                         2))
 
 let killLine =
     Test.Case(name = "C-u kills back to the start of the line",
-              run = fn() = reads(play(keys("one two") <> [ctrl('u')]), "", 0))
+              run = fn() = reads(play(keys("one two") <> [ctrl($u)]), "", 0))
 
 let killWord =
     Test.Case(name = "C-w kills the word before the cursor",
-              run = fn() = reads(play(keys("one two") <> [ctrl('w')]), "one ", 4))
+              run = fn() = reads(play(keys("one two") <> [ctrl($w)]), "one ", 4))
 
 let wordsBack =
     Test.Case(name = "M-b goes to the start of the word before",
@@ -882,14 +879,14 @@ let wordsBack =
 let wordsForward =
     Test.Case(name = "M-f goes to the end of the word after",
               run = fn() =
-                  reads(play(keys("one two") <> [ctrl('a'), Terminal.Escape] <> keys("f")),
+                  reads(play(keys("one two") <> [ctrl($a), Terminal.Escape] <> keys("f")),
                         "one two",
                         3))
 
 let killWordForward =
     Test.Case(name = "M-d kills the word after the cursor",
               run = fn() =
-                  reads(play(keys("one two") <> [ctrl('a'), Terminal.Escape] <> keys("d")),
+                  reads(play(keys("one two") <> [ctrl($a), Terminal.Escape] <> keys("d")),
                         " two",
                         0))
 
@@ -907,42 +904,42 @@ let wordsBackInCode =
 let wordsForwardInCode =
     Test.Case(name = "M-f stops at the end of letters",
               run = fn() =
-                  reads(play(keys("List.map(xs") <> [ctrl('a'), Terminal.Escape] <> keys("f")),
+                  reads(play(keys("List.map(xs") <> [ctrl($a), Terminal.Escape] <> keys("f")),
                         "List.map(xs",
                         4))
 
 let killWordForwardInCode =
     Test.Case(name = "M-d kills letters and digits only",
               run = fn() =
-                  reads(play(keys("List.map(xs") <> [ctrl('a'), Terminal.Escape] <> keys("d")),
+                  reads(play(keys("List.map(xs") <> [ctrl($a), Terminal.Escape] <> keys("d")),
                         ".map(xs",
                         0))
 
 let killWordBackInCode =
     Test.Case(name = "M-Backspace kills letters and digits only",
               run = fn() =
-                  reads(play(keys("List.map(xs") <> [Terminal.Escape, Terminal.Key('\u{7f}')]),
+                  reads(play(keys("List.map(xs") <> [Terminal.Escape, Terminal.Key($\u{7f})]),
                         "List.map(",
                         9))
 
 let killToSpaceInCode =
     Test.Case(name = "C-w kills back to a space",
-              run = fn() = reads(play(keys("f List.map(xs") <> [ctrl('w')]), "f ", 2))
+              run = fn() = reads(play(keys("f List.map(xs") <> [ctrl($w)]), "f ", 2))
 
 // Regression tests: a kill of nothing emptied what C-y puts back, and
 // C-w killed across a tab.
 let killOfNothing =
     Test.Case(name = "a kill of nothing leaves the last kill",
               run = fn() =
-                  reads(play(keys("ab") <> [ctrl('w'), ctrl('k'), ctrl('w'), ctrl('y')]), "ab", 2))
+                  reads(play(keys("ab") <> [ctrl($w), ctrl($k), ctrl($w), ctrl($y)]), "ab", 2))
 
 let killToTab =
     Test.Case(name = "C-w kills back to a tab",
-              run = fn() = reads(play([Terminal.Pasted("one\ttwo"), ctrl('w')]), "one\t", 4))
+              run = fn() = reads(play([Terminal.Pasted("one\ttwo"), ctrl($w)]), "one\t", 4))
 
 let submits =
     Test.Case(name = "Enter submits what was typed",
-              run = fn() = match play(keys("hi") <> [Terminal.Key('\r')]) {
+              run = fn() = match play(keys("hi") <> [Terminal.Key($\r)]) {
                   Submit(Editing(text = "hi")) -> Test.Passed
                 | other -> Test.Failed(said(other))
               })
@@ -956,7 +953,7 @@ let closes =
 
 let closesInSearch =
     Test.Case(name = "a closing bracket typed into a search shows nothing",
-              run = fn() = match play([ctrl('r')] <> keys(")")) {
+              run = fn() = match play([ctrl($r)] <> keys(")")) {
                   Edited(_) -> Test.Passed
                 | other -> Test.Failed(said(other))
               })
@@ -973,15 +970,14 @@ let cancels =
               })
 
 let leaves =
-    Test.Case(name = "C-d on an empty input leaves the shell",
-              run = fn() = match play([ctrl('d')]) {
-                  Quit -> Test.Passed
-                | other -> Test.Failed(said(other))
-              })
+    Test.Case(name = "C-d on an empty input leaves the shell", run = fn() = match play([ctrl($d)]) {
+        Quit -> Test.Passed
+      | other -> Test.Failed(said(other))
+    })
 
 let clears =
     Test.Case(name = "C-l clears the screen and keeps the line",
-              run = fn() = match play(keys("hi") <> [ctrl('l')]) {
+              run = fn() = match play(keys("hi") <> [ctrl($l)]) {
                   ClearScreen(Editing(text = "hi", cursor = 2)) -> Test.Passed
                 | other -> Test.Failed(said(other))
               })
@@ -989,7 +985,7 @@ let clears =
 let addsLine =
     Test.Case(name = "M-Enter adds a line at the cursor",
               run = fn() =
-                  reads(play(keys("ab") <> [Terminal.Escape, Terminal.Key('\r')] <> keys("c")),
+                  reads(play(keys("ab") <> [Terminal.Escape, Terminal.Key($\r)] <> keys("c")),
                         "ab\nc",
                         4))
 
@@ -1007,7 +1003,7 @@ let takesLineAtCursor =
     Test.Case(name = "Enter takes a line at the cursor",
               run = fn() =
                   match play(keys("abcd")
-                                 <> [Terminal.ArrowLeft, Terminal.ArrowLeft, Terminal.Key('\r')]) {
+                                 <> [Terminal.ArrowLeft, Terminal.ArrowLeft, Terminal.Key($\r)]) {
                       Submit(editing) -> reads(Edited(newline(editing)), "ab\ncd", 3)
                     | other -> Test.Failed(said(other))
                   })
@@ -1025,7 +1021,7 @@ fn typedBoth(editing : Editing, text : String) : #(Edit, Edit) =
 let runAsKeys =
     Test.Case(name = "a run leaves what its keys typed one at a time leave", run = fn() = {
         let typedOn =
-            List.filter(editings(), fn(editing) = typedChar(editing, Terminal.Key('a')) != None);
+            List.filter(editings(), fn(editing) = typedChar(editing, Terminal.Key($a)) != None);
         let both = List.map(typedOn, fn(editing) = typedBoth(editing, "xs = [f(y), 1] + z"));
         Test.equal(#(List.size(typedOn), List.filter(both, fn(#(run, one)) = run != one)), #(3, []))
     })
@@ -1071,14 +1067,14 @@ let runBeforeMark =
 // with `Escape` the character that ends it, so neither is put in
 let runOnlyTyped =
     Test.Case(name = "only a character typed into the input begins a run", run = fn() = {
-        let searching = editedBy(fresh(), [ctrl('r')]);
+        let searching = editedBy(fresh(), [ctrl($r)]);
         let begun = editedBy(fresh(), [Terminal.Escape]);
-        Test.equal(#(typedChar(searching, Terminal.Key('a')),
-                     typedChar(begun, Terminal.Key('[')),
-                     typedChar(fresh(), Terminal.Key('\t')),
-                     typedChar(fresh(), Terminal.Key('\u{7f}')),
-                     typedChar(fresh(), Terminal.Key(')'))),
-                   #(None, None, None, None, Some(')')))
+        Test.equal(#(typedChar(searching, Terminal.Key($a)),
+                     typedChar(begun, Terminal.Key($[)),
+                     typedChar(fresh(), Terminal.Key($\t)),
+                     typedChar(fresh(), Terminal.Key($\u{7f})),
+                     typedChar(fresh(), Terminal.Key($)))),
+                   #(None, None, None, None, Some($))))
     })
 
 //
@@ -1110,7 +1106,7 @@ let downByLine =
 let linesByKey =
     Test.Case(name = "C-p and C-n move between lines as the arrows do",
               run = fn() =
-                  reads(play([Terminal.Pasted("ab\ncd\nef"), ctrl('p'), ctrl('p'), ctrl('n')]),
+                  reads(play([Terminal.Pasted("ab\ncd\nef"), ctrl($p), ctrl($p), ctrl($n)]),
                         "ab\ncd\nef",
                         5))
 
@@ -1153,14 +1149,14 @@ let columnRememberedUp =
 let columnRememberedDown =
     Test.Case(name = "the column is remembered down through a shorter line",
               run = fn() =
-                  reads(play([threeLines, ctrl('p'), ctrl('p'), ctrl('n'), ctrl('n')]),
+                  reads(play([threeLines, ctrl($p), ctrl($p), ctrl($n), ctrl($n)]),
                         "abcdefgh\nx\nabcdefgh",
                         19))
 
 let columnForgottenByKey =
     Test.Case(name = "any other key forgets the column",
               run = fn() =
-                  reads(play([threeLines, Terminal.ArrowUp, ctrl('e'), Terminal.ArrowUp]),
+                  reads(play([threeLines, Terminal.ArrowUp, ctrl($e), Terminal.ArrowUp]),
                         "abcdefgh\nx\nabcdefgh",
                         1))
 
@@ -1196,9 +1192,9 @@ let columnThroughEscape =
 let lineEnds =
     Test.Case(name = "C-a and C-e go to the ends of the cursor's line",
               run = fn() =
-                  reads(play([Terminal.Pasted("abc\ndef"), Terminal.ArrowUp, ctrl('a')]
+                  reads(play([Terminal.Pasted("abc\ndef"), Terminal.ArrowUp, ctrl($a)]
                                  <> keys("X")
-                                 <> [ctrl('e')]
+                                 <> [ctrl($e)]
                                  <> keys("Y")),
                         "XabcY\ndef",
                         5))
@@ -1206,58 +1202,56 @@ let lineEnds =
 let lastLineStart =
     Test.Case(name = "C-a on the last line goes to its start",
               run = fn() =
-                  reads(play([Terminal.Pasted("abc\ndef"), ctrl('a')] <> keys("X")),
-                        "abc\nXdef",
-                        5))
+                  reads(play([Terminal.Pasted("abc\ndef"), ctrl($a)] <> keys("X")), "abc\nXdef", 5))
 
 let killToLineEnd =
     Test.Case(name = "C-k kills to the end of the cursor's line",
               run = fn() =
-                  reads(play([Terminal.Pasted("abc\ndef"), Terminal.ArrowUp, ctrl('a'), ctrl('k')]),
+                  reads(play([Terminal.Pasted("abc\ndef"), Terminal.ArrowUp, ctrl($a), ctrl($k)]),
                         "\ndef",
                         0))
 
 let killLineFeed =
     Test.Case(name = "C-k at a line's end kills its line feed",
               run = fn() =
-                  reads(play([Terminal.Pasted("abc\ndef"), Terminal.ArrowUp, ctrl('k')]),
+                  reads(play([Terminal.Pasted("abc\ndef"), Terminal.ArrowUp, ctrl($k)]),
                         "abcdef",
                         3))
 
 let killAtInputEnd =
     Test.Case(name = "C-k at the input's end kills nothing",
-              run = fn() = reads(play([Terminal.Pasted("abc\ndef"), ctrl('k')]), "abc\ndef", 7))
+              run = fn() = reads(play([Terminal.Pasted("abc\ndef"), ctrl($k)]), "abc\ndef", 7))
 
 let killToLineStart =
     Test.Case(name = "C-u kills back to the start of the cursor's line",
-              run = fn() = reads(play([Terminal.Pasted("abc\ndef"), ctrl('u')]), "abc\n", 4))
+              run = fn() = reads(play([Terminal.Pasted("abc\ndef"), ctrl($u)]), "abc\n", 4))
 
 let killAtLineStart =
     Test.Case(name = "C-u at a line's start kills nothing",
               run = fn() =
-                  reads(play([Terminal.Pasted("abc\ndef"), ctrl('a'), ctrl('u')]), "abc\ndef", 4))
+                  reads(play([Terminal.Pasted("abc\ndef"), ctrl($a), ctrl($u)]), "abc\ndef", 4))
 
 let killWordToLineFeed =
     Test.Case(name = "C-w kills back to a line feed",
-              run = fn() = reads(play([Terminal.Pasted("abc\ndef"), ctrl('w')]), "abc\n", 4))
+              run = fn() = reads(play([Terminal.Pasted("abc\ndef"), ctrl($w)]), "abc\n", 4))
 
 let deleteBeforeLine =
     Test.Case(name = "Backspace at a line's start deletes the line feed before it",
               run = fn() =
-                  reads(play([Terminal.Pasted("ab\ncd"), ctrl('a'), Terminal.Key('\u{7f}')]),
+                  reads(play([Terminal.Pasted("ab\ncd"), ctrl($a), Terminal.Key($\u{7f})]),
                         "abcd",
                         2))
 
 let wordBackPastLine =
     Test.Case(name = "M-b at a line's start goes to the word on the line before",
               run = fn() =
-                  reads(play([Terminal.Pasted("ab\ncd"), ctrl('a'), Terminal.Escape] <> keys("b")),
+                  reads(play([Terminal.Pasted("ab\ncd"), ctrl($a), Terminal.Escape] <> keys("b")),
                         "ab\ncd",
                         0))
 
 let killWordPastLine =
     Test.Case(name = "C-w at a line's start kills the line feed and the word before it",
-              run = fn() = reads(play([Terminal.Pasted("ab\ncd"), ctrl('a'), ctrl('w')]), "cd", 0))
+              run = fn() = reads(play([Terminal.Pasted("ab\ncd"), ctrl($a), ctrl($w)]), "cd", 0))
 
 // report §11.2: a character is a grapheme, and the column counts them
 let columnInGraphemes =
@@ -1274,18 +1268,18 @@ let columnInGraphemes =
 let killsJoinForward =
     Test.Case(name = "kills forward one after another are one kill",
               run = fn() =
-                  reads(play([Terminal.Pasted("one two three"), ctrl('a'), Terminal.Escape]
+                  reads(play([Terminal.Pasted("one two three"), ctrl($a), Terminal.Escape]
                                  <> keys("d")
                                  <> [Terminal.Escape]
                                  <> keys("d")
-                                 <> [ctrl('y')]),
+                                 <> [ctrl($y)]),
                         "one two three",
                         7))
 
 let killsJoinBack =
     Test.Case(name = "kills back one after another are one kill",
               run = fn() =
-                  reads(play([Terminal.Pasted("one two three"), ctrl('w'), ctrl('w'), ctrl('y')]),
+                  reads(play([Terminal.Pasted("one two three"), ctrl($w), ctrl($w), ctrl($y)]),
                         "one two three",
                         13))
 
@@ -1295,9 +1289,9 @@ let killsJoinBothWays =
                   reads(play([Terminal.Pasted("abc def"),
                               Terminal.ArrowLeft,
                               Terminal.ArrowLeft,
-                              ctrl('k'),
-                              ctrl('u'),
-                              ctrl('y')]),
+                              ctrl($k),
+                              ctrl($u),
+                              ctrl($y)]),
                         "abc def",
                         7))
 
@@ -1305,10 +1299,10 @@ let killRunEnded =
     Test.Case(name = "a key between two kills makes them two",
               run = fn() =
                   reads(play([Terminal.Pasted("one two three"),
-                              ctrl('w'),
-                              ctrl('e'),
-                              ctrl('w'),
-                              ctrl('y')]),
+                              ctrl($w),
+                              ctrl($e),
+                              ctrl($w),
+                              ctrl($y)]),
                         "one two ",
                         8))
 
@@ -1318,11 +1312,7 @@ let killRunEnded =
 let killOfNothingInRun =
     Test.Case(name = "a kill of nothing between two kills leaves them one",
               run = fn() =
-                  reads(play([Terminal.Pasted("ab cd"),
-                              ctrl('w'),
-                              ctrl('k'),
-                              ctrl('w'),
-                              ctrl('y')]),
+                  reads(play([Terminal.Pasted("ab cd"), ctrl($w), ctrl($k), ctrl($w), ctrl($y)]),
                         "ab cd",
                         5))
 
@@ -1330,17 +1320,17 @@ let killOfNothingBeginsNoRun =
     Test.Case(name = "a kill of nothing begins no run with the last kill",
               run = fn() =
                   reads(play([Terminal.Pasted("ab cd"),
-                              ctrl('w'),
-                              ctrl('e'),
-                              ctrl('k'),
-                              ctrl('w'),
-                              ctrl('y')]),
+                              ctrl($w),
+                              ctrl($e),
+                              ctrl($k),
+                              ctrl($w),
+                              ctrl($y)]),
                         "ab ",
                         3))
 
 let asksToComplete =
     Test.Case(name = "Tab asks the reader to complete",
-              run = fn() = match play(keys("Li") <> [Terminal.Key('\t')]) {
+              run = fn() = match play(keys("Li") <> [Terminal.Key($\t)]) {
                   Completing(Editing(text = "Li")) -> Test.Passed
                 | other -> Test.Failed(said(other))
               })
@@ -1373,7 +1363,7 @@ let homeKey = Test.Case(name = "Home goes to the start of the cursor's line", ru
 
 // report §11.2: `End` does as `C-e`
 let endKey = Test.Case(name = "End goes to the end of the cursor's line", run = fn() = {
-    let typed = [Terminal.Pasted("abc\ndef"), Terminal.ArrowUp, ctrl('a')];
+    let typed = [Terminal.Pasted("abc\ndef"), Terminal.ArrowUp, ctrl($a)];
     Test.equal(List.map(["[F", "OF", "[4~", "[8~"],
                         fn(rest) = cursorAfter(typed <> [Terminal.Escape] <> keys(rest))),
                [3, 3, 3, 3])
@@ -1383,7 +1373,7 @@ let endKey = Test.Case(name = "End goes to the end of the cursor's line", run = 
 let deleteKey =
     Test.Case(name = "Delete deletes the character at the cursor",
               run = fn() =
-                  reads(play([Terminal.Pasted("abc"), ctrl('a'), Terminal.Escape] <> keys("[3~")),
+                  reads(play([Terminal.Pasted("abc"), ctrl($a), Terminal.Escape] <> keys("[3~")),
                         "bc",
                         0))
 
@@ -1432,7 +1422,7 @@ let walksBack =
 let walksByKey =
     Test.Case(name = "C-p and C-n walk as the arrows do",
               run = fn() =
-                  reads(plays(start(["two", "one"]), [ctrl('p'), ctrl('p'), ctrl('n')]), "two", 3))
+                  reads(plays(start(["two", "one"]), [ctrl($p), ctrl($p), ctrl($n)]), "two", 3))
 
 let walksToEnds =
     Test.Case(name = "M-< goes to the oldest input and M-> back to the line",
@@ -1465,7 +1455,7 @@ let keptUntilEntered =
                                   <> keys("!")
                                   <> [Terminal.ArrowDown]
                                   <> keys("x")
-                                  <> [Terminal.Key('\r')]) {
+                                  <> [Terminal.Key($\r)]) {
                       Submit(editing) -> {
                           let entered = next(editing);
                           Test.equal(#(entered.history,
@@ -1537,7 +1527,7 @@ let alreadyFirst =
     Test.Case(name = "M-< at the oldest input goes nowhere",
               run = fn() =
                   reads(plays(start(["old"]),
-                              [Terminal.ArrowUp, ctrl('a'), Terminal.Escape] <> keys("<")),
+                              [Terminal.ArrowUp, ctrl($a), Terminal.Escape] <> keys("<")),
                         "old",
                         0))
 
@@ -1545,14 +1535,14 @@ let alreadyTyped =
     Test.Case(name = "M-> at the input being typed goes nowhere",
               run = fn() =
                   reads(plays(start(["old"]),
-                              keys("ab") <> [ctrl('a'), Terminal.Escape] <> keys(">")),
+                              keys("ab") <> [ctrl($a), Terminal.Escape] <> keys(">")),
                         "ab",
                         0))
 
 let searches =
     Test.Case(name = "C-r finds the newest input holding what is typed",
               run = fn() =
-                  reads(plays(start(["print two", "let x = 1"]), [ctrl('r')] <> keys("two")),
+                  reads(plays(start(["print two", "let x = 1"]), [ctrl($r)] <> keys("two")),
                         "print two",
                         6))
 
@@ -1560,25 +1550,24 @@ let searchesOn =
     Test.Case(name = "C-r again finds the one before it",
               run = fn() =
                   reads(plays(start(["print two", "print one"]),
-                              [ctrl('r')] <> keys("print") <> [ctrl('r')]),
+                              [ctrl($r)] <> keys("print") <> [ctrl($r)]),
                         "print one",
                         0))
 
 let searchShows =
     Test.Case(name = "a search shows its prompt and what it found",
               run = fn() =
-                  Test.equal(shows(plays(start(["print two"]), [ctrl('r')] <> keys("two"))),
+                  Test.equal(shows(plays(start(["print two"]), [ctrl($r)] <> keys("two"))),
                              "(reverse-i-search)`two\': print two"))
 
 let searchFails =
     Test.Case(name = "a search that matches nothing says so and keeps the line",
               run = fn() =
-                  if String.startsWith(shows(plays(start(["print two"]),
-                                                   [ctrl('r')] <> keys("zz"))),
+                  if String.startsWith(shows(plays(start(["print two"]), [ctrl($r)] <> keys("zz"))),
                                        "(failed reverse-i-search)") then
                       Test.Passed
                   else
-                      Test.Failed(shows(plays(start(["print two"]), [ctrl('r')] <> keys("zz")))))
+                      Test.Failed(shows(plays(start(["print two"]), [ctrl($r)] <> keys("zz")))))
 
 // Report §11.2 *Editing*: a search is marked `failed` where its last look
 // found no input that holds the query, whatever the line typed holds, and
@@ -1587,8 +1576,8 @@ let searchFails =
 let searchFailsOverTheLine =
     Test.Case(name = "a search that finds no input is marked failed", run = fn() = {
         let history = start(["40 + 2", "1 + 1"]);
-        Test.equal(#(shows(plays(history, keys("List.") <> [ctrl('r')] <> keys("List"))),
-                     shows(plays(history, [ctrl('r')] <> keys("4x") <> [Terminal.Key('\u{7f}')]))),
+        Test.equal(#(shows(plays(history, keys("List.") <> [ctrl($r)] <> keys("List"))),
+                     shows(plays(history, [ctrl($r)] <> keys("4x") <> [Terminal.Key($\u{7f})]))),
                    #("(failed reverse-i-search)`List': List.", "(reverse-i-search)`4': 40 + 2"))
     })
 
@@ -1598,7 +1587,7 @@ let searchCanceled =
     Test.Case(name = "C-c in a search abandons the input found, the search ended",
               run = fn() =
                   match plays(start(["print two"]),
-                              [ctrl('r')] <> keys("two") <> [Terminal.Interrupt]) {
+                              [ctrl($r)] <> keys("two") <> [Terminal.Interrupt]) {
                       Cancel(Editing(text = "print two", search = None)) -> Test.Passed
                     | other -> Test.Failed(said(other))
                   })
@@ -1607,7 +1596,7 @@ let searchAbandoned =
     Test.Case(name = "C-g puts back the line the search began from",
               run = fn() =
                   reads(plays(start(["print two"]),
-                              keys("abc") <> [ctrl('r')] <> keys("two") <> [ctrl('g')]),
+                              keys("abc") <> [ctrl($r)] <> keys("two") <> [ctrl($g)]),
                         "abc",
                         3))
 
@@ -1619,9 +1608,9 @@ let searchAbandonedCursor =
               run = fn() =
                   reads(plays(start(["print two"]),
                               keys("abc")
-                                  <> [Terminal.ArrowLeft, Terminal.ArrowLeft, ctrl('r')]
+                                  <> [Terminal.ArrowLeft, Terminal.ArrowLeft, ctrl($r)]
                                   <> keys("two")
-                                  <> [ctrl('g')]),
+                                  <> [ctrl($g)]),
                         "abc",
                         1))
 
@@ -1629,7 +1618,7 @@ let searchAccepted =
     Test.Case(name = "Enter takes the input the search found",
               run = fn() =
                   match plays(start(["print two"]),
-                              [ctrl('r')] <> keys("two") <> [Terminal.Key('\r')]) {
+                              [ctrl($r)] <> keys("two") <> [Terminal.Key($\r)]) {
                       Submit(Editing(text = "print two", search = None)) -> Test.Passed
                     | other -> Test.Failed(said(other))
                   })
@@ -1637,7 +1626,7 @@ let searchAccepted =
 let searchLeft =
     Test.Case(name = "a key the search does not use ends it and then does its work",
               run = fn() =
-                  reads(plays(start(["print two"]), [ctrl('r')] <> keys("two") <> [ctrl('a')]),
+                  reads(plays(start(["print two"]), [ctrl($r)] <> keys("two") <> [ctrl($a)]),
                         "print two",
                         0))
 
@@ -1648,7 +1637,7 @@ let searchesKept =
                   reads(plays(start(["print two"]),
                               [Terminal.ArrowUp]
                                   <> keys(" more")
-                                  <> [Terminal.ArrowDown, ctrl('r')]
+                                  <> [Terminal.ArrowDown, ctrl($r)]
                                   <> keys("more")),
                         "print two more",
                         10))
@@ -1661,9 +1650,9 @@ let searchAbandonedKept =
                   reads(plays(start(["print two", "print one"]),
                               [Terminal.ArrowUp]
                                   <> keys("!")
-                                  <> [ctrl('r')]
+                                  <> [ctrl($r)]
                                   <> keys("one")
-                                  <> [ctrl('g')]),
+                                  <> [ctrl($g)]),
                         "print two!",
                         10))
 
@@ -1718,9 +1707,9 @@ fn listedKeys() : List(Key) =
 // §12.1, the editor's `sequence`).
 fn tried() : List(List(Terminal.Event)) = {
     let ascii = List.filterMap(List.range(0, 127), Char.fromCodePoint);
-    let controls = List.filter(ascii, fn(char) = char < ' ' || char == '\u{7f}');
-    let unbegun = List.filter(ascii, fn(char) = char != '[' && char != 'O');
-    let finals = List.filter(ascii, fn(char) = char >= '@' && char <= '~');
+    let controls = List.filter(ascii, fn(char) = char < $  || char == $\u{7f});
+    let unbegun = List.filter(ascii, fn(char) = char != $[ && char != $O);
+    let finals = List.filter(ascii, fn(char) = char >= $@ && char <= $~);
     let endings =
         List.map(finals, Char.toString) <> List.map(List.range(0, 99), fn(number) = "\{number}~");
     List.map(controls, fn(char) = [Terminal.Key(char)])
@@ -1746,8 +1735,8 @@ fn editings() : List(Editing) = {
     let empty = start(["one two", "three"]);
     [empty,
      withLine(empty, "ab cd\nef gh\nij kl", 9),
-     editedBy(empty, keys("ab") <> [ctrl('w'), Terminal.ArrowUp]),
-     editedBy(empty, [ctrl('r')] <> keys("o"))]
+     editedBy(empty, keys("ab") <> [ctrl($w), Terminal.ArrowUp]),
+     editedBy(empty, [ctrl($r)] <> keys("o"))]
 }
 
 // Whether the events change what is edited, or end the input, the record of the

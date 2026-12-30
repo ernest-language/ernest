@@ -172,9 +172,9 @@ foreign fn components(text : String) : Option(Reference) =
 // host's parse.
 fn isEncoded(bytes : Bytes) : Bool =
     match bytes {
-        <<'%':utf8, high, low, rest:bytes>> ->
+        <<$%:utf8, high, low, rest:bytes>> ->
             Option.isSome(digit(high)) && Option.isSome(digit(low)) && isEncoded(rest)
-      | <<'%':utf8, _:bytes>> ->
+      | <<$%:utf8, _:bytes>> ->
             false
       | <<_, rest:bytes>> ->
             isEncoded(rest)
@@ -238,7 +238,7 @@ export fn percentDecode(text : String) : Option(Bytes) =
 // where the last one's digits end, so that the bytes are never held as a
 // list of their parts.
 fn decodedOnto(bytes : Bytes, acc : Bytes) : Option(Bytes) =
-    match Bytes.splitOnce(bytes, <<'%':utf8>>) {
+    match Bytes.splitOnce(bytes, <<$%:utf8>>) {
         None ->
             Some(if Bytes.isEmpty(acc) then bytes else <<acc:bytes, bytes:bytes>>)
       | Some(#(before, <<high, low, rest:bytes>>)) -> {
@@ -303,7 +303,7 @@ fn percentEncoded(bytes : Bytes, acc : Bytes) : Bytes =
             else
                 percentEncoded(rest,
                                <<acc:bytes,
-                                 '%':utf8,
+                                 $%:utf8,
                                  upperDigit(octet / 16),
                                  upperDigit(octet % 16)>>)
       | _ ->
@@ -433,7 +433,7 @@ export fn parseQuery(text : String) : Option(List(#(String, String))) =
 // combining mark is found, where a `String`'s split and replace find whole
 // graphemes.
 fn pairsOf(bytes : Bytes, acc : List(#(String, String))) : Option(List(#(String, String))) =
-    match Bytes.splitOnce(bytes, <<'&':utf8>>) {
+    match Bytes.splitOnce(bytes, <<$&:utf8>>) {
         Some(#(part, rest)) -> {
             let acc <- pairsWith(part, acc);
             pairsOf(rest, acc)
@@ -450,7 +450,7 @@ fn pairsWith(part : Bytes, acc : List(#(String, String))) : Option(List(#(String
 // Report Appendix G.12: a part's name and value, parted at its first `=`,
 // the value empty where it has none.
 fn pairOf(part : Bytes) : Option(#(String, String)) = {
-    let #(name, value) = Option.withDefault(Bytes.splitOnce(part, <<'=':utf8>>), #(part, <<>>));
+    let #(name, value) = Option.withDefault(Bytes.splitOnce(part, <<$=:utf8>>), #(part, <<>>));
     let nameText <- formDecoded(name);
     let valueText <- formDecoded(value);
     Some(#(nameText, valueText))
@@ -466,10 +466,10 @@ fn formDecoded(octets : Bytes) : Option(String) =
 // as `decodedOnto` finds each `%`, so that the octets are never held as a
 // list of their parts.
 fn spacedOnto(octets : Bytes, acc : Bytes) : Option(Bytes) =
-    match Bytes.splitOnce(octets, <<'+':utf8>>) {
+    match Bytes.splitOnce(octets, <<$+:utf8>>) {
         Some(#(before, rest)) -> {
             let acc <- decodedOnto(before, acc);
-            spacedOnto(rest, <<acc:bytes, ' ':utf8>>)
+            spacedOnto(rest, <<acc:bytes, $ :utf8>>)
         }
       | None ->
             decodedOnto(octets, acc)

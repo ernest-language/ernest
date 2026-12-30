@@ -70,13 +70,12 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   a hole of the other, and a character is written `$a`. It breaks source: every character
   literal, 413 in Ernest's own `.ern` files. The proposal's *What changes where* is the list the
   builds work from. The report and `docs/soundness.md` hold its sentences (the log's *The Report
-  Has the Hole's Sentences*). Four builds are left, each a commit:
-  1. The two quotes and `$a`: the lexer, `ern_literal`, `Json.errorText`, every character literal
-     of the sources, the tests and the documents, the Emacs mode, and Appendix I's two rows.
-  2. The hole: the lexer, the parser, the checker, the errors' texts, and the shell's reload and
+  Has the Hole's Sentences*). The two quotes and `$a` are built (the log's *Two Quotes and a
+  Character After a `$`*). Three builds are left, each a commit:
+  1. The hole: the lexer, the parser, the checker, the errors' texts, and the shell's reload and
      completion.
-  3. The sweep of the chains of `<>` and of the `let`s, with `guide/style.md` and the style test.
-  4. The language guide, the tour, the notes, `docs/known_issues.md` and `CHANGES.md`.
+  2. The sweep of the chains of `<>` and of the `let`s, with `guide/style.md` and the style test.
+  3. The language guide, the tour, the notes, `docs/known_issues.md` and `CHANGES.md`.
 
 ## Milestone 0.19.0 (the map's square, a socket's sending side)
 

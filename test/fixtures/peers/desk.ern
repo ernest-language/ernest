@@ -269,7 +269,7 @@ fn shape(n : Int) : Census.Shape =
       | 1 -> Census.Named(name = "n\{n}", tags = ["a", "b"])
       | 2 -> Census.Nested(Some(if n % 2 == 0 then Left("left") else Right(n)))
       | 3 -> Census.Raw(String.toUtf8(Int.toString(n)))
-      | _ -> Census.Pair(#('x', n % 2 == 0))
+      | _ -> Census.Pair(#($x, n % 2 == 0))
     }
 
 foreign fn sever(process : Process) : Unit =

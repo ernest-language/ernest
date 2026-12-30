@@ -9,8 +9,10 @@
 %% left, and every repetition run no times, once and more.
 %%
 %% What the blocks leave to the prose is drawn here: `character` and
-%% `rawchar` (§2.5), less what §2.1 refuses wherever it stands, and an
-%% `ident` is never a reserved word (§2.3, §2.4).
+%% `rawchar` (§2.5), less what §2.1 refuses wherever it stands, a
+%% `character` between quotes never the quote that opened, and an `ident` is
+%% never a reserved word (§2.3, §2.4). A hole's `Expr` is no lexical rule,
+%% and is derived as rules/0 says.
 %%
 %% The seed is drawn afresh each run and named in a failure, and ERN_SEED
 %% runs one again.
@@ -91,7 +93,8 @@ is_refused(Kind, [_ | Body]) when Kind =:= char; Kind =:= string; Kind =:= inter
 is_refused(_, _) ->
     false.
 
-%% The values of the `\u{...}` escapes of a text between quotes.
+%% The values of the `\u{...}` escapes of a text after its first
+%% character, a `$` or a quote.
 escaped([]) -> [];
 escaped([$\\, $u, ${ | Rest]) ->
     {Hex, [$} | After]} = lists:splitwith(fun(Char) -> Char =/= $} end, Rest),
@@ -105,12 +108,16 @@ escaped([_ | Rest]) -> escaped(Rest).
 
 %% The rules of §2.3's block and §2.5's first, each its name and its
 %% expression, the blocks recorded as blocks this test checks, which
-%% tools/documents.ern's listing reads (ern_helpers:record_checked/3).
+%% tools/documents.ern's listing reads (ern_helpers:record_checked/3). The
+%% `Expr` that §2.5's hole names is §5's and no lexical rule, and it is
+%% given as the expression the lexer takes in a hole, a name or a field
+%% selected from one: an expression of any other form is refused there.
 rules() ->
     [{Identifiers, First} | _] = ern_grammar:blocks("### 2.3 Identifiers", "### 2.4"),
     [{Literals, Second} | _] = ern_grammar:blocks("### 2.5 Literals", "### 2.6"),
     ok = ern_helpers:record_checked(?MODULE, ?LANGUAGE, [Identifiers, Literals]),
-    maps:from_list(ern_grammar:ebnf(First ++ Second,
+    Expr = "Expr = { typename \".\" } ident { \".\" ident } .",
+    maps:from_list(ern_grammar:ebnf(First ++ Second ++ Expr,
                                     fun(Name) -> {nonterminal, list_to_atom(Name)} end)).
 
 %%
@@ -120,11 +127,11 @@ rules() ->
 %% A text derived from Start, and the choices taken added to Coverage: each
 %% {Rule, Expression, Branch}, the branch an alternative's number, an
 %% optional part's `taken` or `left`, or a repetition's `none`, `once` or
-%% `more`. The quote that encloses a `character` is the one Start opens
-%% with.
+%% `more`. The context's `quote` is the one the sequence being derived
+%% opened with, which its `character`s leave out, or `none` outside quotes,
+%% after a `$`.
 derived(Start, Rules, Reserved, Coverage) ->
-    Quote = case Start of char -> $'; _ -> $" end,
-    Context = #{rules => Rules, reserved => Reserved, quote => Quote},
+    Context = #{rules => Rules, reserved => Reserved, quote => none},
     {Text, Covered} = derive({nonterminal, Start}, Start, Context, Coverage),
     {lists:flatten(Text), Covered}.
 
@@ -134,6 +141,9 @@ derive({range, From, To}, _, _, Coverage) ->
     {[From + rand:uniform(To - From + 1) - 1], Coverage};
 derive({nonterminal, character}, _, #{quote := Quote}, Coverage) ->
     {[drawn([Quote, $\\, $\n, $\r])], Coverage};
+derive({sequence, [{terminal, [Opened]} | _] = Items}, Rule, #{quote := none} = Context, Coverage)
+  when Opened =:= $"; Opened =:= $' ->
+    derive({sequence, Items}, Rule, Context#{quote := Opened}, Coverage);
 derive({nonterminal, rawchar}, _, _, Coverage) ->
     {[drawn([$`])], Coverage};
 derive({nonterminal, ident} = Ident, _, #{rules := Rules, reserved := Reserved} = Context,

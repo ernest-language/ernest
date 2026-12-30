@@ -307,13 +307,13 @@ fn row(world : World, y : Int) : String =
 
 fn cell(players : Map(Int, Player), apples : List(Point), point : Point) : Char =
     if List.any(Map.values(players), fn(player) = player.head == point) then
-        '@'
+        $@
     else if List.any(Map.values(players), fn(player) = occupies(player, point)) then
-        'o'
+        $o
     else if List.contains(apples, point) then
-        '*'
+        $*
     else
-        '.'
+        $.
 
 fn status(players : Map(Int, Player), tick : Int) : String = {
     let scores = String.join(List.map(Map.values(players), scoreText), "   ");

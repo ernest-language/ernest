@@ -25,7 +25,8 @@ type Shape = Dot | Circle(radius : Int)
 // It isn't a string, and neither is what follows it.
 //// A ruler, which is no doc comment.
 export fn merge(left : List(a), right : List(a), less : (a, a) -> Bool) : List(a) =
-    let tag = 'a';
+    let tag = $a;
+    let single = 'square'; let price = \"cost: $\"; let after = Price;
     let name = \"circle\";
     let flag = true; /// refused after code, and no doc comment
     let note = 1; //! refused after code, a module's no more
@@ -83,7 +84,13 @@ fn Stack.compare(a : Stack, b : Stack) : Order = Equal
   (ernest-color-painted "merge" 'font-lock-function-name-face)
   (ernest-color-painted "List(a)" 'font-lock-type-face)
   (ernest-color-painted "->" 'font-lock-operator-face)
-  (ernest-color-painted "'a'" 'font-lock-string-face)
+  ;; a character literal, painted as a string is, its `$' and its
+  ;; character (report §2.5)
+  (ernest-color-painted "$a" 'font-lock-string-face)
+  (ernest-color-painted "a;\n    let single" 'font-lock-string-face)
+  (ernest-color-painted "'square'" 'font-lock-string-face)
+  ;; a `$' in a string is text, so the quote after it closes the string
+  (ernest-color-painted "Price" 'font-lock-type-face)
   (ernest-color-painted "\"circle\"" 'font-lock-string-face)
   (ernest-color-painted "true" 'font-lock-constant-face)
   (ernest-color-painted "0x1F_2A" 'font-lock-constant-face)
@@ -153,6 +160,31 @@ fn Stack.compare(a : Stack, b : Stack) : Order = Equal
   (search-forward "merge(left, right)")
   (when (nth 3 (syntax-ppss (match-beginning 0)))
     (ernest-test-fail "the buffer was left in a string")))
+
+(defun ernest-color-state (source)
+  "The state of a scan of SOURCE to its end: its depth, string and comment."
+  (with-temp-buffer
+    (insert source)
+    (ernest-mode)
+    (let ((state (syntax-ppss (point-max))))
+      (list (car state) (nth 3 state) (nth 4 state)))))
+
+;; the character after a `$' opens and closes nothing, whichever it is,
+;; and what follows the literal is code (report §2.5)
+(dolist (literal '("$\"" "$'" "$`" "$(" "$)" "$[" "$]" "${" "$}" "$/" "$ " "$$"
+                   "$<" "$\\\\" "$\\\"" "$\\'" "$\\n" "$\\u{1b}"))
+  (ernest-test-want (concat "the state after " literal)
+                    (ernest-color-state (concat "let x = f(" literal ", 1)")) '(0 nil nil))
+  (ernest-test-want (concat "the state in a call after " literal)
+                    (ernest-color-state (concat "let x = f(" literal ", <<")) '(2 nil nil)))
+;; in a string between either quote, in a raw string and in a comment a
+;; `$' is text, and what follows it is what it is there
+(dolist (source '("f(\"cost: $\")" "f('cost: $')" "f(`cost: $`)" "f(`$\\`)" "f(\"$\\\"\")"
+                  "f(1 /* $*/)" "f(1) // $\n" "f('say \"hi\"', \"don't\", '\\'')"))
+  (ernest-test-want (concat "the state after " source)
+                    (ernest-color-state source) '(0 nil nil)))
+(ernest-test-want "an open string between single quotes"
+                  (nth 1 (ernest-color-state "f('a \"b\"")) ?')
 
 (ernest-test-finish "color")
 

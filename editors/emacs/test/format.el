@@ -31,6 +31,18 @@
   (ernest-test-want "a loose buffer, laid out" (buffer-string) "fn f(x) =\n    x + 1\n")
   (ernest-test-want "point, after laying out" (looking-at-p "1\n") t))
 
+;; report §2.5, §11.6: the space of a character literal stays, at a line's
+;; end and before another space
+(with-temp-buffer
+  (ernest-mode)
+  (insert "fn f(x) = {\n  let y=if x == $    then 1 else 2;\n    g(  $ ,y );\n  $ \n}\n")
+  (search-backward "then")
+  (ernest-format-buffer)
+  (ernest-test-want "a space's character literal, laid out" (buffer-string)
+                    (concat "fn f(x) = {\n    let y = if x == $  then 1 else 2;\n"
+                            "    g($ , y);\n    $ \n}\n"))
+  (ernest-test-want "point, after a space's literal" (looking-at-p "then") t))
+
 ;; report §11.6: a field given by its own name is written as a pun, and
 ;; point stays on its token
 (with-temp-buffer

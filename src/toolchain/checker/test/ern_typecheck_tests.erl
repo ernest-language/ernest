@@ -3430,6 +3430,8 @@ quoted_implementation_test() ->
                    "foreign fn valid(text : String) : Bool = `" ++ Implementation ++ "`"
                end,
     ?assertEqual(ok, ok(Declared("'Elixir.String':'valid?'/1"))),
+    %% report §2.5: the string that names it stands between either quote
+    ?assertEqual(ok, ok("foreign fn band(a : Int, b : Int) : Int = 'erlang:band/2'")),
     ?assertEqual(ern_typecheck:foreign_implementation(<<"lists:reverse/1">>),
                  ern_typecheck:foreign_implementation(<<"'lists':'reverse'/1">>)),
     ?assertEqual({ok, {erlang, 'band', 2}},
@@ -6696,7 +6698,7 @@ foreign_implementation_name_test() ->
 %% report §3.1
 base_types_test() ->
     ?assertEqual("() -> #(Int, Float, Char, String, Bool)",
-                 type_of("export fn f() = #(1, 1.5, 'c', \"s\", true)", f)),
+                 type_of("export fn f() = #(1, 1.5, $c, \"s\", true)", f)),
     ?assertEqual("() -> Unit", type_of("export fn f() = Unit", f)).
 
 %% report §3.6
@@ -8592,7 +8594,7 @@ bitstring_construction_test() ->
                  refusal("fn f() = <<1:int-float>>")),
     ?assertEqual("conflicting bitstring specifiers `big` and `little`",
                  refusal("fn f() = <<1:big-little>>")),
-    ?assertEqual("a utf segment has no size", refusal("fn f() = <<'a':utf8-size(8)>>")),
+    ?assertEqual("a utf segment has no size", refusal("fn f() = <<$a:utf8-size(8)>>")),
     ?assertEqual("a float segment is 16, 32, or 64 bits",
                  refusal("fn f() = <<1.0:size(8)-float>>")).
 
@@ -8647,7 +8649,7 @@ bitstring_pattern_test() ->
     ?assertEqual("an `int` segment: expected Int, found Float",
                  refusal("fn f(b : Bytes) : Int = match b { <<1.5>> -> 1 | _ -> 0 }")),
     ?assertEqual(ok, ok("fn f(b : Bytes) : Int ="
-                        " match b { <<'a':utf8, 0.0:float, -1:signed, _:bytes>> -> 1 | _ -> 0 }")),
+                        " match b { <<$a:utf8, 0.0:float, -1:signed, _:bytes>> -> 1 | _ -> 0 }")),
     ?assertEqual("a `bytes` segment without a size takes the rest, so it is the last segment",
                  refusal("fn f(b : Bytes) = match b { <<a:bytes, c:bytes>> -> a | _ -> b }")),
     ?assertEqual("the pattern is 4 bits, not a multiple of 8",
@@ -8726,8 +8728,8 @@ literal_in_no_utf_segment_test() ->
                  {"\"ab\":float", "a `float` segment: expected Float, found String", "\"ab\":utf8"},
                  {"\"\\r\\n\"", Int ++ "String", "\"\\r\\n\":utf8"},
                  {"(\"ab\")", Int ++ "String", "\"ab\":utf8"},
-                 {"'H'", Int ++ "Char", "'H':utf8"},
-                 {"'H':bytes", Bytes ++ "Char", "'H':utf8"}],
+                 {"$H", Int ++ "Char", "$H:utf8"},
+                 {"$H:bytes", Bytes ++ "Char", "$H:utf8"}],
             With <- [fun built/1, fun matched/1],
             Text <- [With(Segments)]].
 
@@ -9482,7 +9484,7 @@ structural_compare_test() ->
     ?assertEqual(ok, ok("fn a(x : #(Int, String)) : Bool = x < #(1, \"b\")\n"
                         "fn b(x : List(List(Int))) : Bool = x >= [[1]]\n"
                         "fn c(x : Option(String)) : Bool = x > None\n"
-                        "fn d(x : Either(Int, Char)) : Bool = x <= Right('a')\n"
+                        "fn d(x : Either(Int, Char)) : Bool = x <= Right($a)\n"
                         "fn e(x : #(a, List(a))) : Bool needs a.compare = x < x\n"
                         "fn f(x : List(#(a, Option(a)))) : Int needs a.compare =\n"
                         "    OrderedSet.size(OrderedSet.fromList(x))\n"
@@ -11145,8 +11147,8 @@ help_writes_an_argument_test() ->
                  refusal_and_help("fn f() : Float = Float.negate(2.5)")),
     ?assertEqual({Member("String.compare", "`compare`"), "write `compare(\"a\\n\", s)`"},
                  refusal_and_help("fn f(s : String) : Ordering = String.compare(\"a\\n\", s)")),
-    ?assertEqual({Member("Char.compare", "`compare`"), "write `compare('\\t', c)`"},
-                 refusal_and_help("fn f(c : Char) : Ordering = Char.compare('\\t', c)")),
+    ?assertEqual({Member("Char.compare", "`compare`"), "write `compare($\\t, c)`"},
+                 refusal_and_help("fn f(c : Char) : Ordering = Char.compare($\\t, c)")),
     ?assertEqual({Member("Int.compare", "`compare`"), "write `compare(-1, ...)`"},
                  refusal_and_help("fn f(a : Int) : Ordering = Int.compare(-1, a + 1)")),
     ?assertEqual({Member("Prelude.List.compare", "`compare`"), "write `compare([], p.x)`"},
@@ -12646,8 +12648,8 @@ a_call_as_a_message_writes_it_test() ->
                               " e : Io.Error) = tack(o, u, xs, e)\n"
                               "fn f(n : Int) = " ++ Body ++ "\n")
               end,
-    ?assertEqual("`tock('c', 1.5, true, \"a\\nb\")` never returns, so Some is never made",
-                 Refusal("Some(tock('c', 1.5, true, \"a\\nb\"))")),
+    ?assertEqual("`tock($c, 1.5, true, \"a\\nb\")` never returns, so Some is never made",
+                 Refusal("Some(tock($c, 1.5, true, \"a\\nb\"))")),
     ?assertEqual("`tick(-n)` never returns, so Some is never made", Refusal("Some(tick(-n))")),
     ?assertEqual("`tick(-1)` never returns, so Some is never made", Refusal("Some(tick(-1))")),
     ?assertEqual("`tick(...)` never returns, so Some is never made",
@@ -12659,7 +12661,7 @@ a_call_as_a_message_writes_it_test() ->
     ?assertEqual("`tack(..., Unit, ..., Io.Timeout)` never returns, so Some is never made",
                  Refusal("Some(tack(Some(1), Unit, [1], Io.Timeout))")),
     ?assertEqual("`tock(..., -1.5, ..., \"s\")` never returns, so Some is never made",
-                 Refusal("Some(tock('c' |> Char.toUpper, -1.5, !true, \"s\"))")),
+                 Refusal("Some(tock($c |> Char.toUpper, -1.5, !true, \"s\"))")),
     ?assertEqual("`tick(0)` never returns, so Some is never made", Refusal("Some((tick(0)))")),
     ?assertEqual("`tick(n)` never returns, so Some is never made", Refusal("Some(n |> tick)")),
     Selected = fun(Body) ->

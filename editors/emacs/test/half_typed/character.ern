@@ -1,0 +1,10 @@
+fn operators() : List(Char) = {
+    let equals = $=;
+    let plus =
+        $+
+    let bracket = $(
+    let comma = $,
+    let space = $ 
+    f($,, $),
+      $|)
+    let last = $=

@@ -1,6 +1,6 @@
 //! Characters: one Unicode scalar value each.
 //!
-//! A `Char` is written `'a'`. Text is a `String`, and `String.toList` gives its
+//! A `Char` is written `$a`. Text is a `String`, and `String.toList` gives its
 //! `Char`s. What a reader sees as one letter may be several `Char`s, such as an
 //! `e` and a combining accent, so text is searched and counted as a `String`,
 //! not one `Char` at a time.
@@ -16,15 +16,15 @@
 //! Asking what a character is, and its upper case:
 //!
 //! ```ernest
-//! #(Char.isDigit('7'), Char.isAlpha('中'), Char.toUpper('é'))
-//! // => #(true, true, 'É')
+//! #(Char.isDigit($7), Char.isAlpha($中), Char.toUpper($é))
+//! // => #(true, true, $É)
 //! ```
 //!
 //! A character's code point, and back; a surrogate is no character:
 //!
 //! ```ernest
-//! #(Char.toCodePoint('A'), Char.fromCodePoint(66), Char.fromCodePoint(0xD800))
-//! // => #(65, Some('B'), None)
+//! #(Char.toCodePoint($A), Char.fromCodePoint(66), Char.fromCodePoint(0xD800))
+//! // => #(65, Some($B), None)
 //! ```
 //!
 //! ## See also
@@ -43,11 +43,11 @@ export foreign fn isDigit(char : Char) : Bool =
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isAsciiDigit('7'), Char.isAsciiDigit('٣'), Char.isDigit('٣'))
+/// #(Char.isAsciiDigit($7), Char.isAsciiDigit($٣), Char.isDigit($٣))
 /// // => #(true, false, true)
 /// ```
 export fn isAsciiDigit(char : Char) : Bool =
-    char >= '0' && char <= '9'
+    char >= $0 && char <= $9
 
 /// The value of `char` as a digit in `base`, from 2 to 36. The digits are
 /// `0` to `9`, then a letter in either case, from `a` and `A` for 10 to `z`
@@ -58,7 +58,7 @@ export fn isAsciiDigit(char : Char) : Bool =
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.digitValue('7', 10), Char.digitValue('F', 16), Char.digitValue('9', 8))
+/// #(Char.digitValue($7, 10), Char.digitValue($F, 16), Char.digitValue($9, 8))
 /// // => #(Some(7), Some(15), None)
 /// ```
 ///
@@ -73,11 +73,11 @@ export fn digitValue(char : Char, base : Int) : Option(Int) =
 // case, `a` and `A` coming after `9`.
 fn placeValue(char : Char) : Option(Int) =
     if isAsciiDigit(char) then
-        Some(toCodePoint(char) - toCodePoint('0'))
-    else if char >= 'a' && char <= 'z' then
-        Some(toCodePoint(char) - toCodePoint('a') + 10)
-    else if char >= 'A' && char <= 'Z' then
-        Some(toCodePoint(char) - toCodePoint('A') + 10)
+        Some(toCodePoint(char) - toCodePoint($0))
+    else if char >= $a && char <= $z then
+        Some(toCodePoint(char) - toCodePoint($a) + 10)
+    else if char >= $A && char <= $Z then
+        Some(toCodePoint(char) - toCodePoint($A) + 10)
     else
         None
 
@@ -91,13 +91,13 @@ export foreign fn isAlpha(char : Char) : Bool =
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isAsciiLetter('a'), Char.isAsciiLetter('Å'), Char.isAlpha('Å'))
+/// #(Char.isAsciiLetter($a), Char.isAsciiLetter($Å), Char.isAlpha($Å))
 /// // => #(true, false, true)
 /// ```
 ///
 /// since 0.13.0
 export fn isAsciiLetter(char : Char) : Bool =
-    char >= 'A' && char <= 'Z' || char >= 'a' && char <= 'z'
+    char >= $A && char <= $Z || char >= $a && char <= $z
 
 /// `true` for whitespace, Unicode's White_Space property: a space, a tab, a
 /// line end, and the wider spaces of other scripts.
@@ -105,7 +105,7 @@ export fn isAsciiLetter(char : Char) : Bool =
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isSpace('\n'), Char.isSpace('a'))
+/// #(Char.isSpace($\n), Char.isSpace($a))
 /// // => #(true, false)
 /// ```
 export foreign fn isSpace(char : Char) : Bool =
@@ -116,7 +116,7 @@ export foreign fn isSpace(char : Char) : Bool =
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isUpper('A'), Char.isLower('A'))
+/// #(Char.isUpper($A), Char.isLower($A))
 /// // => #(true, false)
 /// ```
 export foreign fn isUpper(char : Char) : Bool =
@@ -132,7 +132,7 @@ export foreign fn isLower(char : Char) : Bool =
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isMark('\u{301}'), Char.isMark('é'))
+/// #(Char.isMark($\u{301}), Char.isMark($é))
 /// // => #(true, false)
 /// ```
 ///
@@ -141,13 +141,13 @@ export foreign fn isMark(char : Char) : Bool =
     "ern_char:is_mark/1"
 
 /// `true` for a number of any kind, Unicode's category N: a decimal digit,
-/// which `isDigit` holds for too, a letter number such as `'Ⅳ'`, or another
-/// number such as `'½'`.
+/// which `isDigit` holds for too, a letter number such as `$Ⅳ`, or another
+/// number such as `$½`.
 ///
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isNumber('7'), Char.isNumber('½'), Char.isDigit('½'))
+/// #(Char.isNumber($7), Char.isNumber($½), Char.isDigit($½))
 /// // => #(true, true, false)
 /// ```
 ///
@@ -156,12 +156,12 @@ export foreign fn isNumber(char : Char) : Bool =
     "ern_char:is_number/1"
 
 /// `true` for punctuation, Unicode's category P: a dash, a bracket, a quote
-/// mark, `'_'`, and the rest.
+/// mark, `$_`, and the rest.
 ///
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isPunctuation('!'), Char.isPunctuation('—'), Char.isPunctuation('+'))
+/// #(Char.isPunctuation($!), Char.isPunctuation($—), Char.isPunctuation($+))
 /// // => #(true, true, false)
 /// ```
 ///
@@ -170,12 +170,12 @@ export foreign fn isPunctuation(char : Char) : Bool =
     "ern_char:is_punctuation/1"
 
 /// `true` for a symbol, Unicode's category S: a mathematical operator, a
-/// currency sign, a modifier such as `'^'`, and the rest.
+/// currency sign, a modifier such as `$^`, and the rest.
 ///
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isSymbol('+'), Char.isSymbol('€'), Char.isSymbol('!'))
+/// #(Char.isSymbol($+), Char.isSymbol($€), Char.isSymbol($!))
 /// // => #(true, true, false)
 /// ```
 ///
@@ -190,7 +190,7 @@ export foreign fn isSymbol(char : Char) : Bool =
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isSeparator(' '), Char.isSeparator('\u{3000}'), Char.isSeparator('\n'))
+/// #(Char.isSeparator($ ), Char.isSeparator($\u{3000}), Char.isSeparator($\n))
 /// // => #(true, true, false)
 /// ```
 ///
@@ -204,7 +204,7 @@ export foreign fn isSeparator(char : Char) : Bool =
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isControl('\n'), Char.isControl('\u{7F}'), Char.isControl('a'))
+/// #(Char.isControl($\n), Char.isControl($\u{7F}), Char.isControl($a))
 /// // => #(true, true, false)
 /// ```
 ///
@@ -221,7 +221,7 @@ export foreign fn isControl(char : Char) : Bool =
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isFormat('\u{200D}'), Char.isFormat('\u{202E}'), Char.isFormat('\n'))
+/// #(Char.isFormat($\u{200D}), Char.isFormat($\u{202E}), Char.isFormat($\n))
 /// // => #(true, true, false)
 /// ```
 ///
@@ -230,7 +230,7 @@ export foreign fn isFormat(char : Char) : Bool =
     "ern_char:is_format/1"
 
 /// The upper-case form, or `char` itself where it has no single upper-case
-/// `Char`: `'ß'` stays `'ß'`, since its upper case is two letters, which
+/// `Char`: `$ß` stays `$ß`, since its upper case is two letters, which
 /// `String.toUpper` gives.
 export foreign fn toUpper(char : Char) : Char =
     "ern_char:to_upper/1"
@@ -241,31 +241,31 @@ export foreign fn toUpper(char : Char) : Char =
 /// ### Examples
 ///
 /// ```ernest
-/// Char.toLower('A')
-/// // => 'a'
+/// Char.toLower($A)
+/// // => $a
 /// ```
 export foreign fn toLower(char : Char) : Char =
     "ern_char:to_lower/1"
 
 /// The lower-case letter of one of `A` to `Z`, and `char` itself for every
 /// other character. A letter of another script stays as it is, and so does
-/// the Kelvin sign, U+212A, which `toLower` gives as `'k'`.
+/// the Kelvin sign, U+212A, which `toLower` gives as `$k`.
 ///
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.toAsciiLower('A'), Char.toAsciiLower('Å'), Char.toLower('\u{212A}'))
-/// // => #('a', 'Å', 'k')
+/// #(Char.toAsciiLower($A), Char.toAsciiLower($Å), Char.toLower($\u{212A}))
+/// // => #($a, $Å, $k)
 /// ```
 ///
 /// ```ernest
-/// Char.toAsciiLower('\u{212A}') == '\u{212A}'
+/// Char.toAsciiLower($\u{212A}) == $\u{212A}
 /// // => true
 /// ```
 ///
 /// since 0.11.0
 export fn toAsciiLower(char : Char) : Char =
-    if char >= 'A' && char <= 'Z' then toLower(char) else char
+    if char >= $A && char <= $Z then toLower(char) else char
 
 /// The upper-case letter of one of `a` to `z`, and `char` itself for every
 /// other character.
@@ -273,20 +273,20 @@ export fn toAsciiLower(char : Char) : Char =
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.toAsciiUpper('a'), Char.toAsciiUpper('é'), Char.toAsciiUpper('1'))
-/// // => #('A', 'é', '1')
+/// #(Char.toAsciiUpper($a), Char.toAsciiUpper($é), Char.toAsciiUpper($1))
+/// // => #($A, $é, $1)
 /// ```
 ///
 /// since 0.11.0
 export fn toAsciiUpper(char : Char) : Char =
-    if char >= 'a' && char <= 'z' then toUpper(char) else char
+    if char >= $a && char <= $z then toUpper(char) else char
 
 /// The string of `char` alone.
 ///
 /// ### Examples
 ///
 /// ```ernest
-/// Char.toString('é')
+/// Char.toString($é)
 /// // => "é"
 /// ```
 export foreign fn toString(char : Char) : String =
@@ -318,7 +318,7 @@ foreign fn fromCode(code : Int) : Char =
 /// ### Examples
 ///
 /// ```ernest
-/// compare('b', 'a')
+/// compare($b, $a)
 /// // => Greater
 /// ```
 export fn Char.compare(left : Char, right : Char) : Ordering =

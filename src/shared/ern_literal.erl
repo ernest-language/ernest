@@ -62,11 +62,14 @@ scientific([First | Rest], Point) ->
 string_text(Text) ->
     <<(escaped(Text, fun(Char) -> escape(Char, $") end, <<$">>))/binary, $">>.
 
+%% Report Appendix E.1: a character after its `$`, a space and each quote
+%% as itself, `$ `, `$'`.
 -spec char_text(char()) -> unicode:chardata().
-char_text(Char) -> [$', escape(Char, $'), $'].
+char_text(Char) -> [$$, escape(Char, none)].
 
-%% Report §2.5: the escapes a literal needs, the quote being the literal's
-%% own, or `none` outside a literal. Report Appendix E.1, §2.1: a character
+%% Report §2.5: the escapes a literal needs, the quote being the one around
+%% a string, or `none` for a character's literal, which has none, and
+%% outside a literal. Report Appendix E.1, §2.1: a character
 %% every escape escapes (is_escaped/1) is written as `\u{...}`,
 %% `"a\u{FEFF}b"`.
 -spec escape(char(), char() | none) -> unicode:chardata().
