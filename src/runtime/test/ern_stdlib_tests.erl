@@ -2547,8 +2547,9 @@ tcp_ip_address_leading_zero_test() ->
 %% report Appendix E.18: `ipAddressText` is the text of an address of 4 or
 %% 16 bytes as `remote` writes one, the unspecified address, the loopback,
 %% an IPv4-mapped one, one the host writes with IPv4's numbers at its end,
-%% two runs of zeros of one length and a zero group alone among them, and
-%% `None` for another count of bytes. `ipAddress` reads each text back as
+%% two runs of zeros of one length, a zero group alone, and a link-local and
+%% a multicast one whose second group the host writes as a zone among them,
+%% and `None` for another count of bytes. `ipAddress` reads each text back as
 %% the same bytes, an address drawn at random too, its groups zeros half
 %% the time. That a connection's `remote` is that text is ern_tcp_tests'
 %% remote_writes_the_hosts_address_test's. Written before the code
@@ -2564,7 +2565,11 @@ tcp_ip_address_text_test() ->
                {<<1:16, 0:32, 2:16, 3:16, 0:32, 4:16>>, <<"1::2:3:0:0:4">>},
                {<<16#2001:16, 0:16, 1:16, 0:48, 2:16, 3:16>>, <<"2001:0:1::2:3">>},
                {<<16#2001:16, 16#DB8:16, 0:16, 1:16, 2:16, 3:16, 4:16, 16#ABCD:16>>,
-                <<"2001:db8:0:1:2:3:4:abcd">>}],
+                <<"2001:db8:0:1:2:3:4:abcd">>},
+               {<<16#FE80:16, 5:16, 0:80, 1:16>>, <<"fe80:5::1">>},
+               {<<16#FE80:16, 1:16, 2:16, 3:16, 4:16, 5:16, 6:16, 7:16>>,
+                <<"fe80:1:2:3:4:5:6:7">>},
+               {<<16#FF02:16, 16#ABC:16, 0:80, 1:16>>, <<"ff02:abc::1">>}],
     ?assertEqual([{Bytes, {'Some', Text}} || {Bytes, Text} <- Written],
                  [{Bytes, Tcp(ipAddressText)(Bytes)} || {Bytes, _} <- Written]),
     ?assertEqual(lists:duplicate(5, 'None'),

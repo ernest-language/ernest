@@ -2179,7 +2179,15 @@ endpoint(_, Ask) ->
     end.
 
 %% Report Appendix E.18: the one text of an address the library writes, the
-%% host's inet:ntoa/1, for an endpoint and for `Tcp.ipAddressText`.
+%% host's inet:ntoa/1, for an endpoint and for `Tcp.ipAddressText`. The host
+%% writes the second group of an address that begins `fe80` or `ff02` as a
+%% zone, `fe80::1%05` for `fe80:5::1`, and E.18 writes none, so such a one
+%% is written under another first group, of four digits too, and given its
+%% own.
+written_address({First, Second, _, _, _, _, _, _} = IpAddress)
+  when Second =/= 0, First =:= 16#fe80 orelse First =:= 16#ff02 ->
+    <<"ffff", Rest/binary>> = written_address(setelement(1, IpAddress, 16#ffff)),
+    <<(string:lowercase(integer_to_binary(First, 16)))/binary, Rest/binary>>;
 written_address(IpAddress) ->
     list_to_binary(inet:ntoa(IpAddress)).
 
