@@ -63,6 +63,13 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   since 0.17.2 refuses such a `use`.
 - **442. The guide's wait for an answer or an end** (#200). Built (the log's *A Wait in a Process of
   Its Own*).
+- **443. A hole takes an expression, and a string either quote** (feedback 386). To read against
+  its owners: [`proposals/hole_expression/proposal.md`](proposals/hole_expression/proposal.md),
+  whose questions the user decided on 2026-12-30. A hole holds any expression, `"took \{micros /
+  1000} ms"`. A string is written between either quote, `'foo'` or `"foo"`, so that one stands in
+  a hole of the other, and a character is written `$a`. It breaks source: every character
+  literal, 413 in Ernest's own `.ern` files. Before the build the proposal is read against each
+  owner it touches, the changed sentences of §2.5 are read cold, and the user calls it ready.
 
 ## Milestone 0.19.0 (the map's square, a socket's sending side)
 

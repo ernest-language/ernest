@@ -6,7 +6,7 @@ A hole holds any expression: `"took \{micros / 1000} ms"`. The string around it 
 "\{count} rows:\n\{String.join(rows, '\n')}"
 ```
 
-This replaces §2.5's hole, which holds the name of a value or a field selected from one, and §2.5's character literal, `'a'`. It answers entry 386 of [`language_feedback.md`](../../language_feedback.md). The form was asked for as a proposal on 2026-12-30. That it enters is not decided, and *What waits for the user* lists what is decided and what is open.
+This replaces §2.5's hole, which holds the name of a value or a field selected from one, and §2.5's character literal, `'a'`. It answers entry 386 of [`language_feedback.md`](../../language_feedback.md). The form was asked for as a proposal on 2026-12-30 and decided with the user, question by question, the same day. It is item 443 of the plan, in Milestone 0.18.0. *What is decided, and what is next* lists the decisions and what stands before the build.
 
 ## The problem
 
@@ -316,18 +316,20 @@ No entry of the log decides the character literal's form or the string's quote. 
 
 The changed sentences of §2.5 get one cold reading before any code is written.
 
-## What waits for the user
+## What is decided, and what is next
 
-**Decided, 2026-12-30:**
+**Decided with the user, 2026-12-30:**
 
-- The style rule, as recommended: every chain that holds a string between double quotes becomes one interpolation.
+- The form enters, in Milestone 0.18.0, as item 443 of the plan. 0.18.0 already breaks source for absolute namespaces, so a project rewrites once.
+- The style rule: every chain that holds a string between double quotes becomes one interpolation.
 - `ern format` writes a hole as written, and the Emacs mode leaves an interpolation a string.
 - A string takes either quote, and a character is written `$a`.
-- A space is `$ `, as recommended: what stood between the quotes stands after the `$`, with no exception and no new escape.
-- `Json.errorText` writes a character as `Io.show` writes the string of it, `unexpected "<" at line 1, column 1`, as recommended. The member's name beside it is written so already, and the sender's controls stay escaped.
+- A space is `$ `: what stood between the quotes stands after the `$`, with no exception and no new escape.
+- `Json.errorText` writes a character as `Io.show` writes the string of it, `unexpected "<" at line 1, column 1`. The member's name beside it is written so already, and the sender's controls stay escaped.
 - The errors' texts and helps, as *Errors* has them.
 
-**Open.** Each is recommended as the proposal has it, and is put one at a time.
+**Next, before any code:**
 
-1. **When.** Recommended for 0.18.0, as its last item before the release's review. 0.18.0 already breaks source for absolute namespaces: ernest-httpd and ernest-libsodium rewrite their sources at their first release on it, and would rewrite once and not twice. The cost is that 0.18.0, whose other items are all built, waits for this build and its sweep. In 0.19.0 every project that writes a character literal releases a second time for it.
-2. **That it enters.**
+1. The proposal is read against each owner it touches, the sections and files of *What changes where*.
+2. The report's changed sentences are written, and those of §2.5 are read cold once.
+3. The user calls the proposal ready. The log then gains its entry, with a mark on each entry of *What it reverses*, and entry 386 leaves the language feedback.
