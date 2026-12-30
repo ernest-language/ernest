@@ -1044,7 +1044,7 @@ Where the process behind `address` is the caller's own, the one `Process.current
 
 Where more waits to be sent to the callee's node than §8.7 states, either call waits as a `send` waits there. It can wait so at two points, before its wait for the answer begins and after that wait has ended, and it returns or faults only once it waits so no longer.
 
-When the process `address` names has ended, or ends or restarts before it answers, the wait ends at once, and so it does when the process's node goes out of reach (§8.7). `Address.call` then returns `None`, which says that no answer came, and nothing of whether the request was received or ran. Where the callee is on another node, its death ends the wait when a `Down` to the caller would be sent, which may wait on a third node (§8.7).
+When the process `address` names has ended, or ends or restarts before it answers, the wait ends at once, and so it does when the process's node goes out of reach (§8.7). `Address.call` then returns `None`, which says that no answer came, and nothing of whether the request was received or ran. Where the callee is on another node, its death ends the wait when a `Down` to the caller would be sent, which may wait on a third node (§8.7). Where an adapted address was made on a node other than the callee's (§6.5) and that node goes out of reach, the wait does not end, and a request that the node had not yet sent on is dropped.
 
 `Address.callForever` faults the caller:
 

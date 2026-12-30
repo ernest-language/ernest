@@ -3860,6 +3860,125 @@ adapted_calls(Base) ->
     [ern_harness:has(Out, Line)
      || Line <- ["found meanwhile: Right", "through the gate: 50", "gated: Returned"]].
 
+%% report §6.5, §6.6, §8.7: a call through an adapted address made on a node
+%% that is lost, the caller and the callee both on the desk. The store makes
+%% the address over the callee's in a compute, and is then killed. The desk
+%% asks once its monitor of a process of the store's has told it so.
+%%
+%% The callee answers a direct call. A call through the address answers None,
+%% and no earlier than its time. A callForever through it, begun before that
+%% call, waits on past the call's time and a direct answer of the callee's,
+%% and ends as the callee is killed, with the fault that says so. A
+%% callForever made before the loss, whose request the callee held as the
+%% store was lost, is answered after it.
+%%
+%% Written after the code. It does not cover a request the store holds as it
+%% is lost, nor a store that lives and loses its connection to the desk
+call_through_a_lost_node_test_() ->
+    ern_harness:nodes_test({waits, 6}, fun call_through_a_lost_node/1).
+
+call_through_a_lost_node(Base) ->
+    PortStore = ern_harness:free_port(),
+    Store = ern_harness:made(Base, "store", PortStore),
+    Desk = ern_harness:made(Base, "desk", none),
+    ern_harness:lists(Store, [{"desk", Desk, none}]),
+    ern_harness:lists(Desk, [{"store", Store, PortStore}]),
+    Root = filename:join(Base, "build"),
+    ok = filelib:ensure_path(Root),
+    ok = file:write_file(filename:join(Root, "through.ern"), [<<"
+type CalleeMsg = Get(Reply(Int)) | Hold(Reply(Int)) | Release
+
+type Msg = Held | Lost(Down) | Ended(Down)
+
+// The store waits until it is killed.
+export fn main() : Unit receiving Msg =
+    match Os.arguments {
+        [\"store\"] -> {
+            Io.println(\"ready\");
+            receive { _ -> Unit }
+        }
+      | _ -> desk()
+    }
+
+fn desk() : Unit receiving Msg = {
+    let watcher = self();
+    let callee = spawn(fn() = serves(watcher, []));
+    let _ = Peer.spawnMonitored(\"store\", idles, Lost, waitMs());
+    match Peer.compute(\"store\", fn() = adapted(callee, fn(m : CalleeMsg) = m), waitMs()) {
+        Right(through) -> calls(callee, through)
+      | Left(error) -> Io.println(\"no store: \" <> Io.show(error))
+    }
+}
+
+fn idles() : Unit receiving Unit = receive { _ -> Unit }
+
+// Get is answered at once, and Hold once Release comes, the watcher told that
+// it is held.
+fn serves(watcher : Address(Msg), held : List(Reply(Int))) : Unit receiving CalleeMsg =
+    receive {
+        Get(reply) -> {
+            answer(reply, 1);
+            serves(watcher, held)
+        }
+      | Hold(reply) -> {
+            send(watcher, Held);
+            serves(watcher, [reply])
+        }
+      | Release -> {
+            List.forEach(held, fn(reply) = answer(reply, 2));
+            serves(watcher, [])
+        }
+    }
+
+fn calls(callee : Address(CalleeMsg), through : Address(CalleeMsg)) : Unit receiving Msg = {
+    let _ = caller(\"made before\", through, Hold);
+    receive { Held -> Io.println(\"held\") };
+    receive { Lost(Down(=reason)) -> Io.println(\"the store: \" <> Io.show(reason)) };
+    direct(callee);
+    send(callee, Release);
+    ended();
+    let _ = calling(Process.fromAddress(caller(\"made after\", through, Get)));
+    let began = Clock.monotonic();
+    let answered = Address.call(through, Get, 500);
+    let ranOut = Clock.monotonic() - began >= 500;
+    Io.println(\"call: \" <> Io.show(answered) <> \", its time out: \" <> Io.show(ranOut));
+    direct(callee);
+    kill(Process.fromAddress(callee));
+    ended()
+}
+
+fn direct(callee : Address(CalleeMsg)) : Unit =
+    Io.println(\"direct: \" <> Io.show(Address.call(callee, Get, waitMs())))
+
+// A process that says what its callForever through the address answers.
+fn caller(name : String, through : Address(CalleeMsg), request : (Reply(Int)) -> CalleeMsg)
+    : Address(Never) receiving Msg =
+    spawnMonitored(fn() = {
+        let answered = Address.callForever(through, request);
+        Io.println(name <> \": \" <> Int.toString(answered))
+    }, Ended)
+
+fn ended() : Unit receiving Msg =
+    receive { Ended(Down(=reason)) -> Io.println(\"its caller: \" <> Io.show(reason)) }
+
+// Until the process waits for a call's answer.
+foreign fn calling(process : Process) : Foreign.Term = \"ern_waits:calling/1\"
+">>, ern_harness:wait_ms_declaration()]),
+    0 = ern_harness:built([Root]),
+    ok = ern_harness:waits_beside(Root),
+    Program = filename:join(Root, "through.erc"),
+    WaitStore = ern_harness:start(Store, Program, ["store"]),
+    ern_harness:prints(Store, "ready"),
+    WaitDesk = ern_harness:start(Desk, Program, []),
+    ern_harness:prints(Desk, "held"),
+    lost(Store, WaitStore),
+    ?assertEqual(0, WaitDesk()),
+    {Out, _} = ern_harness:said(Desk),
+    ?assertEqual(["held", "the store: Unreachable", "direct: Some(1)", "made before: 2",
+                  "its caller: Returned", "call: None, its time out: true", "direct: Some(1)",
+                  "its caller: Fault(\"callee was killed\")", ""],
+                 string:split(Out, "\n", all)).
+
 %% `ern <job> --config-dir Dir` run as a person runs it: its status, and
 %% what it said.
 signaled(Job, Dir) ->

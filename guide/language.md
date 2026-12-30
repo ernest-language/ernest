@@ -994,7 +994,7 @@ The call returns `Some(v)` for an answer and `None` for none. `None` does not ca
 - its node ended in order, with its program;
 - it is unreachable, its node out of reach (§8.2).
 
-A callee that lives on without answering holds a `callForever` caller for as long as it lives, whether it keeps the reply or dropped it.
+A callee that lives on without answering holds a `callForever` caller for as long as it lives, whether it keeps the reply or dropped it. So does one that never got the request. A request through an adapted address (§5.5) goes by the node that made the address, and is lost where that node goes out of reach (§8.2).
 
 A queue answers a `Take` with an item it has, or keeps the reply (§4.3) until a `Put` brings one:
 
