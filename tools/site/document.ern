@@ -17,6 +17,13 @@
 //! its manual pages and its archive, and otherwise by a line of its platform,
 //! where it has one, and its license (site.md *The other pages*).
 
+use Site.CodeBlock
+use Site.Html
+use Site.Links
+use Site.Manifest
+use Site.Run
+use Site.Template
+
 // A document of one page: its source, the header's room it stands in,
 // where it stands in one, the heading the page shows where it is not the
 // source's own, the section the page shows alone, by its heading, where it

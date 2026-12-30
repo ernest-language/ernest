@@ -2413,25 +2413,27 @@ example.ern:1:16: [unknown-module] no module Geo under the source root or on the
   |                ^^^^^^^^^^
 ```
 
-### `unknown-name`: A root module a nearer namespace hides (§4.2, §11.5)
+### `unknown-name`: A root module a `use` hides (§4.2, §11.5)
 
 ```ernest
-// top/shell/json/pretty.ern
+// top/json/pretty.ern
 export fn pretty() : String = "pretty"
 ```
 
 ```ernest-rejected
 // top/shell.ern
+use Top.Json
+
 export fn valued(value : Json.Value) : Int = 0
 ```
 
 ```console
 $ ern build top/shell.ern
-top/shell.ern:2:26: [unknown-name] unknown type Top.Shell.Json.Value
-1 | // top/shell.ern
-2 | export fn valued(value : Json.Value) : Int = 0
+top/shell.ern:4:26: [unknown-name] unknown type Top.Json.Value
+3 |
+4 | export fn valued(value : Json.Value) : Int = 0
   |                          ^^^^^^^^^^
-  | = help: Json here is Top.Shell.Json, which hides the root's Json from Top.Shell; give it another name to reach the root's
+  | = help: Json here is Top.Json, which this module's `use` names; drop the `use` to reach the root's Json
 ```
 
 ### `toolchain-namespace`: A name under `Ernest`, the toolchain's own (§4.2)
@@ -2819,60 +2821,6 @@ example.ern:3:8: [exposed-private-type] Row is exported and its type names Cell,
 3 | export type alias Row = List(Cell)
   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
   | = help: export Cell, or export it as `export abstract type Cell` so that its constructors stay private
-```
-
-### `overqualified-name`: A module's own name written qualified, not whole, where nothing hides it (§4.2)
-
-```ernest-rejected
-// shop/cart.ern
-fn helper() : Int = 1
-
-export fn main() : Unit = Io.println(Int.toString(Cart.helper()))
-```
-
-```console
-$ ern build shop/cart.ern
-shop/cart.ern:4:51: [overqualified-name] Cart.helper is written only where a binding hides helper
-3 |
-4 | export fn main() : Unit = Io.println(Int.toString(Cart.helper()))
-  |                                                   ^^^^^^^^^^^
-  | = help: write `helper`
-```
-
-### `overqualified-name`: A module's own constructor written qualified, not whole (§4.2)
-
-```ernest-rejected
-// shop/cart.ern
-type Box = Box(Int)
-
-fn f() : Box = Cart.Box(1)
-```
-
-```console
-$ ern build shop/cart.ern
-shop/cart.ern:4:16: [overqualified-name] Cart.Box is the module's own Box, which no binding hides
-3 |
-4 | fn f() : Box = Cart.Box(1)
-  |                ^^^^^^^^
-  | = help: write `Box`
-```
-
-### `overqualified-name`: A name written longer than its shortest resolving form, not whole (§4.2, §11.5)
-
-```ernest-rejected
-// shop/store/cart.ern
-fn count() : Int = 1
-
-export fn twice(count : Int) : Int = count + Store.Cart.count()
-```
-
-```console
-$ ern build shop/store/cart.ern
-shop/store/cart.ern:4:46: [overqualified-name] Store.Cart.count is written longer than its shortest resolving form
-3 |
-4 | export fn twice(count : Int) : Int = count + Store.Cart.count()
-  |                                              ^^^^^^^^^^^^^^^^
-  | = help: write `Cart.count`
 ```
 
 ### `use-shortens-nothing`: A `use` that shortens nothing (§4.2, §11.5)

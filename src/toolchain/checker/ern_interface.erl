@@ -12,12 +12,12 @@
 -include_lib("checker/include/ern_types.hrl").
 
 -define(CHUNK, <<"ErnI">>).
--define(FORMAT, 16).
+-define(FORMAT, 17).
 
 -type chunk() :: #{format := pos_integer(), interface := #interface{}, source_hash := binary(),
                    deps := [{[atom()], binary()}], references => [{[atom()], binary()}],
                    compiler => binary(), stdlib => binary() | none,
-                   source_path => binary(), resolved => [ern_resolve:resolution()],
+                   source_path => binary(), targets => [[atom(), ...]],
                    builds_functions => boolean()}.
 
 -spec chunk_name() -> binary().

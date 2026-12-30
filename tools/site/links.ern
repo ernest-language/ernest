@@ -11,6 +11,9 @@
 //! its name, `#11.2-loading-and-reloading`; a heading of a document that
 //! numbers none has its GitHub anchor.
 
+use Site.CodeBlock
+use Site.Html
+
 /// The page whose links are made: its source's path in the repository, its
 /// own address, the tag the site is built from, each chapter of the report
 /// by the address of the page that holds it, `10` by

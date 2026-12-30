@@ -85,7 +85,7 @@ library(Dir) ->
     write(Lib, "plug/greet.ern",
           "let started : Unit = Io.println(\"Greet's bindings evaluated\")\n\n"
           "export fn greet(name : String) : Unit =\n"
-          "    Io.println(Util.shout(Util.greeting <> \" \" <> name))\n"),
+          "    Io.println(Plug.Util.shout(Plug.Util.greeting <> \" \" <> name))\n"),
     write(Lib, "plug/bad.ern",
           "let worker : Address(Int) =\n"
           "    spawn(fn() : Unit receiving Int = receive {\n"
@@ -524,7 +524,7 @@ loads_from_each_process_test() ->
           "export fn shout(text : String) : String = text <> \"!\"\n"),
     Plugs = ["a", "b", "c", "d"],
     [write(Lib, "turn/plug_" ++ Plug ++ ".ern",
-           "let started : Unit = Io.println(Util.shout(\"plug " ++ Plug ++ " started\"))\n")
+           "let started : Unit = Io.println(Turn.Util.shout(\"plug " ++ Plug ++ " started\"))\n")
      || Plug <- Plugs],
     built(Lib, "turn/util.ern"),
     [built(Lib, "turn/plug_" ++ Plug ++ ".ern") || Plug <- Plugs],
@@ -702,8 +702,8 @@ load_within_a_binding_test() ->
           "}\n"),
     write(Lib, "turn/top.ern",
           "let said : Unit = {\n"
-          "    let mark = Int.toString(Late.mark);\n"
-          "    Io.println(\"Top: \\{Early.loaded} \\{mark}\")\n"
+          "    let mark = Int.toString(Turn.Late.mark);\n"
+          "    Io.println(\"Top: \\{Turn.Early.loaded} \\{mark}\")\n"
           "}\n"),
     built(Lib, "turn/late.ern"),
     built(Lib, "turn/early.ern"),
@@ -759,11 +759,11 @@ within_undone_modules(Lib) ->
           "    3\n"
           "}\n"),
     write(Lib, "turn/mid.ern",
-          "export let value : Int = Low.base + 1\n\n"
+          "export let value : Int = Turn.Low.base + 1\n\n"
           "let started : Unit = {\n"
           "    let _ = spawn(fn() : Unit receiving Unit = receive { _ -> Unit });\n"
           "    let deep = Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/deep.erc\")));\n"
-          "    send(Box.holder, Box.Keep(fn() = value));\n"
+          "    send(Turn.Box.holder, Turn.Box.Keep(fn() = value));\n"
           "    Io.println(\"Mid's bindings evaluated, Deep: \\{deep}\")\n"
           "}\n"),
     write(Lib, "turn/early.ern",
@@ -774,15 +774,16 @@ within_undone_modules(Lib) ->
           "      | None -> false\n"
           "    }\n\n"
           "export let loaded : Unit = {\n"
-          "    let base = Int.toString(Low.base);\n"
+          "    let base = Int.toString(Turn.Low.base);\n"
           "    let answer = Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/mid.erc\")));\n"
           "    let started = Int.toString(List.size(List.filter(Process.live(), isStarted)));\n"
           "    Io.println(\"Early: \\{base} \\{answer} \\{started}\")\n"
           "}\n"),
     write(Lib, "turn/top.ern",
-          "let said : Unit = Early.loaded\n\n"
+          "let said : Unit = Turn.Early.loaded\n\n"
           "let broken : Int =\n"
-          "    if Address.callForever(Box.holder, Box.Loads) == 0 then 1 / List.size([]) else 1\n"),
+          "    if Address.callForever(Turn.Box.holder, Turn.Box.Loads) == 0"
+          " then 1 / List.size([]) else 1\n"),
     [built(Lib, Module) || Module <- ["turn/box.ern", "turn/low.ern", "turn/deep.ern",
                                       "turn/mid.ern", "turn/early.ern", "turn/top.ern"]],
     ok.
@@ -877,14 +878,14 @@ load_within_faulted_test() ->
           "    Io.println(\"Low's bindings evaluated\");\n"
           "    7\n"
           "}\n"),
-    write(Lib, "turn/mid.ern", "export let value : Int = Low.base / List.size([])\n"),
+    write(Lib, "turn/mid.ern", "export let value : Int = Turn.Low.base / List.size([])\n"),
     write(Lib, "turn/early.ern",
           "export let loaded : Unit =\n"
           "    Io.println(Io.show(Code.load(Path(\"" ++ Lib ++ "/turn/mid.erc\"))))\n"),
     write(Lib, "turn/top.ern",
           "let said : Unit = {\n"
-          "    let _ = Early.loaded;\n"
-          "    Io.println(\"Top: \" <> Int.toString(Low.base))\n"
+          "    let _ = Turn.Early.loaded;\n"
+          "    Io.println(\"Top: \" <> Int.toString(Turn.Low.base))\n"
           "}\n"),
     [built(Lib, Module) || Module <- ["turn/low.ern", "turn/mid.ern", "turn/early.ern",
                                       "turn/top.ern"]],
@@ -978,7 +979,7 @@ load_within_refused_test() ->
           "        }\n"
           "      | Right(_) -> Io.println(\"loaded\")\n"
           "    }\n"),
-    write(Lib, "turn/user.ern", "export let eight : Int = Base.seven + 1\n"),
+    write(Lib, "turn/user.ern", "export let eight : Int = Turn.Base.seven + 1\n"),
     built(Lib, "turn/base.ern"),
     built(Lib, "turn/user.ern"),
     Main = write(Dir, "main.ern",
@@ -1070,8 +1071,8 @@ load_evaluator_lives_on_test() ->
     write(Lib, "plug/opener.ern",
           "let opened : Unit =\n"
           "    match Tcp.listen(\"127.0.0.1\", 0) {\n"
-          "        Right(listener) -> send(Registry.holder,"
-          " Registry.Opened(=listener, evaluator = self()))\n"
+          "        Right(listener) -> send(Plug.Registry.holder,"
+          " Plug.Registry.Opened(=listener, evaluator = self()))\n"
           "      | Left(_) -> Unit\n"
           "    }\n"),
     built(Lib, "plug/registry.ern"),
@@ -1121,7 +1122,7 @@ load_evaluator_ends_test() ->
           "    }\n\n"
           "export let holder : Address(Msg) = spawn(waiting)\n"),
     write(Lib, "plug/teller.ern",
-          "let told : Unit = send(Registry.holder, Registry.Told(Process.current()))\n"),
+          "let told : Unit = send(Plug.Registry.holder, Plug.Registry.Told(Process.current()))\n"),
     built(Lib, "plug/registry.ern"),
     built(Lib, "plug/teller.ern"),
     Main = write(Dir, "main.ern",
@@ -1197,7 +1198,8 @@ load_fault_after_the_answer_test() ->
           "    let _ = Fs.open(Path(\"" ++ Lib ++ "/plug/late.ern\"), 1000);\n"
           "    let trigger = spawn(fn() : Unit receiving Unit = receive { _ -> Unit });\n"
           "    monitor(Process.fromAddress(trigger), fn(_) = fault(\"late\"));\n"
-          "    send(Registry.holder, Registry.Told(evaluator = Process.current(), =trigger))\n"
+          "    send(Plug.Registry.holder,"
+          " Plug.Registry.Told(evaluator = Process.current(), =trigger))\n"
           "}\n"),
     built(Lib, "plug/registry.ern"),
     built(Lib, "plug/late.ern"),
@@ -1289,7 +1291,7 @@ load_under_a_running_wrap_test() ->
           "    }\n"
           "})\n\n"
           "let spinning : Unit = Address.callForever(watcher, fn(reply) = Ready(reply))\n\n"
-          "let handed : Unit = send(Hold.holder, Hold.Keep(fn() = 42))\n\n"
+          "let handed : Unit = send(Plug.Hold.holder, Plug.Hold.Keep(fn() = 42))\n\n"
           "let broken : Int = 1 / List.size([])\n"),
     built(Lib, "plug/hold.ern"),
     built(Lib, "plug/watch.ern"),
@@ -1389,7 +1391,7 @@ other_interface_test() ->
     Dir = tmp(),
     Lib = filename:join(Dir, "lib"),
     write(Lib, "plug/base.ern", "export fn one() : Int = 1\n"),
-    write(Lib, "plug/user.ern", "export fn two() : Int = Base.one() + 1\n"),
+    write(Lib, "plug/user.ern", "export fn two() : Int = Plug.Base.one() + 1\n"),
     built(Lib, "plug/base.ern"),
     built(Lib, "plug/user.ern"),
     %% Base built again with another interface, User left as it was compiled
@@ -1633,7 +1635,7 @@ another_build_test() ->
     Dir = tmp(),
     Lib = filename:join(Dir, "lib"),
     write(Lib, "plug/base.ern", "export fn one() : Int = 1\n"),
-    write(Lib, "plug/user.ern", "export fn two() : Int = Base.one() + 1\n"),
+    write(Lib, "plug/user.ern", "export fn two() : Int = Plug.Base.one() + 1\n"),
     built(Lib, "plug/base.ern"),
     built(Lib, "plug/user.ern"),
     [Base, User] = [filename:join(Lib, Leaf) || Leaf <- ["plug/base.erc", "plug/user.erc"]],
@@ -1668,7 +1670,7 @@ records_not_of_kind_test() ->
     Dir = tmp(),
     Lib = filename:join(Dir, "lib"),
     write(Lib, "plug/base.ern", "export fn one() : Int = 1\n"),
-    write(Lib, "plug/user.ern", "export fn two() : Int = Base.one() + 1\n"),
+    write(Lib, "plug/user.ern", "export fn two() : Int = Plug.Base.one() + 1\n"),
     built(Lib, "plug/base.ern"),
     built(Lib, "plug/user.ern"),
     [Base, User] = [filename:join(Lib, Leaf) || Leaf <- ["plug/base.erc", "plug/user.erc"]],
@@ -1768,12 +1770,12 @@ load_path_cycle_test() ->
     [Lib, App, Earlier] = [filename:join(Dir, Leaf) || Leaf <- ["lib", "app", "earlier"]],
     write(Lib, "plug/b.ern", "export fn twice(x : Int) : Int = x * 2\n"),
     built(Lib, "plug/b.ern"),
-    A = write(App, "plug/a.ern", "export fn four() : Int = B.twice(2)\n"),
+    A = write(App, "plug/a.ern", "export fn four() : Int = Plug.B.twice(2)\n"),
     ?assertEqual(0, ern_cli:ern(["build", "--source-root", App, "--load-path", Lib, A])),
     write(Earlier, "plug/a.ern", "export fn four() : Int = 4\n"),
     built(Earlier, "plug/a.ern"),
     B = write(Lib, "plug/b.ern", "export fn twice(x : Int) : Int = x * 2\n\n"
-                                 "export fn eight() : Int = A.four() * 2\n"),
+                                 "export fn eight() : Int = Plug.A.four() * 2\n"),
     ?assertEqual(0, ern_cli:ern(["build", "--source-root", Lib, "--load-path", Earlier, B])),
     Main = write(Dir, "main.ern",
                  "export fn main() : Unit = {\n"
@@ -1797,7 +1799,7 @@ out_of_place_test() ->
     Dir = tmp(),
     Lib = filename:join(Dir, "lib"),
     write(Lib, "plug/base.ern", "export fn one() : Int = 1\n"),
-    write(Lib, "plug/user.ern", "export fn two() : Int = Base.one() + 1\n"),
+    write(Lib, "plug/user.ern", "export fn two() : Int = Plug.Base.one() + 1\n"),
     built(Lib, "plug/base.ern"),
     built(Lib, "plug/user.ern"),
     [Base, User, Astray, Upper, Older] =
@@ -1905,7 +1907,7 @@ load_ground_test() ->
     write(Dir, "plug/word.ern", Word("3", "first")),
     write(Lib, "plug/word.ern", Word("7", "second")),
     write(Lib, "plug/user.ern",
-          "let told : Unit = Io.println(\"user \" <> Int.toString(Word.limit * 2))\n"),
+          "let told : Unit = Io.println(\"user \" <> Int.toString(Plug.Word.limit * 2))\n"),
     built(Lib, "plug/word.ern"),
     built(Lib, "plug/user.ern"),
     Main = write(Dir, "main.ern",
@@ -2062,7 +2064,8 @@ named_as_the_run_names_test() ->
     Dir = tmp(),
     [write(Dir, File, Text) || {File, Text} <- [{"notes.erc", "none"},
                                                 {"plug/base.ern", "export let one : Int = 1\n"},
-                                                {"plug/user.ern", "export let two = Base.one\n"}]],
+                                                {"plug/user.ern",
+                                                 "export let two = Plug.Base.one\n"}]],
     [built(Dir, File) || File <- ["plug/base.ern", "plug/user.ern"]],
     write(Dir, "plug/base.erc", "none"),
     [Notes, User] = [Dir ++ File || File <- ["/./notes.erc", "/plug/user.erc"]],

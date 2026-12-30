@@ -15,8 +15,7 @@
          command_clause/3, absolute/1, relative/2, root_of/2, regular_bytes/1, regular_bytes/2,
          read/1, sources/1, sources/2, found_path/1, compiled_under/1, compiled_under/2, outputs/2,
          write_whole/2, write_output/2, write_output/3, make_dirs/1, make_private_dir/1, delete/1,
-         read_through/2, source_read/1, is_source/1, source_bytes/1, entries/2,
-         is_source_directory/1]).
+         read_through/2, source_read/1, is_source/1, source_bytes/1, entries/2]).
 
 -include_lib("kernel/include/file.hrl").
 
@@ -658,12 +657,12 @@ delete(File) ->
 %% are its operator's: a shell's session reads them through its local half,
 %% on the shell's own node, which holds them, by the access the session
 %% gives for its load's work, Access reading a file, saying whether a file
-%% or a directory is there, listing a directory's entries, each a file or a
-%% directory, for the climb (report §4.2), and naming a file from the
-%% operator's working directory; every other job reads its own disk.
+%% is there, listing a directory's entries, each a file or a directory, by
+%% which a directory's namespace holds a module (report §4.2), and naming a
+%% file from the operator's working directory; every other job reads its own
+%% disk.
 -spec read_through(#{read := fun((file:filename()) -> {ok, binary()} | {error, term()}),
                      is_regular := fun((file:filename()) -> boolean()),
-                     is_directory := fun((file:filename()) -> boolean()),
                      entries := fun((file:filename()) -> [{file:filename(), file | directory}]),
                      working_directory := file:filename()}, fun(() -> Result)) -> Result.
 read_through(Access, Work) ->
@@ -720,13 +719,4 @@ entries(Dir, Kind) ->
         _ ->
             [Entry || {_, Type} = Entry <- named_entries(walked(Dir, followed)),
                       Type =:= file orelse Type =:= directory]
-    end.
-
-%% Whether a directory of the source root is there, the shell's through
-%% its access.
--spec is_source_directory(file:filename()) -> boolean().
-is_source_directory(Dir) ->
-    case get(?SOURCES) of
-        #{is_directory := IsDirectory} -> IsDirectory(Dir);
-        undefined -> filelib:is_dir(Dir)
     end.

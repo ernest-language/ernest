@@ -15,6 +15,12 @@
 //! its package (`Shelf`), and its package's contents page lists its modules
 //! as a library's does (`Site.Packages`).
 
+use Site.CodeBlock
+use Site.Html
+use Site.Links
+use Site.Run
+use Site.Template
+
 /// The library as the build holds it: /man/'s opening, its groups with
 /// their modules, each module's page read, and its other items, the
 /// toolchain's.
@@ -57,7 +63,7 @@ export type Shelf =
           contents : String,
           titled : String,
           room : Option(String),
-          release : Option(Manifest.Release))
+          release : Option(Site.Manifest.Release))
 
 // The shelf of the library's own modules.
 let libraryShelf : Shelf =

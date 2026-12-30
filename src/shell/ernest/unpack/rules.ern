@@ -10,7 +10,7 @@
 //! a time, holds the lock and knows its own modules; the rest is Ernest
 //! over `Fs`.
 
-use Shell.Job
+use Ernest.Shell.Job
 
 /// An entry of a manifest, of its form and the first of its name, as the
 /// toolchain's reader read it, with its `url` and its `sha256` where it has

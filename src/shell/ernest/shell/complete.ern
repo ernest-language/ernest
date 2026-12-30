@@ -8,6 +8,8 @@
 //! operator's files, and from the roots of the load path, which are the
 //! node's the session runs on (report §11.2).
 
+use Ernest.Shell.Command
+
 /// What a name is: a value, a type, a constructor, a module, or a
 /// namespace that holds names without being a module, a directory of
 /// modules or the prefix the names in it share.
@@ -239,7 +241,8 @@ fn loadableModules(typedWord : String, sourceRoot : Path, listDirectory : Lister
     let unpackaged = fn(name : Name) = !List.contains(packages, firstSegment(name.text));
     let sources = List.filter(namesUnder(sourceRoot, finished, "ern", listDirectory), unpackaged);
     let compiled = List.flatMap(roots, fn(#(root, package)) = {
-        let names = namesUnder(root, finished, "erc", fn(path) = Fs.list(path, Job.fileMs));
+        let names =
+            namesUnder(root, finished, "erc", fn(path) = Fs.list(path, Ernest.Shell.Job.fileMs));
         match package {
             Some(namespace) -> List.filter(names, fn(name) = firstSegment(name.text) == namespace)
           | None -> List.filter(names, unpackaged)

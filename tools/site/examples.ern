@@ -17,6 +17,9 @@
 //! helper, so that the site reads it by report §2.2's rule and has no
 //! reading of its own.
 
+use Site.Run
+use Site.Template
+
 // A module's doc block as the lexer reads it (report §2.2): its text, its
 // lines joined by line feeds, and the file's line after its last.
 type ModuleDoc = ModuleDoc(text : String, following : Int)
@@ -58,10 +61,10 @@ fn programs(root : Path, directory : String) : Either(String, List(String)) = {
 // heading for a sidebar. Its description is its text's first sentence, and
 // its footer names its file.
 fn programWritten(run : Run.Run, path : String) : Either(String, Unit) = {
-    let address <- Either.fromOption(Links.address(path), "\{path} has no page of the site");
+    let address <- Either.fromOption(Site.Links.address(path), "\{path} has no page of the site");
     let source <- Repository.textOf(run.root <> Path(path));
     let #(heading, blocks, code) <- programOf(path, source);
-    let placed = CodeBlock.copied(blocks <> [Markdown.Code(info = "ernest", lines = code)]);
+    let placed = Site.CodeBlock.copied(blocks <> [Markdown.Code(info = "ernest", lines = code)]);
     let page <- Run.linkPage(run, path, address, placed);
     let linked <- Run.linkedAll(run, placed, page);
     let book <-
@@ -75,7 +78,7 @@ fn programWritten(run : Run.Run, path : String) : Either(String, Unit) = {
                     #("contents_html", Template.Markup([])),
                     #("book_html", Template.Markup(book)),
                     #("heading_html", Run.headingHtml(heading, None)),
-                    #("body_html", Template.Markup(Html.body(linked, 0))),
+                    #("body_html", Template.Markup(Site.Html.body(linked, 0))),
                     #("page_nav_html", Template.Markup([]))]);
     let description <- Run.described(path, blocks);
     let plainHeading = Markdown.text(heading);

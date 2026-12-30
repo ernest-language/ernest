@@ -4,6 +4,8 @@
 //! help says, and what `:set` sets. Pure, and tested by `ern test`; the
 //! session carries the actions out.
 
+use Ernest.Shell.Editor
+
 /// What a command does.
 export type Action =
     Bindings

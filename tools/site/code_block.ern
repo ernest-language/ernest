@@ -5,6 +5,8 @@
 //! grouping of its blocks (test/ern_guide_tests.erl), so that a block offered
 //! to the shell is one those tests run in a bare shell.
 
+use Site.Template
+
 /// The buttons a code block gets beside Copy, which every block but a
 /// signature has: Paste, for a module that runs alone in a bare shell, for
 /// a transcript whose session a bare shell holds, an input at a time, or

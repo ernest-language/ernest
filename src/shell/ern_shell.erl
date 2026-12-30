@@ -155,10 +155,10 @@
 %% type: the value's, which is the value of `e` for a `let p <- e`, shown
 %% where it binds nothing.
 %% printed_name: the name the input's module prints with (input_names/1).
-%% uses: the input's own `use`s, each last segment with the namespace its
-%% target resolved to, which the session takes once the input has run
-%% (report §11.2, joined_bound/2); declarations holds them too, resolved,
-%% before the declarations, as the input writes them.
+%% uses: the input's own `use`s, each last segment with its target, which
+%% the session takes once the input has run (report §11.2, joined_bound/2);
+%% declarations holds them too, before the declarations, as the input
+%% writes them.
 %%
 %% A declaring input as a reload compiles it again (report §11.2): its
 %% text, where it came from, the session's names and `use`s as they stood
@@ -1189,23 +1189,20 @@ input_entry(_Binds, Expr) ->
 
 %% Report §11.2: an input checked in the session's scope, its names read
 %% at the root, where the session's namespace stands, through the session's
-%% `use`s, which the session keeps resolved, and its own, which replace the
-%% session's of their last segments and are resolved without them
-%% (ern_resolve:resolved/4).
+%% `use`s and its own, which replace the session's of their last segments
+%% (ern_resolve:resolved/2).
 check_module(#session{scope = Scope} = Given, Namespace, InputOrigin, Input, Parsed, Binds) ->
     {Session, Seeded} = session_env(Given),
-    IsNamespace = namespace_test(Session),
     SessionUses = maps:get(uses, Scope, #{}),
-    {Declarations, Resolved, Overqualified} =
-        ern_resolve:resolved(Parsed, Namespace, SessionUses, IsNamespace),
+    Declarations = ern_resolve:resolved(Parsed, SessionUses),
+    OwnUses = ern_resolve:uses(Declarations),
     case ern_typecheck:check(Namespace, Declarations, [],
-                             Scope#{input_names => input_names(Session)}, Seeded, Overqualified,
-                             IsNamespace) of
+                             Scope#{input_names => input_names(Session)}, Seeded,
+                             namespace_test(Session)) of
         {ok, Typed, Interface, InputEnv} ->
             %% report §11.2's **Printing**: what the input prints is in the
             %% session's names, its own `use`s among them
-            Printing = in_session_names(Session,
-                                        maps:merge(SessionUses, ern_resolve:uses(Declarations)),
+            Printing = in_session_names(maps:merge(SessionUses, OwnUses),
                                         ern_typecheck:type_state(InputEnv)),
             Env = ern_typecheck:set_type_state(Printing, InputEnv),
             Type = settled_input_type(input_type(Typed, Binds), Binds, Env),
@@ -1216,16 +1213,14 @@ check_module(#session{scope = Scope} = Given, Namespace, InputOrigin, Input, Par
                                        declarations = Declarations, interface = Interface,
                                        env = Env, type = Type, binds = Binds1,
                                        site = site(Session, InputOrigin), text = Input,
-                                       origin = InputOrigin,
-                                       uses = ern_resolve:uses(Declarations)},
+                                       origin = InputOrigin, uses = OwnUses},
                     {'Right', {Session, Checked}};
                 {refused, Diagnostic} ->
                     {'Left', diagnostic(Session, InputOrigin, Input, [Diagnostic])}
             end;
         {error, Diagnostics} ->
             UseHinted = fun(Diagnostic) ->
-                                use_hinted(Session, Namespace, SessionUses, Resolved,
-                                           IsNamespace, Diagnostic)
+                                use_hinted(Session, SessionUses, OwnUses, Diagnostic)
                         end,
             Hinted = [in_scope_refused(Diagnostic,
                                        quit_hinted(Session, Input,
@@ -1239,8 +1234,7 @@ check_module(#session{scope = Scope} = Given, Namespace, InputOrigin, Input, Par
 
 %% Report §4.2, §11.2: whether a namespace holds a module in scope in the
 %% session, at its path or under its directory, the standard library's and
-%% the loaded ones; a namespace of the session's own holds none, and is
-%% asked of each first segment an input writes (ern_resolve:resolved/3).
+%% the loaded ones; a namespace of the session's own holds none.
 namespace_test(Session) ->
     fun([First | _] = Namespace) ->
         not is_session_segment(First)
@@ -1288,7 +1282,7 @@ module_types(#session{source_root = SourceRoot} = Session, Namespace) ->
 
 %% Report §11.2's **Loading and reloading**: a `use` whose target names no
 %% module in scope, which the checker refuses as `unknown-module`
-%% (ern_resolve:refused_use/4) before any help names a module so, is
+%% (ern_resolve:refused_use/3) before any help names a module so, is
 %% refused as `:browse` refuses that name (browse/2), with the help the
 %% session gives it.
 in_scope_refused(#diagnostic{code = 'unknown-module', unknown_namespace = Namespace}, Hinted) ->
@@ -1298,31 +1292,19 @@ in_scope_refused(_Diagnostic, Hinted) ->
 
 %% Report §11.2's **Scope**, §4.2: a name unknown under the target of a
 %% `use`, where the root holds a module of its last segment, which the
-%% `use` hides, has the help that names the two (ern_resolve:out_of_reach/6),
+%% `use` hides, has the help that names the two (ern_resolve:out_of_reach/4),
 %% the root read as an unknown name's first segment is (is_found/2): under
 %% a `use` of the session's, SessionUses, the `:forget` that reaches the
-%% root's, and under the input's own, which Resolved records, a module's.
-use_hinted(Session, Namespace, SessionUses, Resolved, IsNamespace,
-           #diagnostic{unknown_namespace = [_ | _] = Unknown} = Diagnostic) ->
-    Own = [Target || {{use, _}, Target} <- Resolved],
-    OwnSegments = [lists:last(Target) || Target <- Own],
-    Through = Resolved ++ [{{use, Target}, Target} || Segment := Target <- SessionUses,
-                                                       not lists:member(Segment, OwnSegments)],
-    %% the target the name was written through, the longest before it
-    Writer = case lists:sort([{length(Target), Target} || {{use, _}, Target} <- Through,
-                                                          lists:prefix(Target, Unknown)]) of
-                 [_ | _] = Targets ->
-                     case lists:member(element(2, lists:last(Targets)), Own) of
-                         true -> input;
-                         false -> session
-                     end;
-                 [] ->
-                     session
-             end,
-    ern_resolve:out_of_reach(Diagnostic, Namespace, Through, IsNamespace,
-                             fun(Segment) -> is_found(Session, Segment) end, Writer);
-use_hinted(_Session, _Namespace, _SessionUses, _Resolved, _IsNamespace, Diagnostic) ->
-    Diagnostic.
+%% root's, and under the input's own, OwnUses, the `use` to drop.
+use_hinted(Session, SessionUses, OwnUses, Diagnostic) ->
+    Owner = fun(Target) ->
+                case lists:member(Target, maps:values(OwnUses)) of
+                    true -> input;
+                    false -> session
+                end
+            end,
+    ern_resolve:out_of_reach(Diagnostic, maps:merge(SessionUses, OwnUses),
+                             fun(Segment) -> is_found(Session, Segment) end, Owner).
 
 %% Report §11.2: the interfaces the checker is given in the session: the
 %% loaded modules', the inputs' and the holders', and the previous
@@ -2494,7 +2476,7 @@ session_printing(#session{scope = Scope} = Session, TypeState) ->
     TypeNames = [lists:last(Type) || Type <- SessionTypes],
     {Reached, Ambiguous} = session_reached(Session, SessionUses, TypeNames),
     Hidden = lists:usort(ern_typecheck:hidden_prelude_types(TypeNames, prelude()) ++ Ambiguous),
-    in_session_names(Session, SessionUses,
+    in_session_names(SessionUses,
                      ern_types:set_reached(Reached,
                                            ern_types:set_scope([], SessionTypes, Hidden,
                                                                input_names(Session),
@@ -2512,24 +2494,22 @@ session_reached(Session, SessionUses, TypeNames) ->
 
 %% Report §11.2's **Printing**: the state a type prints under in the
 %% session's names, another module's type under its shortest form at the
-%% prompt under SessionUses (session_form/3).
-in_session_names(Session, SessionUses, TypeState) ->
+%% prompt under SessionUses (ern_resolve:shortest/2).
+in_session_names(SessionUses, TypeState) ->
     ern_types:as_code(ern_types:set_forms(fun(Namespace) ->
-                                                  session_form(Session, SessionUses, Namespace)
+                                                  ern_resolve:shortest(Namespace, SessionUses)
                                           end, TypeState)).
 
-%% Report §11.2's **Printing**, §4.2: a namespace in the session's names,
-%% its shortest form that resolves at the prompt under SessionUses, the
-%% session's `use`s, or whole where none does, a namespace a `use` hides
-%% among them.
-session_form(Session, SessionUses, Namespace) ->
-    ern_resolve:shortest(Namespace, ['$Input'], SessionUses, namespace_test(Session)).
+%% Report §11.2's **Printing**: a namespace in the session's names, its
+%% shortest form at the prompt under the session's `use`s, or whole where
+%% none resolves, a namespace a `use` hides among them.
+session_form(#session{scope = Scope}, Namespace) ->
+    ern_resolve:shortest(Namespace, maps:get(uses, Scope, #{})).
 
 %% The same of a qualified name, as text: `Box.open` for
 %% `Libsodium.Box.open` under `use Libsodium.Box`.
-session_text(#session{scope = Scope} = Session, [_, _ | _] = QualifiedName) ->
-    ern_namespace:text(session_form(Session, maps:get(uses, Scope, #{}),
-                                    lists:droplast(QualifiedName))
+session_text(Session, [_, _ | _] = QualifiedName) ->
+    ern_namespace:text(session_form(Session, lists:droplast(QualifiedName))
                        ++ [lists:last(QualifiedName)]);
 session_text(_Session, QualifiedName) ->
     ern_namespace:text(QualifiedName).
@@ -2819,12 +2799,10 @@ browse(Text, Namespace, Session) ->
 %% Report §11.2: the modules in scope that stand under a namespace that is
 %% no module's, `Net` where `net/http.ern` is, at any depth, each by its
 %% name in the session, its shortest form under the session's `use`s
-%% (session_form/3), a name a line in the order of the names by
+%% (session_form/2), a name a line in the order of the names by
 %% code point; none where no module stands under it.
-directory_listing(Namespace, #session{scope = Scope} = Session) ->
-    SessionUses = maps:get(uses, Scope, #{}),
-    lists:usort([unicode:characters_to_binary(
-                   ern_namespace:text(session_form(Session, SessionUses, Found)))
+directory_listing(Namespace, Session) ->
+    lists:usort([unicode:characters_to_binary(ern_namespace:text(session_form(Session, Found)))
                  || #interface{namespace = Found} <- in_scope(Session),
                     lists:prefix(Namespace, Found), Found =/= Namespace]).
 
@@ -3028,7 +3006,7 @@ refused_suffix(Session, Text) ->
 %% Report §11.2's **Scope**: the help of a name whose first segment is the
 %% last segment of a session's `use` where the root holds a module of that
 %% segment, which the `use` hides, in the words an input's diagnostic has
-%% (ern_resolve:out_of_reach/6); none for any other name.
+%% (ern_resolve:out_of_reach/4); none for any other name.
 use_help(Session, Text) ->
     [First | _] = binary:split(without_dot(Text), <<".">>),
     case use_target(Session, First) of
@@ -3036,10 +3014,9 @@ use_help(Session, Text) ->
             %% the help an input's unknown name under the target has
             Unknown = #diagnostic{code = 'unknown-name', unknown_namespace = Target,
                                   unknown_qualified_name = Target},
-            case ern_resolve:out_of_reach(Unknown, ['$Input'], [{{use, Target}, Target}],
-                                          namespace_test(Session),
+            case ern_resolve:out_of_reach(Unknown, #{lists:last(Target) => Target},
                                           fun(Segment) -> is_found(Session, Segment) end,
-                                          session) of
+                                          fun(_) -> session end) of
                 #diagnostic{help = undefined} -> none;
                 #diagnostic{help = Help} -> {ok, Help}
             end;
@@ -3382,8 +3359,7 @@ one_name_declared(#session{scope = Scope} = Session, Text, Read) ->
         {ok, Scheme} ?= ern_typecheck:declared_scheme(Namespace, Name, Checked),
         %% report §11.2's **Printing**: its type in the session's names
         Env = ern_typecheck:set_type_state(
-                in_session_names(Session, maps:get(uses, Scope, #{}),
-                                 ern_typecheck:type_state(Checked)),
+                in_session_names(maps:get(uses, Scope, #{}), ern_typecheck:type_state(Checked)),
                 Checked),
         {ok, Namespace, Name, Scheme, Env}
     else
@@ -3392,12 +3368,10 @@ one_name_declared(#session{scope = Scope} = Session, Text, Read) ->
 
 read_var(_Session, Var, whole) ->
     Var;
-read_var(#session{scope = Scope} = Session, Var, written) ->
-    case ern_resolve:resolved(input_entry(it, Var), ['$Type'], maps:get(uses, Scope, #{}),
-                              namespace_test(Session)) of
-        {[#fn_declaration{body = Read}], _, []} -> Read;
-        _ -> none
-    end.
+read_var(#session{scope = Scope}, Var, written) ->
+    [#fn_declaration{body = Read}] =
+        ern_resolve:resolved(input_entry(it, Var), maps:get(uses, Scope, #{})),
+    Read.
 
 %% Report §11.2: a constructor's fields, as a signature, the one whose
 %% value is at the cursor marked, and none where a field's name stands.
@@ -3558,7 +3532,7 @@ doc_of(Session, Segments) ->
 %% name with its type.
 namespace_doc(_, []) ->
     none;
-namespace_doc(#session{scope = Scope} = Session, Segments) ->
+namespace_doc(Session, Segments) ->
     Prefix = unicode:characters_to_binary(ern_namespace:text(Segments) ++ "."),
     %% report §11.2's **Printing**: in the session's names
     case [binary:replace(Shown, Text,
@@ -3568,8 +3542,7 @@ namespace_doc(#session{scope = Scope} = Session, Segments) ->
              binary:match(Text, Prefix) =:= {0, byte_size(Prefix)}] of
         [] -> none;
         Listed -> {ok, ["# namespace ",
-                        ern_namespace:text(session_form(Session, maps:get(uses, Scope, #{}),
-                                                        Segments)), "\n\n",
+                        ern_namespace:text(session_form(Session, Segments)), "\n\n",
                         [["- `", Shown, "`\n"] || Shown <- Listed]]}
     end.
 
@@ -3699,12 +3672,9 @@ entry_name(Segments) ->
 %% Report §11.2: a value's declaration shows the type the shell prints,
 %% `Fs.Entry` and not the page's `Entry`, a member's its form in the
 %% session's names under its heading, and a type's its own.
-module_doc(#session{scope = Scope} = Session, Segments) ->
+module_doc(Session, Segments) ->
     %% report §11.2's **Printing**: headed in the session's names
-    Written = fun(Namespace) ->
-                      ern_namespace:text(session_form(Session, maps:get(uses, Scope, #{}),
-                                                      Namespace))
-              end,
+    Written = fun(Namespace) -> ern_namespace:text(session_form(Session, Namespace)) end,
     case [Section || {Beam, EntryName, What} <- declared_entries(Session, Segments),
                      {ok, Section} <- [ern_page:declaration(Beam, EntryName,
                                                             module_signature(Session, Segments,
@@ -3836,7 +3806,7 @@ session_hinted(Session, Diagnostic) ->
 
 %% The same, an input's, where the `:load` that puts it in scope is
 %% answered first, and then the help UseHinted gives a name a `use` hides
-%% (use_hinted/6), in place of the build's (report §11.2's **Scope**).
+%% (use_hinted/4), in place of the build's (report §11.2's **Scope**).
 session_hinted(Session, #diagnostic{unknown_namespace = [_ | _] = Namespace,
                                     help = undefined} = Diagnostic, UseHinted) ->
     case load_help(Session, [atom_to_list(Segment) || Segment <- Namespace]) of
@@ -3883,10 +3853,10 @@ lowercase_hinted(#session{source_root = SourceRoot} = Session,
                  #diagnostic{lowercase_module = {_, _}, help = undefined} = Diagnostic) ->
     LoadPath = load_path(Session),
     Took = fun(Root) -> ern_build:module_taken(Root, SourceRoot, LoadPath) end,
-    Beginnings = fun() -> ern_build:beginnings([], SourceRoot, LoadPath) end,
+    Beginnings = fun() -> ern_build:beginnings(SourceRoot, LoadPath) end,
     ern_job:read_through(source_access(Session),
                          fun() ->
-                             ern_build:lowercase_hinted(Diagnostic, [], Took, Beginnings)
+                             ern_build:lowercase_hinted(Diagnostic, #{}, Took, Beginnings)
                          end);
 lowercase_hinted(_Session, Diagnostic) ->
     Diagnostic.
@@ -3933,7 +3903,9 @@ is_found(#session{interfaces = Interfaces, source_root = SourceRoot} = Session, 
     lists:any(fun(#interface{namespace = [First | _]}) -> First =:= Segment end, Interfaces)
         orelse ern_job:read_through(source_access(Session),
                                     fun() ->
-                                        ern_build:at_root(Segment, SourceRoot, load_path(Session))
+                                        IsNamespace = ern_build:namespace_test(SourceRoot,
+                                                                               load_path(Session)),
+                                        IsNamespace([Segment])
                                     end).
 
 %% Report §11.5: the modules of two segments or more whose last is Segment
@@ -3957,13 +3929,13 @@ ending(#session{interfaces = Interfaces, source_root = SourceRoot} = Session, Se
 
 %% Report §4.2, §11.5: the first segments a name may begin with at the
 %% prompt: a module's the session loaded, and those a build finds at the
-%% root (ern_build:beginnings/3), the source root's read through the
+%% root (ern_build:beginnings/2), the source root's read through the
 %% session's local half.
 beginnings(#session{interfaces = Interfaces, source_root = SourceRoot} = Session) ->
     [First || #interface{namespace = [First | _]} <- Interfaces, not is_session_segment(First)]
         ++ ern_job:read_through(source_access(Session),
                                 fun() ->
-                                    ern_build:beginnings([], SourceRoot, load_path(Session))
+                                    ern_build:beginnings(SourceRoot, load_path(Session))
                                 end).
 
 %% Report §4.2: the file of the module Root, where the session has loaded
@@ -5015,14 +4987,14 @@ reload_changed(#session{source_hashes = SourceHashes, source_expected = Expected
 %% Report §11.2: what a reload finds of a loaded module, LoadedHash the hash
 %% of the source it was loaded of. Its source under the source root first,
 %% `{source, Change, File}`, Change and File as loaded_source/3 gives them,
-%% `changed` too where one of its qualified names would now resolve
-%% elsewhere (is_resolved_otherwise/2). For a module with none there,
-%% `{form, Sourceless, Held}`, Sourceless none or package, as loaded_source/3
-%% gives it, and Held what held_form/2 finds of its compiled form.
+%% `changed` too where one of its `use`s' targets is gone (is_target_gone/2).
+%% For a module with none there, `{form, Sourceless, Held}`, Sourceless none
+%% or package, as loaded_source/3 gives it, and Held what held_form/2 finds
+%% of its compiled form.
 reload_finds(Session, Namespace, LoadedHash) ->
     case loaded_source(Session, Namespace, LoadedHash) of
         {unchanged, File} ->
-            case is_resolved_otherwise(Session, Namespace) of
+            case is_target_gone(Session, Namespace) of
                 true -> {source, changed, File};
                 false -> {source, unchanged, File}
             end;
@@ -5091,15 +5063,13 @@ taken_source_lines(Ordered) ->
                                erc = Erc, chunk = Chunk} <- Ordered,
                      not is_toolchains(Erc)]).
 
-%% Report §11.1, §11.2: whether a qualified name of a loaded module, or a
-%% `use`'s target, would now resolve to another namespace than its compiled
-%% form records, or be refused for its form, a module added or gone beside
-%% it, where `ern build` recompiles it (§4.2).
-is_resolved_otherwise(#session{source_root = SourceRoot} = Session, Namespace) ->
+%% Report §11.1, §11.2: whether a `use`'s target of a loaded module, as its
+%% compiled form records it, names no namespace now, where `ern build`
+%% recompiles the module and refuses it (§4.2).
+is_target_gone(#session{source_root = SourceRoot} = Session, Namespace) ->
     case recorded(Session, Namespace) of
-        #{resolved := Resolved} ->
-            IsNamespace = ern_build:namespace_test(hd(Namespace), SourceRoot, load_path(Session)),
-            not ern_resolve:is_resolved_as(Resolved, Namespace, IsNamespace);
+        #{targets := Targets} ->
+            not ern_build:is_standing(Targets, SourceRoot, load_path(Session));
         #{} ->
             false
     end.
@@ -5481,14 +5451,21 @@ taken_or_compiled(#session{source_hashes = Loaded} = Session,
 %% Interfaces, and for a module it uses that the session has not loaded,
 %% the one its compiled form on the load path holds, and they are looked
 %% at only where a candidate is there. None where none qualifies, or where
-%% a module it uses is found nowhere, which compiling it reports.
-current_form(Session, #build_module{namespace = Namespace} = Module, Interfaces, Units) ->
+%% a module it uses, or a `use`'s target (§11.1), is found nowhere, which
+%% compiling it reports.
+current_form(#session{source_root = SourceRoot} = Session,
+             #build_module{namespace = Namespace, targets = Targets} = Module, Interfaces, Units) ->
     Path = ern_namespace:module_path(Namespace),
     case [{Root, Erc} || Root <- form_roots(Session, Path),
                          Erc <- [filename:join(Root, Path ++ ".erc")],
                          filelib:is_regular(Erc)] of
-        [] -> none;
-        Candidates -> current_candidate(Session, Module, Candidates, Interfaces, Units)
+        [] ->
+            none;
+        Candidates ->
+            case ern_build:is_standing(Targets, SourceRoot, load_path(Session)) of
+                true -> current_candidate(Session, Module, Candidates, Interfaces, Units);
+                false -> none
+            end
     end.
 
 current_candidate(#session{source_root = SourceRoot} = Session,
@@ -5525,30 +5502,26 @@ first_qualified([{Root, Erc} | Candidates], Module, Digest, Against) ->
 %% The compiled form Erc at the module's path under Root, where it
 %% qualifies: of this module, compiled from this source by the path it
 %% records from Root, the source's digest the one it records, never a
-%% time, which two machines keep by two clocks, each qualifier resolving
-%% to the namespace it records, in its shortest form (§4.2); compiled
-%% against the interfaces and the standard library of Against, by the build
-%% of `ern` it holds, as the build's own recompile rule compares them
-%% (§11.1); and code the host will load as the module's unit, as that rule
-%% asks too (§11). A file that cannot be read is none, one whose name
-%% reaches no regular file or whose records are not of their kinds among
-%% them (ern_job:regular_bytes/1, ern_build:interface_chunk/1), and the
-%% module is compiled from its source.
-qualified_form(_Root, _Erc, #build_module{is_shortest = false}, _Digest, _Against) ->
-    none;
+%% time, which two machines keep by two clocks; compiled against the
+%% interfaces and the standard library of Against, by the build of `ern` it
+%% holds, as the build's own recompile rule compares them (§11.1); and code
+%% the host will load as the module's unit, as that rule asks too (§11). A
+%% file that cannot be read is none, one whose name reaches no regular file
+%% or whose records are not of their kinds among them
+%% (ern_job:regular_bytes/1, ern_build:interface_chunk/1), and the module
+%% is compiled from its source.
 qualified_form(Root, Erc, Module, Digest, Against) ->
     case ern_job:regular_bytes(Erc) of
         {ok, Beam} -> compiled_against(Root, Erc, Beam, Module, Digest, Against);
         {error, _} -> none
     end.
 
-compiled_against(Root, Erc, Beam,
-                 #build_module{namespace = Namespace, file = File, resolved = Resolved}, Digest,
+compiled_against(Root, Erc, Beam, #build_module{namespace = Namespace, file = File}, Digest,
                  {DependencyHashes, DependencyInterfaces,
                   #{stdlib := StdlibHash, compiler := CompilerBuild}}) ->
     case ern_build:interface_chunk(Beam) of
         {ok, #{interface := #interface{namespace = Namespace}, source_path := SourcePath,
-               source_hash := Digest, resolved := Resolved, compiler := CompilerBuild} = Chunk} ->
+               source_hash := Digest, compiler := CompilerBuild} = Chunk} ->
             Source = filename:join(Root, unicode:characters_to_list(SourcePath)),
             case ern_job:absolute(Source) =:= ern_job:absolute(File)
                 andalso ern_build:is_compiled_against(Chunk, DependencyHashes,
@@ -5785,7 +5758,7 @@ reached_input(Namespace, #reloading{session = Session, changed = Changed, previo
                                                 || #alias_info{body = Body} <- maps:values(Own)]))
         orelse (Aliased =/= []
                 andalso lists:any(fun(QualifiedName) -> lists:member(QualifiedName, Aliased) end,
-                                  named_types(Namespace, Session))),
+                                  named_types(Namespace))),
     case Again of
         true ->
             Reached = compiled_again(Namespace, Reloading),
@@ -5796,14 +5769,12 @@ reached_input(Namespace, #reloading{session = Session, changed = Changed, previo
 
 %% Report §11.2: the qualified names of the types and aliases a declaring
 %% input names, each unqualified name as the session's names stood at the
-%% input and each qualified one as it resolved there, through the session's
-%% `use`s as they stood and the input's own, the input's own types left
-%% out.
-named_types(Namespace, Session) ->
+%% input and each qualified one through the session's `use`s as they stood
+%% and the input's own, the input's own types left out.
+named_types(Namespace) ->
     #input_text{text = Text, scope = Scope} = kept({input_text, Namespace}, none),
     {declarations, Parsed} = input(Text),
-    {Declarations, _, _} = ern_resolve:resolved(Parsed, Namespace, maps:get(uses, Scope, #{}),
-                                                namespace_test(Session)),
+    Declarations = ern_resolve:resolved(Parsed, maps:get(uses, Scope, #{})),
     Own = [Name || Declaration <- Declarations,
                    not lists:member(kind(Declaration), [value, use, other]),
                    {_, Name} <- [declared_name(Declaration)]],
@@ -5834,12 +5805,10 @@ compiled_again(Namespace, #reloading{session = Session, changed = Changed, lines
     #input_text{text = Text, origin = Origin, scope = Scope} = InputText =
         kept({input_text, Namespace}, none),
     {declarations, Parsed} = input(Text),
-    IsNamespace = namespace_test(Session),
-    {Declarations, _, Overqualified} =
-        ern_resolve:resolved(Parsed, Namespace, maps:get(uses, Scope, #{}), IsNamespace),
+    Declarations = ern_resolve:resolved(Parsed, maps:get(uses, Scope, #{})),
     case ern_typecheck:check(Namespace, Declarations, checked_interfaces(Session),
-                             Scope#{input_names => input_names(Session)}, prelude(), Overqualified,
-                             IsNamespace) of
+                             Scope#{input_names => input_names(Session)}, prelude(),
+                             namespace_test(Session)) of
         {ok, Typed, Interface, Env} ->
             case fresh_unit(Namespace) of
                 {ok, Unit} ->
@@ -6570,7 +6539,6 @@ source_hash(Session, File) ->
 source_access(#session{working_directory = Cwd} = Session) ->
     #{read => fun(File) -> source_read(Session, File) end,
       is_regular => fun(File) -> is_source(Session, File) end,
-      is_directory => fun(Dir) -> is_source_directory(Session, Dir) end,
       entries => fun(Dir) -> source_entries(Session, Dir) end,
       working_directory => Cwd}.
 
@@ -6593,14 +6561,6 @@ is_source(#session{local = Local}, File) ->
         {'Left', 'NotFound'} -> false;
         {'Left', 'NotAFile'} -> false;
         {'Left', _} -> true
-    end.
-
-%% Report §4.2: whether a directory is there, as `Fs.stat` answers, by
-%% which the build finds the namespaces a module's names may resolve in.
-is_source_directory(#session{local = Local}, Dir) ->
-    case asked(Local, fun(Reply) -> {'Stat', path(Dir), Reply} end) of
-        {'Right', {'Entry', _, _, _, 'Directory', _, _}} -> true;
-        _ -> false
     end.
 
 %% Report §4.2, §11.1: a directory's files and directories, each by its
@@ -7391,7 +7351,7 @@ kind(#foreign_fn_declaration{}) -> value;
 kind(#use{}) -> use;
 kind(_) -> other.
 
-line(#use{namespace = Target}, _Namespace, _Interface, _Env) ->
+line(#use{target = Target}, _Namespace, _Interface, _Env) ->
     use_line(Target);
 line(Declaration, Namespace, #interface{values = Values}, Env) ->
     case kind(Declaration) of

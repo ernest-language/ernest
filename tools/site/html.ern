@@ -7,6 +7,9 @@
 //! shows as written; an HTML block a source writes is written as it is
 //! (docs/design/site.md *The templates*).
 
+use Site.CodeBlock
+use Site.Template
+
 /// The page's top-level blocks, each code block with the buttons the
 /// generator decided it gets (`Site.CodeBlock.placed`) and the declarations its
 /// code links, and a heading `shift` levels above the level its source writes,

@@ -761,9 +761,7 @@ units_from_forms(Root, Files, LoadPath) ->
                   Given = ern_build:dependency_interfaces(Namespace, Dependencies, Interfaces,
                                                           Roots, SourceRoot, {build, true}),
                   {ok, Declarations} = ern_parser:parse_string(ern_job:source_bytes(File)),
-                  Resolved = ern_build:resolved_module(
-                               Module, Declarations,
-                               ern_build:namespace_test(hd(Namespace), SourceRoot, Roots)),
+                  Resolved = ern_build:resolved_module(Module, Declarations),
                   {ok, Typed, Interface, Env} =
                       ern_build:checked(Resolved, [Used || {_, Used} <- Given], SourceRoot,
                                         Roots),
@@ -5223,11 +5221,10 @@ bif_names_test() ->
 %% report §4.2, §4.6, §8.5: a module names its own declaration by its whole
 %% name, where a binding hides the plain name and where none does, a
 %% private function and a `let`, called and taken as values, and a `let`
-%% so named is still ordered after the one it reads; written qualified and
-%% not whole, where nothing hides it, and for a type, a constructor or a
-%% member, which no binding hides, the qualified name is refused. A
-%% regression test: each was a remote call, undefined for a private
-%% function, and the `let` was not seen as a dependency
+%% so named is still ordered after the one it reads; a member's name is
+%% refused so written as it is plain. A regression test: each was a remote
+%% call, undefined for a private function, and the `let` was not seen as a
+%% dependency
 qualified_own_name_test() ->
     {ok, Output} = ern_program:run(
         "let total = { let base = 0; M.base * 2 + base }\n"
@@ -5240,21 +5237,12 @@ qualified_own_name_test() ->
         "    Io.println(Int.toString(total + M.base))\n"
         "}\n"),
     ?assertEqual(<<"14\n9\n">>, Output),
-    Refused = fun(Namespace, Text) ->
-                      {error, [Diagnostic | _]} = ern_typecheck:check_string(Namespace, Text),
-                      Diagnostic#diagnostic.message
-              end,
-    Nested = ['Shop', 'M'],
-    ?assertEqual("M.two is written only where a binding hides two",
-                 Refused(Nested, "fn two() : Int = 2\nfn f() : Int = M.two()\n")),
-    ?assertEqual("M.Box is the module's own Box, which no binding hides",
-                 Refused(Nested, "type Box = Box(Int)\nfn f() : M.Box = Box(1)\n")),
-    ?assertEqual("M.Box is the module's own Box, which no binding hides",
-                 Refused(Nested, "type Box = Box(Int)\nfn f() : Box = M.Box(1)\n")),
+    {error, [#diagnostic{message = Member} | _]} =
+        ern_typecheck:check_string(['M'], "type Box = Box(Int)\n"
+                                          "fn Box.negate(b : Box) : Box = b\n"
+                                          "fn f() : Box = M.Box.negate(Box(1))\n"),
     ?assertEqual("`M.Box.negate` names a member, which an expression reaches through prefix `-`",
-                 Refused(['M'], "type Box = Box(Int)\n"
-                                "fn Box.negate(b : Box) : Box = b\n"
-                                "fn f() : Box = M.Box.negate(Box(1))\n")).
+                 Member).
 
 %% report §6.3, §4.5: a timed receive's time below 0 is 0 whatever the
 %% module calls `max`. A regression test: the emitted `max(0, t)` called

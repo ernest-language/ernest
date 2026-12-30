@@ -7,9 +7,9 @@
 export let fileMs = 5000
 
 /// Report §11: a line on standard error, written as a job writes a text
-/// (`Refusal.controlFree`).
+/// (`Ernest.Shell.Refusal.controlFree`).
 export fn say(line : String) : Unit =
-    Io.printlnError(Refusal.controlFree(line))
+    Io.printlnError(Ernest.Shell.Refusal.controlFree(line))
 
 /// Report §11: a line of the job `job` on standard error, after its name,
 /// `ern install: no package is installed`.

@@ -10,6 +10,15 @@
 //! reader and the screen. Where standard input is not a terminal, or
 //! standard output has no size, the shell reads lines instead.
 
+use Ernest.Shell.Command
+use Ernest.Shell.Complete
+use Ernest.Shell.Editor
+use Ernest.Shell.History
+use Ernest.Shell.Job
+use Ernest.Shell.Refusal
+use Ernest.Shell.Region
+use Ernest.Shell.Style
+
 // The front end's values, handles the shell never looks inside (report
 // §3.8); the front end's functions are at the foot of the file.
 foreign type Session
@@ -1391,7 +1400,7 @@ fn sessionProcesses() : List(String) = {
                        fn(process) =
                            Option.map(statusFramed(process),
                                       fn(#(status, frame)) = #(process, status, frame)));
-    Listing.lines(listed, calleeName, began, Clock.monotonic())
+    Ernest.Shell.Listing.lines(listed, calleeName, began, Clock.monotonic())
 }
 
 // Report §11.2: a callee as `:processes` names it, by its spawn site, or by

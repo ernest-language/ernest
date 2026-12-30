@@ -12,6 +12,11 @@
 //! on a package's page links to the library's declarations and every
 //! package's, and one two packages declare is refused (site.md *Links*).
 
+use Site.Library
+use Site.Links
+use Site.Manifest
+use Site.Run
+
 /// The packages as the build holds them: each release with its modules,
 /// read from their pages, and every package's declarations by their
 /// qualified names.

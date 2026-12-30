@@ -16,7 +16,8 @@
 //! one, holds the lock and knows its own modules; the rest is Ernest over
 //! `Fs` and `Crypto`.
 
-use Shell.Job
+use Ernest.Shell.Job
+use Ernest.Unpack.Rules
 
 // What stands at an entry's name under `lib`: its package at the entry's
 // version, with that version as its `VERSION` writes it, nothing, a link

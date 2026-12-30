@@ -2508,91 +2508,49 @@ requirement_callee_named_whole_test() ->
               {"unique needs b.compare, which g does not declare",
                "add `needs b.compare` to g's signature"}}]].
 
-%% report §4.2, §11.1, §11.2: whether the qualifiers a `.erc` records hold
-%% in the tree as it now is, by which the shell's reload finds a module
-%% whose name would now resolve elsewhere, `Util` from App.Main, which is
-%% App.Util while that module stands and the root's once it has gone; or
-%% be refused for its form, `Main.Util`, a form between `Util` and the
-%% whole name, and a `use` once its last segment names the target already,
-%% or a shorter target does. The whole name `App.Util` holds once
-%% App.Main.Util, which stood nearer, has gone
-qualifiers_resolve_in_the_tree_as_it_is_test() ->
-    Holds = fun(Recorded, Tree) ->
-                    ern_resolve:is_resolved_as(Recorded, ['App', 'Main'],
-                                               fun(Candidate) ->
-                                                   lists:member(Candidate, [['App'] | Tree])
-                                               end)
-            end,
-    Util = [{['Util'], ['App', 'Util']}, {['Util', 'Deep'], ['App', 'Util', 'Deep']}],
-    ?assert(Holds(Util, [['App', 'Util'], ['App', 'Util', 'Deep']])),
-    ?assertNot(Holds(Util, [['Util']])),
-    ?assert(Holds([{['Util'], ['Util']}], [['Util']])),
-    Whole = [{['App', 'Util'], ['App', 'Util']}],
-    ?assert(Holds(Whole, [['App', 'Util'], ['App', 'Main', 'Util']])),
-    ?assert(Holds(Whole, [['App', 'Util']])),
-    ?assertNot(Holds([{['Main', 'Util'], ['App', 'Main', 'Util']}], [['App', 'Main', 'Util']])),
-    Use = [{{use, ['App', 'Util']}, ['App', 'Util']}, {['Util'], ['App', 'Util']}],
-    ?assert(Holds(Use, [['App', 'Util'], ['App', 'Main', 'Util']])),
-    ?assertNot(Holds(Use, [['App', 'Util']])),
-    Deep = [{{use, ['App', 'Util', 'Deep']}, ['App', 'Util', 'Deep']},
-            {['Deep'], ['App', 'Util', 'Deep']}],
-    Under = [['App', 'Util'], ['App', 'Util', 'Deep']],
-    ?assert(Holds(Deep, [['App', 'Main', 'Util'] | Under])),
-    ?assertNot(Holds(Deep, Under)).
+%% report §4.2, §5.6: a qualified name's first segment is the last segment
+%% of one of the `use`s, or else the root's, whatever the module, and the
+%% rest descends: under `use A.B` and `use A.B.D`, `D.f`, `B.D.f` and
+%% `A.B.D.f` name one function, `B.E` is `A.B.E` and `E` the root's; so are
+%% a type, a constructor in an expression and in a pattern, and the
+%% namespace after `..` read. A target is not looked up among the `use`s:
+%% `use B.G` is the root's `B.G`
+names_resolved_through_the_uses_test() ->
+    {ok, Parsed} =
+        ern_parser:parse_string("use A.B\nuse A.B.D\nuse B.G\n\n"
+                                "fn f(t : D.T) : B.T = match t {\n"
+                                "    B.D.One -> A.B.D.Two(..D)\n}\n\n"
+                                "fn g() : Int = D.f() + B.D.f() + A.B.D.f() + B.E.f() + E.f()"
+                                " + G.f()\n"),
+    Declarations = ern_resolve:resolved(Parsed),
+    D = ['A', 'B', 'D'],
+    ?assertEqual([D, D, D, ['A', 'B', 'E'], ['E'], ['B', 'G']],
+                 lists:reverse(names_namespaces(Declarations))),
+    [_, _, _, #fn_declaration{params = [#param{annotation = T}], result_type = Result,
+                              body = #e_match{clauses = [Clause]}}, _] = Declarations,
+    ?assertMatch({#t_named{namespace = D, name = 'T', written = ['D']},
+                  #t_named{namespace = ['A', 'B'], name = 'T'},
+                  #clause{pattern = #p_constructor{namespace = D, name = 'One'},
+                          body = #e_constructor{namespace = D, name = 'Two',
+                                                base = #e_constructor{namespace = ['A', 'B'],
+                                                                      name = 'D'}}}},
+                 {T, Result, Clause}).
 
-%% report §4.2, §11.5: a qualified name is written in its shortest
-%% resolving form or whole, and a form between is refused, the message
-%% naming it as written and the help writing the short one: from A.B.C,
-%% `D.f`, `A.B.D.f` and `B.D.f` all name A.B.D.f, and `B.D.f` alone is
-%% refused; under `use Lib.Box`, `Box.seal` and `Lib.Box.seal` are both
-%% accepted
-whole_name_resolved_test() ->
-    Namespace = ['A', 'B', 'C'],
-    Tree = [['A'], ['A', 'B'], Namespace, ['A', 'B', 'D'], ['Lib'], ['Lib', 'Box']],
-    IsNamespace = fun(Candidate) -> lists:member(Candidate, Tree) end,
-    Resolved = fun(Text) ->
-                       {ok, Parsed} = ern_parser:parse_string(Text),
-                       {Declarations, _, Errors} = ern_resolve:resolved(Parsed, Namespace,
-                                                                        IsNamespace),
-                       {lists:sort(names_namespaces(Declarations)),
-                        [{Message, Help} || #diagnostic{message = Message, help = Help} <- Errors]}
-               end,
-    ?assertEqual({[['A', 'B', 'D'], ['A', 'B', 'D']], []},
-                 Resolved("fn g() : Int = D.f() + A.B.D.f()\n")),
-    ?assertEqual({[['A', 'B', 'D']],
-                  [{"B.D.f is written longer than its shortest resolving form", "write `D.f`"}]},
-                 Resolved("fn g() : Int = B.D.f()\n")),
-    ?assertEqual({[['Lib', 'Box'], ['Lib', 'Box']], []},
-                 Resolved("use Lib.Box\n\nfn g() : Int = Box.seal() + Lib.Box.seal()\n")).
-
-%% report §4.2, §11.1: under `use Lib.Box` in Top.App, `Box` names the
-%% target, before a name and a module under it, and the `.erc` records the
-%% target with the namespace it resolved to, and each qualifier with its
-%% own, `Top.Box` among them, which reaches the module the `use` hides; the
-%% shell's reload, resolving what is recorded in the tree as it is, finds
-%% what the build found. The shortest resolving form of a name
-%% under the target is the `use`'s, and of the hidden module the one with
-%% another first segment
-use_resolution_test() ->
-    Namespace = ['Top', 'App'],
-    Tree = [['Top'], Namespace, ['Top', 'Box'], ['Lib'], ['Lib', 'Box'], ['Lib', 'Box', 'Inner']],
-    IsNamespace = fun(Candidate) -> lists:member(Candidate, Tree) end,
-    {ok, Parsed} = ern_parser:parse_string("use Lib.Box\n\n"
-                                           "fn f() : Int = Box.seal() + Box.Inner.one"
-                                           " + Top.Box.open()\n"),
-    {Declarations, Resolved, []} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
-    ?assertEqual([['Lib', 'Box'], ['Lib', 'Box', 'Inner'], ['Top', 'Box']],
-                 lists:sort(names_namespaces(Declarations))),
-    ?assertMatch([#use{namespace = ['Lib', 'Box']} | _], Declarations),
-    ?assertEqual([{{use, ['Lib', 'Box']}, ['Lib', 'Box']}, {['Box'], ['Lib', 'Box']},
-                  {['Box', 'Inner'], ['Lib', 'Box', 'Inner']}, {['Top', 'Box'], ['Top', 'Box']}],
-                 Resolved),
-    ?assert(ern_resolve:is_resolved_as(Resolved, Namespace, IsNamespace)),
-    Uses = ern_resolve:uses(Declarations),
-    ?assertEqual([['Box'], ['Box', 'Inner'], ['Top', 'Box'], ['Box']],
-                 [ern_resolve:shortest(Name, Namespace, Uses, IsNamespace)
-                  || Name <- [['Lib', 'Box'], ['Lib', 'Box', 'Inner'], ['Top', 'Box']]]
-                 ++ [ern_resolve:shortest(['Top', 'Box'], Namespace, #{}, IsNamespace)]).
+%% report §11.5, §11.2: the form code writes a module's name in is the
+%% shortest that names it under the `use`s, through the longest target
+%% before it, and the whole name where no `use` gives one, as where a `use`
+%% gives its first segment to another module, which leaves no form that
+%% names it
+shortest_form_test() ->
+    Uses = #{'Box' => ['Lib', 'Box'], 'Inner' => ['Lib', 'Box', 'Inner']},
+    [?assertEqual({Namespace, Shortest}, {Namespace, ern_resolve:shortest(Namespace, Uses)})
+     || {Namespace, Shortest} <- [{['Lib', 'Box'], ['Box']},
+                                  {['Lib', 'Box', 'Inner'], ['Inner']},
+                                  {['Lib', 'Box', 'Inner', 'Deep'], ['Inner', 'Deep']},
+                                  {['Lib', 'Box', 'Other'], ['Box', 'Other']},
+                                  {['Lib'], ['Lib']},
+                                  {['Top', 'Box'], ['Top', 'Box']},
+                                  {['Box', 'Other'], ['Box', 'Other']}]].
 
 %% The namespaces of the qualified values a module's declarations name.
 names_namespaces(Declarations) ->
@@ -2710,36 +2668,18 @@ hidden_names_in_diagnostics_test() ->
                          "fn k1(area : String) : Int = M.area(\"s\")\n")).
 
 %% Importer's errors, Importer the module App.Main and Exporter App.Util,
-%% compiled first, which `Util` names from App.Main (report §4.2).
+%% compiled first, each under a `use` in App.Main (report §4.2), as `Util`
+%% and `Main`.
 nested_diagnostics(Exporter, Importer) ->
     {ok, _, Interface, _} = ern_typecheck:check_string(['App', 'Util'], Exporter),
-    Namespace = ['App', 'Main'],
-    IsNamespace = fun(Candidate) -> lists:member(Candidate, [['App'], ['App', 'Util'], Namespace])
-                  end,
-    {ok, Parsed} = ern_parser:parse_string(Importer),
-    {Declarations, _, Overqualified} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
-    Shortest = ern_resolve:shortest(Namespace, Namespace, ern_resolve:uses(Declarations),
-                                    IsNamespace),
+    {ok, Parsed} = ern_parser:parse_string("use App.Util\nuse App.Main\n" ++ Importer),
     {error, Diagnostics} =
-        ern_typecheck:check_resolved(Namespace, Declarations, [ern_interface:written(Interface)],
-                                     Shortest, Overqualified, IsNamespace),
+        ern_typecheck:check(['App', 'Main'], Parsed, [ern_interface:written(Interface)]),
     Diagnostics.
 
-%% Importer's first error and its help, Importer the module App.Main and
-%% Exporter App.Util, compiled first, which `Util` names from App.Main
-%% (report §4.2).
+%% The first of them and its help.
 nested_refusal(Exporter, Importer) ->
-    {ok, _, Interface, _} = ern_typecheck:check_string(['App', 'Util'], Exporter),
-    Namespace = ['App', 'Main'],
-    IsNamespace = fun(Candidate) -> lists:member(Candidate, [['App'], ['App', 'Util'], Namespace])
-                  end,
-    {ok, Parsed} = ern_parser:parse_string(Importer),
-    {Declarations, _, Overqualified} = ern_resolve:resolved(Parsed, Namespace, IsNamespace),
-    Shortest = ern_resolve:shortest(Namespace, Namespace, ern_resolve:uses(Declarations),
-                                    IsNamespace),
-    {error, [#diagnostic{message = Message, help = Help} | _]} =
-        ern_typecheck:check_resolved(Namespace, Declarations, [ern_interface:written(Interface)],
-                                     Shortest, Overqualified, IsNamespace),
+    [#diagnostic{message = Message, help = Help} | _] = nested_diagnostics(Exporter, Importer),
     {Message, Help}.
 
 %% report §11.1, §4.2: the interface carries each private type an exported
@@ -9515,9 +9455,7 @@ derives_under_an_ambiguous_name_test() ->
 checked_under_a_use(Target, Interfaces, Text) ->
     {ok, Parsed} = ern_parser:parse_string("use " ++ ern_namespace:text(Target) ++ "\n" ++ Text),
     IsNamespace = fun(Candidate) -> lists:member(Candidate, [['M'], Target]) end,
-    {Declarations, _, Overqualified} = ern_resolve:resolved(Parsed, ['M'], IsNamespace),
-    ern_typecheck:check_resolved(['M'], Declarations, Interfaces, ['M'], Overqualified,
-                                 IsNamespace).
+    ern_typecheck:check_resolved(['M'], ern_resolve:resolved(Parsed), Interfaces, IsNamespace).
 
 %% report §4.8, §4.9: a member refused for its signature, which takes any
 %% type, supplies a requirement at its own type with that one error. A
@@ -10119,15 +10057,13 @@ fill_beside_a_constructor_test() ->
                  refusal_and_help(Ops ++ "let hashed : Ops(Set(Int), Int) = Ops(..Prelude.Set)\n")).
 
 %% report §5.6, §4.2, §11.5: a fill's namespace is resolved as a qualified
-%% name's is, every field given beside it too: the module's own type
-%% written qualified and not whole is refused as the type so written is,
-%% and a namespace that names no module and no type as the type of its
-%% name, its whole namespace the one a build names by its first segment
-%% found nowhere and the shell offers to load; the module's own type,
-%% plain or whole, and its namespace, the standard library's modules, a
-%% prelude type, and a module given and its type build, a module that
-%% exports nothing among them. A regression test: each refused one built,
-%% nothing of its namespace read
+%% name's is, every field given beside it too: a namespace that names no
+%% module and no type is refused as the type of its name, its whole
+%% namespace the one a build names by its first segment found nowhere and
+%% the shell offers to load; the module's own type, plain or whole, and its
+%% namespace, the standard library's modules, a prelude type, and a module
+%% given and its type build, a module that exports nothing among them. A
+%% regression test: each refused one built, nothing of its namespace read
 fill_namespace_resolved_test() ->
     Ops = "type Rank = Rank(Int) derives compare\n"
           "type Ops = Ops(compare : (Int, Int) -> Ordering, toString : (Int) -> String)\n"
@@ -10141,11 +10077,6 @@ fill_namespace_resolved_test() ->
                   {Message, Help, Unknown}
               end,
     ?assertEqual(ok, ok(Ops ++ "fn f() : RankOps = RankOps(..M.Rank, =compare)\n")),
-    {error, [#diagnostic{message = Own, help = Plain} | _]} =
-        ern_typecheck:check_string(['Shop', 'M'],
-                                   Ops ++ "fn f() : RankOps = RankOps(..M.Rank, =compare)\n"),
-    ?assertEqual({"M.Rank is the module's own Rank, which no binding hides", "write `Rank`"},
-                 {Own, Plain}),
     ?assertEqual({"unknown type Nope", undefined, ['Nope']}, Refused(Given("Nope"))),
     ?assertEqual({"unknown type M.Nope", undefined, ['M', 'Nope']}, Refused(Given("M.Nope"))),
     ?assertEqual({"unknown type Nope.Deeper", undefined, ['Nope', 'Deeper']},
@@ -10730,47 +10661,34 @@ prelude_unknown_name_test() ->
                  Refused("fn f() = Prelude.Nope\n")).
 
 %% report §4.2, §11.5: a type or a constructor written qualified by the
-%% module's own namespace, which is not its whole name, is refused as the
-%% module's own, with its plain name, where the module declares it of that
-%% kind, and as unknown, with the nearest name, where it does not; written
-%% whole, as `M.Shape` in M, it is accepted. A regression test: a type
+%% module's own namespace is accepted where the module declares it of that
+%% kind, and unknown, with the nearest name, where it does not; from
+%% Geo.M, `M.Shape` is the root's and unknown. A regression test: a type
 %% nothing declared was the module's own, with a help to write a name that
 %% names nothing, and then unknown at the same span
 own_qualified_undeclared_test() ->
-    Refused = fun(Text) ->
-                  {error, Diagnostics} = ern_typecheck:check_string(['M'], Text),
+    Refused = fun(Namespace, Text) ->
+                  {error, Diagnostics} = ern_typecheck:check_string(Namespace, Text),
                   [{Message, Help, NearestHelp}
                    || #diagnostic{message = Message, help = Help,
                                   nearest_help = NearestHelp} <- Diagnostics]
               end,
-    Nested = fun(Text) ->
-                 {error, Diagnostics} = ern_typecheck:check_string(['Geo', 'M'], Text),
-                 [{Message, Help, NearestHelp}
-                  || #diagnostic{message = Message, help = Help,
-                                 nearest_help = NearestHelp} <- Diagnostics]
-             end,
     Shape = "export type Shape = Circle(Float)\n",
-    Own = fun(Name) ->
-              {"M." ++ Name ++ " is the module's own " ++ Name ++ ", which no binding hides",
-               "write `" ++ Name ++ "`", undefined}
-          end,
     Near = fun(What, Written, Name) ->
                {"unknown " ++ What ++ " M." ++ Written, undefined,
                 "the nearest name M exports is `" ++ Name ++ "`"}
            end,
     ?assertEqual([Near("type", "Shap", "Shape")],
-                 Refused(Shape ++ "type Pair = Pair(left : M.Shap)\n")),
-    ?assertEqual([Own("Shape")], Nested(Shape ++ "type Pair = Pair(left : M.Shape)\n")),
+                 Refused(['M'], Shape ++ "type Pair = Pair(left : M.Shap)\n")),
+    ?assertEqual([{"unknown type M.Shape", undefined, undefined}],
+                 Refused(['Geo', 'M'], Shape ++ "type Pair = Pair(left : M.Shape)\n")),
     ?assertEqual(ok, ok(Shape ++ "type Pair = Pair(left : M.Shape)\n")),
     ?assertEqual([Near("constructor", "Circel", "Circle")],
-                 Refused(Shape ++ "fn f() : Shape = M.Circel(1.0)\n")),
-    ?assertEqual([Own("Circle")], Nested(Shape ++ "fn f() : Shape = M.Circle(1.0)\n")),
-    ?assertEqual([Own("Circle")],
-                 Nested(Shape ++ "fn f(s : Shape) : Float = match s { M.Circle(r) -> r }\n")),
+                 Refused(['M'], Shape ++ "fn f() : Shape = M.Circel(1.0)\n")),
     ?assertEqual(ok, ok(Shape ++ "fn f(s : M.Shape) : Float = match s { M.Circle(r) -> r }\n"
                          "fn g() : Shape = M.Circle(1.0)\n")),
     ?assertMatch([{"unknown constructor M.Shape", undefined, _}],
-                 Refused(Shape ++ "fn f() : Shape = M.Shape(1.0)\n")).
+                 Refused(['M'], Shape ++ "fn f() : Shape = M.Shape(1.0)\n")).
 
 %% report §11.5: an unknown type or constructor written unqualified has
 %% the help that names the nearest, by the measure of the nearest name a

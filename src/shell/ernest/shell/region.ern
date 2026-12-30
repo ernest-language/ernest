@@ -375,7 +375,7 @@ fn picture(char : Char) : String = {
         controlPicture(code)
     else if code == 127 then
         "\u{2421}"
-    else if code > 159 && !Refusal.isBidirectionalOrSeparator(char) then
+    else if code > 159 && !Ernest.Shell.Refusal.isBidirectionalOrSeparator(char) then
         Char.toString(char)
     else
         "\u{FFFD}"

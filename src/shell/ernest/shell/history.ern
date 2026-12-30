@@ -7,6 +7,8 @@
 //! escaping and the trimming, which is where the line between Ernest and
 //! `foreign` runs (the log's *Where `foreign` Stops*).
 
+use Ernest.Shell.Job
+
 /// Report §11.2: how many inputs the history keeps, in the session and in
 /// the file.
 export let kept = 1000

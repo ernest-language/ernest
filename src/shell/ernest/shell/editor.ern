@@ -9,6 +9,8 @@
 //! and reads it through the functions here, since its constructor is this
 //! module's.
 
+use Ernest.Shell.History
+
 /// What is being edited: the input and the cursor, what was last killed,
 /// what the key before this one did, what the keys before this one have
 /// begun, the inputs before this one with how far back through them the

@@ -46,7 +46,7 @@
 %% arguments is held (report §3.10)
 %%
 %% forms: while a module is checked, the shortest resolving form of a
-%% namespace from it (ern_resolve:shortest/4), or undefined; code: whether
+%% namespace there (ern_resolve:shortest/2), or undefined; code: whether
 %% a type prints as code a diagnostic writes, another module's type in
 %% that form (report §11.5); reached: each type or alias a `use`'s last
 %% segment names (report §4.2), by its qualified name, which code prints
@@ -895,7 +895,7 @@ from_root(Session,
     TypeState#type_state{namespace = [], session_types = [], shadows = [],
                          input_names = maps:from_list([{Input, Text} || Input <- Inputs])}.
 
-%% Report §11.5: the shortest resolving form of each namespace from the
+%% Report §11.5: the shortest resolving form of each namespace in the
 %% module being checked, Forms, or undefined, where every name is printed
 %% whole.
 -spec set_forms(fun(([atom(), ...]) -> [atom(), ...]) | undefined, type_state()) ->
@@ -904,7 +904,7 @@ set_forms(Forms, TypeState) ->
     TypeState#type_state{forms = Forms}.
 
 %% Report §11.5: a namespace as code a diagnostic writes it, its shortest
-%% resolving form from the module being checked, or whole where no form is
+%% resolving form in the module being checked, or whole where no form is
 %% known.
 -spec code_namespace([atom(), ...], type_state()) -> [atom(), ...].
 code_namespace(Namespace, #type_state{forms = undefined}) -> Namespace;

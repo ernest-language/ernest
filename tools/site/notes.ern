@@ -12,6 +12,12 @@
 //! leads to it. A release's page anchors its headings among its own, so
 //! that no later release moves one.
 
+use Site.CodeBlock
+use Site.Html
+use Site.Links
+use Site.Run
+use Site.Template
+
 let source : String = "CHANGES.md"
 
 let listName : String = "Releases"
@@ -106,7 +112,7 @@ fn noteWritten(run : Run.Run, home : String, note : Note) : Either(String, Unit)
     let placed = Links.anchored(source, note.blocks);
     let page <- Run.linkPage(run, source, address(home, note), placed);
     let linked <- Run.linkedAll(run, placed, page);
-    let sidebar <- Document.sidebar(run, 2, placed);
+    let sidebar <- Site.Document.sidebar(run, 2, placed);
     let book <-
         Run.filled(run,
                    "fragments/book.html",

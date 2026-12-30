@@ -6,6 +6,12 @@
 //! Site.Report, Site.Library, Site.Packages, Site.Document and
 //! Site.Examples, which writes its pages through this one.
 
+use Site.CodeBlock
+use Site.Html
+use Site.Links
+use Site.Manifest
+use Site.Template
+
 /// What every page is written with: the repository's files, where the site
 /// goes, the release and the tag it is built from, the templates by their
 /// paths under site/templates/, the assets' addresses, each chapter of the

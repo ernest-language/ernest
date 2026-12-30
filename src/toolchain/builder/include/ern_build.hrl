@@ -1,18 +1,14 @@
 %% A module of a build (report §11.1): its namespace, its file, the path
 %% from the source root, its declarations and the namespaces it depends on.
 %% Report §4.2: once parsed, its declarations are those its names resolved
-%% in, beside the namespace each qualifier its source writes resolved to,
-%% which its `.erc` records, the shortest form of its own namespace, which
-%% the checker holds a name of it written qualified to, the error of
-%% each name written longer than its shortest form (ern_resolve), and
-%% whether each name and each `use` is in its shortest form, by which a
-%% compiled form is current (report §11.1). A directory's module holds its
-%% namespaces alone until its turn, which parses it again for the rest
+%% in (ern_resolve), beside its `use`s' targets, which its `.erc` records,
+%% and which its compiled form is current with while each names a namespace
+%% (report §11.1). A directory's module holds its targets and its
+%% dependencies alone until its turn, which parses it again for the rest
 %% (ern_build:parse_all/4). Report §11.2: a source of the shell's load
 %% carries the bytes it was read as, which the load compiles without reading
 %% the file again, none for any other (ern_build:source_module/4).
--record(build_module, {namespace, file, relative, declarations, dependencies = [],
-                       resolved = [], shortest, overqualified = [], is_shortest = true,
+-record(build_module, {namespace, file, relative, declarations, dependencies = [], targets = [],
                        source = none}).
 
 %% A named package as a job's load path holds it (report §11.9): its name,

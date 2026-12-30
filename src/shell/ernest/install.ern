@@ -39,8 +39,8 @@
 //! package's name and namespace, the build, and each page laid out and
 //! written by `ern doc --man`'s rules; the rest is Ernest over `Fs`.
 
-use Shell.Job
-use Unpack.Rules
+use Ernest.Shell.Job
+use Ernest.Unpack.Rules
 
 // The command the job was given: `ern install` with the path of a
 // package's directory or archive, or none, or `ern uninstall` with a

@@ -29,13 +29,12 @@
 -record(module_doc, {span, text, lines = []}).
 %% The module's doc block, first in the list (report §2.2): its text and
 %% the line each of its lines stands on
--record(use, {span, target, target_span, namespace}).
+-record(use, {span, target, target_span}).
 %% A `use`, after the module's doc block and before its first declaration
-%% (report §4.2, Appendix A's Use): target, its type names as atoms in the
-%% order written, `[Libsodium, SecretBox]`; target_span, from its first
-%% type name to its last, where a refusal of the target stands (§11.5);
-%% namespace, the namespace the target resolves to, which ern_resolve
-%% fills, undefined until then
+%% (report §4.2, Appendix A's Use): target, the namespace it names, its type
+%% names as atoms in the order written, `[Libsodium, SecretBox]`;
+%% target_span, from its first type name to its last, where a refusal of
+%% the target stands (§11.5)
 -record(type_declaration, {span, doc, export = false, name, params = [], constructors,
                            derives, param_spans = [], name_span, doc_lines = []}).
 %% derives: undefined, or {Word, Span}, `compare` or `equality` and the span

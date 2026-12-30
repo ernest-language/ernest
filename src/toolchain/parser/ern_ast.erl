@@ -171,11 +171,10 @@ param_names(Params) -> lists:append([bound_names(Pattern) || #param{pattern = Pa
 
 %% Report §11.5, §6.3: an argument or a callee as a help writes it in the
 %% fix for the text at hand: a name, a constructor of no fields among them,
-%% a field's selection or `[]` as the source writes it, a name in its
-%% shortest form (§4.2), a literal as its value is written (Appendix E.1),
-%% a `-` before it or not, and `...` for any other. A callee that reaches a
-%% help is a function, so a name or a field's selection, and a hole holds
-%% one of the two (§2.5).
+%% a field's selection or `[]` as the source writes it, a literal as its
+%% value is written (Appendix E.1), a `-` before it or not, and `...` for
+%% any other. A callee that reaches a help is a function, so a name or a
+%% field's selection, and a hole holds one of the two (§2.5).
 -spec help_text(tuple()) -> string().
 help_text(#e_negation{expr = Operand}) ->
     case unsigned_text(Operand) of
@@ -213,11 +212,11 @@ selected_text(_) ->
     "...".
 
 %% Report §11.5, §11.4: a type as the source writes it, each name under the
-%% namespace Shown says: `written`, as a help writes it, which is its
-%% shortest form (§4.2), or `resolved`, the one it resolves to, as a
-%% module's page writes a constructor's field; and a function-typed result
-%% under an outer `receiving` in parentheses, so that the `receiving` is
-%% the outer arrow's (§3.4).
+%% namespace Shown says: `written`, the source's, as a help writes it, or
+%% `resolved`, the whole one (§4.2), as a module's page writes a
+%% constructor's field; and a function-typed result under an outer
+%% `receiving` in parentheses, so that the `receiving` is the outer arrow's
+%% (§3.4).
 -spec type_text(tuple(), written | resolved) -> string().
 type_text(#t_named{name = Name, args = Args} = Type, Shown) ->
     Text = ern_namespace:text(shown_namespace(Type, Shown) ++ [Name]),

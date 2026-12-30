@@ -58,7 +58,7 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
 - **440. The help for `0.0` wherever the literal is the cause.** Built (the log's *The Literal That
   Is the Cause*).
 - **441. Absolute namespaces.** Decided with the user on 2026-12-30 (the log's *Absolute
-  Namespaces, Decided*), the report written and read cold, and not yet built:
+  Namespaces, Decided*), the report written and read cold, and two of its five builds done:
   [`proposals/use/proposal.md`](proposals/use/proposal.md). A qualified name is written whole from
   the root or through a `use`, and §4.2's outward lookup and its shortest form go, so that a module
   added elsewhere never changes what a name means. A taken name binds the first segment of a
@@ -66,11 +66,13 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   library's. It breaks source: 62 of the 151 modules it counted need a change. Its builds, in order:
   - the migration's script. Written (the log's *The Migration's Script*): 23 sources change, and
     neither silent case stands in the repository;
-  - the resolver, the checker and the build (§4.2, §5.6, §11.1), with the migrated sources in
-    the same commit and the script's comparison of names and hashes passed;
-  - the helps (§4.2, §11.5) and the examples' runner (§11.2);
+  - the resolver, the checker and the build (§4.2, §5.6, §11.1), with the migrated sources. Built
+    (the log's *The Resolver Reads the File Alone*);
+  - the helps (§4.2, §11.5) and the examples' runner (§11.2). The runner's layout writes `Io.show`
+    as text, so an example whose own `use` hides `Io` fails. A `use` of a namespace no module can
+    have, `use Fs.Mine`, is to be refused where `fs/mine.ern` stands and the file is built alone;
   - the shell (§11.2's **Scope** and **Printing**) and its note;
-  - the guide's §7.1, `guide/style.md`, the notes, the known issue it closes and `CHANGES.md`.
+  - the guide's §7.1, `guide/style.md`, the notes and `CHANGES.md`.
 
   ernest-httpd and ernest-libsodium then add their `use` lines by the compiler's helps.
 - **442. The guide's wait for an answer or an end** (#200). Built (the log's *A Wait in a Process of

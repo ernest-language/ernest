@@ -717,11 +717,8 @@ checked(Text, #example_module{namespace = Namespace, where = Where, env = Seeded
     case ern_parser:parse_string(Text, Options) of
         {ok, Laid} ->
             Parsed = toolchain_named(Laid),
-            %% report §4.2: each qualified name resolved from the module's
-            %% place, the documented module's inside it and the root outside
             #build_module{declarations = Declarations} = Resolved =
-                ern_build:resolved_module(#build_module{namespace = Namespace}, Parsed,
-                                          ern_build:namespace_test(hd(Namespace), none, LoadPath)),
+                ern_build:resolved_module(#build_module{namespace = Namespace}, Parsed),
             case named(Declarations, Module, Naming, Held) of
                 {{ok, Uses, Named}, Held1} ->
                     case ern_build:checked(Resolved, Named, Seeded, none, LoadPath) of

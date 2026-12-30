@@ -1756,37 +1756,29 @@ load_and_reload_dependents() ->
     has(Output, <<"Geo.Shape, compiled again\n"
                   "Main, compiled again\n> 30\n">>).
 
-%% report §11.2, §4.2, §11.1: `:load` resolves a module's names from its
-%% place, as `ern build` does, and an input's at the root: `Top.Shell.User`
-%% writes `Util.name`, `Top.Util`'s, and the prompt names it whole. Once
-%% `Top.Shell.Util` is written beside it, `:reload` loads that module and
-%% compiles `Top.Shell.User` again, though its source is as it was, and a
-%% second finds nothing to do. A regression test, written after the code
-load_resolves_from_its_place_test_() ->
-    ern_harness:counted_test({waits, 1}, fun load_resolves_from_its_place/0).
+%% report §11.2, §4.2, §11.1: `:load` reads a module's names from the root,
+%% as `ern build` does: `Top.Shell.User` writes `Util.name`, the root's
+%% `Util`'s, though `Top.Util` stands above it, and once `Top.Shell.Util`
+%% is written beside it, `:reload` finds nothing to do
+load_reads_names_from_the_root_test_() ->
+    ern_harness:counted_test({waits, 1}, fun load_reads_names_from_the_root/0).
 
-load_resolves_from_its_place() ->
+load_reads_names_from_the_root() ->
     Dir = fresh_home(),
+    Name = fun(Said) -> "export fn name() : String = \"" ++ Said ++ "\"\n" end,
     ok = filelib:ensure_path(filename:join(Dir, "src/top/shell")),
-    ok = file:write_file(filename:join(Dir, "src/top/util.ern"),
-                         "export fn name() : String = \"top\"\n"),
-    ok = file:write_file(filename:join(Dir, "src/top/shell/user.ern"),
-                         "export fn both() : String = Util.name()\n"),
+    [ok = file:write_file(filename:join([Dir, "src", File]), Text)
+     || {File, Text} <- [{"util.ern", Name("root")}, {"top/util.ern", Name("top")},
+                         {"top/shell/user.ern", "export fn both() : String = Util.name()\n"}]],
     {0, Output} =
         line_session_in(Dir, " --source-root src",
                         [":load Top.Shell.User\nTop.Shell.User.both()\n",
-                         "let _ = Fs.write(Path(\"src/top/shell/util.ern\"), String.toUtf8(\"",
-                         "export fn name() : String = \\\"shell\\\"\\n\"), 1000)\n",
-                         ":reload\nTop.Shell.User.both()\n:reload\n"]),
-    has(Output, <<"Top.Util, compiled from src/top/util.ern\n"
-                  "Top.Shell.User, compiled from"
-                  " src/top/shell/user.ern\n"
-                  "> \"top\" : String\n">>),
-    has(Output, <<"Top.Shell.Util, compiled from"
-                  " src/top/shell/util.ern\n"
-                  "Top.Shell.User, compiled again\n"
-                  "> \"shell\" : String\n"
-                  "> no source has changed\n">>).
+                         write_source("src/top/shell", "util.ern", Name("shell")),
+                         ":reload\nTop.Shell.User.both()\n"]),
+    has(Output, <<"Util, compiled from src/util.ern\n"
+                  "Top.Shell.User, compiled from src/top/shell/user.ern\n"
+                  "> \"root\" : String\n">>),
+    has(Output, <<"> no source has changed\n> \"root\" : String\n">>).
 
 %% report §11.2, §11.1: `:reload` reads what a loaded module's compiled form
 %% records as it was loaded, never its file again: the shell over a built
@@ -6613,6 +6605,39 @@ reload_passes_over_a_taken_namespace() ->
     ?assertEqual(2, length(binary:matches(Output, <<"> 3 : Int\n">>))),
     lacks(Output, <<"list.ern">>).
 
+%% report §11.2, §11.1, §4.2: `:reload` refuses a loaded module whose
+%% `use`'s target is gone, as a fresh build refuses it, though the `use`
+%% makes no dependency and the module's own source stands as it was, and
+%% nothing is reloaded; while the target stands, a module's or a
+%% directory's, the module is current
+reload_refuses_a_use_whose_target_is_gone_test_() ->
+    ern_harness:counted_test({waits, 1}, fun reload_refuses_a_use_whose_target_is_gone/0).
+
+reload_refuses_a_use_whose_target_is_gone() ->
+    Dir = ern_helpers:tmp("ern_reload_target_"),
+    Three = "export fn three() : Int = 3\n",
+    ok = filelib:ensure_path(filename:join(Dir, "acme/shop")),
+    [ok = file:write_file(filename:join(Dir, File), Text)
+     || {File, Text} <- [{"acme/price.ern", Three}, {"acme/shop/cart.ern", Three},
+                         {"app.ern", "use Acme.Price\n\nexport fn one() : Int = 1\n"},
+                         {"top.ern", "use Acme.Shop\n\nexport fn two() : Int = 2\n"}]],
+    Removed = fun(File) -> ["Fs.remove(Path(\"", filename:join(Dir, File), "\"), 2000)\n"] end,
+    {0, Output} = source_root_session(Dir, [":load App\n:load Top\n:reload\n",
+                                            Removed("acme/price.ern"), ":reload\n",
+                                            write_source(Dir, "acme/price.ern", Three),
+                                            Removed("acme/shop/cart.ern"), ":reload\n",
+                                            "App.one() + Top.two()\n"]),
+    Refused = fun(File, Target) ->
+                  <<(shown(Dir, File))/binary, ":1:5: [unknown-module] no module ", Target/binary,
+                    " under the source root or on the load path\n1 | use ", Target/binary,
+                    "\n  |     ", (binary:copy(<<"^">>, byte_size(Target)))/binary,
+                    "\nnothing was reloaded\n">>
+              end,
+    has(Output, <<"> no source has changed\n">>),
+    has(Output, Refused("app.ern", <<"Acme.Price">>)),
+    has(Output, Refused("top.ern", <<"Acme.Shop">>)),
+    has(Output, <<"> 3 : Int\n">>).
+
 %% report §11, §11.2: a job that looks for a module's source passes over a
 %% `.ern` under the source root that reaches a named pipe, so `:load` of
 %% its module, which has no compiled form, finds no module, and the session
@@ -7160,7 +7185,7 @@ package_source_root() ->
                 ok = file:write_file(Path, Text)
             end,
     Write(Pkg, "package.conf", Manifest),
-    Write(Pkg, "src/ss_main.ern", "export fn word() : String = Inner.word()\n"),
+    Write(Pkg, "src/ss_main.ern", "export fn word() : String = SsMain.Inner.word()\n"),
     Write(Pkg, "src/ss_main/inner.ern", "export fn word() : String = \"inner\"\n"),
     Write(Bare, "package.conf", Manifest),
     Write(Bare, "ss_top.ern", "export fn word() : String = \"top\"\n"),
@@ -9283,28 +9308,53 @@ module_help_names_no_session_namespace() ->
                  || Module <- [<<"Input1_2">>, <<"Bindings1_1">>, <<"Input">>]]],
     ?assertEqual(nomatch, binary:match(Output, <<"the nearest name is `$">>)).
 
-%% report §4.2, §11.1, §11.2: `:load` refuses a module one of whose
-%% namespace's segments is taken as the build refuses its file, and the
-%% session goes on; a name under that module is answered with the
-%% refusal, and after the refused `:load` with the refusal that `:load`
-%% gave. A regression test: the refusal ended the session with the host's
-%% stack, and the answer named the `:load`
-load_taken_segment_test_() ->
-    ern_harness:counted_test({waits, 1}, fun load_taken_segment/0).
+%% report §4.2, §11.1, §11.2: `:load` refuses a module whose namespace
+%% begins with a taken one as the build refuses its file, and the session
+%% goes on; a name under that module is answered with the refusal, and
+%% after the refused `:load` with the refusal that `:load` gave. A module
+%% that has the taken name below its first segment loads. A regression
+%% test: the refusal ended the session with the host's stack, and the
+%% answer named the `:load`
+load_taken_first_segment_test_() ->
+    ern_harness:counted_test({waits, 1}, fun load_taken_first_segment/0).
 
-load_taken_segment() ->
+load_taken_first_segment() ->
     Dir = ern_helpers:tmp("ern_load_taken_"),
-    ok = filelib:ensure_path(filename:join(Dir, "app")),
-    ok = file:write_file(filename:join([Dir, "app", "io.ern"]), "export fn mine() : Int = 1\n"),
-    {0, Output} = source_root_session(Dir, "App.Io.mine()\n:load App.Io\n:doc App.Io.mine\n"
-                                           "1 + 1\n"),
-    Refusal = <<(shown(Dir, "app/io.ern"))/binary, ": Io is the standard library's namespace,"
-                " and no segment of a module's; give io another name">>,
+    [begin
+         ok = filelib:ensure_path(filename:join(Dir, Under)),
+         ok = file:write_file(filename:join([Dir, Under, "io.ern"]), "export fn mine() : Int = 1\n")
+     end || Under <- ["app", "fs"]],
+    {0, Output} = source_root_session(Dir, "Fs.Io.mine()\n:load Fs.Io\n:doc Fs.Io.mine\n"
+                                           "1 + 1\n:load App.Io\nApp.Io.mine()\n"),
+    Refusal = <<(shown(Dir, "fs/io.ern"))/binary, ": Fs is the standard library's namespace,"
+                " and begins no module's; give fs another name">>,
     has(Output, <<"  | = help: ", Refusal/binary, "\n">>),
     has(Output, <<"\n> ", Refusal/binary, "\n">>),
-    has(Output, <<"> no documentation for App.Io.mine;"
-                  " :load App.Io was refused: ",
+    has(Output, <<"> no documentation for Fs.Io.mine;"
+                  " :load Fs.Io was refused: ",
                   Refusal/binary, "\n> 2 : Int\n">>),
+    has(Output, <<"> App.Io, compiled from ", (shown(Dir, "app/io.ern"))/binary, "\n> 1 : Int\n">>),
+    lacks(Output, <<"puts it in scope">>).
+
+%% report §4.2, §11.1, §11.2: `:load` refuses a module that has `Prelude`
+%% as a segment of its namespace, its file's or a directory's, as the build
+%% does, and a `use` of it at the prompt is refused as of a module that is
+%% not in scope, one of `Prelude` itself as one that shortens nothing
+load_prelude_at_any_depth_test_() ->
+    ern_harness:counted_test({waits, 1}, fun load_prelude_at_any_depth/0).
+
+load_prelude_at_any_depth() ->
+    Dir = ern_helpers:tmp("ern_load_prelude_"),
+    ok = filelib:ensure_path(filename:join(Dir, "shop/prelude")),
+    Files = ["shop/prelude.ern", "shop/prelude/inner.ern"],
+    [ok = file:write_file(filename:join(Dir, File), "export fn one() : Int = 1\n")
+     || File <- Files],
+    {0, Output} = source_root_session(Dir, ":load Shop.Prelude\n:load Shop.Prelude.Inner\n"
+                                           "use Shop.Prelude\nuse Prelude\n"),
+    [has(Output, <<"> ", (shown(Dir, File))/binary, ": Prelude is the prelude's namespace, and no"
+                   " module's; give prelude another name\n">>) || File <- Files],
+    has(Output, <<"input 3:1:5: [unknown-module] no module Shop.Prelude is in scope\n">>),
+    has(Output, <<"input 4:1:5: [use-shortens-nothing] a `use` of Prelude shortens nothing\n">>),
     lacks(Output, <<"puts it in scope">>).
 
 %% report §11, §11.2: `:load` of a module whose compiled form holds no

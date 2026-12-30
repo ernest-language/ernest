@@ -15,6 +15,8 @@
 //! so is a page or the icons' file that holds an `id` twice, whose second
 //! element no link reaches.
 
+use Site.Run
+
 // A page of the site as the check reads it: its path under the site's
 // directory, `guide/1.html`, and its links, each as its attribute writes
 // it.
@@ -97,7 +99,7 @@ fn sitePath(link : String) : Option(String) =
     match String.stripPrefix(link, Run.siteOrigin) {
         Some(rest) when rest == "" || String.startsWith(rest, "#") -> Some("/\{rest}")
       | Some(rest) when String.startsWith(rest, "/") -> Some(rest)
-      | _ when Links.isElsewhere(link) -> None
+      | _ when Site.Links.isElsewhere(link) -> None
       | _ -> Some(link)
     }
 

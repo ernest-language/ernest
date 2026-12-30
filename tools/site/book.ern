@@ -8,6 +8,12 @@
 //! sessions load, or run on nodes, as ern_tour_tests runs them
 //! (site.md *The live shell*).
 
+use Site.CodeBlock
+use Site.Html
+use Site.Links
+use Site.Run
+use Site.Template
+
 /// The report's sections the guide's sections cite, each by its anchor,
 /// `5.4`, with the numbers of the guide's sections that cite it, each once,
 /// in the guide's order: a report section's margin line.
