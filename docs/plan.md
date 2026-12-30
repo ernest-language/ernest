@@ -70,7 +70,10 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
     (the log's *The Resolver Reads the File Alone*);
   - the helps (§4.2, §11.5) and the examples' runner (§11.2). The runner's layout writes `Io.show`
     as text, so an example whose own `use` hides `Io` fails. A `use` of a namespace no module can
-    have, `use Fs.Mine`, is to be refused where `fs/mine.ern` stands and the file is built alone;
+    have, `use Fs.Mine`, is to be refused where `fs/mine.ern` stands and the file is built alone.
+    And `ern build src/main.ern` with no `--source-root` gets a help that names `--source-root src`
+    where the module it does not find stands under the file's own directory. Today `Net.Http` gets
+    no help there, and `Util` gets `use Src.Util`. Decided with the user on 2026-12-30;
   - the shell (§11.2's **Scope** and **Printing**) and its note;
   - the guide's §7.1, `guide/style.md`, the notes and `CHANGES.md`.
 
