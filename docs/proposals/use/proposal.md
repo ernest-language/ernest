@@ -32,7 +32,7 @@ So today no spelling pins a name against a nearer module. A `use` hides a nearer
 
 **The spelling depends on the tree too.** With both `price.ern` files, `page.ern` reaches the farther one as `Shop.Price.format`. Remove `web/price.ern`, and that name is refused as longer than its shortest form, though it still names the same function.
 
-**A forgotten `use` makes a dependency.** §11.1 has a module depend on each module that a `use` names, whether or not a name is written under the `use`. An unused `use Acme.Helper` in `main.ern`, where `acme/helper.ern` names `Main`, is refused as `module cycle: Acme.Helper, Main`, and the program builds without the line. That was run with `ern` 0.18.0-dev. Ernest has no warning, so nothing reports the line, and with `use` as the one way to shorten a name there will be more such lines.
+**A `use` alone makes a dependency.** §11.1 has a module depend on each module that a `use` names, whether or not a name is written under the `use`. An unused `use Acme.Helper` in `main.ern` makes the run take `Acme.Helper` and evaluate its top-level bindings: the program printed the line that a binding of `Acme.Helper` prints, and then `main`'s. Where `acme/helper.ern` names `Main`, the same `use` is refused as `module cycle: Acme.Helper, Main`, and the program builds without the line. Both were run with `ern` 0.18.0-dev. No name in `main.ern` shows that the module is taken, and with `use` as the one way to shorten a name there will be more such lines.
 
 ## The rules
 
@@ -40,9 +40,10 @@ So today no spelling pins a name against a nearer module. A `use` hides a nearer
 2. **Targets.** A `use`'s target is written whole, from the root. The module's other `use`s do not affect it.
 3. **Forms.** A name is written whole or through a `use`, and it is accepted wherever it resolves. No form is refused for its length. Under `use Ernest.Shell` and `use Ernest.Shell.Command`, `Command.parse`, `Shell.Command.parse` and `Ernest.Shell.Command.parse` are all accepted. `guide/style.md` asks for the shortest form that the `use`s give. `Prelude.x` stays refused where the plain `x` is the prelude's.
 4. **A module's own names.** A module writes its own declaration plain wherever no binding hides the plain name. Written qualified, it follows the same rules as a name of any other module, and so does a namespace after `..`. In `shop/order.ern`, `..Order` therefore becomes `..Shop.Order`, or stays under `use Shop.Order`.
-5. **Refused `use`s.** Two `use`s of one last segment are an error, as today. So is a target of one segment, `use Io`, which shortens nothing. A `use` of the module's own namespace is accepted, though today it is refused. It has an effect: under `use Epx.Window` in `epx/window.ern`, `Window` alone names the type that `epx.ern` exports. A `use` through which no name of the module resolves is an error too, though today it is accepted, and its help says to drop the `use`. A doc example of a private declaration counts as text of the module, since it has the module's `use`s. At the prompt a `use` is accepted, since the names come in later inputs.
+5. **Refused `use`s.** Two `use`s of one last segment are an error, as today. So is a target of one segment, `use Io`, which shortens nothing. A `use` of the module's own namespace is accepted, though today it is refused. It has an effect: under `use Epx.Window` in `epx/window.ern`, `Window` alone names the type that `epx.ern` exports. A `use` under which no name is written stays accepted, and rule 8 leaves it without an effect.
 6. **Hiding.** A `use` hides the root namespace of its last segment. Under `use Acme.Lib`, `Lib.Box.seal` is `Acme.Lib.Box.seal`. The root's `Lib.Box` is still reached by `use Lib.Box`, since targets ignore the other `use`s, unless another `use` already gives `Box`. Where the `use`s of a module leave a namespace out of reach, the writer drops one of them and writes its names whole.
-7. **Taken names.** The first segment of a module's namespace is no taken one. `io.ern` and `fs/entry.ern` stay errors, and `Ernest` stays taken at the root with every namespace under it. Below the first segment a taken name is free: `shop/supervisor.ern` provides `Shop.Supervisor`, and `fides/io.ern` provides `Fides.Io`. A `use` of such a module follows rule 6 and has no rule of its own. Under `use Shop.List`, `List.map` is `Shop.List.map`, and the type `List(a)` is still the prelude's. No module is named `Prelude`, as today.
+7. **Taken names.** The first segment of a module's namespace is no taken one. `io.ern` and `fs/entry.ern` stay errors, and `Ernest` stays taken at the root with every namespace under it. Below the first segment a taken name is free: `shop/supervisor.ern` provides `Shop.Supervisor`, and `fides/io.ern` provides `Fides.Io`. A `use` of such a module follows rule 6 and has no rule of its own. Under `use Shop.List`, `List.map` is `Shop.List.map`, and the type `List(a)` is still the prelude's where `shop.ern` exports no type `List`. Where it does, the plain `List` is refused as today (§4.2). No module is named `Prelude`, as today.
+8. **Dependencies.** A `use` makes no dependency. A module depends on each module that a qualified name in it names, written whole or through a `use`. It depends too on the module that exports the type a `use` reaches, where the plain name is written in a type, as today. Under `use Acme.Shop`, a module that writes only `Shop.Price.format` depends on `Acme.Shop.Price` and not on `Acme.Shop`. A target that names no namespace stays an error.
 
 These stay as they are:
 
@@ -89,7 +90,9 @@ An unknown first segment is the error most readers will meet, so its help writes
 help: write `use Acme.Shop.Price`
 ```
 
-The help is given where one module has that last segment. Where several do, it lists them, the nearest to the writer's namespace first and then by the alphabet. Nearness orders the help and decides no meaning. Where another `use` already gives the segment, the help writes the whole name. The compiler searches the tree for this only after an error.
+§11.5 gives this help today where exactly one module has that last segment. Where several do, the help lists up to three, the nearest to the writer's namespace first and then by code point. Nearness orders the help and decides no meaning. The compiler searches the tree for this only after an error.
+
+A name unknown under a `use`'s target keeps §4.2's help. Where a module at the root has the last segment of the `use`, the help says to drop the `use`, as today. Where a deeper module has it, the help writes the whole name of that module, since the `use` already gives the segment.
 
 Two more helps follow from the rules:
 
@@ -110,7 +113,7 @@ Code that a diagnostic or the shell writes takes the shortest form that the `use
 - Adding a module can no longer change, without a word, which namespace a name in another file means.
 - A reader finds what a name means in the file itself, without knowing the directory tree.
 - Only a `use` in the file itself can hide a namespace. Today a module added elsewhere can put a whole tree at the root out of reach.
-- Every `use` at the head of a file is used, so the head lists what the file shortens, and a forgotten `use` makes no dependency and no cycle.
+- A program takes a module only where a name names it. A forgotten `use` takes no module, runs no binding and makes no cycle.
 - Removing a module never makes a name in another file too long.
 - A single file can move without its references to other modules changing their meaning.
 - §4.2, the resolver and the build's check of what is current all get smaller.
@@ -122,7 +125,8 @@ Code that a diagnostic or the shell writes takes the shortest form that the `use
 - Moving or renaming a whole family of modules means editing the `use`s between them.
 - One case changes meaning silently on upgrade, a nearer module and a root module of one name (*Compatibility*).
 - Two `use`s together can leave a namespace out of reach, until one of them is dropped.
-- Removing the last name under a `use` refuses the file until the `use` goes too.
+- A forgotten `use` stays at the head of its file, and nothing reports it.
+- A module that a program took only through a `use` is no longer taken (*Compatibility*).
 - A file with one `use` under another may write a name in three forms, and only the style guide asks for one.
 - Under a `use` of a module with a standard name, `List.map` is not the standard library's, and only the head of the file says so.
 - It does not protect against a program's root module that hides a library's (*What it does not promise*).
@@ -132,7 +136,7 @@ Code that a diagnostic or the shell writes takes the shortest form that the `use
 
 1. **Least surprise** decides rule 7. A reader who knows that a file is a namespace predicts that `shop/supervisor.ern` provides `Shop.Supervisor` and takes nothing away. It agrees with rules 1 and 2. §0 lets it override where a rule makes code mean something other than its reader predicts. Where a rule only asks for a line more, it does not override. Outward lookup does the first, and this proposal does the second.
 2. **One way, one job** decides rules 1 and 2. Outward lookup and `use` both shorten a name, and §0 allows no two concepts that overlap. Rule 3 goes against it in one place: a file may write a third form of a name.
-3. **Nothing invisible.** Every short name has its `use` at the head of the file. The same principle refuses an unused `use`: the compiler refuses what the text alone shows can have no effect, and an unused `use` shortens nothing, as `use Io` shortens nothing. An unused binding and an unused private function stay accepted, since they are code and make no dependency.
+3. **Nothing invisible** decides rule 8. Every short name has its `use` at the head of the file, and a module is taken into a program at a name that names it, no longer by a `use` alone. An unused `use` then does nothing. The compiler accepts what the text shows only unused, so the `use` stays accepted, as an unused binding and an unused private function are. `use Io` stays refused, since it can shorten nothing whatever the file writes.
 4. **Simple to parse.** The grammar does not change.
 5. **Small** decides rule 3 and agrees with the rest. The outward search, the nearer namespace, the shortest resolving form and the names taken at depth go, and no concept comes in. A program that does not use `Supervisor` pays nothing for it below the root.
 
@@ -161,15 +165,17 @@ The table counts a `use` for every short name that stands today, and by that cou
 
 The change breaks source, and it does so loudly.
 
-- **What breaks.** A module that names a sibling, a child, a parent or itself by a short qualified name. A `use` whose target is not written from the root, of which the shell has four. A `use` under which no name is written.
+- **What breaks.** A module that names a sibling, a child, a parent or itself by a short qualified name. A `use` whose target is not written from the root, of which the shell has four.
 - **What does not.** A program whose modules all stand at the root. Code that calls a package by its whole name or through a `use` written from the root, which is how a package's callers write today. Rule 7 breaks nothing, since it only accepts more.
 - **Compiled forms.** Nothing new. A new release already has every module built again, and nodes of two minor releases already do not connect. Hashes are made from whole names, so none moves for this reason.
 
-**One case is silent.** If a program has both a nearer module and a root module of one name, a short name moves from the nearer to the root. With `acme/json.ern`, `Json.parse` in `acme/app.ern` would become the library's. No name in the 151 modules is in this case.
+**Two cases are silent.** If a program has both a nearer module and a root module of one name, a short name moves from the nearer to the root. With `acme/json.ern`, `Json.parse` in `acme/app.ern` would become the library's. No name in the 151 modules is in this case.
 
-**Migration.** The `.erc` files already record what each name and each `use`'s target resolves to. A one-off script can therefore write the `use`s and the whole names for the repository, and list any name in the silent case. A migration job in `ern` is not needed. `CHANGES.md` names the silent case for everyone else.
+A module that a program took only through a `use`, with no name of that module written anywhere, is no longer taken, and its top-level bindings no longer run (rule 8). In the tracked sources of Ernest and the six projects, every `use` has its last segment written somewhere in its file. A `use` of a module whose names are all written under a deeper module is not found that way, and the script lists each.
 
-The projects are not the script's to write, since an application's sources are its own session's (`docs/clean_room.md`). ernest-httpd and ernest-libsodium add their `use` lines by the compiler's helps, against an archive of the release, as a stranger would. That tests the helps on 41 lines and 36. No name of theirs is in the silent case.
+**Migration.** The `.erc` files already record what each name and each `use`'s target resolves to. A one-off script can therefore write the `use`s and the whole names for the repository, and list any name or `use` in a silent case. A migration job in `ern` is not needed. `CHANGES.md` names the two silent cases for everyone else.
+
+The projects are not the script's to write, since an application's sources are its own session's (`docs/clean_room.md`). ernest-httpd and ernest-libsodium add their `use` lines by the compiler's helps, against an archive of the release, as a stranger would. That tests the helps on 41 lines and 36. No name of theirs is in the first silent case.
 
 **Verification.** A build that succeeds does not show that the meaning was kept, since two declarations may have one type. So the script compares two things, before and after.
 
@@ -210,7 +216,7 @@ The hiding here is also the weaker case. The hiding file stands at the root of t
 
 **A name of the writer's choosing**, `use Acme.Shop.Price as P`. Go, Elixir, Gleam, Haskell, Python, Rust and OCaml all have the like, and it mends a collision in one line. But a short name is then no longer an ending of a whole name. One module reads `P` in one file and `Pricing` in another, and a search for `Price.` no longer finds every site (principle 3). Every collision already has an answer in true segments: the module is named through its parent, or written whole. The form is refused today with a help that names the last segment, and adding it later would break no source.
 
-**Accept an unused `use`**, as today, and as an unused binding is accepted. It keeps a file compiling while its last name under a `use` is commented out. But the line then makes a dependency that nothing uses, and no warning ever reports it.
+**Refuse an unused `use`**, as Go refuses an unused import. The head of a file would then list only what the file shortens, and the build would need no record of a `use`'s target. But under rule 8 an unused `use` does nothing, and principle 3 accepts what the text shows only unused. The reason given for an unused private function on 2026-11-23 holds here: a refusal would stop a file whose `use` is written before its first name, or whose last name under the `use` is commented out. The refusal would also need an exception at the prompt, and a rule for the doc example of a private declaration, which `ern build` does not read.
 
 **Keep the shortest form, counted from the file's own `use`s.** It no longer depends on the tree, and it keeps one short spelling of a name in a file. But it keeps a definition, an error code and a help for one case, a `use` under another. Adding a `use` would then refuse names that were right before it. No language that §0's reader knows refuses a longer form that resolves.
 
@@ -220,7 +226,15 @@ The hiding here is also the weaker case. The hiding file stands at the root of t
 
 ## What changes where
 
-- **Report:** §4.2, its **Taken namespaces** among it; §5.6's namespace after `..` and its example; §11.1's list of when a module is recompiled, and its sentence on what a `use` makes a module depend on; §11.2, with its sentence that a qualified name in a private declaration's doc example resolves from the module's namespace; §11.5's helps; the shell's **Printing** and **Scope**; Appendix E.1's sentence on where `Io.show`'s text reads back as code; Appendix F's *qualified name*, *shortest resolving form* and *taken namespace*; Appendix I's `overqualified-name`, which is then left for `Prelude.` alone, and `use-shortens-nothing`.
+- **Report:**
+  - §4.2, its **Taken namespaces** among it, and §5.6's namespace after `..` with its example.
+  - §11.1: the sentence on what a `use` makes a module depend on; what the `.erc` records of names, which becomes each `use`'s target alone; the list of when a module is recompiled, whose two cases of names become one, a `use`'s target that would now be refused; and the refusal of a taken segment, with its text and its example `app/io.ern`.
+  - §11.2: the two sentences on where a qualified name in a doc example resolves, which become one.
+  - §11.5: the helps for a first segment found nowhere, for an unknown type and for a refused `use`, and the code that a diagnostic writes.
+  - The shell's **Printing** and **Scope**. The prompt already resolves a name at the root under the session's `use`s, so these lose only the shortest form and the session's place under the root.
+  - Appendix F's *qualified name*, *shortest resolving form* and *taken namespace*.
+  - Appendix I's `overqualified-name`, which is then left for `Prelude.` alone, and `use-shortens-nothing`, left for a target of one segment.
+  - Appendix E.1's sentence on where `Io.show`'s text reads back as code stands as it is.
 - **Guide:** §7.1 and `style.md`, which gains the line that a name under a `use` takes the shortest form the `use`s give.
 - **Design and reference:** `design/shell.md`, `architecture.md`, `code_glossary.md`, `diagnostics.md` and `known_issues.md`.
 - **Not `soundness.md`:** names resolve before types.

@@ -61,9 +61,9 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   [`proposals/use/proposal.md`](proposals/use/proposal.md). A qualified name is written whole from
   the root or through a `use`, and §4.2's outward lookup and its shortest form go, so that a module
   added elsewhere never changes what a name means. A taken name binds the first segment of a
-  module's namespace alone, an unused `use` is an error, and a program's root module still hides a
-  library's. It breaks source: 62 of the 151 modules it counted need a change. In order: the
-  proposal is read against each owner it touches and the user calls it ready, the report's
+  module's namespace alone, a `use` makes no dependency, and a program's root module still hides a
+  library's. It breaks source: 62 of the 151 modules it counted need a change. The proposal is
+  read against each owner it touches, and ready. In order: the report's
   sentences are written and read cold once, the log gets its entry, and the code follows.
   ernest-httpd and ernest-libsodium then add their `use` lines by the compiler's helps.
 - **442. The guide's wait for an answer or an end** (#200). Built (the log's *A Wait in a Process of
