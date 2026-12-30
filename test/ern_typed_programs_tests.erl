@@ -14,10 +14,11 @@
 %% tuples, lists, lambdas, helper functions, structural recursion, and the
 %% operations of Int and String with a few of List and Option; a string
 %% stands between either quote, and a character may be a space, a quote or
-%% a bracket; each prints `Io.show` of its value. The processes, a few shapes around
-%% the same expressions: a worker that sends its value back, a server that
-%% answers a call, a receive that times out, and a receive that nothing
-%% will answer, a deadlock.
+%% a bracket; an interpolation's holes hold expressions of each type a hole
+%% takes; each prints `Io.show` of its value. The processes, a few shapes
+%% around the same expressions: a worker that sends its value back, a
+%% server that answers a call, a receive that times out, and a receive that
+%% nothing will answer, a deadlock.
 %%
 %% The seed is drawn afresh each run and named in a failure; ERN_SEED draws
 %% the same programs again.
@@ -373,17 +374,22 @@ changed(Expression, Target, Seen) ->
 
 %% The changes of one node that most often leave the program ill-typed: a
 %% literal of another type, a variable no scope binds, an operator of other
-%% operands, a constructor's field dropped or one added, a call's arguments
-%% swapped, one dropped or one added, a clause dropped or repeated, an
-%% annotation of another type, a field no record has.
+%% operands, a hole of a type no hole takes, a constructor's field dropped
+%% or one added, a call's arguments swapped, one dropped or one added, a
+%% clause dropped or repeated, an annotation of another type, a field no
+%% record has.
 mutations({int, _}) -> [{string, <<"x">>}, {bool, true}];
 mutations({string, _}) -> [{int, 1}];
 mutations({char, _}) -> [{string, <<"x">>}];
+mutations({float, _}) -> [{string, <<"x">>}];
 mutations({bool, _}) -> [{int, 0}, {string, <<"x">>}];
 mutations(unit) -> [{int, 0}];
 mutations({var, Name}) -> [{var, Name ++ "unbound"}];
 mutations({binop, '::', Left, Right}) -> [{binop, '::', Right, Left}, {binop, '<>', Left, Right}];
 mutations({binop, Operator, Left, Right}) -> [{binop, other_operator(Operator), Left, Right}];
+mutations({interpolation, Parts}) ->
+    [{interpolation, Parts ++ [{hole, int, {tuple, [{int, 0}, {int, 1}]}}]},
+     {interpolation, [{hole, int, {con, 'None', none}} | Parts]}];
 mutations({negation, Operand}) -> [{'not', Operand}];
 mutations({'not', Operand}) -> [{negation, Operand}];
 mutations({'if', Condition, Then, Else}) -> [{'if', Then, Condition, Else}];
@@ -419,6 +425,8 @@ other_type(int) -> string;
 other_type(string) -> int;
 other_type(char) -> string;
 other_type(bool) -> int;
+other_type(float) -> int;
+other_type(path) -> string;
 other_type(unit) -> int;
 other_type(shape) -> point;
 other_type(point) -> shape;
@@ -431,6 +439,16 @@ other_type({tuple, [First | Rest]}) -> {tuple, [other_type(First) | Rest]}.
 %% function that builds it again from them.
 children({binop, Operator, Left, Right}) ->
     {[Left, Right], fun([NewLeft, NewRight]) -> {binop, Operator, NewLeft, NewRight} end};
+children({interpolation, Parts}) ->
+    {[Held || {hole, _, Held} <- Parts],
+     fun(New) ->
+             {Rebuilt, []} = lists:mapfoldl(fun({hole, Type, _}, [Held | Rest]) ->
+                                                    {{hole, Type, Held}, Rest};
+                                               (Text, Rest) ->
+                                                    {Text, Rest}
+                                            end, New, Parts),
+             {interpolation, Rebuilt}
+     end};
 children({negation, Operand}) -> {[Operand], fun([New]) -> {negation, New} end};
 children({'not', Operand}) -> {[Operand], fun([New]) -> {'not', New} end};
 children({'if', Condition, Then, Else}) ->
@@ -565,9 +583,10 @@ first([First | _] = Failures) -> [First#{failures => length(Failures)}].
 %% Types
 %%
 
-%% Int, String, Bool, Char, Unit, List(t), Option(t), #(t, u), Shape, Point,
-%% Box(t): a base type, or one built of them to a depth.
-base_type() -> pick([int, int, string, bool, char]).
+%% Int, String, Bool, Char, Float, Path, Unit, List(t), Option(t), #(t, u),
+%% Shape, Point, Box(t): a base type, or one built of them to a depth. The
+%% base types are those a hole takes (report §2.5).
+base_type() -> pick([int, int, string, bool, char, float, path]).
 
 any_type(0) ->
     base_type();
@@ -587,6 +606,8 @@ type_text(int) -> "Int";
 type_text(string) -> "String";
 type_text(bool) -> "Bool";
 type_text(char) -> "Char";
+type_text(float) -> "Float";
+type_text(path) -> "Path";
 type_text(unit) -> "Unit";
 type_text(shape) -> "Shape";
 type_text(point) -> "Point";
@@ -631,8 +652,10 @@ own_forms(int) ->
 own_forms(bool) ->
     [{comparison, 3}, {logic, 2}, {'not', 1}, {is_empty, 1}, {is_some, 1}, {contains, 1}];
 own_forms(string) ->
-    [{concat, 3}, {to_string, 2}, {to_upper, 1}, {repeat, 1}, {select_box, 1},
-     {char_to_string, 1}];
+    [{concat, 3}, {interpolation, 4}, {to_string, 2}, {to_upper, 1}, {repeat, 1},
+     {select_box, 1}, {char_to_string, 1}];
+own_forms(float) ->
+    [{float_arithmetic, 3}];
 own_forms({list, int}) ->
     [{range, 1} | own_forms({list, any})];
 own_forms({list, _}) ->
@@ -804,6 +827,14 @@ form(contains, bool, Scope, Depth) ->
      [generate(string, Scope, Depth), generate(string, Scope, Depth)]};
 form(concat, string, Scope, Depth) ->
     {binop, '<>', generate(string, Scope, Depth), generate(string, Scope, Depth)};
+form(interpolation, string, Scope, Depth) ->
+    Parts = [[{text, letters()} || rand:uniform(2) =:= 1]
+             ++ [{hole, Type, generate(Type, Scope, Depth)}]
+             || _ <- lists:seq(1, rand:uniform(3)), Type <- [base_type()]],
+    {interpolation, lists:append(Parts) ++ [{text, letters()} || rand:uniform(2) =:= 1]};
+form(float_arithmetic, float, Scope, Depth) ->
+    %% no `*`, which a fold takes past the largest Float, a fault (§4.8)
+    {binop, pick(['+', '-']), generate(float, Scope, Depth), generate(float, Scope, Depth)};
 form(to_string, string, Scope, Depth) ->
     {call, {qualified, "Int.toString"}, [generate(int, Scope, Depth)]};
 form(char_to_string, string, Scope, Depth) ->
@@ -866,7 +897,8 @@ alternatives(Bound) ->
             {int, int, [{as_pattern, {literal_pattern, Literal}, Bound}
                         || Literal <- lists:seq(Least, Least + rand:uniform(2))], Guard};
         _ ->
-            Type = base_type(),
+            %% a Path has no `compare`, which the `ordered` guard calls
+            Type = pick([int, string, bool, char, float]),
             Some = {constructor_pattern, 'Some', {positional, Variable}},
             Sides = [{tuple_pattern, [Some, {wildcard_pattern}]},
                      {tuple_pattern, [{wildcard_pattern}, Some]}],
@@ -912,10 +944,13 @@ literal(Type, Scope) ->
 
 literal(int, _, _) ->
     {int, pick([0, 1, 2, 7, -3, rand:uniform(201) - 101, rand:uniform(1 bsl 70)])};
-literal(string, _, _) ->
-    {string, list_to_binary([pick("ab yz09'\"") || _ <- lists:seq(1, rand:uniform(5) - 1)])};
+literal(string, _, _) -> {string, letters()};
 literal(char, _, _) -> {char, pick("azAZ09_ '\"`\\$)}/")};
 literal(bool, _, _) -> {bool, pick([true, false])};
+literal(float, _, _) ->
+    %% quarters, whose sums are exact and whose text is short
+    {float, (rand:uniform(4001) - 1) / 4};
+literal(path, Scope, Depth) -> {con, 'Path', {positional, generate(string, Scope, Depth - 1)}};
 literal(unit, _, _) -> unit;
 literal({list, Element}, Scope, Depth) ->
     {list, [generate(Element, Scope, Depth - 1) || _ <- lists:seq(1, rand:uniform(3) - 1)]};
@@ -933,6 +968,10 @@ literal(point, Scope, Depth) ->
                             {y, generate(int, Scope, Depth - 1)}]}};
 literal({box, Inner}, Scope, Depth) ->
     {con, 'Box', {named, [{item, generate(Inner, Scope, Depth - 1)}]}}.
+
+%% The text of a string literal, or of an interpolation around its holes.
+letters() ->
+    list_to_binary([pick("ab yz09'\"") || _ <- lists:seq(1, rand:uniform(5) - 1)]).
 
 bind(#{vars := Vars} = Scope, Name, Type) ->
     Scope#{vars => [{Name, Type} | Vars]}.
@@ -964,17 +1003,47 @@ params_text(Params) ->
 
 expression_text({int, Int}) when Int >= 0 -> integer_to_list(Int);
 expression_text({int, Int}) -> ["(-", integer_to_list(-Int), ")"];
-expression_text({string, Text}) ->
-    %% report §2.5: between either quote, which its text decides, so that a
-    %% program has one text
-    Quote = pick_by(Text, [$", $']),
-    [Quote, [case Char of
-                 Quote -> [$\\, Quote];
-                 _ -> Char
-             end || <<Char>> <= Text], Quote];
-expression_text({char, $\\}) -> "$\\\\";
-expression_text({char, Char}) -> [$$, Char];
+expression_text({string, _} = Literal) -> expression_text({in_hole, [], Literal});
+expression_text({char, _} = Literal) -> expression_text({in_hole, [], Literal});
+expression_text({interpolation, _} = Literal) -> expression_text({in_hole, [], Literal});
+%% report §2.5: between both quotes a string stands between backticks, and
+%% one that holds a quote is written as a chain, a quote a character of it
+expression_text({in_hole, [_, _], {string, Text}}) ->
+    case binary:match(Text, [<<"\"">>, <<"'">>]) of
+        nomatch ->
+            [$`, Text, $`];
+        _ ->
+            ["(", lists:join(" <> ", [case lists:member(Char, "\"'") of
+                                          true -> ["Char.toString($\\", Char, ")"];
+                                          false -> [$`, Char, $`]
+                                      end || <<Char>> <= Text]), ")"]
+    end;
+%% report §2.5: between either quote that opened none around it, which its
+%% text decides, so that a program has one text
+expression_text({in_hole, Opened, {string, Text}}) ->
+    Quote = pick_by(Text, [$", $'] -- Opened),
+    [Quote, quoted(Text, [Quote | Opened]), Quote];
+expression_text({in_hole, _, {char, $\\}}) -> "$\\\\";
+expression_text({in_hole, Opened, {char, Char}}) -> [$$, quoted(<<Char>>, Opened)];
+%% report §2.5, Appendix H: between both quotes no interpolation stands,
+%% and the chain it is takes its place
+expression_text({in_hole, [_, _] = Opened, {interpolation, Parts}}) ->
+    ["(", lists:join(" <> ", [case Part of
+                                  {text, Text} ->
+                                      expression_text({in_hole, Opened, {string, Text}});
+                                  {hole, Type, Held} ->
+                                      [hole_function(Type), "(",
+                                       expression_text(in_hole(Opened, Held)), ")"]
+                              end || Part <- Parts]), ")"];
+expression_text({in_hole, Opened, {interpolation, Parts}}) ->
+    Quote = pick_by(Parts, [$", $'] -- Opened),
+    [Quote, [case Part of
+                 {text, Text} -> quoted(Text, [Quote | Opened]);
+                 {hole, _, Held} ->
+                     ["\\{", expression_text(in_hole([Quote | Opened], Held)), "}"]
+             end || Part <- Parts], Quote];
 expression_text({bool, Bool}) -> atom_to_list(Bool);
+expression_text({float, Float}) -> float_text(Float);
 expression_text(unit) -> "Unit";
 expression_text({var, Name}) -> Name;
 expression_text({binop, Operator, Left, Right}) ->
@@ -1009,6 +1078,31 @@ expression_text({call, {qualified, Name}, Args}) -> [Name, "(", args_text(Args),
 expression_text({call, {helper, Name}, Args}) -> [Name, "(", args_text(Args), ")"];
 expression_text({call, {local, Name}, Args}) -> [Name, "(", args_text(Args), ")"];
 expression_text({call, Callee, Args}) -> [expression_text(Callee), "(", args_text(Args), ")"].
+
+%% Text with a `\` before each of the characters Escaped.
+quoted(Text, Escaped) ->
+    [case lists:member(Char, Escaped) of
+         true -> [$\\, Char];
+         false -> Char
+     end || <<Char>> <= Text].
+
+%% Report §2.5: an expression as a hole holds it, each literal of it that a
+%% quote opens or may stand in given the quotes that opened the strings
+%% around it.
+in_hole(Opened, {Kind, _} = Literal)
+  when Kind =:= string; Kind =:= char; Kind =:= interpolation ->
+    {in_hole, Opened, Literal};
+in_hole(Opened, Expression) ->
+    {Children, Rebuilt} = children(Expression),
+    Rebuilt([in_hole(Opened, Child) || Child <- Children]).
+
+%% The function whose text of a value is a hole's of the type (report §2.5).
+hole_function(int) -> "Int.toString";
+hole_function(string) -> "";
+hole_function(bool) -> "Bool.toString";
+hole_function(char) -> "Char.toString";
+hole_function(float) -> "Float.toString";
+hole_function(path) -> "Path.toString".
 
 args_text(Args) -> lists:join(", ", [expression_text(Arg) || Arg <- Args]).
 
@@ -1055,6 +1149,13 @@ evaluate({int, Int}, _, _) -> Int;
 evaluate({string, Text}, _, _) -> Text;
 evaluate({char, Char}, _, _) -> {char, Char};
 evaluate({bool, Bool}, _, _) -> Bool;
+evaluate({float, Float}, _, _) -> Float;
+%% report §2.5, §5.1: the text and each hole's, the holes left to right
+evaluate({interpolation, Parts}, Env, Helpers) ->
+    << <<(case Part of
+              {text, Text} -> Text;
+              {hole, _, Held} -> hole_text(evaluate(Held, Env, Helpers))
+          end)/binary>> || Part <- Parts >>;
 evaluate(unit, _, _) -> unit;
 evaluate({var, Name}, Env, _) -> maps:get(Name, Env);
 %% report §4.8: `&&` and `||` short-circuit
@@ -1115,6 +1216,14 @@ apply_callee(Lambda, Values, Env, Helpers) ->
 apply_closure({closure, Params, Body, Captured}, Values, Helpers) ->
     Bound = maps:from_list(lists:zip([Param || {Param, _} <- Params], Values)),
     evaluate(Body, maps:merge(Captured, Bound), Helpers).
+
+%% Report §2.5: a hole's text of the value it holds.
+hole_text(Int) when is_integer(Int) -> integer_to_binary(Int);
+hole_text(Text) when is_binary(Text) -> Text;
+hole_text(Bool) when is_boolean(Bool) -> atom_to_binary(Bool);
+hole_text(Float) when is_float(Float) -> float_text(Float);
+hole_text({char, Char}) -> <<Char>>;
+hole_text({con, 'Path', {positional, Text}}) -> Text.
 
 %% report §3.1, §4.8: `/` truncates toward zero, `%` takes the sign of the
 %% first, and either by zero faults
@@ -1217,7 +1326,8 @@ library("Int.max", [First, Second], _) -> max(First, Second).
 %% What `Io.show` writes for a value (Appendix E.1).
 show(Int) when is_integer(Int) -> integer_to_binary(Int);
 show(Text) when is_binary(Text) ->
-    iolist_to_binary([$", string:replace(Text, "\"", "\\\"", all), $"]);
+    iolist_to_binary([$", quoted(Text, [$\\, $"]), $"]);
+show(Float) when is_float(Float) -> float_text(Float);
 show({char, $\\}) -> <<"$\\\\">>;
 show({char, Char}) -> <<$$, Char>>;
 show(true) -> <<"true">>;
@@ -1233,9 +1343,15 @@ show({con, Name, {named, Fields}}) ->
                       lists:join(", ", [[atom_to_list(Field), " = ", show(Value)]
                                         || {Field, Value} <- Fields]), ")"]).
 
+%% Report Appendix E.9: a sum of quarters, written plain below 1.0e16, and
+%% past it, where a fold doubles it so far, with an exponent.
+float_text(Float) when abs(Float) < 1.0e16 -> float_to_binary(Float, [{decimals, 2}, compact]);
+float_text(Float) -> float_to_binary(Float, [short]).
+
 %% Report Appendix E.1: the prelude's constructor by its name alone, and
 %% one of the generated module's types under its namespace.
-constructor_text(Name) when Name =:= 'Some'; Name =:= 'None' -> atom_to_binary(Name);
+constructor_text(Name) when Name =:= 'Some'; Name =:= 'None'; Name =:= 'Path' ->
+    atom_to_binary(Name);
 constructor_text(Name) ->
     iolist_to_binary([ern_namespace:text(?MODULE_NAMESPACE), ".", atom_to_list(Name)]).
 

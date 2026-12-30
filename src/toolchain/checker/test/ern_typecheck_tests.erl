@@ -7475,13 +7475,39 @@ hole_resolved_at_the_end_test() ->
                         "}\n")),
     ?assertEqual(ok, ok("fn f(n : Int) : List(String) = List.map([n], fn(x) = \"\\{x}!\")\n")).
 
+%% report §2.5: a hole takes an expression of each of the six types: an
+%% operator's, a call's, an `if`, a block, a `match`, a lambda called, a
+%% string and an interpolation
+hole_of_an_expression_test() ->
+    [?assertEqual({Text, ok},
+                  {Text, ok("type Point = Point(x : Int, y : Int)\n"
+                            "fn f(n : Int, items : List(String), p : Point) : String =\n"
+                            "    \"it is \\{" ++ Text ++ "}\"\n")})
+     || Text <- ["n / 1000", "-n", "n > 0", "Int.toFloat(n) * 1.5", "List.size(items)",
+                 "String.join(items, ', ')", "if n == 1 then 'row' else 'rows'", "$a", "3", "true",
+                 "Path('a')", "{ let m = n; m + 1 }", "{ fn twice(x : Int) = x + x; twice(n) }",
+                 "match items { [] -> 'none' | item :: _ -> item }", "(fn(x) = x + 1)(n)",
+                 "'<\\{n + 1}>'", "Point(..p, x = 2).x",
+                 "String.join(List.map(items, fn(item) = '<\\{item}>'), ' ')"]].
+
+%% report §2.5, §6.1: a hole's `receive`, and a call of a function that
+%% receives, is in the type of the function around it
+hole_receives_test() ->
+    ?assertEqual("() -> String receiving Int",
+                 type_of("export fn f() = \"got \\{receive { n -> n + 1 }}\"", f)),
+    ?assertEqual("() -> String receiving Int",
+                 type_of("fn next() : Int receiving Int = receive { n -> n }\n"
+                         "export fn f() = \"got \\{next()}\"", f)),
+    ?assertEqual("`receive` needs a mailbox, and f receives nothing",
+                 refusal("fn f() : String = \"got \\{receive { n -> n + 1 }}\"")).
+
 %% report §2.5, §11.5: a hole of another type is a type error at its name,
 %% or at its selector, naming the six types and the hole's type, whose help
 %% writes Io.show
 hole_of_another_type_test() ->
     ?assertEqual({"`\\{items}` needs a String, a Char, an Int, a Float, a Bool or a Path, and"
                   " items is a List(Int)",
-                  "write its text first, `let text = Io.show(items)`"},
+                  "write `\\{Io.show(items)}`"},
                  refusal_and_help("fn f(items : List(Int)) : String = \"items \\{items}\"")),
     ?assertEqual("`\\{o}` needs a String, a Char, an Int, a Float, a Bool or a Path, and o is an"
                  " Option(Int)",
@@ -7498,13 +7524,49 @@ hole_of_another_type_test() ->
                  " tuple, #(Int, Int)",
                  refusal("fn f(x) : String = { let s = \"\\{x}\"; let t : #(Int, Int) = x; s }")).
 
+%% report §2.5, §11.5: a hole of another type that holds an expression that
+%% is no name and no field of one is refused at the expression, whose help
+%% writes the call on `...`, the type's `toString` where it has one
+hole_of_an_expression_of_another_type_test() ->
+    Needs = "a hole needs a String, a Char, an Int, a Float, a Bool or a Path, and this one"
+            " holds ",
+    Show = "write `\\{Io.show(...)}`",
+    ?assertEqual({Needs ++ "a List(Int)", Show},
+                 refusal_and_help("fn f(items : List(Int)) : String ="
+                                  " \"\\{List.reverse(items)}\"")),
+    #diagnostic{span = {1, 42, {1, 54}}, code = 'hole-type'} =
+        diagnostic("fn f(items : List(Int)) : String = \"a \\{ items <> [1] }\""),
+    ?assertEqual({Needs ++ "a tuple, #(Int, Int)", Show},
+                 refusal_and_help("fn f(n : Int) : String = \"\\{#(n, n)}\"")),
+    ?assertEqual({Needs ++ "a function, (Int) -> Int", Show},
+                 refusal_and_help("fn f() : String = \"\\{fn(n : Int) = n}\"")),
+    ?assertEqual({Needs ++ "a Unit", Show},
+                 refusal_and_help("fn f() : String = \"\\{Io.println('a')}\"")),
+    ?assertEqual({Needs ++ "a Money", "write `\\{toString(...)}`"},
+                 refusal_and_help(?MONEY "fn f(m : List(Money)) : String ="
+                                  " \"\\{List.foldLeft(m, Money(1), fn(_, y) = y)}\"\n")),
+    %% a field of a value that has no name is at its selector, and the hole
+    %% has no text to write
+    #diagnostic{span = {3, 29, {3, 34}}, message = Message, help = Show} =
+        diagnostic("type Line = Line(parts : List(Int))\n"
+                   "fn line() : Line = Line(parts = [])\n"
+                   "fn f() : String = \"\\{line().parts}!\"\n"),
+    ?assertEqual(Needs ++ "a List(Int)", Message),
+    %% one whose type the definition fixes later is refused at its end
+    ?assertEqual({Needs ++ "a List(Int)", Show},
+                 refusal_and_help("fn f(x) : String = {\n"
+                                  "    let s = \"\\{x <> x}\";\n"
+                                  "    let l : List(Int) = x;\n"
+                                  "    s\n"
+                                  "}\n")).
+
 %% report §2.5, §11.5: a hole of a function or a tuple names its kind
 %% before its type, a function's effect printed as its type is, and a
 %% named type keeps its article
 hole_of_another_kind_test() ->
     Needs = "needs a String, a Char, an Int, a Float, a Bool or a Path, and ",
     ?assertEqual({"`\\{g}` " ++ Needs ++ "g is a function, () -> Unit",
-                  "write its text first, `let text = Io.show(g)`"},
+                  "write `\\{Io.show(g)}`"},
                  refusal_and_help("fn f(g : () -> Unit) : String = \"\\{g}\"")),
     ?assertEqual("`\\{g}` " ++ Needs ++ "g is a function, (Int) -> Unit receiving Msg",
                  refusal("type Msg = Go\n"
@@ -7522,24 +7584,24 @@ hole_of_another_kind_test() ->
 hole_of_a_type_with_to_string_test() ->
     Needs = "needs a String, a Char, an Int, a Float, a Bool or a Path, and ",
     ?assertEqual({"`\\{reference}` " ++ Needs ++ "reference is a Uri.Reference",
-                  "write its text first, `let text = Uri.toString(reference)`"},
+                  "write `\\{Uri.toString(reference)}`"},
                  refusal_and_help_against([uri_interface()],
                                           "fn f(reference : Uri.Reference) : String ="
                                           " \"at \\{reference}\"\n")),
     ?assertEqual({"`\\{money}` " ++ Needs ++ "money is a Money.Money",
-                  "write its text first, `let text = Money.toString(money)`"},
+                  "write `\\{Money.toString(money)}`"},
                  refusal_and_help_against([money_interface()],
                                           "fn f(money : Money.Money) : String ="
                                           " \"costs \\{money}\"\n")),
     ?assertEqual({"`\\{money}` " ++ Needs ++ "money is a Money",
-                  "write its text first, `let text = toString(money)`"},
+                  "write `\\{toString(money)}`"},
                  refusal_and_help(?MONEY "fn f(money : Money) : String = \"\\{money}\"\n")),
     ?assertEqual({"`\\{item.price}` " ++ Needs ++ "item.price is a Money",
-                  "write its text first, `let text = toString(item.price)`"},
+                  "write `\\{toString(item.price)}`"},
                  refusal_and_help(?MONEY "type Item = Item(price : Money)\n"
                                   "fn f(item : Item) : String = \"\\{item.price}\"\n")),
     ?assertEqual({"`\\{x}` " ++ Needs ++ "x is a Money",
-                  "write its text first, `let text = toString(x)`"},
+                  "write `\\{toString(x)}`"},
                  refusal_and_help(?MONEY "fn f(x) : String = {\n"
                                   "    let s = \"\\{x}\";\n"
                                   "    let m : Money = x;\n"
@@ -7569,6 +7631,11 @@ hole_not_determined_test() ->
                                   "    { let name = fault(\"x\"); \"\\{name}\" }")),
     ?assertEqual({"the type of `\\{x}` is not determined", "annotate the value where it is bound"},
                  refusal_and_help("fn f(g) : String = match g() { x -> \"\\{x}\" }")),
+    %% a hole that holds no name and no field of one is named by its place
+    ?assertEqual({"the type of this hole is not determined",
+                  "annotate the value where it is bound"},
+                 refusal_and_help("fn f(g) : String = \"\\{g()}\"")),
+    #diagnostic{span = {1, 23, {1, 26}}} = diagnostic("fn f(g) : String = \"\\{g()}\""),
     %% a local function's hole is its own, whatever calls it
     ?assertEqual({"the type of `\\{y}` is not determined", "annotate the parameter, `y : ...`"},
                  refusal_and_help("fn f(x : Int) : String = { fn g(y) = \"\\{y}\"; g(x) }")).
@@ -7579,15 +7646,44 @@ hole_not_determined_test() ->
 hole_of_signature_variable_test() ->
     Expected = {"`\\{x}` needs a String, a Char, an Int, a Float, a Bool or a Path, and x is a"
                 " value of a, a type variable of f's signature",
-                "under `needs a.show`, write its text first, `let text = Io.show(x)`"},
+                "under `needs a.show`, write `\\{Io.show(x)}`"},
     ?assertEqual(Expected, refusal_and_help("fn f(x : a) : String = \"x is \\{x}\"")),
     ?assertEqual(Expected,
-                 refusal_and_help("fn f(x : a) : String needs a.show = \"x is \\{x}\"")).
+                 refusal_and_help("fn f(x : a) : String needs a.show = \"x is \\{x}\"")),
+    ?assertEqual({"a hole needs a String, a Char, an Int, a Float, a Bool or a Path, and this one"
+                  " holds a value of a, a type variable of f's signature",
+                  "under `needs a.show`, write `\\{Io.show(...)}`"},
+                 refusal_and_help("fn f(g : () -> a) : String = \"x is \\{g()}\"")).
+
+%% report §5.2, §11.5: a call that never returns is refused in a hole, a
+%% place like any other, at the call, one in a hole of a hole and a
+%% `fault` among them
+hole_never_returns_test() ->
+    Tick = "fn tick(n : Int) : Never receiving Unit = { receive { Unit -> Unit }; tick(n + 1) }\n",
+    Refusal = "`tick(0)` never returns, so the string is never made",
+    [?assertEqual({Hole, Refusal},
+                  {Hole, refusal(Tick ++ "fn f() : String receiving Unit = \"a \\{" ++ Hole
+                                 ++ "}\"")})
+     || Hole <- ["tick(0)", "'\\{tick(0)}'"]],
+    ?assertEqual(element(2, refusal_and_help(Tick ++ "fn f() : Int receiving Unit ="
+                                             " 1 + tick(0)")),
+                 element(2, refusal_and_help(Tick ++ "fn f() : String receiving Unit ="
+                                             " \"\\{tick(0)}\""))),
+    ?assertEqual("`fault(\"no\")` never returns, so the string is never made",
+                 refusal("fn f() : String = \"\\{fault('no')}\"\n")),
+    ?assertEqual(ok, ok("fn f(n : Int) : String ="
+                        " \"\\{if n > 0 then n else fault('no')}\"\n")).
 
 %% report §2.5, §11.5: a name in a hole nothing binds is unknown at its
 %% column inside the string, and a field the type lacks is §3.5's error
-%% at the selector
+%% at the selector; a hole's expression has the errors it has outside a
+%% string, each at its own column, one hole's no reason to stop at it
 hole_errors_inside_the_string_test() ->
+    #diagnostic{span = {1, 56, {1, 60}}, message = "both operands of `+` must have the same type:"
+                                                   " expected Int, found String"} =
+        diagnostic("fn f(count : Int, name : String) : String = \"\\{count + name}\""),
+    #diagnostic{span = {1, 32, {1, 33}}, message = "unknown name y"} =
+        diagnostic("fn f(x : Int) : String = \"\\{'\\{y}'}\""),
     #diagnostic{span = {1, 24, {1, 29}}, message = "unknown name count"} =
         diagnostic("fn f() : String = \"a \\{count}\""),
     #diagnostic{span = {2, 29, {2, 30}}, message = "R has no field b"} =
@@ -7615,9 +7711,84 @@ interpolation_in_guards_test() ->
     ?assertEqual(ok, ok("fn f(s : String, m : String) : Bool =\n"
                         "    match m { x when x == \"a\\{s}\" -> true | _ -> false }\n")).
 
+%% report §4.6, §3.9, §4.8, §4.9, §5.5, §5.6, §6.2, §8.2: what a hole holds
+%% is checked as it is outside one: a local `fn`'s duplicate and its unused
+%% `Either`, a match that is not exhaustive, a `<-`, a spawn's mailbox, a
+%% name by a `use`, a requirement, and an operator that waits for the
+%% definition's end
+hole_is_checked_as_its_expression_test() ->
+    Hole = fun(Text) -> "fn f(n : Int, o : Option(Int)) : String = \"\\{" ++ Text ++ "}\"\n" end,
+    Outside = fun(Text) -> "fn f(n : Int, o : Option(Int)) : Int = " ++ Text ++ "\n" end,
+    [?assertEqual({Text, refusal_and_help(Outside(Text))}, {Text, refusal_and_help(Hole(Text))})
+     || Text <- ["{ fn g() = 1; fn g() = 2; g() }", "match o { Some(m) -> m }",
+                 "{ let Some(m) = o; m }", "{ let m = m; 1 }", "{ n; 1 }", "{ let m <- n; 1 }",
+                 "(fn(x) = x)(n, n)", "n + o", "g(n)", "match n { 'a' -> 1 | _ -> 2 }",
+                 "{ let s = spawn(Local, fn() = receive { x -> Unit }); 1 }",
+                 "if n then 1 else 2"]],
+    ?assertEqual(ok, ok("fn f(x) : String = { let s = \"\\{x + x}\"; let n : Int = x; s }\n")),
+    ?assertEqual(ok, ok("fn f(x : a, y : a) : String needs a.compare = \"\\{x < y}\"\n")),
+    ?assertEqual("`<` needs a.compare, which f does not declare",
+                 refusal("fn f(x : a, y : a) : String = \"\\{x < y}\"\n")).
+
 %%
 %% Error placement (report §11.5)
 %%
+
+%% report §11.5, §2.5: a string literal of one character where a Char is
+%% expected, an expression or a pattern, has the help that writes the
+%% character, with its escape where it has one: an argument, a field's
+%% value, an operand, a list's element and a clause's pattern, alone, in
+%% a list, a tuple and a constructor, and an alternative among them; a
+%% longer string, and a name of a String, has none
+one_character_string_help_test() ->
+    Help = fun(Written) -> "a character is written `" ++ Written ++ "`" end,
+    Message = "the argument does not fit Char.isDigit: expected Char, found String",
+    ?assertEqual({Message, Help("$7")},
+                 refusal_and_help("fn f() : Bool = Char.isDigit('7')\n")),
+    ?assertEqual({Message, Help("$\\n")},
+                 refusal_and_help("fn f() : Bool = Char.isDigit(\"\\n\")\n")),
+    ?assertEqual({Message, Help("$\"")},
+                 refusal_and_help("fn f() : Bool = Char.isDigit('\"')\n")),
+    ?assertEqual({Message, Help([$$, 16#e9])},
+                 refusal_and_help("fn f() : Bool = Char.isDigit('\\u{e9}')\n")),
+    ?assertEqual({Message, undefined},
+                 refusal_and_help("fn f() : Bool = Char.isDigit('77')\n")),
+    ?assertEqual({Message, undefined},
+                 refusal_and_help("fn f() : Bool = Char.isDigit('')\n")),
+    ?assertEqual({Message, undefined},
+                 refusal_and_help("fn f(s : String) : Bool = Char.isDigit(s)\n")),
+    [?assertEqual({Source, Help("$a")}, {Source, element(2, refusal_and_help(Source))})
+     || Source <- ["fn f(c : Char) : Bool = c == 'a'\n",
+                   "fn f(c : Char) : Bool = c < 'a'\n",
+                   "fn f() : Char = 'a'\n",
+                   "let c : Char = 'a'\n",
+                   "type T = T(c : Char)\nfn f() : T = T(c = 'a')\n",
+                   "fn f() : List(Char) = ['a', 'b']\n",
+                   "fn f(cs : List(Char)) : List(Char) = 'a' :: cs\n",
+                   "fn f(c : Char) : List(Char) = [c, 'a']\n",
+                   "fn f() : #(Int, Char) = #(1, 'a')\n",
+                   "fn f(b : Bool) : Char = if b then $b else 'a'\n",
+                   "fn f(c : Char) : Int = match c { 'a' -> 1 | _ -> 2 }\n",
+                   "fn f(cs : List(Char)) : Int = match cs { 'a' :: _ -> 1 | _ -> 2 }\n",
+                   "fn f(cs : List(Char)) : Int = match cs { ['a'] -> 1 | _ -> 2 }\n",
+                   "fn f(o : Option(Char)) : Int = match o { Some('a') -> 1 | _ -> 2 }\n",
+                   "fn f() : Option(Char) = Some('a')\n",
+                   "fn f(e : Either(Int, List(Char))) : Bool = e == Right(['a'])\n",
+                   "type Box(t) = Box(t)\nfn f(b : M.Box(Char)) : Int ="
+                   " match b { M.Box('a') as c -> 1 | _ -> 2 }\n",
+                   "fn f(c : Char) : Int = match c { 'a' or 'b' -> 1 | _ -> 2 }\n",
+                   "fn f(p : #(Char, Int)) : Int = match p { #('a', _) -> 1 | _ -> 2 }\n",
+                   "type T = T(c : Char)\n"
+                   "fn f(t : T) : Int = match t { T(c = 'a') -> 1 | _ -> 2 }\n",
+                   "fn f(c : Char) : Int = match c { $b or 'a' -> 1 | _ -> 2 }\n",
+                   "fn f(c : Char) : String = \"\\{c == 'a'}\"\n"]],
+    ?assertEqual("the types differ at Char and String",
+                 element(2, refusal_and_help("fn f(e : Either(Int, Char)) : Bool ="
+                                             " e == Right('ab')\n"))),
+    %% where a String is expected beside a Char, the Char is what is written
+    %% as one
+    ?assertEqual("write `Char.toString(c)`",
+                 element(2, refusal_and_help("fn f(c : Char) : Bool = 'a' == c\n"))).
 
 %% The first diagnostic, whole.
 diagnostic(Text) ->
@@ -11471,7 +11642,7 @@ to_string_declared_after_its_use_test() ->
     Help = fun(Use) -> element(2, refusal_and_help(Money ++ Use ++ ToString)) end,
     ?assertEqual("write `toString(m)`", Help("fn a(m : Money) : String = m\n")),
     ?assertEqual("write `toString(m)`", Help("fn b(m : Money) : String = m <> \"x\"\n")),
-    ?assertEqual("write its text first, `let text = toString(m)`",
+    ?assertEqual("write `\\{toString(m)}`",
                  Help("fn c(m : Money) : String = \"\\{m}\"\n")),
     ?assertEqual(["the body does not have the declared result type: expected String, found"
                   " Money",

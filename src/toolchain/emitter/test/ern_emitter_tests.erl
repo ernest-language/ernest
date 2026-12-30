@@ -1440,6 +1440,141 @@ interpolation_program_test() ->
                         "3 at a//b/\tA\n\"Ada\"\n">>},
                  ern_program:run(Namespace, Source)).
 
+%% report §2.5: a hole takes an expression, a call, an operator's, an `if`,
+%% a list's text joined by a string of the other quote, a line break in
+%% that string, and a quote of the string's own behind a `\`
+hole_expressions_program_test() ->
+    Source =
+        "fn quoted(field : String) : String = '\"\\{field}\"'\n"
+        "export fn main() : Unit = {\n"
+        "    let micros = 12345;\n"
+        "    let path = Path('a/b');\n"
+        "    let error = Io.NotFound;\n"
+        "    let statuses = [1, 2];\n"
+        "    let fields = ['a', 'b'];\n"
+        "    let #(key, by, held, count) = #('k', 3, 2, 1);\n"
+        "    Io.println(\"took \\{micros / 1000} ms\");\n"
+        "    Io.println(\"cannot read \\{path}: \\{Io.errorText(error)}\");\n"
+        "    Io.println(\"got \\{Io.show(statuses)}\");\n"
+        "    Io.println(\"\\{key}: cannot take \\{-by} of \\{held}\");\n"
+        "    Io.println(\"\\{count} \\{if count == 1 then 'row' else 'rows'}\");\n"
+        "    Io.println(\"fields: \\{String.join(fields, ', ')}\");\n"
+        "    Io.println(\"\\{count} rows:\\n\\{String.join(fields, '\\n')}\");\n"
+        "    Io.println(\"quoted: \\{String.join(List.map(fields, quoted), '\\\"')}\");\n"
+        "    Io.println(\"first: \\{match fields { [] -> 'none' | row :: _ -> row }}\");\n"
+        "    Io.println(\"names: \\{String.join(List.map(fields, fn(name) = '<\\{name}>'),"
+        " ' ')}\")\n"
+        "}\n",
+    ?assertEqual({ok, <<"took 12 ms\n"
+                        "cannot read a/b: no such file or directory\n"
+                        "got [1, 2]\n"
+                        "k: cannot take -3 of 2\n"
+                        "1 row\n"
+                        "fields: a, b\n"
+                        "1 rows:\na\nb\n"
+                        "quoted: \"a\"\"\"b\"\n"
+                        "first: a\n"
+                        "names: <a> <b>\n">>},
+                 ern_program:run(Source)).
+
+%% report §2.5, §5.1: the holes of a string are evaluated once each, from
+%% left to right, those of an interpolation in a hole in its place, and a
+%% value written by its type's `toString` as a String is
+holes_evaluated_in_order_test() ->
+    Source =
+        "fn made(name : String, value : a) : a = {\n"
+        "    Io.println(\"made \\{name}\");\n"
+        "    value\n"
+        "}\n"
+        "export fn main() : Unit = {\n"
+        "    let nested = \"\\{made('a', 1)} \\{'<\\{made(`b`, $x)}>'} \\{made('c', 2.5)}\";\n"
+        "    Io.println(\"\\{made('d', 'text')} \\{nested} \\{made('e', true)}\")\n"
+        "}\n",
+    ?assertEqual({ok, <<"made a\nmade b\nmade c\nmade d\nmade e\n"
+                        "text 1 <x> 2.5 true\n">>},
+                 ern_program:run(Source)).
+
+%% report §2.5, §4.6, §5.3, §5.5, §5.6, §5.9, §6.3, §6.2, §4.2, §4.8: what an
+%% expression holds runs in a hole as it runs outside one: a block with
+%% local functions that call themselves and read what is around them, a
+%% lambda, a `match` with a guard, a `receive`, a construction with `..`, an
+%% update through a path, a `<-`, a call of a function that receives, a
+%% `spawn` of a local function, a name through a `use`, and an operator
+%% whose type the definition's end fixes
+hole_forms_program_test() ->
+    Texts = {['Lib', 'Texts'],
+        "export let mark = \"*\"\n"
+        "export fn starred(text : String) : String = \"\\{mark}\\{text}\"\n"},
+    Main = {['M'],
+        "use Lib.Texts\n"
+        "\n"
+        "type Stats = Stats(indexed : Int, hits : Int)\n"
+        "type Pool = Pool(name : String, stats : Stats)\n"
+        "\n"
+        "fn summed(n : Int) : String =\n"
+        "    \"\\{{ let m = n * 9; fn down(k) = if k == 0 then m else 1 + down(k - 1);"
+        " down(n) }}\"\n"
+        "\n"
+        "fn sized(n : Int) : String =\n"
+        "    \"\\{match n { 0 -> 'none' | k when k > 9 -> 'many' | _ -> 'few' }}\"\n"
+        "\n"
+        "fn next() : Int receiving Int = receive { n -> n }\n"
+        "\n"
+        "fn told(first : Option(Int), second : Option(Int)) : String =\n"
+        "    \"\\{Option.withDefault({ let x <- first; let y <- second; Some(x + y) }, -1)}\"\n"
+        "\n"
+        "fn twice(x) = { let text = \"\\{x + x}\"; let _ : Int = x; text }\n"
+        "\n"
+        "export fn main() : Unit receiving Int = {\n"
+        "    let pool = Pool(name = 'p', stats = Stats(indexed = 1, hits = 2));\n"
+        "    let factor = 3;\n"
+        "    let me = self();\n"
+        "    Io.println(summed(4));\n"
+        "    Io.println(\"\\{sized(0)} \\{sized(5)} \\{sized(10)}\");\n"
+        "    Io.println(\"\\{(fn(x) = x * factor)(5)}\");\n"
+        "    Io.println(\"\\{Pool(..pool, name = 'q').name}\");\n"
+        "    Io.println(\"\\{Pool(..pool, stats.hits = 9).stats.hits}\");\n"
+        "    Io.println(\"\\{told(Some(1), Some(2))} \\{told(Some(1), None)}\");\n"
+        "    Io.println(twice(21));\n"
+        "    send(me, 5);\n"
+        "    send(me, 6);\n"
+        "    send(me, 7);\n"
+        "    Io.println(\"\\{receive { n when n > 5 -> n * 3 }} \\{next()} \\{next() + 1}\");\n"
+        "    Io.println(\"\\{{ fn give() = send(me, factor); let _ = spawn(give); next() }}\");\n"
+        "    Io.println(\"\\{Texts.starred('a')} \\{Texts.mark}\")\n"
+        "}\n"},
+    ?assertEqual({ok, <<"40\n"
+                        "none few many\n"
+                        "15\n"
+                        "q\n"
+                        "9\n"
+                        "3 -1\n"
+                        "42\n"
+                        "18 5 8\n"
+                        "3\n"
+                        "*a *\n">>},
+                 ern_program:run_modules([Texts, Main])).
+
+%% report §2.5, §8.6, Appendix E.21: a fault in a hole is its expression's,
+%% its frame at the line the hole stands on, one in a hole of a hole and in
+%% a function that the hole calls among them
+fault_in_hole_test() ->
+    Lines = fun(Holding) ->
+                Source = "fn zero() : Int = 0\n"
+                         "fn shared(n : Int) : Int =\n"
+                         "    n / zero()\n"
+                         "export fn main() : Unit = {\n"
+                         "    let text =\n"
+                         "        \"a \\{zero()} \\{" ++ Holding ++ "}\";\n"
+                         "    Io.println(text)\n"
+                         "}\n",
+                {{fault, <<"division by zero">>, Trace}, <<>>} = ern_program:run(Source),
+                binary:split(Trace, <<"\n">>, [global, trim])
+            end,
+    ?assertEqual([<<"erlang:'div'/2">>, <<"M.main:6">>], Lines("1 / zero()")),
+    ?assertEqual([<<"erlang:'div'/2">>, <<"M.main:6">>], Lines("'<\\{1 / zero()}>'")),
+    ?assertEqual([<<"erlang:'div'/2">>, <<"M.shared:3">>, <<"M.main:6">>], Lines("shared(1)")).
+
 %% report §2.5, §5.10, §8.4: a string between single quotes is one value
 %% with the one between double quotes, in an expression, a pattern and a
 %% foreign declaration, and a character after a `$`, a space and a quote

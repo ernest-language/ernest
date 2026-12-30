@@ -5428,7 +5428,7 @@ diagnostic_color() ->
 %% constructor its fields, and everywhere else the values,
 %% constructors and modules in scope
 slot_test_() ->
-    ern_harness:counted_test({waits, 8}, fun slot/0).
+    ern_harness:counted_test({waits, 13}, fun slot/0).
 
 slot() ->
     Screen = screen(alone("../bin/ern shell"),
@@ -5447,6 +5447,18 @@ slot() ->
                      {expect, "height"},
                      {send, hex(" = 2)\r")},
                      {expect, "z : Zebra"},
+                     {expect, "> "},
+                     %% report §2.5: a field selected from a value, and a
+                     %% constructor's field, in a hole of an open string;
+                     %% the echo of the `let` holds the line it prints too
+                     {send, hex("1\r")},
+                     {expect, "1 : Int"},
+                     {send, hex("\"it is \\{z.wi") ++ "09"},
+                     {expect, "\\{z.width"},
+                     {send, hex("} of \\{Zebra(..z, hei") ++ "09"},
+                     {expect, "z, height"},
+                     {send, hex(" = 5).height}\"\r")},
+                     {expect, "it is 1 of 5"},
                      {expect, "> "},
                      {send, "04"}],
                     {16, 70}),
@@ -5473,6 +5485,25 @@ slot_in_a_blocks_let_test() ->
     [?assertEqual({Text, Slot(<<"1 + ">>)}, {Text, Slot(Text)})
      || Text <- [<<"let #(a, b) = ">>, <<"let x <- ">>]].
 
+%% report §11.2, §2.5: inside a hole that is open, one in a hole of a
+%% string among them, the parser says what may stand there as it says it
+%% outside a string; past the hole, in the string's text and in a hole that
+%% the string's end or a comment cuts short, what an input that reads as
+%% nothing has. A regression test: a line that stops in a hole does not
+%% lex, so `Tab` listed values wherever the cursor stood in it.
+slot_in_a_hole_test() ->
+    Slot = fun(Text) -> ern_shell:slot(iolist_to_binary(Text)) end,
+    Expression = Slot("1 + "),
+    [?assertEqual({Hole, Text, Slot(Text)}, {Hole, Text, Slot([Hole, Text])})
+     || Hole <- ["\"a \\{", "'\\{", "\"\\{x} b \\{", "let s = \"\\u{e9} \\{", "1 +\n  \"\\{",
+                 "\"\\{f('a \\{", "{ let s = \"b\"; f(\"a \\{x + g('\\{y} \\{"],
+        Text <- ["", "1 + ", "f(x, ", "fn(x : ", "match y { ", "{ let x : ", "'a' <> "]],
+    ?assertNotEqual(Expression, Slot("\"\\{fn(x : ")),
+    ?assertNotEqual(Expression, Slot("\"\\{match y { ")),
+    [?assertEqual({Text, Expression}, {Text, Slot(Text)})
+     || Text <- ["\"a \\{x} fn(x : ", "\"a \\{fn(x : \"", "\"a \\{x // fn(x : ", "\"\\{} fn(x : ",
+                 "\"a \\{x\" <> f(fn(x : "]].
+
 %% report §11.2: the parser says when more input could finish what was
 %% typed, and the shell asks it for each reading it would try
 needs_more_test() ->
@@ -5487,7 +5518,11 @@ needs_more_test() ->
     ?assertNot(ern_shell:needs_more(<<"1 + 2">>)),
     ?assertNot(ern_shell:needs_more(<<"fn f() = 1">>)),
     ?assertNot(ern_shell:needs_more(<<"1 + * 2">>)),
-    ?assertNot(ern_shell:needs_more(<<"\"a string">>)).
+    ?assertNot(ern_shell:needs_more(<<"\"a string">>)),
+    %% report §2.5: no further line finishes a hole
+    [?assertNot(ern_shell:needs_more(<<"\"a \\{", Hole/binary>>))
+     || Hole <- [<<>>, <<"f(">>, <<"f(}\"">>, <<"x +}\"">>, <<"{ let x = 1;">>, <<"`raw">>,
+                 <<"/* a">>, <<"'\\{x +}'}\"">>]].
 
 %% report §11.2's **Inputs**, §2.4: an input that begins with `use` is an
 %% expression where the word ends the input or the next token can continue
@@ -6307,8 +6342,8 @@ reload_reaches_session_declarations() ->
 
 %% report §11.2, §2.5: a declaring input compiled again by a reload reads
 %% the session's names as they stood at it, a name it writes only in a
-%% hole among them, so a later declaration of that name changes nothing
-%% the input meant
+%% hole, one of an interpolation in a hole too, among them, so a later
+%% declaration of that name changes nothing the input meant
 reload_reads_names_in_holes_test_() ->
     ern_harness:counted_test({waits, 1}, fun reload_reads_names_in_holes/0).
 
@@ -6322,12 +6357,18 @@ reload_reads_names_in_holes() ->
                              "let label = \"count\"\n",
                              "fn told() : String =\n",
                              "    { let n = Shape.answer(); \"\\{label} \\{n}\" }\n",
+                             "fn mark(n : Int) : String = \"<\\{n}>\"\n",
+                             "fn marked() : String =\n",
+                             "    \"\\{String.toUpper('at \\{mark(Shape.answer())}')}\"\n",
                              "let label = 5\n",
+                             "fn mark(n : Int) : Int = n\n",
                              write_source(Dir, "shape.ern", Shape(2)),
                              ":reload\n",
-                             "told()\n"]),
+                             "told()\n",
+                             "marked()\n"]),
     has(Output, <<"input 3, compiled again\n">>),
-    has(Output, <<"> \"count 2\" : String\n">>).
+    has(Output, <<"input 5, compiled again\n">>),
+    has(Output, <<"> \"count 2\" : String\n> \"AT <2>\" : String\n">>).
 
 %% report §11.2, §6.9, §8.6: a spawn site of a reload's version carries the
 %% version's number, as its unit is named, so that `:processes` and the
@@ -9762,6 +9803,16 @@ signatures() ->
                            <<") : OrderedSet.Set(a) needs a.compare">>}},
                  ern_shell:signature(<<"OrderedSet.union(s, ">>)),
     ?assertEqual('None', ern_shell:signature(<<"1 + ">>)),
+    %% report §2.5: a call in an open hole, one in a hole of a string there
+    %% among them, and none in the string's text after a hole
+    Outside = ern_shell:signature(<<"List.map([1], ">>),
+    [?assertEqual({Before, Outside}, {Before, ern_shell:signature(Before)})
+     || Before <- [<<"\"all: \\{List.map([1], ">>, <<"let s = \"\\{x} \\{List.map([1], ">>,
+                   <<"f(\"\\{String.join(['\\{List.map([1], ">>]],
+    ?assertEqual(ern_shell:signature(<<"String.join([], ">>),
+                 ern_shell:signature(<<"\"\\{String.join(['\\{List.map([1], f)}'], ">>)),
+    [?assertEqual({Before, 'None'}, {Before, ern_shell:signature(Before)})
+     || Before <- [<<"\"\\{x} List.map([1], ">>, <<"\"\\{List.map([1], \"">>]],
     %% a callee that is no function has no signature; a regression test,
     %% where a system reference's showed its type glued to its name
     ?assertEqual('None', ern_shell:signature(<<"Map.empty(">>)),

@@ -1381,9 +1381,10 @@ input_text(#checked{text = Text, origin = Origin, printed_name = PrintedName},
                 || Which <- [values, types, constructors, uses]},
     #input_text{text = Text, origin = Origin, scope = Written, printed_name = PrintedName}.
 
-%% A token, or an interpolation's holes' tokens (report §2.5).
+%% A token, or the tokens of an interpolation's holes, an interpolation in
+%% one read the same (report §2.5).
 written_tokens({interpolation, _, Parts}) ->
-    [Token || {hole, _, Tokens} <- Parts, Token <- Tokens];
+    [Written || {hole, _, Tokens} <- Parts, Token <- Tokens, Written <- written_tokens(Token)];
 written_tokens(Token) ->
     [Token].
 
@@ -2108,12 +2109,34 @@ slot(Before) ->
     %% a line being typed is read and not run, so reading it makes no name:
     %% the host keeps a name for ever, and a `Tab` is pressed at every word
     Read = [no_new_names],
-    case [What || {true, What} <- [wanted(ern_parser:parse_expr(Before, Read)),
-                                   wanted(ern_parser:parse_string(Before, [input | Read])),
-                                   wanted(ern_parser:parse_statement(Before, Read))],
+    Text = unfinished_text(Before),
+    case [What || {true, What} <- [wanted(ern_parser:parse_expr(Text, Read)),
+                                   wanted(ern_parser:parse_string(Text, [input | Read])),
+                                   wanted(ern_parser:parse_statement(Text, Read))],
                   What =/= undefined] of
         [What | _] -> slot_for(What);
         [] -> 'Expression'
+    end.
+
+%% Report §11.2, §2.5: the part of an unfinished input that the parser reads
+%% for the cursor at its end: the text of the innermost hole that the input
+%% stops inside, whose string has not closed and so does not lex, and the
+%% whole input where it stops in none. The lexer refuses such a hole at its
+%% `\{`, the outermost first; a hole that its string's end cuts short is
+%% refused there too, and the text after it, whose last quote closes
+%% nothing, then reads as nothing.
+unfinished_text(Before) ->
+    case ern_lexer:tokenize(Before, [no_new_names]) of
+        {error, #diagnostic{code = 'malformed-hole', span = {Line, Column, _}}} ->
+            FromLine = lists:nthtail(Line - 1, string:split(Before, "\n", all)),
+            Text = unicode:characters_to_list(lists:join("\n", FromLine)),
+            case lists:nthtail(Column - 1, Text) of
+                "\\{" ++ InHole -> unfinished_text(unicode:characters_to_binary(InHole));
+                %% a comment in a hole
+                _ -> Before
+            end;
+        _ ->
+            Before
     end.
 
 wanted({error, #diagnostic{incomplete = Incomplete, expected = What}}) -> {Incomplete, What};
@@ -3506,9 +3529,10 @@ constructor_info(QualifiedName, Interfaces) ->
 %% answering.
 enclosing_call(Before) ->
     %% read and not run, so no name is made of it (slot/1)
-    Parsed = [ern_parser:parse_expr(Before, [no_new_names]),
-              ern_parser:parse_statement(Before, [no_new_names]),
-              ern_parser:parse_string(Before, [input, no_new_names])],
+    Text = unfinished_text(Before),
+    Parsed = [ern_parser:parse_expr(Text, [no_new_names]),
+              ern_parser:parse_statement(Text, [no_new_names]),
+              ern_parser:parse_string(Text, [input, no_new_names])],
     case [Enclosing || {error, #diagnostic{incomplete = true, within = Enclosing}} <- Parsed,
                        Enclosing =/= undefined] of
         [Enclosing | _] -> Enclosing;

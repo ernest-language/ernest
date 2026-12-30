@@ -15,6 +15,11 @@
 %%   sentence of it: the parser refuses it with a diagnostic where it is not,
 %%   and parses it where it is.
 %%
+%% An interpolation is one token of a program, and its holes hold
+%% expressions derived from the same grammar (report §2.5), so that each of
+%% the three holds for what stands in a hole too; one of the near misses
+%% changes a token in a hole.
+%%
 %% The seed is drawn afresh each run and named in a failure, and ERN_SEED
 %% runs one again. A program's size grows with its number, so the first
 %% that fails is a small one.
@@ -29,8 +34,9 @@
 %% which the generator walks, since the host walks a map of atoms in the
 %% order it made the atoms, and a seed would name a run in one host's
 %% history alone; each rule's expression by name; the fewest tokens each
-%% nonterminal derives; and §2.4's reserved words.
--record(grammar, {rules, by_name, shortest, reserved}).
+%% nonterminal derives; §2.4's reserved words; and the quotes that opened
+%% the interpolations around what is derived, whose hole it stands in.
+-record(grammar, {rules, by_name, shortest, reserved, opened = []}).
 
 %% A program being derived: its tokens so far, last first, how many, how
 %% many it may have before every choice takes its shortest branch, the
@@ -86,7 +92,8 @@ near_misses_test_() ->
                        {Programs, _} = programs(Grammar),
                        Failures = [failure(Seed, Number, text(Near), Outcome)
                                    || {Number, Tokens} <- Programs,
-                                      Near <- [near_miss(Tokens, Vocabulary, Grammar)],
+                                      Near <- [near_miss(Tokens, Vocabulary, Grammar,
+                                                         Recognizer)],
                                       Outcome <- [decided(Near, Recognizer)],
                                       Outcome =/= ok],
                        ?assertEqual([], first(Failures))
@@ -102,7 +109,7 @@ recognizer_accepts_derived_programs_test_() ->
                        {Programs, _} = programs(Grammar),
                        Refused = [failure(Seed, Number, text(Tokens), refused)
                                   || {Number, Tokens} <- Programs,
-                                     not recognized(Tokens, Recognizer)],
+                                     not recognized(Tokens, 'Program', Recognizer)],
                        ?assertEqual([], first(Refused))
                    end}.
 
@@ -163,7 +170,7 @@ laid_out(Text) ->
 %% in the text.
 decided(Tokens, Recognizer) ->
     Text = text(Tokens),
-    Sentence = recognized(Tokens, Recognizer),
+    Sentence = recognized(Tokens, 'Program', Recognizer),
     case {Sentence, parsed(Text)} of
         {true, {ok, _}} -> ok;
         {false, {error, #diagnostic{span = {Line, _, _}}}} ->
@@ -416,14 +423,52 @@ sum(Lengths) ->
 %% quoted terminal is a reserved word or a delimiter, or a word §2.4 does
 %% not reserve, which the lexer reads as an identifier; a category is one
 %% of a few spellings of it, among them identifiers that are words of the
-%% grammar elsewhere, the eight §2.4 reads by position among them.
+%% grammar elsewhere, the eight §2.4 reads by position among them. Report
+%% §2.5: in a hole a literal is one of those that hold no quote that opened
+%% a string around it, and as often as not an interpolation is derived;
+%% between both quotes no interpolation stands, and a raw string takes its
+%% place, an expression as it is.
 token(Text, Grammar) when is_list(Text) ->
     case is_word(Text) andalso not lists:member(Text, Grammar#grammar.reserved) of
         true -> {ident, Text};
         false -> {word, Text}
     end;
-token(Category, _) ->
-    {Category, pick(spellings(Category))}.
+token(interpolation, #grammar{opened = [_, _]} = Grammar) ->
+    token(string, Grammar);
+token(interpolation, #grammar{opened = Opened} = Grammar) ->
+    case rand:uniform(2) of
+        1 -> {interpolation, pick([Text || Text <- spellings(interpolation),
+                                           stands_within(Text, Opened)])};
+        2 -> interpolation(Grammar, fun(Held) -> {interpolation, Held} end)
+    end;
+token(Category, #grammar{opened = Opened}) ->
+    {Category, pick([Text || Text <- spellings(Category), stands_within(Text, Opened)])}.
+
+%% Whether a literal's text holds none of the quotes Opened but where a `\`
+%% passes one over.
+stands_within([$\\, _ | Rest], Opened) -> stands_within(Rest, Opened);
+stands_within([Char | Rest], Opened) ->
+    not lists:member(Char, Opened) andalso stands_within(Rest, Opened);
+stands_within([], _Opened) -> true.
+
+%% An interpolation between a quote that may open one here, a hole or two
+%% in it, of which Held makes a token's class and what the first holds from
+%% the tokens of an expression derived in it, on one line.
+interpolation(#grammar{opened = Opened} = Grammar, Held) ->
+    Quote = pick([$", $'] -- Opened),
+    Within = Grammar#grammar{opened = [Quote | Opened]},
+    {Class, First} = Held(expression(Within)),
+    Rest = pick(["", " b", [" ", hole(expression(Within))]]),
+    {Class, lists:flatten([Quote, pick(["", "a "]), hole(First), Rest, Quote])}.
+
+hole(Tokens) ->
+    ["\\{", lists:join(" ", [Text || {_, Text} <- Tokens]), "}"].
+
+%% The tokens of a small expression derived from the grammar.
+expression(Grammar) ->
+    Derivation = derive({nonterminal, 'Expr'}, root, Grammar,
+                        #derivation{budget = rand:uniform(8), coverage = #{}}),
+    lists:reverse(Derivation#derivation.tokens).
 
 is_word([First | _] = Text) ->
     is_lower(First) andalso lists:all(fun(Char) -> is_lower(Char) orelse is_digit(Char) end, Text).
@@ -448,7 +493,8 @@ spellings(string) ->
      "''", "'hi'", "'say \"hi\"'", "'a\\'b'"];
 spellings(interpolation) ->
     ["\"\\{x}\"", "\"a \\{x} b\"", "\"\\{T.y}\\{x.z.w}\"", "\"\\t\\{Foo.B2.go}\\u{41}\"",
-     "\"\\{_x}\x{e9}\"", "'a \\{x} \"b\"'"].
+     "\"\\{_x}\x{e9}\"", "'a \\{x} \"b\"'", "\"\\{f(x, ', ')}\"", "\"\\{{ let y = x; y }}\"",
+     "'\\{$\\'}\\{$}}'", "\"\\{'<\\{x + `b`}>'}\"", "\"\\{'\\\"'}\""].
 
 %% The tokens as source text, whitespace between each two: mostly a
 %% space, sometimes a line break, a blank line or a tab, none of which
@@ -479,11 +525,42 @@ terminals({optional, Expression}) -> terminals(Expression);
 terminals({repetition, Expression}) -> terminals(Expression);
 terminals({_, Items}) -> lists:append([terminals(Item) || Item <- Items]).
 
+%% The tokens with one changed, or with one replaced by an interpolation
+%% whose hole is a near miss of an expression, of the class `broken`, which
+%% is none of the grammar's, where that is no expression (report §2.5).
+near_miss(Tokens, Vocabulary, Grammar, Recognizer) ->
+    case Tokens =/= [] andalso rand:uniform(5) =:= 1 of
+        true ->
+            {Before, [_ | After]} = lists:split(rand:uniform(length(Tokens)) - 1, Tokens),
+            Held = fun(Expression) ->
+                           Near = to_hole_end(changed(Expression, Vocabulary, Grammar#grammar{
+                                                          opened = [$", $']})),
+                           case recognized(Near, 'Expr', Recognizer) of
+                               true -> {interpolation, Near};
+                               false -> {broken, Near}
+                           end
+                   end,
+            Before ++ [interpolation(Grammar, Held) | After];
+        false ->
+            changed(Tokens, Vocabulary, Grammar)
+    end.
+
+%% Report §2.5: the tokens before the first `}` that closes no `{` of them,
+%% where the hole that holds them ends.
+to_hole_end(Tokens) ->
+    to_hole_end(Tokens, 0).
+
+to_hole_end([{word, "}"} | _], 0) -> [];
+to_hole_end([{word, "}"} = Token | Rest], Open) -> [Token | to_hole_end(Rest, Open - 1)];
+to_hole_end([{word, "{"} = Token | Rest], Open) -> [Token | to_hole_end(Rest, Open + 1)];
+to_hole_end([Token | Rest], Open) -> [Token | to_hole_end(Rest, Open)];
+to_hole_end([], _) -> [].
+
 %% The tokens with one changed: deleted, doubled, swapped with the next,
 %% replaced, or preceded by another of the grammar's.
-near_miss([], Vocabulary, Grammar) ->
+changed([], Vocabulary, Grammar) ->
     [token(pick(Vocabulary), Grammar)];
-near_miss(Tokens, Vocabulary, Grammar) ->
+changed(Tokens, Vocabulary, Grammar) ->
     Index = rand:uniform(length(Tokens)),
     {Before, [Token | After]} = lists:split(Index - 1, Tokens),
     case rand:uniform(5) of
@@ -568,28 +645,29 @@ nullable(Productions) ->
            end,
     ern_grammar:fix(Step, #{}).
 
-%% Whether the tokens are a sentence of the grammar: Earley's recognizer,
+%% Whether the grammar derives the tokens from Start: Earley's recognizer,
 %% an item a production, how much of it is read, and where it began; a
 %% nonterminal that derives nothing is stepped over where it is predicted
 %% (Aycock and Horspool), so that no completion is lost.
-recognized(Tokens, Recognizer) ->
+recognized(Tokens, Start, Recognizer) ->
     Input = list_to_tuple(Tokens),
-    Initial = [{Index, 0, 0} || Index <- maps:get('Program', Recognizer#recognizer.by_name)],
-    recognized(0, Initial, Input, Recognizer, #{}).
+    Initial = [{Index, 0, 0} || Index <- maps:get(Start, Recognizer#recognizer.by_name)],
+    recognized(0, Initial, Input, Start, Recognizer, #{}).
 
-recognized(Position, Items, Input, Recognizer, Waitings) ->
+recognized(Position, Items, Input, Start, Recognizer, Waitings) ->
     {Seen, Waiting, Scanned} = closure(Items, Position, Input, Recognizer, Waitings, #{}, #{}, []),
     case Position =:= tuple_size(Input) of
         true ->
             lists:any(fun({Index, Dot, 0}) ->
                               {Name, Symbols} = element(Index, Recognizer#recognizer.productions),
-                              Name =:= 'Program' andalso Dot =:= tuple_size(Symbols);
+                              Name =:= Start andalso Dot =:= tuple_size(Symbols);
                          (_) -> false
                       end, maps:keys(Seen));
         false when Scanned =:= [] ->
             false;
         false ->
-            recognized(Position + 1, Scanned, Input, Recognizer, Waitings#{Position => Waiting})
+            recognized(Position + 1, Scanned, Input, Start, Recognizer,
+                       Waitings#{Position => Waiting})
     end.
 
 %% The items at Position, those that wait there for each nonterminal, and

@@ -89,6 +89,15 @@ interpolation_test() ->
                   <<"    \"count is \\{count}\\t\\{Config.port}\" <> \"\\{r.a.b}\"">>],
                  laid(["fn f(count,r)=\"count is \\{count}\\t\\{Config.port}\"<>\"\\{r.a.b}\""])).
 
+%% report §11.6, §2.5: what a hole holds is written as it stands too, its
+%% spaces and its braces, an interpolation in it and an escaped quote, and
+%% a field given its own name there is made no pun, as one outside is
+expression_in_hole_kept_test() ->
+    Hole = "\"a \\{{ let y=x;g( y ) }} \\{'<\\{x+1}>'} \\{$\\\"} \\{h( Point(x = x,y=2) )}\"",
+    ?assertEqual([<<"fn f(x) =">>, list_to_binary("    " ++ Hole ++ " <> h(Point(=x))")],
+                 laid(["fn f(x)=" ++ Hole ++ "<>h(Point(x=x))"])),
+    fixed(["fn f(x) =", "    " ++ Hole]).
+
 %% report §2.5, §11.6: a space's character literal, `$ `, keeps its space
 %% where it ends a line, and is apart from the word after it as any literal
 %% is, by a space of the layout's

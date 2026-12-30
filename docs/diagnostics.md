@@ -257,18 +257,45 @@ example.ern:1:30: [unknown-escape] unknown escape `\a`
   | = help: the escapes are `\'`, `\"`, `\\`, `\n`, `\r`, `\t` and `\u{...}`, which writes any code point, a bell as `\u{7}`; a raw string, between backticks, takes a backslash as written
 ```
 
-### `malformed-hole`: A hole that holds no name (§2.5)
+### `malformed-hole`: A hole that has no `}` before the string ends (§2.5)
 
 ```ernest-rejected
-export fn next(count : Int) : String = "next is \{count + 1}"
+fn line(rows : List(String)) : String = "rows \{String.join(rows, ", ")}"
 ```
 
 ```console
 $ ern build example.ern
-example.ern:1:49: [malformed-hole] `\{` needs a name, or a field of one, followed by `}`
-1 | export fn next(count : Int) : String = "next is \{count + 1}"
-  |                                                 ^
-  | = help: bind any other value first, `let ... = ...`; a raw string, between backticks, takes `\{` as written
+example.ern:1:47: [malformed-hole] `\{` needs an expression followed by `}`
+1 | fn line(rows : List(String)) : String = "rows \{String.join(rows, ", ")}"
+  |                                               ^
+  | = help: a string in a hole takes the other quote, `'...'` in `"..."`; a raw string takes `\{` as written
+```
+
+### `malformed-hole`: A comment in a hole (§2.5)
+
+```ernest-rejected
+fn next(count : Int) : String = "next is \{count + 1 /* the next */}"
+```
+
+```console
+$ ern build example.ern
+example.ern:1:54: [malformed-hole] a hole holds no comment
+1 | fn next(count : Int) : String = "next is \{count + 1 /* the next */}"
+  |                                                      ^
+```
+
+### `illegal-character`: A backslash in a hole (§2.5)
+
+```ernest-rejected
+fn next(count : Int) : String = "next is \{count \+ 1}"
+```
+
+```console
+$ ern build example.ern
+example.ern:1:50: [illegal-character] illegal character `\`
+1 | fn next(count : Int) : String = "next is \{count \+ 1}"
+  |                                                  ^
+  | = help: a raw string, between backticks, takes a backslash as written
 ```
 
 ### `line-break-in-literal`: A line break after a backslash (§2.5)
@@ -3680,7 +3707,7 @@ $ ern build example.ern
 example.ern:1:50: [hole-type] `\{items}` needs a String, a Char, an Int, a Float, a Bool or a Path, and items is a List(Int)
 1 | fn report(items : List(Int)) : String = "items \{items}"
   |                                                  ^^^^^
-  | = help: write its text first, `let text = Io.show(items)`
+  | = help: write `\{Io.show(items)}`
 ```
 
 ### `undetermined-type`: A hole whose type is not determined (§2.5, §4.8)
@@ -3695,6 +3722,34 @@ example.ern:1:27: [undetermined-type] the type of `\{name}` is not determined
 1 | fn greet(name) = "hello \{name}"
   |                           ^^^^
   | = help: annotate the parameter, `name : ...`
+```
+
+### `hole-type`: A hole whose expression is of a type it does not take (§2.5)
+
+```ernest-rejected
+fn report(items : List(Int)) : String = "all but one \{List.drop(items, 1)}"
+```
+
+```console
+$ ern build example.ern
+example.ern:1:56: [hole-type] a hole needs a String, a Char, an Int, a Float, a Bool or a Path, and this one holds a List(Int)
+1 | fn report(items : List(Int)) : String = "all but one \{List.drop(items, 1)}"
+  |                                                        ^^^^^^^^^^^^^^^^^^^
+  | = help: write `\{Io.show(...)}`
+```
+
+### `undetermined-type`: A hole whose expression's type is not determined (§2.5, §4.8)
+
+```ernest-rejected
+fn first(pair) = "first \{{ let #(left, _) = pair; left }}"
+```
+
+```console
+$ ern build example.ern
+example.ern:1:27: [undetermined-type] the type of this hole is not determined
+1 | fn first(pair) = "first \{{ let #(left, _) = pair; left }}"
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | = help: annotate the value where it is bound
 ```
 
 ### `missing-member`: An ordering operator on a type of the program's without compare (§3.10, §4.8)
@@ -4050,7 +4105,23 @@ $ ern build example.ern
 example.ern:1:56: [hole-type] `\{value}` needs a String, a Char, an Int, a Float, a Bool or a Path, and value is a value of a, a type variable of labeled's signature
 1 | fn labeled(value : a) : String needs a.show = "value \{value}"
   |                                                        ^^^^^
-  | = help: under `needs a.show`, write its text first, `let text = Io.show(value)`
+  | = help: under `needs a.show`, write `\{Io.show(value)}`
+```
+
+### `hole-type`: A hole whose expression is of a type variable of the signature (§2.5, §4.8, §4.9)
+
+```ernest-rejected
+fn either(first : a, second : a, both : Bool) : String needs a.show =
+    "value \{if both then first else second}"
+```
+
+```console
+$ ern build example.ern
+example.ern:2:14: [hole-type] a hole needs a String, a Char, an Int, a Float, a Bool or a Path, and this one holds a value of a, a type variable of either's signature
+1 | fn either(first : a, second : a, both : Bool) : String needs a.show =
+2 |     "value \{if both then first else second}"
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | = help: under `needs a.show`, write `\{Io.show(...)}`
 ```
 
 ### `unnameable-requirement`: An operator on a type no operand fixes (§3.10, §4.9)
@@ -4674,6 +4745,39 @@ example.ern:3:16: [never-returns] `tick(0)` never returns, so spawn is never cal
   |                ---- tick : (Int) -> a
   |                ^^^^^^^
   | = help: to start tick in a process of its own, write `spawn(fn() = tick(0))`
+```
+
+### `never-returns`: A call that never returns, in a hole (§5.2, §2.5)
+
+```ernest-rejected
+fn tick(n : Int) = tick(n + 1)
+
+fn f() : String = "at \{tick(0)}"
+```
+
+```console
+$ ern build example.ern
+example.ern:3:25: [never-returns] `tick(0)` never returns, so the string is never made
+2 |
+3 | fn f() : String = "at \{tick(0)}"
+  |                         ---- tick : (Int) -> a
+  |                         ^^^^^^^
+  | = help: call it in a branch of its own, as a `match` or an `if` has
+```
+
+### `type-mismatch`: A string of one character where a Char is expected (§5.2, §11.5)
+
+```ernest-rejected
+fn isSeven(digit : Char) : Bool = digit == "7"
+```
+
+```console
+$ ern build example.ern
+example.ern:1:44: [type-mismatch] both operands of `==` must have the same type: expected Char, found String
+1 | fn isSeven(digit : Char) : Bool = digit == "7"
+  |                                   ----- the left operand has type Char
+  |                                            ^^^
+  | = help: a character is written `$7`
 ```
 
 ### `type-mismatch`: A lambda body that does not have the declared type (§5.3)

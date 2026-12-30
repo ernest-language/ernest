@@ -28,6 +28,7 @@ export fn merge(left : List(a), right : List(a), less : (a, a) -> Bool) : List(a
     let tag = $a;
     let single = 'square'; let price = \"cost: $\"; let after = Price;
     let name = \"circle\";
+    let held = \"in \\{f('b, c', $\\\", {Hole})} <\\{'\\{Nested}'}> end\"; let next = Following;
     let flag = true; /// refused after code, and no doc comment
     let note = 1; //! refused after code, a module's no more
     let size = 0x1F_2A;
@@ -92,6 +93,14 @@ fn Stack.compare(a : Stack, b : Stack) : Order = Equal
   ;; a `$' in a string is text, so the quote after it closes the string
   (ernest-color-painted "Price" 'font-lock-type-face)
   (ernest-color-painted "\"circle\"" 'font-lock-string-face)
+  ;; an interpolation is a string whole, what its holes hold among it: a
+  ;; string of the other quote, a quote's character, and one in a hole of
+  ;; its own (report §2.5)
+  (ernest-color-painted "'b, c'" 'font-lock-string-face)
+  (ernest-color-painted "Hole}" 'font-lock-string-face)
+  (ernest-color-painted "Nested}" 'font-lock-string-face)
+  (ernest-color-painted "end\"" 'font-lock-string-face)
+  (ernest-color-painted "Following" 'font-lock-type-face)
   (ernest-color-painted "true" 'font-lock-constant-face)
   (ernest-color-painted "0x1F_2A" 'font-lock-constant-face)
   ;; an exponent's digits are grouped as any decimal's, report §2.5
@@ -180,7 +189,9 @@ fn Stack.compare(a : Stack, b : Stack) : Order = Equal
 ;; in a string between either quote, in a raw string and in a comment a
 ;; `$' is text, and what follows it is what it is there
 (dolist (source '("f(\"cost: $\")" "f('cost: $')" "f(`cost: $`)" "f(`$\\`)" "f(\"$\\\"\")"
-                  "f(1 /* $*/)" "f(1) // $\n" "f('say \"hi\"', \"don't\", '\\'')"))
+                  "f(1 /* $*/)" "f(1) // $\n" "f('say \"hi\"', \"don't\", '\\'')"
+                  ;; what a hole holds is in the string too
+                  "f(\"\\{g('(', $\\\", $', {)}\")" "f('\\{g(\"[\", $\\', `(`)}')"))
   (ernest-test-want (concat "the state after " source)
                     (ernest-color-state source) '(0 nil nil)))
 (ernest-test-want "an open string between single quotes"

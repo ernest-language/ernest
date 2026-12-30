@@ -2202,21 +2202,15 @@ primary([Token | _]) ->
     wanted(expression, ern_lexer:position(Token), 'unexpected-token',
            "expected an expression instead of " ++ describe(Token), Help).
 
-%% Report §2.5: an interpolation's text, and each hole the name or the
-%% field it holds, read from its tokens as it is read outside a string, so
-%% that its nodes and their spans are those the name would have there.
-%% Report §2.4, §11.5: a reserved word the lexer passed where a name
-%% stands is refused at the word, as it is where a name is expected.
+%% Report §2.5: an interpolation's text, and each hole the expression it
+%% holds, read from its tokens as it is read outside a string, so that its
+%% nodes and their spans are those it would have there. The hole's `}` is
+%% the last of its tokens, so an error at the hole's end names the `}`, and
+%% none is at the input's end, which more input would finish (report
+%% §11.2).
 interpolated({hole, _, Tokens}) ->
-    case [Token || Token <- Tokens, reserved_word(Token) =/= none] of
-        [Reserved | _] ->
-            {ErrorCode, Message} = instead("expected a name", Reserved),
-            fail(ern_lexer:position(Reserved), ErrorCode, Message);
-        [] ->
-            ok
-    end,
-    {_, _, {Line, Column} = End, _} = ern_lexer:position(lists:last(Tokens)),
-    {Expr, [{eof, _}]} = postfix(Tokens ++ [{eof, {Line, Column, End, End}}]),
+    {Expr, Rest} = expr(Tokens),
+    [] = expect_after_expression(Rest, '}', {other, Expr}),
     Expr;
 interpolated(Text) ->
     Text.
@@ -3023,35 +3017,61 @@ specs_to_end(After) ->
 %% A specifier as the segment writes it, from the tokens it begins at to
 %% those after it.
 written_text({_, Tokens, Rest}) ->
-    tokens_text(lists:sublist(Tokens, length(Tokens) - length(Rest))).
+    tokens_text(lists:sublist(Tokens, length(Tokens) - length(Rest)), []).
 
 %% Report §11.5: tokens as a help writes them, a name and a symbol as
 %% written, a literal as its value is written (Appendix E.1), and a space
-%% where the source holds one or more between two of them.
-tokens_text([First | Rest]) ->
-    token_text(First) ++ lists:append([[$\s || is_spaced(Token)] ++ token_text(Token)
-                                       || Token <- Rest]).
+%% where the source holds one or more between two of them. Report §2.5:
+%% Around is the quotes of the interpolations written around the tokens,
+%% whose hole they stand in, the innermost first, `[]` outside a hole.
+tokens_text([First | Rest], Around) ->
+    token_text(First, Around)
+        ++ lists:append([[$\s || is_spaced(Token)] ++ token_text(Token, Around)
+                         || Token <- Rest]).
 
 %% Whether Token stands apart from the token before it.
 is_spaced(Token) ->
     {Line, Column, _, PreviousEnd} = ern_lexer:position(Token),
     {Line, Column} =/= PreviousEnd.
 
-token_text({int, _, Value}) -> integer_to_list(Value);
-token_text({float, _, Value}) -> ern_literal:float_text(Value);
-token_text({char, _, Value}) -> unicode:characters_to_list(ern_literal:char_text(Value));
-token_text({string, _, Value}) -> unicode:characters_to_list(ern_literal:string_text(Value));
-token_text({interpolation, _, Parts}) -> "\"" ++ lists:flatmap(fun part_text/1, Parts) ++ "\"";
-token_text({_, _, Name}) -> atom_to_list(Name);
-token_text({Symbol, _}) -> atom_to_list(Symbol).
+token_text({int, _, Value}, _) -> integer_to_list(Value);
+token_text({float, _, Value}, _) -> ern_literal:float_text(Value);
+token_text({char, _, Value}, Around) ->
+    [$$ | unicode:characters_to_list([escaped_within(Value, Around)])];
+token_text({string, _, Value}, [_, _]) ->
+    %% between both quotes no string but a raw one stands, as its source
+    %% wrote it
+    "`" ++ unicode:characters_to_list(Value) ++ "`";
+token_text({string, _, Value}, Around) -> quoted_text([Value], Around);
+token_text({interpolation, _, Parts}, Around) -> quoted_text(Parts, Around);
+token_text({_, _, Name}, _) -> atom_to_list(Name);
+token_text({Symbol, _}, _) -> atom_to_list(Symbol).
 
-%% Report §2.5: an interpolation's text run with the escapes it needs, and
-%% a hole as written.
-part_text({hole, _, Tokens}) ->
-    "\\{" ++ tokens_text(Tokens) ++ "}";
-part_text(Text) ->
+%% Report §2.5: a string or an interpolation of Parts between double
+%% quotes, or in a hole of one between those, between single quotes: its
+%% text runs with the escapes they need, each quote written around them
+%% among them, and its holes.
+quoted_text(Parts, Around) ->
+    Quote = case Around of
+                [] -> $";
+                [$"] -> $'
+            end,
+    Within = [Quote | Around],
+    [Quote | lists:flatmap(fun(Part) -> part_text(Part, Within) end, Parts)] ++ [Quote].
+
+part_text({hole, _, Tokens}, Within) ->
+    %% its `}` is the last of its tokens
+    "\\{" ++ tokens_text(Tokens, Within);
+part_text(Text, Within) ->
     unicode:characters_to_list(
-      ern_literal:escaped(Text, fun(Char) -> ern_literal:escape(Char, $") end, <<>>)).
+      ern_literal:escaped(Text, fun(Char) -> escaped_within(Char, Within) end, <<>>)).
+
+%% A character as a literal writes it that stands within the quotes Within.
+escaped_within(Char, Within) ->
+    case lists:member(Char, Within) of
+        true -> [$\\, Char];
+        false -> ern_literal:escape(Char, none)
+    end.
 
 bit_spec([{ident, _, size}, {'(', _} | Rest]) ->
     {Expr, Rest1} = expr(Rest),

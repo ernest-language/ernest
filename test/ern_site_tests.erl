@@ -701,8 +701,10 @@ absolute() ->
 %% holds a blank line is offered to the shell, since the shell takes the
 %% paste whole (report §11.2).
 %%
-%% Three more are added. A block the lexer refuses and one of a comment
-%% alone have Copy alone (*The live shell*). The first sentence that
+%% Four more are added. A block the lexer refuses and one of a comment
+%% alone have Copy alone (*The live shell*). An interpolation is colored as
+%% one string, what its holes hold, a string of the other quote and a quote
+%% among it, with the text around them (report §2.5). The first sentence that
 %% describes a page ends after the closing parenthesis that follows its
 %% stop. A part of a section whose name holds a letter beyond ASCII is
 %% listed on the report's contents page by its fragment percent-encoded
@@ -717,7 +719,8 @@ additions() ->
         "aside.) Another.\n",
     Block = "\n```ernest\nfn pair(value : Int) : #(Int, Int) = {\n    let doubled = value * 2;\n\n"
         "    #(value, doubled)\n}\n```\n\n```ernest\nlet x = \"open\n```\n\n"
-        "```ernest\n// A comment alone.\n```\n",
+        "```ernest\n// A comment alone.\n```\n\n"
+        "```ernest\nlet held = \"\\{f(', ', $\\\")} <\\{n + 1}>\"\n```\n",
     Links = unicode:characters_to_binary(
               "\nThe [tools](../tools/) stay on GitHub, [one](deployment.md#111-again) and"
               " [the other](deployment.md#111-again-1) each have a heading, and so does"
@@ -743,6 +746,8 @@ additions() ->
                   <<"<pre class=\"code\"><code>let x = &quot;open</code></pre>">>,
                   <<"<pre class=\"code\"><code><span class=\"tok-comment\">// A comment alone."
                     "</span></code></pre>">>,
+                  <<" held = <span class=\"tok-string\">&quot;\\{f(', ', $\\&quot;)}"
+                    " &lt;\\{n + 1}&gt;&quot;</span></code></pre>">>,
                   list_to_binary("<a href=\"https://github.com/ernest-language/ernest/tree/" ++ ?TAG
                                  ++ "/tools\">tools</a>"),
                   <<"<a href=\"/deployment/#11.1\">one</a>">>,

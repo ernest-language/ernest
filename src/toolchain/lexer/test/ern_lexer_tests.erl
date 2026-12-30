@@ -583,13 +583,23 @@ raw_string_test() ->
 %% Interpolations
 %%
 
-%% An interpolation's parts with each hole's tokens without positions.
+%% An interpolation's parts, each hole's tokens before its `}` without
+%% positions, and an interpolation in a hole {interpolation, Parts} again.
 parts(Text) ->
     [{interpolation, Parts}] = tokens(Text),
+    hole_parts(Parts).
+
+hole_parts(Parts) ->
     [case Part of
-         {hole, _, HoleTokens} -> [without_position(Token) || Token <- HoleTokens];
-         _ -> Part
+         {hole, _, HoleTokens} ->
+             {'}', _} = lists:last(HoleTokens),
+             [hole_token(Token) || Token <- lists:droplast(HoleTokens)];
+         _ ->
+             Part
      end || Part <- Parts].
+
+hole_token({interpolation, _, Parts}) -> {interpolation, hole_parts(Parts)};
+hole_token(Token) -> without_position(Token).
 
 %% report §2.5: a hole makes a string between quotes an interpolation, its
 %% text runs and its holes in order, a run that is empty left out: a hole
@@ -604,6 +614,47 @@ interpolation_parts_test() ->
                  parts("\"a \\{x} b \\{y} c\"")),
     ?assertEqual([{string, <<"count is {count}">>}], tokens("\"count is {count}\"")),
     ?assertEqual([<<"\"">>, [{ident, count}], <<"\"'">>], parts("'\"\\{count}\"\\''")).
+
+%% report §2.5: a hole holds an expression, whose tokens are those it has
+%% outside a string: an operator's, a call's, a block's with its braces, a
+%% list's, a character's, a brace among them, and spaces at either end
+interpolation_expressions_test() ->
+    [?assertEqual({Text, [tokens(Text)]}, {Text, parts("\"\\{" ++ Text ++ "}\"")})
+     || Text <- ["micros / 1000", "Io.errorText(error)", " count ", "-by", "1.5e3", "0xff",
+                 "String.join(fields, ', ')", "String.join(rows, '\\n')",
+                 "if count == 1 then 'row' else 'rows'", "{ let x = 1; { x } }",
+                 "match rows { [] -> 'none' | row :: _ -> row }", "$}", "${", "$'", "$ ",
+                 "'}'", "`}`", "`a\\b`", "'$'", "a > b", "[1, 2]", "f(x = x)", "1..2", "_",
+                 "$\\u{7d}", "<<1:size(8)>>"]],
+    ?assertEqual([[{string, <<"a\"b">>}]], parts("\"\\{'a\\\"b'}\"")),
+    ?assertEqual([[{string, <<"a'b">>}]], parts("\"\\{'a\\'b'}\"")),
+    ?assertEqual([[{char, $"}]], parts("\"\\{$\\\"}\"")),
+    ?assertEqual([[{string, <<", ">>}]], parts("'\\{\", \"}'")),
+    ?assertEqual([[{char, $'}]], parts("'\\{$\\'}'")).
+
+%% report §2.5: an interpolation in a hole is one token of the hole, at any
+%% depth, a raw string the string of a hole in a hole
+interpolation_in_hole_test() ->
+    ?assertEqual([[{interpolation, [<<"<">>, [{ident, name}], <<">">>]}]],
+                 parts("\"\\{'<\\{name}>'}\"")),
+    ?assertEqual([<<"a ">>, [{interpolation, [[{string, <<"x">>}, '<>', {ident, y}], <<"!">>]}],
+                  <<" b">>],
+                 parts("\"a \\{'\\{`x` <> y}!'} b\"")).
+
+%% report §2.5: a hole's tokens stand at their own lines and columns, one
+%% after a string and one of an interpolation in the hole among them, and
+%% its `}` is its last
+hole_positions_test() ->
+    {ok, [{interpolation, {1, 1, {1, 24}, _},
+           [{hole, {1, 2, {1, 21}, _},
+             [{ident, {1, 4, _, _}, f}, {'(', _}, {string, {1, 6, {1, 10}, _}, <<"\"">>},
+              {',', {1, 10, _, _}},
+              {interpolation, {1, 12, {1, 19}, _},
+               [<<"a">>, {hole, {1, 14, {1, 18}, _}, [{ident, {1, 16, _, _}, x},
+                                                      {'}', {1, 17, {1, 18}, _}}]}]},
+              {')', {1, 19, _, _}}, {'}', {1, 20, {1, 21}, _}}]},
+            <<" z">>]},
+          {eof, _}]} = ern_lexer:tokenize("\"\\{f('\\\"', 'a\\{x}')} z\"").
 
 %% report §2.5: a hole holds a name, qualified or not, or a field selected
 %% from one at any depth, its tokens those the name has outside a string
@@ -636,54 +687,97 @@ interpolation_positions_test() ->
                   {hole, {1, 9, {1, 25}, _},
                    [{typename, {1, 11, {1, 17}, {1, 11}}, 'Config'},
                     {'.', {1, 17, {1, 18}, {1, 17}}}, {ident, {1, 18, {1, 22}, {1, 18}}, port},
-                    {'.', {1, 22, {1, 23}, {1, 22}}}, {ident, {1, 23, {1, 24}, {1, 23}}, n}]}],
+                    {'.', {1, 22, {1, 23}, {1, 22}}}, {ident, {1, 23, {1, 24}, {1, 23}}, n},
+                    {'}', {1, 24, {1, 25}, {1, 24}}}]}],
                  Parts).
 
-%% report §2.5: a hole that holds anything else, or does not close, is an
-%% error at its `\{`: an operator, nothing, a missing `}`, a space, a
-%% literal, `_`, a type name alone or last, a `.` that nothing follows,
-%% and a reserved word that does not stand alone or as a field. Report
-%% §11.5: the help binds the value first and names the raw string, where
-%% `\{` is text
+%% report §2.5, §11.5: a hole that is empty, or that nothing closes before
+%% a quote of its string or the line's end, is an error at its `\{`, one
+%% whose string, raw string, character, braces or inner hole is cut there
+%% among them; the help writes a string between the other quote and names
+%% the raw string, where `\{` is text
 malformed_hole_test() ->
-    Message = "`\\{` needs a name, or a field of one, followed by `}`",
+    Message = "`\\{` needs an expression followed by `}`",
     [?assertEqual({Text, {1, 4, Message}}, {Text, refusal(Text)})
-     || Text <- ["\"a \\{count + 1}\"", "\"a \\{}\"", "\"a \\{count\"", "\"a \\{count",
-                 "\"a \\{ count}\"", "\"a \\{count }\"", "\"a \\{1}\"", "\"a \\{_}\"",
-                 "\"a \\{Int}\"", "\"a \\{a.B}\"", "\"a \\{a.}\"", "\"a \\{a..b}\"",
-                 "\"a \\{f(x)}\"", "\"a \\{-x}\"", "\"a \\{\"x\"}\"", "\"a \\{if + 1}\"",
-                 "\"a \\{after\""]],
-    ?assertMatch({error, #diagnostic{help = "bind any other value first, `let ... = ...`; a raw"
-                                            " string, between backticks, takes `\\{` as written"}},
-                 ern_lexer:tokenize("\"\\{}\"")),
+     || Text <- ["\"a \\{}\"", "\"a \\{  }\"", "\"a \\{count\"", "\"a \\{count",
+                 "\"a \\{count\n}\"", "\"a \\{",
+                 "\"a \\{\"x\"}\"", "\"a \\{String.join(rows, \"\\n\")}\"",
+                 "\"a \\{f('say \"hi\"')}\"", "\"a \\{'x\"", "\"a \\{'x}\"", "\"a \\{`x}\"",
+                 "\"a \\{`x}\"\n`", "\"a \\{$\"", "\"a \\{$", "\"a \\{{ x }\"",
+                 "\"a \\{f(x)", "'a \\{'x'}'"]],
+    Help = fun(Text) ->
+               {error, #diagnostic{code = 'malformed-hole', help = Written}} =
+                   ern_lexer:tokenize(Text),
+               Written
+           end,
+    Raw = "; a raw string takes `\\{` as written",
+    ?assertEqual("a string in a hole takes the other quote, `'...'` in `\"...\"`" ++ Raw,
+                 Help("\"\\{x\"")),
+    ?assertEqual("a string in a hole takes the other quote, `\"...\"` in `'...'`" ++ Raw,
+                 Help("'\\{x'")),
+    %% a hole in a hole is refused at its own `\{`, by its own quote
+    ?assertEqual({1, 5, Message}, refusal("\"\\{'\\{x'}\"")),
+    ?assertEqual("a string in a hole takes the other quote, `\"...\"` in `'...'`" ++ Raw,
+                 Help("\"\\{'\\{x'}\"")),
     %% a column after an escape is the escape's written width
-    ?assertEqual({1, 9, Message}, refusal("\"\\u{e9} \\{}\"")).
+    ?assertEqual({1, 9, Message}, refusal("\"\\u{e9} \\{\"")).
 
-%% report §2.4, §11.5: a reserved word that stands in a hole alone or as
-%% a field, `true` and `false` among them, is the token it is outside a
-%% string, at its own column, which the parser refuses at the word as it
-%% does there
-reserved_word_in_hole_test() ->
-    {ok, [{interpolation, _, [<<"a ">>, {hole, _, [{'after', {1, 6, {1, 11}, _}}]}]}, {eof, _}]} =
-        ern_lexer:tokenize("\"a \\{after}\""),
-    {ok, [{interpolation, _, [{hole, _, [{ident, _, r}, {'.', _}, {'when', {1, 6, {1, 10}, _}}]}]},
-          {eof, _}]} = ern_lexer:tokenize("\"\\{r.when}\""),
-    {ok, [{interpolation, _, [{hole, _, [{typename, _, 'Config'}, {'.', _}, {'if', _}]}]},
-          {eof, _}]} = ern_lexer:tokenize("\"\\{Config.if}\""),
-    {ok, [{interpolation, _, [{hole, _, [{bool, _, true}]}]}, {eof, _}]} =
-        ern_lexer:tokenize("\"\\{true}\"").
+%% report §2.5, §11.2: a malformed hole is no text that a further line
+%% finishes, a raw string and a block comment in it among them
+malformed_hole_is_not_incomplete_test() ->
+    [begin
+         {error, Diagnostic} = ern_lexer:tokenize(Text),
+         ?assertMatch({Text, #diagnostic{code = 'malformed-hole', incomplete = false}},
+                      {Text, Diagnostic})
+     end || Text <- ["\"\\{", "\"\\{x", "\"\\{`x", "\"\\{/* x", "\"\\{{", "\"\\{f(", "\"\\{'\\{x"]].
 
-%% report §2.4, §2.5: a word read by its position is a name, and a hole
-%% holds it as one, alone or as a field; a reserved word `type` there is
-%% the reserved word, for the parser to refuse
-word_read_by_position_in_hole_test() ->
-    {ok, [{interpolation, _, [{hole, _, [{ident, {1, 4, {1, 9}, _}, alias}]}]}, {eof, _}]} =
-        ern_lexer:tokenize("\"\\{alias}\""),
-    {ok, [{interpolation, _, [{hole, _, [{type, {1, 4, {1, 8}, _}}]}]}, {eof, _}]} =
-        ern_lexer:tokenize("\"\\{type}\""),
-    {ok, [{interpolation, _, [{hole, _, [{ident, _, r}, {'.', _},
-                                          {ident, {1, 6, {1, 15}, _}, receiving}]}]},
-          {eof, _}]} = ern_lexer:tokenize("\"\\{r.receiving}\"").
+%% report §2.5, §11.5: a hole holds no comment, refused at the comment
+comment_in_hole_test() ->
+    [begin
+         {error, Diagnostic} = ern_lexer:tokenize("\"\\{x " ++ Comment ++ " }\""),
+         ?assertMatch({Comment, #diagnostic{span = {1, 6, _}, code = 'malformed-hole',
+                                            message = "a hole holds no comment",
+                                            help = undefined, incomplete = false}},
+                      {Comment, Diagnostic})
+     end || Comment <- ["// c", "/* c */", "/* c", "/// c", "//! c"]],
+    ?assertEqual([[{string, <<"// c">>}]], parts("\"\\{'// c'}\"")).
+
+%% report §2.5, §11.5: a `\` in a hole outside a literal is the error it is
+%% outside a string, with the help of the raw string
+backslash_in_hole_test() ->
+    {error, Diagnostic} = ern_lexer:tokenize("\"a\\{3\\}b}\""),
+    ?assertMatch(#diagnostic{span = {1, 6, _}, code = 'illegal-character',
+                             message = "illegal character `\\`",
+                             help = "a raw string, between backticks, takes a backslash as"
+                                    " written"},
+                 Diagnostic),
+    {error, Outside} = ern_lexer:tokenize("3\\"),
+    ?assertMatch(#diagnostic{message = "illegal character `\\`", help = undefined}, Outside).
+
+%% report §2.5, §11.5: any other error in a hole is the one it is outside a
+%% string, at its own column; of two in one string the first is reported
+lexical_errors_in_hole_test() ->
+    ?assertEqual({1, 6, "`b` cannot follow a character literal directly"},
+                 refusal("\"\\{$ab}\"")),
+    ?assertEqual({1, 5, "unknown escape `\\q`"}, refusal("\"\\{'\\q'}\"")),
+    ?assertEqual({1, 7, "illegal character `~`"}, refusal("\"a \\{ ~}\"")),
+    ?assertEqual({1, 4, "illegal character `~`"}, refusal("\"\\{~} \\q\"")),
+    ?assertEqual({1, 2, "unknown escape `\\q`"}, refusal("\"\\q \\{~}\"")),
+    ?assertEqual({1, 4, "illegal character `~`"}, refusal("\"\\{~} \\{\"")).
+
+%% report §2.4, §2.5: a word in a hole is the token it is outside a string,
+%% a reserved word, `true` among them, at its own column, and a word read
+%% by its position a name
+words_in_hole_test() ->
+    ?assertEqual([<<"a ">>, ['after']], parts("\"a \\{after}\"")),
+    ?assertEqual([[{ident, r}, '.', 'when']], parts("\"\\{r.when}\"")),
+    ?assertEqual([[{typename, 'Config'}, '.', 'if']], parts("\"\\{Config.if}\"")),
+    ?assertEqual([[{bool, true}]], parts("\"\\{true}\"")),
+    ?assertEqual([[type]], parts("\"\\{type}\"")),
+    ?assertEqual([[{ident, alias}]], parts("\"\\{alias}\"")),
+    ?assertEqual([[{ident, r}, '.', {ident, receiving}]], parts("\"\\{r.receiving}\"")),
+    {ok, [{interpolation, _, [_, {hole, _, [{'after', {1, 6, {1, 11}, _}}, _]}]}, _]} =
+        ern_lexer:tokenize("\"a \\{after}\"").
 
 %% report §2.5: a raw string takes `\{` as written, and a character
 %% literal has no hole, `\{` being an unknown escape there
@@ -692,9 +786,13 @@ no_hole_in_raw_string_or_char_test() ->
     ?assertEqual({1, 2, "unknown escape `\\{`"}, refusal("$\\{")).
 
 %% report §2.5, §11.2: under `no_new_names` a name in a hole the host has
-%% not met is the stand-in, as an identifier's is outside a string
+%% not met is the stand-in, as an identifier's is outside a string, one in
+%% a hole of a hole too
 hole_no_new_names_test() ->
-    {ok, [{interpolation, _, [{hole, _, [{ident, _, '$unmet'}]}]}, {eof, _}]} =
+    {ok, [{interpolation, _, [{hole, _, [{ident, _, '$unmet'}, _]}]}, {eof, _}]} =
         ern_lexer:tokenize("\"\\{zqxHoleNeverMet}\"", [no_new_names]),
-    {ok, [{interpolation, _, [{hole, _, [{ident, _, count}]}]}, {eof, _}]} =
-        ern_lexer:tokenize("\"\\{count}\"", [no_new_names]).
+    {ok, [{interpolation, _, [{hole, _, [{ident, _, count}, _]}]}, {eof, _}]} =
+        ern_lexer:tokenize("\"\\{count}\"", [no_new_names]),
+    {ok, [{interpolation, _, [{hole, _, [{interpolation, _, [{hole, _, [{ident, _, '$unmet'}, _]}]},
+                                         _]}]}, {eof, _}]} =
+        ern_lexer:tokenize("\"\\{'\\{zqxHoleNeverMet}'}\"", [no_new_names]).

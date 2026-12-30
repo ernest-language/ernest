@@ -677,6 +677,28 @@ interpolation_is_its_chain_test() ->
     ?assertNotEqual(hash("fn f(a : String, b : String) : String = \"<\" <> (a <> b)\n", f),
                     hash("fn f(a : String, b : String) : String = \"<\\{a}\\{b}\"\n", f)).
 
+%% report Appendix H, §2.5: an interpolation whose holes hold expressions
+%% is the `<>` chain of its parts, each hole its expression, or the call of
+%% its type's `toString` on it: a call, an operator's, an `if`, a block with
+%% a local function and a lambda that holds an interpolation; a hole that
+%% holds a chain or an interpolation is one part, not its parts
+interpolation_of_expressions_is_its_chain_test() ->
+    Head = "fn f(n : Int, names : List(String)) : String = ",
+    Same = fun(Chain, Interpolation) ->
+               ?assertEqual({Interpolation, hash(Head ++ Chain ++ "\n", f)},
+                            {Interpolation, hash(Head ++ Interpolation ++ "\n", f)})
+           end,
+    Same("\"took \" <> Int.toString(n / 1000) <> \" ms: \" <> String.join(names, \", \")",
+         "\"took \\{n / 1000} ms: \\{String.join(names, ', ')}\""),
+    Same("(if n > 0 then \"a\" else \"b\") <> Bool.toString(n == 1)",
+         "\"\\{if n > 0 then 'a' else 'b'}\\{n == 1}\""),
+    Same("\"<\" <> Int.toString({ let m = n; fn g(x) = x + m; g(1) })",
+         "\"<\\{{ let m = n; fn g(x) = x + m; g(1) }}\""),
+    Same("String.join(List.map(names, fn(name) = \"<\" <> name <> \">\"), \" \")",
+         "\"\\{String.join(List.map(names, fn(name) = '<\\{name}>'), ' ')}\""),
+    Same("\"<\" <> (Int.toString(n) <> \">\")", "\"<\\{'\\{n}>'}\""),
+    ?assertNotEqual(hash(Head ++ "\"<\\{n}>\"\n", f), hash(Head ++ "\"<\\{'\\{n}>'}\"\n", f)).
+
 %% report §2.5, §4.2, Appendix H: in its type's own module a hole is the
 %% call of the module's own `toString`, so it hashes as the chain the module
 %% writes, which names it unqualified

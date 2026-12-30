@@ -9,10 +9,11 @@
 %% left, and every repetition run no times, once and more.
 %%
 %% What the blocks leave to the prose is drawn here: `character` and
-%% `rawchar` (§2.5), less what §2.1 refuses wherever it stands, a
-%% `character` between quotes never the quote that opened, and an `ident` is
-%% never a reserved word (§2.3, §2.4). A hole's `Expr` is no lexical rule,
-%% and is derived as rules/0 says.
+%% `rawchar` (§2.5), less what §2.1 refuses wherever it stands, neither a
+%% quote that opened a string around it, and an `ident` is never a reserved
+%% word (§2.3, §2.4). A hole's `Expr` is no lexical rule: rules/0 gives the
+%% expressions derived for it, and the tokens of each hole are held to
+%% those its text has outside a string.
 %%
 %% The seed is drawn afresh each run and named in a failure, and ERN_SEED
 %% runs one again.
@@ -36,7 +37,8 @@
 
 %% report §2.3, §2.5: every text the lexical blocks derive lexes to one
 %% token of its rule's kind, but one the prose refuses, which the lexer
-%% refuses, and the texts reach every choice of every rule
+%% refuses, a hole's tokens are those of its text outside a string, and the
+%% texts reach every choice of every rule
 derived_tokens_test_() ->
     {timeout, 120, fun derived_tokens/0}.
 
@@ -49,15 +51,16 @@ derived_tokens() ->
     Rules = rules(),
     Reserved = ern_grammar:reserved(),
     {Texts, Taken} = lists:foldl(fun({Start, Kind}, {Acc, Coverage}) ->
-                                     {Text, Covered} = derived(Start, Rules, Reserved, Coverage),
-                                     {[{Start, Kind, Text} | Acc], Covered}
+                                     {Text, IsRefused, Covered} =
+                                         derived(Start, Rules, Reserved, Coverage),
+                                     {[{Start, Kind, Text, IsRefused} | Acc], Covered}
                                  end,
                                  {[], #{}},
                                  [Start || Start <- ?STARTS, _ <- lists:seq(1, ?TEXTS)]),
     Failures = [#{seed => Seed, rule => Start, text => Text, outcome => Outcome}
-                || {Start, Kind, Text} <- lists:reverse(Texts),
+                || {Start, Kind, Text, IsRefused} <- lists:reverse(Texts),
                    Outcome <- [ern_lexer:tokenize(Text)],
-                   not lexed_as(Kind, Text, Outcome)],
+                   not lexed_as(Kind, Text, IsRefused, Outcome)],
     ?assertEqual([], lists:sublist(Failures, 1)),
     Reached = [Start || {Start, _} <- ?STARTS] ++ reached(?STARTS, Rules),
     ?assertEqual([], [Choice || Choice <- choices(Rules, Reached),
@@ -65,17 +68,45 @@ derived_tokens() ->
 
 %% Whether a text derived from a rule of Kind lexed as the prose says: one
 %% token of Kind where nothing in it is refused, and an error where it is.
-lexed_as(Kind, Text, Outcome) ->
-    case {is_refused(Kind, Text), Outcome} of
-        {false, {ok, [{Kind, _, _}, {eof, _}]}} -> true;
-        {true, {error, _}} -> true;
-        _ -> false
-    end.
+lexed_as(Kind, Text, false, {ok, [{Kind, _, _} = Token, {eof, _}]}) ->
+    holes_as_outside(Token, Text);
+lexed_as(_Kind, _Text, IsRefused, Outcome) ->
+    IsRefused andalso element(1, Outcome) =:= error.
+
+%% Report §2.5: whether each hole of an interpolation of the text Text, one
+%% line, holds the tokens that the hole's text has outside a string, before
+%% its `}`, and so in a hole of a hole.
+holes_as_outside({interpolation, _, Parts}, Text) ->
+    lists:all(fun({hole, {1, Column, {1, EndColumn}, _}, Tokens}) ->
+                      Held = lists:sublist(Text, Column + 2, EndColumn - Column - 3),
+                      {ok, Outside} = ern_lexer:tokenize(Held),
+                      {'}', _} = lists:last(Tokens),
+                      Inside = lists:droplast(Tokens),
+                      bare(Inside) =:= bare(lists:droplast(Outside))
+                          andalso lists:all(fun(Token) -> holes_as_outside(Token, Text) end,
+                                            Inside);
+                 (_) ->
+                      true
+              end, Parts);
+holes_as_outside(_Token, _Text) ->
+    true.
+
+%% Tokens without their positions, those of a hole among them.
+bare(Tokens) ->
+    [case Token of
+         {interpolation, _, Parts} ->
+             {interpolation, [case Part of
+                                  {hole, _, Held} -> {hole, bare(Held)};
+                                  _ -> Part
+                              end || Part <- Parts]};
+         _ ->
+             setelement(2, Token, none)
+     end || Token <- Tokens].
 
 %% Report §2.5: an escape that names a surrogate or a value above U+10FFFF
 %% is an error, and so is a float literal whose value rounds beyond the
 %% largest finite `Float`, which the host's own reading of the digits
-%% refuses as it does.
+%% refuses as it does; one in a hole refuses the text around it.
 is_refused(float, Text) ->
     Digits = [Char || Char <- Text, Char =/= $_],
     Read = case lists:member($., Digits) of
@@ -87,20 +118,12 @@ is_refused(float, Text) ->
     catch
         error:badarg -> true
     end;
-is_refused(Kind, [_ | Body]) when Kind =:= char; Kind =:= string; Kind =:= interpolation ->
-    lists:any(fun(Value) -> Value >= 16#D800 andalso Value =< 16#DFFF orelse Value > 16#10FFFF end,
-              escaped(Body));
-is_refused(_, _) ->
+is_refused(escape, "\\u{" ++ Rest) ->
+    {Hex, "}"} = lists:splitwith(fun(Char) -> Char =/= $} end, Rest),
+    Value = list_to_integer(Hex, 16),
+    Value >= 16#D800 andalso Value =< 16#DFFF orelse Value > 16#10FFFF;
+is_refused(escape, _) ->
     false.
-
-%% The values of the `\u{...}` escapes of a text after its first
-%% character, a `$` or a quote.
-escaped([]) -> [];
-escaped([$\\, $u, ${ | Rest]) ->
-    {Hex, [$} | After]} = lists:splitwith(fun(Char) -> Char =/= $} end, Rest),
-    [list_to_integer(Hex, 16) | escaped(After)];
-escaped([$\\, _ | Rest]) -> escaped(Rest);
-escaped([_ | Rest]) -> escaped(Rest).
 
 %%
 %% The rules
@@ -109,14 +132,21 @@ escaped([_ | Rest]) -> escaped(Rest).
 %% The rules of §2.3's block and §2.5's first, each its name and its
 %% expression, the blocks recorded as blocks this test checks, which
 %% tools/documents.ern's listing reads (ern_helpers:record_checked/3). The
-%% `Expr` that §2.5's hole names is §5's and no lexical rule, and it is
-%% given as the expression the lexer takes in a hole, a name or a field
-%% selected from one: an expression of any other form is refused there.
+%% `Expr` that §2.5's hole names is §5's and no lexical rule. The rules
+%% given for it take from §5 what a hole's end could be lost in: each
+%% literal, brackets, and a block, whose braces close none of the hole's.
 rules() ->
     [{Identifiers, First} | _] = ern_grammar:blocks("### 2.3 Identifiers", "### 2.4"),
     [{Literals, Second} | _] = ern_grammar:blocks("### 2.5 Literals", "### 2.6"),
     ok = ern_helpers:record_checked(?MODULE, ?LANGUAGE, [Identifiers, Literals]),
-    Expr = "Expr = { typename \".\" } ident { \".\" ident } .",
+    Expr = "Expr = Operand { ' ' Operator ' ' Operand } ."
+           "Operand = Name | int | float | char | string | bool | interpolation | '-' Operand"
+           "        | Call | List | Block ."
+           "Operator = '+' | '/' | '<>' | '::' | '==' | '<' | '>' ."
+           "Name = { typename '.' } ident { '.' ident } ."
+           "Call = Name '(' [ Expr { ', ' Expr } ] ')' ."
+           "List = '[' [ Expr ] ']' ."
+           "Block = '{ let ' ident ' = ' Expr '; ' Expr ' }' .",
     maps:from_list(ern_grammar:ebnf(First ++ Second ++ Expr,
                                     fun(Name) -> {nonterminal, list_to_atom(Name)} end)).
 
@@ -124,28 +154,46 @@ rules() ->
 %% The derivation
 %%
 
-%% A text derived from Start, and the choices taken added to Coverage: each
-%% {Rule, Expression, Branch}, the branch an alternative's number, an
-%% optional part's `taken` or `left`, or a repetition's `none`, `once` or
-%% `more`. The context's `quote` is the one the sequence being derived
-%% opened with, which its `character`s leave out, or `none` outside quotes,
-%% after a `$`.
+%% How deep an expression is derived in another, past which an operand is a
+%% name or a literal, so that a text ends.
+-define(DEPTH, 3).
+
+%% A text derived from Start, whether something in it is refused, and the
+%% choices taken added to Coverage: each {Rule, Expression, Branch}, the
+%% branch an alternative's number, an optional part's `taken` or `left`, or
+%% a repetition's `none`, `once` or `more`; beside them `refused`, where
+%% the text being derived holds what the prose refuses. The context's
+%% `opened` is the quotes that opened the strings around the text being
+%% derived, and `depth` how much deeper an expression may stand.
 derived(Start, Rules, Reserved, Coverage) ->
-    Context = #{rules => Rules, reserved => Reserved, quote => none},
+    Context = #{rules => Rules, reserved => Reserved, opened => [], depth => ?DEPTH},
     {Text, Covered} = derive({nonterminal, Start}, Start, Context, Coverage),
-    {lists:flatten(Text), Covered}.
+    {lists:flatten(Text), is_map_key(refused, Covered), maps:remove(refused, Covered)}.
 
 derive({terminal, Text}, _, _, Coverage) ->
     {Text, Coverage};
 derive({range, From, To}, _, _, Coverage) ->
     {[From + rand:uniform(To - From + 1) - 1], Coverage};
-derive({nonterminal, character}, _, #{quote := Quote}, Coverage) ->
-    {[drawn([Quote, $\\, $\n, $\r])], Coverage};
-derive({sequence, [{terminal, [Opened]} | _] = Items}, Rule, #{quote := none} = Context, Coverage)
-  when Opened =:= $"; Opened =:= $' ->
-    derive({sequence, Items}, Rule, Context#{quote := Opened}, Coverage);
-derive({nonterminal, rawchar}, _, _, Coverage) ->
+derive({nonterminal, character}, _, #{opened := Opened}, Coverage) ->
+    {[drawn([$\\, $\n, $\r | Opened])], Coverage};
+derive({sequence, [{terminal, [Quote]} | _] = Items}, Rule, #{opened := Opened} = Context,
+       Coverage)
+  when Quote =:= $"; Quote =:= $' ->
+    derive_each(Items, Rule, Context#{opened := [Quote | Opened]}, Coverage);
+derive({nonterminal, rawchar}, _, #{opened := []}, Coverage) ->
     {[drawn([$`])], Coverage};
+derive({nonterminal, rawchar}, _, #{opened := Opened}, Coverage) ->
+    %% report §2.5: in a hole, on the line of the string around it
+    {[drawn([$`, $\n, $\r | Opened])], Coverage};
+derive({nonterminal, Name}, _, #{rules := Rules} = Context, Coverage)
+  when Name =:= float; Name =:= escape ->
+    {Text, Covered} = derive(maps:get(Name, Rules), Name, Context, Coverage),
+    case is_refused(Name, lists:flatten(Text)) of
+        true -> {Text, Covered#{refused => true}};
+        false -> {Text, Covered}
+    end;
+derive({nonterminal, 'Expr'}, _, #{rules := Rules, depth := Depth} = Context, Coverage) ->
+    derive(maps:get('Expr', Rules), 'Expr', Context#{depth := Depth - 1}, Coverage);
 derive({nonterminal, ident} = Ident, _, #{rules := Rules, reserved := Reserved} = Context,
        Coverage) ->
     {Text, Covered} = derive(maps:get(ident, Rules), ident, Context, Coverage),
@@ -156,11 +204,12 @@ derive({nonterminal, ident} = Ident, _, #{rules := Rules, reserved := Reserved} 
 derive({nonterminal, Name}, _, #{rules := Rules} = Context, Coverage) ->
     derive(maps:get(Name, Rules), Name, Context, Coverage);
 derive({sequence, Items}, Rule, Context, Coverage) ->
-    lists:mapfoldl(fun(Item, Acc) -> derive(Item, Rule, Context, Acc) end, Coverage, Items);
+    derive_each(Items, Rule, Context, Coverage);
 derive({alternatives, Branches} = Expression, Rule, Context, Coverage) ->
-    Branch = rand:uniform(length(Branches)),
-    derive(lists:nth(Branch, Branches), Rule, Context,
-           Coverage#{{Rule, Expression, Branch} => true});
+    Open = [{Number, Branch} || {Number, Branch} <- lists:enumerate(Branches),
+                                is_open(Branch, Context)],
+    {Taken, Drawn} = lists:nth(rand:uniform(length(Open)), Open),
+    derive(Drawn, Rule, Context, Coverage#{{Rule, Expression, Taken} => true});
 derive({optional, Inner} = Expression, Rule, Context, Coverage) ->
     case rand:uniform(2) of
         1 -> derive(Inner, Rule, Context, Coverage#{{Rule, Expression, taken} => true});
@@ -171,6 +220,23 @@ derive({repetition, Inner} = Expression, Rule, Context, Coverage) ->
     Branch = case Count of 0 -> none; 1 -> once; _ -> more end,
     lists:mapfoldl(fun(_, Acc) -> derive(Inner, Rule, Context, Acc) end,
                    Coverage#{{Rule, Expression, Branch} => true}, lists:seq(1, Count)).
+
+derive_each(Items, Rule, Context, Coverage) ->
+    lists:mapfoldl(fun(Item, Acc) -> derive(Item, Rule, Context, Acc) end, Coverage, Items).
+
+%% Whether an alternative may stand where Context says. Report §2.5: none
+%% that opens with a quote that a string around it opened with, so that
+%% between both quotes only a raw string is a string, and there is no
+%% interpolation.
+is_open({sequence, [{terminal, [Quote]} | _]}, #{opened := Opened}) ->
+    not lists:member(Quote, Opened);
+is_open({nonterminal, interpolation}, #{opened := Opened, depth := Depth}) ->
+    length(Opened) < 2 andalso Depth > 0;
+is_open({nonterminal, Name}, #{depth := Depth})
+  when Name =:= 'Call'; Name =:= 'List'; Name =:= 'Block' ->
+    Depth > 0;
+is_open(_, _) ->
+    true.
 
 %% How many times a repetition runs: once more at even odds, so that a
 %% text stays short.

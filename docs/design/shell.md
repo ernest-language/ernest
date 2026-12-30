@@ -476,7 +476,7 @@ The local half reads the file at start, and the session hands the inputs to the 
 
 - in a command's name, a command, without asking the parser, since a command is not the language's;
 - after a command, what `Ernest.Shell.Command` says the command takes;
-- anywhere else, what the parser says it wanted where it stopped, given the text before the word.
+- anywhere else, what the parser says it wanted where it stopped, given the text before the word. Where that text stops in a hole, whose string has not closed and so does not lex, the parser is given the innermost hole's text alone (`unfinished_text/1`, §2.5).
 
 The names come from the front end, which `Ernest.Shell.Complete` asks itself: every name in reach, read from the compiled interfaces and the session, each with its kind and the line a listing shows. The session's `use`s change what is offered (`used_names/2`):
 
@@ -501,7 +501,7 @@ Matching a word is pure (`Ernest.Shell.Complete.complete`). It answers the word 
 
 `Shift-Tab` asks the front end for the page `:doc` shows of the whole name the cursor stands in, with its module's *Since* line added where the page has none of its own. A module's page has its own, which the brief takes, and no declaration: the brief's first line is a code block's only where one stands before the page's first paragraph. A module the runner loaded is documented as it was loaded, its documentation kept in the code table with its interface chunk, never read from its file again (§11.2 *Commands*; `ern_code:documented/1`). The first press shows a brief read from the parsed page, its first sentence by `Markdown.firstSentence`, and the second press the whole page.
 
-Where the name has no page, the front end answers the call or constructor the input stops inside, in three parts: before the parameter at the cursor, the parameter, and after it. The parser records the innermost call on its diagnostic. The text is tried as an expression, a statement and declarations, so a `let` and a `fn` body find it, and a command's word is cut off before, so a command's argument finds it too.
+Where the name has no page, the front end answers the call or constructor the input stops inside, in three parts: before the parameter at the cursor, the parameter, and after it. The parser records the innermost call on its diagnostic. The text is tried as an expression, a statement and declarations, so a `let` and a `fn` body find it, and a command's word is cut off before, so a command's argument finds it too. In a hole it is the hole's text, as for a completion.
 
 A function callee is checked as a one-name input in `$Signature`, and its declared type printed with the parameter names its documentation carries (`ern_types:format_call/4`).
 

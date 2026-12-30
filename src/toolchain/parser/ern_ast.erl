@@ -174,7 +174,7 @@ param_names(Params) -> lists:append([bound_names(Pattern) || #param{pattern = Pa
 %% a field's selection or `[]` as the source writes it, a literal as its
 %% value is written (Appendix E.1), a `-` before it or not, and `...` for
 %% any other. A callee that reaches a help is a function, so a name or a
-%% field's selection, and a hole holds one of the two (§2.5).
+%% field's selection.
 -spec help_text(tuple()) -> string().
 help_text(#e_negation{expr = Operand}) ->
     case unsigned_text(Operand) of

@@ -761,7 +761,8 @@ words_reserved_again_test() ->
                        undefined},
                       expression_refusal_and_help("Event(" ++ Word ++ " = 1)")),
          ?assertEqual(Reserved, refusal_and_help("type Box(" ++ Word ++ ") = Box(Int)")),
-         ?assertEqual(Reserved, expression_refusal_and_help("\"\\{" ++ Word ++ "}\"")),
+         ?assertEqual(expression_refusal_and_help(Word),
+                      expression_refusal_and_help("\"\\{" ++ Word ++ "}\"")),
          ?assertEqual(Reserved, expression_refusal_and_help("\"\\{r." ++ Word ++ "}\"")),
          ?assertEqual(Reserved,
                       expression_refusal_and_help("match x { " ++ Word ++ " -> 0 }")),
@@ -1556,8 +1557,8 @@ interpolation_juxtaposition_test() ->
                  refusal("fn g() = f \"a \\{x}\"")).
 
 %% report §2.5, Appendix A's Primary: an interpolation is a primary, its
-%% text runs and its holes in order, each hole the name or the field
-%% selection it holds, spanned where it stands inside the string; the
+%% text runs and its holes in order, each hole the expression it holds,
+%% spanned where it stands inside the string; the
 %% interpolation spans the string, and is an operand like any other
 interpolation_test() ->
     #e_interpolation{span = {1, 1, {1, 33}},
@@ -1587,24 +1588,91 @@ interpolation_pattern_test() ->
     ?assertEqual("a string in a pattern holds no hole",
                  expression_refusal("{ let \"\\{x}\" = y; y }")).
 
-%% report §2.4, §2.5, §11.5: a hole that holds a reserved word, alone or
-%% as a field, `true` among them, is refused at the word as the word is
-%% outside a hole, with no help; in a pattern the string is refused first
-reserved_word_in_hole_test() ->
-    Reserved = fun(Word) -> {"`" ++ Word ++ "` is a reserved word, and names nothing", undefined}
-               end,
-    ?assertEqual(Reserved("after"), refusal_and_help("fn f() : String = \"x \\{after}\"")),
-    ?assertEqual(Reserved("when"), refusal_and_help("fn f() : String = \"x \\{when}\"")),
-    ?assertEqual(Reserved("after"), refusal_and_help("fn f(r) : String = \"x \\{r.after}\"")),
-    ?assertEqual(Reserved("if"), refusal_and_help("fn f() : String = \"x \\{Config.if}\"")),
-    ?assertEqual(Reserved("true"), refusal_and_help("fn f() : String = \"x \\{true}\"")),
-    ?assertEqual(Reserved("after"), refusal_and_help("let after = 1")),
-    ?assertMatch({error, #diagnostic{span = {1, 24, {1, 29}}}},
-                 ern_parser:parse_string("fn f() : String = \"x \\{after}\"")),
-    ?assertMatch({error, #diagnostic{span = {1, 27, {1, 31}}}},
-                 ern_parser:parse_string("fn f(r) : String = \"x \\{r.then}\"")),
+%% report §2.5, Appendix A's Hole: a hole holds an expression, which is the
+%% tree it is outside a string: an operator's, a call's, an `if`, a block
+%% with a `let` and a local `fn`, a lambda, a `match`, a `receive`, a
+%% construction with `..`, an update through a path, a `<-` and a qualified
+%% name
+hole_expressions_test() ->
+    [?assertEqual({Text, without_spans(expression(Text))},
+                  {Text, without_spans(hole_of(expression("\"\\{" ++ Text ++ "}\"")))})
+     || Text <- ["micros / 1000", " count ", "-by", "Io.errorText(error)",
+                 "if count == 1 then 'row' else 'rows'", "String.join(rows, '\\n')",
+                 "{ let x = 1; fn g(y) = x + y; g(2) }", "fn(x) = x", "(fn(x) = x)(1)",
+                 "match rows { [] -> 'none' | row :: _ -> row }",
+                 "receive { Go(n) when n > 0 -> n | after 10 -> 0 }",
+                 "Point(..origin, x = 1).x", "Pool(..pool, stats.hits = 2)",
+                 "{ let x <- f(); g(x) }",
+                 "Net.Http.limit", "Point(=x)", "a |> f", "#(1, $})", "[1, 2]", "<<1:size(8)>>"]].
+
+hole_of(#e_interpolation{parts = [Hole]}) -> Hole.
+
+%% A tree with each span of three or four parts, a position's, undefined.
+without_spans({Line, Column, {EndLine, EndColumn}})
+  when is_integer(Line), is_integer(Column), is_integer(EndLine), is_integer(EndColumn) ->
+    undefined;
+without_spans(Node) when is_tuple(Node) ->
+    list_to_tuple(without_spans(tuple_to_list(Node)));
+without_spans([First | Rest]) ->
+    [without_spans(First) | without_spans(Rest)];
+without_spans(Node) ->
+    Node.
+
+%% report §2.5: an interpolation in a hole is the interpolation it is
+%% outside one, at its own columns, and so is one in its hole
+interpolation_in_hole_test() ->
+    #e_interpolation{
+       span = {1, 1, {1, 20}},
+       parts = [#e_interpolation{span = {1, 4, {1, 17}},
+                                 parts = [<<"<">>,
+                                          #e_binop{span = {1, 8, {1, 14}}, operator = '<>',
+                                                   left = #e_literal{value = <<"a">>},
+                                                   right = #e_var{name = b}},
+                                          <<">">>]},
+                <<"!">>]} = expression("\"\\{'<\\{`a`<>b}>'}!\"").
+
+%% report §2.5, §2.4, §11.5: an error in a hole is the one its expression
+%% has outside a string, at its own column, a reserved word's among them,
+%% and one at the hole's end names its `}`; in a pattern the string is
+%% refused first
+errors_in_hole_test() ->
+    Refused = fun(Text) ->
+                  {error, #diagnostic{span = {1, Column, _}, message = Message, help = Help,
+                                      incomplete = Incomplete}} =
+                      ern_parser:parse_string("fn f() : String = \"" ++ Text ++ "\""),
+                  {Column - 19, Message, Help, Incomplete}
+              end,
+    Instead = "expected an expression instead of ",
+    ?assertEqual({10, Instead ++ "`}`", undefined, false}, Refused("\\{count +}")),
+    ?assertEqual({3, Instead ++ "the reserved word `after`", undefined, false},
+                 Refused("\\{after}")),
+    ?assertEqual({5, "`after` is a reserved word, and names nothing", undefined, false},
+                 Refused("\\{r.after}")),
+    ?assertEqual({10, "`if` is a reserved word, and names nothing", undefined, false},
+                 Refused("\\{Config.if}")),
+    ?assertEqual({7, "expected `,` or `)` instead of `}`", undefined, false},
+                 Refused("\\{(f(x}")),
+    ?assertMatch({5, "the name `y` cannot follow an expression", "a call is written" ++ _, false},
+                 Refused("\\{x y}")),
+    ?assertEqual({4, "expected `}` instead of `;`", undefined, false}, Refused("\\{x; y}")),
+    ?assertMatch({ok, _}, ern_parser:parse_string("fn f() : String = \"\\{true}\"")),
     ?assertEqual("a string in a pattern holds no hole",
                  refusal("fn f(s) = match s { \"a\\{after}\" -> 1 | _ -> 2 }")).
+
+%% report §2.5, §11.2: no error in a hole is of a text that a further line
+%% finishes, whatever its expression waits for
+error_in_hole_is_not_incomplete_test() ->
+    [begin
+         {error, Diagnostic} = ern_parser:parse_string("fn f() : String = \"\\{" ++ Text ++ "}\""),
+         ?assertMatch({Text, #diagnostic{incomplete = false}}, {Text, Diagnostic})
+     end || Text <- ["", "f(", "x +", "[1,", "#(1,", "match", "match x", "match x { }",
+                     "match x { 1 }", "match x { 1 -> }", "if", "if x", "if x then",
+                     "if x then 1 else", "{ }", "{ let }", "{ let x }", "{ let x = }",
+                     "{ let x = 1 }", "{ let x = 1; }", "{ fn }", "{ fn g( }", "{ fn g() }",
+                     "fn", "fn(x)", "fn(x) =", "receive", "receive { }",
+                     "receive { after }", "receive { after 1 }", "Point(", "Point(x =",
+                     "Point(..", "x.", "Net.", "(", "(x", "(x.y <-", "<<", "<<1:", "<<1:size(",
+                     "-", "!", "x |>", "'\\{}'", "'\\{f(}'"]].
 
 %% report §2.5, §8.4, §11.5: a foreign function's implementation is a
 %% string literal, and an interpolation there is refused as the token it is
@@ -2069,6 +2137,12 @@ a_colon_between_specifiers_test() ->
                  expression_refusal_and_help("<<n : int-size(8) : big>>")),
     ?assertEqual({Expected, Joined("int-big-signed")},
                  expression_refusal_and_help("match b { <<n:int:big-signed, rest:bytes>> -> n }")),
+    %% a string in a size, and one in a hole there, as each is written
+    [?assertEqual({Expected, Joined("size(" ++ Size ++ ")-bytes")},
+                  expression_refusal_and_help("<<head:size(" ++ Size ++ "):bytes>>"))
+     || Size <- ["f(\"a\\{x}\")", "f(\"a\\{g('b')}\")", "f(\"\\{'\\{g(`b`)}'}\")",
+                 "f(\"\\{$\\\"}\")",
+                 "f(\"\\{x + 1}'\")", "f(\"\\{'\\\"\\'\\n'}\")", "f(\"\\{{ x }}\")"]],
     ?assertEqual({Expected, Joined("utf8-big")},
                  expression_refusal_and_help("match b { <<c:utf8:big>> -> c }")),
     ?assertEqual({Expected, Joined("bytes-size(4)")},

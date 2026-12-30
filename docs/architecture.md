@@ -84,7 +84,7 @@ The Emacs mode calls the toolchain only as `ern format -` ([`design/emacs_mode.m
 
 ## Tokens and AST
 
-`ern_lexer:tokenize/1` returns `{ok, [Token]}` or `{error, #diagnostic{}}`. A token is `{Category, Position, Value}` for a literal, an `ident`, a `typename`, a `doc` block or a `module_doc` block, and `{Symbol, Position}` for the rest. The value of a doc block of either kind is its lines, each with its line and column. `Position` is `{Line, Column, End, PreviousEnd}`. An `interpolation` holds its text runs and each hole's tokens at their own columns, which the parser reads as it reads a name outside a string (§2.5). `tokenize/2` with `comments` adds each comment as a token, for the formatter, one among a doc block's lines after the block.
+`ern_lexer:tokenize/1` returns `{ok, [Token]}` or `{error, #diagnostic{}}`. A token is `{Category, Position, Value}` for a literal, an `ident`, a `typename`, a `doc` block or a `module_doc` block, and `{Symbol, Position}` for the rest. The value of a doc block of either kind is its lines, each with its line and column. `Position` is `{Line, Column, End, PreviousEnd}`. An `interpolation` holds its text runs and each hole's tokens at their own columns, the hole's `}` the last, an interpolation in a hole one of them. The parser reads them as it reads an expression outside a string (§2.5). `tokenize/2` with `comments` adds each comment as a token, for the formatter, one among a doc block's lines after the block.
 
 `ern_parser:parse/1` takes tokens; `parse_string/1`, `parse_expr/1`, `parse_type/1` and the shell's `parse_statement/1` are conveniences. The diagnostic of an unfinished input carries `expected`, which completion reads, and `within`, which `Shift-Tab` reads (§11.2).
 
@@ -137,7 +137,7 @@ A requirement (§4.9) is held in these places:
 
 `derived_members/3` makes each `derives compare` an `fn T.compare` declaration before the values are checked, each field compared by a call of the prelude's `compare`, which at the field's type is that type's (`derived_compare/6`, §3.5). `filled/7` reads `Ops(..Set)` as a construction, and `updated_through_paths/7` a path in a record update as bindings and constructions (§5.6).
 
-A hole's type is checked as an operator's operand is, at once or when the definition ends. `supplied/2` then makes the interpolation its `<>` chain, each hole through its type's `toString`. `to_string/1` names that `toString` by its qualified name, with no module given (§2.5, Appendix H).
+A hole's expression is inferred as any other is, and its type is checked as an operator's operand is, at once or when the definition ends. `supplied/2` then makes the interpolation its `<>` chain, each hole through its type's `toString`. `to_string/1` names that `toString` by its qualified name, with no module given (§2.5, Appendix H).
 
 A block's local `fn`s (§5.4), an initializer (§4.6, `is_value_form/1`) and the members a prelude type's module declares with the type's name, `fn Int.compare` in `int.ern` (`member_of_type/2`, §4.8), are checked in the same module.
 

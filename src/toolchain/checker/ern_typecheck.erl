@@ -316,8 +316,9 @@
 %% deferral, which reads both operands, asks for the annotation first.
 -record(deferred_guard_order, {span, operator, operand_type}).
 %% A hole whose type is still a variable (report §2.5, §4.8), checked once
-%% the type is known: span, where its name or its selector stands; text,
-%% the hole as written, `count` of `\{count}`; local, as an operator's.
+%% the type is known: span, where its expression or its selector stands;
+%% text, the name or the field it holds, `count` of `\{count}`, or undefined
+%% (hole_text/1); local, as an operator's.
 -record(deferred_hole, {span, text, operand_type, local}).
 
 %% What the checks after inference need of a definition: its scope as it
@@ -4871,12 +4872,15 @@ unresolved(#deferred_hole{span = Span, text = Text, operand_type = OperandType, 
     case signature_variable(OperandType, Env) of
         {Variable, Declaration} ->
             fail(Span, 'hole-type',
-                 hole_needs(Text) ++ ", and " ++ Text ++ " is a value of " ++ Variable
-                 ++ ", a type variable of " ++ Declaration ++ "'s signature", [],
-                 "under `needs " ++ Variable ++ ".show`, write its text first, `let text = "
-                 "Io.show(" ++ Text ++ ")`");
+                 hole_needs(Text, "a value of " ++ Variable ++ ", a type variable of "
+                                  ++ Declaration ++ "'s signature"), [],
+                 "under `needs " ++ Variable ++ ".show`, " ++ hole_call_help("Io.show", Text));
         none ->
-            undetermined(Span, "the type of `\\{" ++ Text ++ "}` is not determined", operand,
+            Hole = case Text of
+                       undefined -> "this hole";
+                       _ -> "`\\{" ++ Text ++ "}`"
+                   end,
+            undetermined(Span, "the type of " ++ Hole ++ " is not determined", operand,
                          OperandType, Local, Env)
     end;
 unresolved(#deferred_selection{span = Span, field = Field, operand_type = OperandType,
@@ -5402,14 +5406,16 @@ in_scope_parameters(#env{lambda_parameters = Parameters, locals = Locals}) ->
 %%
 
 %% Report §2.5, §4.8: an interpolation's part, its text as it is and a
-%% hole inferred, its type resolved at once where it is known and at the
-%% definition's end where it is not.
+%% hole's expression inferred, its type resolved at once where it is known
+%% and at the definition's end where it is not. Report §5.2: the hole is a
+%% place.
 hole(Text, Env) when is_binary(Text) ->
     {Text, Env};
 hole(Hole, Env) ->
-    {Typed, Type, Env1} = infer(Hole, Env),
+    Place = #place{outcome = "so the string is never made"},
+    {Typed, Type, Env1} = infer(Hole, placed(Hole, Place, Env)),
     Span = hole_span(Typed),
-    Text = ern_ast:help_text(Typed),
+    Text = hole_text(Typed),
     case ern_types:resolve(Type, Env1#env.type_state) of
         {tvar, _} ->
             Deferred = #deferred_hole{span = Span, text = Text, operand_type = Type,
@@ -5419,14 +5425,26 @@ hole(Hole, Env) ->
             {Typed, hole_of(Span, Text, Resolved, Env1)}
     end.
 
-%% Report §11.5: a hole's error stands at its name, or at its selector.
+%% Report §11.5: a hole's error stands at its expression, or at the
+%% selector of a selection.
 hole_span(#e_selection{field_span = FieldSpan}) -> FieldSpan;
 hole_span(Hole) -> ern_ast:span(Hole).
 
+%% Report §11.5: the name or the field selected from one that a hole
+%% holds, as its errors write it, and undefined where it holds any other
+%% expression.
+hole_text(Hole) when is_record(Hole, e_var); is_record(Hole, e_selection) ->
+    case ern_ast:help_text(Hole) of
+        "..." -> undefined;
+        Text -> Text
+    end;
+hole_text(_Hole) ->
+    undefined.
+
 %% Report §2.5: a hole takes a String and a value of the five types whose
 %% `toString` writes it; any other type is refused. Report §11.5: the help
-%% writes the hole's text with the type's `toString` where it has one
-%% (to_string_call/2), and with `Io.show` otherwise (Appendix E.1).
+%% writes the call of the type's `toString` where it has one
+%% (to_string_call/2), and of `Io.show` otherwise (Appendix E.1).
 hole_of(Span, Text, Type, #env{type_state = TypeState} = Env) ->
     case is_hole_type(Type) of
         true ->
@@ -5436,10 +5454,8 @@ hole_of(Span, Text, Type, #env{type_state = TypeState} = Env) ->
                        undefined -> "Io.show";
                        ToString -> ToString
                    end,
-            fail(Span, 'hole-type',
-                 hole_needs(Text) ++ ", and " ++ Text ++ " is "
-                 ++ kind_and_type(Type, TypeState), [],
-                 "write its text first, `let text = " ++ Call ++ "(" ++ Text ++ ")`")
+            fail(Span, 'hole-type', hole_needs(Text, kind_and_type(Type, TypeState)), [],
+                 hole_call_help(Call, Text))
     end.
 
 %% Report §11.5: a type as a hole's refusal writes it after `is`: a
@@ -5455,16 +5471,32 @@ kind_and_type(Type, TypeState) ->
 is_hole_type({tcon, [Name], []}) -> lists:member(Name, ['String' | ?HOLE_TYPES]);
 is_hole_type(_) -> false.
 
-hole_needs(Text) ->
-    "`\\{" ++ Text ++ "}` needs a String, a Char, an Int, a Float, a Bool or a Path".
+%% Report §11.5: the refusal of a hole that holds Found, a type or a value
+%% of one, at the name or the field Text, or at any other expression.
+hole_needs(undefined, Found) ->
+    "a hole" ++ hole_types_needed() ++ "this one holds " ++ Found;
+hole_needs(Text, Found) ->
+    "`\\{" ++ Text ++ "}`" ++ hole_types_needed() ++ Text ++ " is " ++ Found.
+
+hole_types_needed() ->
+    " needs a String, a Char, an Int, a Float, a Bool or a Path, and ".
+
+%% Report §11.5: the help that writes the call of the function Call in the
+%% hole, on the name or the field Text and on `...` for any other
+%% expression.
+hole_call_help(Call, undefined) ->
+    hole_call_help(Call, "...");
+hole_call_help(Call, Text) ->
+    "write `\\{" ++ Call ++ "(" ++ Text ++ ")}`".
 
 %% Report §2.5, Appendix H: an interpolation is the `<>` chain of its
 %% parts, joined left to right, once its holes' types are known: a text
-%% run is a string literal, a String hole is its value, and any other hole
-%% is the call of its type's `toString` on it. A hole of a type a failed
-%% definition left open stays as it is, since the module fails (§11.5).
+%% run is a string literal, a String hole is its expression, and any other
+%% hole is the call of its type's `toString` on it. A hole of a type a
+%% failed definition left open stays as it is, since the module fails
+%% (§11.5).
 interpolation_chain(#e_interpolation{span = Span, parts = Parts}, Env) ->
-    {Operands, Env1} = lists:mapfoldl(fun(Part, Acc) -> hole_text(Span, Part, Acc) end, Env,
+    {Operands, Env1} = lists:mapfoldl(fun(Part, Acc) -> joined_part(Span, Part, Acc) end, Env,
                                       Parts),
     Join = fun(Right, Left) ->
                #e_binop{span = Span, operator = '<>', left = Left, right = Right,
@@ -5472,9 +5504,9 @@ interpolation_chain(#e_interpolation{span = Span, parts = Parts}, Env) ->
            end,
     {lists:foldl(Join, hd(Operands), tl(Operands)), Env1}.
 
-hole_text(Span, Text, Env) when is_binary(Text) ->
+joined_part(Span, Text, Env) when is_binary(Text) ->
     {#e_literal{span = Span, kind = string, value = Text, type = ?STRING}, Env};
-hole_text(_Span, Hole, Env) ->
+joined_part(_Span, Hole, Env) ->
     Converted = case ern_types:resolve(node_type(Hole), Env#env.type_state) of
                     {tcon, [TypeName], []} -> lists:member(TypeName, ?HOLE_TYPES) andalso TypeName;
                     _ -> false
@@ -7347,8 +7379,8 @@ infer(#e_literal{kind = Kind} = Expr, Env) ->
     Type = literal_type(Kind),
     {Expr#e_literal{type = Type}, Type, Env};
 infer(#e_interpolation{parts = Parts} = Expr, Env) ->
-    %% report §2.5: a String, its holes inferred as the names and the
-    %% fields they hold
+    %% report §2.5: a String, its holes inferred as the expressions they
+    %% hold
     {Typed, Env1} = lists:mapfoldl(fun hole/2, Env, Parts),
     {Expr#e_interpolation{parts = Typed, type = ?STRING}, ?STRING, Env1};
 infer(#e_var{span = Span, namespace = Namespace, name = Name} = Expr, Env) ->
@@ -7901,7 +7933,8 @@ check_expr(Expr, Expected, Rule, Origin, Env) ->
 
 %% Report §11.5: Rule with the help of a mismatch at the expression Expr,
 %% of type Actual where Expected is expected, that only the expression
-%% gives (leaf_help/4); a help of Rule's own stands.
+%% gives (leaf_help/4), and else with the expression, whose literals the
+%% mismatch may be at (unify_at/6); a help of Rule's own stands.
 leaf_rule({named, Rule, Named}, Expr, Expected, Actual, Env) ->
     {named, leaf_rule(Rule, Expr, Expected, Actual, Env), Named};
 leaf_rule({annotated, Rule, Annotated}, Expr, Expected, Actual, Env) ->
@@ -7918,7 +7951,7 @@ leaf_rule({segment, Text, Value}, Expr, Expected, Actual, #env{type_state = Type
     end;
 leaf_rule(Text, Expr, Expected, Actual, Env) when is_list(Text) ->
     case leaf_help(Expr, Expected, Actual, Env) of
-        undefined -> Text;
+        undefined -> {written, Text, Expr, Expected};
         Help -> {help, Text, Help}
     end;
 leaf_rule(Rule, _Expr, _Expected, _Actual, _Env) ->
@@ -7986,6 +8019,89 @@ equal_float(Value) when Value =:= trunc(Value / 1) ->
     ern_literal:float_text(float(Value));
 equal_float(_Value) ->
     undefined.
+
+%% Report §11.5: the help of a mismatch that parts at a Char and a String
+%% for Reason, which writes a string literal of one character as the
+%% character, where the node of Rule holds one that a Char is expected of
+%% (character_help/3); undefined for any other.
+literal_help({named, Rule, _Named}, Reason, Env) ->
+    literal_help(Rule, Reason, Env);
+literal_help({annotated, Rule, _Annotated}, Reason, Env) ->
+    literal_help(Rule, Reason, Env);
+literal_help({written, _Rule, Node, Type}, {mismatch, ?CHAR, ?STRING}, Env) ->
+    character_help(Node, Type, Env);
+literal_help({written, _Rule, Node, Type}, {mismatch, ?STRING, ?CHAR}, Env) ->
+    character_help(Node, Type, Env);
+literal_help(_Rule, _Reason, _Env) ->
+    undefined.
+
+%% The help that writes a string literal of one character as the character,
+%% where Node, an expression or a pattern, is one and a Char is expected of
+%% it, or holds one where the type expected of the whole has a Char, as
+%% `'a' :: rest` against a List(Char) does; undefined for any other.
+character_help(Node, Expected, #env{type_state = TypeState} = Env) ->
+    case {Node, ern_types:resolve(Expected, TypeState)} of
+        {#e_literal{kind = string, value = <<Char/utf8>>}, ?CHAR} ->
+            character_written(Char);
+        {#p_literal{kind = string, value = <<Char/utf8>>}, ?CHAR} ->
+            character_written(Char);
+        {_, Resolved} ->
+            {Parts, Env1} = parts(Node, Resolved, Env),
+            Helps = [character_help(Part, Type, Env1) || {Part, Type} <- Parts],
+            case [Help || Help <- Helps, Help =/= undefined] of
+                [Help | _] -> Help;
+                [] -> undefined
+            end
+    end.
+
+character_written(Char) ->
+    "a character is written `" ++ unicode:characters_to_list(ern_literal:char_text(Char)) ++ "`".
+
+%% The parts that the expression or the pattern Node is written with, the
+%% elements of a list or a tuple, a constructor's one positional argument
+%% and a pattern's alternatives, each with the type that Type, the one
+%% expected of the whole, gives it; none where Type is no such type.
+parts(#e_constructor{span = Span, namespace = Namespace, name = Name, args = {positional, Arg}},
+      Type, Env) ->
+    argument_type(lookup_constructor(Span, Namespace, Name, Env), Arg, Type, Env);
+parts(#p_constructor{span = Span, namespace = Namespace, name = Name, args = {positional, Arg}},
+      Type, Env) ->
+    argument_type(lookup_constructor(Span, Namespace, Name, Env), Arg, Type, Env);
+parts(Node, Type, Env) ->
+    {elements(Node, Type), Env}.
+
+elements(#e_list{elements = Elements}, {tcon, ['List'], [Type]}) ->
+    [{Element, Type} || Element <- Elements];
+elements(#p_list{elements = Elements}, {tcon, ['List'], [Type]}) ->
+    [{Element, Type} || Element <- Elements];
+elements(#e_binop{operator = '::', left = Head, right = Tail},
+         {tcon, ['List'], [Type]} = List) ->
+    [{Head, Type}, {Tail, List}];
+elements(#p_cons{head = Head, tail = Tail}, {tcon, ['List'], [Type]} = List) ->
+    [{Head, Type}, {Tail, List}];
+elements(#e_tuple{elements = Elements}, {ttuple, Types})
+  when length(Elements) =:= length(Types) ->
+    lists:zip(Elements, Types);
+elements(#p_tuple{elements = Elements}, {ttuple, Types})
+  when length(Elements) =:= length(Types) ->
+    lists:zip(Elements, Types);
+elements(#p_or{alternatives = Alternatives}, Type) ->
+    [{Alternative, Type} || Alternative <- Alternatives];
+elements(#p_as{pattern = Pattern}, Type) ->
+    [{Pattern, Type}];
+elements(_Node, _Type) ->
+    [].
+
+%% The argument Arg of a constructor with the type that its field has where
+%% the constructor makes a Type, and the environment that type stands in;
+%% none where it makes no such type.
+argument_type(ConstructorInfo, Arg, Type, #env{type_state = TypeState} = Env) ->
+    {{tfn, [FieldType], none, Constructed}, TypeState1} =
+        constructor_instance(ConstructorInfo, TypeState),
+    case ern_types:unify(Type, Constructed, TypeState1) of
+        {ok, TypeState2} -> {[{Arg, FieldType}], Env#env{type_state = TypeState2}};
+        {error, _} -> {[], Env}
+    end.
 
 %% Report §11.5: where a String is expected of an expression of the type
 %% Actual, and its type's `toString` makes it one (to_string_call/2), the
@@ -8075,6 +8191,7 @@ discard_helped(Rule, Expected, Actual, #env{type_state = TypeState, rigid = Rigi
 %% Rule with Help, where it has no help of its own.
 helped({named, Rule, Named}, Help) -> {named, helped(Rule, Help), Named};
 helped({annotated, Rule, Annotated}, Help) -> {annotated, helped(Rule, Help), Annotated};
+helped({written, Rule, Node, Type}, Help) -> {written, helped(Rule, Help), Node, Type};
 helped(Text, Help) when is_list(Text) -> {help, Text, Help};
 helped(Rule, _Help) -> Rule.
 
@@ -9506,9 +9623,14 @@ binop_type(_Span, Operator, Left, LeftType, Right, RightType, Env)
     {?BOOL, Env2};
 binop_type(_Span, '::', Left, LeftType, Right, RightType, Env) ->
     ListType = {tcon, ['List'], [LeftType]},
-    Env1 = unify_at(ern_ast:span(Right), ListType, RightType, Env,
-                    unit_left("the right operand of `::` must be a list of the left operand's"
-                              " type", LeftType, Env),
+    Text = "the right operand of `::` must be a list of the left operand's type",
+    Rule = case ern_types:resolve(RightType, Env#env.type_state) of
+               {tcon, ['List'], [ElementType]} ->
+                   {written, unit_left(Text, LeftType, Env), Left, ElementType};
+               _ ->
+                   unit_left(Text, LeftType, Env)
+           end,
+    Env1 = unify_at(ern_ast:span(Right), ListType, RightType, Env, Rule,
                     {ern_ast:span(Left), "the left operand has type "
                                          ++ ern_types:format(LeftType, Env#env.type_state)}),
     {ListType, Env1};
@@ -9536,7 +9658,7 @@ same_operands(Operator, Left, LeftType, Right, RightType, Env) ->
                {_, '<>', _, _} -> left_to_string(Text, Left, LeftType, RightType, Env);
                _ -> Text
            end,
-    unify_at(ern_ast:span(Right), LeftType, RightType, Env, Rule,
+    unify_at(ern_ast:span(Right), LeftType, RightType, Env, {written, Rule, Right, LeftType},
              {ern_ast:span(Left), "the left operand has type "
                                   ++ ern_types:format(LeftType, Env#env.type_state)}).
 
@@ -10690,14 +10812,15 @@ check_field_pattern(#field_pattern{span = FieldSpan, name = FieldName,
 %% Report §11.5: the Rule of a mismatch at Pattern, Text and the names
 %% Bound the types printed do not use, where Expected is expected: an
 %% integer literal where a Float is has the help that writes it as the
-%% Float it is.
+%% Float it is, and any other pattern stands in the Rule, whose literals
+%% the mismatch may be at (unify_at/6).
 pattern_rule(Text, Bound, Pattern, Expected, #env{type_state = TypeState}) ->
     Float = case {Pattern, ern_types:resolve(Expected, TypeState)} of
                 {#p_literal{kind = int, value = Value}, ?FLOAT} -> equal_float(Value);
                 _ -> undefined
             end,
     case Float of
-        undefined -> {pattern, Text, Bound};
+        undefined -> {written, {pattern, Text, Bound}, Pattern, Expected};
         _ -> {help, Text, "write `" ++ Float ++ "`"}
     end.
 
@@ -12141,7 +12264,9 @@ bound(Expected, Actual, #env{type_state = TypeState} = Env) ->
 %% String there writes the call on (leaf_rule/5).
 %% Rule may stand in {annotated, Rule, Annotated}, the annotation that fixed
 %% the expected type, which a help writes before any other where a function
-%% that receives is found (annotated_help/5).
+%% that receives is found (annotated_help/5); and in {written, Rule, Node,
+%% Type}, the expression or the pattern Node, of which Type is expected, a
+%% literal of which the help may write otherwise (literal_help/3).
 %%
 %% A mismatch that parts at an Int and a Float is marked, so that the
 %% literal that is its cause is looked for (literals_named/3).
@@ -12172,7 +12297,13 @@ unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = E
             Printing = ern_types:named_as_declared(Named, TypeState),
             Help = case annotated_help(annotated(Rule), Reason, Expected, Actual, Env) of
                        undefined when RuleHelp =:= undefined ->
-                           mismatch_help(Reason, found(Rule), Expected, Actual, Printing, Env);
+                           case literal_help(Rule, Reason, Env) of
+                               undefined ->
+                                   mismatch_help(Reason, found(Rule), Expected, Actual, Printing,
+                                                 Env);
+                               Written ->
+                                   Written
+                           end;
                        undefined -> RuleHelp;
                        Written -> Written
                    end,
@@ -12196,6 +12327,8 @@ rule_parts({annotated, Rule, _Annotated}) ->
 rule_parts({named, Rule, Named}) ->
     {Text, Help, Taken, _} = rule_parts(Rule),
     {Text, Help, Taken, Named};
+rule_parts({written, Rule, _Node, _Type}) ->
+    rule_parts(Rule);
 rule_parts({help, Text, Help}) -> {Text, Help, [], #{}};
 rule_parts({pattern, Text, Bound}) -> {Text, undefined, Bound, #{}};
 rule_parts({segment, Text, _}) -> {Text, undefined, [], #{}};
@@ -12203,12 +12336,14 @@ rule_parts(Text) -> {Text, undefined, [], #{}}.
 
 %% What a mismatch's found type is the type of: a pattern's, where Rule is
 %% a pattern's, and else a value's.
+found({written, Rule, _, _}) -> found(Rule);
 found({pattern, _, _}) -> pattern;
 found(_) -> value.
 
 %% The annotation that fixed the expected type of Rule's mismatch, where
 %% Rule carries it, and else undefined.
 annotated({annotated, _Rule, Annotated}) -> Annotated;
+annotated({written, Rule, _, _}) -> annotated(Rule);
 annotated(_) -> undefined.
 
 %% Report §11.5: the names a pattern binds, which a type the message prints
