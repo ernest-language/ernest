@@ -11792,9 +11792,12 @@ alias_constructor_help(_, _, _) ->
 %% (§3.1, §3.2), `take` a text's or the bytes' first part (Appendix E.5,
 %% E.20), `takeWhile` and `dropWhile` a list's prefix or the rest (E.2),
 %% `flatten` and `concat` a list of lists joined, a composition the
-%% library leaves out (E.0), a bare `show` a value as the language writes
-%% it (E.1), a bare `todo` or `panic` a fault (§7.3), and `Process.send` a
-%% send (§6.2). No program's module is `String`, `Bytes`, `List` or
+%% library leaves out (E.0), `head`, `first` and `tail` a list taken apart
+%% by a pattern (§5.10), a bare `show` a value as the language writes it
+%% (E.1), a bare `todo` or `panic` a fault (§7.3), and `Process.send` a
+%% send (§6.2).
+%%
+%% No program's module is `String`, `Bytes`, `List` or
 %% `Process`, each a taken namespace (§4.2), so a name qualified by one is
 %% the standard library's.
 -spec named_help(string(), [atom()]) -> string() | undefined.
@@ -11813,6 +11816,9 @@ named_help("name", ['List', Name]) when Name =:= takeWhile; Name =:= dropWhile -
         ++ ": `List.splitWhile(list, test)` answers the prefix and the rest";
 named_help("name", ['List', Name]) when Name =:= flatten; Name =:= concat ->
     "`List.flatMap(xss, fn(xs) = xs)` joins a list of lists, and `xs <> ys` two lists";
+named_help("name", ['List', Name]) when Name =:= head; Name =:= first; Name =:= tail ->
+    "`x :: rest` in a `match` takes the first element from the rest, and `List.get(xs, 0)`"
+        " answers the first alone, or `None`";
 named_help("name", [show]) ->
     "a value as Ernest writes it is `Io.show`";
 named_help("name", [Fault]) when Fault =:= todo; Fault =:= panic ->

@@ -11152,8 +11152,15 @@ list_drop_while_test() ->
 
 %% report §11.5, Appendix E.0: an unknown name `List.flatten` or
 %% `List.concat` has the help that writes `List.flatMap` and `<>`, in place
-%% of any other; an unqualified `flatten` or `concat` has none
-list_flatten_and_concat_test() ->
+%% of any other; an unqualified `flatten` or `concat` has none. One of
+%% `List.head`, `List.first` or `List.tail` has the help that writes the
+%% pattern and `List.get`
+list_names_of_other_languages_test() ->
+    Apart = "`x :: rest` in a `match` takes the first element from the rest, and"
+            " `List.get(xs, 0)` answers the first alone, or `None`",
+    [?assertEqual({"unknown name List." ++ Name, Apart},
+                  refusal_and_help("fn f(xs : List(Int)) : Int = List." ++ Name ++ "(xs)\n"))
+     || Name <- ["head", "first", "tail"]],
     Joined = "`List.flatMap(xss, fn(xs) = xs)` joins a list of lists, and `xs <> ys` two lists",
     ?assertEqual({"unknown name List.flatten", Joined},
                  refusal_and_help("fn f(xss : List(List(Int))) : List(Int) ="
