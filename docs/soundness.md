@@ -205,7 +205,7 @@ A selection `e.f` is typed only where every constructor of the type has the fiel
 
 An operator is a call of a member chosen when the program is compiled (6.6). `==` takes two values of one type and is defined on every pair of them (6.10). Division by zero, a float out of range, a bitstring that does not fit and `fault` are faults, which claim 1 counts as defined (§7.4).
 
-A name is read only after its binding has a value. Top-level bindings are evaluated in dependency order, a member counting as named where it is supplied, and a cycle is refused (§8.5). A local `fn` is not used before the `let`s it references (§5.4).
+A name is read only after its binding has a value. A binding whose initializer is a constant has its value from the program's start (§4.6). The other top-level bindings are evaluated in dependency order, a member counting as named where it is supplied, and a cycle is refused (§8.5). A local `fn` is not used before the `let`s it references (§5.4).
 
 **Generalization.** A top-level `let` is generalized where its initializer is a value. Such an initializer is a literal, a negated number literal, a name, a lambda, a tuple or a list of values, a list built with `::` from values, or a constructor applied to values (§4.6). Such a value holds no value of the types its variables stand for, so it is a value of each instance. That is why `let empty = []` is generalized though it is no lambda.
 

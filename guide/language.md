@@ -292,9 +292,9 @@ let defaultPort : Int = 8080
 export let helloBanner : String = "hello, world"
 ```
 
-Top-level bindings whose initializers are not constants are evaluated before `main`, in the order their references need. Where the references give no order, they are evaluated in the order the module declares them. A cycle among them is an error (report §4.6, §8.5).
+Top-level bindings whose initializers are not constants are evaluated before `main`. A module evaluates next the first declared of those bindings whose references all have their values. So a binding that names a later one waits for it, and no other binding moves. A cycle among them is an error (report §4.6, §8.5).
 
-A *constant* is a literal, a negated number literal, a constructor of no fields, or a constructor, a tuple or a list of constants. The three initializers above are constants. A top-level binding whose initializer is a constant is not evaluated: it has its value from the program's start. §8.1 says what such a binding gives a function run on another node.
+A *constant* is a literal, a negated number literal, a constructor of no fields, or a constructor, a tuple or a list of constants. The three initializers above are constants. A top-level binding whose initializer is a constant is not evaluated: it has its value from the program's start, so no binding waits for it. §8.1 says what such a binding gives a function run on another node.
 
 An initializer may do more than compute. A top-level `let` that holds a process's address is a *service binding*. §6.5 teaches such initializers and service bindings, once §4 has taught processes.
 
