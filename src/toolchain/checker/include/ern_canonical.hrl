@@ -39,6 +39,7 @@
 %% but in a unit an exchange made, which records every declaration its
 %% reach and its code frames carried, text for one the node holds no atom
 %% of, the call linked to a fault (§12.7); and its top-level bindings'
-%% qualified names in the order §8.5 evaluates them
+%% qualified names, its constants' and then the others' in the order §8.5
+%% evaluates them
 
 -endif.

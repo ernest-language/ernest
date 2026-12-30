@@ -30,8 +30,10 @@
 %% declares them, which have no form (Appendix H);
 %% exported: the qualified names of the functions it exports (§11.1), its
 %% module's exported ones, and every one an exchange's unit holds;
-%% binding_order: the qualified names of its top-level bindings in the
-%% order they are initialized (§8.5);
+%% binding_order: the qualified names of its top-level bindings, its
+%% constants and then the others in the order they are evaluated (§8.5),
+%% but none in a unit of an exchange, which evaluates no binding it holds
+%% (ern_emitter:carried/3);
 %% dependencies: the units of the modules it depends on, whose bindings are
 %% initialized first ('$deps'/0);
 %% reaches: each function's reach by its qualified name, and each lambda's

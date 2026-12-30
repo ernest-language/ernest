@@ -86,8 +86,8 @@
 %% under_way: the groups under inference, each the qualified names of its
 %% declarations and the declarations, the group demanded last first
 %% (demand/2)
-%% let_order: the module's top-level lets in the order §8.5 evaluates
-%% them, which the emitter reads
+%% let_order: the module's top-level lets, its constants and then the
+%% others in the order §8.5 evaluates them, which the emitter reads
 %% generalizing: whether the lambda about to be inferred is a binding's
 %% whole value that is generalized, so that a type variable its annotation
 %% names first is rigid and quantified (report §3.9)
@@ -2605,10 +2605,11 @@ check_values(Declarations, Env1) ->
     digraph:delete(Graph),
     {Typed, Env3#env{groups = #{}, typed = [], diagnostics = [], let_order = Order}, Diagnostics}.
 
-%% Report §8.5: the order the module's top-level lets are evaluated in, a
-%% let after every let its initializer reaches, directly or through the
-%% functions it names, and otherwise in declaration order; the cycle check
-%% has passed.
+%% Report §8.5: the module's top-level lets, those whose initializers are
+%% constants (§4.6), which are not evaluated, in declaration order, and
+%% then the others in the order they are evaluated, the next the first
+%% declared of those whose dependencies all have their values; none where
+%% the module is refused.
 -spec let_order(env()) -> [{atom() | undefined, atom()}].
 let_order(#env{let_order = Order}) ->
     Order.
@@ -3285,6 +3286,26 @@ constructed_values({positional, Expr}) -> is_value_form(Expr);
 constructed_values({named, FieldSets}) ->
     lists:all(fun(#field_set{expr = Expr}) -> is_value_form(Expr) end, FieldSets).
 
+%% Report §4.6: a constant, read on a typed initializer: a literal, a
+%% negated number literal, a constructor of no fields, or a constructor, a
+%% tuple or a list of constants. A constructor written without its one
+%% positional field is a function (§5.6), as its type says, and a record
+%% update takes the fields it does not write from a value, so neither is
+%% one. The emitter reads the same of a binding's form
+%% (ern_emitter:ground/2), and ern_emitter_tests' constant_forms_test holds
+%% the two to one answer.
+is_constant_form(#e_literal{}) -> true;
+is_constant_form(#e_negation{expr = #e_literal{kind = Kind}})
+  when Kind =:= int; Kind =:= float ->
+    true;
+is_constant_form(#e_constructor{args = none, type = {tcon, _, _}}) -> true;
+is_constant_form(#e_constructor{args = {positional, Expr}}) -> is_constant_form(Expr);
+is_constant_form(#e_constructor{base = undefined, args = {named, FieldSets}}) ->
+    lists:all(fun(#field_set{expr = Expr}) -> is_constant_form(Expr) end, FieldSets);
+is_constant_form(#e_tuple{elements = Elements}) -> lists:all(fun is_constant_form/1, Elements);
+is_constant_form(#e_list{elements = Elements}) -> lists:all(fun is_constant_form/1, Elements);
+is_constant_form(_) -> false.
+
 %% Report §4.8: a member named by an operator has the type (T, T) -> R for
 %% its type T, T.compare the type (T, T) -> Ordering, and T.negate the type
 %% (T) -> R, each receiving nothing. T is the member's type with any type arguments, the
@@ -3460,10 +3481,18 @@ let_cycles(Declarations, Graph) ->
                                                               OnCycle)]),
     lists:reverse(Diagnostics).
 
-%% Report §8.5: the lets of Declarations, which are in declaration order, each
-%% after every let its initializer reaches and otherwise as declared.
+%% Report §8.5: the lets of Declarations, which are in declaration order:
+%% the constants, which have their values from the start, so that no let
+%% waits for one, and then the lets that are evaluated, each after every
+%% one of them its initializer reaches, directly or through the functions
+%% it names, and the first declared of those that can go next first. The
+%% constants stay in the order, since the emitter reads a binding it lacks
+%% as one its unit does not evaluate (ern_emitter:carried/3).
 initialization_order(Declarations, Graph) ->
-    Lets = [declaration_key(Declaration) || #let_declaration{} = Declaration <- Declarations],
+    {Constants, Evaluated} =
+        lists:partition(fun(#let_declaration{body = Body}) -> is_constant_form(Body) end,
+                        [Declaration || #let_declaration{} = Declaration <- Declarations]),
+    Lets = [declaration_key(Declaration) || Declaration <- Evaluated],
     Place = maps:from_list([{Key, Number} || {Number, Key} <- lists:enumerate(Lets)]),
     Needs = #{Key => needs(digraph:out_neighbours(Graph, Key), Graph, Place, #{Key => seen}, [])
               || Key <- Lets},
@@ -3474,11 +3503,13 @@ initialization_order(Declarations, Graph) ->
     Unplaced = #{Key => length(Needed) || Key := Needed <- Needs},
     Ready = gb_sets:from_list([{maps:get(Key, Place), Key}
                                || Key := Count <- Unplaced, Count =:= 0]),
-    in_order(Ready, Unplaced, NeededBy, Place, []).
+    [declaration_key(Declaration) || Declaration <- Constants]
+        ++ in_order(Ready, Unplaced, NeededBy, Place, []).
 
-%% The lets an initializer reaches from Vertices through functions alone, a
-%% let met ending its path. A let after these is after every let it
-%% reaches, since each of these is after the lets it reaches in turn.
+%% The lets with a place that an initializer reaches from Vertices through
+%% functions alone, a let met ending its path. A let after these is after
+%% every let it reaches, since each of these is after the lets it reaches
+%% in turn. A constant met has no place and names nothing.
 needs([], _, _, _, Acc) ->
     Acc;
 needs([Vertex | Rest], Graph, Place, Seen, Acc) when is_map_key(Vertex, Seen) ->

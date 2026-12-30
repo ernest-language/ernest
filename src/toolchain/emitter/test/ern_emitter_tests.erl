@@ -1883,6 +1883,44 @@ ground_terms_test() ->
     ?assert(Given < Sited),
     ?assertEqual(nomatch, binary:match(Source, <<"Ground.anInt:">>)).
 
+%% report §4.6, §8.5, §11.1: the checker, which gives a constant no turn in
+%% the order of evaluation, and the emitter, which compiles one to its
+%% value, read the same forms as constants: each form §4.6 lists, alone and
+%% in parentheses, and none of those nearest to them, an interpolation
+%% (§2.5), a constructor without its field, which is a function (§5.6), a
+%% fill (§5.6), and a form that holds one of these among them. The
+%% checker's constants are those its order has before `evaluated`, which is
+%% declared before every form
+constant_forms_test() ->
+    Constants = ["1", "1.5", "\"a\"", "'a'", "`a`", "$a", "true", "-1", "-1.5", "-(1)", "Unit",
+                 "None", "Red", "Wrapped(3)", "Point(y = 2, x = -1)", "#(1, \"a\")", "[]",
+                 "[1, 2]", "[#(1, Some(2.5)), #(-3, None)]", "(\"a\")", "(Red)", "(Wrapped((3)))",
+                 "(#(1, 2))", "([1])"],
+    Others = ["<<1, 2>>", "\"x\\{1}\"", "origin", "limit", "-limit", "-(-1)", "1 + 1",
+              "\"a\" <> \"b\"", "!true", "1 :: []", "Int.toString(1)", "Wrapped", "Some(Wrapped)",
+              "3 |> Wrapped", "Point(..origin, x = 3)", "Wrapped(limit)", "Point(x = 1, y = limit)",
+              "#(1, 1 + 1)", "[1, limit]", "fn() = 1", "{ 1 }", "if true then 1 else 2",
+              "Ops(..Forms)"],
+    Forms = [{list_to_atom("form" ++ integer_to_list(Number)), Form}
+             || {Number, Form} <- lists:enumerate(Constants ++ Others)],
+    Text = ["export type Point = Point(x : Int, y : Int)\n"
+            "export type Color = Red | Wrapped(Int)\n"
+            "export type Ops = Ops(double : (Int) -> Int)\n"
+            "export fn double(x : Int) : Int = x * 2\n"
+            "export let evaluated = 1 + 1\n"
+            "export let limit = 5\n"
+            "export let origin = Point(x = 0, y = 0)\n",
+            [["export let ", atom_to_list(Name), " = ", Form, "\n"] || {Name, Form} <- Forms]],
+    {ok, Typed, Interface, Env} = ern_typecheck:check_string(['Forms'], Text),
+    Canonical = ern_canonical:module(['Forms'], Typed, Env, false),
+    Terms = terms(ern_compile:interface(['Forms'], Interface, Canonical, Env, #{})),
+    Before = lists:takewhile(fun(Key) -> Key =/= {undefined, evaluated} end,
+                             ern_typecheck:let_order(Env)),
+    ?assertEqual([{Form, {checker, true}, {emitter, true}} || Form <- Constants]
+                 ++ [{Form, {checker, false}, {emitter, false}} || Form <- Others],
+                 [{Form, {checker, lists:member({undefined, Name}, Before)},
+                   {emitter, is_map_key(['Forms', Name], Terms)}} || {Name, Form} <- Forms]).
+
 %% An interface's ground terms, by qualified name.
 terms(#interface{back_end = BackEnd}) ->
     #{QualifiedName => Term || QualifiedName := #back_end{term = {term, Term}} <- BackEnd}.
@@ -3857,6 +3895,45 @@ let_order_declared_test() ->
         "let d = { Io.println(\"d\"); 4 }\n"
         "export fn main() : Unit = Io.println(Int.toString(a + c + d))\n"),
     ?assertEqual(<<"a\nb\nc\nd\n8\n">>, Output).
+
+%% report §8.5, §4.6: the binding evaluated next is the first declared of
+%% those whose dependencies all have their values, so that `a`, which names
+%% a later binding, waits for it and no other binding moves; and `a` waits
+%% for no constant, wherever it is declared and whether a function names
+%% it, as it waits for no literal in the constant's place. A regression
+%% test: `a` waited for a constant declared after it, and `b` came first
+let_order_constant_test() ->
+    A = "let a = Io.println(c)\n",
+    B = "let b = Io.println(\"b\")\n",
+    C = "let c = \"a\"\n",
+    [?assertEqual({Lets, {ok, Printed}},
+                  {Lets, ern_program:run(Lets ++ "export fn main() : Unit = Unit\n")})
+     || {Lets, Printed} <-
+            [{A ++ B ++ "let c = {\n    Io.println(\"c\");\n    \"a\"\n}\n"
+              "let d = Io.println(\"d\")\n", <<"b\nc\na\nd\n">>},
+             {A ++ B ++ C, <<"a\nb\n">>},
+             {"let a = Io.println(\"a\")\n" ++ B, <<"a\nb\n">>},
+             {C ++ A ++ B, <<"a\nb\n">>},
+             {"let a = Io.println(text())\n" ++ B ++ C ++ "fn text() : String = c\n",
+              <<"a\nb\n">>}]].
+
+%% report §8.5: of two faulting initializers of one module, neither
+%% depending on the other, the first in the order is reported, and the
+%% other never runs: the first declared where it names a constant declared
+%% after both, and the second where the first waits for a binding that is
+%% evaluated
+let_order_first_fault_test() ->
+    Reported = fun(Limit) ->
+                       ern_program:run(["fn zero() : Int = List.size([])\n"
+                                        "let first = { Io.println(\"first\"); limit / zero() }\n"
+                                        "let second = { Io.println(\"second\"); 1 / zero() }\n"
+                                        "let limit = ", Limit, "\n"
+                                        "export fn main() : Unit = Unit\n"])
+               end,
+    ?assertMatch({{initializer_fault, <<"M.first:2">>, <<"division by zero">>, _},
+                  <<"first\n">>}, Reported("10")),
+    ?assertMatch({{initializer_fault, <<"M.second:3">>, <<"division by zero">>, _},
+                  <<"second\n">>}, Reported("List.size([1])")).
 
 %% report §4.7, §8.4, §12.2: a foreign fn calls its implementation with the
 %% arguments as the ABI maps them, and a foreign type's values pass through

@@ -5151,6 +5151,31 @@ let_cycle_through_a_named_function_test() ->
     ?assertEqual(["the initializer of a depends on itself"],
                  refusals("let a : () -> Int = fn() : Int = a()\n")).
 
+%% report §8.5, §4.6: the binding evaluated next is the first declared of
+%% those whose dependencies all have their values, and a constant is not
+%% among them: it stands before them, in declaration order, and no binding
+%% waits for it, named by the initializer or by a function that it names. A
+%% regression test: a binding that named a constant declared after it stood
+%% after the constant's place
+let_order_test() ->
+    Printing = "let a = Io.println(c)\nlet b = Io.println(\"b\")\n",
+    ?assertEqual([b, c, a, d],
+                 let_order(Printing ++ "let c = {\n    Io.println(\"c\");\n    \"a\"\n}\n"
+                           "let d = Io.println(\"d\")\n")),
+    ?assertEqual([c, a, b], let_order(Printing ++ "let c = \"a\"\n")),
+    ?assertEqual([c, a, b], let_order("let c = \"a\"\n" ++ Printing)),
+    ?assertEqual([a, b], let_order("let a = Io.println(\"a\")\nlet b = Io.println(\"b\")\n")),
+    ?assertEqual([c, a, b],
+                 let_order("let a = Io.println(text())\nlet b = Io.println(\"b\")\n"
+                           "let c = \"a\"\nfn text() : String = c\n")),
+    ?assertEqual([y, z, x, a, b],
+                 let_order("let a = y + z\nlet y = 1\nlet b = a + 1\nlet z = 2\nlet x = 0\n")).
+
+%% The names of the module's top-level lets in the checker's order.
+let_order(Text) ->
+    {ok, _, _, Env} = check(Text),
+    [Name || {undefined, Name} <- ern_typecheck:let_order(Env)].
+
 %% report §8.5, §11.5, §6.2: the help of a cycle through a function names
 %% the function that closes it: with a `fn` that builds the value where the
 %% initializer starts no process, a spawn in a function it holds among

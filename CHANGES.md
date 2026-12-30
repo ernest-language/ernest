@@ -18,6 +18,8 @@ A program changes these things too. A match on `Fs.Kind` that names every kind g
 
 One answer changes with no refusal to show it. `Os.read` answers `Exited` at the program's own exit, so what a job it left behind writes after may be lost: Appendix E.23. The process of a proxy ends with the reason `Killed`, where it was `Returned`, and at a restart of its starter too: Appendix G.7.
 
+What a program prints as it starts, and which of its faulting bindings it reports, can change with no refusal to show it. A top-level binding that names a constant declared further down is now evaluated before the bindings that stand between the two, where it was evaluated after them: §8.5.
+
 What changed:
 
 ### The language and the report
@@ -33,6 +35,7 @@ What changed:
 - The namespace after `..` read as any qualified name's first segments are. A fill from the module's own declarations is `Ops(..Shop.Order)` in `shop/order.ern`, or `Ops(..Order)` under `use Shop.Order`, where `Ops(..Order)` needed no `use`: §5.6.
 - A `use` making no dependency by itself. A module that only a `use` named was taken by a run, its top-level bindings evaluated, and a build refused a module cycle through it: §11.1.
 - A string literal in a `utf` segment of a bitstring, standing for its characters. `<<"HTTP/":utf8, rest:bytes>>` matches a value that begins with the five bytes of `HTTP/`, and `<<"HTTP/":utf8, version:bytes>>` builds one, where a program wrote a segment for each character: §5.11.
+- A top-level binding waiting for no constant that it names, since a constant has its value from the program's start. `let a = Io.println(c)`, `let b = Io.println("b")` and `let c = "a"` print `a`, then `b`, where they printed `b`, then `a`. The report now states the order whole: a module evaluates next the first declared of the bindings whose dependencies all have their values. So of two bindings of one module that fault, the first in that order is reported, which the report left open: §8.5.
 
 ### The compiler and the shell
 

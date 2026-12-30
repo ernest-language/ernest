@@ -566,7 +566,9 @@ function_head(Params, Scheme, Definition, Context) ->
 %% them. A negated Float is 0.0 - x, as the operator computes it, so that
 %% negating 0.0 gives 0.0 (§3.1). A constructor of one positional field
 %% written without it is a function, and an update takes its unwritten
-%% fields from a value, so neither is one.
+%% fields from a value, so neither is one. The checker reads the same of a
+%% typed initializer (ern_typecheck:is_constant_form/1), and
+%% ern_emitter_tests' constant_forms_test holds the two to one answer.
 ground(Form, Context) ->
     case sourced(Form) of
         {_, {literal, _, Value}} ->
