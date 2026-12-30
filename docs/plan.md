@@ -64,8 +64,8 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   added elsewhere never changes what a name means. A taken name binds the first segment of a
   module's namespace alone, a `use` makes no dependency, and a program's root module still hides a
   library's. It breaks source: 62 of the 151 modules it counted need a change. Its builds, in order:
-  - the migration's script, which reads what each name resolves to under the rules as built,
-    writes the repository's sources under the new ones into a copy, and lists the silent cases;
+  - the migration's script. Written (the log's *The Migration's Script*): 23 sources change, and
+    neither silent case stands in the repository;
   - the resolver, the checker and the build (§4.2, §5.6, §11.1), with the migrated sources in
     the same commit and the script's comparison of names and hashes passed;
   - the helps (§4.2, §11.5) and the examples' runner (§11.2);
