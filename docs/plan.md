@@ -63,16 +63,9 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   since 0.17.2 refuses such a `use`.
 - **442. The guide's wait for an answer or an end** (#200). Built (the log's *A Wait in a Process of
   Its Own*).
-- **443. A hole takes an expression, and a string either quote** (feedback 386). To build, from
-  [`proposals/hole_expression/proposal.md`](proposals/hole_expression/proposal.md), ready on
-  2026-12-30 (the log's *A Hole Takes an Expression, Decided*). A hole holds any expression, `"took \{micros /
-  1000} ms"`. A string is written between either quote, `'foo'` or `"foo"`, so that one stands in
-  a hole of the other, and a character is written `$a`. It breaks source: every character
-  literal, 413 in Ernest's own `.ern` files. The report has its sentences, the forms are built, and
-  Ernest's own sources take them (the log's *Two Quotes and a Character After a `$`*, *A Hole
-  Reads as Any Expression* and *Ernest's Own Sources Take the Hole*). One build is left, from the
-  proposal's *What changes where*: the language guide, the tour, the notes,
-  `docs/known_issues.md` and `CHANGES.md`.
+- **443. A hole takes an expression, and a string either quote** (feedback 386). Built (the
+  log's *A Hole Takes an Expression, Decided*, and its builds, the last *The Documents Say the
+  Hole*).
 
 ## Milestone 0.19.0 (the map's square, a socket's sending side)
 

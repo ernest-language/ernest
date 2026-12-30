@@ -230,7 +230,11 @@ Everything in Ernest is immutable. Bindings introduce names; there is no assignm
 
 The scalar types follow, and with them `Bytes` and `Unit`. An `Int` is an integer of arbitrary precision, written `42`, or in another base `0xFF`, `0o644` and `0b1010`. An `_` between digits groups them: `1_000_000`. A `Float` is an IEEE 754 binary64 number, finite values only, written `3.14`. A `Char` is one Unicode scalar value, a code point other than a surrogate, written `$a`, and a space `$ `.
 
-A `String` is Unicode text, written `"hello"`; its escapes include `\n`, `\t`, `\\`, `\"` and `\u{1F600}` (report §2.5). A hole, `\{count}`, writes a value's text into the string: `"count is \{count} of \{total}"`. It holds the name of a value, qualified or not, or a field selected from one: `\{Config.port}`, `\{request.path}`. A hole writes a `String` as it is, and writes a `Char`, an `Int`, a `Float`, a `Bool` or a `Path` as the type's `toString` writes it. Any other value is first bound as text, `let text = Io.show(items)`, and the hole holds `text`. A hole does not fix its name's type, so a parameter it names is annotated: `fn greet(name : String) = "hello \{name}"`. `<>` joins two strings, `first <> last`. `Io.show` makes the text of any value, its literal or construction where it has one. A hole does no formatting. `String.padStart` lays text out in columns.
+A `String` is Unicode text, written `"hello"` or `'hello'`, the same literal between either quote. A text that holds one quote is written between the other, `'say "hi"'`. Its escapes include `\n`, `\t`, `\\`, `\"` and `\u{1F600}` (report §2.5). `<>` joins two strings, `first <> last`. `Io.show` makes the text of any value, its literal or construction where it has one.
+
+A hole writes a value's text into the string: `"count is \{count} of \{total}"`. It holds any expression, `\{micros / 1000}` or `\{Io.errorText(error)}`. A string ends at the first quote of its own kind, so a string in a hole takes the other quote: `"fields: \{String.join(fields, ', ')}"`.
+
+A hole writes a `String` as it is, and writes a `Char`, an `Int`, a `Float`, a `Bool` or a `Path` as the type's `toString` writes it. Any other value is given as its text, `\{Io.show(items)}`. A hole does not fix the type of its value, so a parameter that only a hole reads is annotated: `fn greet(name : String) = "hello \{name}"`. A hole does no formatting. `String.padStart` lays text out in columns.
 
 A `Bytes` is a sequence of octets, written between `<<` and `>>`, one octet per number: `<<0, 1, 2>>` (§8.7). A `Bool` is `true` or `false`; `&&` and `||` short-circuit, and `!` negates. `Unit` has one value, also called `Unit`.
 
@@ -1476,9 +1480,9 @@ fn closed(address : Address(DoorMsg)) : Either(Reason, Unit) = {
 
 export fn main() : Unit = {
     let address = spawn(door);
-    Io.println("closed: \{Io.show(Either.isRight(closed(address)))}");
+    Io.println("closed: \{Either.isRight(closed(address))}");
     send(address, Remove);
-    Io.println("closed: \{Io.show(Either.isRight(closed(address)))}")
+    Io.println("closed: \{Either.isRight(closed(address))}")
 }
 ```
 

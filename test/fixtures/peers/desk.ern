@@ -202,14 +202,14 @@ fn restarted(counter : Address(Counter.Msg)) : Unit receiving Msg = {
     // host gives the dial up
     let sent = Clock.monotonic();
     send(counter, Counter.Add(1));
-    Io.println("send at once: \{Io.show(Clock.monotonic() - sent < Harness.dialMs())}");
+    Io.println("send at once: \{Clock.monotonic() - sent < Harness.dialMs()}");
     watched("out of reach", Process.fromAddress(counter));
     Io.println("now restart the store");
     let _ = Io.readLine();
     let limit = Harness.waitMs();
     let called = Clock.monotonic();
     let answer = Address.call(counter, Counter.Get, limit);
-    Io.println("old call: \{Io.show(answer)} \{Io.show(Clock.monotonic() - called < limit)}");
+    Io.println("old call: \{Io.show(answer)} \{Clock.monotonic() - called < limit}");
     send(counter, Counter.Add(1));
     watched("old monitor", Process.fromAddress(counter));
     let fresh = Shared.found(Counter.service);
@@ -278,7 +278,7 @@ fn calls() : Unit receiving Msg = {
     let limit = Harness.waitMs();
     let started = Clock.monotonic();
     let crashed = Address.call(brittle, Calls.Crash, limit);
-    Io.println("restarted: \{Io.show(crashed)} \{Io.show(Clock.monotonic() - started < limit)}");
+    Io.println("restarted: \{Io.show(crashed)} \{Clock.monotonic() - started < limit}");
     faulted("restarted forever", fn() = {
         let _ = Address.callForever(brittle, Calls.Crash);
         Unit
@@ -486,7 +486,7 @@ fn reconnected() : Unit receiving Msg = {
 fn callSilent(silent : Address(Calls.Msg), limit : Int) : Unit = {
     let called = Clock.monotonic();
     let answer = Address.call(silent, Calls.Hold, limit);
-    Io.println("the call: \{Io.show(answer)} \{Io.show(Clock.monotonic() - called < limit)}")
+    Io.println("the call: \{Io.show(answer)} \{Clock.monotonic() - called < limit}")
 }
 
 // A compute on the store whose process tells the desk it runs and then
@@ -520,10 +520,10 @@ fn stoodThroughALoss() : Unit receiving Msg = {
     let taker = Shared.answered(Work.takerOn("store", limit));
     handToForeign("before", taker);
     lose(taker);
-    Io.println("alive after the loss: \{Io.show(heldAlive('before'))}");
+    Io.println("alive after the loss: \{heldAlive('before')}");
     Io.println("found after: \{started(Peer.find(Counter.service, limit))}");
     hold("again", taker);
-    Io.println("the same process: \{Io.show(held('again') == held('before'))}");
+    Io.println("the same process: \{held('again') == held('before')}");
     sentThrough("before", 2);
     let _ = Io.readLine();
     Io.println("lookouts once connected: \{lookoutsLeft(limit)}");
@@ -542,7 +542,7 @@ fn endedOutOfReach() : Unit receiving Msg = {
     let taker = Shared.answered(Work.mortalOn("store", Process.current(), limit));
     handToForeign("mortal", taker);
     lose(taker);
-    Io.println("alive after the loss: \{Io.show(heldAlive('mortal'))}");
+    Io.println("alive after the loss: \{heldAlive('mortal')}");
     Io.println("found after: \{started(Peer.find(Counter.service, limit))}");
     sayEnd("mortal", limit)
 }
@@ -763,7 +763,7 @@ fn restartedThere(limit : Int) : Unit receiving Msg = {
 fn callRestarted(held : Address(Retyped.Msg), limit : Int) : String = {
     let since = Clock.monotonic();
     let answer = Address.call(held, Retyped.Crash, limit);
-    "\{Io.show(answer)} \{Io.show(Clock.monotonic() - since < limit)}"
+    "\{Io.show(answer)} \{Clock.monotonic() - since < limit}"
 }
 
 // Report §8.4, §6.4, §8.7, Appendix E.21: the address of Q, a process the
@@ -795,7 +795,7 @@ fn givenBackFromTheStore() : Unit receiving Msg = {
     Io.println("answered through it: \{Io.show(isQ)}");
     holdRecorder("first", q);
     holdRecorder("again", back);
-    Io.println("given again, the same process: \{Io.show(held('again') == held('first'))}");
+    Io.println("given again, the same process: \{held('again') == held('first')}");
     monitor(Process.fromAddress(back), Died);
     sentThrough("again", 1);
     receive {

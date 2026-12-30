@@ -4,7 +4,13 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 ## 0.18.0, unreleased
 
-A program written for 0.17.2 whose modules stand in directories writes some of its names anew. A qualified name is now written whole, from the root, or through a `use`, wherever the module that writes it stands: §4.2. In `shop/cart.ern`, `Order.parse` no longer names the `parse` of `shop/order.ern` beside it. The module gains `use Shop.Order` at its head, or writes `Shop.Order.parse`. A `use`'s target is written whole too. `ern build` refuses each name and each `use` that names nothing, and its help says what to write. A source that 0.17.2 is to build too writes such a name whole, since 0.17.2 refuses a `use` of a module beside the one that writes it. A program whose modules all stand at the root changes no name.
+A program written for 0.17.2 writes its character literals anew and, where its modules stand in directories, some of its names.
+
+A character is now written after a `$`, `$a`, where it was `'a'`: §2.5. A space is `$ `, and the escapes are as before, `$\n`. A string stands between either quote, so `'a'` is now the string `"a"`. Where a `Char` is expected, `ern build` refuses it, with the help ``a character is written `$a` ``.
+
+Three changes of the character have no refusal to show them. Where nothing asks for a `Char`, `'a'` is taken as a string: `Io.show('a')` is `"a"`, and `['a', 'b']` is a list of strings. `Io.show` writes a `Char` as `$a`, so a doc example whose value holds one expects `// => $a`: Appendix E.1. `Json.errorText` writes `unexpected "<" at line 1, column 1`, where it wrote `'<'`: Appendix G.6.
+
+Where the modules stand in directories, a qualified name is now written whole, from the root, or through a `use`, wherever the module that writes it stands: §4.2. In `shop/cart.ern`, `Order.parse` no longer names the `parse` of `shop/order.ern` beside it. The module gains `use Shop.Order` at its head, or writes `Shop.Order.parse`. A `use`'s target is written whole too. `ern build` refuses each name and each `use` that names nothing, and its help says what to write. A source that 0.17.2 is to build too writes such a name whole, since 0.17.2 refuses a `use` of a module beside the one that writes it. A program whose modules all stand at the root changes no name.
 
 Two changes of the names have no refusal to show them. The first takes two modules of one last segment, one of them at the root or a library's. `Json.parse` in a module beside `shop/json.ern` named that file's `parse`, and now names the library's. Where the types fit, nothing is reported: §4.2. The second is a module that a program names in a `use` alone, with no name under it. It is no longer taken, so its top-level bindings are not evaluated: §11.1.
 
@@ -16,6 +22,9 @@ What changed:
 
 ### The language and the report
 
+- A hole holding any expression, `"took \{micros / 1000} ms"` or `"fields: \{String.join(fields, ', ')}"`, where it held a name or a field alone. A string in a hole takes the quote that the string around it does not, and a hole holds no comment: §2.5.
+- A string written between single quotes as between double quotes, `'say "hi"'`, with the same escapes and holes: §2.5.
+- A character written `$a`, where it was written `'a'`: §2.5.
 - A qualified name's first segment naming what a `use` of the module gives, or else a namespace at the root, whatever directory the module stands in. It was looked up under the module, then beside it, then beside each namespace around it, and last at the root. So a module added nearer took a name over, and beside `shop/json.ern` no name reached the library `Json`. No module added elsewhere now changes which namespace a name means: §4.2.
 - A `use`'s target written whole, from the root: `use Shop.Cart.Item` in `shop/order.ern`, where `use Cart.Item` was accepted: §4.2.
 - A `use` of a module beside the one that writes it accepted, `use Shop.Order` in `shop/cart.ern`, and one of the module itself. Each was refused, ``a `use` of Shop.Order shortens nothing``: §4.2.
@@ -34,6 +43,8 @@ What changed:
 - `Tab` in the shell completing a name in every form an input takes, whole and through each `use`, where it completed a name under a `use` in one form alone. After `use` it completes the modules of two segments or more, where it offered types: §11.2.
 - A string or a character literal in a segment that is no `utf` segment helped with ``write `"HTTP/":utf8` ``, and a computed `String` in a segment with ``write `String.toUtf8(name):bytes` ``. Both had no help: §11.5.
 - An integer literal that is the cause of an `Int` against a `Float` named in the help, wherever in the definition it stands, alone or in a tuple. For `List.foldLeft(items, 0, fn(sum, item) = sum + item.price)` it is ``help: `0` fixes the type as Int: write `0.0` ``, where there was no help, or `Int.toFloat(...)`, which mended nothing. It is named only where no `Float` then stands where the definition needs an `Int`: §11.5.
+- A string of one character where a `Char` is expected helped with ``a character is written `$7` ``, inside a list, a tuple, a constructor or a pattern too: §11.5.
+- `Tab` and `Shift-Tab` in the shell reading an unfinished hole as they read an input outside a string: §11.2.
 - A list whose rows each leave a type open, as `None` and `[]` do, checked in time that grows with the rows, 10,000 in 0.07 s, where it took 3.5 s: §3.3.
 
 ### Tests
@@ -58,6 +69,7 @@ What changed:
 
 ### The guides
 
+- When a value is written in its hole and when it is bound first, and which quote a string takes: `guide/style.md`.
 - The wait for a process's answer or its end standing in a process of its own, by `Process.run`. In the caller's mailbox a late message could be taken for the next process's: `guide/language.md`.
 
 ## 0.17.2, 2026-12-29
