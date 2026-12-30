@@ -90,7 +90,7 @@ E.27 says of a spawn whose time ran out or whose connection was lost: "where the
 
 The end of that sentence becomes:
 
-> where the connection was lost, a process of `spawn` runs on, and the spawner holds no address of it. A process of `spawnMonitored` runs `f` only after the spawner has its monitor: where the spawn fails, `f` has not run, and a process that started ends.
+> where the connection was lost, a process of `spawn` may run on, and the spawner holds no address of it. A process of `spawnMonitored` runs `f` only after the spawner has its monitor: where the spawn fails, `f` has not run, and a process that started ends.
 
 `src/stdlib/peer.ern` says of `spawnMonitored` "As `spawn`", and of `spawn` that "the process runs on" where the connection was lost. The doc comment of `spawnMonitored` gains that a spawn that fails has not run `f`. The guide's §8.1 gains one sentence where it teaches `Peer.spawnMonitored`: a monitored spawn that fails has not run its function, so the caller may spawn again.
 
@@ -102,7 +102,9 @@ The second sentence is a new promise, decided with the user on 2026-12-30. For i
 
 Against it: the report then promises the hold, where it promised only the monitor. The host's own monitored spawn runs its function at once, so a runtime that took the host's could not keep the promise.
 
-The narrower sentence, "it may run on, and the spawner holds no address of it", is not taken.
+The narrower sentence for both, "it may run on, and the spawner holds no address of it", is not taken.
+
+"May run on" replaced "runs on" as the piece was built. A spawner's own watch can end its wait at the loss before its node has read an answer that had arrived. The node then finds no one waiting, and kills the process.
 
 **The tests**, on two nodes. The function's first act tells a process on the peer that it has begun.
 
@@ -221,6 +223,7 @@ Each piece is a commit of its own.
 
 - Piece 4: E.27 promises that a failed monitored spawn has not run `f`, in the sentence above.
 - Piece 2: the example's function is `move`, and its line is `Upgrade sent to 1`.
+- Piece 4, as it was built: a process of `spawn` "may run on" where the connection was lost.
 
 - It is item 446 of the plan, in Milestone 0.18.0, built after items 444 and 445 and before feedback 387 to 391.
 
