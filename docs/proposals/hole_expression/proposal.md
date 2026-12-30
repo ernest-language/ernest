@@ -177,7 +177,6 @@ One sentence is advice that no test can hold: a `let` read once, in a hole, is w
 - It breaks every program that holds a character literal. One case is silent (*Compatibility*).
 - To the reader who knows Erlang, `'foo'` is an atom, and to the one who knows OCaml, `'a'` is a character.
 - `$ `, a space, ends in a character that cannot be seen, and `$)` and `$"` hold a bracket and a quote that close and open nothing.
-- `Json.errorText` shows a `Char` to a program's user, and would read `unexpected $< at line 1` unless it writes the character another way (*What changes where*).
 - `ern format` does not lay out a hole. `\{a+b}` and `\{a + b}` both stand, and a field given by its own name in a hole is not written as a pun.
 - The editor and the site color a call in a hole as text.
 - A line cannot break inside a hole, so a long expression in one makes a long line, or is bound first.
@@ -298,7 +297,7 @@ No entry of the log decides the character literal's form or the string's quote. 
   - §11.5: the texts and helps of *Errors*, and the sentence on a reserved word in a hole, which goes.
   - §11.6: one sentence, that a hole and a string's quotes are written as they were written.
   - Appendix E.1: what `Io.show` writes of a `Char`.
-  - Appendix G.6: `Json.errorText` writes a character as `Io.show` writes a `Char`, `unexpected '<'`, and needs another form for a reader who is no programmer (*What waits for the user*). No other message of the report shows a `Char`.
+  - Appendix G.6: `Json.errorText` writes a character as `Io.show` writes a `Char`, `unexpected '<'`. It writes it as `Io.show` writes the string of it, `unexpected "<"`, since its reader is no programmer. No other message of the report shows a `Char`.
   - Every example in the report that writes a character literal.
   - Appendix F's *hole*, and Appendix H's sentence, where a hole is its expression.
   - Appendix A's `Primary` and Appendix I stand as they are.
@@ -325,10 +324,10 @@ The changed sentences of §2.5 get one cold reading before any code is written.
 - `ern format` writes a hole as written, and the Emacs mode leaves an interpolation a string.
 - A string takes either quote, and a character is written `$a`.
 - A space is `$ `, as recommended: what stood between the quotes stands after the `$`, with no exception and no new escape.
+- `Json.errorText` writes a character as `Io.show` writes the string of it, `unexpected "<" at line 1, column 1`, as recommended. The member's name beside it is written so already, and the sender's controls stay escaped.
 
 **Open.** Each is recommended as the proposal has it, and is put one at a time.
 
-1. **`Json.errorText`'s character.** Recommended: the character is written as `Io.show` writes the string of it, `unexpected "<" at line 1, column 1`. The member's name beside it is written so already, `the member "port" named again`, and the sender's controls stay escaped. It is the one message of the report that shows a `Char` to a program's user.
-2. **The errors' texts**, the rows of *Errors*.
-3. **When.** Recommended for 0.18.0, which already breaks source for absolute namespaces: ernest-httpd and ernest-libsodium rewrite their sources at their first release on it, and would rewrite once and not twice. The cost is the build and the sweep before the release's review.
-4. **That it enters.**
+1. **The errors' texts**, the rows of *Errors*.
+2. **When.** Recommended for 0.18.0, which already breaks source for absolute namespaces: ernest-httpd and ernest-libsodium rewrite their sources at their first release on it, and would rewrite once and not twice. The cost is the build and the sweep before the release's review.
+3. **That it enters.**
