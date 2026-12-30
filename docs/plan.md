@@ -66,6 +66,21 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
 - **443. A hole takes an expression, and a string either quote** (feedback 386). Built (the
   log's *A Hole Takes an Expression, Decided*, and its builds, the last *The Documents Say the
   Hole*).
+- **444. A constant has no place in the order of initialization.** A binding that names a
+  constant declared after it is evaluated late, `b a` where §4.6 and §8.5 give `a b`. The
+  checker leaves the constants out of the order, and §8.5 states the order and which fault is
+  reported. The proposal is `docs/proposals/initialization_order/` (the log's *Three Items From
+  Two Reviews of the Report*). To build.
+- **445. The unit that answers a peer after a reload that faults.** A node refuses a peer
+  `NotLoaded` where an older unit holds the definition with its value, against §11.2. The code
+  table tries the older units, and §11.2 loses "as the session does". The proposal is
+  `docs/proposals/answering_unit/` (the same entry). To build, after 444.
+- **446. Sentences that promise more than the runtime does.** E.27, E.28, §6.6, §6.9 and §6.10
+  say what the runtime does of a lost spawn, a failed load, `Code.running`, a call through a
+  node that is lost and a restart that a sibling's fault asks for. E.27 gains the promise that a
+  failed monitored spawn has not run its function. The example of a move has `move` and prints
+  what it sent. The proposal is `docs/proposals/narrower_promises/` (the same entry). To build,
+  after 445, and before entries 387 to 391 of the language feedback are taken up.
 
 ## Milestone 0.19.0 (the map's square, a socket's sending side)
 
