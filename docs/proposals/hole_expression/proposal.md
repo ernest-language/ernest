@@ -325,9 +325,9 @@ The changed sentences of §2.5 get one cold reading before any code is written.
 - A string takes either quote, and a character is written `$a`.
 - A space is `$ `, as recommended: what stood between the quotes stands after the `$`, with no exception and no new escape.
 - `Json.errorText` writes a character as `Io.show` writes the string of it, `unexpected "<" at line 1, column 1`, as recommended. The member's name beside it is written so already, and the sender's controls stay escaped.
+- The errors' texts and helps, as *Errors* has them.
 
 **Open.** Each is recommended as the proposal has it, and is put one at a time.
 
-1. **The errors' texts**, the rows of *Errors*.
-2. **When.** Recommended for 0.18.0, which already breaks source for absolute namespaces: ernest-httpd and ernest-libsodium rewrite their sources at their first release on it, and would rewrite once and not twice. The cost is the build and the sweep before the release's review.
-3. **That it enters.**
+1. **When.** Recommended for 0.18.0, as its last item before the release's review. 0.18.0 already breaks source for absolute namespaces: ernest-httpd and ernest-libsodium rewrite their sources at their first release on it, and would rewrite once and not twice. The cost is that 0.18.0, whose other items are all built, waits for this build and its sweep. In 0.19.0 every project that writes a character literal releases a second time for it.
+2. **That it enters.**
