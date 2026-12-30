@@ -21,7 +21,7 @@ Makefile           the build and the tests' targets
 LICENSE, THIRD_PARTY_LICENSES  the license, and the third-party code's
 ACKNOWLEDGMENTS.md the people Ernest stands on
 CHANGES.md         each release's note, newest first
-CONTRIBUTING.md    that Ernest takes no contributions before 1.0
+CONTRIBUTING.md    that Ernest takes no pull requests, and what an issue is for
 SECURITY.md        how to report a security hole
 report/            the report (normative), in five files: language.md, §0 to §9 and
                    Appendices A, B and F; runtime.md, §10, §12 and Appendices C and H;

@@ -39,4 +39,4 @@ The project's own documents: what each file and directory here is, the READMEs t
 - **[`site/README.md`](../site/README.md)** and **[`site/templates/README.md`](../site/templates/README.md)**: the website's own files, and the tokens each template binds.
 - **[`site/deploy/README.md`](../site/deploy/README.md)**: ernest-lang.org's deployment, the operator's steps from a bare machine to the smoke test, beside the files they install.
 - **[`README.md`](../README.md)**, **[`CLAUDE.md`](../CLAUDE.md)** and **[`ACKNOWLEDGMENTS.md`](../ACKNOWLEDGMENTS.md)**: what Ernest is and where to begin, the working rules, and the people Ernest stands on.
-- **[`CHANGES.md`](../CHANGES.md)**, **[`CONTRIBUTING.md`](../CONTRIBUTING.md)** and **[`SECURITY.md`](../SECURITY.md)**: each release's note, that no contribution is taken before 1.0, and how to report a security hole.
+- **[`CHANGES.md`](../CHANGES.md)**, **[`CONTRIBUTING.md`](../CONTRIBUTING.md)** and **[`SECURITY.md`](../SECURITY.md)**: each release's note, that no pull request is taken and what an issue is for, and how to report a security hole.

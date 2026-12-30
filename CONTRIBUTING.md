@@ -1,6 +1,6 @@
 # Contributing
 
-Ernest takes no contributions before 1.0: no pull requests and no patches.
+Ernest takes no pull requests and no patches. A defect is mended here, from the issue that shows it.
 
 What helps is a defect found. Open an issue at https://github.com/ernest-language/ernest/issues with the program or the commands that show it, what Ernest did, and what you expected; where the report states the rule it breaks, name the section.
 

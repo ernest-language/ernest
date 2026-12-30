@@ -76,8 +76,8 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   Two Reviews of the Report* and *The Report Promises What the Runtime Does*).
 - **447. A peer's lambda that a node refused once.** Built (the log's *A Refused Lambda Is Linked
   Anew*).
-- **448. Whether Ernest takes contributions from 1.0.0 on.** `CONTRIBUTING.md` takes none before
-  1.0, and says nothing of after. To decide with the user before the release.
+- **448. Whether Ernest takes contributions from 1.0.0 on.** It takes no pull requests (the log's
+  *Ernest Takes No Pull Requests*).
 
 ## Milestone 1.1.0 (the map's square, a socket's sending side)
 
