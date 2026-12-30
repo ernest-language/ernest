@@ -179,7 +179,7 @@ export foreign fn toString(float : Float) : String =
 /// // => #("0.12", "1.4", "10000000000000000.0", "0.00")
 /// ```
 ///
-/// since 0.18.0
+/// since 1.0.0
 export fn toStringDecimals(float : Float, count : Int) : String = {
     // No Float has a digit other than 0 past the 1074th after the point.
     let exactCount = Int.min(count, 1074);

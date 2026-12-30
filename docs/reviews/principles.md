@@ -45,7 +45,7 @@ Every reader runs as [`full.md`](full.md)'s *The models* says, none of them a re
 - The decisions are taken with the user one at a time, in prose, in two rounds. First come the sentences, since they are the measure: P's and L's proposals are compared, one both make being the strongest, and each is accepted into §0 or E.0 or refused. A sentence enters §0 only where it would stand whatever forms the language has. One that names a form, lists cases or states an exception is its section's rule or the log's verdict on the family (the log's *§0 Cut to Its Measure*).
 
   Then comes each family, under the principles as they then read. A rule goes only where the smallest program that shows it reads better without it, never for being a rule (principle 1). It never goes where a program under `examples/` or one a newcomer wrote gets harder without it.
-- A family decided is closed: the log records the principle that decided it, and it is not reopened before 1.0 but by a program that shows a case the decision did not.
+- A family decided is closed: the log records the principle that decided it, and it is not reopened but by a program that shows a case the decision did not.
 
 ## Its cost
 

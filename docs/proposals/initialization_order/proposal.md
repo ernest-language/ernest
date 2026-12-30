@@ -14,7 +14,7 @@ This prints `b`, then `a`. §4.6 says that a constant "is not evaluated: it has 
 
 The proposal takes the constants out of the order. It also has §8.5 state the order, which its sentence leaves open today, and correct a sentence on faults that the declared order made false.
 
-A review of the report at `640d203a` found the three. The programs below were built and run at `19b361b7`. It is item 444 of the plan, in Milestone 0.18.0.
+A review of the report at `640d203a` found the three. The programs below were built and run at `19b361b7`. It is item 444 of the plan, in Milestone 1.0.0.
 
 ## The problem
 
@@ -146,4 +146,4 @@ A program whose effects at top level stand around a constant declared after its 
 
 **Decided with the user, 2026-12-30:**
 
-- It is item 444 of the plan, in Milestone 0.18.0, built before feedback 387 to 391.
+- It is item 444 of the plan, in Milestone 1.0.0, built before feedback 387 to 391.

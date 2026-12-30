@@ -1,6 +1,6 @@
 # Ernest Report: The Toolchain
 
-For Ernest 0.18.0.
+For Ernest 1.0.0.
 
 This file holds the report's §11 and Appendix I, but for §11.2's parts from **The shell** to **Signatures**, **Startup and history** and **The attached shell**, which are in [`shell.md`](shell.md). §0 to §9 and Appendices A, B and F are in [`language.md`](language.md), §10, §12 and Appendices C and H in [`runtime.md`](runtime.md), and Appendices D, E and G in [`library.md`](library.md). The five files are one report. It is normative, but Appendix G is informative apart from its list of libraries, and where a gloss of Appendix F and the section it names differ, the section holds. Where the prose and Appendix A differ, Appendix A holds; where Appendix A is ambiguous, §0 decides.
 
@@ -923,7 +923,7 @@ The load path of a named package's build is the standard library, the builds of 
 
 A module of a package that does not compile fails as §11.1 says: a module that depends on it, of a named package or of the root package, is not compiled, and every failure is reported.
 
-**Versions.** A version of a package from 1.0.0 on keeps every name that a version from 1.0.0 on before it exports, at its type and with what it does. A version that does not is a version of a package of another name. A version before 1.0.0 promises nothing. No job checks the promise.
+**Versions.** A version of a package from 1.0.0 on keeps every name that a version from 1.0.0 on before it exports, at its type and with what it does. A version that does not is a version of a package of another name. A version before 1.0.0 promises nothing. A program's version promises what the program's own documents say, and nothing of the names its modules export. No job checks the promise.
 
 **`ern unpack`.** `ern unpack [--verbose]` takes no argument and reads no network. It says nothing but its refusals, a link it removed (below) and, under `--verbose`, a line on standard error for each named package: `unpacked lib/leaf-1.2.0.tar.gz as lib/leaf` for one it unpacked, and `lib/epx stands at 0.2.1` for one that stood at its entry's version. For each named package that does not stand under `lib` at its entry's version, by its `VERSION`, it unpacks the package's archive there, in the manifest's order.
 

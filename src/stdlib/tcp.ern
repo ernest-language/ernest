@@ -1088,6 +1088,6 @@ foreign fn strictAddress(text : String) : Option(Bytes) =
 /// // => Some("2001:db8::1")
 /// ```
 ///
-/// since 0.18.0
+/// since 1.0.0
 export foreign fn ipAddressText(bytes : Bytes) : Option(String) =
     "ern_tcp:address_text/1"

@@ -4,7 +4,7 @@ A node holds one definition in several units after reloads. §11.2 says that a p
 
 The proposal has the node try the older units, as §11.2 says. It takes four words out of §11.2 that the fix makes false.
 
-A review of the report at `640d203a` found it by reading. A probe shows it, run again at `19b361b7`. It is item 445 of the plan, in Milestone 0.18.0.
+A review of the report at `640d203a` found it by reading. A probe shows it, run again at `19b361b7`. It is item 445 of the plan, in Milestone 1.0.0.
 
 ## The problem
 
@@ -119,4 +119,4 @@ The probe is kept under the project directory's `probes/review_0180/reload/`. It
 
 - §11.2's first two sentences name one test in one wording, as *The report* has them.
 
-- It is item 445 of the plan, in Milestone 0.18.0, built after item 444 and before feedback 387 to 391.
+- It is item 445 of the plan, in Milestone 1.0.0, built after item 444 and before feedback 387 to 391.

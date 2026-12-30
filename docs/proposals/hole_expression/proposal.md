@@ -6,7 +6,7 @@ A hole holds any expression: `"took \{micros / 1000} ms"`. The string around it 
 "\{count} rows:\n\{String.join(rows, '\n')}"
 ```
 
-This replaces §2.5's hole, which holds the name of a value or a field selected from one, and §2.5's character literal, `'a'`. It answers entry 386 of [`language_feedback.md`](../../language_feedback.md). The form was asked for as a proposal on 2026-12-30 and decided with the user, question by question, the same day. It is item 443 of the plan, in Milestone 0.18.0. *What is decided, and what is next* lists the decisions and what stands before the build.
+This replaces §2.5's hole, which holds the name of a value or a field selected from one, and §2.5's character literal, `'a'`. It answers entry 386 of [`language_feedback.md`](../../language_feedback.md). The form was asked for as a proposal on 2026-12-30 and decided with the user, question by question, the same day. It is item 443 of the plan, in Milestone 1.0.0. *What is decided, and what is next* lists the decisions and what stands before the build.
 
 ## The problem
 
@@ -397,7 +397,7 @@ Its sentence on §5.2's message gains ``for a hole's expression `so the string i
 
 **Decided with the user, 2026-12-30:**
 
-- The form enters, in Milestone 0.18.0, as item 443 of the plan. 0.18.0 already breaks source for absolute namespaces, so a project rewrites once.
+- The form enters, in Milestone 1.0.0, as item 443 of the plan. That release already breaks source for absolute namespaces, so a project rewrites once.
 - The style rule: every chain that holds a string between double quotes becomes one interpolation.
 - `ern format` writes a hole as written, and the Emacs mode leaves an interpolation a string.
 - A string takes either quote, and a character is written `$a`.

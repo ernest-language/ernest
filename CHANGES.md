@@ -2,7 +2,9 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
-## 0.18.0, unreleased
+## 1.0.0, unreleased
+
+From this release on, a release that refuses a program the last one accepted, or changes what it does, steps the major number. The next release that does is 2.0.0.
 
 A program written for 0.17.2 writes its character literals anew and, where its modules stand in directories, some of its names.
 
@@ -37,6 +39,7 @@ What changed:
 - A string literal in a `utf` segment of a bitstring, standing for its characters. `<<"HTTP/":utf8, rest:bytes>>` matches a value that begins with the five bytes of `HTTP/`, and `<<"HTTP/":utf8, version:bytes>>` builds one, where a program wrote a segment for each character: §5.11.
 - A top-level binding waiting for no constant that it names, since a constant has its value from the program's start. `let a = Io.println(c)`, `let b = Io.println("b")` and `let c = "a"` print `a`, then `b`, where they printed `b`, then `a`. The report now states the order whole: a module evaluates next the first declared of the bindings whose dependencies all have their values. So of two bindings of one module that fault, the first in that order is reported, which the report left open: §8.5.
 - A promise that a `Peer.spawnMonitored` that fails has not run its function, so that a program may spawn again and run it once. The runtime kept it before, and the report did not say it: Appendix E.27.
+- The version of a program from 1.0.0 on promising what its own documents say, and nothing of the names its modules export. The report held a program to a library's promise, to keep every name: §11.9.
 
 ### The compiler and the shell
 

@@ -16213,10 +16213,10 @@ later_release() ->
 earlier_release() ->
     earlier_than(element(1, running_release())).
 
-%% A release before the release Release.
+%% A release before the release Release, one with a release before it too.
 earlier_than(Release) ->
     case ern_release:release(Release) of
-        {Major, 0, _} -> lists:flatten(io_lib:format("~B.0.0", [Major - 1]));
+        {Major, 0, _} -> lists:flatten(io_lib:format("~B.9.0", [Major - 1]));
         {Major, Minor, _} -> lists:flatten(io_lib:format("~B.~B.0", [Major, Minor - 1]))
     end.
 

@@ -12,9 +12,11 @@ What a release runs to be ready, and nothing else. Between releases an item clos
   - S as step 3 has it;
   - W over what changed in what it measures.
 
-**A minor** runs step 3's reader of the known issues whatever else its review runs, the patch rule's steps among them (the log's *The Known Issues Read at Each Minor*).
+**The number.** A release that refuses a program the last one accepted, or changes what it does, steps the major number. A defect mended to do as the report says does not. A release that only adds is a minor. A new module of the standard library is no addition here, since it takes its name from programs (§4.2), and neither is a new constructor of a type that programs match. A patch changes nothing the floor rests on (§12.5). The plan's milestone names the number, and an item that breaks a program makes the milestone the next major as it enters (the log's *0.18.0 Is Released as 1.0.0*).
 
-**A minor's review starts with [`language_feedback.md`](../language_feedback.md) empty.** Each entry is decided before it, one at a time with the user: a report change, an item, a line of the known issues or a drop. What a decision builds in the release is built before the review too, which reads it. An entry that the review adds is decided with its findings, before the tag. A patch decides none (the log's *The Language Feedback Is Decided Before a Minor's Review*).
+**A minor or a major** runs step 3's reader of the known issues whatever else its review runs, the patch rule's steps among them (the log's *The Known Issues Read at Each Minor*).
+
+**Its review starts with [`language_feedback.md`](../language_feedback.md) empty.** Each entry is decided before it, one at a time with the user: a report change, an item, a line of the known issues or a drop. What a decision builds in the release is built before the review too, which reads it. An entry that the review adds is decided with its findings, before the tag. A patch decides none (the log's *The Language Feedback Is Decided Before a Minor's Review*).
 
 Where no bench runs, neither does `make bench-release`: the minor's release run stays the reference, and the figure in `guide/why.md` stands.
 
@@ -69,7 +71,7 @@ Where no bench runs, neither does `make bench-release`: the minor's release run 
    The section restates no change, and its date stands in its heading and nowhere else. It says:
    - what the release is, in words, naming no milestone, review or log entry, since a reader of the notes is a user;
    - what a program written for the previous release changes, which is the reader's next step and no history;
-   - that until 1.0 a release may refuse a program the previous release accepted, and that the release's report is what holds;
+   - where the major number stepped, that it did because a program written for the previous release changes, and that the release's report is what holds;
    - the report's diff between the last release's tag and this one's, `git diff v0.2.0 v0.3.0 -- report/` for 0.3.0;
    - and what changed, one line a change naming the report's section or Appendix E's entry where it is read, and nothing else.
 6. **OTP's release notes and the issues' states**, read beside the checks, before the findings are made. The notes of each OTP release since the last review, and each issue's state on OTP's tracker, are read against the issue numbers in [`otp_bugs.md`](../otp_bugs.md).

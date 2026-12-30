@@ -344,7 +344,7 @@ export foreign fn peer(process : Process) : Option(String) =
 ///
 /// `run`, for a process whose value the caller waits for.
 ///
-/// since 0.18.0
+/// since 1.0.0
 export fn spawnOwned(f : () -> Unit receiving m) : Address(m) =
     spawnOwnedAt(f, callerSite())
 

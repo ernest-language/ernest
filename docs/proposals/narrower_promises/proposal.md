@@ -2,7 +2,7 @@
 
 Five sentences of the report say more than the runtime does, or are silent where a program meets the difference. Each is answered by a narrower promise, and no code of the runtime changes. One of them, on a lost spawn, also gains a promise that the runtime keeps already. The example of a move to new code prints more than it knows, and takes the same correction. Two findings change no rule: a monitor has no handle, and `Process.run` can miss a restart.
 
-Two reviews of the report at `640d203a` found them. Each was read against the code and the log at `19b361b7`. One sentence, of a lost spawn, promises something new. It is item 446 of the plan, in Milestone 0.18.0. *What is decided, and what is next* lists the decisions.
+Two reviews of the report at `640d203a` found them. Each was read against the code and the log at `19b361b7`. One sentence, of a lost spawn, promises something new. It is item 446 of the plan, in Milestone 1.0.0. *What is decided, and what is next* lists the decisions.
 
 | Piece | The report | Beside it |
 |---|---|---|
@@ -225,6 +225,6 @@ Each piece is a commit of its own.
 - Piece 2: the example's function is `move`, and its line is `Upgrade sent to 1`.
 - Piece 4, as it was built: a process of `spawn` "may run on" where the connection was lost.
 
-- It is item 446 of the plan, in Milestone 0.18.0, built after items 444 and 445 and before feedback 387 to 391.
+- It is item 446 of the plan, in Milestone 1.0.0, built after items 444 and 445 and before feedback 387 to 391.
 
 **Before its sentence is written:** piece 5's test.

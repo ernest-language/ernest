@@ -368,7 +368,7 @@ make install    # install under PREFIX, /usr/local by default, within DESTDIR if
 make uninstall  # remove the installation under the same PREFIX and DESTDIR
 make release    # write the release archive, build/release/ern-VERSION.tar.gz, which says its
                 # commit after the version where the checkout is not at the release's tag
-make site TAG=v0.x.y
+make site TAG=vx.y.z
                 # write the website into build/site/ from the release TAG names: the tag
                 # exported into build/site-source/, the toolchain and its pages built
                 # there by make doc, the packages' archives HEAD's site/package.conf names

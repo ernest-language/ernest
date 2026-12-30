@@ -189,7 +189,7 @@ export type Alignment =
 /// // => [Markdown.Located(line = 1, block = Markdown.Rule, within = [Markdown.InQuote])]
 /// ```
 ///
-/// since 0.18.0
+/// since 1.0.0
 export type Located = Located(
     /// The number of the block's first line, counted from 1.
     line : Int,
@@ -208,7 +208,7 @@ export type Located = Located(
 /// // => [[Markdown.InItem], [Markdown.InItem, Markdown.InQuote]]
 /// ```
 ///
-/// since 0.18.0
+/// since 1.0.0
 export type Container =
     /// A block quote.
     InQuote

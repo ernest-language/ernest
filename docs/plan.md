@@ -23,9 +23,11 @@ entry that decided it; how it came to be is the log's.
 ## Where we are
 
 **Ernest 0.17.2 is the last release**, of 2026-12-29, a patch of 0.17.1, and the checkout works
-toward 0.18.0. The tag is `v0.17.2` at `45935b1d`, published on GitHub with its archive (the
-log's *Ernest 0.17.2*). Ernest stays at 0.x, with no promise of stability, and 1.0 has no date
-(the log's *Ernest Stays at 0.x*).
+toward 1.0.0. The tag is `v0.17.2` at `45935b1d`, published on GitHub with its archive (the
+log's *Ernest 0.17.2*). From 1.0.0 on, a release that breaks a program steps the major number (the
+log's *0.18.0 Is Released as 1.0.0*). ernest-template and ernest-httpd step to 1.0.0 at their first
+releases on it, and the four libraries stay at 0.x, each until its names have settled (the same
+entry).
 
 ernest-lang.org shows 0.17.2's site and runs 0.17.2 in the visitor's shell since 2026-12-29. Its
 server is ernest-httpd 0.8.0 on Ernest 0.17.2 since the same day (the log's *Ernest 0.17.2*, *The
@@ -33,7 +35,7 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
 
 ---
 
-## Milestone 0.18.0 (a block's place, a program's exit, an owned process)
+## Milestone 1.0.0 (a block's place, a program's exit, an owned process)
 
 - **393. `Markdown` says what a block stands in** (#151). Built (the log's *What a Block Stands In*).
 - **406. A string in a bitstring** (#166). Built (the log's *A String in a Bitstring*).
@@ -59,7 +61,7 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   Is the Cause*).
 - **441. Absolute namespaces.** Built (the log's *Absolute Namespaces, Decided*, and its five
   builds, the last *The Documents Follow the Names*). ernest-httpd and ernest-libsodium add their
-  `use` lines by the compiler's helps, each at its first release on 0.18.0, which it then needs,
+  `use` lines by the compiler's helps, each at its first release on 1.0.0, which it then needs,
   since 0.17.2 refuses such a `use`.
 - **442. The guide's wait for an answer or an end** (#200). Built (the log's *A Wait in a Process of
   Its Own*).
@@ -81,8 +83,10 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   the next spawn then links it anew. The report is silent on it and gains its sentence first (the
   log's *An Older Version Answers a Peer*). To build, before entries 387 to 391 of the language
   feedback are taken up.
+- **448. Whether Ernest takes contributions from 1.0.0 on.** `CONTRIBUTING.md` takes none before
+  1.0, and says nothing of after. To decide with the user before the release.
 
-## Milestone 0.19.0 (the map's square, a socket's sending side)
+## Milestone 1.1.0 (the map's square, a socket's sending side)
 
 - **167. The map's square** (the log's *The Raise's Walk Reported* and *The Sentence Alone
   for the Square*). A raise reads a recursion beneath it whole, OTP's defect
@@ -102,6 +106,6 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
 - **409. A function that ends a socket's sending side** (#170). RFC 9112, section 9.6 has a server
   close in stages, its sending side first. Over TCP the host does it. Over TLS its
   `ssl:shutdown(Socket, write)` sends no `close_notify`, so the far end reads a connection cut
-  short (`docs/otp_bugs.md`, report 31, erlang/otp#12302, open). Moved from 0.18.0 with the user,
+  short (`docs/otp_bugs.md`, report 31, erlang/otp#12302, open). Moved from 1.0.0 with the user,
   2026-12-29, since it waits for a release of OTP that sends the record. Once Ernest requires one,
   `Tcp` gains the function.

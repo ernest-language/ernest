@@ -37,7 +37,7 @@ A `Reply(Int)` carries one answer, an `Int`, back to the process that asked, and
 
 ```console
 $ ern shell --config-dir a
-Ernest 0.18.0, session 1. :help for help.
+Ernest 1.0.0, session 1. :help for help.
 > :load Counter
 Counter, compiled from counter.ern
 > let far <- Peer.spawn("foo", fn() = Counter.count(0), 5000)
@@ -94,7 +94,7 @@ Read the tour first, then the guide.
 
 ## Where it stands
 
-Ernest is young. The [releases page](https://github.com/ernest-language/ernest/releases) names the latest release, and until 1.0 a release may refuse a program that the previous release accepted. What is known to be wrong or missing is [listed](docs/known_issues.md).
+Ernest is young. The [releases page](https://github.com/ernest-language/ernest/releases) names the latest release, and the report says what a program does. From 1.0.0 on, a release that refuses a program the last one accepted, or changes what it does, steps the major number. A defect mended to do as the report says does not. What is known to be wrong or missing is [listed](docs/known_issues.md).
 
 ## Installing
 

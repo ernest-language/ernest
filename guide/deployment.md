@@ -308,7 +308,7 @@ The rows are a selection. Report §12.5, *What it says*, and §12.7 name every l
 ```
 $ ern shell --config-dir ops --attach b
 the peer b connected
-Ernest 0.18.0, session 1. :help for help.
+Ernest 1.0.0, session 1. :help for help.
 > :processes
 Counter.serve receiving in Counter.count:37, 2904 bytes
 > List.map(Process.live(), Process.status)
@@ -361,7 +361,7 @@ Nodes of different builds of a program connect, as long as they stand on one flo
 
 A definition's hash covers the hashes of the definitions it uses, so a fix to one function changes its hash and the hashes of the functions that use it. Only the definitions whose hashes changed cross to a node that runs the old build. Two versions of a type are two types, and a service offered at one is not found at the other, which `Io.OtherType` says (section 3.1, report Appendix H).
 
-Nodes on two floors never connect (section 2.2). A fleet moves to a new minor release of `ern`, or a new major release of OTP, in one of two ways. Either every node is stopped and started again on the new floor, or a second fleet starts beside the first, with directories of its own. Finds and placements then go to the second fleet, and the first fleet is stopped once nothing needs it.
+Nodes on two floors never connect (section 2.2). A fleet moves to a new minor or major release of `ern`, or a new major release of OTP, in one of two ways. Either every node is stopped and started again on the new floor, or a second fleet starts beside the first, with directories of its own. Finds and placements then go to the second fleet, and the first fleet is stopped once nothing needs it.
 
 Where `ern build` writes a new build into the directory that holds the running node's `.erc`, the build reaches the node at its next start and not before. Code reaches a running node from disk through `Code.load` (the language guide's §8.4), or through `:load` at a shell attached to the node. `:load` takes the node's own compiled form where the node's load path holds one (section 6.2). Put each build in a directory of its own, outside every other build's root, and point the service manager's unit at the one meant. A node refuses to start where its program's root holds an `.erc` of another namespace (section 1.3).
 
@@ -380,7 +380,7 @@ The example `examples/upgrade/` is one module, `Counter`, in two builds. The fir
 ```
 $ ern shell --config-dir ops --attach b --source-root upgrade/v2
 the peer b connected
-Ernest 0.18.0, session 1. :help for help.
+Ernest 1.0.0, session 1. :help for help.
 > :reload
 Counter, compiled again
 > Counter.move()
@@ -494,7 +494,7 @@ Each says the address and the port it listens on, `listening on 127.0.0.1:8655` 
 ```
 $ ern shell --config-dir ops --attach b
 the peer b connected
-Ernest 0.18.0, session 1. :help for help.
+Ernest 1.0.0, session 1. :help for help.
 > :processes
 Counter.serve receiving in Counter.count:37, 2904 bytes
 ```
