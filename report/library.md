@@ -1366,7 +1366,7 @@ A `load` that a binding asks for while it is evaluated is made at once, within t
 `running(f)` is a primitive, called where it is named (§3.11):
 
 - `f` names a top-level `fn` declaration of any arity whose result type is `Unit` or a type variable that stands nowhere else in its type, `receiving m` or without;
-- `running(f)` answers the addresses, of type `Address(m)`, of the processes on this node whose stack holds, at the moment of the call, a frame of the definition `f` reaches (Appendix H), or of any definition of `f`'s qualified name whose mailbox type is `f`'s, by the type's hash, on whichever version of its module the node holds. The answer is a snapshot, as every list of processes is (Appendix E.21).
+- `running(f)` answers the addresses, of type `Address(m)`, of the processes on this node whose stack holds a frame of the definition `f` reaches (Appendix H), or of any definition of `f`'s qualified name whose mailbox type is `f`'s, by the type's hash, on whichever version of its module the node holds. The call reads each process's stack once, each at a moment of its own, so a process that starts during the call, or enters or leaves such a frame during it, may be listed or not. A process listed may have left the frame or ended when the list is read.
 
 A fix in `f`'s body or in a function it calls leaves the processes of its earlier definitions found while its mailbox type stands, and one that changes the mailbox type leaves them out.
 

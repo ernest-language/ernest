@@ -13,7 +13,7 @@
 //! and atoms, which never fall while the node runs (report §11.2).
 //!
 //! `running` is called where it is named, as `Peer.spawn` is, and answers the
-//! processes that run a function at the moment of the call (report §3.11).
+//! processes that it finds running a function (report §3.11).
 //!
 //! `docBlocks` answers a compiled module's doc blocks as the compiler read
 //! them, each line with its number in the source, so that a program that
@@ -199,22 +199,27 @@ export foreign fn docBlocks(path : Path) : Either(Io.Error, List(DocBlock)) =
     "ern_code_file:doc_blocks/1"
 
 /// The addresses, in unspecified order, of the processes on this node whose
-/// stack holds a frame of `f` at the moment of the call. A frame of an earlier
-/// definition of the name of `f` counts too, where that definition has the
-/// mailbox type of `f`. A frame counts on any version of its module that the
-/// node holds. `f` is the name of a top-level `fn` of any arity whose result
-/// type is `Unit` or a type variable that stands nowhere else in its type.
-/// Where `f` receives, `receiving m`, `m` holds no type variable, and every
-/// process listed has the mailbox type `m`. For an `f` that receives nothing,
-/// and for an `f` that is process-only, whose `receive` fixes no type (report
-/// §3.9), `m` is `Never`. A process spawned from a lambda written in `f` runs
-/// that lambda, and is not listed.
+/// stack holds a frame of `f`. A frame of an earlier definition of the name of
+/// `f` counts too, where that definition has the mailbox type of `f`. A frame
+/// counts on any version of its module that the node holds.
 ///
-/// The list is a snapshot: a process may have left `f`, or ended, by the time
-/// it is sent to. The host keeps consecutive frames that return to one call
-/// as one frame. It keeps at most the innermost 64 frames of a stack, so a
-/// process whose frame that counts lies beneath those 64 is not listed.
-/// `running` is called where it is named, and is not a value (report §3.11).
+/// `f` is the name of a top-level `fn` of any arity whose result type is
+/// `Unit` or a type variable that stands nowhere else in its type. Where `f`
+/// receives, `receiving m`, `m` holds no type variable, and every process
+/// listed has the mailbox type `m`. For an `f` that receives nothing, and for
+/// an `f` that is process-only, whose `receive` fixes no type (report §3.9),
+/// `m` is `Never`. A process spawned from a lambda written in `f` runs that
+/// lambda, and is not listed.
+///
+/// The call reads each process's stack once, each at a moment of its own. A
+/// process that starts during the call, or enters or leaves `f` during it, may
+/// be listed or not. A process listed may have left `f`, or ended, by the time
+/// it is sent to.
+///
+/// The host keeps consecutive frames that return to one call as one frame. It
+/// keeps at most the innermost 64 frames of a stack, so a process whose frame
+/// that counts lies beneath those 64 is not listed. `running` is called where
+/// it is named, and is not a value (report §3.11).
 ///
 /// ### Examples
 ///

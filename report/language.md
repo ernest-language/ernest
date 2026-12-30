@@ -1140,7 +1140,7 @@ fn count(total : Int) : Unit receiving CounterMsg =
 
 An `Upgrade`, which holds a function, does not cross nodes (§3.11). A process on another node is sent its `Upgrade` by a process spawned on that node, whose function captures nothing bound and names the service and the new function by their declarations; the service there is the peer's, and a function the peer lacks crosses with the spawn (§8.7): `let _ = Peer.spawn(name, fn() = send(Counter.service, Counter.Upgrade(next = Counter.countAloud)), 5000)`.
 
-`Code.running(f)` lists the addresses of the processes running a function (Appendix E.28): `List.forEach(Code.running(Counter.count), fn(p) = send(p, Counter.Upgrade(next = Counter.countAloud)))`, written where the processes run, moves every process on `count`.
+`Code.running(f)` lists the addresses of the processes running a function (Appendix E.28): `List.forEach(Code.running(Counter.count), fn(p) = send(p, Counter.Upgrade(next = Counter.countAloud)))`, written where the processes run, sends an `Upgrade` to every process that the call lists on `count`.
 
 A process reached from another node, a service or one spawned on a peer, is offered through an adapted address (§6.5) of a type without `Upgrade`.
 
