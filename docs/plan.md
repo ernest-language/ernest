@@ -63,14 +63,15 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   since 0.17.2 refuses such a `use`.
 - **442. The guide's wait for an answer or an end** (#200). Built (the log's *A Wait in a Process of
   Its Own*).
-- **443. A hole takes an expression, and a string either quote** (feedback 386). To be called
-  ready: [`proposals/hole_expression/proposal.md`](proposals/hole_expression/proposal.md), whose
-  questions the user decided on 2026-12-30. A hole holds any expression, `"took \{micros /
+- **443. A hole takes an expression, and a string either quote** (feedback 386). To build, from
+  [`proposals/hole_expression/proposal.md`](proposals/hole_expression/proposal.md), ready on
+  2026-12-30 (the log's *A Hole Takes an Expression, Decided*). A hole holds any expression, `"took \{micros /
   1000} ms"`. A string is written between either quote, `'foo'` or `"foo"`, so that one stands in
   a hole of the other, and a character is written `$a`. It breaks source: every character
-  literal, 413 in Ernest's own `.ern` files. The proposal is read against each owner it touches and
-  holds the report's sentences, those of §2.5 read cold. The build starts when the user calls it
-  ready.
+  literal, 413 in Ernest's own `.ern` files. The proposal holds the report's sentences, those of
+  §2.5 read cold, and what changes where. The build goes in that order: the report and
+  `docs/soundness.md`, then the lexer, the parser and the checker, then the sweep of Ernest's own
+  sources, the guide and the style test.
 
 ## Milestone 0.19.0 (the map's square, a socket's sending side)
 

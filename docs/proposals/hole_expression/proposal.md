@@ -239,7 +239,7 @@ It is a change to the language that breaks source, so it needs a minor release.
 
 ## What it reverses
 
-The entry that decides this marks each of these in the log.
+The log's entry *A Hole Takes an Expression, Decided* of 2026-12-30 marks each of these.
 
 - **2026-12-01, *String Interpolation, Admitted*:** "the line stands at the call" goes. Its reason for the line, that a quote in a hole would end the string around it, stands and becomes rule 5.
 - **2026-12-01, *A Call Alone Joined to a Literal Stays a Chain*:** reversed. A hole holds a call now.
@@ -414,7 +414,6 @@ Its sentence on §5.2's message gains ``for a hole's expression `so the string i
 - The codes of Appendix I, and the help's example by the quote around the hole.
 - `Io.show` writes a space `Char` as `$ `, as rule 3 has it, and the doc example that cannot say so is a known issue.
 
-**Next:**
+**Called ready by the user on 2026-12-30.** The log has its entry, *A Hole Takes an Expression, Decided*, with a mark on each entry of *What it reverses*, and entry 386 has left the language feedback.
 
-1. The user calls the proposal ready. The log then gains its entry, with a mark on each entry of *What it reverses*, and entry 386 leaves the language feedback.
-2. The build, by agents: the report and `docs/soundness.md` first, then the lexer, the parser and the checker, then the sweep of Ernest's own sources, the guide and the style test.
+**Next:** the build, by agents: the report and `docs/soundness.md` first, then the lexer, the parser and the checker, then the sweep of Ernest's own sources, the guide and the style test.
