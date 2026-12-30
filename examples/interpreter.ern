@@ -108,7 +108,7 @@ fn evaluateLine(env : Environment, text : String) : Environment =
       | Right(tokens) ->
             match parse(tokens) {
                 Left(error) -> {
-                    Io.println("error: " <> parseErrorText(error));
+                    Io.println("error: \{parseErrorText(error)}");
                     env
                 }
               | Right(expression) -> {
@@ -146,14 +146,14 @@ fn show(result : Either(TryError, Value)) : Unit =
     Io.println(match result {
         Right(Integer(value)) -> Int.toString(value)
       | Right(Closure()) -> "<fun>"
-      | Left(Eval(error)) -> "error: " <> evalErrorText(error)
+      | Left(Eval(error)) -> "error: \{evalErrorText(error)}"
       | Left(Crashed) -> "crashed"
       | Left(Timeout) -> "aborted after 2 s"
     })
 
 fn parseErrorText(error : ParseError) : String =
     match error {
-        Unexpected(token) -> "unexpected " <> tokenText(token)
+        Unexpected(token) -> "unexpected \{tokenText(token)}"
       | EndOfInput -> "unexpected end of input"
     }
 

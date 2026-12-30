@@ -127,10 +127,9 @@ fn noteWritten(run : Run.Run, home : String, note : Note) : Either(String, Unit)
                     #("body_html", Template.Markup(Html.body(linked, 1))),
                     #("page_nav_html", Template.Markup([]))]);
     let description <- Run.described(source, List.map(placed, fn(each) = each.block));
-    let plainHeading = Markdown.text(note.heading);
     Run.pageWritten(run,
                     Run.Output(address = address(home, note),
-                               title = "\{plainHeading} · \{listName}",
+                               title = "\{Markdown.text(note.heading)} · \{listName}",
                                =description,
                                room = None,
                                =main,

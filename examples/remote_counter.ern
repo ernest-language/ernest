@@ -44,10 +44,10 @@ export fn main() : Unit =
             send(counter, Add(2));
             send(counter, Add(3));
             let total = Address.call(counter, Get, 5000);
-            Io.println("total on b: " <> Io.show(total))
+            Io.println("total on b: \{Io.show(total)}")
         }
       | Left(error) ->
-            Io.println("no counter found: " <> Io.errorText(error))
+            Io.println("no counter found: \{Io.errorText(error)}")
     }
 
 /// Node b's entry point, run with `--main serve`: its own process, offered as the service,
@@ -60,7 +60,7 @@ export fn serve() : Unit receiving CounterMsg =
             count(0)
         }
       | Left(holder) ->
-            Io.println("the service is held by " <> Io.show(holder))
+            Io.println("the service is held by \{Io.show(holder)}")
     }
 
 fn count(total : Int) : Unit receiving CounterMsg =

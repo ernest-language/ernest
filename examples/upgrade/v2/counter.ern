@@ -76,9 +76,9 @@ export fn main() : Unit receiving ToolMsg = {
     send(counter, Inc(2));
     // the call is answered from count, so the counter runs count when Code.running looks
     let _ = Address.call(counter, Get, 1000);
-    Io.println("here: " <> Int.toString(moved()) <> " moved");
+    Io.println("here: \{moved()} moved");
     send(counter, Inc(3));
-    Io.println("total: " <> Io.show(Address.call(counter, Get, 1000)));
+    Io.println("total: \{Io.show(Address.call(counter, Get, 1000))}");
     let me = self();
     told(List.filter(Peer.peers(), fn(node) = moving(node, me)))
 }
@@ -125,8 +125,7 @@ fn moving(node : String, tool : Address(ToolMsg)) : Bool =
         Right(_) ->
             true
       | Left(failure) -> {
-            let errorText = Io.errorText(failure);
-            Io.println("\{node}: \{errorText}");
+            Io.println("\{node}: \{Io.errorText(failure)}");
             false
         }
     }

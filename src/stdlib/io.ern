@@ -276,10 +276,8 @@ export fn read() : Option(Bytes) =
 /// ```
 ///
 /// since 0.13.0
-export fn log(text : String) : Unit = {
-    let prefix = stamp();
-    writeTo(stderr, String.toUtf8("\{prefix}\{text}\n"))
-}
+export fn log(text : String) : Unit =
+    writeTo(stderr, String.toUtf8("\{stamp()}\{text}\n"))
 
 // Report §11.2, Appendix E.1, E.24: what a line of log begins with, the
 // time now where the job's own lines carry one and no capture of the
@@ -383,14 +381,9 @@ export fn debug(value : a) : a needs a.show = {
 ///
 /// ```ernest
 /// match Fs.read(Path("no-such-file"), 1000) {
-///     Left(Io.Denied) ->
-///         "the file is not ours to read"
-///   | Left(error) -> {
-///         let errorText = Io.errorText(error);
-///         "cannot read the file: \{errorText}"
-///     }
-///   | Right(_) ->
-///         "read"
+///     Left(Io.Denied) -> "the file is not ours to read"
+///   | Left(error) -> "cannot read the file: \{Io.errorText(error)}"
+///   | Right(_) -> "read"
 /// }
 /// // => "cannot read the file: no such file or directory"
 /// ```

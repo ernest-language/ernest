@@ -72,7 +72,7 @@
 //!                            authority = Some(Uri.Authority(userinfo = None,
 //!                                                           host = "example.com",
 //!                                                           port = None)),
-//!                            path = "/" <> Uri.percentEncode(String.toUtf8("a b")),
+//!                            path = "/\{Uri.percentEncode(String.toUtf8('a b'))}",
 //!                            query = None,
 //!                            fragment = None))
 //! // => "https://example.com/a%20b"
@@ -361,7 +361,7 @@ export fn toString(reference : Reference) : String = {
     let text =
         String.join([written(reference.scheme, fn(scheme) = "\{scheme}:"),
                      match reference.authority {
-                         Some(authority) -> "//" <> authorityText(authority)
+                         Some(authority) -> "//\{authorityText(authority)}"
                        | None -> ""
                      },
                      reference.path,
@@ -797,7 +797,7 @@ let brokenPercentDecode =
 let everyOctet =
     Test.Case(name = "percentDecode reads every octet's percent-encoding", run = fn() = {
         let octets = List.range(0, 255);
-        let text = String.join(List.map(octets, fn(octet) = "%" <> Bytes.toHex(<<octet>>)), "");
+        let text = String.join(List.map(octets, fn(octet) = "%\{Bytes.toHex(<<octet>>)}"), "");
         Test.equal(percentDecode(text), Bytes.fromList(octets))
     })
 
@@ -821,11 +821,10 @@ let encodedOctets =
                       List.partition(octets,
                                      fn(octet) = String.size(percentEncode(<<octet>>)) == 1);
                   Test.equal(#(String.fromList(List.filterMap(kept, Char.fromCodePoint)),
-                               List.all(encoded,
-                                        fn(octet) =
-                                            percentEncode(<<octet>>)
-                                                == "%"
-                                                    <> String.toAsciiUpper(Bytes.toHex(<<octet>>))),
+                               List.all(encoded, fn(octet) = {
+                                   let digits = String.toAsciiUpper(Bytes.toHex(<<octet>>));
+                                   percentEncode(<<octet>>) == "%\{digits}"
+                               }),
                                List.map([<<>>,
                                          String.toUtf8("a b/c?d#e%f"),
                                          String.toUtf8("caf\u{e9}")],

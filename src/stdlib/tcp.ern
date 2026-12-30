@@ -356,10 +356,8 @@ fn checkedToListen(host : String, port : Int) : Either(Io.Error, Unit) = {
 
 // Report Appendix E.1: the refusal of a host, which is written as a string's
 // literal, so that a space or a control character in it shows.
-fn refusedHost(host : String, flaw : String) : Either(Io.Error, a) = {
-    let written = Io.show(host);
-    Left(Io.Invalid("the host \{written} \{flaw}"))
-}
+fn refusedHost(host : String, flaw : String) : Either(Io.Error, a) =
+    Left(Io.Invalid("the host \{Io.show(host)} \{flaw}"))
 
 // Report Appendix E.18: whether `host` is a name, which is looked up. It
 // holds the characters U+0021 to U+007E alone, no `:` or `%`, and a last

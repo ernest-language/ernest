@@ -456,10 +456,8 @@ export fn refusedAt(path : Path, result : Either(Io.Error, a)) : Either(String, 
     Either.mapLeft(result, fn(error) = refusal(path, error))
 
 /// The refusal of a path for a file call's error, in `Io.errorText`'s words.
-export fn refusal(path : Path, error : Io.Error) : String = {
-    let errorText = Io.errorText(error);
-    "\{path}: \{errorText}"
-}
+export fn refusal(path : Path, error : Io.Error) : String =
+    "\{path}: \{Io.errorText(error)}"
 
 //
 // The lock

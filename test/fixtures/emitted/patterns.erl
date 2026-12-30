@@ -30,34 +30,33 @@
 '$5'(Found_2) ->
     case Found_2 of
         {'Some', Snapshot_4 = {'Snapshot', Directory_3, _}} ->
-            Count_5 = '$6'(Snapshot_4),
             <<Directory_3/binary, " ",
-              (erlang:integer_to_binary(Count_5))/binary>>;
+              (erlang:integer_to_binary('$6'(Snapshot_4)))/binary>>;
         'None' -> <<"nothing">>
     end.
 
 %% Patterns.seen
-'$6'({'Snapshot', _, Count_6}) -> Count_6.
+'$6'({'Snapshot', _, Count_5}) -> Count_5.
 
 %% Patterns.negate
-'$7'(Number_7) -> -Number_7.
+'$7'(Number_6) -> -Number_6.
 
 %% Patterns.side
-'$8'(Shape_8) ->
-    case Shape_8 of
-        {'Circle', Size_10} -> '$8.body1'(Size_10);
-        {'Square', Size_11} -> '$8.body1'(Size_11);
+'$8'(Shape_7) ->
+    case Shape_7 of
+        {'Circle', Size_9} -> '$8.body1'(Size_9);
+        {'Square', Size_10} -> '$8.body1'(Size_10);
         'Dot' -> 0
     end.
 
 %% Patterns.whole
-'$9'(List_12) ->
-    case List_12 of
-        All_15 = [First_13 | Rest_14] -> All_15;
+'$9'(List_11) ->
+    case List_11 of
+        All_14 = [First_12 | Rest_13] -> All_14;
         [] -> []
     end.
 
 '$spawned'('$3', []) -> '$3'().
 
 %% a body alternatives share in Patterns.side
-'$8.body1'(Size_9) -> Size_9.
+'$8.body1'(Size_8) -> Size_8.

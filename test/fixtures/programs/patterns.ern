@@ -31,12 +31,8 @@ fn sign(number : Int) : String =
 
 fn describe(found : Option(Snapshot)) : String =
     match found {
-        Some(Snapshot(=directory) as snapshot) -> {
-            let count = seen(snapshot);
-            "\{directory} \{count}"
-        }
-      | None ->
-            "nothing"
+        Some(Snapshot(=directory) as snapshot) -> "\{directory} \{seen(snapshot)}"
+      | None -> "nothing"
     }
 
 fn seen(Snapshot(seen = count) : Snapshot) : Int =

@@ -296,10 +296,8 @@ export fn faultsWith(run : () -> a receiving m, check : (String) -> Bool) : Resu
                 refused(trace);
                 Failed("got the fault \{cause}")
             }
-      | Left(reason) -> {
-            let shown = Io.show(reason);
-            Failed("got \{shown}")
-        }
+      | Left(reason) ->
+            Failed("got \{Io.show(reason)}")
       | Right(_) ->
             Failed("got a return")
     }
@@ -448,10 +446,8 @@ fn reached(tracing : Tracing,
     }
 
 // The failure that names the statuses `check` was given last.
-fn unreached(statuses : List(Process.Status)) : Result = {
-    let shown = Io.show(statuses);
-    Failed("got \{shown}")
-}
+fn unreached(statuses : List(Process.Status)) : Result =
+    Failed("got \{Io.show(statuses)}")
 
 // Report Appendix E.24: a trace of the processes begun, by a tracer of
 // the runtime's own that reads their statuses, keeps the moment the

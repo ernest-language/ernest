@@ -18,7 +18,7 @@ export fn main() : Unit =
     match Os.arguments {
         [toolchainPath, shell, version, pages] ->
             match manual(toolchainPath, shell, version, pages) {
-                Right(lines) -> Io.print(String.join(lines, "\n") <> "\n")
+                Right(lines) -> Io.print("\{String.join(lines, '\n')}\n")
               | Left(message) -> Repository.quit("manual", message)
             }
       | _ ->
@@ -31,10 +31,9 @@ fn manual(toolchainPath : String,
           version : String,
           pages : String) : Either(String, List(String)) = {
     let text = Repository.textOrQuit("manual", Path(toolchainPath));
-    let entries <- Either.mapLeft(Fs.list(Path(pages), Repository.fileMs), fn(error) = {
-        let errorText = Io.errorText(error);
-        "cannot list \{pages}: \{errorText}"
-    });
+    let entries <-
+        Either.mapLeft(Fs.list(Path(pages), Repository.fileMs),
+                       fn(error) = "cannot list \{pages}: \{Io.errorText(error)}");
     let chapter <-
         Either.fromOption(toolchain(Markdown.parse(text)),
                           "no section 11. Toolchain in \{toolchainPath}");

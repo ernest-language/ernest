@@ -396,8 +396,8 @@ fn greet(state : State, screen : Address(ScreenMsg), desk : Desk) : Unit receivi
     // node's where the node runs another release
     let nodeVersion = version();
     let on = if nodeVersion == desk.version then "" else " on ern \{nodeVersion}";
-    let sessionNumber = number(state.session);
-    send(screen, Said("Ernest \{desk.version}, session \{sessionNumber}\{on}. :help for help.\n"));
+    send(screen,
+         Said("Ernest \{desk.version}, session \{number(state.session)}\{on}. :help for help.\n"));
     // report §11.2: a process that faults is news at the prompt, whichever
     // it is, and the session hears of it as any subscriber does, from
     // before the program's entry point runs
@@ -504,7 +504,7 @@ fn dropInterrupts() : Unit receiving ShellMsg =
 fn faultWithLocal(down : Down) : a =
     match down {
         Down(reason = Fault(cause)) -> fault(cause)
-      | other -> fault("the shell's local half ended: " <> downLine(other))
+      | other -> fault("the shell's local half ended: \{downLine(other)}")
     }
 
 // Report §11.2: the local half's end, which an attached session takes as
@@ -553,14 +553,11 @@ fn unkept(why : String) : String =
 // file, `file`, where it is one the shell does not read and write.
 fn unkeptReason(failure : History.Unkept, file : String) : String =
     match failure {
-        History.Unmade(=directory, error = Io.Exists) -> {
-            let named = Refusal.textFromWorkingDirectory(directory);
-            "\{named} is no directory"
-        }
+        History.Unmade(=directory, error = Io.Exists) ->
+            "\{Refusal.textFromWorkingDirectory(directory)} is no directory"
       | History.Unmade(=directory, =error) -> {
             let named = Refusal.textFromWorkingDirectory(directory);
-            let errorText = Io.errorText(error);
-            "\{named} could not be made its owner's alone: \{errorText}"
+            "\{named} could not be made its owner's alone: \{Io.errorText(error)}"
         }
       | History.Unreadable(error) ->
             historyTrouble(file, "read", error)
@@ -578,14 +575,9 @@ fn unkeptReason(failure : History.Unkept, file : String) : String =
 // UTF-8 is said so.
 fn historyTrouble(file : String, verb : String, error : Io.Error) : String =
     match error {
-        Io.NotAFile ->
-            "\{file} is no regular file"
-      | Io.NotUtf8(_) ->
-            "\{file} is not UTF-8"
-      | _ -> {
-            let errorText = Io.errorText(error);
-            "\{file} could not be \{verb}: \{errorText}"
-        }
+        Io.NotAFile -> "\{file} is no regular file"
+      | Io.NotUtf8(_) -> "\{file} is not UTF-8"
+      | _ -> "\{file} could not be \{verb}: \{Io.errorText(error)}"
     }
 
 // Report §11.2: a startup file, by its path, and whose it is.
@@ -661,10 +653,8 @@ fn readFileInputs(file : String) : #(List(StartupInput), List(String)) = {
             #([], [])
       | Left(Io.NotAFile) ->
             #([], ["\{named} is no regular file"])
-      | Left(error) -> {
-            let errorText = Io.errorText(error);
-            #([], ["\{named} could not be read: \{errorText}"])
-        }
+      | Left(error) ->
+            #([], ["\{named} could not be read: \{Io.errorText(error)}"])
       | Right(bytes) ->
             match String.fromUtf8(bytes) {
                 Some(text) -> #(startupInputs(file, List.indexed(String.lines(text))), [])
@@ -879,12 +869,13 @@ fn killedLine(input : Process) : String =
     match waiting(input) {
         #(_, None, None) ->
             "Killed"
-      | #(true, frame, callee) ->
-            "Killed, waiting"
-                <> clause(" in ", Option.map(frame, escaped))
-                <> clause(" on ", Option.map(callee, escaped))
+      | #(true, frame, callee) -> {
+            let place = clause(" in ", Option.map(frame, escaped));
+            let call = clause(" on ", Option.map(callee, escaped));
+            "Killed, waiting\{place}\{call}"
+        }
       | #(false, frame, _) ->
-            "Killed" <> clause(", in ", Option.map(frame, escaped))
+            "Killed\{clause(', in ', Option.map(frame, escaped))}"
     }
 
 // Report §11.2: an input that faulted, or that a full table of processes
@@ -930,7 +921,7 @@ fn printResult(state : State,
                 Unit
             else {
                 let shown = show(value, state.settings.depth, state.settings.length);
-                say(screen, shown <> Style.quiet(" : " <> typeText(checked), state.color));
+                say(screen, shown <> Style.quiet(" : \{typeText(checked)}", state.color));
                 if leavesItUnchanged(checked) then
                     say(screen,
                         "`it` is unchanged: this input did not determine the type of its value")
@@ -954,7 +945,7 @@ fn sayAndLetGo(screen : Address(ScreenMsg)) : Unit = {
 // with it that the binder owns, by its site, `Tcp.listen ended with l`,
 // and a table by `Ets.new`.
 fn endedLines(binder : Process, names : List(String)) : List(String) = {
-    let ended = " ended with " <> String.join(names, ", ");
+    let ended = " ended with \{String.join(names, ', ')}";
     List.filterMap(Process.owned(binder),
                    fn(process) =
                        Option.map(Process.status(process), fn(status) = status.site <> ended))
@@ -968,10 +959,8 @@ fn sayTime(screen : Address(ScreenMsg),
            origin : Origin,
            started : Int) : Unit =
     match origin {
-        Prompt(_) when settings.timing ->
-            say(screen, "(" <> Int.toString(Clock.monotonic() - started) <> " ms)")
-      | _ ->
-            Unit
+        Prompt(_) when settings.timing -> say(screen, "(\{Clock.monotonic() - started} ms)")
+      | _ -> Unit
     }
 
 fn keyLoop(state : State, screen : Address(ScreenMsg)) : Unit receiving ShellMsg =
@@ -1049,15 +1038,15 @@ fn readerEnd(color : Markdown.Output, down : Down) : String =
         Down(reason = Returned) ->
             ""
       | other -> {
-            let text = "the shell stopped reading the keyboard: " <> downLine(other);
-            Style.fault(text, color) <> "\n"
+            let text = "the shell stopped reading the keyboard: \{downLine(other)}";
+            "\{Style.fault(text, color)}\n"
         }
     }
 
 // Report §11.2, §11.8: the screen's end leaves the session nothing to show
 // itself on, so it faults, a failure of the shell's own.
 fn endWithScreen(down : Down) : a =
-    fault("the shell's screen ended: " <> downLine(down))
+    fault("the shell's screen ended: \{downLine(down)}")
 
 // Report §11.2: a process that faults is reported by itself, its spawn
 // site and its cause, and its trace beneath them, as `ern run` reports it,
@@ -1098,7 +1087,7 @@ fn saidLine(line : String) : ScreenMsg =
 // Report §11.2, Appendix E.21: a fault's line as `:faults` lists it, the
 // time the fault was met first, as `ern run` stamps a line.
 fn stampedLine(report : Process.FaultReport, color : Markdown.Output) : String =
-    Style.fault(Clock.toString(report.time) <> " " <> reportLine(report), color)
+    Style.fault("\{Clock.toString(report.time)} \{reportLine(report)}", color)
 
 // Report §11.2: `:faults` lists the last hundred.
 let keptFaults = 100
@@ -1113,7 +1102,7 @@ fn reportLine(report : Process.FaultReport) : String = {
     let process = if isEntry(report.process) then
         ""
     else
-        "the process " <> Io.show(report.process) <> " of ";
+        "the process \{Io.show(report.process)} of ";
     let phrase = if report.restarted then " faulted, restarted: " else " faulted: ";
     let spawner = clause(", spawned by the peer ", report.spawnedBy);
     process
@@ -1134,8 +1123,8 @@ fn causeLine(cause : String, callee : Option(Process.Callee), peer : Option(Stri
 // The callee's part of a fault's line, as `ern run`'s line writes it.
 fn calleeClause(callee : Option(Process.Callee)) : String =
     match callee {
-        Some(Process.Faulted(=site)) -> ", the fault of the callee " <> escaped(site)
-      | Some(Process.Ended(=site)) -> ", the callee " <> escaped(site)
+        Some(Process.Faulted(=site)) -> ", the fault of the callee \{escaped(site)}"
+      | Some(Process.Ended(=site)) -> ", the callee \{escaped(site)}"
       | None -> ""
     }
 
@@ -1150,18 +1139,14 @@ fn clause(words : String, name : Option(String)) : String =
 // Report §7.3, Appendix E.21: a fault's trace as it stands beneath the
 // fault's line, a frame a line, each indented by four spaces.
 fn indentedTrace(trace : String) : String =
-    String.join(List.map(String.lines(trace), fn(frame) = "\n    " <> escaped(frame)), "")
+    String.join(List.map(String.lines(trace), fn(frame) = "\n    \{escaped(frame)}"), "")
 
 // A `Down`'s line: the site and the cause of a fault, or the site that
 // ended.
 fn downLine(down : Down) : String =
     match down {
-        Down(reason = Fault(cause), =site) -> {
-            let causeText = escaped(cause);
-            "\{site} faulted: \{causeText}"
-        }
-      | Down(=site) ->
-            "\{site} ended"
+        Down(reason = Fault(cause), =site) -> "\{site} faulted: \{escaped(cause)}"
+      | Down(=site) -> "\{site} ended"
     }
 
 // Report §11.2, §11: a cause as `ern run` writes it, in Ernest's escape,
@@ -1190,7 +1175,7 @@ fn escapedChar(char : Char) : String =
 
 // A diagnostic, its first line colored as a fault (report §11.2).
 fn diagnose(screen : Address(ScreenMsg), color : Markdown.Output, text : String) : Unit =
-    send(screen, Said(Style.diagnostic(text, color) <> "\n"))
+    send(screen, Said("\{Style.diagnostic(text, color)}\n"))
 
 fn say(screen : Address(ScreenMsg), text : String) : Unit =
     send(screen, Said("\{text}\n"))
@@ -1213,17 +1198,13 @@ fn origin(state : State, column : Int) : Origin =
 // file and line, as its diagnostic is.
 fn placed(state : State, text : String) : String =
     match state.startupLine {
-        Some(#(file, line)) -> {
-            let named = Refusal.textFromWorkingDirectory(Path(file));
-            "\{named}:\{line}: \{text}"
-        }
-      | None ->
-            text
+        Some(#(file, line)) -> "\{Refusal.textFromWorkingDirectory(Path(file))}:\{line}: \{text}"
+      | None -> text
     }
 
 // Lines the session says, in one message, and nothing for none.
 fn printLines(screen : Address(ScreenMsg), lines : List(String)) : Unit =
-    if List.isEmpty(lines) then Unit else send(screen, Said(String.join(lines, "\n") <> "\n"))
+    if List.isEmpty(lines) then Unit else send(screen, Said("\{String.join(lines, '\n')}\n"))
 
 //
 // Commands (report §11.2)
@@ -1348,10 +1329,11 @@ fn typeOf(state : State, screen : Address(ScreenMsg), argument : String, column 
         Left(text) ->
             diagnoseCommand(state, screen, text)
       | Right(#(session, checked)) ->
-            if isExpression(checked) then {
-                let shownType = typeText(checked);
-                answerCommand(State(..state, =session), screen, ["\{argument} : \{shownType}"])
-            } else
+            if isExpression(checked) then
+                answerCommand(State(..state, =session),
+                              screen,
+                              ["\{argument} : \{typeText(checked)}"])
+            else
                 // report §11.2: `:type` takes an expression
                 refuseCommand(state,
                               screen,
@@ -1435,7 +1417,7 @@ fn set(state : State, screen : Address(ScreenMsg), argument : String) : Settings
 fn settingLines(settings : Settings) : List(String) =
     ["depth \{settings.depth}",
      "length \{settings.length}",
-     "timing " <> (if settings.timing then "on" else "off")]
+     "timing \{if settings.timing then 'on' else 'off'}"]
 
 // Report §11.2: where a program's output goes. A path is a terminal or a
 // file of the shell's own node, which an append of nothing tries there,
@@ -1460,7 +1442,7 @@ fn redirectOutput(local : Address(LocalMsg),
                 Left(cannotWrite(path, error))
           | Right(_) -> {
                 send(screen, Redirect(Some(path)));
-                Right("output goes to " <> Refusal.controlFree(argument))
+                Right("output goes to \{Refusal.controlFree(argument)}")
             }
         }
     }
@@ -1681,12 +1663,8 @@ fn appendOutput(local : Address(LocalMsg),
                 text : String,
                 screenPlace : String) : Either(String, Unit) =
     match askLocal(local, fn(reply) = Append(=path, bytes = String.toUtf8(text), =reply)) {
-        Right(_) ->
-            Right(Unit)
-      | Left(error) -> {
-            let unwritten = cannotWrite(path, error);
-            Left("\{unwritten}, and output goes to \{screenPlace}\n")
-        }
+        Right(_) -> Right(Unit)
+      | Left(error) -> Left("\{cannotWrite(path, error)}, and output goes to \{screenPlace}\n")
     }
 
 // Report §11.2: where what programs write goes, as `:output` says it: the
@@ -2383,7 +2361,7 @@ fn holdKeys() : Option(Terminal.Size) receiving LocalMsg =
 // since the dial is the host's (§12.5), so the unreachable peer's line
 // names all three.
 fn refusal(name : String, error : Io.Error) : String = {
-    let peer = "ern shell: the peer " <> Refusal.controlFree(name);
+    let peer = "ern shell: the peer \{Refusal.controlFree(name)}";
     match error {
         Io.NotListed ->
             "\{peer} is not listed"
@@ -2405,7 +2383,7 @@ fn refusal(name : String, error : Io.Error) : String = {
 fn startRefusal(name : String, reason : Reason) : String =
     match reason {
         Unreachable or ProgramEnd -> refusal(name, Io.Unreachable)
-      | other -> nodeRefusal(name, "could not start the shell: " <> Io.show(other))
+      | other -> nodeRefusal(name, "could not start the shell: \{Io.show(other)}")
     }
 
 // Report §11.2, §11: a refusal of what the node itself did, `words` after
@@ -2580,18 +2558,10 @@ fn end(status : Int, line : String) : Unit = {
 // the shell's own, a fault's cause written through `escaped`.
 fn nodeEnd(name : String, reason : Reason) : #(Int, String) =
     match reason {
-        ProgramEnd ->
-            #(0, "the node \{name} ended")
-      | Unreachable ->
-            #(1, "the node \{name} is lost")
-      | Fault(cause) -> {
-            let causeText = escaped(cause);
-            #(70, "fault: the session on the node \{name}: \{causeText}")
-        }
-      | other -> {
-            let reasonText = Io.show(other);
-            #(70, "fault: the session on the node \{name} ended: \{reasonText}")
-        }
+        ProgramEnd -> #(0, "the node \{name} ended")
+      | Unreachable -> #(1, "the node \{name} is lost")
+      | Fault(cause) -> #(70, "fault: the session on the node \{name}: \{escaped(cause)}")
+      | other -> #(70, "fault: the session on the node \{name} ended: \{Io.show(other)}")
     }
 
 // Report §11.2: in line mode, the reader of lines on the shell's own node,
@@ -2638,8 +2608,7 @@ fn cannotWrite(path : Path, error : Io.Error) : String = {
       | Io.NotFound -> "its directory is not there"
       | _ -> Io.errorText(error)
     };
-    let named = Refusal.pathText(path);
-    "cannot write to \{named}: \{why}"
+    "cannot write to \{Refusal.pathText(path)}: \{why}"
 }
 
 //

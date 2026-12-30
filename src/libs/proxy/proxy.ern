@@ -94,7 +94,7 @@ fn found(service : Peer.Service(m), ms : Int, away : Target(m)) : Target(m) rece
             Found(address)
         }
       | Left(Io.OtherType) ->
-            fault("the service " <> Peer.name(service) <> " is offered at another type")
+            fault("the service \{Peer.name(service)} is offered at another type")
       | Left(_) ->
             away
     }

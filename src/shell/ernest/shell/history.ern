@@ -155,14 +155,14 @@ fn replace(path : Path, bytes : Bytes, attempt : Int) : Either(Io.Error, Unit) =
 }
 
 fn text(inputs : List(String)) : String =
-    String.join(List.map(inputs, fn(input) = encode(input) <> "\n"), "")
+    String.join(List.map(inputs, fn(input) = "\{encode(input)}\n"), "")
 
 /// One input, appended as the shell takes it, to the file `read` has made
 /// the directory of.
 export fn add(input : String) : Either(Io.Error, Unit) =
     match file {
         None -> Right(Unit)
-      | Some(path) -> Fs.append(path, String.toUtf8(encode(input) <> "\n"), Job.fileMs)
+      | Some(path) -> Fs.append(path, String.toUtf8("\{encode(input)}\n"), Job.fileMs)
     }
 
 //

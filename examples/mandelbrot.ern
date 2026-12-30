@@ -113,8 +113,7 @@ fn computeRow(index : Int) : #(String, Bool) =
       | Left(Io.Unreachable) or Left(Io.NotListed) ->
             #(row(index), false)
       | Left(error) -> {
-            let errorText = Io.errorText(error);
-            Io.printlnError("row \{index} was not computed on a peer: \{errorText}");
+            Io.printlnError("row \{index} was not computed on a peer: \{Io.errorText(error)}");
             #(row(index), false)
         }
     }

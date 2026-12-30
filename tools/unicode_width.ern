@@ -74,12 +74,8 @@ fn written(directory : String) : Either(String, String) = {
     let text = before <> String.join(lines, "\n") <> following;
     let _ <-
         Either.mapLeft(Fs.write(Path(terminal), String.toUtf8(text), Repository.fileMs),
-                       fn(error) = {
-                           let errorText = Io.errorText(error);
-                           "cannot write \{terminal}: \{errorText}"
-                       });
-    let rangeCount = List.size(table);
-    Right("\{rangeCount} ranges from Unicode \{version}")
+                       fn(error) = "cannot write \{terminal}: \{Io.errorText(error)}");
+    Right("\{List.size(table)} ranges from Unicode \{version}")
 }
 
 // Whether EastAsianWidth.txt's text and emoji-data.txt's are of the
@@ -193,7 +189,7 @@ fn hex(text : String) : Either(String, Int) =
     Either.fromOption(String.toIntBase(String.trim(text), 16), "not a code point: \{text}")
 
 fn entry(run : Run) : String =
-    "#(0x" <> code(run.low) <> ", 0x" <> code(run.high) <> ", " <> widthName(run.width) <> ")"
+    "#(0x\{code(run.low)}, 0x\{code(run.high)}, \{widthName(run.width)})"
 
 // A code point in hexadecimal, at least four digits, as Unicode writes it.
 fn code(point : Int) : String =

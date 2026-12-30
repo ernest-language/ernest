@@ -712,21 +712,12 @@ export fn errorText(error : Error) : String =
     match error {
         UnexpectedEnd ->
             "unexpected end of the text"
-      | UnexpectedCharacter(=char, =at) -> {
-            let shown = Io.show(Char.toString(char));
-            let where = positionWritten(at);
-            "unexpected \{shown} at \{where}"
-        }
-      | UnexpectedSequence(=text, =at) -> {
-            let kept = shortened(text);
-            let where = positionWritten(at);
-            "unexpected `\{kept}` at \{where}"
-        }
-      | RepeatedMember(=name, =at) -> {
-            let shown = Io.show(shortened(name));
-            let where = positionWritten(at);
-            "the member \{shown} named again at \{where}"
-        }
+      | UnexpectedCharacter(=char, =at) ->
+            "unexpected \{Io.show(Char.toString(char))} at \{positionWritten(at)}"
+      | UnexpectedSequence(=text, =at) ->
+            "unexpected `\{shortened(text)}` at \{positionWritten(at)}"
+      | RepeatedMember(=name, =at) ->
+            "the member \{Io.show(shortened(name))} named again at \{positionWritten(at)}"
     }
 
 fn positionWritten(at : Position) : String =
@@ -1018,9 +1009,8 @@ let tooLongAfterItsDigits =
 let tooLongReadOnce =
     Test.Case(name = "a too-long integer after a real one digit shorter is found reading once",
               run = fn() = {
-                  let digits = longDigits();
                   let nines = String.repeat("9", 1299999);
-                  Test.equal(parse("[0.\{nines}, \{digits}]"), longDigitsRefusedAt(1300005))
+                  Test.equal(parse("[0.\{nines}, \{longDigits()}]"), longDigitsRefusedAt(1300005))
               })
 
 // report Appendix G.6: a regression test: the host answered the end of

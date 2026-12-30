@@ -157,12 +157,11 @@ fn serving(known : Map(String, Int)) : Unit receiving MainMsg =
             Unit
       | StoreDown(Down(reason = Restarted)) -> {
             let known = Map.map(known, fn(key, held) = Option.withDefault(stockOf(key), held));
-            Io.println("the store restarted, and holds " <> stockText(known));
+            Io.println("the store restarted, and holds \{stockText(known)}");
             serving(known)
         }
       | StoreDown(down) -> {
-            let reason = Io.show(down.reason);
-            Io.println("the store has ended, past its group's limit: \{reason}");
+            Io.println("the store has ended, past its group's limit: \{Io.show(down.reason)}");
             Os.exit(1)
         }
     }
@@ -193,7 +192,7 @@ fn obey(line : String, known : Map(String, Int)) : Map(String, Int) = {
             tellHeld(known, key, stockOf(key), command)
       | Some(Audit) -> {
             match asked(audit, Entries) {
-                Some(entries) -> Io.println("audit: " <> audited(entries))
+                Some(entries) -> Io.println("audit: \{audited(entries)}")
               | None -> Io.println("\{command}: no answer")
             };
             known

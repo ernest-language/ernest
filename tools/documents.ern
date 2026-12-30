@@ -114,7 +114,7 @@ fn placeOf(path : String, section : Section) : String =
 
 // A section's heading written with `#` marks for its level, then its title.
 fn headingOf(section : Section) : String =
-    String.repeat("#", section.level) <> " " <> titleOf(section)
+    "\{String.repeat('#', section.level)} \{titleOf(section)}"
 
 // Inlines as a section's title and a glossary term are written, as
 // `Markdown.text` has them but each code span's code between backticks, by
@@ -222,10 +222,9 @@ fn lengths() : List(String) = {
                       0,
                       fn(acc, #(_, found)) =
                           List.foldLeft(found, acc, fn(sum, #(_, count)) = sum + count));
-    let documentCount = List.size(files);
-    [column("words", 7) <> column("whole", 7) <> "  section"]
+    ["\{column('words', 7)}\{column('whole', 7)}  section"]
         <> rows
-        <> ["", "\{sections} sections in \{documentCount} documents, \{all} words."]
+        <> ["", "\{sections} sections in \{List.size(files)} documents, \{all} words."]
 }
 
 // The count of the words of a section's blocks, its heading's aside.
@@ -241,13 +240,9 @@ fn lengthRows(path : String, sections : List(#(Section, Int))) : List(String) =
       | #(section, own) :: rest -> {
             let #(under, _) = List.splitWhile(rest, fn(#(next, _)) = next.level > section.level);
             let whole = List.foldLeft(under, own, fn(acc, #(_, count)) = acc + count);
-            let shownWhole = if section.level < 3 then Int.toString(whole) else "";
-            (column(Int.toString(own), 7)
-                 <> column(shownWhole, 7)
-                 <> "  "
-                 <> placeOf(path, section)
-                 <> "  "
-                 <> headingOf(section))
+            let shownOwn = column(Int.toString(own), 7);
+            let shownWhole = column(if section.level < 3 then Int.toString(whole) else "", 7);
+            "\{shownOwn}\{shownWhole}  \{placeOf(path, section)}  \{headingOf(section)}"
                 :: lengthRows(path, rest)
         }
     }
@@ -273,12 +268,8 @@ fn citations() : List(String) = {
     let none = List.filter(rows, fn(#(_, found)) = List.isEmpty(found));
     List.map(rows, citationRow)
         <> ["",
-            Int.toString(List.size(rows))
-                <> " sections of the report, "
-                <> Int.toString(List.size(rows) - List.size(none))
-                <> " cited by the guide or the tour, "
-                <> Int.toString(List.size(none))
-                <> " by none:",
+            "\{List.size(rows)} sections of the report, \{List.size(rows) - List.size(none)} cited "
+                <> "by the guide or the tour, \{List.size(none)} by none:",
             String.join(List.map(none, fn(#(key, _)) = Citations.shownKey(key)), ", ")]
 }
 
@@ -296,7 +287,7 @@ fn cited(section : Section) : Option(String) = {
 fn citationRow(row : #(String, List(String))) : String = {
     let #(key, places) = row;
     let count = if List.isEmpty(places) then "-" else Int.toString(List.size(places));
-    String.padEnd(Citations.shownKey(key), 15, " ") <> column(count, 4) <> "  " <> grouped(places)
+    "\{String.padEnd(Citations.shownKey(key), 15, ' ')}\{column(count, 4)}  \{grouped(places)}"
 }
 
 // The places by file, `guide/language.md:12,40  tour/README.md:3`, each
@@ -384,21 +375,15 @@ fn terms() : List(String) = {
     let unused =
         fn(index) =
             List.size(List.filter(rows, fn(#(_, counts)) = List.get(counts, index) == Some(0)));
-    [column("report", 7) <> column("guide", 7) <> column("tour", 7) <> "  term"]
+    ["\{column('report', 7)}\{column('guide', 7)}\{column('tour', 7)}  term"]
         <> List.map(rows, fn(#(term, counts)) = {
             let columns =
                 String.join(List.map(counts, fn(count) = column(Int.toString(count), 7)), "");
             "\{columns}  \{term.name}"
         })
         <> ["",
-            Int.toString(List.size(rows))
-                <> " terms: "
-                <> Int.toString(unused(0))
-                <> " the report names nowhere else, "
-                <> Int.toString(unused(1))
-                <> " the guide names none of, "
-                <> Int.toString(unused(2))
-                <> " the tour none of."]
+            "\{List.size(rows)} terms: \{unused(0)} the report names nowhere else, \{unused(1)} "
+                <> "the guide names none of, \{unused(2)} the tour none of."]
 }
 
 // A document's blocks, in order.
@@ -577,29 +562,21 @@ fn uncheckedRows(blocks : List(Block), readings : List(#(String, Reading))) : Li
     let open = List.filter(blocks, fn(block) = !Set.contains(checked, blockPlace(block)));
     let marks = List.unique(List.sortBy(List.map(blocks, markOf), fn(mark) = mark));
     let sorted = List.sortBy(open, markOf);
-    List.map(sorted,
-             fn(block) =
-                 String.padEnd(markOf(block), 16, " ")
-                     <> String.padEnd(blockPlace(block), 26, " ")
-                     <> " "
-                     <> firstOf(block))
+    List.map(sorted, fn(block) = {
+        let mark = String.padEnd(markOf(block), 16, " ");
+        let place = String.padEnd(blockPlace(block), 26, " ");
+        "\{mark}\{place} \{firstOf(block)}"
+    })
         <> [""]
         <> List.map(marks, fn(mark) = {
             let ofMark =
                 fn(found) = List.size(List.filter(found, fn(block) = markOf(block) == mark));
-            String.padEnd(mark, 16, " ")
-                <> column(Int.toString(ofMark(sorted)), 4)
-                <> " of "
-                <> Int.toString(ofMark(blocks))
-                <> " unchecked"
+            "\{String.padEnd(mark, 16, ' ')}\{column(Int.toString(ofMark(sorted)), 4)} of "
+                <> "\{ofMark(blocks)} unchecked"
         })
         <> [""]
         <> List.map(readings, fn(#(test, reading)) = testRow(blocks, test, reading))
-        <> ["",
-            Int.toString(List.size(open))
-                <> " of "
-                <> Int.toString(List.size(blocks))
-                <> " blocks no test checks."]
+        <> ["", "\{List.size(open)} of \{List.size(blocks)} blocks no test checks."]
 }
 
 // The places a record read names, none for one unread.
@@ -615,7 +592,7 @@ fn testRow(blocks : List(Block), test : String, reading : Reading) : String = {
     let said = match reading {
         Read(=places) -> {
             let named = List.filter(blocks, fn(block) = Set.contains(places, blockPlace(block)));
-            column(Int.toString(List.size(named)), 4) <> " checked"
+            "\{column(Int.toString(List.size(named)), 4)} checked"
         }
       | Unread(=cause) ->
             cause
@@ -672,10 +649,8 @@ fn readingOf(test : String, source : String) : Reading = {
             }
       | Left(Io.NotFound) ->
             Unread(cause = "no record: run it first")
-      | Left(error) -> {
-            let errorText = Io.errorText(error);
-            Repository.quit("documents", "cannot read \{path}: \{errorText}")
-        }
+      | Left(error) ->
+            Repository.quit("documents", "cannot read \{path}: \{Io.errorText(error)}")
     }
 }
 
@@ -698,14 +673,9 @@ fn judged(record : Record, source : String, modified : (String) -> Option(Int)) 
 // The moment a file last changed, or none where it is gone.
 fn modifiedOf(path : String) : Option(Int) =
     match Fs.stat(Path(path), Repository.fileMs) {
-        Right(entry) ->
-            Some(entry.modified)
-      | Left(Io.NotFound) ->
-            None
-      | Left(error) -> {
-            let errorText = Io.errorText(error);
-            Repository.quit("documents", "cannot read \{path}: \{errorText}")
-        }
+        Right(entry) -> Some(entry.modified)
+      | Left(Io.NotFound) -> None
+      | Left(error) -> Repository.quit("documents", "cannot read \{path}: \{Io.errorText(error)}")
     }
 
 // A record's text read, as the tests write it: its first line the run's,
@@ -778,16 +748,11 @@ fn edits() : List(String) = {
     let rows = List.flatMap(counted, fn(#(_, rows)) = rows);
     let commits = List.foldLeft(counted, 0, fn(acc, #(count, _)) = acc + count);
     let sorted = List.sortBy(rows, fn(#(count, _)) = -count);
-    let sectionCount = List.size(rows);
-    let documentCount = List.size(files);
-    [column("commits", 7) <> "  section"]
-        <> List.map(sorted, fn(#(count, row)) = {
-            let padded = column(Int.toString(count), 7);
-            "\{padded}  \{row}"
-        })
+    ["\{column('commits', 7)}  section"]
+        <> List.map(sorted, fn(#(count, row)) = "\{column(Int.toString(count), 7)}  \{row}")
         <> ["",
-            "\{sectionCount} sections in \{documentCount} documents, by \{commits} commits of "
-                <> "their histories."]
+            "\{List.size(rows)} sections in \{List.size(files)} documents, by \{commits} commits "
+                <> "of their histories."]
 }
 
 // A document's commits, and each of its sections at HEAD by the commits
@@ -838,7 +803,7 @@ fn editsOf(path : String) : #(Int, List(#(Int, String))) = {
       List.map(List.indexed(sections),
                fn(#(index, section)) =
                    #(Option.withDefault(Map.get(counts, index), 0),
-                     placeOf(path, section) <> "  " <> headingOf(section))))
+                     "\{placeOf(path, section)}  \{headingOf(section)}")))
 }
 
 // The lines each section stands on, its first and its last, from its

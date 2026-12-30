@@ -3,9 +3,9 @@
 //
 // A hole of each type it takes (§2.5): a String, a Char, an Int, a Float,
 // a Bool and a Path, a field selected from a record among them, beside
-// escapes, and in a string between single quotes. Expected output: "name
-// Ada, initial a, count -5", "ratio 2.5, done true, path a//b/", "3 at
-// a//b/" with a tab and "A" after it, and "Ada" between double quotes.
+// escapes. Expected output: "name Ada, initial a, count -5", "ratio 2.5,
+// done true, path a//b/", "3 at a//b/" with a tab and "A" after it, and
+// "Ada" between double quotes.
 //
 
 type Reading = Reading(at : Path, count : Int)
@@ -21,5 +21,5 @@ export fn main() : Unit = {
     Io.println("name \{name}, initial \{initial}, count \{count}");
     Io.println("ratio \{ratio}, done \{done}, path \{path}");
     Io.println("\{reading.count} at \{reading.at}\t\u{41}");
-    Io.println('"\{name}"')
+    Io.println("\"\{name}\"")
 }

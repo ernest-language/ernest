@@ -154,10 +154,9 @@ fn fileWritten(run : Run.Run,
                       Template.Markup(version <> List.flatMap(lines, fn(each) = each))),
                     #("page_nav_html", Template.Markup(navigation))]);
     let description <- Run.described(file.source, file.blocks);
-    let plainTitle = Markdown.text(file.title);
     Run.pageWritten(run,
                     Run.Output(address = file.address,
-                               title = "\{plainTitle} · \{file.name}",
+                               title = "\{Markdown.text(file.title)} · \{file.name}",
                                =description,
                                room = Some("Report"),
                                =main,

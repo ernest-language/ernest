@@ -134,10 +134,8 @@ export fn parse(line : String) : Either(String, #(Action, String)) = {
     else match pick(String.drop(word, 1)) {
         Unknown ->
             Left("no command \{word}; :help lists them")
-      | Ambiguous(names) -> {
-            let listed = alternatives(names);
-            Left("\{word} is \{listed}")
-        }
+      | Ambiguous(names) ->
+            Left("\{word} is \{alternatives(names)}")
       | Picked(Command(=name, =action, =takes)) ->
             match takes {
                 Needs(=what) when String.isEmpty(argument) -> Left(":\{name} takes \{what}")
@@ -225,7 +223,7 @@ export fn completes(word : String) : Option(Completes) =
 /// Completion lists a command by the same line.
 export fn help() : List(String) =
     ["Commands, which a prefix of the name selects where it begins no other:"]
-        <> List.map(commands(), fn(command) = "  " <> line(command))
+        <> List.map(commands(), fn(command) = "  \{line(command)}")
         <> ["The value of the last expression is `it`.",
             "The manual is man ern, the shell in its section 11.2."]
 
@@ -235,7 +233,7 @@ export fn help() : List(String) =
 /// so the text is the same in both modes.
 export fn keys() : List(String) =
     ["Keys at a terminal, C- the key with Control and M- the key after Escape, or with Alt:"]
-        <> List.map(Editor.boundKeys(), fn(row) = "  " <> keysLine(row))
+        <> List.map(Editor.boundKeys(), fn(row) = "  \{keysLine(row)}")
 
 // A row of the editor's table as `:keys` lists it: its keys, and what they
 // do.
@@ -265,9 +263,10 @@ let column = 16
 /// Report §11.2: what `:set` sets, each with the word its value is.
 export let settings = [#("depth", "n"), #("length", "n"), #("timing", "on or off")]
 
-fn settingsAbout() : String =
-    String.join(List.map(settings, fn(#(setting, value)) = "\{setting} \{value}"), ", ")
-        <> "; :set alone shows them"
+fn settingsAbout() : String = {
+    let each = List.map(settings, fn(#(setting, value)) = "\{setting} \{value}");
+    "\{String.join(each, ', ')}; :set alone shows them"
+}
 
 /// Report §11.2: what `:set`'s argument sets, or the refusal that says why
 /// it sets nothing.
@@ -278,7 +277,7 @@ export fn setting(argument : String) : Either(String, Setting) =
       | #("timing", "on") -> Right(Timing(true))
       | #("timing", "off") -> Right(Timing(false))
       | #("timing", _) -> Left(":set timing takes on or off")
-      | _ -> Left(":set takes " <> choice(List.map(settings, fn(#(setting, _)) = setting)))
+      | _ -> Left(":set takes \{choice(List.map(settings, fn(#(setting, _)) = setting))}")
     }
 
 fn counted(what : String, text : String, made : (Int) -> Setting) : Either(String, Setting) =

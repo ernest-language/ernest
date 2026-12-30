@@ -292,9 +292,11 @@ fn fixedWritten(run : Run.Run,
 
 // The robots' file, which lets every crawler read every path and names the
 // sitemap (site.md *The root*).
-fn robotsWritten(out : Path) : Either(String, Unit) =
+fn robotsWritten(out : Path) : Either(String, Unit) = {
+    let sitemap = urlOf("/\{sitemapFile}");
     linesWritten(out <> Path("robots.txt"),
-                 ["User-agent: *", "Allow: /", "", "Sitemap: " <> urlOf("/\{sitemapFile}")])
+                 ["User-agent: *", "Allow: /", "", "Sitemap: \{sitemap}"])
+}
 
 // The sitemap: a `<url>` for every page the site holds but the 404 page and
 // the pages under /projects/, each its `<loc>` alone, in the order of the
@@ -309,9 +311,7 @@ fn sitemapWritten(out : Path, addresses : List(String)) : Either(String, Unit) =
     let urlElements =
         List.flatMap(listed,
                      fn(address) =
-                         ["    <url>",
-                          "        <loc>" <> urlOf(address) <> "</loc>",
-                          "    </url>"]);
+                         ["    <url>", "        <loc>\{urlOf(address)}</loc>", "    </url>"]);
     linesWritten(out <> Path(sitemapFile),
                  ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
                   "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">"]
@@ -345,14 +345,9 @@ fn linesWritten(path : Path, lines : List(String)) : Either(String, Unit) =
 // The site is written whole into a directory of its own.
 fn absent(out : Path) : Either(String, Unit) =
     match Fs.stat(out, Repository.fileMs) {
-        Left(Io.NotFound) ->
-            Right(Unit)
-      | Right(_) ->
-            Left("\{out} is there already; the site is written into a new directory")
-      | Left(error) -> {
-            let errorText = Io.errorText(error);
-            Left("cannot read \{out}: \{errorText}")
-        }
+        Left(Io.NotFound) -> Right(Unit)
+      | Right(_) -> Left("\{out} is there already; the site is written into a new directory")
+      | Left(error) -> Left("cannot read \{out}: \{Io.errorText(error)}")
     }
 
 // Every template and fragment under site/templates/, by its path there.
@@ -481,8 +476,7 @@ fn symbolOf(named : String, id : String, text : String) : Either(String, List(St
     };
     let kept = List.filter(attributes, fn(#(name, _)) = List.contains(symbolKept, name));
     let written = List.map(kept, fn(#(name, value)) = " \{name}=\"\{value}\"");
-    let joined = String.join(written, "");
-    Right(["  <symbol id=\"\{id}\"\{joined}>"]
+    Right(["  <symbol id=\"\{id}\"\{String.join(written, '')}>"]
               <> List.map(children, fn(child) = "  \{child}")
               <> ["  </symbol>"])
 }

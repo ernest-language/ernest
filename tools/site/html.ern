@@ -35,7 +35,7 @@ fn html(block : Markdown.Block, shift : Int, links : Map(String, String)) : List
         Markdown.Heading(=level, =text) ->
             [Template.Line(heading(level - shift, text, unheaded))]
       | Markdown.Paragraph(inlines) ->
-            [Template.Line("<p>" <> inlinesHtml(inlines) <> "</p>")]
+            [Template.Line("<p>\{inlinesHtml(inlines)}</p>")]
       | Markdown.Code(=info, =lines) ->
             CodeBlock.html(info, lines, CodeBlock.CopyAlone, links)
       | Markdown.Quote(blocks) ->
@@ -60,13 +60,13 @@ fn inline(inline : Markdown.Inline) : String =
         Markdown.Text(text) ->
             Template.escaped(text)
       | Markdown.CodeSpan(code) ->
-            "<code>" <> Template.escaped(code) <> "</code>"
+            "<code>\{Template.escaped(code)}</code>"
       | Markdown.Emphasis(inlines) ->
-            "<em>" <> inlinesHtml(inlines) <> "</em>"
+            "<em>\{inlinesHtml(inlines)}</em>"
       | Markdown.Strong(inlines) ->
-            "<strong>" <> inlinesHtml(inlines) <> "</strong>"
+            "<strong>\{inlinesHtml(inlines)}</strong>"
       | Markdown.Link(=text, =url) ->
-            "<a href=\"" <> Template.escaped(url) <> "\">" <> inlinesHtml(text) <> "</a>"
+            "<a href=\"\{Template.escaped(url)}\">\{inlinesHtml(text)}</a>"
       | Markdown.Break ->
             "<br>"
     }
@@ -98,12 +98,12 @@ export fn breakableName(name : String) : String =
 /// with its anchor and a link to itself where it has one
 /// (docs/design/site.md *Anchors*).
 export fn heading(level : Int, text : List(Markdown.Inline), headed : CodeBlock.Headed) : String = {
-    let tag = "h" <> Int.toString(Int.min(Int.max(level, 1), 6));
+    let tag = "h\{Int.min(Int.max(level, 1), 6)}";
     let #(class, textHtml) = match headed.kind {
         CodeBlock.SectionHeading ->
             #("", inlinesHtml(text))
       | CodeBlock.DeclarationHeading ->
-            #(" class=\"declaration\"", "<code>" <> breakableName(Markdown.text(text)) <> "</code>")
+            #(" class=\"declaration\"", "<code>\{breakableName(Markdown.text(text))}</code>")
       | CodeBlock.ExamplesHeading ->
             #(" class=\"examples\"", inlinesHtml(text))
     };
@@ -142,9 +142,9 @@ fn listItem(blocks : List(Markdown.Block),
             links : Map(String, String)) : List(Template.Line) =
     match blocks {
         [Markdown.Paragraph(inlines)] ->
-            [Template.Line("<li>" <> inlinesHtml(inlines) <> "</li>")]
+            [Template.Line("<li>\{inlinesHtml(inlines)}</li>")]
       | Markdown.Paragraph(inlines) :: rest ->
-            Template.Line("<li>" <> inlinesHtml(inlines))
+            Template.Line("<li>\{inlinesHtml(inlines)}")
                 :: indented(List.flatMap(rest, fn(inner) = html(inner, shift, links)))
                     <> [Template.Line("</li>")]
       | _ ->
@@ -173,10 +173,9 @@ fn row(tag : String,
        classes : List(String),
        cells : List(List(Markdown.Inline))) : List(Template.Line) =
     enclosed("<tr>",
-             List.map(List.zip(classes, cells), fn(#(class, cell)) = {
-                 let cellHtml = inlinesHtml(cell);
-                 Template.Line("<\{tag}\{class}>\{cellHtml}</\{tag}>")
-             }),
+             List.map(List.zip(classes, cells),
+                      fn(#(class, cell)) =
+                          Template.Line("<\{tag}\{class}>\{inlinesHtml(cell)}</\{tag}>")),
              "</tr>")
 
 fn alignment(aligned : Markdown.Alignment) : String =

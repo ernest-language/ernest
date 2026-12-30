@@ -264,10 +264,9 @@ fn chapterWritten(run : Run.Run,
         Some(summary) -> Right(Markdown.text(summary))
       | None -> Run.described(book.source, List.map(chapter.blocks, fn(each) = each.block))
     };
-    let plainHeading = Markdown.text(chapter.heading);
     Run.pageWritten(run,
                     Run.Output(=address,
-                               title = "\{plainHeading} · \{book.title}",
+                               title = "\{Markdown.text(chapter.heading)} · \{book.title}",
                                =description,
                                room = Some(book.room),
                                =main,

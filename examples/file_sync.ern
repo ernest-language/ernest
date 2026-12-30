@@ -122,8 +122,7 @@ fn listing(directory : Path,
             syncer(directory, peer, snapshot(entries))
         }
       | Listed(Left(error)) -> {
-            let errorText = Io.errorText(error);
-            Io.println("cannot list \{directory}: \{errorText}");
+            Io.println("cannot list \{directory}: \{Io.errorText(error)}");
             let _ = tick();
             syncer(directory, peer, seen)
         }
@@ -142,7 +141,7 @@ fn store(directory : Path,
     if !isName(path) then {
         // shown as a value, so that no character of it reaches the terminal
         // as a control
-        Io.println("refused a path from the peer: " <> Io.show(path));
+        Io.println("refused a path from the peer: \{Io.show(path)}");
         answer(reply, Failed(Io.Denied));
         seen
     } else {
@@ -185,10 +184,8 @@ fn pusher(peer : Address(SyncMsg), Change(=path, =modified) : Change) : Unit =
                 Some(name) -> push(peer, Path(name), modified, bytes)
               | None -> fault("a listed entry's path ends in the entry's name")
             }
-      | Left(error) -> {
-            let errorText = Io.errorText(error);
-            Io.println("cannot read \{path}: \{errorText}")
-        }
+      | Left(error) ->
+            Io.println("cannot read \{path}: \{Io.errorText(error)}")
     }
 
 fn push(peer : Address(SyncMsg), path : Path, modified : Int, bytes : Bytes) : Unit =

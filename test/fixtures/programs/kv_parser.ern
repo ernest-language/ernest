@@ -27,7 +27,7 @@ fn keyOf(chars : List(Char)) : Either(String, #(String, List(Char))) = {
     if !List.isEmpty(letters) then
         Right(#(String.fromList(letters), rest))
     else
-        Left("bad key: " <> String.fromList(chars))
+        Left("bad key: \{String.fromList(chars)}")
 }
 
 fn expectEquals(chars : List(Char), line : String) : Either(String, List(Char)) =

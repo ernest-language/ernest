@@ -47,7 +47,7 @@ The runtime's helper, `src/runtime/c_src/ern_exec.c`, and the library that `Fs` 
 
 For every Ernest source and every Ernest block of the report and the guide. The layout is `ern format`'s (report §11.6), which `make test` holds every source to and `make format` restores.
 
-Of [`guide/style.md`](../guide/style.md)'s rules the style test holds its block rule *(tested)*. It also holds its pun, its request whose only field is its reply, its interpolation, its split of a long text and its `errorText` *(tested)*. It reads these five in the Ernest blocks of every document the paragraph listing reads too. In those documents' shell inputs it reads them all but the split. The repository adds these, which bind its own Ernest and no program's:
+Of [`guide/style.md`](../guide/style.md)'s rules the style test holds its block rule *(tested)*. It also holds its pun, its request whose only field is its reply, its interpolation and what its holes hold, its quotes, its split of a long text and its `errorText` *(tested)*. It reads these six in the Ernest blocks of every document the paragraph listing reads too. In those documents' shell inputs it reads them all but the split. The repository adds these, which bind its own Ernest and no program's:
 
 - **A name the report states changes only through the report**, and a new word that departs from the report's goes to the user first.
 - **Every private function is called**: a top-level `fn` without `export`, in a module under `src/`, `tools/`, `examples/` or `tour/`, is named elsewhere in its file *(tested)*. The test holds it since the checker says nothing of a function that no code calls (report §0's principle 3).

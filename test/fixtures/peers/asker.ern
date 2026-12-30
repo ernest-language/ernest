@@ -6,8 +6,8 @@ export fn main() : Unit =
         Right(counter) -> {
             send(counter, Counter.Add(3));
             let total = Address.call(counter, Counter.Get, Harness.waitMs());
-            Io.println("asked: " <> Io.show(total))
+            Io.println("asked: \{Io.show(total)}")
         }
       | Left(failure) ->
-            Io.println("asked: " <> Io.show(failure))
+            Io.println("asked: \{Io.show(failure)}")
     }

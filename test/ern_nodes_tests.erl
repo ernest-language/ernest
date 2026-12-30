@@ -3215,7 +3215,7 @@ spawn_on_peer(Base) ->
                  " peer store\")\n",
                  "names no binding: Right", "bindings: Right", "monitored: Returned",
                  "late: Io.Timeout", "no upper bound: Right"]],
-    Spawned = desk_site("spawns", "spawn(\"store\", Lonely.speak"),
+    Spawned = desk_site("spawns", "spawn('store', Lonely.speak"),
     ern_harness:has(StoreErr,
                     "the peer desk's spawn at " ++ Spawned ++ " was not loaded: the binding"
                     " Lonely.greeting has no value here"),
@@ -3405,7 +3405,7 @@ compute_on_peer(Base) ->
     ern_harness:has(Err, "the process <process.N> of " ++ Faulted ++ " faulted:" ++ Raised
                          ++ "\n    erlang:binary_to_integer/1, argument 1: not a textual"
                             " representation of an integer\n"),
-    Computed = desk_site("computes", "compute(\"store\", Lonely.speak"),
+    Computed = desk_site("computes", "compute('store', Lonely.speak"),
     ern_harness:has(StoreErr,
                     "the peer desk's compute at " ++ Computed ++ " was not loaded: the binding"
                     " Lonely.greeting has no value here"),

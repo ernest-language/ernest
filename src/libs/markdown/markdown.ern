@@ -2246,7 +2246,7 @@ fn autolinked(reader : Reader, index : Int, pending : Int, tokens : List(Token))
             let url = if isAbsoluteUri(inside) then
                 Some(utf8(inside))
             else if isEmailAddress(inside) then
-                Some("mailto:" <> utf8(inside))
+                Some("mailto:\{utf8(inside)}")
             else
                 None;
             match url {
@@ -2684,10 +2684,8 @@ fn itemsLaidOut(start : Option(Int),
 // Each item's label: the bullet, or its number and a period.
 fn labelsOf(start : Option(Int), items : List(List(Block)), bullet : String) : List(String) =
     match start {
-        None ->
-            List.map(items, fn(_) = bullet)
-      | Some(number) ->
-            List.map(List.indexed(items), fn(#(index, _)) = Int.toString(number + index) <> ".")
+        None -> List.map(items, fn(_) = bullet)
+      | Some(number) -> List.map(List.indexed(items), fn(#(index, _)) = "\{number + index}.")
     }
 
 // The characters of the widest label.
@@ -3100,12 +3098,13 @@ export fn roff(blocks : List(Block), manual : Manual) : List(String) = {
 // the string AD at each item of a list, so the string says it too.
 fn header(manual : Manual) : List(String) = {
     let fields = [manual.name, manual.section, "", manual.source, manual.title];
-    [".TH " <> String.join(List.map(fields, fn(field) = "\"" <> escaped(field) <> "\""), " "),
+    let quoted = List.map(fields, fn(field) = "\"\{escaped(field)}\"");
+    [".TH \{String.join(quoted, ' ')}",
      ".nh",
      ".ds AD l",
      ".ad l",
      ".SH NAME",
-     textLine(escaped(manual.name) <> " \\- " <> escaped(text(manual.summary)))]
+     textLine("\{escaped(manual.name)} \\- \{escaped(text(manual.summary))}")]
 }
 
 // Report Appendix G.2, §10: the blocks' lines added to `page`, the last
@@ -3121,7 +3120,7 @@ fn roffedBlock(block : Block, page : List(String)) : List(String) =
       | Heading(level = 2, =text) ->
             added([".SS", textLine(heading(text))], page)
       | Heading(=text) ->
-            added([".PP", textLine("\\fB" <> heading(text) <> "\\fR")], page)
+            added([".PP", textLine("\\fB\{heading(text)}\\fR")], page)
       | Paragraph(text) ->
             added(textLines(roffSpans(text, Roman)), ".PP" :: page)
       | Code(=lines) ->
@@ -3155,7 +3154,7 @@ fn roffTable(columns : List(Column), rows : List(TableRow)) : List(String) = {
 
 // A column's heading in bold, and the columns it takes on the page.
 fn roffHeading(column : Column) : #(String, Int) =
-    #("\\fB" <> heading(column.text) <> "\\fR", shownWidth(column.text))
+    #("\\fB\{heading(column.text)}\\fR", shownWidth(column.text))
 
 // A cell's text on one line, a hard break in it a space, and the columns it
 // takes on the page.
@@ -3932,7 +3931,7 @@ let unclosedAtLength =
         let texts =
             List.map(["*a ", "_a ", "**a ", "*a _a ", "[a ", "![a ", "[a](", "[a](b", "\\``a"],
                      fn(unit) = String.repeat(unit, 1000))
-                <> [String.repeat("[", 1000) <> "a" <> String.repeat("]", 1000),
+                <> ["\{String.repeat('[', 1000)}a\{String.repeat(']', 1000)}",
                     String.join(List.map(List.range(1, 60), fn(size) = String.repeat("`", size)),
                                 "a")];
         Test.equal(List.map(texts, parse),
@@ -4421,11 +4420,8 @@ let tableEnds =
 let tableCellsBound =
     Test.Case(name = "a table's rows gain at most 524288 empty cells together", run = fn() = {
         let blocks =
-            parse(String.repeat("|a", 1025)
-                      <> "|\n"
-                      <> String.repeat("|-", 1025)
-                      <> "|\n"
-                      <> String.repeat("|b\n", 513));
+            parse("\{String.repeat('|a', 1025)}|\n"
+                      <> "\{String.repeat('|-', 1025)}|\n\{String.repeat('|b\n', 513)}");
         let read = match blocks {
             [Table(=rows), next] ->
                 Some(#(List.size(rows), List.size(List.flatMap(rows, fn(row) = row)), next))

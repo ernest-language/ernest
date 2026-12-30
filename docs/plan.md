@@ -68,13 +68,11 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   2026-12-30 (the log's *A Hole Takes an Expression, Decided*). A hole holds any expression, `"took \{micros /
   1000} ms"`. A string is written between either quote, `'foo'` or `"foo"`, so that one stands in
   a hole of the other, and a character is written `$a`. It breaks source: every character
-  literal, 413 in Ernest's own `.ern` files. The proposal's *What changes where* is the list the
-  builds work from. The report and `docs/soundness.md` hold its sentences (the log's *The Report
-  Has the Hole's Sentences*). The two quotes, `$a` and the hole are built (the log's *Two
-  Quotes and a Character After a `$`* and *A Hole Reads as Any Expression*). Two builds are left,
-  each a commit:
-  1. The sweep of the chains of `<>` and of the `let`s, with `guide/style.md` and the style test.
-  2. The language guide, the tour, the notes, `docs/known_issues.md` and `CHANGES.md`.
+  literal, 413 in Ernest's own `.ern` files. The report has its sentences, the forms are built, and
+  Ernest's own sources take them (the log's *Two Quotes and a Character After a `$`*, *A Hole
+  Reads as Any Expression* and *Ernest's Own Sources Take the Hole*). One build is left, from the
+  proposal's *What changes where*: the language guide, the tour, the notes,
+  `docs/known_issues.md` and `CHANGES.md`.
 
 ## Milestone 0.19.0 (the map's square, a socket's sending side)
 

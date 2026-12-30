@@ -36,13 +36,12 @@ export fn read(root : Path,
                releases : List(Manifest.Release),
                linked : List(String)) : Either(String, Packages) = {
     let shown <- List.tryMap(releases, fn(release) = {
-        let manifest = Manifest.manifestPath;
         let repository = Manifest.repository(release);
         let _ <- if List.contains(linked, repository) then
             Right(Unit)
         else
-            Left("\{manifest}: the entry for \{release.name} names the repository \{repository}, "
-                     <> "which site/packages.md does not link");
+            Left("\{Manifest.manifestPath}: the entry for \{release.name} names the repository "
+                     <> "\{repository}, which site/packages.md does not link");
         let index = "build/projects/\{release.project}/_index.md";
         Either.map(Library.modulesRead(root, index), fn(modules) = Shown(=release, =modules))
     });
@@ -93,8 +92,7 @@ fn packageWritten(run : Run.Run, shown : Shown) : Either(String, Unit) = {
                       release = Some(release));
     let rows <- List.tryMap(shown.modules, fn(module) = Library.moduleWritten(run, shelf, module));
     let list <- Library.moduleList(run, rows);
-    let repository = Manifest.repository(release);
-    let tagged = "\{repository}/releases/tag/\{release.tag}";
+    let tagged = "\{Manifest.repository(release)}/releases/tag/\{release.tag}";
     let named = [Markdown.Text("\{release.project} \{release.version}")];
     let line <-
         Run.filled(run,

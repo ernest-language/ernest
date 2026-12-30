@@ -57,10 +57,8 @@ export fn main() : Unit =
                         Some(text) -> report(String.words(text))
                       | None -> fail("\{name}: not UTF-8 text")
                     }
-              | Left(error) -> {
-                    let errorText = Io.errorText(error);
-                    fail("\{name}: \{errorText}")
-                }
+              | Left(error) ->
+                    fail("\{name}: \{Io.errorText(error)}")
             }
       | _ -> {
             Io.printlnError("usage: word_frequency file");
@@ -71,9 +69,10 @@ export fn main() : Unit =
 // Each map's counts of the words, and the two most frequent.
 fn report(words : List(String)) : Unit = {
     let inOrder = counted(words, ordered);
-    Io.println("by hash: " <> shown(counted(words, hashed)));
-    Io.println("in order: " <> shown(inOrder));
-    Io.println("most frequent: " <> String.join(List.map(mostFrequent(inOrder, 2), wordOf), ", "))
+    Io.println("by hash: \{shown(counted(words, hashed))}");
+    Io.println("in order: \{shown(inOrder)}");
+    let mostSeen = String.join(List.map(mostFrequent(inOrder, 2), wordOf), ", ");
+    Io.println("most frequent: \{mostSeen}")
 }
 
 // Why the file could not be counted, on standard error, and the status 1.

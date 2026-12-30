@@ -9,8 +9,8 @@ Complete Ernest programs, each read in one sitting. *Bread and butter* is work y
 | [`hello.ern`](hello.ern) | the smallest program | `main`, and a mailbox that receives nothing | 2 |
 | [`wc.ern`](wc.ern) | lines, words and bytes of the files named, as `wc` counts them | the command line, files, errors as values, `<-`, a record with an operator of its own, an exit status | 62 |
 | [`shout.ern`](shout.ern) | a TCP server that answers each line in capitals; it serves until stopped | a socket as a process, a process for each connection, a line read at a time with a limit | 63 |
-| [`word_frequency.ern`](word_frequency.ern) | the words of the file named, counted by one function over two kinds of map | an operations record filled from a module, a requirement the fill supplies, a sort by a key | 69 |
-| [`file_sync.ern`](file_sync.ern) | each new or changed file of two directories copied to the other; it runs until stopped | two processes that learn each other's address from a message, the file system, a program's own tests | 184 |
+| [`word_frequency.ern`](word_frequency.ern) | the words of the file named, counted by one function over two kinds of map | an operations record filled from a module, a requirement the fill supplies, a sort by a key | 68 |
+| [`file_sync.ern`](file_sync.ern) | each new or changed file of two directories copied to the other; it runs until stopped | two processes that learn each other's address from a message, the file system, a program's own tests | 181 |
 | [`snake.ern`](snake.ern) | a snake game at a terminal | a world that is one value, ticks kept to a deadline, keys as messages, randomness passed as a seed | 346 |
 | [`interpreter.ern`](interpreter.ern) | an interpreter of a small language, an expression a line | a lexer, a parser and an evaluator as pure functions; a process that bounds an evaluation, killed when it runs too long | 348 |
 
@@ -19,11 +19,11 @@ Complete Ernest programs, each read in one sitting. *Bread and butter* is work y
 | Program | What it is | What it shows | Lines |
 |---|---|---|---|
 | [`remote_counter.ern`](remote_counter.ern) | a counter on a node of its own, found from another | a service that carries its message type, a call across nodes | 42 |
-| [`mandelbrot.ern`](mandelbrot.ern) | the Mandelbrot set as text, its rows computed on peers | a compute on a peer that never saw the program, its code crossing by hash; a process for each row | 64 |
+| [`mandelbrot.ern`](mandelbrot.ern) | the Mandelbrot set as text, its rows computed on peers | a compute on a peer that never saw the program, its code crossing by hash; a process for each row | 63 |
 | [`philosophers.ern`](philosophers.ern) | the dining philosophers, who end in a deadlock on every run | the deadlock found, and the processes left waiting listed by spawn site, frame and callee | 76 |
-| [`upgrade/`](upgrade/v1/counter.ern) | a counter's two builds, the second moving the first's running counters to new code, here and on every peer, or at a node's prompt from a shell attached to it | one module built twice, its unchanged definitions one hash in both; the processes that run a function, listed by `Code.running`, each sent its `Upgrade`; a spawn that carries the code a peer lacks | 98 |
-| [`sharded_store.ern`](sharded_store.ern) | a store of keys and their values, a shard on each peer, told what to do on standard input | a spawn on a peer that never saw the program, a process that keeps state there, the loss of a peer, said when it comes | 132 |
-| [`services.ern`](services.ern) | a stock kept by three services under one supervisor, told what to do on standard input | services reached by name, a fault the input causes, a restart that keeps the address and loses the state, a restart monitor | 216 |
+| [`upgrade/`](upgrade/v1/counter.ern) | a counter's two builds, the second moving the first's running counters to new code, here and on every peer, or at a node's prompt from a shell attached to it | one module built twice, its unchanged definitions one hash in both; the processes that run a function, listed by `Code.running`, each sent its `Upgrade`; a spawn that carries the code a peer lacks | 97 |
+| [`sharded_store.ern`](sharded_store.ern) | a store of keys and their values, a shard on each peer, told what to do on standard input | a spawn on a peer that never saw the program, a process that keeps state there, the loss of a peer, said when it comes | 130 |
+| [`services.ern`](services.ern) | a stock kept by three services under one supervisor, told what to do on standard input | services reached by name, a fault the input causes, a restart that keeps the address and loses the state, a restart monitor | 215 |
 
 ## Run one
 

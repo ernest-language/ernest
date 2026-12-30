@@ -657,10 +657,10 @@ let readsItems = Test.Case(name = "reads a list item's paragraphs", run = fn() =
 /// text's first 60 bytes, a character they cut short left out.
 let countsTheText = Test.Case(name = "counts and shows a paragraph's text", run = fn() = {
     let marked = "Some *emphasis*, `code`, [a link](https://example.org/a) and **strong**\nwords.";
-    let line = String.repeat("a", 59) <> "§ and more";
+    let line = "\{String.repeat('a', 59)}§ and more";
     Test.equal(List.map(paragraphsOf("f.md", "\{marked}\n\n\{line}", 2), shown),
                ["f.md:1: 8 words  Some emphasis, code, a link and strong words.",
-                "f.md:4: 3 words  " <> String.repeat("a", 59)])
+                "f.md:4: 3 words  \{String.repeat('a', 59)}"])
 })
 
 // The sentences of the text, each by its line, words and first characters.

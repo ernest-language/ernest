@@ -23,7 +23,7 @@ fn count(total : Int) : Unit receiving Counter.Msg =
     }
 
 export fn main() : Unit receiving Unit = {
-    Io.println("the store's peers: " <> Io.show(Shared.listed()));
+    Io.println("the store's peers: \{Io.show(Shared.listed())}");
     let me = self();
     let _ = spawn(fn() : Unit receiving Process.FaultReport = {
         Process.subscribeFaults(fn(report) = report);
@@ -95,8 +95,7 @@ fn watching() : Unit receiving Counter.WatcherMsg =
             watching()
         }
       | Counter.Ended(=label, =down) -> {
-            let reasonText = Io.show(down.reason);
-            Io.println("\{label} ended: \{reasonText}");
+            Io.println("\{label} ended: \{Io.show(down.reason)}");
             watching()
         }
     }

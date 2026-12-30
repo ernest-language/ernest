@@ -35,23 +35,18 @@ fn listed(directory : String) : List(String) = {
         Right(entries) ->
             List.filter(List.map(entries, fn(entry) = entry.path),
                         fn(path) = Path.extension(path) == Some("times"))
-      | Left(error) -> {
-            let errorText = Io.errorText(error);
-            Repository.quit("slowest", "cannot list \{directory}: \{errorText}")
-        }
+      | Left(error) ->
+            Repository.quit("slowest", "cannot list \{directory}: \{Io.errorText(error)}")
     };
     let lines =
         List.flatMap(files, fn(path) = String.lines(Repository.textOrQuit("slowest", path)));
     let found = timedOf(lines);
     let tests = List.foldLeft(found, 0, fn(acc, timed) = acc + timed.tests);
     let ms = List.foldLeft(found, 0, fn(acc, timed) = acc + timed.ms);
-    let hostCount = List.size(files);
-    let nameCount = List.size(found);
-    let total = seconds(ms);
     List.map(List.take(found, shown), row)
         <> ["",
-            "The records of \{hostCount} hosts: \{tests} tests under \{nameCount} names, \{total} "
-                <> "s in all."]
+            "The records of \{List.size(files)} hosts: \{tests} tests under \{List.size(found)} "
+                <> "names, \{seconds(ms)} s in all."]
 }
 
 // Each test's time from the recorded lines, the slowest first.
@@ -77,8 +72,7 @@ fn timedOf(lines : List(String)) : List(Timed) = {
 // A test's name: its module and function, and its description after them
 // where it has one.
 fn named(module : String, function : String, description : String) : String = {
-    let functionName = testName(function);
-    let name = "\{module}:\{functionName}";
+    let name = "\{module}:\{testName(function)}";
     if String.isEmpty(description) then name else "\{name} (\{description})"
 }
 
@@ -103,7 +97,7 @@ fn row(timed : Timed) : String = {
 
 // Milliseconds as seconds, to the millisecond.
 fn seconds(ms : Int) : String =
-    Int.toString(ms / 1000) <> "." <> String.padStart(Int.toString(ms % 1000), 3, "0")
+    "\{ms / 1000}.\{String.padStart(Int.toString(ms % 1000), 3, '0')}"
 
 //
 // Tests

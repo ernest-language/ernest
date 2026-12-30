@@ -40,7 +40,7 @@ fn started(written : String, told : String, ms : Int) : Unit receiving MainMsg =
             waiting()
         }
       | Left(error) ->
-            Io.printlnError("no keys: " <> Io.show(error))
+            Io.printlnError("no keys: \{Io.show(error)}")
     }
 }
 

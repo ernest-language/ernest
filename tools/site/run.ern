@@ -159,10 +159,8 @@ export fn headingHtml(text : List(Markdown.Inline),
 
 /// A module's page's `h1`, its name, which a line may break after each of
 /// its dots, as `Html.breakableName` breaks it.
-export fn nameHeadingHtml(name : String) : Template.Value = {
-    let nameHtml = Html.breakableName(name);
-    Template.Markup([Template.Line("<h1>\{nameHtml}</h1>")])
-}
+export fn nameHeadingHtml(name : String) : Template.Value =
+    Template.Markup([Template.Line("<h1>\{Html.breakableName(name)}</h1>")])
 
 /// A page's layout: its sidebar beside its text, or, where it has no
 /// sidebar, its text alone.
@@ -502,28 +500,20 @@ fn committed(tag : String, path : String) : Either(String, String) = {
 
 /// A directory's entries.
 export fn listed(path : Path) : Either(String, List(Fs.Entry)) =
-    Either.mapLeft(Fs.list(path, Repository.fileMs), fn(error) = {
-        let errorText = Io.errorText(error);
-        "cannot list \{path}: \{errorText}"
-    })
+    Either.mapLeft(Fs.list(path, Repository.fileMs),
+                   fn(error) = "cannot list \{path}: \{Io.errorText(error)}")
 
 /// A directory made, with those above it.
 export fn made(path : Path) : Either(String, Unit) =
-    Either.mapLeft(Fs.makeDir(path, Repository.fileMs), fn(error) = {
-        let errorText = Io.errorText(error);
-        "cannot make \{path}: \{errorText}"
-    })
+    Either.mapLeft(Fs.makeDir(path, Repository.fileMs),
+                   fn(error) = "cannot make \{path}: \{Io.errorText(error)}")
 
 /// A file copied.
 export fn copied(from : Path, to : Path) : Either(String, Unit) =
-    Either.mapLeft(Fs.copy(from, to, Repository.fileMs), fn(error) = {
-        let errorText = Io.errorText(error);
-        "cannot copy \{from} to \{to}: \{errorText}"
-    })
+    Either.mapLeft(Fs.copy(from, to, Repository.fileMs),
+                   fn(error) = "cannot copy \{from} to \{to}: \{Io.errorText(error)}")
 
 /// A file written whole.
 export fn fileWritten(path : Path, contents : Bytes) : Either(String, Unit) =
-    Either.mapLeft(Fs.write(path, contents, Repository.fileMs), fn(error) = {
-        let errorText = Io.errorText(error);
-        "cannot write \{path}: \{errorText}"
-    })
+    Either.mapLeft(Fs.write(path, contents, Repository.fileMs),
+                   fn(error) = "cannot write \{path}: \{Io.errorText(error)}")

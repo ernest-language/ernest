@@ -155,8 +155,7 @@ export fn displayedCursor(editing : Editing) : Int =
 // no input that holds the query.
 fn asked(search : Search) : String = {
     let failed = if search.failed then "failed " else "";
-    let heading = direction(search.forward);
-    "(\{failed}\{heading})`\{search.query}': "
+    "(\{failed}\{direction(search.forward)})`\{search.query}': "
 }
 
 fn direction(forward : Bool) : String =

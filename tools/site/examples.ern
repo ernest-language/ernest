@@ -81,10 +81,9 @@ fn programWritten(run : Run.Run, path : String) : Either(String, Unit) = {
                     #("body_html", Template.Markup(Site.Html.body(linked, 0))),
                     #("page_nav_html", Template.Markup([]))]);
     let description <- Run.described(path, blocks);
-    let plainHeading = Markdown.text(heading);
     Run.pageWritten(run,
                     Run.Output(=address,
-                               title = "\{plainHeading} · \{listName}",
+                               title = "\{Markdown.text(heading)} · \{listName}",
                                =description,
                                room = None,
                                =main,

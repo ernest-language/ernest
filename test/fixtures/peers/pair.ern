@@ -129,9 +129,7 @@ fn stopped(program : Address(Os.ProgramMsg)) : Either(String, Int) = {
 // The JSON a file of the working directory holds.
 fn readJson(path : List(String)) : Either(String, Json.Value) = {
     let bytes <- shown(Fs.read(Path.join(path), Harness.waitMs()));
-    let text <-
-        Either.fromOption(String.fromUtf8(bytes),
-                          Path.toString(Path.join(path)) <> " is not UTF-8");
+    let text <- Either.fromOption(String.fromUtf8(bytes), "\{Path.join(path)} is not UTF-8");
     shown(Json.parse(text))
 }
 
@@ -141,19 +139,19 @@ fn written(path : List(String), text : String) : Either(String, Unit) =
 fn member(value : Json.Value, name : String) : Either(String, Json.Value) =
     match value {
         Json.Object(members) -> Either.fromOption(Map.get(members, name), "no \{name}")
-      | other -> Left("not an object: " <> Io.show(other))
+      | other -> Left("not an object: \{Io.show(other)}")
     }
 
 fn integer(value : Json.Value) : Either(String, Int) =
     match value {
         Json.Integer(int) -> Right(int)
-      | other -> Left("not an integer: " <> Io.show(other))
+      | other -> Left("not an integer: \{Io.show(other)}")
     }
 
 fn text(value : Json.Value) : Either(String, String) =
     match value {
         Json.Text(found) -> Right(found)
-      | other -> Left("not a string: " <> Io.show(other))
+      | other -> Left("not a string: \{Io.show(other)}")
     }
 
 fn shown(either : Either(e, a)) : Either(String, a) needs e.show =

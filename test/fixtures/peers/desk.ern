@@ -48,30 +48,30 @@ export fn main() : Unit receiving Msg =
     }
 
 fn finds() : Unit receiving Msg = {
-    Io.println("early: " <> Io.show(early));
-    Io.println("peers: " <> Io.show(Peer.peers()));
+    Io.println("early: \{Io.show(early)}");
+    Io.println("peers: \{Io.show(Peer.peers())}");
     let counter = Shared.found(Counter.service);
-    Io.println("status: " <> Io.show(Process.status(Process.fromAddress(counter))));
+    Io.println("status: \{Io.show(Process.status(Process.fromAddress(counter)))}");
     let unlisted : Peer.Service(Int) = Peer.service("unlisted");
-    Io.println("unlisted: " <> Io.show(Peer.find(unlisted, Harness.waitMs())));
+    Io.println("unlisted: \{Io.show(Peer.find(unlisted, Harness.waitMs()))}");
     let otherType : Peer.Service(Int) = Peer.service("counter");
-    Io.println("other type: " <> Io.show(Peer.find(otherType, Harness.waitMs())));
+    Io.println("other type: \{Io.show(Peer.find(otherType, Harness.waitMs()))}");
     let nothing : Peer.Service(Int) = Peer.service("nothing");
-    Io.println("not offered: " <> Io.show(Peer.find(nothing, Harness.waitMs())));
+    Io.println("not offered: \{Io.show(Peer.find(nothing, Harness.waitMs()))}");
     let lost : Peer.Service(Int) = Peer.service("lost");
-    Io.println("unreachable: " <> Io.show(Peer.find(lost, Harness.waitMs())));
-    Io.println("timeout: " <> Io.show(Peer.find(Counter.service, 0)));
+    Io.println("unreachable: \{Io.show(Peer.find(lost, Harness.waitMs()))}");
+    Io.println("timeout: \{Io.show(Peer.find(Counter.service, 0))}");
     // a time past the longest wait the host takes at once
-    Io.println("no upper bound: " <> started(Peer.find(Counter.service, 5000000000)));
+    Io.println("no upper bound: \{started(Peer.find(Counter.service, 5000000000))}");
     let adder = Shared.found(Counter.adder);
     send(adder, Counter.Plus(3));
     send(adder, Counter.Plus(4));
-    Io.println("through the adapted address: " <> Int.toString(summed(adder)));
+    Io.println("through the adapted address: \{summed(adder)}");
     let victim = Shared.found(Counter.victim);
     monitor(Process.fromAddress(victim), Died);
     kill(Process.fromAddress(victim));
     receive {
-        Died(down) -> Io.println("killed: " <> Io.show(down.reason) <> " " <> Io.show(down.site))
+        Died(down) -> Io.println("killed: \{Io.show(down.reason)} \{Io.show(down.site)}")
     };
     faulted("another node's", fn() = {
         let _ = Peer.offer(Counter.service, counter);
@@ -80,16 +80,16 @@ fn finds() : Unit receiving Msg = {
     faulted("twice", fn() : Unit receiving Int = {
         let service : Peer.Service(Int) = Peer.service("twice");
         let me = Process.fromAddress(self());
-        Io.println("twice, first: " <> Io.show(Peer.offer(service, self())));
-        Io.println("twice, again held by itself: "
-                       <> Io.show(Peer.offer(service, self()) == Left(me)))
+        Io.println("twice, first: \{Io.show(Peer.offer(service, self()))}");
+        let isHeld = Peer.offer(service, self()) == Left(me);
+        Io.println("twice, again held by itself: \{isHeld}")
     });
     monitor(Process.fromAddress(counter), Died);
     Io.println("now end the store");
     receive {
-        Died(down) -> Io.println("lost: " <> Io.show(down.reason) <> " " <> Io.show(down.site))
+        Died(down) -> Io.println("lost: \{Io.show(down.reason)} \{Io.show(down.site)}")
     };
-    Io.println("after the loss: " <> Io.show(Peer.find(Counter.service, Harness.waitMs())));
+    Io.println("after the loss: \{Io.show(Peer.find(Counter.service, Harness.waitMs()))}");
     faulted("call forever", fn() = {
         let _ = Address.callForever(counter, Counter.Get);
         Unit
@@ -97,24 +97,24 @@ fn finds() : Unit receiving Msg = {
 }
 
 fn spawns() : Unit receiving Msg = {
-    Io.println("spawn: " <> started(Work.squareOn("store", 7, Harness.waitMs())));
-    Io.println("not listed: " <> started(Work.squareOn("nobody", 7, Harness.waitMs())));
-    Io.println("not loaded: " <> started(Peer.spawn("store", Lonely.speak, Harness.waitMs())));
+    Io.println("spawn: \{started(Work.squareOn('store', 7, Harness.waitMs()))}");
+    Io.println("not listed: \{started(Work.squareOn('nobody', 7, Harness.waitMs()))}");
+    Io.println("not loaded: \{started(Peer.spawn('store', Lonely.speak, Harness.waitMs()))}");
     // a function that names no binding, of a module whose binding, early,
     // the store never ran
-    Io.println("names no binding: " <> started(Peer.spawn("store", fn() = Unit, Harness.waitMs())));
-    Io.println("bindings: " <> started(Shared.tellPeers("store")));
+    Io.println("names no binding: \{started(Peer.spawn('store', fn() = Unit, Harness.waitMs()))}");
+    Io.println("bindings: \{started(Shared.tellPeers('store'))}");
     match Work.watchedOn("store", Died, Harness.waitMs()) {
         Right(_) ->
             receive {
-                Died(down) -> Io.println("monitored: " <> Io.show(down.reason))
+                Died(down) -> Io.println("monitored: \{Io.show(down.reason)}")
             }
       | Left(failure) ->
-            Io.println("monitored: " <> Io.show(failure))
+            Io.println("monitored: \{Io.show(failure)}")
     };
-    Io.println("late: " <> started(Work.squareOn("store", 9, 0)));
+    Io.println("late: \{started(Work.squareOn('store', 9, 0))}");
     // a time past the longest wait the host takes at once
-    Io.println("no upper bound: " <> started(Work.squareOn("store", 8, 5000000000)))
+    Io.println("no upper bound: \{started(Work.squareOn('store', 8, 5000000000))}")
 }
 
 // The counter's total, which counts every message this process sent it
@@ -138,10 +138,7 @@ fn summed(adder : Address(Counter.AdderMsg)) : Int =
 fn faulted(what : String, f : () -> Unit receiving m) : Unit receiving Msg = {
     let _ = spawnMonitored(f, Died);
     receive {
-        Died(down) -> {
-            let reasonText = Io.show(down.reason);
-            Io.println("\{what}: \{reasonText}")
-        }
+        Died(down) -> Io.println("\{what}: \{Io.show(down.reason)}")
     }
 }
 
@@ -163,12 +160,12 @@ fn across() : Unit receiving Msg = {
     List.forEach(List.range(1, 200), fn(n) = send(census, Census.Value(shape(n))));
     send(census, Census.Value(Census.Raw(Bytes.repeat(String.toUtf8("x"), 8000000))));
     let atomsAfter = Address.callForever(census, Census.Count);
-    Io.println("new atoms: " <> Int.toString(atomsAfter - atomsBefore));
+    Io.println("new atoms: \{atomsAfter - atomsBefore}");
     send(Shared.found(Counter.counterSlot), Slot.Put(counter));
     // the third node puts the echo once the counter has answered its own
     // call, made after its send
     let echo = Slot.take(Shared.found(Counter.echoSlot));
-    Io.println("through the third node: " <> Int.toString(total(counter)));
+    Io.println("through the third node: \{total(counter)}");
     send(echo, 1);
     watched("not listed", Process.fromAddress(echo));
     let fragile = Shared.found(Counter.fragile);
@@ -181,7 +178,7 @@ fn across() : Unit receiving Msg = {
     ended("severed");
     told("severed restarts");
     send(counter, Counter.Add(5));
-    Io.println("after the loss: " <> Int.toString(total(counter)));
+    Io.println("after the loss: \{total(counter)}");
     restarted(counter)
 }
 
@@ -205,23 +202,20 @@ fn restarted(counter : Address(Counter.Msg)) : Unit receiving Msg = {
     // host gives the dial up
     let sent = Clock.monotonic();
     send(counter, Counter.Add(1));
-    Io.println("send at once: " <> Io.show(Clock.monotonic() - sent < Harness.dialMs()));
+    Io.println("send at once: \{Io.show(Clock.monotonic() - sent < Harness.dialMs())}");
     watched("out of reach", Process.fromAddress(counter));
     Io.println("now restart the store");
     let _ = Io.readLine();
     let limit = Harness.waitMs();
     let called = Clock.monotonic();
     let answer = Address.call(counter, Counter.Get, limit);
-    Io.println("old call: "
-                   <> Io.show(answer)
-                   <> " "
-                   <> Io.show(Clock.monotonic() - called < limit));
+    Io.println("old call: \{Io.show(answer)} \{Io.show(Clock.monotonic() - called < limit)}");
     send(counter, Counter.Add(1));
     watched("old monitor", Process.fromAddress(counter));
     let fresh = Shared.found(Counter.service);
-    Io.println("same process: "
-                   <> Io.show(Process.fromAddress(fresh) == Process.fromAddress(counter)));
-    Io.println("fresh total: " <> Int.toString(total(fresh)));
+    let isSame = Process.fromAddress(fresh) == Process.fromAddress(counter);
+    Io.println("same process: \{isSame}");
+    Io.println("fresh total: \{total(fresh)}");
     send(doubled, 21);
     send(adapted(first), 1);
     receive {
@@ -257,11 +251,8 @@ fn told(what : String) : Unit receiving Msg =
     }
 
 // How a Down says its process ended, its reason and its site.
-fn printEnd(what : String, down : Down) : Unit = {
-    let reasonText = Io.show(down.reason);
-    let site = Io.show(down.site);
-    Io.println("\{what}: \{reasonText} \{site}")
-}
+fn printEnd(what : String, down : Down) : Unit =
+    Io.println("\{what}: \{Io.show(down.reason)} \{Io.show(down.site)}")
 
 fn shape(n : Int) : Census.Shape =
     match n % 5 {
@@ -287,47 +278,38 @@ fn calls() : Unit receiving Msg = {
     let limit = Harness.waitMs();
     let started = Clock.monotonic();
     let crashed = Address.call(brittle, Calls.Crash, limit);
-    Io.println("restarted: "
-                   <> Io.show(crashed)
-                   <> " "
-                   <> Io.show(Clock.monotonic() - started < limit));
+    Io.println("restarted: \{Io.show(crashed)} \{Io.show(Clock.monotonic() - started < limit)}");
     faulted("restarted forever", fn() = {
         let _ = Address.callForever(brittle, Calls.Crash);
         Unit
     });
-    Io.println("echo: "
-                   <> Io.show(Address.call(brittle, fn(reply) = Calls.Echo(n = 7, =reply), limit)));
+    let echo = Address.call(brittle, fn(reply) = Calls.Echo(n = 7, =reply), limit);
+    Io.println("echo: \{Io.show(echo)}");
     let _ = spawnMonitored(fn() = {
         let _ = Address.call(doomed, Calls.Hold, limit);
         Unit
     }, Died);
-    Io.println("while it waits: " <> Int.toString(notes(census, doomed, 1)));
+    Io.println("while it waits: \{notes(census, doomed, 1)}");
     kill(Process.fromAddress(doomed));
     ended("its callee killed");
-    Io.println("after the callee's end: " <> Int.toString(notes(census, doomed, 0)));
+    Io.println("after the callee's end: \{notes(census, doomed, 0)}");
     // the scenario's time, which ends the call, since the silent service
     // never answers
     let unanswered = Address.call(silent, Calls.Hold, 50);
-    Io.println("timed out: "
-                   <> Io.show(unanswered)
-                   <> " "
-                   <> Int.toString(notes(census, silent, 0)));
+    Io.println("timed out: \{Io.show(unanswered)} \{notes(census, silent, 0)}");
     let answerer = spawn(fn() : Unit receiving Reply(Int) = receive {
         reply -> answer(reply, 42)
     });
     let forwarded = Address.call(brittle, fn(reply) = Calls.Forward(=answerer, =reply), limit);
-    Io.println("answered here: "
-                   <> Io.show(forwarded)
-                   <> " "
-                   <> Int.toString(notes(census, brittle, 0)));
+    Io.println("answered here: \{Io.show(forwarded)} \{notes(census, brittle, 0)}");
     let _ = spawnMonitored(fn() = {
         let _ = Address.call(silent, Calls.Hold, limit);
         Unit
     }, Died);
-    Io.println("waits again: " <> Int.toString(notes(census, silent, 1)));
+    Io.println("waits again: \{notes(census, silent, 1)}");
     sever(Process.fromAddress(census));
     ended("its connection lost");
-    Io.println("after the loss: " <> Int.toString(notes(census, silent, 0)))
+    Io.println("after the loss: \{notes(census, silent, 0)}")
 }
 
 // Report §6.9, §8.7: the herald's restart on the store, which a watcher here
@@ -352,7 +334,7 @@ fn restartTold() : Unit receiving Msg = {
     ended("severed");
     told("the holding wrap");
     let pinged = Address.call(herald, Herald.Ping, Harness.waitMs());
-    Io.println("after the loss: " <> Io.show(pinged));
+    Io.println("after the loss: \{Io.show(pinged)}");
     killedWhileHeld(herald)
 }
 
@@ -376,7 +358,7 @@ fn killedWhileHeld(herald : Address(Herald.Msg)) : Unit receiving Msg = {
     receive {
         Died(_) -> Unit
     };
-    Io.println("after the kill: " <> followed())
+    Io.println("after the kill: \{followed()}")
 }
 
 // What a restart monitor has told this process since, if anything.
@@ -391,11 +373,11 @@ fn followed() : String receiving Msg =
 // Restarted first and then the new run's word.
 fn watchesRestarts(herald : Address(Herald.Msg)) : Unit receiving Herald.WatcherMsg = {
     send(Shared.found(Herald.watcherSlot), Slot.Put(self()));
-    Io.println("the first run: " <> taken());
+    Io.println("the first run: \{taken()}");
     monitorRestarts(Process.fromAddress(herald), Herald.Told);
     send(herald, Herald.Crash);
-    Io.println("first after the crash: " <> taken());
-    Io.println("then: " <> taken())
+    Io.println("first after the crash: \{taken()}");
+    Io.println("then: \{taken()}")
 }
 
 // What the herald or the restart monitor told this process next, or
@@ -403,7 +385,7 @@ fn watchesRestarts(herald : Address(Herald.Msg)) : Unit receiving Herald.Watcher
 fn taken() : String receiving Herald.WatcherMsg =
     receive {
         Herald.Began -> "a run began"
-      | Herald.Told(down) -> "told " <> Io.show(down.reason) <> " " <> Io.show(down.site)
+      | Herald.Told(down) -> "told \{Io.show(down.reason)} \{Io.show(down.site)}"
       | after Harness.waitMs() -> "nothing"
     }
 
@@ -491,12 +473,12 @@ fn reconnected() : Unit receiving Msg = {
     Io.println("now open the connection again");
     let _ = Io.readLine();
     let total = Address.call(counter, Counter.Get, limit);
-    Io.println("the same process: " <> Io.show(total));
-    Io.println("computed after: " <> Io.show(Peer.compute("store", fn() = 6 * 7, limit)));
-    Io.println("spawned after: " <> started(Work.squareOn("store", 6, limit)));
-    Io.println("found after: " <> started(Peer.find(Counter.service, limit)));
+    Io.println("the same process: \{Io.show(total)}");
+    Io.println("computed after: \{Io.show(Peer.compute('store', fn() = 6 * 7, limit))}");
+    Io.println("spawned after: \{started(Work.squareOn('store', 6, limit))}");
+    Io.println("found after: \{started(Peer.find(Counter.service, limit))}");
     let measured = Either.isRight(Peer.utilization("store", limit));
-    Io.println("measured after: " <> Io.show(measured))
+    Io.println("measured after: \{Io.show(measured)}")
 }
 
 // A call to the store's silent service, which never answers, and how it
@@ -504,10 +486,7 @@ fn reconnected() : Unit receiving Msg = {
 fn callSilent(silent : Address(Calls.Msg), limit : Int) : Unit = {
     let called = Clock.monotonic();
     let answer = Address.call(silent, Calls.Hold, limit);
-    Io.println("the call: "
-                   <> Io.show(answer)
-                   <> " "
-                   <> Io.show(Clock.monotonic() - called < limit))
+    Io.println("the call: \{Io.show(answer)} \{Io.show(Clock.monotonic() - called < limit)}")
 }
 
 // A compute on the store whose process tells the desk it runs and then
@@ -522,7 +501,7 @@ fn computeWaiting(desk : Address(Msg), limit : Int) : Unit = {
                          }
                      },
                      limit);
-    Io.println("the compute: " <> Io.show(computed))
+    Io.println("the compute: \{Io.show(computed)}")
 }
 
 // Report §8.4, §8.7: a check stands through a loss of its target's node.
@@ -541,13 +520,13 @@ fn stoodThroughALoss() : Unit receiving Msg = {
     let taker = Shared.answered(Work.takerOn("store", limit));
     handToForeign("before", taker);
     lose(taker);
-    Io.println("alive after the loss: " <> Io.show(heldAlive("before")));
-    Io.println("found after: " <> started(Peer.find(Counter.service, limit)));
+    Io.println("alive after the loss: \{Io.show(heldAlive('before'))}");
+    Io.println("found after: \{started(Peer.find(Counter.service, limit))}");
     hold("again", taker);
-    Io.println("the same process: " <> Io.show(held("again") == held("before")));
+    Io.println("the same process: \{Io.show(held('again') == held('before'))}");
     sentThrough("before", 2);
     let _ = Io.readLine();
-    Io.println("lookouts once connected: " <> Int.toString(lookoutsLeft(limit)));
+    Io.println("lookouts once connected: \{lookoutsLeft(limit)}");
     send(taker, -1);
     sayEnd("before", limit)
 }
@@ -563,8 +542,8 @@ fn endedOutOfReach() : Unit receiving Msg = {
     let taker = Shared.answered(Work.mortalOn("store", Process.current(), limit));
     handToForeign("mortal", taker);
     lose(taker);
-    Io.println("alive after the loss: " <> Io.show(heldAlive("mortal")));
-    Io.println("found after: " <> started(Peer.find(Counter.service, limit)));
+    Io.println("alive after the loss: \{Io.show(heldAlive('mortal'))}");
+    Io.println("found after: \{started(Peer.find(Counter.service, limit))}");
     sayEnd("mortal", limit)
 }
 
@@ -596,7 +575,7 @@ fn lose(target : Address(Int)) : Unit receiving Msg = {
     monitor(Process.fromAddress(target), Died);
     sever(Process.fromAddress(target));
     receive {
-        Died(down) -> Io.println("lost: " <> Io.show(down.reason))
+        Died(down) -> Io.println("lost: \{Io.show(down.reason)}")
     };
     Io.println("now open the connection again");
     let _ = Io.readLine();
@@ -606,8 +585,8 @@ fn lose(target : Address(Int)) : Unit receiving Msg = {
 // How the process foreign code holds under key ended, and the lookouts
 // left then (§10).
 fn sayEnd(key : String, limit : Int) : Unit = {
-    Io.println("its end: " <> heldEnd(key, limit));
-    Io.println("lookouts at its end: " <> Int.toString(lookoutsLeft(limit)))
+    Io.println("its end: \{heldEnd(key, limit)}");
+    Io.println("lookouts at its end: \{lookoutsLeft(limit)}")
 }
 
 // Report §8.4: foreign code, which holds each address it is given under a
@@ -675,7 +654,7 @@ fn namedThere(limit : Int) : Unit receiving Msg = {
     let me = self();
     let #(p, held) = askedAndRetyped(spawn(fn() = asked(me)));
     let named = Peer.compute("store", fn() = Process.fromAddress(held) == p, limit);
-    Io.println("there, the process behind it is P: " <> Io.show(named))
+    Io.println("there, the process behind it is P: \{Io.show(named)}")
 }
 
 fn monitoredThere(limit : Int) : Unit receiving Msg = {
@@ -698,11 +677,7 @@ fn watches(held : Address(Retyped.Msg), p : Process, desk : Address(Msg)) : Unit
     receive {
         down ->
             send(desk,
-                 Started(Io.show(down.process == p)
-                             <> " "
-                             <> Io.show(down.reason)
-                             <> " "
-                             <> Io.show(down.site)))
+                 Started("\{down.process == p} \{Io.show(down.reason)} \{Io.show(down.site)}"))
     }
 }
 
@@ -717,7 +692,7 @@ fn faultedThere(limit : Int) : Unit receiving Msg = {
                      fn() = send(Prelude.adapted(held, fn(n : Int) = Retyped.Note(100 / n)), 0),
                      limit);
     receive {
-        Died(down) -> Io.println("a fault in f there: " <> Io.show(down.reason))
+        Died(down) -> Io.println("a fault in f there: \{Io.show(down.reason)}")
     }
 }
 
@@ -729,7 +704,7 @@ fn badThere(limit : Int) : Unit receiving Msg = {
     monitor(p, Died);
     let _ = Peer.compute("store", fn() = sentBad(held), limit);
     receive {
-        Died(down) -> Io.println("a bad message there: " <> Io.show(down.reason))
+        Died(down) -> Io.println("a bad message there: \{Io.show(down.reason)}")
     }
 }
 
@@ -744,7 +719,7 @@ fn calledThere(limit : Int) : Unit receiving Msg = {
     let me = self();
     let #(_, crashing) = askedAndRetyped(spawn(fn() = asked(me)));
     let crashed = Peer.compute("store", fn() = calledForever(crashing, Retyped.Crash), limit);
-    Io.println("callForever there, its callee faulted: " <> Io.show(crashed));
+    Io.println("callForever there, its callee faulted: \{Io.show(crashed)}");
     let #(stalling, held) = askedAndRetyped(spawn(fn() = asked(me)));
     let _ = Shared.answered(Peer.spawn("store", fn() = stalledAndTold(held, me), limit));
     receive {
@@ -770,7 +745,7 @@ fn killedThere(limit : Int) : Unit receiving Msg = {
     monitor(p, Died);
     let _ = Peer.compute("store", fn() = kill(Process.fromAddress(held)), limit);
     receive {
-        Died(down) -> Io.println("killed there: " <> Io.show(down.reason))
+        Died(down) -> Io.println("killed there: \{Io.show(down.reason)}")
     }
 }
 
@@ -781,14 +756,14 @@ fn restartedThere(limit : Int) : Unit receiving Msg = {
         askedAndRetyped(spawn(restarting(RestartLimit(restarts = 3, within = 60000),
                                          fn() = asked(me))));
     let called = Peer.compute("store", fn() = callRestarted(restarted, limit), limit);
-    Io.println("a call there, its callee restarted: " <> Io.show(called))
+    Io.println("a call there, its callee restarted: \{Io.show(called)}")
 }
 
 // What the call answered, and whether it ended before its time ran out.
 fn callRestarted(held : Address(Retyped.Msg), limit : Int) : String = {
     let since = Clock.monotonic();
     let answer = Address.call(held, Retyped.Crash, limit);
-    Io.show(answer) <> " " <> Io.show(Clock.monotonic() - since < limit)
+    "\{Io.show(answer)} \{Io.show(Clock.monotonic() - since < limit)}"
 }
 
 // Report §8.4, §6.4, §8.7, Appendix E.21: the address of Q, a process the
@@ -815,18 +790,16 @@ fn givenBackFromTheStore() : Unit receiving Msg = {
     carried("q through the address given back", back, q);
     carried("the address given back through q", q, back);
     let answered = Address.call(back, Identify, limit);
-    Io.println("answered through it: "
-                   <> Io.show(Option.map(answered,
-                                         fn(address) =
-                                             Process.fromAddress(address)
-                                                 == Process.fromAddress(q))));
+    let isQ =
+        Option.map(answered, fn(address) = Process.fromAddress(address) == Process.fromAddress(q));
+    Io.println("answered through it: \{Io.show(isQ)}");
     holdRecorder("first", q);
     holdRecorder("again", back);
-    Io.println("given again, the same process: " <> Io.show(held("again") == held("first")));
+    Io.println("given again, the same process: \{Io.show(held('again') == held('first'))}");
     monitor(Process.fromAddress(back), Died);
     sentThrough("again", 1);
     receive {
-        Died(down) -> Io.println("a term of no type through it: " <> Io.show(down.reason))
+        Died(down) -> Io.println("a term of no type through it: \{Io.show(down.reason)}")
     }
 }
 
@@ -899,18 +872,18 @@ fn reloaded() : Unit receiving Msg = {
     monitor(Process.fromAddress(counter), Died);
     Io.println("watching");
     ended("removed");
-    Io.println("unlisted: " <> Io.show(Peer.find(Counter.service, Harness.waitMs())));
+    Io.println("unlisted: \{Io.show(Peer.find(Counter.service, Harness.waitMs()))}");
     Io.println("now list the desk again");
     let _ = Io.readLine();
     let again = Shared.found(Counter.service);
-    Io.println("listed again: "
-                   <> Io.show(Process.fromAddress(again) == Process.fromAddress(counter)));
+    let isSame = Process.fromAddress(again) == Process.fromAddress(counter);
+    Io.println("listed again: \{isSame}");
     Io.println("now rename the desk");
     let _ = Io.readLine();
-    Io.println("renamed: " <> Io.show(Address.call(again, Counter.Get, Harness.waitMs())));
+    Io.println("renamed: \{Io.show(Address.call(again, Counter.Get, Harness.waitMs()))}");
     Io.println("now refuse a reload");
     let _ = Io.readLine();
-    Io.println("refused: " <> Io.show(Address.call(again, Counter.Get, Harness.waitMs())))
+    Io.println("refused: \{Io.show(Address.call(again, Counter.Get, Harness.waitMs()))}")
 }
 
 // Report §8.7, Appendix E.27, G.4: a compute on a peer the desk picks, of
@@ -922,14 +895,13 @@ fn reloaded() : Unit receiving Msg = {
 // of; and the readings of the host's services, which the store runs and the
 // desk does not.
 fn placed() : Unit receiving Msg = {
-    Io.println("before a telling: "
-                   <> Io.show(Peer.computeAnywhere(fn() = Peer.peers(), Harness.waitMs())));
-    Io.println("readings: " <> started(Placing.readingsOn("store")));
+    let untold = Peer.computeAnywhere(fn() = Peer.peers(), Harness.waitMs());
+    Io.println("before a telling: \{Io.show(untold)}");
+    Io.println("readings: \{started(Placing.readingsOn('store'))}");
     Placing.heard("store");
-    Io.println("computed: "
-                   <> Io.show(Peer.computeAnywhere(fn() = Peer.peers(), Harness.waitMs())));
-    Io.println("held: " <> Io.show(List.map(Peer.utilizations(), fn(#(name, _, _)) = name)));
-    Io.println("readings here: " <> Placing.readings())
+    Io.println("computed: \{Io.show(Peer.computeAnywhere(fn() = Peer.peers(), Harness.waitMs()))}");
+    Io.println("held: \{Io.show(List.map(Peer.utilizations(), fn(#(name, _, _)) = name))}");
+    Io.println("readings here: \{Placing.readings()}")
 }
 
 // Report §8.7: what a silence ends and what it leaves. Before it, ten
@@ -950,12 +922,12 @@ fn silenced() : Unit receiving Msg = {
     // the loss ends the calls
     let outlasting = Harness.detectorMs() + 2 * Harness.waitMs();
     List.forEach(List.range(1, 10000), fn(_) = send(counter, Counter.Add(1)));
-    Io.println("counted: " <> Io.show(Address.call(counter, Counter.Get, Harness.waitMs())));
+    Io.println("counted: \{Io.show(Address.call(counter, Counter.Get, Harness.waitMs()))}");
     let local = spawn(fn() : Unit receiving Counter.Msg = counted(0));
     monitor(Process.fromAddress(counter), Died);
     let caller = spawnMonitored(fn() = {
         let answer = Address.call(silent, Calls.Hold, outlasting);
-        Io.println("the call: " <> Io.show(answer))
+        Io.println("the call: \{Io.show(answer)}")
     }, Died);
     let forever = spawnMonitored(fn() = {
         let _ = Address.callForever(silent, Calls.Hold);
@@ -965,14 +937,14 @@ fn silenced() : Unit receiving Msg = {
     let _ = Io.readLine();
     let stopped = Clock.monotonic();
     let downs = [received(), received(), received()];
-    Io.println("given up after: " <> Int.toString((Clock.monotonic() - stopped) / 1000));
+    Io.println("given up after: \{(Clock.monotonic() - stopped) / 1000}");
     shown("silent", downs, Process.fromAddress(counter));
     shown("its caller", downs, Process.fromAddress(caller));
     shown("its forever caller", downs, Process.fromAddress(forever));
-    Io.println("own process: " <> Io.show(Address.call(local, Counter.Get, Harness.waitMs())));
+    Io.println("own process: \{Io.show(Address.call(local, Counter.Get, Harness.waitMs()))}");
     Io.println("now let the store run");
     let _ = Io.readLine();
-    Io.println("again: " <> Io.show(Address.call(counter, Counter.Get, Harness.waitMs())))
+    Io.println("again: \{Io.show(Address.call(counter, Counter.Get, Harness.waitMs()))}")
 }
 
 fn received() : Down receiving Msg =
@@ -983,13 +955,8 @@ fn received() : Down receiving Msg =
 // How the process ended, by the one of the Downs that names it.
 fn shown(what : String, downs : List(Down), process : Process) : Unit =
     match List.find(downs, fn(down) = down.process == process) {
-        Some(down) -> {
-            let reasonText = Io.show(down.reason);
-            let site = Io.show(down.site);
-            Io.println("\{what}: \{reasonText} \{site}")
-        }
-      | None ->
-            Io.println("\{what}: no Down")
+        Some(down) -> Io.println("\{what}: \{Io.show(down.reason)} \{Io.show(down.site)}")
+      | None -> Io.println("\{what}: no Down")
     }
 
 // A counter of the desk's own, which a loss of the store leaves alone.
@@ -1012,10 +979,7 @@ fn dialed() : Unit = {
     // time runs out
     let started = Clock.monotonic();
     let found = Peer.find(Counter.service, Harness.dialMs() + Harness.waitMs());
-    Io.println("dialed: "
-                   <> Io.show(found)
-                   <> " after "
-                   <> Int.toString((Clock.monotonic() - started) / 1000))
+    Io.println("dialed: \{Io.show(found)} after \{(Clock.monotonic() - started) / 1000}")
 }
 
 // `make bench`: the microseconds of the host's round trip to the store, of a
@@ -1031,42 +995,39 @@ fn costs() : Unit receiving Msg = {
     let echoAdapted = Shared.found(Counter.echoAdapted);
     let local = spawn(fn() : Unit receiving Counter.Msg = counted(0));
     let rounds = 5000;
-    Io.println("ping " <> Io.show(pings(Process.fromAddress(counter), rounds)));
-    Io.println("remote-call "
-                   <> Io.show(timed(rounds, fn() = {
-                       let _ =
-                           Address.call(brittle,
-                                        fn(reply) = Calls.Echo(n = 1, =reply),
-                                        Harness.waitMs());
-                       Unit
-                   })));
-    Io.println("local-call "
-                   <> Io.show(timed(rounds, fn() = {
-                       let _ = Address.call(local, Counter.Get, Harness.waitMs());
-                       Unit
-                   })));
-    Io.println("straight " <> Io.show(echoed(rounds, fn(back) = send(echo, Counter.Ping(back)))));
-    Io.println("adapted " <> Io.show(echoed(rounds, fn(back) = send(echoAdapted, back))));
-    Io.println("find "
-                   <> Io.show(timed(rounds, fn() = {
-                       let _ = Peer.find(Counter.service, Harness.waitMs());
-                       Unit
-                   })));
-    Io.println("spawn "
-                   <> Io.show(timed(rounds, fn() = {
-                       let _ = Work.idleOn("store", Harness.waitMs());
-                       Unit
-                   })));
-    Io.println("compute "
-                   <> Io.show(timed(rounds, fn() = {
-                       let _ = Peer.compute("store", fn() = 1, Harness.waitMs());
-                       Unit
-                   })));
-    Io.println("utilization "
-                   <> Io.show(timed(rounds, fn() = {
-                       let _ = Peer.utilization("store", Harness.waitMs());
-                       Unit
-                   })))
+    Io.println("ping \{Io.show(pings(Process.fromAddress(counter), rounds))}");
+    let remoteCall = timed(rounds, fn() = {
+        let _ = Address.call(brittle, fn(reply) = Calls.Echo(n = 1, =reply), Harness.waitMs());
+        Unit
+    });
+    Io.println("remote-call \{remoteCall}");
+    let localCall = timed(rounds, fn() = {
+        let _ = Address.call(local, Counter.Get, Harness.waitMs());
+        Unit
+    });
+    Io.println("local-call \{localCall}");
+    Io.println("straight \{Io.show(echoed(rounds, fn(back) = send(echo, Counter.Ping(back))))}");
+    Io.println("adapted \{Io.show(echoed(rounds, fn(back) = send(echoAdapted, back)))}");
+    let find = timed(rounds, fn() = {
+        let _ = Peer.find(Counter.service, Harness.waitMs());
+        Unit
+    });
+    Io.println("find \{find}");
+    let spawned = timed(rounds, fn() = {
+        let _ = Work.idleOn("store", Harness.waitMs());
+        Unit
+    });
+    Io.println("spawn \{spawned}");
+    let compute = timed(rounds, fn() = {
+        let _ = Peer.compute("store", fn() = 1, Harness.waitMs());
+        Unit
+    });
+    Io.println("compute \{compute}");
+    let utilization = timed(rounds, fn() = {
+        let _ = Peer.utilization("store", Harness.waitMs());
+        Unit
+    });
+    Io.println("utilization \{utilization}")
 }
 
 // The microseconds of one run of the function, over as many runs.
@@ -1112,9 +1073,9 @@ foreign fn pings(process : Process, count : Int) : Float =
 // the test has stopped the store.
 fn computes() : Unit receiving Msg = {
     Process.subscribeFaults(Reported);
-    Io.println("value: " <> Io.show(Peer.compute("store", fn() = 6 * 7, Harness.waitMs())));
-    Io.println("not listed: " <> Io.show(Peer.compute("nobody", fn() = 6 * 7, Harness.waitMs())));
-    Io.println("not loaded: " <> Io.show(Peer.compute("store", Lonely.speak, Harness.waitMs())));
+    Io.println("value: \{Io.show(Peer.compute('store', fn() = 6 * 7, Harness.waitMs()))}");
+    Io.println("not listed: \{Io.show(Peer.compute('nobody', fn() = 6 * 7, Harness.waitMs()))}");
+    Io.println("not loaded: \{Io.show(Peer.compute('store', Lonely.speak, Harness.waitMs()))}");
     faulted("divided", fn() = {
         let _ = Peer.compute("store", fn() = 1 / List.size([]), Harness.waitMs());
         Unit
@@ -1139,7 +1100,7 @@ fn computes() : Unit receiving Msg = {
                          }
                      },
                      Harness.waitMs());
-    Io.println("killed: " <> Io.show(killed));
+    Io.println("killed: \{Io.show(killed)}");
     let watcher = Shared.found(Counter.watcher);
     let me = self();
     let abandoned = spawn(fn() = {
@@ -1175,7 +1136,7 @@ fn computes() : Unit receiving Msg = {
                              }
                          },
                          outlasting);
-        Io.println("with the store's end: " <> Io.show(ended))
+        Io.println("with the store's end: \{Io.show(ended)}")
     }, Died);
     receive {
         Started("ending") -> Io.println("now stop the store")
@@ -1213,7 +1174,7 @@ fn watchedBy(watcher : Address(Counter.WatcherMsg), label : String) : Unit = {
 fn killedFromTheStore(watcher : Address(Counter.WatcherMsg)) : Unit receiving Msg = {
     let _ = spawnMonitored(fn() = callerKilled(watcher), Died);
     receive {
-        Died(down) -> Io.println("its caller killed from the store: " <> Io.show(down.reason))
+        Died(down) -> Io.println("its caller killed from the store: \{Io.show(down.reason)}")
     }
 }
 
@@ -1249,7 +1210,7 @@ fn timedOut(watcher : Address(Counter.WatcherMsg), ms : Int) : Unit receiving Ms
                      },
                      ms);
     receive {
-        Started("timed out") -> Io.println("timed out: " <> Io.show(late))
+        Started("timed out") -> Io.println("timed out: \{Io.show(late)}")
       | after 0 -> timedOut(watcher, ms * 2)
     }
 }
@@ -1261,13 +1222,14 @@ foreign fn toInteger(text : String) : Int =
 // or more, the host keeping no schedulers' time there; and, after a reload
 // refused, the run queue still.
 fn utilizations() : Unit = {
-    Io.println("not listed: " <> Io.show(Peer.utilization("nobody", Harness.waitMs())));
-    Io.println("run queue: " <> Io.show(waiting(Peer.utilization("store", Harness.waitMs()))));
+    Io.println("not listed: \{Io.show(Peer.utilization('nobody', Harness.waitMs()))}");
+    let atStart = waiting(Peer.utilization("store", Harness.waitMs()));
+    Io.println("run queue: \{Io.show(atStart)}");
     keeps("at the start");
     Io.println("now refuse a reload");
     let _ = Io.readLine();
-    Io.println("after the refusal: "
-                   <> Io.show(waiting(Peer.utilization("store", Harness.waitMs()))));
+    let afterRefusal = waiting(Peer.utilization("store", Harness.waitMs()));
+    Io.println("after the refusal: \{Io.show(afterRefusal)}");
     keeps("after the refusal")
 }
 
@@ -1305,7 +1267,7 @@ fn gatedPasses() : Unit receiving Int = {
     let opener = Shared.found(Counter.opener);
     let through = gated(self());
     send(through, 5);
-    Io.println("found meanwhile: " <> started(Peer.find(Counter.opener, Harness.waitMs())));
+    Io.println("found meanwhile: \{started(Peer.find(Counter.opener, Harness.waitMs()))}");
     send(opener, Unit);
     receive {
         n -> Io.println("through the gate: \{n}")

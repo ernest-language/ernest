@@ -62,10 +62,8 @@ export fn checked(out : Path) : Either(String, List(String)) = {
                                         fn(link) = unresolvedOf(page.file, link, held, anchors)));
     if unresolved == [] then
         Right(List.sort(List.map(pages, fn(page) = addressOf(page.file))))
-    else {
-        let listed = String.join(unresolved, "\n");
-        Left("\{out} holds links that lead nowhere:\n\{listed}")
-    }
+    else
+        Left("\{out} holds links that lead nowhere:\n\{String.join(unresolved, '\n')}")
 }
 
 fn isPage(file : String) : Bool =
@@ -117,11 +115,11 @@ fn unresolvedAt(file : String,
     let ids = Option.withDefault(Map.get(anchors, target), Set.empty);
     match Option.map(fragment, decoded) {
         _ when !Set.contains(held, target) ->
-            Some(said(file, link) <> ", which is no file of the site")
+            Some("\{said(file, link)}, which is no file of the site")
       | Some(None) ->
-            Some(said(file, link) <> ", whose fragment is no percent-encoding")
+            Some("\{said(file, link)}, whose fragment is no percent-encoding")
       | Some(Some(anchor)) when !Set.contains(ids, anchor) ->
-            Some(said(file, link) <> ", an anchor " <> addressOf(target) <> " does not hold")
+            Some("\{said(file, link)}, an anchor \{addressOf(target)} does not hold")
       | _ ->
             None
     }
@@ -134,10 +132,8 @@ fn unresolvedAt(file : String,
 fn decoded(fragment : String) : Option(String) =
     Option.andThen(Uri.percentDecode(fragment), String.fromUtf8)
 
-fn said(file : String, link : String) : String = {
-    let address = addressOf(file);
-    "  \{address} links to \{link}"
-}
+fn said(file : String, link : String) : String =
+    "  \{addressOf(file)} links to \{link}"
 
 // The file a link's path leads to from a page, a directory's its
 // `index.html`, as the server serves it.

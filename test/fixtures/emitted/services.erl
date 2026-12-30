@@ -109,7 +109,7 @@
         ern_rt:at_receive(),
         receive
             '$ern_restart' -> ern_rt:restart_now();
-            {'$ern_fault', Fault_35} -> erlang:throw(Fault_35);
+            {'$ern_fault', Fault_34} -> erlang:throw(Fault_34);
             {'Line', Line_24, Reply_25} ->
                 Known_26 = '$16'(Line_24, Known_23),
                 ern_rt:answer(Reply_25, 'Unit'),
@@ -125,210 +125,209 @@
                               ('$25'(Known_29))/binary>>),
                 '$14'(Known_29);
             {'StoreDown', Down_30} ->
-                Reason_31 = ern_io:show(erlang:element(3, Down_30),
-                                        {con,
-                                         none,
-                                         [{'Returned', []},
-                                          {'Killed', []},
-                                          {'ProgramEnd', []},
-                                          {'Fault', [string]},
-                                          {'Unknown', []},
-                                          {'Unreachable', []},
-                                          {'Restarted', []}]}),
                 ern@io:'$8'(<<"the store has ended, past its group's "
                               "limit: ",
-                              Reason_31/binary>>),
+                              (ern_io:show(erlang:element(3, Down_30),
+                                           {con,
+                                            none,
+                                            [{'Returned', []},
+                                             {'Killed', []},
+                                             {'ProgramEnd', []},
+                                             {'Fault', [string]},
+                                             {'Unknown', []},
+                                             {'Unreachable', []},
+                                             {'Restarted', []}]}))/binary>>),
                 try ern_rt:exit_program(1) catch
-                    Class_32:Error_33:Trace_34 ->
+                    Class_31:Error_32:Trace_33 ->
                         ern_boundary:shim_raised(ern_rt,
                                                  exit_program,
                                                  1,
-                                                 Class_32,
-                                                 Error_33,
-                                                 Trace_34)
+                                                 Class_31,
+                                                 Error_32,
+                                                 Trace_33)
                 end
         end
     end.
 
 %% Services.readLines
-'$15'(Main_36) ->
+'$15'(Main_35) ->
     case ern@io:'$12'() of
-        {'Some', Line_37} ->
-            ern_rt:call_forever(Main_36,
-                                fun (Reply_38) -> {'Line', Line_37, Reply_38}
+        {'Some', Line_36} ->
+            ern_rt:call_forever(Main_35,
+                                fun (Reply_37) -> {'Line', Line_36, Reply_37}
                                 end,
                                 {unit, <<"reply does not match Unit">>}),
-            '$15'(Main_36);
-        'None' -> ern_rt:send(Main_36, 'InputEnded')
+            '$15'(Main_35);
+        'None' -> ern_rt:send(Main_35, 'InputEnded')
     end.
 
 %% Services.obey
-'$16'(Line_39, Known_40) ->
-    Command_41 = ern@string:'$16'(Line_39),
-    case '$21'(Line_39) of
-        {'Some', {'Add', Key_42, Count_43}} ->
-            '$17'(Known_40,
-                  Key_42,
-                  '$19'(Key_42, Count_43, Command_41),
-                  Command_41);
-        {'Some', {'Take', Key_44, Count_45}} ->
-            '$17'(Known_40,
-                  Key_44,
-                  '$19'(Key_44, -Count_45, Command_41),
-                  Command_41);
-        {'Some', {'Count', Key_46}} ->
-            '$17'(Known_40, Key_46, '$18'(Key_46), Command_41);
+'$16'(Line_38, Known_39) ->
+    Command_40 = ern@string:'$16'(Line_38),
+    case '$21'(Line_38) of
+        {'Some', {'Add', Key_41, Count_42}} ->
+            '$17'(Known_39,
+                  Key_41,
+                  '$19'(Key_41, Count_42, Command_40),
+                  Command_40);
+        {'Some', {'Take', Key_43, Count_44}} ->
+            '$17'(Known_39,
+                  Key_43,
+                  '$19'(Key_43, -Count_44, Command_40),
+                  Command_40);
+        {'Some', {'Count', Key_45}} ->
+            '$17'(Known_39, Key_45, '$18'(Key_45), Command_40);
         {'Some', 'Audit'} ->
             case '$20'('$11'(),
-                       fun (Argument_47) -> {'Entries', Argument_47} end)
+                       fun (Argument_46) -> {'Entries', Argument_46} end)
                 of
-                {'Some', Entries_48} ->
-                    ern@io:'$8'(<<"audit: ", ('$24'(Entries_48))/binary>>);
+                {'Some', Entries_47} ->
+                    ern@io:'$8'(<<"audit: ", ('$24'(Entries_47))/binary>>);
                 'None' ->
-                    ern@io:'$8'(<<Command_41/binary, ": no answer">>)
+                    ern@io:'$8'(<<Command_40/binary, ": no answer">>)
             end,
-            Known_40;
+            Known_39;
         'None' ->
             ern@io:'$8'(<<"commands: add KEY COUNT, take KEY COUNT, "
                           "count KEY, audit">>),
-            Known_40
+            Known_39
     end.
 
 %% Services.tellHeld
-'$17'(Known_49, Key_50, Answered_51, Command_52) ->
-    case Answered_51 of
-        {'Some', Count_53} ->
-            ern@io:'$8'(<<Key_50/binary, ": ",
-                          (erlang:integer_to_binary(Count_53))/binary>>),
-            ern@map:'$4'(Known_49, Key_50, Count_53);
+'$17'(Known_48, Key_49, Answered_50, Command_51) ->
+    case Answered_50 of
+        {'Some', Count_52} ->
+            ern@io:'$8'(<<Key_49/binary, ": ",
+                          (erlang:integer_to_binary(Count_52))/binary>>),
+            ern@map:'$4'(Known_48, Key_49, Count_52);
         'None' ->
-            ern@io:'$8'(<<Command_52/binary, ": no answer">>),
-            Known_49
+            ern@io:'$8'(<<Command_51/binary, ": no answer">>),
+            Known_48
     end.
 
 %% Services.stockOf
-'$18'(Key_54) ->
+'$18'(Key_53) ->
     ern_rt:call('$7'(),
-                fun (Reply_55) -> {'Get', Key_54, Reply_55} end,
+                fun (Reply_54) -> {'Get', Key_53, Reply_54} end,
                 5000,
                 {int, <<"reply does not match Int">>}).
 
 %% Services.change
-'$19'(Key_56, By_57, Command_58) ->
-    Answered_60 = ern_rt:call('$7'(),
-                              fun (Reply_59) ->
-                                      {'Change', Key_56, By_57, Reply_59}
+'$19'(Key_55, By_56, Command_57) ->
+    Answered_59 = ern_rt:call('$7'(),
+                              fun (Reply_58) ->
+                                      {'Change', Key_55, By_56, Reply_58}
                               end,
                               5000,
                               {int, <<"reply does not match Int">>}),
-    ern@option:'$7'(Answered_60,
+    ern@option:'$7'(Answered_59,
                     fun (_) ->
                             case '$20'('$9'(),
-                                       fun (Argument_61) ->
-                                               {'NextId', Argument_61}
+                                       fun (Argument_60) ->
+                                               {'NextId', Argument_60}
                                        end)
                                 of
-                                {'Some', Id_62} ->
+                                {'Some', Id_61} ->
                                     ern_rt:send('$11'(),
                                                 {'Record',
                                                  <<"#",
-                                                   (erlang:integer_to_binary(Id_62))/binary,
-                                                   " ", Command_58/binary>>});
+                                                   (erlang:integer_to_binary(Id_61))/binary,
+                                                   " ", Command_57/binary>>});
                                 'None' ->
-                                    ern@io:'$8'(<<Command_58/binary,
+                                    ern@io:'$8'(<<Command_57/binary,
                                                   ": no answer">>)
                             end
                     end),
-    Answered_60.
+    Answered_59.
 
 %% Services.asked
-'$20'(Service_63, Request_64) ->
-    case ern_rt:call(Service_63, Request_64, 1000, none) of
-        {'Some', Value_65} -> {'Some', Value_65};
+'$20'(Service_62, Request_63) ->
+    case ern_rt:call(Service_62, Request_63, 1000, none) of
+        {'Some', Value_64} -> {'Some', Value_64};
         'None' ->
-            ern_rt:call(Service_63, Request_64, 1000, none)
+            ern_rt:call(Service_62, Request_63, 1000, none)
     end.
 
 %% Services.parsed
-'$21'(Line_66) ->
-    case try ern_string:words(Line_66) catch
-             Class_67:Error_68:Trace_69 ->
+'$21'(Line_65) ->
+    case try ern_string:words(Line_65) catch
+             Class_66:Error_67:Trace_68 ->
                  ern_boundary:shim_raised(ern_string,
                                           words,
                                           1,
-                                          Class_67,
-                                          Error_68,
-                                          Trace_69)
+                                          Class_66,
+                                          Error_67,
+                                          Trace_68)
          end
         of
-        [<<"add">>, Key_70, Count_71] ->
-            ern@option:'$5'('$22'(Count_71),
-                            fun (N_72) -> {'Add', Key_70, N_72} end);
-        [<<"take">>, Key_73, Count_74] ->
-            ern@option:'$5'('$22'(Count_74),
-                            fun (N_75) -> {'Take', Key_73, N_75} end);
-        [<<"count">>, Key_76] -> {'Some', {'Count', Key_76}};
+        [<<"add">>, Key_69, Count_70] ->
+            ern@option:'$5'('$22'(Count_70),
+                            fun (N_71) -> {'Add', Key_69, N_71} end);
+        [<<"take">>, Key_72, Count_73] ->
+            ern@option:'$5'('$22'(Count_73),
+                            fun (N_74) -> {'Take', Key_72, N_74} end);
+        [<<"count">>, Key_75] -> {'Some', {'Count', Key_75}};
         [<<"audit">>] -> {'Some', 'Audit'};
         _ -> 'None'
     end.
 
 %% Services.counted
-'$22'(Text_77) ->
-    case ern@list:'$15'(try ern_string:to_list(Text_77)
+'$22'(Text_76) ->
+    case ern@list:'$15'(try ern_string:to_list(Text_76)
                         catch
-                            Class_78:Error_79:Trace_80 ->
+                            Class_77:Error_78:Trace_79 ->
                                 ern_boundary:shim_raised(ern_string,
                                                          to_list,
                                                          1,
-                                                         Class_78,
-                                                         Error_79,
-                                                         Trace_80)
+                                                         Class_77,
+                                                         Error_78,
+                                                         Trace_79)
                         end,
                         fun ern@char:'$1'/1)
         of
-        true -> ern@string:'$30'(Text_77);
+        true -> ern@string:'$30'(Text_76);
         false -> 'None'
     end.
 
 %% Services.inStock
-'$23'(Stock_81, Key_82) ->
-    ern@option:'$4'(try ern_map:get(Stock_81, Key_82) catch
-                        Class_83:Error_84:Trace_85 ->
+'$23'(Stock_80, Key_81) ->
+    ern@option:'$4'(try ern_map:get(Stock_80, Key_81) catch
+                        Class_82:Error_83:Trace_84 ->
                             ern_boundary:shim_raised(ern_map,
                                                      get,
                                                      2,
-                                                     Class_83,
-                                                     Error_84,
-                                                     Trace_85)
+                                                     Class_82,
+                                                     Error_83,
+                                                     Trace_84)
                     end,
                     0).
 
 %% Services.audited
-'$24'(Entries_86) ->
-    case ern@list:'$3'(Entries_86) of
+'$24'(Entries_85) ->
+    case ern@list:'$3'(Entries_85) of
         true -> <<"none">>;
-        false -> ern@string:'$29'(Entries_86, <<", ">>)
+        false -> ern@string:'$29'(Entries_85, <<", ">>)
     end.
 
 %% Services.stockText
-'$25'(Known_87) ->
-    case ern@map:'$2'(Known_87) of
+'$25'(Known_86) ->
+    case ern@map:'$2'(Known_86) of
         true -> <<"nothing">>;
         false ->
             ern@string:'$29'(ern@list:'$7'(try
-                                               maps:to_list(Known_87)
+                                               maps:to_list(Known_86)
                                            catch
-                                               Class_88:Error_89:Trace_90 ->
+                                               Class_87:Error_88:Trace_89 ->
                                                    ern_boundary:shim_raised(maps,
                                                                             to_list,
                                                                             1,
-                                                                            Class_88,
-                                                                            Error_89,
-                                                                            Trace_90)
+                                                                            Class_87,
+                                                                            Error_88,
+                                                                            Trace_89)
                                            end,
-                                           fun ({Key_91, Held_92}) ->
-                                                   <<Key_91/binary, " ",
-                                                     (erlang:integer_to_binary(Held_92))/binary>>
+                                           fun ({Key_90, Held_91}) ->
+                                                   <<Key_90/binary, " ",
+                                                     (erlang:integer_to_binary(Held_91))/binary>>
                                            end),
                              <<", ">>)
     end.

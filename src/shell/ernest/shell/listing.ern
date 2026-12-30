@@ -77,7 +77,7 @@ fn activity(activity : Process.Activity,
 
 // The whole seconds from `since` to `now`, with their unit.
 fn age(since : Int, now : Int) : String =
-    Int.toString((now - since) / 1000) <> " s"
+    "\{(now - since) / 1000} s"
 
 //
 // The cycles
@@ -166,10 +166,8 @@ fn cycleLine(cycle : List(Process),
         Some(since) -> since
       | None -> fault("a cycle holds one call at least")
     };
-    "a cycle of calls without limit for "
-        <> age(youngest, now)
-        <> ": "
-        <> String.join(List.filterMap(cycle, fn(process) = Map.get(sites, process)), ", ")
+    let places = List.filterMap(cycle, fn(process) = Map.get(sites, process));
+    "a cycle of calls without limit for \{age(youngest, now)}: \{String.join(places, ', ')}"
 }
 
 //

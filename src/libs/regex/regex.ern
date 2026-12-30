@@ -641,7 +641,7 @@ let splitParts =
 let limitFaults =
     Test.Case(name = "a match that passes the host's limit faults its caller", run = fn() = {
         let nested = written("(a+)+$");
-        let text = String.repeat("a", 30) <> "b";
+        let text = "\{String.repeat('a', 30)}b";
         let cause = "the match passed the host's limit";
         Test.equal(#(Test.faults(fn() = contains(text, nested), cause),
                      Test.faults(fn() = find(text, nested), cause),

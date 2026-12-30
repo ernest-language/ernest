@@ -155,15 +155,10 @@ fn lineCount(bytes : Bytes) : Int = {
 // The lines
 //
 
-fn heading(last : String, before : String) : String =
-    String.join([column("lines"),
-                 column(last),
-                 column("since"),
-                 column(before),
-                 column("since"),
-                 ""],
-                "  ")
-        <> "module"
+fn heading(last : String, before : String) : String = {
+    let columns = List.map(["lines", last, "since", before, "since"], column);
+    "\{String.join(columns, '  ')}  module"
+}
 
 // A module's line, or a total's, the name last.
 fn row(module : Module, name : String) : String = {
@@ -182,12 +177,7 @@ fn atTag(lines : Int) : String =
     if lines == 0 then "-" else Int.toString(lines)
 
 fn growth(lines : Int, at : Int) : String =
-    if at == 0 then
-        "new"
-    else if lines >= at then
-        "+" <> Int.toString(lines - at)
-    else
-        Int.toString(lines - at)
+    if at == 0 then "new" else if lines >= at then "+\{lines - at}" else Int.toString(lines - at)
 
 // A language's totals, as a module's line: the lines of its modules now and
 // at each tag.
@@ -200,8 +190,7 @@ fn total(modules : List(Module), language : String) : String = {
                                  lines = acc.lines + module.lines,
                                  last = acc.last + module.last,
                                  before = acc.before + module.before));
-    let moduleCount = List.size(modules);
-    row(summed, "\{language}, \{moduleCount} modules")
+    row(summed, "\{language}, \{List.size(modules)} modules")
 }
 
 //

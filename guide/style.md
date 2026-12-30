@@ -12,6 +12,7 @@ What a program written in Ernest looks like: what a tool writes, what the report
 - A `match`, a `receive` and a block run over lines.
 - A bracket that does not fit holds one item a line.
 - A field whose value or pattern is its own name is a pun, `Desk(=local, size = s)`, not `Desk(local = local, size = s)` (report §5.6, §5.10).
+- A string stands as it was written, the expressions in its holes too (report §2.5), so the writer lays them out.
 
 `ern format src` lays every module under `src` out so, and `ern format --check src` names one that is not. A file's name is lowercase words joined by `_` (report §11.1), and the module's name is read from it, `kv_parser.ern` for `KvParser` (report §4.2).
 
@@ -39,12 +40,19 @@ A value's name is camelCase and a type's PascalCase, `parseHeader`, `OrderedSet`
 
 A number's or a `Bool`'s text is its type's `toString`, `Int.toString(count)`, which has an inverse, `String.toInt`. Any other value's text is `Io.show`'s, the value as its source would write it, an `Option`, a list or a `Reason` among them (the language guide's §1.1). An `Io.Error` in words is `Io.errorText`'s, and a `Json.Error` in words is `Json.errorText`'s.
 
-A chain of `<>` that joins a string literal to a name or a field is one interpolation (report §2.5). The name or the field may stand bare, or through the `toString` of a `Char`, an `Int`, a `Float`, a `Bool` or a `Path`. Each such value stands in a hole, and any other value is bound first and its name held:
+A chain of `<>` that holds a string between quotes is one interpolation, each other value of the chain in a hole (report §2.5):
 
-- `"count is \{count}"`, not `"count is " <> Int.toString(count)`;
-- `let errorText = Io.errorText(error)` before `"cannot read \{path}: \{errorText}"`, not `"cannot read \{path}: " <> Io.errorText(error)`.
+- `"cannot read \{path}: \{Io.errorText(error)}"`, not `"cannot read " <> path <> ": " <> Io.errorText(error)`;
+- `"took \{micros / 1000} ms"`, not `"took " <> Int.toString(micros / 1000) <> " ms"`.
 
-An interpolation holds text beside its holes: `first <> last` and `Int.toString(count)`, not `"\{first}\{last}"` and `"\{count}"`.
+A `Char`, an `Int`, a `Float`, a `Bool` or a `Path` stands bare in its hole: `"\{List.size(items)} items"`, not `"\{Int.toString(List.size(items))} items"`. An interpolation holds text beside its holes: `first <> last` and `Int.toString(count)`, not `"\{first}\{last}"` and `"\{count}"`.
+
+A string is written between double quotes, and between single quotes only in a hole: `"fields: \{String.join(fields, ', ')}"`.
+
+A block, a `match`, a `receive` or an interpolation is bound by a `let` before the string whose hole reads it, and so is a value too long for its line. Any other `let` read once, in a hole, is written in the hole, unless its name says what its expression does not:
+
+- `Failed("got \{Io.show(statuses)}")`, not `let shown = Io.show(statuses)` before `Failed("got \{shown}")`;
+- `let wanted = -by` before `"cannot take \{wanted} of \{held}"`, since `-by` does not say what it is.
 
 The strings between double quotes side by side in a chain of `<>`, whatever stands before or after them, are one text. A text too long for its line is split into strings joined by `<>`. It is split after each run of line ends, `\n` or `\r\n`, that more text follows. Where a line of its text still does not fit, that line is split after the last space that fits, the space ending its string. A word too long for its line stands alone on it. No string holds holes alone, and a line end beside a hole is text. A text that fits its line is one string.
 
@@ -88,7 +96,7 @@ The names that recur in a program, one for each concept, in every module. The re
 - **old, new**: what `replace` takes, in every module, `Regex.replace` taking a `pattern` in `old`'s place. Not `from`, `to`.
 - **cause**: a fault's cause (report §7.3). Not `why`, `c`, `text`.
 - **error**: an error a function answers, an `Io.Error` among them. Not `e`, `why`.
-- **errorText**: an `Io.Error` or a `Json.Error` in words, `Io.errorText(error)` (E.1) or `Json.errorText(error)` (G.6). Not `reason`, which is a `Reason`, nor `cause`.
+- **errorText**: the name a `let` gives an `Io.Error` or a `Json.Error` in words, `Io.errorText(error)` (E.1) or `Json.errorText(error)` (G.6). Not `reason`, which is a `Reason`, nor `cause`.
 - **user**: the host's number for a user, the one a file belongs to, an `Fs.Entry`'s `user`, and the one the program runs as, `Os.user` (E.17, E.23). Not `owner`, which is the process a resource, a file, a socket or a table, belongs to, nor `uid`.
 - **char**: a `Char`. Not `c`, `ch`.
 - A mailbox type's constructors are requests, what the process is asked to do, and events, what it is told happened.
@@ -98,5 +106,5 @@ The names that recur in a program, one for each concept, in every module. The re
   A request whose only field is its reply declares it positional, `Get(Reply(Int))`, and is passed to `Address.call` bare, `Address.call(counter, Get, ms)`. One of more fields names its reply `reply`, `Add(amount : Int, reply : Reply(Int))` (the language guide's §4.5).
 - A **mailbox type**, the type of the messages a process takes (the language guide's §4.1), is named for its process, with `Msg`: `CounterMsg`, `Os.ProgramMsg`.
 - A prelude name, `Down`, `answer`, `kill`, means the prelude's thing in every module: the library binds it to nothing else.
-- **hole**: `\{count}`, a name or a field selected from one, standing in a string between double quotes, which makes it an **interpolation** (report §2.5).
+- **hole**: `\{count}`, an expression standing in a string between quotes, which makes it an **interpolation** (report §2.5).
 - **pun**: `=f` for `f = f`, in a construction the field `f` given what `f` names in scope, in a pattern the field `f` binding a variable `f` (report §5.6, §5.10).

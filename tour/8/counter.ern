@@ -47,7 +47,7 @@ export fn move() : Unit =
 export fn watch(counter : Address(ClientMsg)) : Unit receiving WatchMsg = {
     monitor(Process.fromAddress(counter), Ended);
     receive {
-        Ended(Down(=reason)) -> Io.println("the counter ended: " <> Io.show(reason))
+        Ended(Down(=reason)) -> Io.println("the counter ended: \{Io.show(reason)}")
     }
 }
 

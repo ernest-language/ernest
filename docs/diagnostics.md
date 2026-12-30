@@ -3741,14 +3741,14 @@ example.ern:1:56: [hole-type] a hole needs a String, a Char, an Int, a Float, a 
 ### `undetermined-type`: A hole whose expression's type is not determined (§2.5, §4.8)
 
 ```ernest-rejected
-fn first(pair) = "first \{{ let #(left, _) = pair; left }}"
+fn applied(f, value) = "applied: \{f(value)}"
 ```
 
 ```console
 $ ern build example.ern
-example.ern:1:27: [undetermined-type] the type of this hole is not determined
-1 | fn first(pair) = "first \{{ let #(left, _) = pair; left }}"
-  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+example.ern:1:36: [undetermined-type] the type of this hole is not determined
+1 | fn applied(f, value) = "applied: \{f(value)}"
+  |                                    ^^^^^^^^
   | = help: annotate the value where it is bound
 ```
 

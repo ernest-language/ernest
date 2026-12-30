@@ -97,10 +97,9 @@ export fn repository(release : Release) : String =
 // The manifest at the path under the root.
 fn manifestOf(root : Path, path : String) : Either(String, Manifest) = {
     let text <- Repository.textOf(root <> Path(path));
-    let value <- Either.mapLeft(Json.parse(text), fn(error) = {
-        let errorText = Json.errorText(error);
-        "\{path} is not JSON: \{errorText}"
-    });
+    let value <-
+        Either.mapLeft(Json.parse(text),
+                       fn(error) = "\{path} is not JSON: \{Json.errorText(error)}");
     let fields <- match value {
         Json.Object(fields) -> Right(fields)
       | _ -> Left("\{path} is no JSON object")

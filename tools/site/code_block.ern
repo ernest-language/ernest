@@ -511,13 +511,12 @@ fn transcript(lines : List(String)) : String =
 fn transcriptLine(line : String) : String =
     match String.stripPrefix(line, "> ") {
         Some(input) ->
-            "<span class=\"input\"><span class=\"prompt\">&gt; </span>"
-                <> Template.escaped(input)
-                <> "</span>"
+            "<span class=\"input\"><span class=\"prompt\">&gt; "
+                <> "</span>\{Template.escaped(input)}</span>"
       | None when line == "" ->
             ""
       | None ->
-            "<span class=\"tok-output\">" <> printed(line) <> "</span>"
+            "<span class=\"tok-output\">\{printed(line)}</span>"
     }
 
 // A line a command or the shell printed, a diagnostic's carets marked.
@@ -578,8 +577,7 @@ fn tokensHtml(found : List(Token),
 fn nameHtml(name : List(Token), address : Option(String)) : List(String) =
     match #(name, address) {
         #(first :: rest, Some(found)) -> {
-            let opened =
-                Template.escaped(first.before) <> "<a href=\"" <> Template.escaped(found) <> "\">";
+            let opened = "\{Template.escaped(first.before)}<a href=\"\{Template.escaped(found)}\">";
             let inside = List.map(Token(..first, before = "") :: rest, tokenHtml);
             [opened] <> inside <> ["</a>"]
         }
@@ -762,15 +760,13 @@ fn tokenHtml(token : Token) : String =
 
 fn spanned(kind : Kind, text : String) : String =
     match #(class(kind), String.stripSuffix(text, "\n")) {
-        #(Some(name), Some(line)) -> span(name, line) <> "\n"
+        #(Some(name), Some(line)) -> "\{span(name, line)}\n"
       | #(Some(name), None) -> span(name, text)
       | #(None, _) -> Template.escaped(text)
     }
 
-fn span(class : String, text : String) : String = {
-    let escaped = Template.escaped(text);
-    "<span class=\"\{class}\">\{escaped}</span>"
-}
+fn span(class : String, text : String) : String =
+    "<span class=\"\{class}\">\{Template.escaped(text)}</span>"
 
 // The classes the stylesheet colors: the reserved words, the words read
 // by their position where they stand, and `true` and `false`, the types'

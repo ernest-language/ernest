@@ -132,10 +132,8 @@ fn sectionOf(source : String,
             });
             Right(#(text, level, if section == None then rest else own))
         }
-      | _ -> {
-            let named = Option.withDefault(section, "of the first level");
-            Left("\{source} has no heading \{named}")
-        }
+      | _ ->
+            Left("\{source} has no heading \{Option.withDefault(section, 'of the first level')}")
     }
 }
 
@@ -308,10 +306,7 @@ fn entryText(release : Manifest.Release) : String = {
                   #("version", release.version),
                   #("url", release.url),
                   #("sha256", release.sha256)],
-                 fn(#(name, value)) = {
-                     let encoded = Json.encode(Json.Text(value));
-                     "\"\{name}\": \{encoded}"
-                 });
+                 fn(#(name, value)) = "\"\{name}\": \{Json.encode(Json.Text(value))}");
     let joined = String.join(fields, ", ");
     "{\{joined}}"
 }
@@ -356,14 +351,8 @@ fn packageOf(item : List(Markdown.Block)) : Either(String, Package) = {
 // two forms of a package's line.
 fn malformed(item : List(Markdown.Block)) : String = {
     let named = match item {
-        [Markdown.Paragraph(Markdown.Link(=text) :: _)] -> {
-            let project = Markdown.text(text);
-            "the line of \{project}"
-        }
-      | _ -> {
-            let written = Markdown.text(List.flatMap(item, inlinesOf));
-            "the line \"\{written}\""
-        }
+        [Markdown.Paragraph(Markdown.Link(=text) :: _)] -> "the line of \{Markdown.text(text)}"
+      | _ -> "the line \"\{Markdown.text(List.flatMap(item, inlinesOf))}\""
     };
     "\{packagesSource}: \{named} is not a package's; a package's line is "
         <> "`[project](\{Manifest.repositoriesOrigin}<owner>/<project>), license: purpose` or "

@@ -2,7 +2,7 @@
 // no program of the store depends on.
 
 fn square(n : Int) : Unit =
-    Io.println("the store squares " <> Int.toString(n * n))
+    Io.println("the store squares \{n * n}")
 
 export fn squareOn(name : String, n : Int, ms : Int) : Either(Io.Error, Address(Never)) =
     Peer.spawn(name, fn() = square(n), ms)

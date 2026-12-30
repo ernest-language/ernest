@@ -211,7 +211,7 @@ fn drive(options : Options, ms : Int) : Unit receiving HarnessMsg = {
     let command = Os.command("/bin/sh", ["-c", String.join(options.command, " ")]);
     match Os.startTerminal(command, options.size) {
         Left(error) ->
-            fail("/bin/sh cannot start: " <> Io.show(error))
+            fail("/bin/sh cannot start: \{Io.show(error)}")
       | Right(program) -> {
             let reader = reading(program);
             let screen = Screen(seen = <<>>, plain = <<>>, partial = <<>>, cursor = 0);
@@ -380,7 +380,7 @@ fn remaining(run : Run) : Int =
     run.deadline - Clock.monotonic()
 
 fn failRead(error : Io.Error) : a =
-    fail("the program cannot be read: " <> Io.show(error))
+    fail("the program cannot be read: \{Io.show(error)}")
 
 // The two lines on standard output, what the program wrote as it is or as
 // a screen, and the steps not met on standard error.
@@ -388,10 +388,10 @@ fn report(seen : Bytes, unmet : List(Step), status : String, options : Options) 
     if List.isEmpty(unmet) then
         Unit
     else
-        Io.printlnError("unmet " <> String.join(List.map(unmet, kindOf), " "));
+        Io.printlnError("unmet \{String.join(List.map(unmet, kindOf), ' ')}");
     let data = if options.screen then String.toUtf8(rendered(seen, options.size)) else seen;
     Io.println("status \{status}");
-    Io.println("data " <> Base64.encode(data))
+    Io.println("data \{Base64.encode(data)}")
 }
 
 fn kindOf(step : Step) : String =

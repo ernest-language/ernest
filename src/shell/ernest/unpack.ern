@@ -178,20 +178,15 @@ fn judgedEntry(entry : Rules.Entry, standing : Standing) : Judged =
 fn read(entry : Rules.Entry) : #(List(String), Option(Rules.Archive)) = {
     let path = archivePath(entry);
     match #(Fs.read(Path(path), Job.fileMs), entry.sha256) {
-        #(Right(bytes), None) -> {
-            let missing = noDigest(entry);
-            let computed = digest(bytes);
-            #(["\{missing}; \{path} has \{computed}"], None)
-        }
+        #(Right(bytes), None) ->
+            #(["\{noDigest(entry)}; \{path} has \{digest(bytes)}"], None)
       | #(Right(bytes), Some(expected)) ->
             if digest(bytes) == expected then
                 Rules.judged(path, bytes, entry.name, entry.version, "the entry for \{entry.name}")
-            else {
-                let computed = digest(bytes);
-                #(["\{path}: its sha256 is \{computed}, and the entry for \{entry.name} "
+            else
+                #(["\{path}: its sha256 is \{digest(bytes)}, and the entry for \{entry.name} "
                        <> "says \{expected}"],
                   None)
-            }
       | #(Left(error), sha256) -> {
             let unchecked = if Option.isNone(sha256) then [noDigest(entry)] else [];
             #(unchecked <> [unread(entry, path, error)], None)
@@ -210,12 +205,8 @@ fn unread(entry : Rules.Entry, path : String, error : Io.Error) : String =
         Io.NotFound -> {
             let package = "\{manifest}: \{entry.name} \{entry.version} is not under \{lib}";
             match entry.url {
-                Some(url) ->
-                    "\{package}; download \{url} to \{path}"
-              | None -> {
-                    let archive = archiveName(entry);
-                    "\{package}; put \{archive}.tar.gz in \{lib}"
-                }
+                Some(url) -> "\{package}; download \{url} to \{path}"
+              | None -> "\{package}; put \{archiveName(entry)}.tar.gz in \{lib}"
             }
         }
       | Io.NotAFile ->
@@ -231,10 +222,8 @@ fn digest(bytes : Bytes) : String =
 fn archiveName(entry : Rules.Entry) : String =
     "\{entry.name}-\{entry.version}"
 
-fn archivePath(entry : Rules.Entry) : String = {
-    let archive = archiveName(entry);
-    "\{lib}/\{archive}.tar.gz"
-}
+fn archivePath(entry : Rules.Entry) : String =
+    "\{lib}/\{archiveName(entry)}.tar.gz"
 
 // The path of the entry's package under `lib`.
 fn packagePath(entry : Rules.Entry) : Path =
@@ -294,8 +283,7 @@ fn unpackedOne(judged : Judged) : List(String) =
                     refusals
             }
       | #(Stands(asWritten), _, []) -> {
-            let package = packagePath(judged.entry);
-            Job.sayVerbose("\{package} stands at \{asWritten}");
+            Job.sayVerbose("\{packagePath(judged.entry)} stands at \{asWritten}");
             []
         }
       | _ ->

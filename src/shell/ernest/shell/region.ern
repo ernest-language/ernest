@@ -197,17 +197,14 @@ fn painted(region : Region, commits : List(String)) : #(Region, String) = {
 // erase from the screen's top corner, where the region's first row stands
 // after `C-l` and under a window; this erase is never from that corner but
 // on a screen of one column (docs/design/shell.md *Drawing*).
-fn erase(climb : Int) : String = {
-    let upward = Ansi.up(climb);
-    let rightward = Ansi.right(1);
-    "\r\{upward}\{Ansi.clearRow}\{rightward}\{Ansi.clearBelow}\r"
-}
+fn erase(climb : Int) : String =
+    "\r\{Ansi.up(climb)}\{Ansi.clearRow}\{Ansi.right(1)}\{Ansi.clearBelow}\r"
 
 fn written(lines : List(String)) : String =
     String.join(List.map(lines, fn(line) = "\{line}\n"), "")
 
 fn paint(rows : List(String), row : Int, column : Int) : String =
-    String.join(rows, "\n") <> Ansi.up(List.size(rows) - 1 - row) <> "\r" <> Ansi.right(column - 1)
+    "\{String.join(rows, '\n')}\{Ansi.up(List.size(rows) - 1 - row)}\r\{Ansi.right(column - 1)}"
 
 // The region's rows: the row of the line not ended, the input's rows its
 // window draws, and what is shown under them. Each is painted with its tabs
@@ -277,8 +274,7 @@ fn offeredRows(region : Region) : List(String) = {
         []
     else {
         let shown = fitting(lines, room - 1);
-        let more = List.size(lines) - List.size(shown);
-        List.flatMap(shown, fn(rows) = rows) <> ["and \{more} more"]
+        List.flatMap(shown, fn(rows) = rows) <> ["and \{List.size(lines) - List.size(shown)} more"]
     }
 }
 
@@ -878,8 +874,8 @@ let carriageReturn =
                           #(promptedOn(24, 30), ""),
                           fn(#(acc, written), step) = {
                               let bar = String.repeat("#", step) <> String.repeat(" ", 10 - step);
-                              let percent = step * 10;
-                              let #(next, more) = wrote(acc, "\r[\{bar}] \{percent} percent done");
+                              let #(next, more) =
+                                  wrote(acc, "\r[\{bar}] \{step * 10} percent done");
                               #(next, written <> more)
                           });
         let #(_, ended) = wrote(prompted(), "loading\rdone\nabc\r\r\n");

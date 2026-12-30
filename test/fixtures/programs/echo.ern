@@ -39,7 +39,7 @@ export fn main() : Unit receiving Msg =
                     };
                     match measured {
                         Right(_) -> Io.println("\{rounds} round trips in \{elapsed} ms")
-                      | Left(error) -> Io.printlnError("a round trip failed: " <> Io.show(error))
+                      | Left(error) -> Io.printlnError("a round trip failed: \{Io.show(error)}")
                     }
                 }
             }

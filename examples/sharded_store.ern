@@ -132,8 +132,7 @@ fn startShard(peer : String) : Option(Shard) receiving StoreMsg = {
         Right(address) ->
             Some(Shard(=peer, address = Some(address)))
       | Left(error) -> {
-            let errorText = Io.errorText(error);
-            Io.printlnError("no shard on \{peer}: \{errorText}");
+            Io.printlnError("no shard on \{peer}: \{Io.errorText(error)}");
             None
         }
     }
@@ -183,8 +182,7 @@ fn routing(shards : List(Shard)) : Unit receiving StoreMsg =
       | InputEnded ->
             Unit
       | ShardLost(=peer, =down) -> {
-            let reason = Io.show(down.reason);
-            Io.println("the shard on \{peer} is lost: \{reason}");
+            Io.println("the shard on \{peer} is lost: \{Io.show(down.reason)}");
             let gone = Shard(=peer, address = None);
             routing(List.map(shards, fn(shard) = if shard.peer == peer then gone else shard))
         }

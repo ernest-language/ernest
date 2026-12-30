@@ -75,7 +75,7 @@ export fn styled(text : String, style : Style) : String = {
       | Dim -> #("2", "22")
       | Italic -> #("3", "23")
       | Underline -> #("4", "24")
-      | Foreground(color) -> #("3" <> Int.toString(colorCode(color)), "39")
+      | Foreground(color) -> #("3\{colorCode(color)}", "39")
     };
     sequence("\{on}m") <> text <> sequence("\{off}m")
 }

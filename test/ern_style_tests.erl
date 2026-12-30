@@ -129,7 +129,8 @@ matches(Pattern, Text) ->
 %% docs/code_style.md "Ernest": every private top-level function of a
 %% tracked module under src/, tools/, examples/ and tour/ is named
 %% elsewhere in its file, a call of its own among the names, the file read
-%% as the lexer's tokens, so that a name in a comment or a string is none.
+%% as the lexer's tokens, so that a name in a comment or a string's text is
+%% none and one in a hole is one (report §2.5).
 %% The checker says nothing of a function no code calls (report §0's
 %% principle 3), and a compiled unit exports every function, so neither
 %% the host's compiler nor xref sees one. A regression test, written where
@@ -149,7 +150,7 @@ uncalled_function_test() ->
 %% many times the name stands elsewhere in the file.
 private_functions(File) ->
     {ok, Tokens} = ern_lexer:tokenize(unicode:characters_to_list(ern_repository:read(File))),
-    Names = [Name || {ident, _, Name} <- Tokens],
+    Names = [Name || Part <- with_holes(Tokens), {ident, _, Name} <- Part],
     [{Token, length([Name || Name <- Names, Name =:= element(3, Token)]) - 1}
      || Token <- declared_private(Tokens, 0, [])].
 
@@ -618,7 +619,8 @@ keyed(FunctionArity, {Put, Take} = Keys, Endless, Calls, Exports, Asked) ->
 block_of_one_test() ->
     ?assertEqual([],
                  [{File, Number} || {File, Tokens} <- ernest_tokens(),
-                                    Number <- blocks_of_one(Tokens)]).
+                                    Part <- with_holes(Tokens),
+                                    Number <- blocks_of_one(Part)]).
 
 %% report §11.6: every module is in the layout `ern format`
 %% writes, the examples of its doc blocks with it, and so is every Ernest
@@ -764,7 +766,8 @@ depth(_) -> 0.
 %% formatter passes over, every Ernest block and shell input of every other
 %% tracked document the paragraph listing reads, and every input of a
 %% session's fixture. A module, and every example and block the formatter
-%% lays out, are formatted_test_'s.
+%% lays out, are formatted_test_'s, but for their holes, which the formatter
+%% leaves as they were written and this test reads.
 %%
 %% A text the lexer refuses, a shell input or the catalog's example of the
 %% lexer's own errors, holds no field and is passed over. No text is
@@ -775,8 +778,11 @@ depth(_) -> 0.
 pun_test_() ->
     {timeout, 60,
      fun() ->
-         ?assertEqual([], [{File, line(First)} || {File, Tokens} <- unlaid_tokens(),
-                                                  {First, _} <- long_pairs(Tokens)])
+         Unlaid = [{File, Part} || {File, Tokens} <- unlaid_tokens(),
+                                   Part <- with_holes(Tokens)],
+         Holes = [{File, Hole} || {File, Tokens} <- ernest_tokens(), Hole <- holes(Tokens)],
+         ?assertEqual([], lists:usort([{File, line(First)} || {File, Tokens} <- Unlaid ++ Holes,
+                                                              {First, _} <- long_pairs(Tokens)]))
      end}.
 
 %% Each text the pun rule reads that `ern format` does not lay out, as the
@@ -937,7 +943,8 @@ positional_reply_test_() ->
     {timeout, 60,
      fun() ->
          ?assertEqual([], [{File, line(Name)} || {File, Tokens} <- pun_tokens(),
-                                                 Name <- named_replies(Tokens)])
+                                                 Part <- with_holes(Tokens),
+                                                 Name <- named_replies(Part)])
      end}.
 
 %% The constructors among a text's tokens declared with one field, a named
@@ -960,25 +967,45 @@ closed(_, 0) -> false;
 closed([Token | Rest], Depth) -> closed(Rest, Depth + depth(Token));
 closed([], _) -> false.
 
-%% guide/style.md, report §2.5: a chain of `<>` that joins a string
-%% literal to a name or a field, bare or through the `toString` of a
-%% `Char`, an `Int`, a `Float`, a `Bool` or a `Path`, is one
-%% interpolation, any other value in it bound first and held, and an
-%% interpolation holds text beside its holes, in every text the pun rule
-%% reads. Both operands of `<>` have one type (§4.8), so the tokens decide.
+%% guide/style.md, report §2.5: a chain of `<>` that holds a string
+%% between quotes is one interpolation, each other value of it in a hole,
+%% in every text the pun rule reads. Both operands of `<>` have one type
+%% (§4.8), so the tokens decide. Each operand but the literals is reported,
+%% wherever it stands, in a hole too. Literals joined to literals, a long
+%% text split, are not, nor is a chain whose only literals are raw strings.
 %%
-%% A chain that holds a string between double quotes, and a hole or what a
-%% hole holds, has each operand but its literals reported, wherever it
-%% stands; literals joined to literals, a long interpolation split, are
-%% not. No text is excepted: the long forms a test must show are in the
-%% Erlang tests' strings, which the rule does not read. Written with the
-%% rule, after the sweep that made it hold
+%% An interpolation holds text beside its holes. A hole holds no block, no
+%% `match`, no `receive` and no interpolation, each being bound first, so a
+%% `{` and an interpolation in one are reported. A hole that is a call of
+%% the `toString` of a `Char`, an `Int`, a `Float`, a `Bool` or a `Path`
+%% and nothing else is reported, since the value stands there bare.
+%%
+%% No text is excepted: the long forms a test must show are in the Erlang
+%% tests' strings, which the rule does not read. Written with the rule,
+%% after the sweep that made it hold
 interpolation_test_() ->
     {timeout, 60,
      fun() ->
          ?assertEqual([], [{File, line(Token)} || {File, Lines, Tokens} <- pun_texts(),
                                                   Token <- unwritten_holes(Lines, Tokens)])
      end}.
+
+%% guide/style.md, report §2.5: a string or an interpolation is written
+%% between double quotes, and between single quotes only in a hole, where a
+%% double quote would end the string around it. A raw string stands in
+%% either place. In every text the pun rule reads. Written with the rule
+quote_test_() ->
+    {timeout, 60,
+     fun() ->
+         ?assertEqual([], [{File, line(Token)} || {File, Lines, Tokens} <- pun_texts(),
+                                                  Token <- misquoted(Lines, Tokens)])
+     end}.
+
+%% The strings and interpolations a text writes between single quotes
+%% outside a hole.
+misquoted(Lines, Tokens) ->
+    [Token || {Kind, _, _} = Token <- Tokens, Kind =:= string orelse Kind =:= interpolation,
+              quote(Token, Lines) =:= $'].
 
 %% guide/style.md: the strings between double quotes side by side in a
 %% chain of `<>`, whatever stands before or after them, are one text; a text
@@ -1006,7 +1033,8 @@ split_test_() ->
      fun() ->
          ?assertEqual([], [{File, line(First), Expected}
                            || {File, Lines, Tokens} <- written_texts(),
-                              {First, Expected} <- unsplit(File, Lines, Tokens)])
+                              Part <- with_holes(Tokens),
+                              {First, Expected} <- unsplit(File, Lines, Part)])
      end}.
 
 %% Each run of a text laid out otherwise than the rule lays it out, as its
@@ -1027,7 +1055,7 @@ unsplit(File, Lines, Tokens) ->
                                                      || Token <- Tokens])),
         [First | _] = Run <- runs(Operands),
         Expected <- [run_laid(Run, Operands, Operators, Lines, Width)],
-        Expected =/= [string_text(Token, Lines) || Token <- Run]].
+        Expected =/= [text_of(string_units(Token, Lines)) || Token <- Run]].
 
 %% Report §2.6: the chains of `<>` among items, at each level, each its
 %% operands as {Kind, First} in order and its operators' tokens.
@@ -1055,6 +1083,10 @@ level_chain([{Operator, _} = Token | Rest], Operands, Operators)
             {_, First} = lists:last(Operands),
             [{lists:reverse(Operands), lists:reverse(Operators)}
              | level_chain(After, [{other, First}], [])];
+        none when Operator =:= '<>' ->
+            %% a `match` or a `receive`, whose own items are read after it
+            [{lists:reverse(Operands, [{other, First} || First <- lists:sublist(Rest, 1)]),
+              lists:reverse(Operators, [Token])} | level_chains(Rest)];
         none ->
             [{lists:reverse(Operands), lists:reverse(Operators)} | level_chains(Rest)]
     end;
@@ -1076,13 +1108,6 @@ quoted_runs([_ | Rest], Run) ->
 quoted_runs([], Run) ->
     [lists:reverse(Run) || Run =/= []].
 
-%% A string token's text between its quotes, as written, which a line
-%% break never stands in (report §2.5); moved/2 moved its line alone.
-string_text(Token, Lines) ->
-    {Line, Column, {_, EndColumn}, _} = element(2, Token),
-    {Line, Text} = lists:keyfind(Line, 1, Lines),
-    lists:sublist(Text, Column + 1, EndColumn - Column - 2).
-
 %% The strings the rule lays a run out as: its text whole where it fits its
 %% line, and otherwise split after each run of line ends and at the last space
 %% that fits. The first stands where the run's first string stands, a
@@ -1090,7 +1115,8 @@ string_text(Token, Lines) ->
 %% operand, where the chain breaks already its operators' column, and the
 %% last carries what follows the run on its line.
 run_laid([First | _] = Run, Operands, Operators, Lines, Width) ->
-    Text = lists:append([string_text(Token, Lines) || Token <- Run]),
+    Units = lists:append([string_units(Token, Lines) || Token <- Run]),
+    Text = text_of(Units),
     Last = lists:last(Run),
     {LastLine, _, {_, LastEnd}, _} = element(2, Last),
     {LastLine, LastText} = lists:keyfind(LastLine, 1, Lines),
@@ -1102,7 +1128,7 @@ run_laid([First | _] = Run, Operands, Operators, Lines, Width) ->
            end,
     case Start + string:length(Text) + 2 + After =< 100 of
         true -> [Text];
-        false -> split_lines(units(Text), Start, Step, After)
+        false -> split_lines(Units, Start, Step, After)
     end.
 
 token_width(Token, Width) ->
@@ -1114,25 +1140,40 @@ begins_line(Token, Lines) ->
     {Line, Text} = lists:keyfind(Line, 1, Lines),
     string:trim(lists:sublist(Text, Column - 1)) =:= "".
 
-%% Report §2.5: a string's text as its units, each a character, an escape
-%% or a hole, as written: {line_end, Text} for `\n` and `\r\n`, {hole,
-%% Text} for a hole, and {text, Text} for the rest.
-units([]) ->
+%% Report §2.5: a string token's text between its quotes as its units,
+%% each a character, an escape or a hole, as written: {line_end, Text} for
+%% `\n` and `\r\n`, {hole, Text} for a hole, whose end is its token's, and
+%% {text, Text} for the rest. A line break never stands in a string between
+%% quotes; moved/2 moved its line alone.
+string_units(Token, Lines) ->
+    {Line, Column, {_, EndColumn}, _} = element(2, Token),
+    {Line, Source} = lists:keyfind(Line, 1, Lines),
+    Holes = case Token of
+                {interpolation, _, Parts} ->
+                    [HoleEnd - HoleColumn
+                     || {hole, {_, HoleColumn, {_, HoleEnd}, _}, _} <- Parts];
+                {string, _, _} ->
+                    []
+            end,
+    units(lists:sublist(Source, Column + 1, EndColumn - Column - 2), Holes).
+
+%% A string's text as its units, given the length of each of its holes.
+units([], []) ->
     [];
-units("\\r\\n" ++ Rest) ->
-    [{line_end, "\\r\\n"} | units(Rest)];
-units("\\n" ++ Rest) ->
-    [{line_end, "\\n"} | units(Rest)];
-units("\\{" ++ Rest) ->
+units("\\{" ++ _ = Text, [Length | Holes]) ->
+    {Hole, Rest} = lists:split(Length, Text),
+    [{hole, Hole} | units(Rest, Holes)];
+units("\\r\\n" ++ Rest, Holes) ->
+    [{line_end, "\\r\\n"} | units(Rest, Holes)];
+units("\\n" ++ Rest, Holes) ->
+    [{line_end, "\\n"} | units(Rest, Holes)];
+units("\\u{" ++ Rest, Holes) ->
     {Inside, [$} | After]} = lists:splitwith(fun(Char) -> Char =/= $} end, Rest),
-    [{hole, "\\{" ++ Inside ++ "}"} | units(After)];
-units("\\u{" ++ Rest) ->
-    {Inside, [$} | After]} = lists:splitwith(fun(Char) -> Char =/= $} end, Rest),
-    [{text, "\\u{" ++ Inside ++ "}"} | units(After)];
-units([$\\, Char | Rest]) ->
-    [{text, [$\\, Char]} | units(Rest)];
-units([Char | Rest]) ->
-    [{text, [Char]} | units(Rest)].
+    [{text, "\\u{" ++ Inside ++ "}"} | units(After, Holes)];
+units([$\\, Char | Rest], Holes) ->
+    [{text, [$\\, Char]} | units(Rest, Holes)];
+units([Char | Rest], Holes) ->
+    [{text, [Char]} | units(Rest, Holes)].
 
 unit_text({_, Text}) -> Text.
 
@@ -1207,23 +1248,53 @@ cut(Units, At) ->
         {[], []} -> none
     end.
 
-%% The first token of each operand that should be a hole or bound and
-%% held, and each interpolation of holes alone.
+%% The first token of each operand that should be in a hole, each
+%% interpolation of holes alone, each `{` and each interpolation in a hole,
+%% and the first token of each hole that is a `toString` call alone.
 unwritten_holes(Lines, Tokens) ->
-    joined(items([raw_marked(Token, Lines) || Token <- Tokens]))
+    Holes = holes(Tokens),
+    lists:append([joined(marked_items(Part, Lines)) || Part <- [Tokens | Holes]])
         ++ [Token || {interpolation, _, Parts} = Token <- Tokens,
-                     lists:all(fun is_tuple/1, Parts)].
+                     lists:all(fun is_tuple/1, Parts)]
+        ++ [Token || Hole <- Holes, Token <- Hole,
+                     lists:member(element(1, Token), ['{', interpolation])]
+        ++ [hd(Hole) || Hole <- Holes, text_call(items(Hole))].
 
-%% Report §2.5: a raw string, between backticks, holds no hole; its first
-%% character tells it.
-raw_marked({string, {Line, Column, _, _} = Position, Text} = Token, Lines) ->
-    {Line, Source} = lists:keyfind(Line, 1, Lines),
-    case lists:nth(Column, Source) of
+marked_items(Tokens, Lines) ->
+    items([raw_marked(Token, Lines) || Token <- Tokens]).
+
+%% Report §2.5: whether a hole's items are the call of the `toString` that
+%% the hole's type gives it, and nothing else.
+text_call([{typename, _, Type}, {'.', _}, {ident, _, toString}, {group, {'(', _}, _}]) ->
+    lists:member(Type, ['Char', 'Int', 'Float', 'Bool', 'Path']);
+text_call(_) ->
+    false.
+
+%% Report §2.5: a text's tokens, then those of each of its holes.
+with_holes(Tokens) ->
+    [Tokens | holes(Tokens)].
+
+%% Report §2.5: the tokens of each hole of a text's interpolations, a hole
+%% in a hole among them, each without the `}` that ends the hole.
+holes(Tokens) ->
+    lists:append([with_holes(lists:droplast(Hole)) || {interpolation, _, Parts} <- Tokens,
+                                                      {hole, _, Hole} <- Parts]).
+
+%% Report §2.5: a raw string, between backticks, holds no hole.
+raw_marked({string, Position, Text} = Token, Lines) ->
+    case quote(Token, Lines) of
         $` -> {raw, Position, Text};
         _ -> Token
     end;
 raw_marked(Token, _) ->
     Token.
+
+%% The first character of a string or an interpolation, which tells how it
+%% is written.
+quote(Token, Lines) ->
+    {Line, Column, _, _} = element(2, Token),
+    {Line, Source} = lists:keyfind(Line, 1, Lines),
+    lists:nth(Column, Source).
 
 %% Tokens as items, each a token or a bracket with the items it holds,
 %% {group, Open, Items}. A closing bracket ends the group open, whichever
@@ -1259,20 +1330,17 @@ joined(Items) ->
     lists:append([reported(Operands) || {Operands, _} <- string_chains(Items)]).
 
 %% Each operand but a literal, where the chain holds a string between
-%% double quotes and a hole or what a hole holds.
+%% quotes.
 reported(Operands) ->
     Kinds = [Kind || {Kind, _} <- Operands],
-    Quoted = lists:member(string, Kinds) orelse lists:member(interpolation, Kinds),
-    Holed = lists:member(interpolation, Kinds) orelse lists:member(held, Kinds),
-    case Quoted andalso Holed of
-        true -> [First || {Kind, First} <- Operands,
-                          Kind =:= held orelse Kind =:= other];
+    case lists:member(string, Kinds) orelse lists:member(interpolation, Kinds) of
+        true -> [First || {other, First} <- Operands];
         false -> []
     end.
 
 %% An operand as {Kind, First}, its first token and its kind: `string`,
-%% `interpolation` or `raw` for a literal, `held` where a hole holds it,
-%% and `other`; and the items after it. None where no operand begins.
+%% `interpolation` or `raw` for a literal, and `other`; and the items after
+%% it. None where no operand begins.
 operand(Items) ->
     case unary(Items) of
         {Operand, Rest} -> factors(Rest, Operand);
@@ -1306,9 +1374,8 @@ primary([{Kind, _, _} = First | Rest]) when Kind =:= string; Kind =:= interpolat
         {_, After} -> {{other, First}, After}
     end;
 primary([{Kind, _, _} = First | _] = Items) when Kind =:= typename; Kind =:= ident ->
-    {Name, AfterName} = qualified(Items),
-    {Postfix, After} = postfix(AfterName),
-    {{held(Name, Postfix), First}, After};
+    {_, After} = postfix(after_name(Items)),
+    {{other, First}, After};
 primary([{group, Open, _} | Rest]) ->
     {_, After} = postfix(Rest),
     {{other, Open}, After};
@@ -1329,41 +1396,12 @@ postfix([{group, {'(', _}, _} = Call | Rest]) ->
 postfix(Rest) ->
     {[], Rest}.
 
-%% A qualified name's tokens, its type names each with its `.`, and the
-%% items after it.
-qualified([{typename, _, _} = Type, {'.', _} = Dot, {Kind, _, _} = Next | Rest])
+%% The items after a name, qualified or not.
+after_name([{typename, _, _}, {'.', _}, {Kind, _, _} = Next | Rest])
   when Kind =:= typename; Kind =:= ident ->
-    {Name, After} = qualified([Next | Rest]),
-    {[Type, Dot | Name], After};
-qualified([Token | Rest]) ->
-    {[Token], Rest};
-qualified([]) ->
-    {[], []}.
-
-%% A name or a field, or the `toString` of one of the five types called on
-%% one, is held; anything else, a constructor among it, is no hole's.
-held([{typename, _, Type}, {'.', _}, {ident, _, toString}],
-     [{group, {'(', _}, Argument}]) ->
-    case lists:member(Type, ['Char', 'Int', 'Float', 'Bool', 'Path']) andalso named(Argument) of
-        true -> held;
-        false -> other
-    end;
-held(Name, Postfix) ->
-    case named(Name ++ Postfix) of
-        true -> held;
-        false -> other
-    end.
-
-%% Whether items are a name, qualified or not, or a field selected from
-%% one, at any depth.
-named(Items) ->
-    case qualified(Items) of
-        {[], _} -> false;
-        {Name, Rest} -> element(1, lists:last(Name)) =:= ident andalso selections(Rest)
-    end.
-
-selections([{'.', _}, {ident, _, _} | Rest]) -> selections(Rest);
-selections(Rest) -> Rest =:= [].
+    after_name([Next | Rest]);
+after_name([_ | Rest]) ->
+    Rest.
 
 %% guide/style.md's glossary, *errorText*: an `Io.Error` or a `Json.Error`
 %% in words, `Io.errorText(error)` or `Json.errorText(error)`, is bound as
@@ -1374,7 +1412,8 @@ error_text_test_() ->
     {timeout, 60,
      fun() ->
          ?assertEqual([], [{File, line(Name)} || {File, _, Tokens} <- pun_texts(),
-                                                 Name <- misnamed_error_texts(Tokens)])
+                                                 Part <- with_holes(Tokens),
+                                                 Name <- misnamed_error_texts(Part)])
      end}.
 
 %% The name token of each `let` that binds `Io.errorText(...)` or
@@ -1393,9 +1432,20 @@ line(Token) ->
     {Line, _, _, _} = element(2, Token),
     Line.
 
-%% A token whose line is a number of lines further down; only its line is
-%% read here.
+%% A token whose line is a number of lines further down, and so those of its
+%% holes; only the line is moved, the one part read here that counts lines.
+moved({interpolation, _, Parts} = Token, Offset) ->
+    Moved = [case Part of
+                 {hole, Position, Tokens} ->
+                     {hole, Position, [moved(Inner, Offset) || Inner <- Tokens]};
+                 Text ->
+                     Text
+             end || Part <- Parts],
+    moved_line(setelement(3, Token, Moved), Offset);
 moved(Token, Offset) ->
+    moved_line(Token, Offset).
+
+moved_line(Token, Offset) ->
     {Line, Column, End, Previous} = element(2, Token),
     setelement(2, Token, {Line + Offset, Column, End, Previous}).
 

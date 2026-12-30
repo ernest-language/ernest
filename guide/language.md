@@ -470,7 +470,7 @@ A literal is a pattern too, and matches the value equal to it: a number, a chara
 fn reply(words : List(String)) : String =
     match words {
         ["hello"] -> "hello to you"
-      | "add" :: numbers -> "adding " <> Int.toString(List.size(numbers)) <> " numbers"
+      | "add" :: numbers -> "adding \{List.size(numbers)} numbers"
       | _ -> "pardon?"
     }
 ```
@@ -1056,7 +1056,7 @@ type AskingMsg(a) = Answered(Option(a))
 export fn first(servers : List(Address(m)), request : (Reply(a)) -> m, ms : Int) : Option(a) =
     match Process.run(fn() = asking(servers, request, ms)) {
         Right(found) -> found
-      | Left(reason) -> fault("the asking ended: " <> Io.show(reason))
+      | Left(reason) -> fault("the asking ended: \{Io.show(reason)}")
     }
 
 fn asking(servers : List(Address(m)),
@@ -1397,12 +1397,8 @@ fn work(job : Int) : Int =
 
 fn report(job : Int) : Unit =
     match Process.run(fn() = work(job)) {
-        Right(value) ->
-            Io.println("job \{job}: \{value}")
-      | Left(reason) -> {
-            let reasonText = Io.show(reason);
-            Io.println("job \{job}: the worker ended, \{reasonText}")
-        }
+        Right(value) -> Io.println("job \{job}: \{value}")
+      | Left(reason) -> Io.println("job \{job}: the worker ended, \{Io.show(reason)}")
     }
 
 export fn main() : Unit = {
@@ -1480,9 +1476,9 @@ fn closed(address : Address(DoorMsg)) : Either(Reason, Unit) = {
 
 export fn main() : Unit = {
     let address = spawn(door);
-    Io.println("closed: " <> Io.show(Either.isRight(closed(address))));
+    Io.println("closed: \{Io.show(Either.isRight(closed(address)))}");
     send(address, Remove);
-    Io.println("closed: " <> Io.show(Either.isRight(closed(address))))
+    Io.println("closed: \{Io.show(Either.isRight(closed(address)))}")
 }
 ```
 
@@ -1536,7 +1532,7 @@ fn endOf(process : Process) : String receiving Msg =
       | BotEnded(Down(process = ended, reason = Fault(cause))) when ended == process ->
             "crashed: \{cause}"
       | BotEnded(Down(process = ended, =reason)) when ended == process ->
-            "ended: " <> Io.show(reason)
+            "ended: \{Io.show(reason)}"
     }
 ```
 
@@ -1620,7 +1616,7 @@ fn count(total : Int) : Unit receiving Msg =
 export fn main() : Unit = {
     let counter = start();
     send(counter, Inc(5));
-    Io.println("this hour: " <> Io.show(Address.call(counter, Get, 1000)))
+    Io.println("this hour: \{Io.show(Address.call(counter, Get, 1000))}")
 }
 ```
 
@@ -1751,7 +1747,7 @@ export fn main() : Unit = {
     let texts = ["the cat and the hat", "the bat and the ball", "a cat"];
     List.forEach(Process.runEach(texts, count), fn(outcome) = match outcome {
         Right(counts) -> send(totals, Add(counts))
-      | Left(reason) -> Io.println("a worker ended: " <> Io.show(reason))
+      | Left(reason) -> Io.println("a worker ended: \{Io.show(reason)}")
     });
     match Address.call(totals, fn(reply) = Top(limit = 3, =reply), 1000) {
         Some(best) -> List.forEach(best, fn(#(w, c)) = Io.println("\{w} \{c}"))
@@ -1963,7 +1959,7 @@ fn outcome(ran : Either(Reason, Int)) : String =
     match ran {
         Right(value) -> Int.toString(value)
       | Left(Fault(cause)) -> "failed, \{cause}"
-      | Left(reason) -> "ended, " <> Io.show(reason)
+      | Left(reason) -> "ended, \{Io.show(reason)}"
     }
 
 export fn main() : Unit =
@@ -2063,7 +2059,7 @@ fn hold(leases : List(Int)) : Unit receiving HolderMsg =
 // a restart, since the new run holds none of it, or of the end.
 fn takeBack(lent : List(Int)) : Unit receiving MainMsg =
     receive {
-        Watched(Down(=reason)) -> Io.println(Io.show(reason) <> ", taken back: " <> Io.show(lent))
+        Watched(Down(=reason)) -> Io.println("\{Io.show(reason)}, taken back: \{Io.show(lent)}")
     }
 
 export fn main() : Unit receiving MainMsg = {
@@ -2122,9 +2118,9 @@ fn add(counter : Address(CounterMsg), amount : Int) : Option(Int) =
     Address.call(counter, fn(reply) = Add(=amount, =reply), 1000)
 
 export fn main() : Unit = {
-    Io.println(Io.show(add(visits, 2)) <> " " <> Io.show(add(sales, 5)));
+    Io.println("\{Io.show(add(visits, 2))} \{Io.show(add(sales, 5))}");
     Io.println(Io.show(add(visits, -1)));
-    Io.println(Io.show(add(visits, 1)) <> " " <> Io.show(add(sales, 1)))
+    Io.println("\{Io.show(add(visits, 1))} \{Io.show(add(sales, 1))}")
 }
 ```
 
@@ -2618,10 +2614,8 @@ fn square(side : Float) : Shape =
     Shape(name = "square", area = fn() = side * side)
 
 export fn main() : Unit =
-    List.forEach([circle(1.0), square(2.0)], fn(shape) = {
-        let area = shape.area();
-        Io.println("\{shape.name}: \{area}")
-    })
+    List.forEach([circle(1.0), square(2.0)],
+                 fn(shape) = Io.println("\{shape.name}: \{shape.area()}"))
 ```
 
 ```console
@@ -2705,7 +2699,7 @@ fn heavy(a : Int, b : Int) : Int =
 export fn main() : Unit =
     match Peer.compute("foo", fn() = heavy(3, 4), 5000) {
         Right(value) -> Io.println("foo computed \{value}")
-      | Left(error) -> Io.println("no foo: " <> Io.errorText(error))
+      | Left(error) -> Io.println("no foo: \{Io.errorText(error)}")
     }
 ```
 
@@ -2825,7 +2819,7 @@ export fn main() : Unit receiving Msg = {
                 Computed(value) -> Io.println("foo computed \{value}")
             }
       | Left(error) ->
-            Io.println("no foo: " <> Io.errorText(error))
+            Io.println("no foo: \{Io.errorText(error)}")
     }
 }
 ```
@@ -2918,7 +2912,7 @@ export fn main() : Unit receiving Counter.Msg =
             count(0)
         }
       | Left(holder) ->
-            Io.println("the service is held by " <> Io.show(holder))
+            Io.println("the service is held by \{Io.show(holder)}")
     }
 
 fn count(total : Int) : Unit receiving Counter.Msg =
@@ -2944,7 +2938,7 @@ export fn main() : Unit =
             }
         }
       | Left(error) ->
-            Io.println("no store: " <> Io.errorText(error))
+            Io.println("no store: \{Io.errorText(error)}")
     }
 ```
 
@@ -3021,7 +3015,7 @@ fn count(total : Int) : Unit receiving Msg =
       | Terminating(reply) -> {
             match keep(total) {
                 Right(_) -> Unit
-              | Left(error) -> Io.log("the count was not kept: " <> Io.errorText(error))
+              | Left(error) -> Io.log("the count was not kept: \{Io.errorText(error)}")
             };
             answer(reply, Unit)
         }
@@ -3037,7 +3031,7 @@ fn kept() : Int =
       | Left(Io.NotFound) ->
             0
       | Left(error) ->
-            fault("the file count cannot be read: " <> Io.errorText(error))
+            fault("the file count cannot be read: \{Io.errorText(error)}")
     }
 
 fn keep(total : Int) : Either(Io.Error, Unit) = {
@@ -3177,7 +3171,7 @@ export fn main() : Unit =
             Unit
         }
       | Left(error) ->
-            Io.log("cannot listen: " <> Io.errorText(error))
+            Io.log("cannot listen: \{Io.errorText(error)}")
     }
 
 fn serve(listener : Address(Tcp.ListenerMsg)) : Unit =
@@ -3210,9 +3204,9 @@ export fn main() : Unit = {
     let _ = Address.call(counter, Get, 1000);
     let old = Code.running(count);
     List.forEach(old, fn(counter) = send(counter, Upgrade(next = countAloud)));
-    Io.println(Int.toString(List.size(old)) <> " moved");
+    Io.println("\{List.size(old)} moved");
     send(counter, Inc(3));
-    Io.println("total: " <> Io.show(Address.call(counter, Get, 1000)))
+    Io.println("total: \{Io.show(Address.call(counter, Get, 1000))}")
 }
 
 fn count(total : Int) : Unit receiving CounterMsg =
@@ -3303,11 +3297,11 @@ export fn count(total : Int) : Unit receiving CounterMsg =
 export fn main() : Unit = {
     let counter = spawn(fn() = count(0));
     send(counter, Inc(2));
-    Io.println("total: " <> Io.show(Address.call(counter, Get, 1000)));
+    Io.println("total: \{Io.show(Address.call(counter, Get, 1000))}");
     Option.forEach(Io.readLine(),
-                   fn(path) = Io.println("loaded: " <> Io.show(Code.load(Path(path)))));
+                   fn(path) = Io.println("loaded: \{Io.show(Code.load(Path(path)))}"));
     send(counter, Inc(3));
-    Io.println("total: " <> Io.show(Address.call(counter, Get, 1000)))
+    Io.println("total: \{Io.show(Address.call(counter, Get, 1000))}")
 }
 ```
 
@@ -3516,7 +3510,7 @@ type Session = Arrived(line : Bytes, reply : Reply(Unit)) | Ended | Ticked(Int)
 export fn main() : Unit =
     match Tcp.listen("127.0.0.1", 7000) {
         Right(listener) -> serve(listener)
-      | Left(error) -> Io.log("cannot listen: " <> Io.errorText(error))
+      | Left(error) -> Io.log("cannot listen: \{Io.errorText(error)}")
     }
 
 fn serve(listener : Address(Tcp.ListenerMsg)) : Unit =
@@ -3527,7 +3521,7 @@ fn serve(listener : Address(Tcp.ListenerMsg)) : Unit =
             serve(listener)
         }
       | Left(error) ->
-            Io.log("cannot accept: " <> Io.errorText(error))
+            Io.log("cannot accept: \{Io.errorText(error)}")
     }
 
 // The session waits on its mailbox, and its reader on the socket.

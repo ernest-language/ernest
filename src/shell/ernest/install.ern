@@ -353,24 +353,17 @@ fn installedLine(lib : Path, entries : List(Rules.Entry)) : String = {
         [_] -> "is"
       | _ -> "are"
     };
-    let packages = sentenceList(names);
-    "\{packages} \{verb} installed"
+    "\{sentenceList(names)} \{verb} installed"
 }
 
 // Words joined as a sentence lists them, `a, b and c`, with no comma
 // before `and`.
 fn sentenceList(words : List(String)) : String =
     match words {
-        [] ->
-            ""
-      | [word] ->
-            word
-      | [first, last] ->
-            "\{first} and \{last}"
-      | word :: rest -> {
-            let others = sentenceList(rest);
-            "\{word}, \{others}"
-        }
+        [] -> ""
+      | [word] -> word
+      | [first, last] -> "\{first} and \{last}"
+      | word :: rest -> "\{word}, \{sentenceList(rest)}"
     }
 
 // Report §11.9: the line of an installed package that does not build and
@@ -392,10 +385,8 @@ fn named(place : Place, name : String) : String =
 // Report §11.9: an installed package by its name and its version as the
 // `VERSION` under `lib/<name>` writes it, `-dev` after it or not, `epx
 // 0.3.0-dev`, or its entry's where that `VERSION` holds none of its form.
-fn installedAs(lib : Path, entry : Rules.Entry) : String = {
-    let version = versionAsWritten(lib, entry);
-    "\{entry.name} \{version}"
-}
+fn installedAs(lib : Path, entry : Rules.Entry) : String =
+    "\{entry.name} \{versionAsWritten(lib, entry)}"
 
 fn versionAsWritten(lib : Path, entry : Rules.Entry) : String =
     match Rules.heldVersion(lib <> Path(entry.name)) {
@@ -653,10 +644,8 @@ fn opening(closed : List(Path)) : List(String) = {
     let words = List.filterMap(closed, fn(path) = Job.commandWord(Path.toString(path)));
     if List.isEmpty(closed) || List.size(words) != List.size(closed) then
         []
-    else {
-        let paths = String.join(words, " ");
-        ["chmod -R go+rX \{paths} lets every user read everything there"]
-    }
+    else
+        ["chmod -R go+rX \{String.join(words, ' ')} lets every user read everything there"]
 }
 
 // Report §11.9: whether a path's last segment begins with a dot.
@@ -799,17 +788,15 @@ fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
         fn(other, uses) =
             if other == name then
                 Some("\{name} \{asWritten} does not build, and \{stays}")
-            else if List.contains(reached(uses, other), name) then {
-                let built = named(place, other);
-                Some("\{built} does not build over \{name} \{asWritten}, and \{stays}; ern "
-                         <> "uninstall \{other} first")
-            } else
+            else if List.contains(reached(uses, other), name) then
+                Some("\{named(place, other)} does not build over \{name} \{asWritten}, and "
+                         <> "\{stays}; ern uninstall \{other} first")
+            else
                 None;
     let directory = match entering.source {
         Rules.FromDirectory(directory) -> Some(directory)
       | Rules.FromArchive() -> None
     };
-    let installedAt = Path.toString(package);
     let change = match replacing {
         Some(previous) -> "\{name} \{asWritten} is installed in place of \{previous}"
       | None -> "\{name} \{asWritten} is installed"
@@ -819,7 +806,7 @@ fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
              PutBack(Entered(=name, =stays, =directory)),
              blocking,
              Lines(job = "ern install",
-                   verbose = "installed \{name} \{asWritten} as \{installedAt}",
+                   verbose = "installed \{name} \{asWritten} as \{package}",
                    leftOut = entering.leftOut,
                    =change,
                    pagesLeft = "ern install writes its pages",
