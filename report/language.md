@@ -97,7 +97,7 @@ Source text is Unicode in UTF-8; a leading byte-order mark (U+FEFF) is stripped.
 
 Where a line break ends a comment is §2.2's. Between two tokens a line break is whitespace as a space is, and so is a blank line.
 
-Outside a comment, a doc block, a literal and an interpolation, a character that begins no token is an error, `§`, and so is a `#` that no `(` follows.
+Outside a comment, a doc block, a literal and the text of an interpolation around its holes (§2.5), a character that begins no token is an error, `§`, and so is a `#` that no `(` follows.
 
 ### 2.2 Comments
 
@@ -158,13 +158,14 @@ int      = decimal | "0x" hexdigit { [ "_" ] hexdigit } | "0o" octdigit { [ "_" 
 float    = decimal ( "." decimal [ exponent ] | exponent ) .
 exponent = ( "e" | "E" ) [ "+" | "-" ] decimal .
 decimal  = digit { [ "_" ] digit } .
-char     = "'" ( character | escape ) "'" .
-string   = '"' { character | escape } '"' | "`" { rawchar } "`" .
+char     = "$" ( character | escape ) .
+string   = '"' { character | escape } '"' | "'" { character | escape } "'" | "`" { rawchar } "`" .
 escape   = '\' ( "'" | '"' | '\' | "n" | "r" | "t"
            | "u{" hexdigit [ hexdigit ] [ hexdigit ] [ hexdigit ] [ hexdigit ] [ hexdigit ] "}" ) .
 bool     = "true" | "false" .
-interpolation = '"' { character | escape } hole { character | escape | hole } '"' .
-hole          = '\{' { typename "." } ident { "." ident } '}' .
+interpolation = '"' { character | escape } hole { character | escape | hole } '"'
+              | "'" { character | escape } hole { character | escape | hole } "'" .
+hole          = '\{' Expr '}' .
 ```
 
 `1` is `Int`; `1.0`, `1.0e-9`, and `1e10` are `Float`. A float literal denotes the nearest `Float`, ties to even. A literal whose value rounds beyond the largest finite `Float` is an error, `1.0e400`; one that rounds to zero is `0.0`, `1.0e-400`. Literals carry no sign; `-` is a prefix operator. There are no overloaded literals and no default. `0x`, `0o`, and `0b` begin a hexadecimal, an octal, and a binary integer: `0x10FFFF`, `0o644`, `0b1010`. The prefix is lowercase. An `_` between two digits groups them and is ignored: `1_000_000`, `0xFFFF_FFFF`, `3.141_592`. An `_` anywhere else in a number is an error: `1_`, `1__0`, `0x_FF`. A letter or digit directly after a number is an error: `0b102`, `0x1g`, `12px`.
@@ -181,9 +182,19 @@ The escapes:
 | `\t`         | tab (U+0009)                                   |
 | `\u{...}`    | Unicode scalar; one to six hex digits          |
 
-`\u{...}` denotes a Unicode scalar value, U+0000 through U+10FFFF excluding the surrogates U+D800 through U+DFFF. One that names a surrogate or a value above U+10FFFF is an error: `'\u{D800}'`. A `character` inside a `char`, a `string` literal or an `interpolation` is any code point other than the enclosing quote, `\`, U+000A, and U+000D. A raw string, `` `\d+\.\d+` ``, is a `String` whose text is taken as written: `rawchar` is any code point other than the backtick, there are no escapes, and it may span lines, a line break in it being a line feed, with a carriage return before it dropped.
+`\u{...}` denotes a Unicode scalar value, U+0000 through U+10FFFF excluding the surrogates U+D800 through U+DFFF. One that names a surrogate or a value above U+10FFFF is an error: `$\u{D800}`. A `character` is any code point other than `\`, U+000A and U+000D. In a `string` or an `interpolation` between quotes, the quote that opened it is no `character` either.
 
-A *hole*, `\{count}`, stands in a string between double quotes and makes it an *interpolation*: `"count is \{count} of \{total}"`. A hole holds the name of a value, qualified or not (§2.3), or a field selected from one (§3.5), at any depth: `\{Config.port}`, `\{request.target.authority}`. A hole that holds anything else, or does not close, is an error: `\{count + 1}`, `\{}`, `\{count`. An interpolation is an expression of type `String` and no literal: the text around its holes and each hole's text, joined in order. A hole's text is its value where that is a `String`, and what `Char.toString`, `Int.toString`, `Float.toString`, `Bool.toString` or `Path.toString` gives of it where it is of the type that function takes (Appendix E.6 to E.9, E.14). A hole of another type is a type error, whose help writes the type's `toString` where it has one (§11.5), and `Io.show` otherwise.
+A string or an interpolation between single quotes has the value it has between double quotes: `'foo'` is `"foo"`. A double quote stands between single quotes as itself, and a single quote between double quotes: `'say "hi"'`, `"don't"`. A raw string, `` `\d+\.\d+` ``, is a `String` whose text is taken as written: `rawchar` is any code point other than the backtick, there are no escapes, and it may span lines, a line break in it being a line feed, with a carriage return before it dropped.
+
+A character is written after a `$`: `$a`, `$\n`, `$\u{1F600}`, a space `$ ` and a quote `$"` or `$\"`. A `$` with a line break or the input's end after it is an error. A letter, a digit or an `_` directly after a character literal is an error: `$ab`.
+
+A *hole*, `\{count}`, stands in a string between quotes and makes it an *interpolation*: `"count is \{count} of \{total}"`. A hole holds one expression, the `Expr` of §5, in the tokens of this section: `"took \{micros / 1000} ms"`. An interpolation in a hole is one token of that hole.
+
+The quote that ends an interpolation is found before its holes are read. From the opening quote to the line's end, a `\` is passed over with the character after it, in a hole as in the text. The first quote of the opening kind that is not passed over ends the interpolation. So a string in a hole is written between backticks, or between a quote that opened no interpolation around the hole: `"fields: \{String.join(fields, ', ')}"`. A quote that did open one stands in the hole only where it is passed over: `'say \"hi\"'`, `$\"`.
+
+A line break in a hole is an error, in a raw string too, and so is a comment. A hole ends at the first `}` token that closes no `{` token of the hole. A hole that holds no expression is an error: `"\{}"`. So is a hole that has no such `}` before the interpolation's end or the line's end: `"\{count"`, `"\{String.join(rows, ", ")}"`.
+
+An interpolation is an expression of type `String` and no literal: the text around its holes and each hole's text, joined in order. A hole's text is its expression's value where that is a `String`, and what `Char.toString`, `Int.toString`, `Float.toString`, `Bool.toString` or `Path.toString` gives of it where it is of the type that function takes (Appendix E.6 to E.9, E.14). A hole of another type is a type error, whose help writes the type's `toString` where it has one (§11.5), and `Io.show` otherwise.
 
 ### 2.6 Operators and delimiters
 
@@ -634,7 +645,7 @@ Both operands have one type, which either may determine, and there is no numeric
 
 An operator is resolved once its definition is inferred, and before the definition is generalized, and a requirement of the member it resolves to is supplied in §4.9's order. Its definition is the enclosing `fn` declaration, top-level or local, the enclosing top-level `let`, or a block `let` that binds a lambda (§3.9, §4.6); any other lambda belongs to the definition it stands in. So `fn add(a, b) = a + b` in a block is a type error, whatever calls it later, and `fn add(a : Int, b : Int) = a + b` is not. An operand whose type is then a type variable of the enclosing declaration's signature resolves to the member its requirement names, `needs a.+` (§4.9). An operand type still undetermined then, or a type variable no requirement names, is a type error.
 
-A field selection (§3.5) is resolved in the same way, against its operand's type. A hole (§2.5) is resolved in the same way, against its value's type, and no requirement reaches it.
+A field selection (§3.5) is resolved in the same way, against its operand's type. A hole (§2.5) is resolved in the same way, against its expression's type, and no requirement reaches it.
 
 An operator whose operand type is not determined, a field read on a value whose type is not determined (§3.5), and a hole whose type is not determined are reported with a help that names what to annotate and, for a local or a parameter, writes its form:
 
@@ -756,7 +767,7 @@ FieldPat  = ident "=" Pattern | "=" ident .
 
 ### 5.1 Evaluation
 
-Strict, left to right, arguments before the call. A callee is evaluated before its arguments. In `x |> e`, `x` is evaluated before `e`: `x |> f(a)(b)` evaluates `x`, then `f(a)`, then `b`. A selection evaluates its operand, then reads the field. Nothing is delayed; `fn() = e` defers `e`. Prefix `-` is `negate` in the operand type's namespace: `Int.negate`, `Float.negate`, or `T.negate` for a user type `T`, and `a.negate` on a type variable whose requirement names it (§4.9). A user type declares `T.negate` the way §4.8 declares `T.+`.
+Strict, left to right, arguments before the call. A callee is evaluated before its arguments. In `x |> e`, `x` is evaluated before `e`: `x |> f(a)(b)` evaluates `x`, then `f(a)`, then `b`. A selection evaluates its operand, then reads the field. An interpolation's holes are evaluated left to right (§2.5). Nothing is delayed; `fn() = e` defers `e`. Prefix `-` is `negate` in the operand type's namespace: `Int.negate`, `Float.negate`, or `T.negate` for a user type `T`, and `a.negate` on a type variable whose requirement names it (§4.9). A user type declares `T.negate` the way §4.8 declares `T.+`.
 
 ### 5.2 Calls
 
@@ -767,7 +778,7 @@ A call, a pipe's among them (§5.7), is known never to return where:
 - it is of a name that a `fn`, a `foreign fn`, a top-level `let` or a block's `let` of a lambda binds, written outside the group inferred with it (§3.9); and
 - the name's result is a type with no constructor (§3.5) or a type variable the name is generalized over that stands nowhere else in its type, as `fault`'s is (§9.6).
 
-Such a call is an error where it is given as an argument of a call or a constructor, as a callee, as an operand of an operator but the right one of `&&` and `||`, as an element of a tuple, a list or a bitstring, or as a field's value or the base of an update (§5.6). It is none as a scrutinee, an `if`'s condition, a guard, the time of an `after`, a segment's `size`, a `let`'s initializer, a statement, an `if`'s branch or a clause's body, wherever the `if`, the `match` or the `receive` stands: `spawn(if c then tick(0) else tick(1))` builds. Its type is still checked in each of these places (§5.4, §5.8). With `fn tick(n : Int) = tick(n + 1)`, `spawn(tick(0))` is refused, and `spawn(fn() = tick(0))` starts the process.
+Such a call is an error where it is given as an argument of a call or a constructor, as a callee, as an operand of an operator but the right one of `&&` and `||`, as an element of a tuple, a list or a bitstring, as a hole's expression (§2.5), or as a field's value or the base of an update (§5.6). It is none as a scrutinee, an `if`'s condition, a guard, the time of an `after`, a segment's `size`, a `let`'s initializer, a statement, an `if`'s branch or a clause's body, wherever the `if`, the `match` or the `receive` stands: `spawn(if c then tick(0) else tick(1))` builds. Its type is still checked in each of these places (§5.4, §5.8). With `fn tick(n : Int) = tick(n + 1)`, `spawn(tick(0))` is refused, and `spawn(fn() = tick(0))` starts the process.
 
 ### 5.3 Lambda
 
@@ -1795,12 +1806,12 @@ Every technical term this report introduces, with a gloss and the section that d
 - **hash** — the SHA-256 of a definition's canonical form, its identity on every node, or of a type's, which a service carries. §8.7, §11.1, Appendix H.
 - **hide** — to be the one found where two share a namespace or a spelling: a module before a later root's, a `use`'s target before a namespace that the `use`'s last segment would otherwise name, a module's declaration before the prelude's and before what a `use` reaches, a binding before a declaration's or the prelude's. §4.2, §11.1.
 - **Hindley-Milner** — the type system Ernest uses; inference asks for an annotation only where §3.9 says. §3.9.
-- **hole** — `\{count}`, the name of a value or a field selected from one, standing in a string between double quotes, which makes it an interpolation. §2.5.
+- **hole** — `\{count}`, an expression standing in a string between quotes, which makes it an interpolation. §2.5.
 - **host** — the host runtime Ernest runs on, a rule of which is Ernest's only where the report states it as Ernest's own. §0.
 - **identity** — what a reference to a definition names: a function's or a type's hash, a binding's qualified name with its definition's hash. §8.7.
 - **inferred restriction** — the equality constraint or process-only, inferred from a body; where there is none, written on a foreign type's parameter or given by §4.7 and §9. §3.9.
 - **installation's package** — the package an installation of Ernest holds in its own tree, which `ern install` and `ern uninstall` write, and the root package of a job that reads no manifest of a directory. §11.9.
-- **interpolation** — a string between double quotes that holds a hole at least, an expression of type `String` and no literal. §2.5, Appendix H.
+- **interpolation** — a string between quotes that holds a hole at least, an expression of type `String` and no literal. §2.5, Appendix H.
 - **interrupt** — the host's signal `SIGINT`, which ends the Ernest program at once; sent to a running program by `Os.signal`. §8.6, Appendix E.23.
 - **irrefutable pattern** — a pattern that cannot fail. §5.10.
 - **key** — the key pair in a node's configuration directory, by which the node is identified. §8.3, §8.7, §11.3.

@@ -63,7 +63,7 @@ The calculus is the language without its conveniences, and none of them adds a r
 
 - the pipe is a call (§5.7);
 - an operator on a known type is a call of its member (§4.8);
-- an interpolation is `String.<>` over its text and its holes, each hole a `String` or the call of its type's `toString` (§2.5, Appendix H);
+- an interpolation is `String.<>` over its text and its holes, each hole its expression where that is a `String`, or the call of its type's `toString` on it (§2.5, Appendix H);
 - a bitstring is a primitive whose failures are faults or failed matches (§5.11);
 - a type alias is its expansion (§3.12).
 
