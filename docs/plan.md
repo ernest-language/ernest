@@ -57,14 +57,21 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
   Fixed the Type*).
 - **440. The help for `0.0` wherever the literal is the cause.** Built (the log's *The Literal That
   Is the Cause*).
-- **441. Absolute namespaces.** Decided with the user on 2026-12-30 and not yet built:
+- **441. Absolute namespaces.** Decided with the user on 2026-12-30 (the log's *Absolute
+  Namespaces, Decided*), the report written and read cold, and not yet built:
   [`proposals/use/proposal.md`](proposals/use/proposal.md). A qualified name is written whole from
   the root or through a `use`, and §4.2's outward lookup and its shortest form go, so that a module
   added elsewhere never changes what a name means. A taken name binds the first segment of a
   module's namespace alone, a `use` makes no dependency, and a program's root module still hides a
-  library's. It breaks source: 62 of the 151 modules it counted need a change. The proposal is
-  read against each owner it touches, and ready. In order: the report's
-  sentences are written and read cold once, the log gets its entry, and the code follows.
+  library's. It breaks source: 62 of the 151 modules it counted need a change. Its builds, in order:
+  - the migration's script, which reads what each name resolves to under the rules as built,
+    writes the repository's sources under the new ones into a copy, and lists the silent cases;
+  - the resolver, the checker and the build (§4.2, §5.6, §11.1), with the migrated sources in
+    the same commit and the script's comparison of names and hashes passed;
+  - the helps (§4.2, §11.5) and the examples' runner (§11.2);
+  - the shell (§11.2's **Scope** and **Printing**) and its note;
+  - the guide's §7.1, `guide/style.md`, the notes, the known issue it closes and `CHANGES.md`.
+
   ernest-httpd and ernest-libsodium then add their `use` lines by the compiler's helps.
 - **442. The guide's wait for an answer or an end** (#200). Built (the log's *A Wait in a Process of
   Its Own*).
