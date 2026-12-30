@@ -27,8 +27,9 @@
 %%   (report §11.2), and completion reads what may stand where it stopped.
 %% expected: what the parser wanted where it stopped, for completion to know
 %%   what may stand at the cursor (§11.2): `expression`, `typename`,
-%%   `pattern`, `declaration`, or an #expected_field{}; `undefined` for
-%%   every other failure.
+%%   `use_target`, a type name of a `use`'s target, `pattern`,
+%%   `declaration`, or an #expected_field{}; `undefined` for every other
+%%   failure.
 %% within: the innermost call or constructor the input stops inside, an
 %%   #enclosing{}, for `Shift-Tab` (§11.2); `undefined` outside both.
 %% unknown_namespace: the namespace of a qualified name that names nothing
@@ -47,7 +48,9 @@
 %% unknown_kind: "name", "type" or "constructor", what the qualified name that
 %%   names nothing was looked for as, for the helps that write it through
 %%   another module that exports it (§4.2, §11.5, ern_build:exported_through/3);
-%%   `undefined` for every other failure.
+%%   `any` where it was looked for as no one kind, a name given to the shell's
+%%   `:doc`, which a module exports where it exports anything by it (§11.2,
+%%   ern_shell:name_help/3); `undefined` for every other failure.
 %% written_forms: #{[atom(), ...] => [atom(), ...]}, of the qualified name that
 %%   names nothing, the whole names its last segment has where code there
 %%   writes it otherwise than after its module's shortest form, each with the

@@ -2708,6 +2708,9 @@ elsewhere(#diagnostic{unknown_namespace = Unknown, unknown_qualified_name = Qual
 %% private too. One that no form reaches there, its first segment a `use`'s
 %% last, is passed over, and what a module exports is read only until one is
 %% found.
+%%
+%% Report §11.2's **Scope**: a name looked for as no one kind, `any`, one the
+%% shell's `:doc` is given, is exported where anything is by that name.
 exported_through(#diagnostic{unknown_kind = Kind, unknown_namespace = Unknown,
                              unknown_qualified_name = QualifiedName, written_forms = Forms},
                  Own, #lookup{namespace = Namespace, uses = Uses, ending_in = EndingIn,
@@ -2724,7 +2727,7 @@ exported_through(#diagnostic{unknown_kind = Kind, unknown_namespace = Unknown,
     IsExported = fun(Module) ->
                      Own =:= declared andalso Module =:= Namespace
                          andalso is_map_key(Module ++ [Name], Forms)
-                         orelse lists:member(Name, maps:get(Kind, Exports(Module), []))
+                         orelse lists:member(Name, exported_as(Kind, Exports(Module)))
                  end,
     Modules = closest(EndingIn([lists:last(Unknown)]) -- [Unknown], Namespace),
     case lists:search(fun(Module) -> Code(Module) =/= none andalso IsExported(Module) end,
@@ -2732,6 +2735,11 @@ exported_through(#diagnostic{unknown_kind = Kind, unknown_namespace = Unknown,
         {value, Module} -> {through, Module, Code(Module)};
         false -> none
     end.
+
+%% The names among a module's exports, Exports, of the kind a qualified name
+%% was looked for as (exports/3), or of every kind for `any`.
+exported_as(any, Exports) -> lists:append(maps:values(Exports));
+exported_as(Kind, Exports) -> maps:get(Kind, Exports, []).
 
 %% Report §11.5: Modules, the closest to the module Namespace first: the one
 %% whose namespace shares the most leading segments with it, and of two as

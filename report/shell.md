@@ -125,6 +125,8 @@ The session's declarations are a scope. An unqualified name is looked up first a
 
 A `use` of the session's hides as a module's `use` does (§4.2). The help of a name unknown under its target names `:forget`: ``help: Box here is Libsodium.Box, which the session's `use` names; :forget Box reaches the root's Box``. Under an input's own `use` the help is a module's, with `input` for `module`, ``help: Box here is Libsodium.Box, which this input's `use` names; drop the `use` to reach the root's Box``. Where the `:load` that would put the name in scope is answered (**Loading and reloading**), it stands in place of either help.
 
+The refusal of a name given to `:browse` or `:doc` has after it the help that the name has in an input (§4.2, §11.5): ``no documentation for Supervisor.mine; Supervisor here is the root's Supervisor; write `Shop.Supervisor.mine` to reach Shop.Supervisor``. A name of one segment has the help of a module's name. For `:doc` a module exports the name where it exports anything by it, and for `:browse`, which takes a module, none does. Where the input's help names a conversion, the export of a private name, or another name of the name's own namespace, the command's is `:browse List lists List's names`. The refusal of a name that a module in scope exports without documentation has no help.
+
 A type the session declares prints unqualified, except one a later declaration of its name has shadowed, which prints under the input that declared it: `$Input2.T` for the `T` of the second input entered at the prompt, and `$Startup2.T` for that of the second input checked from the startup files, which the session's count leaves out. A later input may declare a member of a type the session declares, `fn Coin.+` after `type Coin`, and the member is the session's; it belongs to the latest declaration of the type's name, and a type declared again starts with no members.
 
 An alias the session declares again stands for its new body in later inputs, and what earlier inputs declared keeps the types it had. A type that a later input declares again leaves an alias naming the one it named.
@@ -145,7 +147,8 @@ It compiles the module's source under the source root, a named package's namespa
 - it was compiled from that source, whose digest it records;
 - it was compiled by this build of `ern`;
 - it was compiled against the interfaces the session holds;
-- it calls no module the session holds at a unit other than its own, a reload's version among them.
+- it calls no module the session holds at a unit other than its own, a reload's version among them;
+- §4.2 refuses no `use`'s target in that source.
 
 Candidates are tried under the source root first and then in the load path's order, and the first that qualifies is taken.
 
@@ -247,7 +250,7 @@ When input or output is not a terminal, or is one with no rows or no columns, th
 
 At a terminal `Tab` completes the name before the cursor a segment at a time: what is typed before the last `.` names a namespace, and the last segment reaches the names directly in it, a namespace completing with its dot. A member (§4.5) completes nowhere, and `:type` on its name refuses it as an expression does. Where what is typed before the last `.` is a name the session binds or a module exports, or a selection from one, the last segment reaches the fields its type selects (§3.5), and so along a chain: `it.co` reaches `it.count`. After the `.` of a path in a record update (§5.6), the last segment reaches the fields of the type the path has reached, none where the path may not reach it. A name the unfinished input binds, a parameter or a local `let`, is not completed there.
 
-A segment matches by its prefix or by the first letters of its words, `L.fM` reaching `List.filterMap`. Its first letter matches as typed (§2.3). A namespace is offered only where it holds a name that may stand there. The names come from what may stand there: a type or an alias where a type stands, a constructor in a pattern, a field inside a named constructor, a command at an input's start, and a value, constructor, or module anywhere else.
+A segment matches by its prefix or by the first letters of its words, `L.fM` reaching `List.filterMap`. Its first letter matches as typed (§2.3). A namespace is offered only where it holds a name that may stand there. The names come from what may stand there: a type or an alias where a type stands, a constructor in a pattern, a field inside a named constructor, a command at an input's start, and a value, constructor, or module anywhere else. After `use` they are the modules in scope of two segments or more, each by its whole name. A name completes in every form that resolves to it (**Scope**).
 
 After a command, what completes is what the command takes:
 
@@ -260,7 +263,7 @@ After a command, what completes is what the command takes:
 
 Nothing completes after another command.
 
-What the candidates reached by prefix share is completed, and never less than was typed. Where the candidates are reached by the first letters of their words alone, the namespace they are all in is completed and the last segment is kept as typed: `L.fM` gives `List.fM`. A lone candidate is completed as far as it goes: a module with the dot after it, and a command or a setting that takes a value with a space after it.
+What the candidates reached by prefix share is completed, and never less than was typed. Where the candidates are reached by the first letters of their words alone, the namespace they are all in is completed and the last segment is kept as typed: `L.fM` gives `List.fM`. A lone candidate is completed as far as it goes: a module with the dot after it, but without one after `use` and after a command that takes a module, and a command or a setting that takes a value with a space after it.
 
 A lone candidate is listed whenever `Tab` reaches it, a name with its type, a type with its keyword, `type Shape`, an alias with `type alias`, and a command or a setting with its help line. Several candidates are listed by a second `Tab`, and by a `Tab` that adds nothing to the line. They are listed alphabetically, those reached by prefix before those reached by the first letters of their words.
 

@@ -471,6 +471,169 @@ use_completion() ->
     has(Bytes, <<"> :forget Box\r\nuse Lib.Box">>),
     has(Bytes, <<"\r\nBool\r\nuse Lib.Box">>).
 
+%% report §11.2's **Completion** and **Scope**: a name completes in every
+%% form that resolves to it under the session's `use`s: whole, from the last
+%% segment of each of two `use`s one under the other, and a type a `use`
+%% reaches by that segment alone, its listed type in the session's names;
+%% and not whole where a `use` hides its first segment. A regression test:
+%% a name under a `use`'s target completed from the nearest `use`'s last
+%% segment alone
+use_completes_every_form_test_() ->
+    ern_harness:counted_test({waits, 14}, fun use_completes_every_form/0).
+
+use_completes_every_form() ->
+    Bytes = use_completed(["Lib.Box", "Acme.Shop", "Acme.Shop.Price", "Shop.Supervisor"],
+                          ["Lib.Box", "Acme.Shop", "Acme.Shop.Price", "Shop.Supervisor"],
+                          [{"Lib.B", "module Lib.Box"},
+                           {"Lib.Box.se", "> Lib.Box.seal"},
+                           {"Box.se", "> Box.seal"},
+                           {"Acme.Shop.Price.m", "> Acme.Shop.Price.make"},
+                           {"Shop.P", "> Shop.Price"},
+                           {"Shop.Price.m", "> Shop.Price.make"},
+                           {"Price.m", "> Price.make"},
+                           {"fn f(p : Pri", "type Price"},
+                           %% the root's Supervisor is hidden
+                           {"Supervisor.", "> Supervisor.mine"},
+                           %% and so is `Shop` there, which is Acme.Shop
+                           {"Shop.S", none}]),
+    [has(Bytes, <<"\r\n", Listed/binary>>)
+     || Listed <- [<<"Lib.Box.seal : (Int) -> Box.Key">>, <<"Box.seal : (Int) -> Box.Key">>,
+                   <<"Acme.Shop.Price.make : (Int) -> Price">>,
+                   <<"Shop.Price.make : (Int) -> Price">>, <<"Price.make : (Int) -> Price">>,
+                   <<"Supervisor.mine : (Int) -> Int">>]],
+    [lacks(Bytes, Hidden) || Hidden <- [<<"Supervisor.child">>, <<"module Shop.Supervisor">>]].
+
+%% report §11.2's **Completion**, §4.2: after `use`, the input's second among
+%% them, the modules in scope of two segments or more complete, each whole
+%% and with no dot after it, one that holds no type and one that a `use`
+%% hides at the root among them, and the namespaces above them with their
+%% dots; a type and a module of one segment do not, where a type still does
+%% after a `:`. A regression test: a `use` completed types, and the modules
+%% that hold one
+use_target_completion_test_() ->
+    ern_harness:counted_test({waits, 11}, fun use_target_completion/0).
+
+use_target_completion() ->
+    Bytes = use_completed(["Lib.Box", "Acme.Shop", "Shop.Supervisor"], ["Acme.Shop"],
+                          [{"use Sh", "namespace Shop"},
+                           {"use Shop.S", "module Shop.Supervisor"},
+                           {"use Lib.Box use Shop.S", "> use Lib.Box use Shop.Supervisor"},
+                           {"use Acme.S", "module Acme.Shop"},
+                           {"use Flo", none},
+                           {"use Lis", none},
+                           {"use Lib.Box fn f(x : Flo", "type Float"}]),
+    [has(Bytes, Completed) || Completed <- [<<"> use Shop.Supervisor\r\nmodule Shop.Supervisor">>,
+                                            <<"> use Acme.Shop\r\nmodule Acme.Shop">>]],
+    ?assertEqual(1, ern_pty:count(Bytes, <<"type Float">>)),
+    [lacks(Bytes, Passed) || Passed <- [<<"use Shop.Supervisor.">>, <<"module Float">>,
+                                        <<"module List">>]].
+
+%% What a session wrote that loaded Modules and has the `use`s of Targets,
+%% and then for each of Typed had its text typed and a `Tab`, which showed
+%% what is beside it, or `none`, nothing: a `!` typed after such a `Tab`
+%% shows the line as the `Tab` left it.
+use_completed(Modules, Targets, Typed) ->
+    Entered = [":load " ++ Module ++ "\r" || Module <- Modules]
+        ++ ["use " ++ Target ++ "\r" || Target <- Targets],
+    Completed = lists:append([case Shown of
+                                  none -> [{send, hex(Text) ++ "09"}, {send, hex("!")},
+                                           {expect, Text ++ "!"}, {send, "03"}];
+                                  _ -> [{send, hex(Text) ++ "09"}, {expect, Shown}, {send, "03"}]
+                              end || {Text, Shown} <- Typed]),
+    Root = source_root(helped_files()),
+    pty(alone("../bin/ern shell --source-root " ++ Root),
+        [{expect, "> "}] ++ [{send, hex(Input)} || Input <- Entered]
+            %% inputs run in order: the answer to `2` comes after the `use`s
+            ++ [{send, hex("2\r")}, {expect, "2 : Int"}, {expect, "> "}] ++ Completed
+            ++ [{send, "04"}],
+        {40, 100}).
+
+%% The modules of the tests of what a `use` completes and of a command's
+%% help (report §11.2): `Lib.Box` and `Top.Box`, with no `Box` at the root;
+%% `Shop.Supervisor`, beside the library's `Supervisor`; `Shop.Order`, with no
+%% `Order` at the root; `Json`, which hides the library's; and
+%% `Acme.Shop.Price` under `Acme.Shop`, which exports a type of its name.
+helped_files() ->
+    [{"lib/box.ern", "export type Key = Key(Int)\nexport fn seal(n : Int) : Key = Key(n)\n"},
+     {"top/box.ern", "export type Lid = Shut\nexport fn lift(n : Int) : Lid = Shut\n"},
+     {"shop/supervisor.ern", "export fn mine(n : Int) : Int = n\n"},
+     {"shop/order.ern", "export fn parse(n : Int) : Int = n\n"},
+     {"json.ern", "export fn mine() : Int = 1\n"},
+     {"acme/shop.ern", "export type Price = Price(Int)\n"},
+     {"acme/shop/price.ern",
+      "export fn make(n : Int) : Acme.Shop.Price = Acme.Shop.Price(n)\n"}].
+
+%% report §11.2's **Scope**, §4.2, §11.5: the refusal of a name given to
+%% `:browse` or `:doc` has the help that the name has in an input, in the
+%% same words, whether or not the host has met the name; `:doc`'s name is of
+%% any kind, and `:browse`'s is a module's, which none exports. The nearest
+%% name a namespace exports is left out, and a name that no module's name
+%% begins, and text that is no name, have no help. A regression test: a
+%% command had the `:load` alone, and the `:forget` of a `use` that hides a
+%% module at the root
+command_refusal_helps_test_() ->
+    ern_harness:counted_test({waits, 1}, fun command_refusal_helps/0).
+
+command_refusal_helps() ->
+    Long = lists:duplicate(256, $a),
+    Shopping = "; :load Shop.Order, then write `use Shop.Order`, and `Order` then names it",
+    Hidden = "; Supervisor here is the root's Supervisor; write `Shop.Supervisor.mine` to reach"
+             " Shop.Supervisor",
+    Through = fun(Name) -> "; Box here is Lib.Box, which the session's `use` names; write `Top.Box."
+                               ++ Name ++ "` to reach Top.Box" end,
+    Root = source_root(helped_files()),
+    Json = "; Json here is " ++ binary_to_list(shown(Root, "json.ern")) ++ ", which hides the"
+           " library Json; give it another name to reach the library's",
+    Asked = [{":doc Supervisor.mine", Hidden},
+             {":doc Order.parse", Shopping},
+             {":doc Order", Shopping},
+             {":browse Order", Shopping},
+             {":doc Shop.Order", "; :load Shop.Order puts it in scope"},
+             {":doc Lsit.map", "; the nearest name is `List`"},
+             {":browse Lsit", "; the nearest name is `List`"},
+             {":doc List.foldl", "; :browse List lists List's names"},
+             {":doc Json.nope", Json},
+             {":doc Box.lift", Through("lift")},
+             {":doc Box.Lid", Through("Lid")},
+             {":doc Box.Shut", Through("Shut")},
+             {":browse Box.Lid", ""},
+             {":doc list.map", ""},
+             {":doc zeta", ""},
+             {":doc it.count", ""},
+             {":doc Lsit.a b", ""},
+             {":doc Lsit." ++ Long, ""}],
+    {0, Output} = source_root_session(Root, [":load Json\n:load Lib.Box\nuse Lib.Box\n",
+                                             [[Input, "\n"] || {Input, _} <- Asked],
+                                             "Supervisor.mine(1)\nBox.lift(1)\nJson.nope\n"]),
+    [has(Output, list_to_binary(["> ", refused_command(Input), Help, "\n"]))
+     || {Input, Help} <- Asked],
+    [has(Output, list_to_binary(["  | = help: ", Help, "\n"]))
+     || "; " ++ Help <- [Hidden, Through("lift"), Json]].
+
+refused_command(":doc " ++ Name) -> "no documentation for " ++ Name;
+refused_command(":browse " ++ Name) -> "no module " ++ Name ++ " is in scope".
+
+%% report §11.2's **Scope**: a command's refusal of a name the host has not
+%% met, whose module no session has loaded, is the one of a name it has: the
+%% names here are written nowhere else. A regression test: a name under
+%% `Prelude` had another refusal once the host had met it
+command_refusal_of_unmet_names_test_() ->
+    ern_harness:counted_test({waits, 1}, fun command_refusal_of_unmet_names/0).
+
+command_refusal_of_unmet_names() ->
+    Root = source_root([{"shop/zqxunmet_one.ern", "export fn zqxunmetTwo() : Int = 1\n"},
+                        {"shop/list.ern", "export fn zqxunmetThree() : Int = 1\n"}]),
+    {0, Output} = source_root_session(Root, [":doc ZqxunmetOne.zqxunmetTwo\n",
+                                             ":doc List.zqxunmetThree\n",
+                                             ":doc Prelude.ZqxunmetFour.zqxunmetFive\n"]),
+    [has(Output, Said)
+     || Said <- [<<"> no documentation for ZqxunmetOne.zqxunmetTwo; :load Shop.ZqxunmetOne, then"
+                   " write `use Shop.ZqxunmetOne`, and `ZqxunmetOne` then names it\n">>,
+                 <<"> no documentation for List.zqxunmetThree; List here is the root's List; write"
+                   " `Shop.List.zqxunmetThree` to reach Shop.List\n">>,
+                 <<"> Prelude.ZqxunmetFour.zqxunmetFive: Prelude takes one name the prelude"
+                   " declares, as `Prelude.Some`; write `ZqxunmetFour.zqxunmetFive`\n">>]].
+
 %% A source root for the tests of `use` at the prompt (report §11.2):
 %% `Lib.Box` and `Other.Box`, which a `use` names by `Box`, a module `Box`
 %% at the root, which such a `use` hides, `Net.Http`, above which no module
@@ -4350,8 +4513,9 @@ load_code_not_loadable() ->
 
 %% report §11.2, §11.4: a compiled form whose documentation is of another
 %% shape has none the session can show: `:doc` says so, `:browse` lists the
-%% names, and the session goes on. A regression test: `:doc` and `:browse`
-%% faulted the shell, which ended with status 70
+%% names, and the session goes on. Each name is one an input takes, so
+%% that `:doc`'s refusal has no help. A regression test: `:doc` and
+%% `:browse` faulted the shell, which ended with status 70
 documentation_of_another_shape_test_() ->
     ern_harness:counted_test({waits, 2}, fun documentation_of_another_shape/0).
 
@@ -4359,7 +4523,8 @@ documentation_of_another_shape() ->
     Dir = ern_helpers:tmp("ern_shape_"),
     ok = file:write_file(filename:join(Dir, "top.ern"),
                          "/// A pair.\nexport type Pair = Pair(left : Int, right : Int)\n"
-                         "/// The top one.\nexport fn f() : Int = 41\n"),
+                         "/// The top one.\nexport fn f() : Int = 41\n"
+                         "export fn Pair.+(p : Pair, q : Pair) : Pair = p\n"),
     {0, _} = ern_pty:sh("../bin/ern build --source-root " ++ Dir ++ " --build-root " ++ Dir
                         ++ " " ++ Dir),
     ok = file:delete(filename:join(Dir, "top.ern")),
@@ -4370,9 +4535,11 @@ documentation_of_another_shape() ->
     Chunk = {"Docs", term_to_binary(setelement(7, Docs, [none]))},
     {ok, Shaped} = beam_lib:build_module(lists:keyreplace("Docs", 1, Chunks, Chunk)),
     ok = file:write_file(Erc, Shaped),
-    {0, Output} = source_root_session(Dir, ":load Top\n:doc Top.f\n:doc Top\n:browse Top\n"
+    {0, Output} = source_root_session(Dir, ":load Top\n:doc Top.f\n:doc Top.Pair\n"
+                                           ":doc Top.Pair.+\n:doc Top\n:browse Top\n"
                                            "Top.f()\n"),
-    has(Output, <<"no documentation for Top.f\n">>),
+    [has(Output, <<"no documentation for ", Name/binary, "\n">>)
+     || Name <- [<<"Top.f">>, <<"Top.Pair">>, <<"Top.Pair.+">>]],
     has(Output, <<"type Top.Pair\n">>),
     has(Output, <<"Top.f : () -> Int\n">>),
     lacks(Output, <<"fault">>),
@@ -4843,7 +5010,7 @@ expression_holds_it() ->
 %% after a `use` of each module. Written with the fix: completion matched
 %% each name against every `use`, which made its count 5.3 times, and each
 %% input resolved every `use` of the session again, 1.29 times; they are
-%% 1.2 and 1.0 times now
+%% 1.3 and 1.0 times now
 use_cost_flat_test_() ->
     ern_harness:counted_test({waits, 1}, fun use_cost_flat/0).
 
@@ -8691,8 +8858,9 @@ session_names() ->
     lacks(Output, <<"Input">>).
 
 %% report §11.2: text that is typed and not run makes no name the host
-%% keeps: a `Tab`, a `.` before one, a `Shift-Tab`, and a command given a
-%% name of nothing make none, and answer as for any name of nothing; and a
+%% keeps: a `Tab`, a `.` before one and a `Shift-Tab` make none, and answer
+%% as for any name of nothing, where a command that is refused may make its
+%% name's, for its help, as an input that is refused does; and a
 %% `Shift-Tab` on a function makes no name of a module named for it. A
 %% regression test: each made a name of every word, and the last of the
 %% whole name, `ern@list@filter`, which the host keeps for ever. Written

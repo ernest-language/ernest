@@ -24,7 +24,8 @@
          is_unit/1, type_text/1, spawn_input/5, going/0, let_go/0, waiting/1, show/3,
          bindings/1, slot/1,
          names/0,
-         session_names/0, browse_names/0, load_roots/0, session_texts/0, segment/1, component/1,
+         session_names/0, browse_names/0, target_names/0, load_roots/0, session_texts/0,
+         segment/1, component/1,
          forget/2,
          browse/2, doc/2,
          documentation/1, fields/1, signature/1, declared_type/2, load/3, reload/2,
@@ -1188,9 +1189,8 @@ input_entry(_Binds, Expr) ->
                      body = Expr}].
 
 %% Report §11.2: an input checked in the session's scope, its names read
-%% at the root, where the session's namespace stands, through the session's
-%% `use`s and its own, which replace the session's of their last segments
-%% (ern_resolve:resolved/2).
+%% through the session's `use`s and its own, which replace the session's of
+%% their last segments, and else whole (ern_resolve:resolved/2).
 check_module(#session{scope = Scope} = Given, Namespace, InputOrigin, Input, Parsed, Binds) ->
     {Session, Seeded} = session_env(Given),
     SessionUses = maps:get(uses, Scope, #{}),
@@ -2121,6 +2121,7 @@ wanted(_) -> {false, undefined}.
 
 slot_for(expression) -> 'Expression';
 slot_for(typename) -> 'TypeName';
+slot_for(use_target) -> 'UseTarget';
 slot_for(pattern) -> 'Pattern';
 slot_for(declaration) -> 'Declaration';
 slot_for(#expected_field{kind = field, namespace = Namespace, constructor_name = ConstructorName,
@@ -2245,14 +2246,15 @@ every_name(#session{scope = Scope} = Session) ->
     lists:usort([Name || {'Name', Text, _, _} = Name <- Declared ++ PreludeNames ++ ModuleNames,
                          is_name_text(Text)]).
 
-%% Report §11.2's **Scope** and **Completion**, §4.2: the names as the
-%% session writes them under its `use`s. A name under a `use`'s target is
-%% written from the `use`'s last segment, under the nearest target where
-%% two hold it, and the whole name is no longer written there; a name whose
-%% first segment a `use` hides is out of reach, a module or a namespace of
-%% that segment's name too, while a type or a value the session declares
-%% under it stands beside the `use`. Each `use`'s last segment is offered as
-%% its target is, a module or a namespace, and listed as the `use` prints.
+%% Report §11.2's **Scope** and **Completion**, §4.2: Names in every form
+%% that resolves to them under the session's `use`s: whole, but where a
+%% `use` hides the first segment, a module or a namespace of that segment's
+%% name too, while a type or a value the session declares under it stands
+%% beside the `use`; from the last segment of each `use` whose target a name
+%% stands under (short_forms/2); and a type or an alias that is a target by
+%% that segment alone, unless the session or the prelude has a type of its
+%% name. Each `use`'s last segment is offered as its target is, a module or
+%% a namespace, and listed as the `use` prints.
 used_names(#session{scope = Scope} = Session, Names) ->
     case maps:get(uses, Scope, #{}) of
         SessionUses when map_size(SessionUses) =:= 0 ->
@@ -2262,15 +2264,15 @@ used_names(#session{scope = Scope} = Session, Names) ->
                             => atom_to_binary(Segment)
                         || Segment := Target <- SessionUses},
             Segments = #{Segment => true || _ := Segment <- Targets},
-            Placed = [{Name, nearest_target(Text, Targets)}
-                      || {'Name', Text, _, _} = Name <- Names],
-            Derived = [{'Name', <<Segment/binary, Rest/binary>>, Kind,
-                        binary:replace(Shown, Text, <<Segment/binary, Rest/binary>>)}
-                       || {{'Name', Text, Kind, Shown}, {Segment, Target}} <- Placed,
-                          <<_:(byte_size(Target))/binary, Rest/binary>> <- [Text],
-                          Rest =/= <<>>],
-            Untouched = [Name || {{'Name', Text, Kind, _} = Name, none} <- Placed,
-                                 not is_hidden(Text, Kind, Segments)],
+            Whole = [Name || {'Name', Text, Kind, _} = Name <- Names,
+                             not is_hidden(Text, Kind, Segments)],
+            Short = [{'Name', Form, Kind, binary:replace(Shown, Text, Form)}
+                     || {'Name', Text, Kind, Shown} <- Names, Form <- short_forms(Text, Targets)],
+            Plain = #{Text => true || {'Name', Text, 'Type', _} <- Names,
+                                      is_map_key(Text, Segments)},
+            Reached = [{'Name', Segment, 'Type', binary:replace(Shown, Text, Segment)}
+                       || {'Name', Text, 'Type', Shown} <- Names, #{Text := Segment} <- [Targets],
+                          not is_map_key(Segment, Plain)],
             Modules = #{Namespace => true
                         || #interface{namespace = Namespace} <- in_scope(Session)},
             Used = [name(case is_map_key(Target, Modules) of
@@ -2278,20 +2280,17 @@ used_names(#session{scope = Scope} = Session, Names) ->
                              false -> 'Namespace'
                          end, atom_to_list(Segment), use_line(Target))
                     || Segment := Target <- SessionUses],
-            Untouched ++ Derived ++ Used
+            Whole ++ Short ++ Reached ++ Used
     end.
 
-%% The target, of the session's `use`s by their targets' texts, Targets, a
-%% name stands under or is, the longest where two hold it, and the `use`'s
-%% last segment; none where none does. The name's own prefixes are looked
-%% up, so that the time does not grow with the `use`s.
-nearest_target(Text, Targets) ->
-    Prefixes = [Text | [binary:part(Text, 0, Position)
-                        || {Position, _} <- lists:reverse(binary:matches(Text, <<".">>))]],
-    case [{Segment, Prefix} || Prefix <- Prefixes, #{Prefix := Segment} <- [Targets]] of
-        [Found | _] -> Found;
-        [] -> none
-    end.
+%% A name, as text, from the last segment of each `use` whose target it
+%% stands under, Targets the session's `use`s' targets, as text, each with
+%% that segment. The name's own prefixes are looked up, so that the time
+%% does not grow with the `use`s.
+short_forms(Text, Targets) ->
+    [<<Segment/binary, Rest/binary>>
+     || {Position, _} <- binary:matches(Text, <<".">>),
+        <<Prefix:Position/binary, Rest/binary>> <- [Text], #{Prefix := Segment} <- [Targets]].
 
 %% Whether a name's first segment is one a `use` hides (§4.2), one of
 %% Segments: the segment's names under it, and a module or a namespace of
@@ -2337,6 +2336,16 @@ session_names() ->
 browse_names() ->
     Session = kept_session(),
     [name('Module', Text, Text) || Text <- browsable(Session)] ++ use_names(Session).
+
+%% Report §11.2's **Completion**, §4.2: what completes as a `use`'s target:
+%% the modules in scope of two segments or more, each whole, since a target
+%% is written so, one that a `use` of the session's hides among them, but no
+%% module the session made, which is spelled as no name.
+-spec target_names() -> [{'Name', binary(), atom(), binary()}].
+target_names() ->
+    lists:usort([name('Module', Text, "module " ++ Text)
+                 || #interface{namespace = [First, _ | _] = Namespace} <- in_scope(kept_session()),
+                    not is_session_segment(First), Text <- [ern_namespace:text(Namespace)]]).
 
 %% Report §11.2, §11.9: the roots of the load path whose compiled modules
 %% `:load` takes, for `Tab` after it, in order: each directory, and the
@@ -2576,8 +2585,7 @@ browse(Given, Text) ->
     case module_name(Session, Text) of
         {ok, ['Prelude']} -> {'Right', prelude_listing(Session)};
         {ok, Namespace} -> browse(Text, routed(Session, Namespace), Session);
-        unmet -> {'Left', <<"no module ", (without_dot(Text))/binary, " is in scope",
-                            (refused_suffix(Session, Text))/binary>>};
+        unmet -> {'Left', not_in_scope(Session, Text)};
         {error, Refusal} -> {'Left', Refusal}
     end.
 
@@ -2768,8 +2776,7 @@ browse(Text, Namespace, Session) ->
             case prelude_namespace_listing(Namespace, Session)
                      ++ directory_listing(Namespace, Session) of
                 [] ->
-                    {'Left', <<"no module ", (without_dot(Text))/binary, " is in scope",
-                               (refused_suffix(Session, Text))/binary>>};
+                    {'Left', not_in_scope(Session, Text)};
                 Lines ->
                     {'Right', Lines}
             end;
@@ -2797,6 +2804,16 @@ browse(Text, Namespace, Session) ->
                     end,
             {'Right', Types ++ value_lines(maps:to_list(InterfaceValues), Entry, TypeState)}
     end.
+
+%% Report §11.2: `:browse`'s refusal of a module's name that names nothing in
+%% scope, with its help. A module's name is one that no module exports, so
+%% it is the namespace that names nothing.
+not_in_scope(Session, Text) ->
+    Help = case typed_name(Text) of
+               {ok, Written} -> refusal_suffix(Session, routed(Session, Written), module);
+               none -> <<>>
+           end,
+    <<"no module ", (without_dot(Text))/binary, " is in scope", Help/binary>>.
 
 %% Report §11.2: the modules in scope that stand under a namespace that is
 %% no module's, `Net` where `net/http.ern` is, at any depth, each by its
@@ -2854,7 +2871,8 @@ type_keyword(_) -> "".
 %% a command is made one only where it can name something: each segment met
 %% before, or the text, or what stands before its last segments, a module
 %% there is a file of. Otherwise it is `{unmet, Parts}`, its segments as
-%% they were typed.
+%% they were typed, which `:browse` and `:doc` make names for the help of
+%% their refusal (typed_name/1), as an input that is refused makes its own.
 segments(Session, Text) ->
     Parts = binary:split(without_dot(Text), <<".">>, [global]),
     case lists:all(fun(Part) -> Part =/= <<>> andalso byte_size(Part) =< 255 end, Parts) of
@@ -2866,6 +2884,35 @@ segments(Session, Text) ->
         false ->
             none
     end.
+
+%% Report §2.3, §4.5: the name Text is, a member's among them, its segments
+%% made names of the host's, for a command that refuses it; or none for text
+%% that is no name, of which none is made. It is asked whether the host has
+%% met the name or not, so that a refusal's help never depends on that.
+typed_name(Text) ->
+    Parts = binary:split(without_dot(Text), <<".">>, [global]),
+    Operators = [atom_to_binary(Operator) || Operator <- ?USEROPS],
+    case lists:all(fun is_identifier/1, lists:droplast(Parts))
+        andalso (is_identifier(lists:last(Parts))
+                 orelse lists:member(lists:last(Parts), Operators)) of
+        true -> {ok, [binary_to_atom(Part) || Part <- Parts]};
+        false -> none
+    end.
+
+%% Whether a segment is spelled as a name, of ASCII letters, digits and `_`,
+%% and is no longer than the host holds in one.
+is_identifier(<<First, Rest/binary>> = Part) ->
+    byte_size(Part) =< 255
+        andalso (is_letter(First) orelse First =:= $_)
+        andalso lists:all(fun(Char) ->
+                              is_letter(Char) orelse Char =:= $_
+                                  orelse Char >= $0 andalso Char =< $9
+                          end, binary_to_list(Rest));
+is_identifier(<<>>) ->
+    false.
+
+is_letter(Char) ->
+    Char >= $a andalso Char =< $z orelse Char >= $A andalso Char =< $Z.
 
 is_met(Part) ->
     try binary_to_existing_atom(Part) of
@@ -2971,65 +3018,83 @@ doc(Given, Text) ->
         {ok, Page, _} -> {'Right', unicode:characters_to_binary(Page)};
         {refused, Refusal} -> {'Left', unicode:characters_to_binary(Refusal)};
         none ->
-            {'Left', <<"no documentation for ", (escaped(Text))/binary,
-                       (refused_suffix(Session, Text))/binary>>}
+            {'Left', undocumented(Session, Text)}
     end.
 
-%% Report §11.2: a name of a module the session has not loaded, but the
-%% source root or the load path holds, is answered with the `:load` that
-%% puts it in scope: the module the name is, or the longest that begins it,
-%% where no longer one is loaded, since a loaded module ends the search;
-%% where the session's last `:load` of that module was refused, with the
-%% refusal (refusal_kept/2); and where `:load` would refuse the module as
-%% §11.1 refuses one, with that refusal (hidden/2).
-load_suffix(Session, Text) ->
-    Parts = [binary_to_list(Part) || Part <- binary:split(without_dot(Text), <<".">>, [global])],
-    case load_help(Session, Parts) of
-        {ok, Help} -> unicode:characters_to_binary(["; ", Help]);
-        none -> <<>>
+%% Report §11.2's **Scope**: `:doc`'s refusal of a name with no
+%% documentation, with its help: of a name of two segments or more that of
+%% a name unknown under a namespace, and of a name of one a module's name's.
+undocumented(Session, Text) ->
+    Refusal = <<"no documentation for ", (escaped(Text))/binary>>,
+    case typed_name(Text) of
+        {ok, ['Prelude', _, _ | _] = Written} ->
+            %% refused so whether or not the host has met the names, as
+            %% page/2 refuses one it has
+            {refused, OneName} = doc_of(Session, Written),
+            unicode:characters_to_binary(OneName);
+        {ok, Written} ->
+            Name = case Written of
+                       [_] -> module;
+                       _ -> any
+                   end,
+            Help = refusal_suffix(Session, routed(Session, Written), Name),
+            <<Refusal/binary, Help/binary>>;
+        none ->
+            Refusal
     end.
 
 %% Report §11.2's **Scope** and **Loading and reloading**: what follows a
-%% command's refusal of a name that names nothing: the `:load` that would
-%% put the name in scope, the name read through the session's `use`s, and
-%% else the help of a name under the target of a session's `use` that hides
-%% a module at the root (use_help/2).
-refused_suffix(Session, Text) ->
-    case load_suffix(Session, routed_text(Session, Text)) of
-        <<>> ->
-            case use_help(Session, Text) of
-                {ok, Help} -> unicode:characters_to_binary(["; ", Help]);
-                none -> <<>>
-            end;
-        Suffix ->
-            Suffix
+%% command's refusal of a name that names nothing, Whole as the session's
+%% `use`s read it: the help an input's refusal of the name has, but the
+%% nearest name a namespace exports, which the checker finds by the name's
+%% kind. The `:load` that would put the name in scope comes first, asked of
+%% the whole name, which may be a module's not loaded under one that is.
+%% Name says whether Whole is a `module`'s name or a name of any kind under
+%% its namespace, `any`; a namespace no module can have has no other help.
+refusal_suffix(Session, Whole, Name) ->
+    Help = ern_build:reading_once(fun() ->
+                                      case load_help(Session, segment_texts(Whole)) of
+                                          {ok, Load} -> Load;
+                                          none -> name_help(Session, Whole, Name)
+                                      end
+                                  end),
+    case Help of
+        undefined -> <<>>;
+        _ -> unicode:characters_to_binary(["; ", Help])
     end.
 
-%% Report §11.2's **Scope**: the help of a name whose first segment is the
-%% last segment of a session's `use` where the root holds a module of that
-%% segment, which the `use` hides, in the words an input's diagnostic has
-%% (ern_resolve:out_of_reach/4); none for any other name, one another module
-%% exports among them, since a command's name is looked for as no kind.
-use_help(Session, Text) ->
-    [First | _] = binary:split(without_dot(Text), <<".">>),
-    case use_target(Session, First) of
-        {ok, Target} ->
-            %% the help an input's unknown name under the target has
-            Unknown = #diagnostic{code = 'unknown-name', unknown_namespace = Target,
-                                  unknown_qualified_name = Target},
-            case ern_resolve:out_of_reach(Unknown, #{lists:last(Target) => Target},
-                                          fun(_) ->
-                                              case is_found(Session, lists:last(Target)) of
-                                                  true -> at_root;
-                                                  false -> none
-                                              end
-                                          end, fun(_) -> session end) of
-                #diagnostic{help = undefined} -> none;
-                #diagnostic{help = Help} -> {ok, Help}
-            end;
-        none ->
-            none
+%% The help of the diagnostic an input's refusal of the name would have
+%% (unknown_hinted/4), its `use`s the session's alone; none for a name a
+%% module in scope declares, whose documentation alone is missing, since an
+%% input does not refuse it.
+name_help(#session{scope = Scope} = Session, Whole, Name) ->
+    Namespace = case Name of
+                    module -> Whole;
+                    any -> lists:droplast(Whole)
+                end,
+    case is_module_namespace(Namespace) andalso not is_declared(Session, Whole) of
+        true ->
+            Unknown = #diagnostic{code = 'unknown-name', unknown_namespace = Namespace,
+                                  unknown_qualified_name = Whole, unknown_kind = any},
+            Lookup = lookup(Session, maps:get(uses, Scope, #{})),
+            UseHinted = fun(Diagnostic) -> use_hinted(Diagnostic, #{}, Lookup) end,
+            #diagnostic{help = Help} = unknown_hinted(Session, Unknown, Lookup, UseHinted),
+            Help;
+        false ->
+            undefined
     end.
+
+%% Whether a module in scope exports the name, of any kind, a member of a
+%% type of its own among them.
+is_declared(Session, QualifiedName) ->
+    Module = lists:droplast(QualifiedName),
+    Name = lists:last(QualifiedName),
+    lists:any(fun(#interface{namespace = Namespace, values = Values} = Interface) ->
+                  is_map_key(QualifiedName, Values)
+                      orelse Namespace =:= Module
+                          andalso lists:member(Name, lists:append(maps:values(
+                              ern_build:interface_exports(Interface))))
+              end, in_scope(Session)).
 
 %% Report §11.2's **Scope**: a qualified name the shell reads, as segments,
 %% its first segment looked up first among the last segments of the
@@ -3044,22 +3109,14 @@ routed(_Session, Segments) ->
     Segments.
 
 %% The same of a name as it is typed, which may name no atom.
-routed_text(Session, Text) ->
+routed_text(#session{scope = Scope}, Text) ->
     [First | Rest] = binary:split(Text, <<".">>),
-    case {use_target(Session, First), Rest} of
-        {{ok, Target}, []} -> unicode:characters_to_binary(ern_namespace:text(Target));
-        {{ok, Target}, [After]} -> unicode:characters_to_binary([ern_namespace:text(Target), ".",
-                                                                 After]);
-        {none, _} -> Text
-    end.
-
-%% The target of the session's `use` whose last segment is First, as it
-%% is typed, which may name no atom.
-use_target(#session{scope = Scope}, First) ->
     case [Target || Segment := Target <- maps:get(uses, Scope, #{}),
                     atom_to_binary(Segment) =:= First] of
-        [Target] -> {ok, Target};
-        [] -> none
+        [Target] ->
+            unicode:characters_to_binary(lists:join(".", [ern_namespace:text(Target) | Rest]));
+        [] ->
+            Text
     end.
 
 %% Report §11.2's **Scope**: a name `:doc` or `Shift-Tab`'s brief reads: one
@@ -3086,6 +3143,14 @@ scope_key([Name]) -> Name;
 scope_key([MemberOf, Name]) -> {MemberOf, Name};
 scope_key(_) -> none.
 
+%% Report §11.2: a name of a module the session has not loaded, but the
+%% source root or the load path holds, is answered with the `:load` that
+%% puts it in scope: the module the name is, or the longest that begins it,
+%% where no longer one is loaded, since a loaded module ends the search;
+%% where the session's last `:load` of that module was refused, with the
+%% refusal (refusal_kept/2); and where `:load` would refuse the module as
+%% §11.1 refuses one, with that refusal (hidden/2). Segments are the name's,
+%% as text.
 load_help(Session, Segments) ->
     Modules = [lists:sublist(Segments, Length) || Length <- lists:seq(length(Segments), 1, -1)],
     Unloaded = lists:takewhile(fun(Module) -> not is_loaded(Session, Module) end, Modules),
@@ -3349,8 +3414,8 @@ declared_scheme(Session, Text) ->
 %% The name of an input that is one name, its declared scheme, and the
 %% environment it is read in, or none. A name read `whole` is a whole name,
 %% from the root; one read as `written` is read as an input reads it,
-%% through the session's `use`s, and is none where it is written in a
-%% form §4.2 refuses there, which the input's check refuses (report §11.2's
+%% through the session's `use`s, and is none for `Prelude.x` where §4.2
+%% refuses it, which the input's check then refuses (report §11.2's
 %% **Scope**).
 one_name_declared(#session{scope = Scope} = Session, Text, Read) ->
     maybe
@@ -3813,20 +3878,29 @@ session_hinted(Session, Diagnostic, Lookup) ->
 %% (use_hinted/3), in place of the build's (report §11.2's **Scope**).
 session_hinted(Session, #diagnostic{unknown_namespace = [_ | _] = Namespace,
                                     help = undefined} = Diagnostic, Lookup, UseHinted) ->
-    case load_help(Session, [atom_to_list(Segment) || Segment <- Namespace]) of
-        {ok, Help} ->
-            Diagnostic#diagnostic{help = unicode:characters_to_list(Help)};
-        none ->
-            case UseHinted(Diagnostic) of
-                #diagnostic{help = undefined} ->
-                    Helped = ern_build:unknown_hinted(Diagnostic, Lookup, load_path(Session)),
-                    load_hinted(Session, browse_hinted(Session, Helped));
-                Hinted ->
-                    Hinted
-            end
+    case load_help(Session, segment_texts(Namespace)) of
+        {ok, Help} -> Diagnostic#diagnostic{help = unicode:characters_to_list(Help)};
+        none -> unknown_hinted(Session, Diagnostic, Lookup, UseHinted)
     end;
 session_hinted(Session, Diagnostic, #lookup{took = Took}, _UseHinted) ->
     lowercase_hinted(Session, equality_hinted(ern_build:compare_hinted(Diagnostic, Took), Took)).
+
+%% A name that names nothing in scope, which no `:load` answers, with the
+%% help a `use` or the build gives it, and else the `:browse`
+%% (session_hinted/3); of an input's, and of one given to `:browse` or `:doc`
+%% (refusal_suffix/3).
+unknown_hinted(Session, Diagnostic, Lookup, UseHinted) ->
+    case UseHinted(Diagnostic) of
+        #diagnostic{help = undefined} ->
+            Helped = ern_build:unknown_hinted(Diagnostic, Lookup, load_path(Session)),
+            load_hinted(Session, browse_hinted(Session, Helped));
+        Hinted ->
+            Hinted
+    end.
+
+%% A namespace's or a name's segments as text.
+segment_texts(Segments) ->
+    [atom_to_list(Segment) || Segment <- Segments].
 
 %% Report §4.2, §11.5: what an input's helps read of the session, the input's
 %% names read under Uses: the module that hides a library's is one the
@@ -7394,8 +7468,7 @@ declared_name(#alias_declaration{name = Name}) -> {undefined, Name}.
 local_name(undefined, Name) -> atom_to_list(Name);
 local_name(MemberOf, Name) -> [atom_to_list(MemberOf), ".", atom_to_list(Name)].
 
-%% Report §11.2's **Printing**: a `use` printed as `use` and its target,
-%% the namespace it names whole, from the root, where the session's
-%% namespace stands.
+%% Report §11.2's **Printing**: a `use` printed as `use` and its target, the
+%% namespace it names, whole.
 use_line(Target) ->
     unicode:characters_to_binary(["use ", ern_namespace:text(Target)]).

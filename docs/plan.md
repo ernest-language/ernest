@@ -58,7 +58,7 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
 - **440. The help for `0.0` wherever the literal is the cause.** Built (the log's *The Literal That
   Is the Cause*).
 - **441. Absolute namespaces.** Decided with the user on 2026-12-30 (the log's *Absolute
-  Namespaces, Decided*), the report written and read cold, and three of its five builds done:
+  Namespaces, Decided*), the report written and read cold, and four of its five builds done:
   [`proposals/use/proposal.md`](proposals/use/proposal.md). A qualified name is written whole from
   the root or through a `use`, and §4.2's outward lookup and its shortest form go, so that a module
   added elsewhere never changes what a name means. A taken name binds the first segment of a
@@ -70,9 +70,8 @@ Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on
     (the log's *The Resolver Reads the File Alone*);
   - the helps (§4.2, §11.5) and the examples' runner (§11.2). Built (the log's *The Helps Follow
     the File*);
-  - the shell (§11.2's **Scope** and **Printing**) and its note. The refusal of a name given to
-    `:doc` or `:browse` lacks §4.2's help that writes the name through another module, which an
-    input's has;
+  - the shell (§11.2's **Scope** and **Completion**) and its note. Built (the log's *The Shell Takes
+    Every Form That Resolves*);
   - the guide's §7.1, `guide/style.md`, the notes and `CHANGES.md`.
 
   ernest-httpd and ernest-libsodium then add their `use` lines by the compiler's helps.

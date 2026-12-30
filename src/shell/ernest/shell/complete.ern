@@ -18,6 +18,9 @@ export type Kind = Value | Type | Constructor | Module | Namespace
 /// Report §11.2: what may stand where the cursor is, which the parser
 /// answers by saying what it wanted where it stopped. Each admits its
 /// own kinds of name, which is what a completion is filtered by.
+/// `UseTarget` is a `use`'s target, whose names are its own: a module,
+/// which it takes whole.
+///
 /// `Anything` and `Modules` are the shell's, for a command's argument, whose
 /// names the command has chosen already; `Modules` is `:browse`'s,
 /// `:load`'s and `:forget`'s, which take a module, or a `use`'s last
@@ -25,6 +28,7 @@ export type Kind = Value | Type | Constructor | Module | Namespace
 export type Slot =
     Expression
   | TypeName
+  | UseTarget
   | Pattern
   | Declaration
   | Fields(List(Name))
@@ -79,10 +83,20 @@ export fn completion(line : String,
                 #(complete(segment, [], slot(through)), segment)
             }
           | #(found, _) ->
-                #(complete(typedWord, namesFor(typedWord), found), typedWord)
+                #(completeIn(found, typedWord), typedWord)
         }
     }
 }
+
+// Report §11.2: the word completed where the parser says what may stand:
+// after `use` the modules in scope of two segments or more, each by its
+// whole name, and the namespaces above them, whatever the session's `use`s
+// name; anywhere else the names a word completes against.
+fn completeIn(slot : Slot, typedWord : String) : Completion =
+    match slot {
+        UseTarget -> complete(typedWord, withNamespaces(targetNames()), slot)
+      | _ -> complete(typedWord, namesFor(typedWord), slot)
+    }
 
 // Report §11.2: what completes in a command line: a command at its word,
 // and after it what the command takes.
@@ -159,7 +173,7 @@ fn argument(line : String,
     let before = String.slice(line, end, wordIndex);
     match Command.completes(String.slice(line, 0, end)) {
         Some(Command.Expressions) ->
-            complete(typedWord, namesFor(typedWord), slot(before))
+            completeIn(slot(before), typedWord)
       // every setting takes a value after it, and `timing`'s is a word
       | Some(Command.SettingWords) ->
             match String.trim(before) {
@@ -320,6 +334,10 @@ foreign fn names() : List(Name) =
 foreign fn browseNames() : List(Name) =
     "ern_shell:browse_names/0"
 
+// Report §11.2: the modules a `use`'s target may name.
+foreign fn targetNames() : List(Name) =
+    "ern_shell:target_names/0"
+
 // Report §11.2: the names the session declares and the last segments of
 // its `use`s, which `:forget` takes; the session is the front end's to
 // hold.
@@ -393,6 +411,7 @@ fn admitted(names : List(Name), slot : Slot) : List(Name) =
         Fields(fields) -> fields
       | Anything -> names
       | Modules -> names
+      | UseTarget -> names
       | TypeName -> held(names, fn(name) = isKind(name, Type))
       | Pattern -> held(names, fn(name) = isKind(name, Constructor))
       | _ -> held(names, fn(name) = !isKind(name, Type))
@@ -421,11 +440,11 @@ fn isKind(name : Name, kind : Kind) : Bool =
     name.kind == kind
 
 // A module or a namespace completes to its name and a dot, since the next
-// `Tab` completes inside it, but for a module a command takes whole;
-// everything else to its name.
+// `Tab` completes inside it, but for a module a command or a `use` takes
+// whole; everything else to its name.
 fn whole(name : Name, slot : Slot) : String =
     match #(name.kind, slot) {
-        #(Module, Modules) -> name.text
+        #(Module, Modules) or #(Module, UseTarget) -> name.text
       | #(Module, _) -> "\{name.text}."
       | #(Namespace, _) -> "\{name.text}."
       | _ -> name.text
@@ -826,6 +845,20 @@ let useSegmentWhole =
         let used = [Name(text = "Box", kind = Module, shown = "use Lib.Box")];
         becomes(complete("Bo", used, argumentSlot(Command.SessionNames)), "Box")
     })
+
+// Report §11.2: after `use` a module completes whole, without the dot a
+// name inside it would need, and the namespace above it with one. A
+// regression test: a type was wanted there, so a module that holds none
+// was not offered
+let useTarget = Test.Case(name = "a `use`'s target completes a module whole", run = fn() = {
+    let targets =
+        withNamespaces([Name(text = "Shop.Supervisor",
+                             kind = Module,
+                             shown = "module Shop.Supervisor")]);
+    Test.equal(#(complete("Sh", targets, UseTarget).word,
+                 complete("Shop.S", targets, UseTarget).word),
+               #("Shop.", "Shop.Supervisor"))
+})
 
 fn library() : List(Name) =
     [Name(text = "List", kind = Module, shown = "module List"),

@@ -785,7 +785,8 @@ after_uses(_Uses, _Tokens, Parse) ->
 %% name after `use` writes a module's name in lowercase, and a string
 %% after the first `use` of an input, FirstInInput, a file another
 %% language loads, which `:load` loads; a name after the type names names
-%% what they hold, which a `use` of them reaches.
+%% what they hold, which a `use` of them reaches. Report §11.2: each type
+%% name of a target is wanted as a `use`'s, for completion.
 use(_Position, [{ident, _, _} = Token | _], _FirstInInput) ->
     expected_instead("a type name", Token,
                      "a `use` names a module, whose name begins with an uppercase letter, as in"
@@ -793,7 +794,7 @@ use(_Position, [{ident, _, _} = Token | _], _FirstInInput) ->
 use(_Position, [{string, _, _} = Token | _], true) ->
     expected_instead("a type name", Token, "a module is loaded with `:load`, as in `:load Main`");
 use(Position, Tokens, _FirstInInput) ->
-    {First, FirstPosition, Rest} = expect_typename_position(Tokens),
+    {First, FirstPosition, Rest} = expect_typename_position(Tokens, use_target),
     {Target, Rest1} = use_target(Rest, [First]),
     spanned({#use{span = Position, target = Target,
                   target_span = ern_diagnostic:span(span_through(FirstPosition, Tokens, Rest1))},
@@ -812,10 +813,10 @@ use_target([{'.', _} | [Token | Rest] = Tokens], Acc) ->
                           expected_instead("a type name", Token, used_help(lists:reverse(Acc)));
                       {'{', Position} ->
                           {ErrorCode, Message} = instead("expected a type name", Token),
-                          wanted(typename, Position, ErrorCode, Message,
+                          wanted(use_target, Position, ErrorCode, Message,
                                  used_help(lists:reverse(Acc)));
                       _ ->
-                          expect_typename_position(Tokens)
+                          expect_typename_position(Tokens, use_target)
                   end
               end);
 use_target(Rest, Acc) ->
@@ -3430,8 +3431,14 @@ expect_typename(Tokens) ->
     {Name, _, Rest} = expect_typename_position(Tokens),
     {Name, Rest}.
 
-expect_typename_position([{typename, Position, Name} | Rest]) -> {Name, Position, Rest};
-expect_typename_position([{ident, IdentPosition, Name} = Token | _]) ->
+expect_typename_position(Tokens) ->
+    expect_typename_position(Tokens, typename).
+
+%% The same, Wanted what completion reads that the parser wanted there
+%% (report §11.2, wanted/4): `typename`, or `use_target` in a `use`.
+expect_typename_position([{typename, Position, Name} | Rest], _Wanted) ->
+    {Name, Position, Rest};
+expect_typename_position([{ident, IdentPosition, Name} = Token | _], Wanted) ->
     Help = case meant_typename(atom_to_list(Name)) of
                none -> "a type name begins with an uppercase letter";
                Typename -> "a type name begins with an uppercase letter: `" ++ Typename ++ "`"
@@ -3439,10 +3446,10 @@ expect_typename_position([{ident, IdentPosition, Name} = Token | _]) ->
     Diagnostic = diagnostic(IdentPosition, 'unexpected-token',
                             "expected a type name instead of " ++ describe(Token),
                             Help),
-    throw({parse_error, Diagnostic#diagnostic{expected = typename}});
-expect_typename_position([Token | _]) ->
+    throw({parse_error, Diagnostic#diagnostic{expected = Wanted}});
+expect_typename_position([Token | _], Wanted) ->
     {ErrorCode, Message} = instead("expected a type name", Token),
-    wanted(typename, ern_lexer:position(Token), ErrorCode, Message).
+    wanted(Wanted, ern_lexer:position(Token), ErrorCode, Message).
 
 %% The type name an identifier was meant as, its leading `_` gone and its
 %% first letter uppercase, or none where no letter begins what is left.

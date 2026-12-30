@@ -185,21 +185,23 @@ An input's declarations are its module's own, each exported. An input that decla
 
 Text that is read and not run makes no name of the host's, since the host keeps a name forever (the log's *The Hardening Built*). The questions that read the line being typed lex it so that a name the host has not met is one stand-in, which names nothing. The standard library's interfaces are read once before, so that every name a completion offers has been met.
 
-A name given to `:doc`, `:forget`, `:browse` or `:load` is made a name only where it can name something: each segment met before, or a module there is a file of.
+A name given to `:doc`, `:forget`, `:browse` or `:load` is made a name only where it can name something: each segment met before, or a module there is a file of. A `:doc` or a `:browse` that is refused makes its name's atoms for the help, as an input that is refused does (`typed_name/1`), so that the help does not depend on what the host has met.
 
 ### The session's scope
 
 The checker takes the session as its fourth argument, `ern_typecheck:check/7`: three maps, of values, types and constructors, with the inputs' names beside them. Each map goes from an unqualified name to the qualified name of the input that declared it. The session is a scope of its own, looked in where §11.2 *Scope* puts it, and a later declaration of a name replaces its entry. The fifth argument is the prelude's environment with the session's interfaces added (`ern_typecheck:seeded/2`), and the third none.
 
-A fourth map, `uses`, holds the session's `use`s, each last segment with the namespace its target resolved to, and an input's own `use`s replace its entries once the input has run, as a declaration does. An input of `use`s alone declares nothing, and its unit goes as an expression's does.
+A fourth map, `uses`, holds the session's `use`s, each last segment with its target. An input's own `use`s replace its entries once the input has run, as a declaration does. An input of `use`s alone declares nothing, and its unit goes as an expression's does.
 
-Before the check the front end resolves the input as `ern build` resolves a module, through `ern_resolve:resolved/4`. It is given the session's `use`s, kept resolved, which the input's own replace by their last segment. So a first segment is looked up among both, a name written neither in its shortest form nor whole is refused, and the checker's diagnostics write code under both.
+Before the check the front end resolves the input as `ern build` resolves a module, through `ern_resolve:resolved/2`. It is given the session's `use`s, which the input's own replace by their last segments. So a first segment is looked up among both, a `use`'s target among neither, and the checker's diagnostics write code under both.
 
-A namespace holds a module where a module in scope stands at it or under it, and an input's own namespace holds none (`namespace_test/1`). What the input prints is in the session's names, the type state printing code through the shortest form under both kinds of `use` (`in_session_names/3`). The check refuses an input's own `use` as §4.2 refuses a module's, the session's having been checked at their own inputs.
+A namespace holds a module where a module in scope stands at it or under it, and an input's own namespace holds none (`namespace_test/1`). What the input prints is in the session's names, the type state printing each name in its shortest resolving form (§11.5) under both kinds of `use` (`in_session_names/2`). The check refuses an input's own `use` as §4.2 refuses a module's, the session's having been checked at their own inputs.
 
 A type a `use` reaches (§4.2) is found among the interfaces in scope alone, since the shell gives the checker no reader of a module it has not loaded. Where the check refuses a type's name that such a module would give, or a `use` whose target such a module stands at, the front end reads the module's types and answers with its `:load` (`unloaded/2`). The check marks the type state with what each `use` reaches and with the prelude's type names that a reached type makes an error unqualified. What the session prints outside an input, `:type` and `:browse` among them, takes the same marks from the session's `use`s (`session_reached/3`). So a reached type prints as the `use`'s last segment, and such a prelude type as `Prelude.Unit`.
 
-A command's argument and the reader's questions read a first segment through the same map (`routed/2`, `read_name/2`). A name the session declares, a member `T.f` among them, is read as it is, and any other through the `use`s. But `:load`'s argument, and the whole names the front end makes itself, a module's signature among them, are read from the root. `:type` reads its one name as an input reads it, so a name in a form §4.2 refuses falls to the check that refuses it.
+A command's argument and the reader's questions read a first segment through the same map (`routed/2`, `read_name/2`). A name the session declares, a member `T.f` among them, is read as it is, and any other through the `use`s. But `:load`'s argument, and the whole names the front end makes itself, a module's signature among them, are read from the root. `:type` reads its one name as an input reads it, so `Prelude.Some` falls to the check that refuses it.
+
+The refusal of a name given to `:doc` or `:browse` takes its help on an input's path. `refusal_suffix/3` asks for the `:load` of the whole name first. `name_help/3` then makes the diagnostic that an input's refusal of the name would have, and `unknown_hinted/4` gives it the help. The name is of no kind, `any`, so a module exports it where it exports anything by it. The helps that the checker finds by a name's kind are not there.
 
 The session keeps the environment of the fifth argument between inputs, so that an input's check adds no interface again:
 
@@ -256,7 +258,7 @@ Shadowing is by name in the scope, not by replacing code, so a closure made befo
 
 ### Loading and reloading
 
-`:load` compiles a source in memory with `ern build`'s compiler, writing nothing, and loads a compiled form where §11.2 *Loading and reloading* takes one. A form is held to its source by what it records, and never by the two files' times, which an attached shell's two machines keep by two clocks. The digest of its source is held against the digest of the source the local half reads. The namespace it records for each qualifier is held against the tree as the local half lists it.
+`:load` compiles a source in memory with `ern build`'s compiler, writing nothing, and loads a compiled form where §11.2 *Loading and reloading* takes one. A form is held to its source by what it records, and never by the two files' times, which an attached shell's two machines keep by two clocks. The digest of its source is held against the digest of the source the local half reads. Each `use`'s target in that source is held against the tree as the local half lists it, since a form whose target is gone is one that a compile refuses (`current_form/4`).
 
 Each module is a unit of its Erlang name, or, where the node holds other code of that name, of a name of its own, `ern@counter$2`. A unit the node holds with the same code is taken as it is.
 
@@ -478,11 +480,14 @@ The local half reads the file at start, and the session hands the inputs to the 
 
 The names come from the front end, which `Ernest.Shell.Complete` asks itself: every name in reach, read from the compiled interfaces and the session, each with its kind and the line a listing shows. The session's `use`s change what is offered (`used_names/2`):
 
-- A name under a target is offered from the `use`'s last segment and not whole.
-- A name whose first segment a `use` hides is not offered.
+- A name is offered in every form that resolves to it: whole, and from the last segment of each `use` whose target it stands under. The name's own prefixes are looked up among the targets, so the time does not grow with the `use`s.
+- A name whose first segment a `use` hides is not offered whole.
+- A type that a `use` reaches is offered as the `use`'s last segment too.
 - Each last segment is offered as its target is, a module or a namespace, listed as the `use` prints.
 
 `:forget` and `:browse` take a last segment whole, as a module `:browse` takes (`browse_names/0`, `session_names/0`).
+
+After `use` the parser says that it wanted a `use`'s target, and the names are others: the modules in scope of two segments or more, each whole whatever the session's `use`s (`target_names/0`, the slot `UseTarget`).
 
 For the text before a `.`, the front end checks it as an input in `$Fields`, which does not enter the session, and answers the fields its type selects (§3.5). So a chain of selections is the checker's.
 

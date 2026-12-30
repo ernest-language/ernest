@@ -3122,6 +3122,19 @@ a_closing_dot_test() ->
     ?assertEqual({"`let` is a reserved word, and names nothing", Help},
                  expression_refusal_and_help("{ let x = y.\nlet z = x; z }")).
 
+%% report §11.2's **Completion**: each `use` of an input wants a target of its
+%% own, told apart from the type name wanted anywhere else. A regression
+%% test: a `use` wanted a type name, so completion offered types there
+use_target_wanted_test() ->
+    Wanted = fun(Text) ->
+                 {error, #diagnostic{incomplete = true, expected = Expected}} =
+                     ern_parser:parse_string(Text, [input]),
+                 Expected
+             end,
+    ?assertEqual([use_target, use_target, use_target, typename, typename],
+                 [Wanted(Text) || Text <- ["use ", "use Lib.", "use Lib.Box use ",
+                                           "use Lib.Box fn f(x : ", "type T = "]]).
+
 %% report §11.5, §2.1, Appendix A: the token after a `.` is read by what it
 %% is, never by its line. The name `use` before a type name, or a
 %% declaration's word before a token that may follow it there, has the
@@ -3161,7 +3174,7 @@ the_token_after_a_dot_test() ->
                  expression_refusal_and_help("record.export + 1")),
     ?assertEqual({"`type` is a reserved word, and names nothing", Help},
                  expression_refusal_and_help("record.type T")),
-    ?assertMatch({error, #diagnostic{help = Help, incomplete = true, expected = typename}},
+    ?assertMatch({error, #diagnostic{help = Help, incomplete = true, expected = use_target}},
                  ern_parser:parse_string("use Lib.")),
     ?assertMatch({error, #diagnostic{help = Help, incomplete = true}},
                  ern_parser:parse_expr("Stats(..s, stats.")),
