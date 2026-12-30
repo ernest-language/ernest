@@ -2,7 +2,7 @@
 
 A hole holds any expression: `"took \{micros / 1000} ms"`. The string around it still ends at its next `"`, so a string inside a hole is written between backticks.
 
-This replaces §2.5's hole, which holds the name of a value or a field selected from one. It answers entry 386 of [`language_feedback.md`](../../language_feedback.md). Nothing here is decided: the form was asked for as a proposal on 2026-12-30, and *What waits for the user* lists what is open.
+This replaces §2.5's hole, which holds the name of a value or a field selected from one. It answers entry 386 of [`language_feedback.md`](../../language_feedback.md). The form was asked for as a proposal on 2026-12-30. That it enters is not decided, and *What waits for the user* lists what is open and what is decided.
 
 ## The problem
 
@@ -51,7 +51,7 @@ Two of the projects' rewrites asked about this on 2026-12-01, and the answer was
 
 2. **The string's end.** An interpolation ends at its first `"` that is no escape `\"`, as a string does today. So a hole holds no string between double quotes and no interpolation, and no hole stands in a hole.
 3. **A string in a hole** is a raw string, between backticks: ``"fields: \{String.join(fields, `, `)}"``. A raw string has no escapes, so a value that needs `"\n"` is bound first.
-4. **A `"` in a hole** stands in the character literal `'\"'` and nowhere else. A raw string in a hole holds no `"`. Written `` `a\"b` `` there, it would pass rule 2 and keep its backslash, which its writer did not mean.
+4. **A `"` and a `\` in a hole.** A `"` stands in the character literal `'\"'` and nowhere else. A raw string in a hole holds no `"` and no `\`. The hole sends its writer to the backticks, and `` `\n` `` written there would be a backslash and an `n`, with nothing said. A pattern for `Regex` is bound first.
 5. **One line, no comment.** A hole holds no line break, as the string around it holds none, and no comment.
 6. **Braces.** A `{` in a hole is closed by its own `}`, and the hole ends at the next `}` after that. A `}` in a character literal or a raw string closes nothing.
 7. **Types.** A hole takes the six types it takes today, a `String`, a `Char`, an `Int`, a `Float`, a `Bool` and a `Path`. A hole whose type nothing fixes stays an error.
@@ -80,6 +80,7 @@ These are still refused, and each value is bound first:
 "\{count} rows:\n\{String.join(rows, "\n")}"     a string between double quotes in a hole
 "\{List.map(names, fn(name) = "<\{name}>")}"     an interpolation in a hole
 "\{f(`say "hi"`)}"                               a `"` in a raw string in a hole
+"\{String.join(rows, `\n`)}"                     a `\` in a raw string in a hole
 ```
 
 A block, a `match` and a `receive` are expressions, so the language takes them in a hole. The style guide binds them first (*The style guide*):
@@ -95,11 +96,11 @@ The table has each text and help that changes or is new. Each error is reported 
 | Where | Text | Help |
 |---|---|---|
 | a hole that is empty, or that a `"` or the line's end meets before its `}` | ``\{` needs an expression followed by `}` `` | ``a hole holds no `"`, so a string in it stands between backticks; a raw string takes `\{` as written`` |
-| a `"` in a raw string in a hole | ``a raw string in a hole holds no `"` `` | ``bind the value first, `let ... = ...` `` |
+| a `"` or a `\` in a raw string in a hole | ``a raw string in a hole holds no `"` and no `\` `` | ``bind the value first, `let ... = ...` `` |
 | a comment in a hole | `a hole holds no comment` | none |
 | a hole of another type that holds a name or a field | as today, `` `\{items}` needs a String, a Char, an Int, a Float, a Bool or a Path, and items is a List(Int)`` | ``write `\{Io.show(items)}` ``, or the type's `toString` where it has one |
 | a hole of another type that holds any other expression | `a hole needs a String, a Char, an Int, a Float, a Bool or a Path, and this one holds a List(Int)` | ``write `\{Io.show(...)}` ``, as §11.5 writes a call on an expression that is no name |
-| a `\` in a hole, outside a character literal and a raw string | as today outside a string, ``illegal character `\` `` | `a raw string, between backticks, takes a backslash as written` |
+| a `\` in a hole, outside a character literal | as today outside a string, ``illegal character `\` `` | `a raw string, between backticks, takes a backslash as written` |
 
 The first row serves three slips with one text: a `}` forgotten, a string between double quotes written in a hole, and a pattern such as `"a\{3\}"` meant as text. The lexer cannot tell the first two apart, since both end at a `"` with the hole open, so the help names both ways out. The last row is the third slip's, once its `\{3` reads as a hole.
 
@@ -251,9 +252,14 @@ The changed sentences of §2.5 get one cold reading before any code is written.
 
 ## What waits for the user
 
-Each is recommended as the proposal has it, and is put one at a time.
+**Decided, 2026-12-30:**
 
-1. **The style rule.** Every chain that holds a string between double quotes becomes one interpolation, which reverses a decision of 2026-12-01 and is most of the sweep.
+- The style rule, as recommended: every chain that holds a string between double quotes becomes one interpolation.
+- `ern format` writes a hole as written, and the Emacs mode leaves an interpolation a string.
+
+**Open.** Each is recommended as the proposal has it, and is put one at a time.
+
+1. **A second quote for a string**, `'foo'` beside `"foo"`, with another form for the character literal. It would let `'\n'` stand in a hole. Put on 2026-12-30, and *Alternatives* has the short form of it.
 2. **The errors' texts**, the six rows of *Errors*.
 3. **When.** Recommended for 0.18.0: ernest-httpd and ernest-libsodium already rewrite their sources at their first release on 0.18.0, for absolute namespaces, and would rewrite once and not twice. The cost is the build and the sweep before the release's review.
 4. **That it enters.**
