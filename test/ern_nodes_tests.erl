@@ -3324,6 +3324,226 @@ fn timed() : Unit receiving Msg = {
                  string:split(Out, "\n", all)),
     ?assertEqual("ready\nlast ran\n", StoreOut).
 
+%% report Appendix E.27, §6.9: a spawn that fails after its process has
+%% started on the peer. The store's recorder holds back what the store sends
+%% the desk, the spawns' answers among it, while the desk spawns once with
+%% `spawn` and once with `spawnMonitored`. The recorder finds the process of
+%% each among the store's living ones, monitors both, and has been told by
+%% the plain spawn's function that it runs.
+%%
+%% First the spawns' time runs out, and then the answers go: each spawn
+%% answers Timeout and each process ends killed. Then the connection is cut
+%% with the answers unsent: each spawn answers Unreachable, the monitored
+%% one's process returns, and the plain one's runs on. Neither time has the
+%% monitored spawn's function run. A second monitored spawn of it, made after
+%% the first Timeout, answers Right, and the function has then run once.
+%%
+%% Written after the code. It does not cover an answer that has reached the
+%% desk, unread, as the connection is lost
+failed_spawn_test_() ->
+    ern_harness:nodes_test({waits, 7}, fun failed_spawn/1).
+
+failed_spawn(Base) ->
+    PortStore = ern_harness:free_port(),
+    Store = ern_harness:made(Base, "store", PortStore),
+    Desk = ern_harness:made(Base, "desk", none),
+    ern_harness:lists(Store, [{"desk", Desk, none}]),
+    ern_harness:lists(Desk, [{"store", Store, PortStore}]),
+    Root = filename:join(Base, "build"),
+    ok = filelib:ensure_path(Root),
+    Host = filename:join(Root, "ern_nodes_held.erl"),
+    ok = file:write_file(Host, held_answer_host()),
+    {ok, _} = compile:file(Host, [{outdir, Root}]),
+    ok = ern_harness:waits_beside(Root),
+    ok = file:write_file(filename:join(Root, "failing.ern"), [<<"
+type RecorderMsg = Hold(Reply(Unit)) | Taken | Begun(String) | Look | Ran(Reply(Int)) | Ended(Down)
+
+type Msg = Done(Down)
+
+// On the store, what the functions spawned there tell that they run.
+let recorder : Address(RecorderMsg) = spawn(records)
+
+// The store waits until it is stopped.
+export fn main() : Unit receiving Msg =
+    match Os.arguments {
+        [\"store\"] -> {
+            Io.println(\"ready\");
+            receive { _ -> Unit }
+        }
+      | _ -> match Peer.compute(\"store\", fn() = recorder, waitMs()) {
+            Right(store) -> desk(store)
+          | Left(error) -> Io.println(\"no store: \" <> Io.show(error))
+        }
+    }
+
+fn desk(store : Address(RecorderMsg)) : Unit receiving Msg = {
+    held(store);
+    plain(100);
+    monitored(100);
+    look();
+    Io.println(\"ran: \" <> Int.toString(Address.callForever(store, Ran)));
+    again();
+    Io.println(\"ran: \" <> Int.toString(Address.callForever(store, Ran)));
+    held(store);
+    let first = spawnMonitored(fn() : Unit receiving Msg = plain(waitMs()), Done);
+    let second = spawnMonitored(fn() : Unit receiving Msg = monitored(waitMs()), Done);
+    spawning(Process.fromAddress(first));
+    spawning(Process.fromAddress(second));
+    look();
+    receive { Done(_) -> Unit };
+    receive { Done(_) -> Unit }
+}
+
+// Once the store sends the desk nothing more, what the desk asks of it next is
+// taken: its gateway is held until its connection is.
+fn held(store : Address(RecorderMsg)) : Unit = {
+    Address.callForever(store, Hold);
+    send(store, Taken)
+}
+
+fn plain(ms : Int) : Unit =
+    Io.println(\"plain: \" <> Io.show(Peer.spawn(\"store\", fn() = begins(\"plain\"), ms)))
+
+fn monitored(ms : Int) : Unit receiving Msg = {
+    let spawned = Peer.spawnMonitored(\"store\", fn() = begins(\"monitored\"), Done, ms);
+    Io.println(\"monitored: \" <> Io.show(spawned))
+}
+
+fn again() : Unit receiving Msg =
+    match Peer.spawnMonitored(\"store\", fn() = begins(\"monitored\"), Done, waitMs()) {
+        Right(process) -> {
+            send(process, Unit);
+            receive { Done(Down(=reason)) -> Io.println(\"again: \" <> Io.show(reason)) }
+        }
+      | Left(error) -> Io.println(\"again: \" <> Io.show(error))
+    }
+
+// The store reads a node's frames in order, so this one's function runs once
+// the processes of the spawns before it have started. Its own answer is held.
+fn look() : Unit = {
+    let _ = Peer.spawn(\"store\", fn() = send(recorder, Look), 100);
+    Unit
+}
+
+// On the store, until a message comes.
+fn begins(name : String) : Unit receiving Unit = {
+    send(recorder, Begun(name));
+    receive { _ -> Unit }
+}
+
+fn records() : Unit receiving RecorderMsg = {
+    let #(connection, plain, monitored) = started();
+    // the look came once the spawns' time had run out
+    letGo(connection);
+    Io.println(\"let go: \" <> Io.show(#(ended(plain), ended(monitored))));
+    receive { Ran(reply) -> answer(reply, ran(0)) };
+    receive { Ran(reply) -> answer(reply, ran(0)) };
+    let #(connection, plain, monitored) = started();
+    cut(connection);
+    let reason = ended(monitored);
+    Io.println(\"cut: \" <> Io.show(#(Option.isSome(Process.status(plain)), reason, ran(0))))
+}
+
+// The connection to the desk, held, and the processes of the plain spawn and
+// the monitored one, once both have started and the plain one's function runs.
+fn started() : #(Foreign.Term, Process, Process) receiving RecorderMsg = {
+    let desk = receive {
+        Hold(reply) -> {
+            holdGateway();
+            answer(reply, Unit);
+            Process.fromReply(reply)
+        }
+    };
+    receive { Taken -> Unit };
+    let connection = holdConnection(desk);
+    receive { Begun(\"plain\") -> Unit };
+    receive { Look -> Unit };
+    let plain = spawnedBy(\"Failing.plain:\");
+    let monitored = spawnedBy(\"Failing.monitored:\");
+    monitor(plain, Ended);
+    monitor(monitored, Ended);
+    #(connection, plain, monitored)
+}
+
+fn spawnedBy(site : String) : Process =
+    match List.filter(Process.live(), fn(process) = isSpawnedBy(process, site)) {
+        [process] -> process
+      | found -> fault(Int.toString(List.size(found)) <> \" processes of \" <> site)
+    }
+
+fn isSpawnedBy(process : Process, site : String) : Bool =
+    match Process.status(process) {
+        Some(status) -> String.startsWith(status.site, site)
+      | None -> false
+    }
+
+fn ended(ending : Process) : Reason receiving RecorderMsg =
+    receive { Ended(Down(=process, =reason)) when process == ending -> reason }
+
+// How many times the monitored spawn's function has told that it runs, since
+// last asked.
+fn ran(count : Int) : Int receiving RecorderMsg =
+    receive {
+        Begun(\"monitored\") -> ran(count + 1)
+      | after 0 -> count
+    }
+
+foreign fn holdGateway() : Unit = \"ern_nodes_held:hold_gateway/0\"
+foreign fn holdConnection(peer : Process) : Foreign.Term = \"ern_nodes_held:hold_connection/1\"
+foreign fn letGo(connection : Foreign.Term) : Unit = \"ern_nodes_held:let_go/1\"
+foreign fn cut(connection : Foreign.Term) : Unit = \"ern_nodes_held:cut/1\"
+foreign fn spawning(process : Process) : Unit = \"ern_nodes_held:spawning/1\"
+">>, ern_harness:wait_ms_declaration()]),
+    0 = ern_harness:built([Root]),
+    Program = filename:join(Root, "failing.erc"),
+    WaitStore = ern_harness:start(Store, Program, ["store"]),
+    ern_harness:prints(Store, "ready"),
+    ?assertEqual(0, (ern_harness:start(Desk, Program, []))()),
+    ern_harness:prints(Store, "cut: "),
+    ern_harness:stop(Store, WaitStore),
+    {Out, _} = ern_harness:said(Desk),
+    {StoreOut, _} = ern_harness:said(Store),
+    {TimedOut, Lost} = lists:split(5, string:split(string:trim(Out), "\n", all)),
+    ?assertEqual(["plain: Left(Io.Timeout)", "monitored: Left(Io.Timeout)", "ran: 0",
+                  "again: Returned", "ran: 1"], TimedOut),
+    ?assertEqual(["monitored: Left(Io.Unreachable)", "plain: Left(Io.Unreachable)"],
+                 lists:sort(Lost)),
+    ?assertEqual("ready\nlet go: #(Killed, Killed)\ncut: #(true, Returned, 0)\n", StoreOut).
+
+%% A host module for the failed spawns' program. It holds the node's
+%% gateway, so that no frame is read, and then the process that writes the
+%% node's connection to a process's node, the gateway let go, so that frames
+%% are read and nothing is sent. It lets that process go, or ends it, and the
+%% connection with it. It answers once a process waits for a peer's answer,
+%% its frame then sent.
+held_answer_host() ->
+    <<"
+-module(ern_nodes_held).
+-export([hold_gateway/0, hold_connection/1, let_go/1, cut/1, spawning/1]).
+hold_gateway() ->
+    true = erlang:suspend_process(whereis(ern_gateway)),
+    'Unit'.
+hold_connection(Pid) ->
+    {_, Connection} = lists:keyfind(node(Pid), 1, erlang:system_info(dist_ctrl)),
+    true = erlang:suspend_process(Connection),
+    true = erlang:resume_process(whereis(ern_gateway)),
+    Connection.
+let_go(Connection) ->
+    true = erlang:resume_process(Connection),
+    'Unit'.
+cut(Connection) ->
+    true = exit(Connection, kill),
+    'Unit'.
+spawning(Pid) ->
+    ok = ern_waits:until(Pid, fun(Status) ->
+                                  Status =:= waiting andalso is_on_peer(Pid)
+                              end),
+    'Unit'.
+is_on_peer(Pid) ->
+    {_, Since} = erlang:process_info(Pid, {dictionary, '$ern_peer_wait'}),
+    Since =/= undefined.
+">>.
+
 %% report §8.7, §6.7, Appendix E.27, §11.2, E.21: work on a peer is a
 %% function run there for its value, answered within the time or a failure.
 %% A value comes back; a name that is no peer's answers NotListed; a
@@ -3865,17 +4085,21 @@ adapted_calls(Base) ->
 %% the address over the callee's in a compute, and is then killed. The desk
 %% asks once its monitor of a process of the store's has told it so.
 %%
-%% The callee answers a direct call. A call through the address answers None,
-%% and no earlier than its time. A callForever through it, begun before that
-%% call, waits on past the call's time and a direct answer of the callee's,
-%% and ends as the callee is killed, with the fault that says so. A
-%% callForever made before the loss, whose request the callee held as the
-%% store was lost, is answered after it.
+%% The callee answers a direct call with the count of the requests it has
+%% taken. A call through the address answers None, and no earlier than its
+%% time. A callForever made before the loss, whose request the callee held as
+%% the store was lost, is answered after it.
 %%
-%% Written after the code. It does not cover a request the store holds as it
-%% is lost, nor a store that lives and loses its connection to the desk
+%% Two more callForevers through the address wait on past the call's time and
+%% a direct answer of the callee's, and end as the callee is killed, with the
+%% fault that says so. One is made while the store is stopped, so that its
+%% request is not sent on as the store is lost, and one after the loss. The
+%% callee's count shows that neither request reached it.
+%%
+%% Written after the code. It does not cover a store that lives and loses its
+%% connection to the desk
 call_through_a_lost_node_test_() ->
-    ern_harness:nodes_test({waits, 6}, fun call_through_a_lost_node/1).
+    ern_harness:nodes_test({waits, 7}, fun call_through_a_lost_node/1).
 
 call_through_a_lost_node(Base) ->
     PortStore = ern_harness:free_port(),
@@ -3902,7 +4126,7 @@ export fn main() : Unit receiving Msg =
 
 fn desk() : Unit receiving Msg = {
     let watcher = self();
-    let callee = spawn(fn() = serves(watcher, []));
+    let callee = spawn(fn() = serves(watcher, 0, []));
     let _ = Peer.spawnMonitored(\"store\", idles, Lost, waitMs());
     match Peer.compute(\"store\", fn() = adapted(callee, fn(m : CalleeMsg) = m), waitMs()) {
         Right(through) -> calls(callee, through)
@@ -3912,27 +4136,32 @@ fn desk() : Unit receiving Msg = {
 
 fn idles() : Unit receiving Unit = receive { _ -> Unit }
 
-// Get is answered at once, and Hold once Release comes, the watcher told that
-// it is held.
-fn serves(watcher : Address(Msg), held : List(Reply(Int))) : Unit receiving CalleeMsg =
+// Each request is answered with the count of those taken, a Get at once, and a
+// Hold once Release comes, the watcher told that it is held.
+fn serves(watcher : Address(Msg), taken : Int, held : List(Reply(Int)))
+    : Unit receiving CalleeMsg =
     receive {
         Get(reply) -> {
-            answer(reply, 1);
-            serves(watcher, held)
+            answer(reply, taken + 1);
+            serves(watcher, taken + 1, held)
         }
       | Hold(reply) -> {
             send(watcher, Held);
-            serves(watcher, [reply])
+            serves(watcher, taken + 1, [reply])
         }
       | Release -> {
-            List.forEach(held, fn(reply) = answer(reply, 2));
-            serves(watcher, [])
+            List.forEach(held, fn(reply) = answer(reply, taken));
+            serves(watcher, taken, [])
         }
     }
 
 fn calls(callee : Address(CalleeMsg), through : Address(CalleeMsg)) : Unit receiving Msg = {
     let _ = caller(\"made before\", through, Hold);
     receive { Held -> Io.println(\"held\") };
+    // until the test has stopped the store
+    let _ = Io.readLine();
+    let _ = calling(Process.fromAddress(caller(\"made while stopped\", through, Get)));
+    Io.println(\"asked\");
     receive { Lost(Down(=reason)) -> Io.println(\"the store: \" <> Io.show(reason)) };
     direct(callee);
     send(callee, Release);
@@ -3944,6 +4173,7 @@ fn calls(callee : Address(CalleeMsg), through : Address(CalleeMsg)) : Unit recei
     Io.println(\"call: \" <> Io.show(answered) <> \", its time out: \" <> Io.show(ranOut));
     direct(callee);
     kill(Process.fromAddress(callee));
+    ended();
     ended()
 }
 
@@ -3969,13 +4199,17 @@ foreign fn calling(process : Process) : Foreign.Term = \"ern_waits:calling/1\"
     Program = filename:join(Root, "through.erc"),
     WaitStore = ern_harness:start(Store, Program, ["store"]),
     ern_harness:prints(Store, "ready"),
-    WaitDesk = ern_harness:start(Desk, Program, []),
+    {DeskInput, WaitDesk} = ern_harness:started(Desk, Program, []),
     ern_harness:prints(Desk, "held"),
+    _ = os:cmd("kill -STOP " ++ pid(Store)),
+    true = port_command(DeskInput, "stopped\n"),
+    ern_harness:prints(Desk, "asked"),
     lost(Store, WaitStore),
     ?assertEqual(0, WaitDesk()),
     {Out, _} = ern_harness:said(Desk),
-    ?assertEqual(["held", "the store: Unreachable", "direct: Some(1)", "made before: 2",
-                  "its caller: Returned", "call: None, its time out: true", "direct: Some(1)",
+    ?assertEqual(["held", "asked", "the store: Unreachable", "direct: Some(2)", "made before: 2",
+                  "its caller: Returned", "call: None, its time out: true", "direct: Some(3)",
+                  "its caller: Fault(\"callee was killed\")",
                   "its caller: Fault(\"callee was killed\")", ""],
                  string:split(Out, "\n", all)).
 

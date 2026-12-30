@@ -36,6 +36,7 @@ What changed:
 - A `use` making no dependency by itself. A module that only a `use` named was taken by a run, its top-level bindings evaluated, and a build refused a module cycle through it: §11.1.
 - A string literal in a `utf` segment of a bitstring, standing for its characters. `<<"HTTP/":utf8, rest:bytes>>` matches a value that begins with the five bytes of `HTTP/`, and `<<"HTTP/":utf8, version:bytes>>` builds one, where a program wrote a segment for each character: §5.11.
 - A top-level binding waiting for no constant that it names, since a constant has its value from the program's start. `let a = Io.println(c)`, `let b = Io.println("b")` and `let c = "a"` print `a`, then `b`, where they printed `b`, then `a`. The report now states the order whole: a module evaluates next the first declared of the bindings whose dependencies all have their values. So of two bindings of one module that fault, the first in that order is reported, which the report left open: §8.5.
+- A promise that a `Peer.spawnMonitored` that fails has not run its function, so that a program may spawn again and run it once. The runtime kept it before, and the report did not say it: Appendix E.27.
 
 ### The compiler and the shell
 

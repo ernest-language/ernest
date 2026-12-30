@@ -2835,7 +2835,7 @@ no foo: not listed
 
 What the function captures, and where it runs, is as for a compute: `me` crosses, and still names this process. A process spawned so that it never receives needs no annotation: nothing fixes its mailbox type, which is then `Never` (§4.2).
 
-A fault in the spawned function belongs to its process, not to the caller, so a caller that must know of the fault spawns with `Peer.spawnMonitored` and receives a `Down` (§5.2). The `Down`'s `site` is empty for a process of another node, and that node's standard error reports the fault with the site. A process spawned on a peer under `restarting` is watched through its restarts with `monitorRestarts`, as the holder in §6.5 is (§8.2).
+A fault in the spawned function belongs to its process, not to the caller, so a caller that must know of the fault spawns with `Peer.spawnMonitored` and receives a `Down` (§5.2). A monitored spawn that fails has not run its function, so the caller may spawn again. The `Down`'s `site` is empty for a process of another node, and that node's standard error reports the fault with the site. A process spawned on a peer under `restarting` is watched through its restarts with `monitorRestarts`, as the holder in §6.5 is (§8.2).
 
 **Which peer.** `Peer.computeAnywhere(f, ms)` names no peer: the node picks one, and runs `f` there as `Peer.compute` runs it on the peer named (report Appendix E.27):
 
