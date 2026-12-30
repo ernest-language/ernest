@@ -1345,7 +1345,7 @@ The evaluator ends once every binding has its value, unless a binding opened wha
 Where a binding faults:
 
 - nothing is loaded;
-- every process the evaluation started is killed as a shell's load kills them and has ended before the load answers;
+- every process the evaluation started on this node is killed as a shell's load kills them and has ended before the load answers, and a process spawned on a peer runs on there (§11.2);
 - the evaluator ends;
 - a unit the load brought is held by the node as a shell's is (§11.2);
 - the load answers `Left(Other(text))`, `text` the fault as §8.5 reports it, or the evaluator's site and `was killed` where it was killed, `K.x:3 was killed`, as a shell's load says it (§11.2);
@@ -1357,7 +1357,7 @@ The calling process is inside foreign code (§8.6) only while the load reads and
 
 A node makes one load at a time, a `load` and a session's (§11.2) alike, and a program's start (§8.5) is one in this until its last binding has its value. A `load` asked for meanwhile waits for it to end, as it waits for its evaluator, and those that wait are made in the order they were asked for.
 
-A `load` that a binding asks for while it is evaluated is made at once, within the load or the start that evaluates the binding. A module whose bindings it evaluates is passed over at its turn in the load around it. Such a load settles with the load around it: where that one faults, what it loaded is undone with it, and every process its evaluation started is killed. A process a binding started is any other process here, so a binding that waits for such a process's `load` waits for itself, a deadlock where §8.6 looks for one. A `load` that a binding asks for answers `Left(NotLoaded(text))` for a module whose bindings are being evaluated, or one that depends on such a module, `text` naming it: `the bindings of Base are being evaluated`.
+A `load` that a binding asks for while it is evaluated is made at once, within the load or the start that evaluates the binding. A module whose bindings it evaluates is passed over at its turn in the load around it. Such a load settles with the load around it: where that one faults, what it loaded is undone with it, and every process its evaluation started on this node is killed. A process a binding started is any other process here, so a binding that waits for such a process's `load` waits for itself, a deadlock where §8.6 looks for one. A `load` that a binding asks for answers `Left(NotLoaded(text))` for a module whose bindings are being evaluated, or one that depends on such a module, `text` naming it: `the bindings of Base are being evaluated`.
 
 `hashes(path)` answers the definitions the compiled module at `path` holds, each as its qualified name and its hash, a `String` of the digest in lower-case hexadecimal, in the module's order. It answers `Left(Invalid(text))` for a file that is no `.erc` of this `ern`, and `Left(NotFound)` for a path with no file. A file whose code alone the host will not load answers its definitions all the same, which its forms give (§11).
 
