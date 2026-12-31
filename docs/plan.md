@@ -36,7 +36,7 @@ served within 2 minutes (the log's *A TLS Listener Reads Its Own Two Files*).
 
 ---
 
-## Milestone 1.1.0 (the map's square, a socket's sending side)
+## Milestone 1.1.0 (the map's square, a socket's sending side, a process's memory)
 
 - **167. The map's square** (the log's *The Raise's Walk Reported* and *The Sentence Alone
   for the Square*). A raise reads a recursion beneath it whole, OTP's defect
@@ -59,3 +59,12 @@ served within 2 minutes (the log's *A TLS Listener Reads Its Own Two Files*).
   short (`docs/otp_bugs.md`, report 31, erlang/otp#12302, open). Moved from 1.0.0 with the user,
   2026-12-29, since it waits for a release of OTP that sends the record. Once Ernest requires one,
   `Tcp` gains the function.
+- **449. A process limits its own memory** (#206, the log's *A Process Limits Its Own Memory,
+  Planned*). A process that takes too much memory ends the whole program (§10). `Process` gains a
+  function that a process calls on itself, over the host's `max_heap_size`. Past the limit the
+  process ends with a fault that names the limit, and the program lives on. The binaries that the
+  process refers to count. The host checks as it collects garbage, so a process can pass the limit
+  for a moment, and the report promises no more.
+
+  To decide with the user as it starts: the function's name, the fault's text, and whether the
+  limit holds after a restart.
