@@ -24,55 +24,21 @@ entry that decided it; how it came to be is the log's.
 
 ## Where we are
 
-**Ernest 1.0.0 is the last release**, of 2026-12-31, and the checkout works toward 1.0.1. The tag is
-`v1.0.0` at `302b2a4f`, published on GitHub with its archive (the log's *Ernest 1.0.0*). From 1.0.0
-on, a release that breaks a program steps the major number (the log's *0.18.0 Is Released as
-1.0.0*).
+**Ernest 1.0.1 is the last release**, of 2027-01-01, a patch of 1.0.0, and the checkout works toward
+1.1.0. The tag is `v1.0.1` at `c32f422d`, published on GitHub with its archive (the log's *Ernest
+1.0.1*). A release that breaks a program steps the major number, and nodes of two minors do not
+connect (the log's *What a Version Promises, Said in One Place*).
 
-The six projects have released on it: ernest-template 1.0.4, ernest-httpd 1.0.0, ernest-http 0.6.0,
-ernest-epx 0.9.0, ernest-libsodium 0.4.0 and ernest-matrix 0.6.0. The four libraries stay at 0.x,
-each until its names have settled (the same entry).
+The six projects have released on 1.0.0: ernest-template 1.0.4, ernest-httpd 1.0.0, ernest-http
+0.6.0, ernest-epx 0.9.0, ernest-libsodium 0.4.0 and ernest-matrix 0.6.0. Each passes its tests on
+1.0.1 as it stands, and none releases for it. The four libraries stay at 0.x, each until its names
+have settled (the log's *0.18.0 Is Released as 1.0.0*).
 
 ernest-lang.org shows 1.0.0's site and runs 1.0.0 in the visitor's shell, its server ernest-httpd
-1.0.0 on Ernest 1.0.0 (the log's *The Site on 1.0.0*).
+1.0.0 on Ernest 1.0.0 (the log's *The Site on 1.0.0*). The site and the shell's image move to 1.0.1
+on the user's word, and the server stays as it runs.
 
 ---
-
-## Milestone 1.0.1 (what the projects found as they moved to 1.0.0)
-
-It holds what a patch may (`docs/reviews/release.md`, *The number*), and goes out on the user's word.
-
-- **451. A help where a fold's step is written element first** (#211). Built (the log's *A Fold's
-  Step Written Element First Is Told So*).
-- **452. `:doc` and `:browse` of a namespace name a module that is not loaded** (#214). Built (the
-  log's *A Namespace's List Ends With Its Module's `:load`*).
-- **453. The style guide chooses two forms**: `String.toUtf8("hi")` for a text's bytes, and a `let`
-  for an `if` that a hole would read (#202, #203). Built (the log's *Four Lines From ernest-http on
-  1.0.0, Decided*).
-- **454. The page of `Tcp.read` says when `Closed` is the program's own end** (#205). Built (the log's
-  *A Socket the Program Ended Still Reads as `Closed`*).
-- **455. An owned process may run on for a moment after its owner**, said in the report and on its
-  page (#207). Built (the log's *Two Lines From ernest-httpd's Move to 1.0.0, Decided*).
-- **456. The style guide says when a `let` stays out of the hole** (#208). Built (the same entry).
-- **457. The page of `Ansi` shows how styles are taken away** (#209). Built (the log's *`Ansi` Shows
-  How Styles Are Taken Away*).
-- **458. The guide's unit for systemd signals the node alone** (#210). Built (the log's *The Guide's
-  Unit Signals the Node Alone*).
-- **459. A joined value may hold more memory than its octets**, said in the report and on two pages
-  (#212). Built (the log's *Five Lines From Three Projects' Reviews, Decided*).
-- **460. `Bytes.repeat` that holds its scheduler is a known issue**, since the host has mended it for
-  a later OTP (#213). Built (the same entry).
-- **461. The help for a missing `else` names `else Unit`** (#215). Built (the same entry).
-- **463. The refusal of a library that another release built names what mends it** (#217). Built
-  (the log's *Two More Lines From the Projects' Reviews, Decided*).
-- **464. A value given by a path has the help it has given plainly**, `Int.toString(n)` for
-  `inner.name = n`. Built (the log's *What the Review Before 1.0.1 Mended*).
-- **465. One source has one refusal in every run**, and two builds of it are the same bytes. Built
-  (the same entry).
-- **466. `make test-shell` runs in a fresh clone.** Built (the same entry).
-- **467. What a version number promises, of a program and of its nodes, is said in one place**, the
-  FAQ, and how a fleet moves to a new release in the deployment guide. Built (the log's *What a
-  Version Promises, Said in One Place*).
 
 ## Milestone 1.1.0 (the map's square, a socket's sending side, a process's memory, a security review, the processors)
 
