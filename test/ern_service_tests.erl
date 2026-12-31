@@ -120,6 +120,7 @@ unit(Arguments, Ended) ->
      [[" \"", Argument, "\""] || Argument <- Arguments], "\n"
      "WorkingDirectory=", filename:absname("."), "\n"
      "Restart=on-failure\n"
+     "KillMode=mixed\n"
      "ExecStopPost=/bin/sh -c 'echo \"$$SERVICE_RESULT $$EXIT_CODE $$EXIT_STATUS\" >> \"",
      Ended, "\"'\n"].
 

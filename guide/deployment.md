@@ -140,6 +140,7 @@ ExecReload=/usr/local/bin/ern reload --config-dir /etc/counter/b
 WorkingDirectory=/srv/counter
 Restart=on-failure
 TimeoutStopSec=90
+KillMode=mixed
 
 [Install]
 WantedBy=multi-user.target
@@ -150,6 +151,8 @@ A program that names packages reads its manifest from the directory it is starte
 `ern` runs the `erl` it finds on the path. systemd's path holds `/usr/local/bin` and `/usr/bin`, and no version manager's directory. For an OTP installed elsewhere, as kerl installs it, `[Service]` puts that OTP's `bin` first on the path: `Environment=PATH=dir/bin:/usr/local/bin:/usr/bin:/bin`, where `dir` is the directory OTP was installed in.
 
 systemd keeps both streams in its journal, which stamps every line, and `journalctl -u counter-b` reads them. `systemctl reload counter-b` runs the reload. `systemctl stop counter-b` sends the termination signal and waits `TimeoutStopSec` for the orderly end, after which it kills what still runs. The unit's 90 seconds are above the time that a silent peer held the end in one measurement (section 2.3). Where the host takes longer, or a subscriber answers later, systemd kills the node before its end is done: its peers say `lost`, and what a subscriber had not written is lost. So a node whose subscribers are slow is given a longer `TimeoutStopSec`. `Restart=on-failure` starts the node again after a crash and after an `Os.exit` with a status other than 0, and not after `ern stop`.
+
+`KillMode=mixed` sends the termination signal to the node alone. Without it systemd signals the programs the node started by `Os` too, and the runtime's helper beside each, so a subscriber that ends its programs itself faults. What still runs after `TimeoutStopSec` is killed either way.
 
 `LimitNOFILE=65536` in `[Service]` sets how many files the node may hold open, its connections among them (report §12). Ernest has no function that gives the limit, but the host's shell gives it. A server that is told how many connections to take compares that number with the limit as it starts:
 

@@ -16,6 +16,7 @@ What changed:
 
 - Which form writes the bytes of a text, `String.toUtf8("hi")` for a text alone and a `utf8` segment in a pattern or beside other segments. An `if` whose branch is an interpolation is bound before the string whose hole reads it: `guide/style.md`.
 - When a `let` read once stays out of the hole: where the string fits its line with the names and not with the values. `guide/style.md`.
+- `KillMode=mixed` in the unit for systemd, so that a stop signals the node alone and a subscriber can end the programs it started: `guide/deployment.md`, section 1.5.
 
 ## 1.0.0, 2026-12-31
 
