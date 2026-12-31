@@ -1,6 +1,6 @@
 # Ernest Report: The Toolchain
 
-For Ernest 1.1.0.
+For Ernest 1.0.1.
 
 This file holds the report's §11 and Appendix I, but for §11.2's parts from **The shell** to **Signatures**, **Startup and history** and **The attached shell**, which are in [`shell.md`](shell.md). §0 to §9 and Appendices A, B and F are in [`language.md`](language.md), §10, §12 and Appendices C and H in [`runtime.md`](runtime.md), and Appendices D, E and G in [`library.md`](library.md). The five files are one report. It is normative, but Appendix G is informative apart from its list of libraries, and where a gloss of Appendix F and the section it names differ, the section holds. Where the prose and Appendix A differ, Appendix A holds; where Appendix A is ambiguous, §0 decides.
 
@@ -54,7 +54,7 @@ A `.erc` a job is given that is no compiled module is refused, `x.erc is not a c
 
 Where the toolchain's own library in C does not load, a job that loads a `.erc`, `ern run`, `ern test` and the shell, is refused with the command that builds the library, `ern run: /home/ada/ernest/build/runtime/priv/ern_fs_open.so does not load; make -B builds it for this machine and its Erlang/OTP`.
 
-Any other job takes of a `.erc` only what it reads: `ern doc` its documentation, and `ern build` a dependency's interface. Where it cannot read that in a `.erc` it is given, which another build wrote, it names the build the form records as `ern run` does (§11.2). It refuses a dependency that another build wrote, whether it can read the interface or not, as a build refuses a module it cannot read: `no module Util, which Main names: lp/util.erc: compiled by ern 0.13.0, and this is ern 0.14.1; ern build compiles Util again`. Where the dependency's namespace is a named package's (§11.9), the refusal ends `; ern build builds it` in place of `; ern build compiles Util again`, and `; ern install builds it` where the root package is the installation's.
+Any other job takes of a `.erc` only what it reads: `ern doc` its documentation, and `ern build` a dependency's interface. Where it cannot read that in a `.erc` it is given, which another build wrote, it names the build the form records as `ern run` does (§11.2). It refuses a dependency that another build wrote, whether it can read the interface or not, as a build refuses a module it cannot read: `no module Util, which Main names: lp/util.erc: compiled by ern 0.13.0, and this is ern 0.14.1; ern build of its source compiles Util again`. Where the dependency's namespace is a named package's (§11.9), the refusal ends `; ern build builds it` in place of `; ern build of its source compiles Util again`, and `; ern install builds it` where the root package is the installation's.
 
 Where the running build wrote the `.erc` and its documentation is damaged, `ern doc` refuses it, `util.erc: the documentation chunk is of another compiler version`, and the shell's `:doc` finds no documentation in it.
 

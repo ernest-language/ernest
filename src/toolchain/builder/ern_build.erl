@@ -3513,7 +3513,9 @@ compile_advice({build, _}, User, Dependency, SourceRoot, #load_path{named = Name
         {none, [_ | _] = Advice} ->
             Advice;
         {none, none} when Cause =:= another_build ->
-            compiles_again(Dependency);
+            %% report §11: the source is named, since the reader's own
+            %% `ern build`, run again, mends nothing
+            "; ern build of its source compiles " ++ ern_namespace:text(Dependency) ++ " again";
         {none, none} ->
             Source = source_file(Dependency, SourceRoot),
             ["; " ++ Command ++ " compiles " ++ ern_job:shown(Source)

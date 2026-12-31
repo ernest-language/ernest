@@ -24,11 +24,11 @@ entry that decided it; how it came to be is the log's.
 
 ## Where we are
 
-**Ernest 1.0.0 is the last release**, of 2026-12-31, and the checkout works toward 1.1.0. The tag is
+**Ernest 1.0.0 is the last release**, of 2026-12-31, and the checkout works toward 1.0.1. The tag is
 `v1.0.0` at `302b2a4f`, published on GitHub with its archive (the log's *Ernest 1.0.0*). From 1.0.0
 on, a release that breaks a program steps the major number (the log's *0.18.0 Is Released as
 1.0.0*). ernest-template and ernest-httpd step to 1.0.0 at their first releases on it, and the four
-libraries stay at 0.x, each until its names have settled (the same entry). No 1.0.1 is planned.
+libraries stay at 0.x, each until its names have settled (the same entry).
 
 ernest-lang.org shows 0.17.2's site and runs 0.17.2 in the visitor's shell, its server ernest-httpd
 0.8.0 on Ernest 0.17.2. The site, the server and the shell's image move to 1.0.0 together once
@@ -39,7 +39,42 @@ word. At that deploy `site/deploy/README.md`, `site/deploy/certbot-deploy.sh` an
 
 ---
 
-## Milestone 1.1.0 (the map's square, a socket's sending side, a process's memory, a security review, a fold's help, a namespace's module)
+## Milestone 1.0.1 (what the projects found as they moved to 1.0.0)
+
+It holds what a patch may (`docs/reviews/release.md`, *The number*), and goes out on the user's word.
+
+- **451. A help where a fold's step is written element first** (#211, the log's *Five Lines From
+  Three Projects' Reviews, Decided*). Erlang gives a fold's step the element first and the
+  accumulator last, and Ernest gives the accumulator first. Where a lambda does not fit the
+  function it is given to, and would fit with its last parameter moved first, the refusal's help
+  says so and writes the parameters, `fn(below, row)`. It covers `List`'s folds and `Map.fold`,
+  and both refusals, `type-mismatch` and `infinite-type`.
+- **452. `:doc` and `:browse` of a namespace name a module that is not loaded** (#214, the same
+  entry). Once `Greet.Loud` is loaded, `:doc Greet` lists the namespace and does not say that a
+  module `Greet` stands under the source root or on the load path. The list then ends with
+  `:load Greet puts it in scope`, as §11.2 answers a name that names nothing. §11.2 gains the
+  sentence.
+- **453. The style guide chooses two forms**: `String.toUtf8("hi")` for a text's bytes, and a `let`
+  for an `if` that a hole would read (#202, #203). Built (the log's *Four Lines From ernest-http on
+  1.0.0, Decided*).
+- **454. The page of `Tcp.read` says when `Closed` is the program's own end** (#205). Built (the log's
+  *A Socket the Program Ended Still Reads as `Closed`*).
+- **455. An owned process may run on for a moment after its owner**, said in the report and on its
+  page (#207). Built (the log's *Two Lines From ernest-httpd's Move to 1.0.0, Decided*).
+- **456. The style guide says when a `let` stays out of the hole** (#208). Built (the same entry).
+- **457. The page of `Ansi` shows how styles are taken away** (#209). Built (the log's *`Ansi` Shows
+  How Styles Are Taken Away*).
+- **458. The guide's unit for systemd signals the node alone** (#210). Built (the log's *The Guide's
+  Unit Signals the Node Alone*).
+- **459. A joined value may hold more memory than its octets**, said in the report and on two pages
+  (#212). Built (the log's *Five Lines From Three Projects' Reviews, Decided*).
+- **460. `Bytes.repeat` that holds its scheduler is a known issue**, since the host has mended it for
+  a later OTP (#213). Built (the same entry).
+- **461. The help for a missing `else` names `else Unit`** (#215). Built (the same entry).
+- **463. The refusal of a library that another release built names what mends it** (#217). Built
+  (the log's *Two More Lines From the Projects' Reviews, Decided*).
+
+## Milestone 1.1.0 (the map's square, a socket's sending side, a process's memory, a security review, the processors)
 
 - **167. The map's square** (the log's *The Raise's Walk Reported* and *The Sentence Alone
   for the Square*). A raise reads a recursion beneath it whole, OTP's defect
@@ -82,31 +117,7 @@ word. At that deploy `site/deploy/README.md`, `site/deploy/certbot-deploy.sh` an
 
   To decide with the user as it starts: which parts are tested beyond the reading, and whether
   the projects' repositories are read too.
-- **451. A help where a fold's step is written element first** (#211, the log's *Five Lines From
-  Three Projects' Reviews, Decided*). Erlang gives a fold's step the element first and the
-  accumulator last, and Ernest gives the accumulator first. Where a lambda does not fit the
-  function it is given to, and would fit with its last parameter moved first, the refusal's help
-  says so and writes the parameters, `fn(below, row)`. It covers `List`'s folds and `Map.fold`,
-  and both refusals, `type-mismatch` and `infinite-type`.
-- **452. `:doc` and `:browse` of a namespace name a module that is not loaded** (#214, the same
-  entry). Once `Greet.Loud` is loaded, `:doc Greet` lists the namespace and does not say that a
-  module `Greet` stands under the source root or on the load path. The list then ends with
-  `:load Greet puts it in scope`, as §11.2 answers a name that names nothing. §11.2 gains the
-  sentence.
-- **453. The style guide chooses two forms**: `String.toUtf8("hi")` for a text's bytes, and a `let`
-  for an `if` that a hole would read (#202, #203). Built (the log's *Four Lines From ernest-http on
-  1.0.0, Decided*).
-- **454. The page of `Tcp.read` says when `Closed` is the program's own end** (#205). Built (the log's
-  *A Socket the Program Ended Still Reads as `Closed`*).
-- **455. An owned process may run on for a moment after its owner**, said in the report and on its
-  page (#207). Built (the log's *Two Lines From ernest-httpd's Move to 1.0.0, Decided*).
-- **456. The style guide says when a `let` stays out of the hole** (#208). Built (the same entry).
-- **457. The page of `Ansi` shows how styles are taken away** (#209). Built (the log's *`Ansi` Shows
-  How Styles Are Taken Away*).
-- **458. The guide's unit for systemd signals the node alone** (#210). Built (the log's *The Guide's
-  Unit Signals the Node Alone*).
-- **459. A joined value may hold more memory than its octets**, said in the report and on two pages
-  (#212). Built (the log's *Five Lines From Three Projects' Reviews, Decided*).
-- **460. `Bytes.repeat` that holds its scheduler is a known issue**, since the host has mended it for
-  a later OTP (#213). Built (the same entry).
-- **461. The help for a missing `else` names `else Unit`** (#215). Built (the same entry).
+- **462. `Os.processors : Int`**, the processors that the program may run on (#216, the log's *Two
+  More Lines From the Projects' Reviews, Decided*). §12 of the runtime report states the number
+  as a rule, and a program that sizes a pool by it declares a host function today. The tour's
+  `Counter.schedulers` does so, and its page needs another host function to show.

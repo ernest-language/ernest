@@ -1305,7 +1305,8 @@ dependency_another_build_test() ->
     {ok, Beam} = file:read_file(Http),
     Refusal = fun(Said) ->
                   iolist_to_binary(["ern build: no module Net.Http, which Main names: ", Http,
-                                    ": ", Said, "; ern build compiles Net.Http again\n"])
+                                    ": ", Said,
+                                    "; ern build of its source compiles Net.Http again\n"])
               end,
     ok = file:write_file(Http, ern_helpers:forge(Beam, fun(Chunk) ->
                                                             Chunk#{format => 0,
@@ -1335,7 +1336,7 @@ dependency_written_by_another_build_test() ->
     {ok, Beam} = file:read_file(Greet),
     Refusal = fun(Job, Said) ->
                   iolist_to_binary([Job, ": no module Greet, which Main names: ", Greet, ": ",
-                                    Said, "; ern build compiles Greet again\n"])
+                                    Said, "; ern build of its source compiles Greet again\n"])
               end,
     Forms = [{fun(Chunk) -> Chunk#{compiler => <<"0.14.0+0a1b">>} end,
               "compiled by ern 0.14.0, and this is ern " ?VERSION},
@@ -1403,7 +1404,8 @@ dependency_build_tested_first_test() ->
                         ?assertEqual({1, iolist_to_binary(
                                            ["source root .\nbuild root .\n",
                                             "ern build: no module Greet, which Main names: ", Greet,
-                                            ": ", Said, "; ern build compiles Greet again\n"])},
+                                            ": ", Said,
+                                            "; ern build of its source compiles Greet again\n"])},
                                      said(["build", "--verbose", "--load-path", "../greet/build",
                                            "main.ern"]))
                 end, Forms)
