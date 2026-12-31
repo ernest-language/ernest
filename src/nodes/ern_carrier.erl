@@ -182,7 +182,7 @@ cookie() ->
 %% Report §12.5, Appendix H: the cookie of a build that stands on Release:
 %% for a release, the digest of the protocol's version, the form's version,
 %% `ern`'s major and minor, which stand for the runtime's functions and the
-%% standard library, a patch adding nothing, and OTP's major release, within
+%% standard library, a patch adding to neither, and OTP's major release, within
 %% which the host keeps its term format, its distribution and its compiled
 %% modules; for a build that is no release, development, the digest of its
 %% own code, which CodeDigest gives. Nothing of a program's build is in it,

@@ -11,6 +11,12 @@
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("checker/include/ern_types.hrl").
 
+%% What a patch is compared by, of a release or of the checkout: the text of
+%% report/library.md, of the source that defines the form's version and of
+%% the one that defines the protocol's, and each module's under src/libs/
+%% with its path.
+-record(release, {report, form, protocol, libraries}).
+
 %% The sources checked: the template, every file under src/stdlib/, and
 %% every library's top module under src/libs/, each with its namespace.
 sources() ->
@@ -278,16 +284,18 @@ named_doc(#fn_declaration{member_of = undefined, name = Name, doc = Doc}) -> {Na
 named_doc(#foreign_fn_declaration{member_of = undefined, name = Name, doc = Doc}) -> {Name, Doc};
 named_doc(_) -> {none, none}.
 
-%% docs/reviews/release.md's *The release*, report §12.5, Appendix H: a patch release
-%% adds nothing and stands on its minor's floor: where VERSION names a
-%% release no tag holds yet, a patch of the last tag's minor, the library's
-%% listings, the form's version and the protocol's version are the last
-%% tag's. Between releases VERSION names the next minor, which `make
-%% version` sets once the last release is tagged, and nothing is compared.
-%% A tag's are read from its source's lines, since the code of
-%% today need not read it, and today's the same way. Written after the code;
-%% it compares the listings' lines and not what they mean, and a patch that
-%% moves a listing's comment alone fails it
+%% docs/reviews/release.md's *The number* and *The release*, report §12.5,
+%% Appendix G, Appendix H: a patch release stands on its minor's floor. Where
+%% VERSION names a release no tag holds yet, a patch of the last tag's minor,
+%% it keeps what patch_refused/2 compares, and may add to it a library's
+%% function written in Ernest alone, whose code crosses to a node of the
+%% earlier patch (the log's *A Patch May Add a Library's Function*). Between
+%% releases VERSION names the next minor, which `make version` sets once the
+%% last release is tagged, and nothing is compared.
+%%
+%% A tag's are read from its source's lines, since the code of today need not
+%% read it, and today's the same way. It compares the lines and not what they
+%% mean, so that a foreign declaration laid out anew is a new one
 patch_floor_test() ->
     {ok, VersionText} = file:read_file("VERSION"),
     [Major, Minor, Patch] = version(VersionText),
@@ -303,22 +311,107 @@ patch_floor_test() ->
                             {error, enoent} -> <<>>
                         end
                     end,
-            ?assertEqual(patch_kept(Tagged), patch_kept(Today));
+            ?assertEqual([], patch_refused(
+                               release(os:cmd("git ls-tree -r --name-only " ++ Tag
+                                              ++ " src/libs"), Tagged),
+                               release(os:cmd("git ls-files src/libs"), Today)));
         false ->
             ok
     end.
 
-%% What a patch keeps of a release, as Read reads each file: the listings'
-%% lines, and the lines that define the form's version and the protocol's.
-patch_kept(Read) ->
-    Lines = fun(Path) -> binary:split(Read(Path), <<"\n">>, [global]) end,
-    Defined = fun(Path, Prefix) ->
-                  [Line || Line <- Lines(Path), binary:longest_common_prefix([Line, Prefix])
-                                                    =:= byte_size(Prefix)]
-              end,
-    {listed(Lines("report/library.md"), outside, []),
-     Defined("src/toolchain/checker/ern_canonical.erl", <<"-define(FORM_VERSION,">>),
-     Defined("src/nodes/ern_carrier.erl", <<"-define(PROTOCOL,">>)}.
+%% docs/reviews/release.md's *The number* and *The release*: what a patch may
+%% add and each thing it may not, on releases made up here, since
+%% patch_floor_test compares nothing between releases
+patch_refused_test() ->
+    Listed = ["List.length : (List(a)) -> Int", "Ansi.up : (Int) -> String"],
+    Private = "foreign fn raw(count : Int) : String =\n    \"ern_rt:raw/1\"",
+    Exported = "export foreign fn shown(count : Int) : String =\n    \"ern_rt:shown/1\"",
+    Tagged = made_release(Listed, [], 6),
+    WithLibrary = Tagged#release{libraries = [{"src/libs/xml/xml.ern", <<>>}
+                                              | Tagged#release.libraries]},
+    Ansi = "src/libs/ansi/ansi.ern",
+    [?assertEqual(Refused, patch_refused(Tagged, Today))
+     || {Refused, Today} <-
+            [{[], made_release(Listed ++ ["Ansi.bell : () -> String"], [], 6)},
+             {[{listings, [], [{"List.sum", "(List(Int)) -> Int"}]}],
+              made_release(Listed ++ ["List.sum : (List(Int)) -> Int"], [], 6)},
+             {[{library_listings, [{"Ansi.up", "(Int) -> String"}], []}],
+              made_release(Listed -- ["Ansi.up : (Int) -> String"], [], 6)},
+             {[{library_listings, [{"Ansi.up", "(Int) -> String"}], []}],
+              made_release([hd(Listed), "Ansi.up : (Float) -> String"], [], 6)},
+             {[{library_foreign_fns, [], [{Ansi, list_to_binary(Private)},
+                                          {Ansi, list_to_binary(Exported)}]}],
+              made_release(Listed, [Private, Exported], 6)},
+             {[{form_version, [<<"-define(FORM_VERSION, 6).">>],
+                [<<"-define(FORM_VERSION, 7).">>]}],
+              made_release(Listed, [], 7)},
+             {[{libraries, [], ["src/libs/xml/xml.ern"]}], WithLibrary}]].
+
+%% A release that lists Listed, whose one library declares ForeignFns.
+made_release(Listed, ForeignFns, FormVersion) ->
+    #release{report = iolist_to_binary(["```\n", lists:join("\n", Listed), "\n```\n"]),
+             form = iolist_to_binary(io_lib:format("-define(FORM_VERSION, ~b).\n",
+                                                   [FormVersion])),
+             protocol = <<"-define(PROTOCOL, 7).\n">>,
+             libraries = [{"src/libs/ansi/ansi.ern",
+                           iolist_to_binary(lists:join("\n\n", ForeignFns))}]}.
+
+%% The release whose files under src/libs/ Listing names, a line each, as
+%% Read reads each file.
+release(Listing, Read) ->
+    #release{report = Read("report/library.md"),
+             form = Read("src/toolchain/checker/ern_canonical.erl"),
+             protocol = Read("src/nodes/ern_carrier.erl"),
+             libraries = [{Path, Read(Path)} || Path <- string:lexemes(Listing, "\n"),
+                                                filename:extension(Path) =:= ".ern"]}.
+
+%% What keeps Today from being a patch of the release Tagged, each with what
+%% Today lost and what it gained: the libraries' modules, every other listing
+%% than a library's, the form's version and the protocol's are Tagged's. A
+%% library's listing may be new, and none is lost or changed. A library's
+%% `foreign fn` may be gone, and none is new, since a node of the earlier
+%% patch may lack the Erlang beneath it (report §8.7).
+patch_refused(Tagged, Today) ->
+    {TaggedLibraries, TaggedOthers} = listings(Tagged),
+    {TodayLibraries, TodayOthers} = listings(Today),
+    Modules = fun(#release{libraries = Libraries}) -> [Path || {Path, _} <- Libraries] end,
+    differing(libraries, Modules(Tagged), Modules(Today))
+        ++ differing(listings, TaggedOthers, TodayOthers)
+        ++ differing(library_listings, TaggedLibraries -- TodayLibraries, [])
+        ++ differing(library_foreign_fns, [], foreign_fns(Today) -- foreign_fns(Tagged))
+        ++ differing(form_version, defined(Tagged#release.form, <<"-define(FORM_VERSION,">>),
+                     defined(Today#release.form, <<"-define(FORM_VERSION,">>))
+        ++ differing(protocol_version, defined(Tagged#release.protocol, <<"-define(PROTOCOL,">>),
+                     defined(Today#release.protocol, <<"-define(PROTOCOL,">>)).
+
+differing(_, Same, Same) -> [];
+differing(What, Tagged, Today) -> [{What, Tagged -- Today, Today -- Tagged}].
+
+%% Appendix G, report §11.1: a release's listings, the libraries' and every
+%% other. A library's is named in the namespace of a module under src/libs/,
+%% whose path beneath its library's directory gives it.
+listings(#release{report = Report, libraries = Libraries}) ->
+    Prefixes = [ern_namespace:text(ern_namespace:namespace(Relative)) ++ "."
+                || {Path, _} <- Libraries,
+                   ["src", "libs", _ | Relative] <- [filename:split(filename:rootname(Path))]],
+    lists:partition(fun({Name, _}) ->
+                        lists:any(fun(Prefix) -> lists:prefix(Prefix, Name) end, Prefixes)
+                    end, listed(binary:split(Report, <<"\n">>, [global]), outside, [])).
+
+%% Report §4.7: the `foreign fn` declarations of a release's libraries, each
+%% with its module's path and as written, from its `export` to the text that
+%% names its implementation.
+foreign_fns(#release{libraries = Libraries}) ->
+    [{Path, Declaration}
+     || {Path, Text} <- Libraries,
+        {match, Declarations} <- [re:run(Text, "^(?:export\\s+)?foreign\\s+fn\\s[^\"]*\"[^\"]*\"",
+                                         [global, multiline, unicode, {capture, first, binary}])],
+        [Declaration] <- Declarations].
+
+%% The lines of a source that begin with Prefix.
+defined(Text, Prefix) ->
+    [Line || Line <- binary:split(Text, <<"\n">>, [global]),
+             binary:longest_common_prefix([Line, Prefix]) =:= byte_size(Prefix)].
 
 %% The repository's release tags, `v0.2.0`, oldest first, each with its
 %% version.
