@@ -108,7 +108,7 @@ A binding that crosses, for a lambda written in it or as a member of its group, 
 
 A node has no checker's environment of the sender's. So what the forms reference outside the unit is linked through the code table (the log's *The Report for Code with a Spawn*, *A Top-Level Binding Stays the Node's*):
 
-- a definition of another unit by its hash, to a unit that exports its function, the latest loaded of those where its reach has its values (§11.2);
+- a definition of another unit by its hash, to a unit that exports its function and where its reach has its values, the latest loaded whose initializers have run, or else the latest loaded (§11.2);
 - a type to the forms the unit that holds it keeps;
 - a binding by its identity, through its getter, to the unit that holds it, the latest loaded of those with its value;
 - a binding that no unit holds with its value, to the latest loaded of all that hold it, whose code reads it once a load gives it its value;
