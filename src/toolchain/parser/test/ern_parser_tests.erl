@@ -2796,8 +2796,9 @@ an_arrow_of_another_language_test() ->
 %% closing quote of a string, a quote meant as the string's own, has the
 %% help that writes that quote, after an interpolation, in a hole and in a
 %% pattern too; one a space stands before has the help of a call, and so
-%% has one after a raw string, whose backtick no escape writes; a clause
-%% without its `|` and an `end` keep their own
+%% has one after a raw string, whose backtick no escape writes; it stands
+%% before the help of a word and of a clause without its `|`, which a space
+%% before the token leaves as they are
 an_operand_after_a_closing_quote_test() ->
     Ended = fun(Quote) ->
                 "the string ends at the quote before it; a `" ++ Quote ++ "` in the string is"
@@ -2816,11 +2817,17 @@ an_operand_after_a_closing_quote_test() ->
                          {"match s { P(x = \"a\"b\"\") -> 1 }", Ended("\"")},
                          {"match s { x :: \"a\"b\"\" -> 1 }", Ended("\"")},
                          {"\"a\" b", Call}, {"`a`b", Call}, {"f(\"a\")b", Call},
-                         {"\"the \"end\" of\"",
+                         {"\"the \"end\" of\"", Ended("\"")},
+                         {"\"a \"div\" b\"", Ended("\"")}, {"\"a \"orelse\" b\"", Ended("\"")},
+                         {"\"an \"import Foo\" b\"", Ended("\"")},
+                         {"{ 'an 'open Foo' b' }", Ended("'")},
+                         {"match s { 1 -> \"a\"\"b\" -> 2 }", Ended("\"")},
+                         {"\"the \" end",
                           "there is no `end`: a `match`, a `receive` and a block end at `}`"},
                          {"match s { \"a\" b -> 1 }", undefined}]],
+    ?assertEqual(Ended("\""), element(2, refusal_and_help("let s = \"an \"import Foo\" b\""))),
     ?assertMatch("clauses are separated by" ++ _,
-                 element(2, expression_refusal_and_help("match s { 1 -> \"a\"\"b\" -> 2 }"))).
+                 element(2, expression_refusal_and_help("match s { 1 -> \"a\" \"b\" -> 2 }"))).
 
 %% report §11.5, §5.2: an `=` after a function call's argument is answered
 %% by the help that an argument is given by its position

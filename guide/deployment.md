@@ -363,7 +363,7 @@ A definition's hash covers the hashes of the definitions it uses, so a fix to on
 
 Nodes on two floors never connect (section 2.2). A fleet moves to a new minor or major release of `ern`, or a new major release of OTP, in one of two ways. Either every node is stopped and started again on the new floor, or a second fleet starts beside the first, with directories of its own. Finds and placements then go to the second fleet, and the first fleet is stopped once nothing needs it.
 
-Where `ern build` writes a new build into the directory that holds the running node's `.erc`, the build reaches the node at its next start and not before. Code reaches a running node from disk through `Code.load` (the language guide's §8.4), or through `:load` at a shell attached to the node. `:load` takes the node's own compiled form where the node's load path holds one (section 6.2). Put each build in a directory of its own, outside every other build's root, and point the service manager's unit at the one meant. A node started from its program's root does not start where a build root lies beneath it (section 1.3).
+Where `ern build` writes a new build into the directory that holds the running node's `.erc`, the build reaches the node at its next start and not before. Code reaches a running node from disk through `Code.load` (the language guide's §8.4), or through `:load` at a shell attached to the node. `:load` takes the node's own compiled form where the node's load path holds one (section 6.2). Put each build in a directory of its own, outside every other build's root, and point the service manager's unit at the one meant. A node does not start where a build root lies beneath its program's root (section 1.3).
 
 ### 6.2 A fix from a shell
 

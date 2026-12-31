@@ -49,7 +49,7 @@ A `Char`, an `Int`, a `Float`, a `Bool` or a `Path` stands bare in its hole: `"\
 
 A string is written between double quotes, and between single quotes in two places:
 
-- in a hole: `"fields: \{String.join(fields, ', ')}"`;
+- in a hole of a string between double quotes: `"fields: \{String.join(fields, ', ')}"`;
 - where it holds a `"` and no `'`: `'say "hi"'`, not `"say \"hi\""`.
 
 A block, a `match`, a `receive` or an interpolation is bound by a `let` before the string whose hole reads it, and so is a value too long for its line. Any other `let` read once, in a hole, is written in the hole, unless its name says what its expression does not:

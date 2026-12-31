@@ -40,7 +40,7 @@ A process replaces its own code by a message of its type that carries the new lo
 
 The guide's §6 builds these, and its §10 says what else an Erlang programmer finds in place of OTP's parts.
 
-### Where are ETS, tracing, `observer`, `global`, `pg`, back pressure and releases?
+### Where are ETS, tracing, `observer`, `global`, `pg`, `logger`, back pressure and releases?
 
 A table is the library `Ets`, the host's table with Ernest types on it, owned by the process that made it and read and written by every process of its node (report Appendix G.1). There is no tracing and no `observer`. A shell attached to a node is the operator's window: its inputs run on the node, and `:processes` lists each process there by its spawn site and what it does (the deployment guide's §5). A `foreign fn` declared at an attached prompt reaches any function of the host on the node, the host's tracer too, and nothing in Ernest vouches for what the `foreign fn` does there.
 

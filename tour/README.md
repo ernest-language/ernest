@@ -125,7 +125,7 @@ Every program and every shell runs as a node, and one started with a configurati
 
 A node accepts a connection only from a listed key, and nothing else is set up. Two nodes are two configuration files, each naming the other, with no cluster to join and no shared secret. That is *Why Ernest*'s claim *Distribution needs no trusted network*.
 
-In two more terminals, run `ern run --config-dir foo` in one and `ern run --config-dir bar` in the other. Each says where it listens, `listening on 127.0.0.1:8655` for `foo`, and waits. `foo` and `bar` are *bare nodes*, started with no program: they read none of the files in the directory, hold none of the counter's code and wait for work. Then `:quit` the shell of chapter 1 and start it again in your directory as a node:
+In two more terminals, run `ern run --config-dir foo` in one and `ern run --config-dir bar` in the other. Each says where it listens, `listening on 127.0.0.1:8655` for `foo`, and waits. `foo` and `bar` are *bare nodes*, started with no program: they read none of the files in your directory, hold none of the counter's code and wait for work. Then `:quit` the shell of chapter 1 and start it again in your directory as a node:
 
 ```console
 $ ern shell --config-dir a

@@ -848,7 +848,8 @@ user_text_package_manager_test() ->
 %% docs/reviews/release.md, of CHANGES.md: a release's note says what the release
 %% is and where each change is read. Below its title it names no date but
 %% in a release's heading, no log entry, no review and no step of the plan;
-%% each change line ends at a section of the report or a file of the guide.
+%% each change line ends at a section of the report, a file of the guide or
+%% the README.
 %% Written with the rule, when it found one line naming neither (the log's
 %% *Holding the Release Cleanup*)
 changes_note_test() ->
@@ -862,7 +863,8 @@ changes_note_test() ->
     ?assertEqual([], [Number || {Number, Line} <- Prose,
                                 re:run(Line, Refused, [unicode]) =/= nomatch]),
     ?assertEqual([], [Number || {Number, <<"- ", _/binary>> = Line} <- Prose,
-                                re:run(Line, ": .*(§|Appendix |`guide/)", [unicode]) =:= nomatch]).
+                                re:run(Line, ": .*(§|Appendix |`guide/|`README.md`)", [unicode])
+                                    =:= nomatch]).
 
 %% The third line of a file of the report, naming Version.
 report_version(Version) ->

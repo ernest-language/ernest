@@ -8221,13 +8221,13 @@ equal_float(_Value) ->
 %% String, Differing the type expected there and the one found, which
 %% writes a string literal of one character as the character, where the
 %% node of Rule, or the operand of the String, holds one (character_help/3,
-%% lambda_character_help/1); undefined for any other.
+%% lambda_character_help/3); undefined for any other.
 literal_help({named, Rule, _Named}, Differing, Env) ->
     literal_help(Rule, Differing, Env);
 literal_help({annotated, Rule, _Annotated}, Differing, Env) ->
     literal_help(Rule, Differing, Env);
-literal_help({written, _Rule, #e_lambda{} = Lambda, _Type}, {?CHAR, ?STRING}, _Env) ->
-    lambda_character_help(Lambda);
+literal_help({written, _Rule, #e_lambda{} = Lambda, Type}, {?CHAR, ?STRING}, Env) ->
+    lambda_character_help(Lambda, Type, Env);
 literal_help({written, _Rule, Node, Type}, {?CHAR, ?STRING}, Env) ->
     character_help(Node, Type, Env);
 literal_help({written, _Rule, Node, Type}, {?STRING, ?CHAR}, Env) ->
@@ -8239,22 +8239,32 @@ literal_help({operands, _Rule, {Left, Type}, _Right}, {?STRING, ?CHAR}, Env) ->
 literal_help(_Rule, _Differing, _Env) ->
     undefined.
 
-%% The help that writes the first string literal of one character in a
-%% lambda as the character; undefined where it holds none.
-lambda_character_help(Lambda) ->
-    case lists:sort(ern_ast:walk(fun one_character/2, Lambda, [])) of
-        [{_Span, Char, Around} | _] -> character_written(Char, Around);
-        [] -> undefined
-    end.
+%% The help that writes as the character the first string literal of one
+%% character that meets a parameter of a lambda of which Expected, the type
+%% expected of the lambda, wants a Char; undefined where none does. Any
+%% other literal of the lambda may be right as it is, as one that it prints
+%% or joins.
+lambda_character_help(#e_lambda{params = Params, body = Body}, Expected,
+                      #env{type_state = TypeState} = Env) ->
+    {tfn, Types, _, _} = ern_types:resolve(Expected, TypeState),
+    Names = [Name || {#param{pattern = #p_var{name = Name}}, Type} <- lists:zip(Params, Types),
+                     ern_types:resolve(Type, TypeState) =:= ?CHAR],
+    Met = ern_ast:walk(fun(Node, Acc) -> met(Node, Names) ++ Acc end, Body, []),
+    InOrder = lists:sort([{start_of(ern_ast:span(Node)), Node} || Node <- Met]),
+    first_character_help([{Node, ?CHAR} || {_, Node} <- InOrder], Env).
 
-one_character(#e_literal{span = Span, kind = string, value = <<Char/utf8>>, around = Around},
-              Acc) ->
-    [{Span, Char, Around} | Acc];
-one_character(#p_literal{span = Span, kind = string, value = <<Char/utf8>>, around = Around},
-              Acc) ->
-    [{Span, Char, Around} | Acc];
-one_character(_Node, Acc) ->
-    Acc.
+%% What a variable of Names meets at a node: the other operand of an
+%% operator, but of `<>`, which joins no Char, and the patterns of a `match`
+%% on it.
+met(#e_binop{operator = Operator, left = Left, right = Right}, Names) when Operator =/= '<>' ->
+    [Right || is_named(Left, Names)] ++ [Left || is_named(Right, Names)];
+met(#e_match{scrutinee = Scrutinee, clauses = Clauses}, Names) ->
+    [Pattern || is_named(Scrutinee, Names), #clause{pattern = Pattern} <- Clauses];
+met(_Node, _Names) ->
+    [].
+
+is_named(#e_var{namespace = [], name = Name}, Names) -> lists:member(Name, Names);
+is_named(_Expr, _Names) -> false.
 
 %% The help that writes a string literal of one character as the character,
 %% where Node, an expression or a pattern, is one and a Char is expected of
@@ -8268,11 +8278,16 @@ character_help(Node, Expected, #env{type_state = TypeState} = Env) ->
             character_written(Char, Around);
         {_, Resolved} ->
             {Parts, Env1} = parts(Node, Resolved, Env),
-            Helps = [character_help(Part, Type, Env1) || {Part, Type} <- Parts],
-            case [Help || Help <- Helps, Help =/= undefined] of
-                [Help | _] -> Help;
-                [] -> undefined
-            end
+            first_character_help(Parts, Env1)
+    end.
+
+%% The help of the first that has one of Nodes, each with the type expected
+%% of it.
+first_character_help(Nodes, Env) ->
+    Helps = [character_help(Node, Type, Env) || {Node, Type} <- Nodes],
+    case [Help || Help <- Helps, Help =/= undefined] of
+        [Help | _] -> Help;
+        [] -> undefined
     end.
 
 character_written(Char, Around) ->
@@ -12101,7 +12116,7 @@ named_help("name", ['Process', self], _Env) ->
 named_help("name", ['Clock', time], _Env) ->
     "Clock has no time: `Clock.now()` is the time in milliseconds";
 named_help("name", [exit], Env) ->
-    "a process ends as its function returns; `kill(address)` ends another, and `"
+    "a process ends as its function returns; `kill(process)` ends another, and `"
         ++ library_code('Os', exit, Env) ++ "(status)` the program";
 named_help("name", [spawn_link], Env) ->
     "`" ++ library_code('Process', spawnOwned, Env) ++ "` starts a process that is killed when"

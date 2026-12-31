@@ -3486,20 +3486,23 @@ module_function_help() ->
     "a module's function is written with `.`, as `List.map`".
 
 %% Report §11.5: the help of the first of Tokens after Expr, which stands
-%% where Place says, by the name it follows, its expression's last operand,
+%% where Place says: that of a string ended before its text did, before any
+%% word's; then by the name it follows, its expression's last operand,
 %% or a call of `case`; and otherwise by the token itself.
 named_help(Place, Expr, [Token | Rest]) ->
     Last = last_operand(Expr),
-    case name_before(Last) of
-        'case' ->
+    case {ended_string_help(Last, Token), name_before(Last)} of
+        {undefined, 'case'} ->
             "a `match` is written `match x { 1 -> a | _ -> b }`";
-        none ->
+        {undefined, none} ->
             token_help(Place, Last, Token, Rest);
-        Name ->
+        {undefined, Name} ->
             case ern_ast:word_help(Name) of
                 undefined -> token_help(Place, Last, Token, Rest);
                 Help -> Help
-            end
+            end;
+        {Help, _} ->
+            Help
     end.
 
 name_before(#e_var{namespace = [], name = Name}) -> Name;
@@ -3523,9 +3526,8 @@ last_operand(Expr) -> Expr.
 %% before a type name, or the type name after it, a `use` where none may
 %% stand; then, after a clause's body, a token that begins a pattern that
 %% `or`, `when` or `->` follows, which begins the next clause without its
-%% `|` (§5.9); a name or a literal straight after a string's closing quote
-%% (ended_string_help/2); and any other after an expression, a call written
-%% without its parentheses.
+%% `|` (§5.9); and any other after an expression, a call written without its
+%% parentheses.
 token_help(_Place, #e_var{namespace = [], name = use}, {ident, _, _}, _Rest) ->
     callback_help();
 token_help(_Place, _Expr, {ident, _, Name}, _Rest) when Name =:= 'andalso'; Name =:= 'orelse' ->
@@ -3545,30 +3547,25 @@ token_help(_Place, _Expr, {ident, _, Name}, [{typename, _, _} | _])
     no_module_word_help(Name);
 token_help(declaration, _Expr, {ident, _, pub}, Rest) ->
     pub_help(Rest);
-token_help(declaration, Expr, {ident, _, alias} = Token, Rest) ->
+token_help(declaration, _Expr, {ident, _, alias} = Token, Rest) ->
     case alias_help(Rest) of
-        undefined -> operand_help(declaration, Expr, [Token | Rest]);
+        undefined -> operand_help(declaration, [Token | Rest]);
         Help -> Help
     end;
 token_help(_Place, _Expr, {ident, _, use}, [{typename, _, _} | _]) ->
     misplaced_use;
 token_help(_Place, #e_var{namespace = [], name = use}, {typename, _, _}, _Rest) ->
     misplaced_use;
-token_help(Place, Expr, Token, Rest) ->
-    operand_help(Place, Expr, [Token | Rest]).
+token_help(Place, _Expr, Token, Rest) ->
+    operand_help(Place, [Token | Rest]).
 
-%% The help of the first of Tokens after an expression at Place, whose last
-%% operand is Expr, where no word stands: the next clause's, an ended
-%% string's, a call's, or an index's.
-operand_help(Place, Expr, [Token | _] = Tokens) ->
+%% The help of the first of Tokens after an expression at Place, where no
+%% word stands: the next clause's, a call's, or an index's.
+operand_help(Place, [Token | _] = Tokens) ->
     IsLaterClause = Place =:= clause_body andalso is_clause_start(Tokens),
     case {IsLaterClause, is_operand(Token)} of
         {true, _} -> clauses_help();
-        {false, true} ->
-            case ended_string_help(Expr, Token) of
-                undefined -> "a call is written `f(x)`, and statements are separated by `;`";
-                Help -> Help
-            end;
+        {false, true} -> "a call is written `f(x)`, and statements are separated by `;`";
         {false, false} when element(1, Token) =:= '[' ->
             %% report §11.5, Appendix E.2: another language's index
             "a list's element is taken with `List.get(list, index)`, and statements are"

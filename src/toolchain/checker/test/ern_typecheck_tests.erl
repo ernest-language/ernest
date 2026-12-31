@@ -7890,8 +7890,11 @@ one_character_string_help_test() ->
                    "fn f(c : Char) : Bool = 'ab' == c\n"]].
 
 %% report §11.5: a mismatch at a lambda, where a Char is expected and a
-%% String is found, has the help that writes the first string literal of one
-%% character in it as a character, a space as `$\s`; one that holds none, one
+%% String is found, has the help that writes as a character the first string
+%% literal of one character that meets a parameter a Char is expected of, as
+%% an operator's other operand on either side or as a pattern of a `match`
+%% on it, a space as `$\s`; one whose parameter meets none, though it prints,
+%% joins or gives one to a call, one whose result is to be the Char, one
 %% whose types differ the other way, and one at a call, whose argument may be
 %% right as it is, has not
 held_one_character_string_help_test() ->
@@ -7906,13 +7909,23 @@ held_one_character_string_help_test() ->
              {Filter("fn(c) = c >= '0' && c <= '9'"), "$0"},
              {Filter("fn(c) : Bool = c == 'a'"), "$a"},
              {Filter("fn(c) = match c { '/' -> true | _ -> false }"), "$/"},
-             {Filter("fn(c) = List.contains(['ab', 'b'], c)"), "$b"},
-             {"fn f(cs : List(Char)) : List(Char) = cs |> List.filter(fn(c) = 'a' == c)\n", "$a"}]],
+             {Filter("fn(c) = match c { 'ab' -> true | '/' or 'b' -> true | _ -> false }"), "$/"},
+             {Filter("fn(c) = match c { 'ab' -> c == 'a' | 'b' -> true | _ -> false }"), "$a"},
+             {Filter("fn(c) = { Io.println('x'); c == 'a' }"), "$a"},
+             {Filter("fn(c) = 'x' <> c == 'y' || c == 'a'"), "$a"},
+             {"fn f(cs : List(Char)) : List(Char) = cs |> List.filter(fn(c) = 'a' == c)\n", "$a"},
+             {"fn g(test : (String, Char) -> Bool) : Bool = test('a', $b)\n"
+              "fn f() : Bool = g(fn(s, c) = s == 'a' && c == 'b')\n", "$b"}]],
     [?assertEqual({Source, Help}, {Source, element(2, refusal_and_help(Source))})
      || {Source, Help} <-
             [{Filter("fn(c) = c == 'ab'"), "the types differ at Char and String"},
+             {Filter("fn(c) = c <> 'a' == 'b'"), "the types differ at Char and String"},
+             {Filter("fn(c) = String.contains('a', c)"), "the types differ at Char and String"},
              {Filter("{ let a = 'a'; fn(c) = c == a }"), "the types differ at Char and String"},
              {Filter("{ let isA = fn(c) = c == 'a'; isA }"), "the types differ at Char and String"},
+             {"fn f(xs : List(String)) : List(Char) ="
+              " List.map(xs, fn(s) = if s == 'a' then 'b' else 'c')\n",
+              "the types differ at Char and String"},
              {"fn f(xs : List(String)) : List(String) = List.map(xs, fn(c : Char) = 'x')\n",
               "the types differ at String and Char"},
              {"fn f(text : String) : List(Char) = String.split(text, ',')\n",
@@ -11488,7 +11501,7 @@ names_of_other_languages_test() ->
              {"Process.self()",
               "a process's own address is `self()`, and the process itself `Process.current()`"},
              {"exit(a)",
-              "a process ends as its function returns; `kill(address)` ends another, and"
+              "a process ends as its function returns; `kill(process)` ends another, and"
               " `Os.exit(status)` the program"},
              {"spawn_link(a)",
               "`Process.spawnOwned` starts a process that is killed when its caller dies, and"

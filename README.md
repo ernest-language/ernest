@@ -33,7 +33,7 @@ export fn count(total : Int) : Unit receiving CounterMsg =
     }
 ```
 
-A `Reply(Int)` carries one answer, an `Int`, back to the process that asked, and `answer` sends it. And a shell talking to a bare node `foo`, which holds only Ernest's standard library. [*Installing*](#installing) names the four commands that make the two:
+A `Reply(Int)` carries one answer, an `Int`, back to the process that asked, and `answer` sends it. And a shell talking to a bare node `foo`, which holds only Ernest's standard library. [*Installing*](#installing) names the forms of `ern` that make and start the two nodes:
 
 ```console
 $ ern shell --config-dir a
