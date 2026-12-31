@@ -409,7 +409,9 @@ How a fleet moves to a new release depends on which number steps, since two node
 | a minor or a major of `ern`, `1.0.1` to `1.1.0` | the whole fleet |
 | a new major release of OTP | the whole fleet |
 
-The program is built again at every step of `ern`, a patch among them, since `ern run` refuses a `.erc` that another release compiled (report §11). Its source needs a change where the major number steps, and the note of that release says which.
+The program is built again at every step of `ern`, a patch among them, since `ern run` refuses a `.erc` that another release compiled (report §11.2). Its source may need a change where the major number steps, and the note of that release says which.
+
+Install no release over the one that a running node was started from. A node reads parts of its installation as it first needs them, the compiler among them, so it could go on with parts of both. Stop the machine's nodes before the installation is replaced, or install the new release under a prefix of its own, `make install PREFIX=/opt/ern-1.0.1`, and start each node from there.
 
 A whole fleet moves in one of two ways. Either every node is stopped and started again on the new floor, or a second fleet starts beside the first, with directories of its own. Finds and placements then go to the second fleet, and the first fleet is stopped once nothing needs it.
 

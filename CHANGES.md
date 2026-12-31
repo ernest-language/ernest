@@ -23,18 +23,18 @@ What changed:
 
 ### The compiler and the shell
 
-- What `:doc` and `:browse` list of a namespace ending with the `:load` of its own module, `:load Greet puts it in scope`, where the session has loaded `Greet.Loud` and not `Greet`: §11.2.
+- What `:doc` and `:browse` list of a namespace ending with the `:load` of its own module, `:load Greet puts it in scope`, where the session has loaded `Greet.Loud` and not `Greet`. The first `Shift-Tab` on such a namespace shows that line, where it showed nothing: §11.2.
 - A help where a lambda fits with its last parameter moved first, as a fold's step written in Erlang's order does, the element first: ``the lambda fits with its last parameter moved first, `fn(below, row)` ``. A refusal for `a type that would contain itself` has it too: §11.5.
 - A value given by a path in an update, as in `Outer(..outer, inner.name = n)`, having the help it has where its field is given plainly, `Int.toString(n)`. The help wrote a name that no program can write, `Int.toString($value3)`: §11.5.
 - A refusal that names one of an annotation's type variables naming the first one in the annotation, in every run. It could name `a` in one run and `b` in the next: §11.5.
-- A help that writes a parameter's pattern writes a constructor's name as the source does, `Shape.Point(=x)` under `use Geo.Shape`, where it wrote `Geo.Shape.Point(=x)`: §11.5.
+- The help to annotate a parameter that is a pattern writing a constructor's name as the source does, ``annotate the parameter, `Shape.Box(x) : ...` `` under `use Geo.Shape`. It wrote `Geo.Shape.Box(x)`: §11.5.
 - The help for an `if` without its `else` naming `else Unit`, for a branch with nothing to do: §5.8.
-- The refusal of a dependency on the load path that another build of `ern` wrote ending `; ern build of its source compiles Leaf again`. It ended `; ern build compiles Leaf again`, and the `ern build` that wrote it, run again, was refused again: §11.
+- The refusal of a dependency on the load path that another build of `ern` wrote ending `; ern build of its source compiles Leaf again`. It ended `; ern build compiles Leaf again`, and `ern build` of the program, run again as it said, was refused again: §11.
 
 ### The guides
 
 - Which form writes the bytes of a text, `String.toUtf8("hi")` for a text alone and a `utf8` segment in a pattern or beside other segments. An `if` whose branch is an interpolation is bound before the string whose hole reads it: `guide/style.md`.
-- When a `let` read once stays out of the hole: where the string fits its line with the names and not with the values. `guide/style.md`.
+- When a `let` read once stays out of the hole: where the string fits its line with the names and not with the values: `guide/style.md`.
 - `else Unit`, for an `if` that has nothing to do in its other case: `guide/language.md`, section 2.7.
 - `KillMode=mixed` in the unit for systemd, so that a stop signals the node alone and a subscriber can end the programs it started: `guide/deployment.md`, section 1.5.
 - What a version number promises of a program's source and of its nodes, and why two nodes need the same minor release: `guide/faq.md`.
