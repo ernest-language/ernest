@@ -370,13 +370,13 @@ fn sentenceList(words : List(String)) : String =
 // stands as it is, which `ern install` with no argument says, and either
 // job where its change stands.
 fn unbuilt(place : Place, name : String) : String = {
-    let package = named(place, name);
+    let package = labelOf(place, name);
     "\{package} does not build; ern uninstall \{name}, or ern install a version that does"
 }
 
 // A package of the installation by its name and the version its
 // `VERSION` holds, `epx 0.3.0`, as a line names one (`installedAs`).
-fn named(place : Place, name : String) : String =
+fn labelOf(place : Place, name : String) : String =
     match List.find(place.entries, fn(entry) = entry.name == name) {
         Some(entry) -> installedAs(place.lib, entry)
       | None -> name
@@ -462,9 +462,9 @@ fn fromDirectory(place : Place, path : String) : Either(List(String), Entering) 
         Some(clause) -> ["\{src}: \{clause}"]
       | None -> []
     };
-    let named = List.sortBy(top, fn(entry) = Path.toString(entry.path));
+    let sorted = List.sortBy(top, fn(entry) = Path.toString(entry.path));
     let copies =
-        List.map(List.filter(named, isCopiedAtTop), fn(entry) = #(entry.path, copiedAtTop(entry)));
+        List.map(List.filter(sorted, isCopiedAtTop), fn(entry) = #(entry.path, judgedAtTop(entry)));
     let uncopied = List.flatMap(copies, fn(#(_, #(uncopied, _))) = List.map(uncopied, refusalOf));
     let closed =
         List.filterMap(copies,
@@ -494,7 +494,7 @@ fn fromDirectory(place : Place, path : String) : Either(List(String), Entering) 
                            =asWritten,
                            =unpacked,
                            source = Rules.FromDirectory(directory),
-                           leftOut = List.map(List.filter(named, isLeftOut),
+                           leftOut = List.map(List.filter(sorted, isLeftOut),
                                               fn(entry) = entry.path)))
       | _ ->
             Left(refusals)
@@ -504,7 +504,7 @@ fn fromDirectory(place : Place, path : String) : Either(List(String), Entering) 
 // Report §11.9: whether the job read a `VERSION` to find it not of its
 // form: a directory, which is refused as one not of its form, or a regular
 // file the job may open. Any other is refused once, where it is copied
-// (`copied`), by its kind or with the host's reason alone.
+// (`judged`), by its kind or with the host's reason alone.
 fn isRead(entry : Fs.Entry) : Bool =
     match entry.kind {
         Fs.Directory ->
@@ -526,7 +526,7 @@ fn isRead(entry : Fs.Entry) : Bool =
 // at its top: `src`, `ebin` and `priv`, and `VERSION` and a `package.conf`
 // that is no directory, which `fromDirectory` refuses, whatever stands at
 // them, so that each is refused there where it is not what it must be
-// (`copiedAtTop`), and every other regular file whose name begins with no
+// (`judgedAtTop`), and every other regular file whose name begins with no
 // dot and that every user may read, the package's license and its notices
 // among them, but one named `build`, in any case of its letters, where the
 // installation builds the package. Any other entry there is passed over,
@@ -559,17 +559,17 @@ fn isKept(entry : Fs.Entry) : Bool =
 fn isLeftOut(entry : Fs.Entry) : Bool =
     isKept(entry) && !isCopiedAtTop(entry)
 
-// Report §11.9: an entry at the top of a package's directory copied: an
+// Report §11.9: an entry at the top of a package's directory judged: an
 // `ebin` or a `priv` that is a regular file is refused with the line a
 // `src` that is one is refused with (`topNamespace`), since each must be
-// a directory; every other entry as `copied` copies it, a link or any
+// a directory; every other entry as `judged` judges it, a link or any
 // other entry that is neither a directory nor a regular file refused.
-fn copiedAtTop(entry : Fs.Entry) : #(List(Uncopied), List(Rules.Unpacked)) =
+fn judgedAtTop(entry : Fs.Entry) : #(List(Uncopied), List(Rules.Unpacked)) =
     match #(Path.name(entry.path), entry.kind) {
         #(Some("ebin"), Fs.File) or #(Some("priv"), Fs.File) ->
             #([Uncopied("\{entry.path}: not a directory")], [])
       | _ ->
-            copied(entry, nameOf(entry.path))
+            judged(entry, nameOf(entry.path))
     }
 
 // Report §11.9: what a package's directory holds at the found entry, by its
@@ -585,7 +585,7 @@ fn copiedAtTop(entry : Fs.Entry) : #(List(Uncopied), List(Rules.Unpacked)) =
 // user may read what the job writes, a directory that not every user may
 // read and enter, which is listed all the same, and a file beneath the top
 // that not every user may read.
-fn copied(entry : Fs.Entry, segments : List(String)) : #(List(Uncopied), List(Rules.Unpacked)) =
+fn judged(entry : Fs.Entry, segments : List(String)) : #(List(Uncopied), List(Rules.Unpacked)) =
     match entry.kind {
         Fs.File when List.size(segments) > 1 && Int.bitAnd(entry.mode, 0o004) == 0 ->
             #([Closed(entry)], [])
@@ -602,10 +602,11 @@ fn copied(entry : Fs.Entry, segments : List(String)) : #(List(Uncopied), List(Ru
             let closed = if Int.bitAnd(entry.mode, 0o005) == 0o005 then [] else [Closed(entry)];
             match Fs.list(entry.path, Job.fileMs) {
                 Right(entries) -> {
-                    let named =
+                    let sorted =
                         List.sortBy(List.filter(entries, fn(one) = !isDotNamed(one.path)),
                                     fn(one) = Path.toString(one.path));
-                    let each = List.map(named, fn(one) = copied(one, segments <> nameOf(one.path)));
+                    let each =
+                        List.map(sorted, fn(one) = judged(one, segments <> nameOf(one.path)));
                     #(closed <> List.flatMap(each, fn(#(refusals, _)) = refusals),
                       Rules.Made(=segments) :: List.flatMap(each, fn(#(_, copies)) = copies))
                 }
@@ -789,7 +790,7 @@ fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
             if other == name then
                 Some("\{name} \{asWritten} does not build, and \{stays}")
             else if List.contains(reached(uses, other), name) then
-                Some("\{named(place, other)} does not build over \{name} \{asWritten}, and "
+                Some("\{labelOf(place, other)} does not build over \{name} \{asWritten}, and "
                          <> "\{stays}; ern uninstall \{other} first")
             else
                 None;
@@ -853,14 +854,14 @@ fn isSame(entry : Fs.Entry, other : Fs.Entry) : Bool =
                       | _ -> false
                     }
               | #(Fs.File, Fs.File) ->
-                    entry.size == other.size && isSameFile(entry.path, other.path)
+                    entry.size == other.size && holdsSameBytes(entry.path, other.path)
               | _ ->
                     false
             })
 
 // Whether two files hold the same bytes, read a piece at a time, so that
 // neither is held whole; false where one cannot be read.
-fn isSameFile(path : Path, other : Path) : Bool = {
+fn holdsSameBytes(path : Path, other : Path) : Bool = {
     let compared = {
         let file <- Fs.open(path, Job.fileMs);
         let otherFile <- Fs.open(other, Job.fileMs);

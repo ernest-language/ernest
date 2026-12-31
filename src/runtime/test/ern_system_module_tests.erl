@@ -96,7 +96,7 @@ os_run_refusals_test() ->
     ?assertEqual({ok, <<"Io.Denied\n">>}, os_run("\"/dev/null\"", "[]", "<<>>", "5000")),
     ?assertEqual({ok, <<"Io.Invalid(\"argument 2 holds U+0000\")\n">>},
                  os_run("\"echo\"", "[\"a\", \"a\\u{0}b\"]", "<<>>", "5000")),
-    ?assertEqual({ok, <<"Io.Invalid(\"the program a\\\\x00b holds U+0000\")\n">>},
+    ?assertEqual({ok, <<"Io.Invalid(\"the program \\\"a\\\\u{0}b\\\" holds U+0000\")\n">>},
                  os_run("\"a\\u{0}b\"", "[\"c\\u{0}d\"]", "<<>>", "5000")).
 
 %% Appendix E.23: Timeout when the time runs out first, and the program,
@@ -602,8 +602,9 @@ os_command_refusals_test() ->
                                    "Io.Invalid(\"the name of variable 1 is empty\")\n"
                                    "Io.Invalid(\"the name of variable 2 holds =\")\n"
                                    "Io.Invalid(\"the name of variable 1 holds U+0000\")\n"
-                                   "Io.Invalid(\"the value of the variable A holds U+0000\")\n"
-                                   "Io.Invalid(\"the path a\\\\x00b holds U+0000\")\n"]),
+                                   "Io.Invalid(\"the value of the variable \\\"A\\\" holds"
+                                   " U+0000\")\n"
+                                   "Io.Invalid(\"the path \\\"a\\\\u{0}b\\\" holds U+0000\")\n"]),
                  Output).
 
 %% Appendix E.23: `signal` sends the program the signal it names: one it
@@ -793,7 +794,7 @@ fs_path_with_nul_test() ->
     {ok, Output} = ern_program:run(
         "export fn main() : Unit =\n"
         "    Io.println(Io.show(Fs.read(Path(\"a\\u{0}b\"), 1000)))\n"),
-    ?assertEqual(<<"Left(Io.Invalid(\"the path a\\\\x00b holds U+0000\"))\n">>, Output).
+    ?assertEqual(<<"Left(Io.Invalid(\"the path \\\"a\\\\u{0}b\\\" holds U+0000\"))\n">>, Output).
 
 %% Appendix E.17, E.1: a path with a name longer than the host holds, 256
 %% bytes where Linux holds 255, or longer as a whole than the host holds,
@@ -1004,8 +1005,11 @@ read_and_closed(Listen) ->
 %% alone. So does an IPv6 address in `fe80::/10`, a link-local one,
 %% `fe80::1` and `febf::1` at the two ends of the range, which each host
 %% system refused in its own way, `connectTls` with `Left(Other(text))`. So
-%% does one that holds a character outside U+0021 to U+007E. The text writes
-%% the host as a literal, and says what is wrong with it.
+%% does one that holds a character outside U+0021 to U+007E.
+%%
+%% The text writes the host as a literal, and says what is wrong with it;
+%% one that holds `/` or `@`, a URL that may hold a password, it does not
+%% write (E.1).
 %%
 %% No request reaches TCP's process, so neither TLS form reads a
 %% file, and a connect given no time answers `Left(Timeout)` first. An
@@ -1018,9 +1022,11 @@ tcp_host_read_as_ip_address_test() ->
     Forms = [{Form, Flaw}
              || {Flaw, Forms}
                     <- [{"is not an address written in four numbers",
-                         ["127.1", "2130706433", "0", "+127.0.0.1", "127.0.0.+1"]},
+                         ["127.1", "2130706433", "0"]},
+                        {"holds +; write the address without it", ["+127.0.0.1", "127.0.0.+1"]},
+                        {"has a number in hexadecimal", ["0x7f.0.0.1", "0X7F000001"]},
                         {"has a number with a leading zero",
-                         ["0177.0.0.1", "0x7f.0.0.1", "127.0.0.010", "192.0.2.08"]},
+                         ["0177.0.0.1", "127.0.0.010", "192.0.2.08"]},
                         {"holds %; write an address without its zone",
                          ["fe80::1%eth0", "::1%1", "::ffff:127.0.0.1%1", "2001:db8::1%0",
                           "127.0.0.1%1"]},
@@ -1035,7 +1041,9 @@ tcp_host_read_as_ip_address_test() ->
                         {"holds U+007F", ["\\u{7F}"]},
                         {"holds U+00E4; write the name in its ASCII form, as xn--rksmrgs-5wao1o.se"
                          " is",
-                         ["r\\u{E4}ksm\\u{F6}rg\\u{E5}s.se"]}],
+                         ["r\\u{E4}ksm\\u{F6}rg\\u{E5}s.se"]},
+                        {url, ["https://user:password@example.org", "user:password@example.org",
+                               "https://example.org"]}],
                 Form <- Forms],
     Onward = ["127.0.0.1", "::1", "localhost", "1e3", "a.0x1", "example.com", ".", "", "fec0::1"],
     Texts = fun(Hosts) -> ["[\"", lists:join("\", \"", Hosts), "\"]"] end,
@@ -1083,12 +1091,16 @@ tcp_host_read_as_ip_address_test() ->
                "    }\n"
                "  | Left(error) -> Io.println(Io.show(error))\n"
                "}\n"]),
+          Refusal = fun(_, url) ->
+                            "the host is written as a URL; give its name alone";
+                       (Written, Flaw) ->
+                            ["the host \\\"", string:replace(Written, "\\", "\\\\"), "\\\" ", Flaw]
+                    end,
           Invalid = fun(Form, Flaw) ->
                         Written = string:replace(Form, "\\u{E4}ksm\\u{F6}rg\\u{E5}", "äksmörgå"),
                         ["\"", Written, "\"",
-                         lists:duplicate(4, [" Io.Invalid(\"the host \\\"",
-                                             string:replace(Written, "\\", "\\\\"), "\\\" ", Flaw,
-                                             "\")"]), "\n"]
+                         lists:duplicate(4, [" Io.Invalid(\"", Refusal(Written, Flaw), "\")"]),
+                         "\n"]
                     end,
           ?assertEqual(unicode:characters_to_binary([[Invalid(Form, Flaw) || {Form, Flaw} <- Forms],
                                          "Io.Timeout Io.Timeout\n",

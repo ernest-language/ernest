@@ -348,9 +348,10 @@ fn padding(text : String, count : Int, pad : String) : String = {
 /// // => "ababab"
 /// ```
 export fn repeat(text : String, count : Int) : String =
-    copied(text, Int.max(count, 0))
+    if isEmpty(text) then "" else copied(text, Int.max(count, 0))
 
-// Raises on a count below 0, which `repeat` makes 0.
+// Raises on a count below 0, which `repeat` makes 0, and on a count past the
+// host's limit, whatever the text.
 foreign fn copied(text : String, count : Int) : String =
     "binary:copy/2"
 

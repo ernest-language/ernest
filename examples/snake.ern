@@ -295,9 +295,8 @@ fn taken(world : World, point : Point) : Bool =
 // the board's top row away.
 fn render(world : World) : String = {
     let rows = List.map(List.range(0, world.height - 1), fn(y) = row(world, y));
-    let grid = String.join(rows, "\n");
     let statusLine = String.slice(status(world.players, world.tick), 0, world.width);
-    "\{Ansi.clearScreen}\{grid}\n\{statusLine}\n"
+    "\{Ansi.clearScreen}\{String.join(rows, '\n')}\n\{statusLine}\n"
 }
 
 // A row of the board, a character for each of its cells.

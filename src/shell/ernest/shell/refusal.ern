@@ -70,7 +70,7 @@ export fn isBidirectionalOrSeparator(char : Char) : Bool =
 fn hexByte(byte : Int) : String =
     match Bytes.fromList([byte]) {
         Some(bytes) -> "\\x\{String.toAsciiUpper(Bytes.toHex(bytes))}"
-      | None -> fault("a byte of UTF-8 is no octet")
+      | None -> fault("a byte of UTF-8 is an octet")
     }
 
 //

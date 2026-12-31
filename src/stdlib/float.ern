@@ -181,7 +181,8 @@ export foreign fn toString(float : Float) : String =
 ///
 /// since 1.0.0
 export fn toStringDecimals(float : Float, count : Int) : String = {
-    // No Float has a digit other than 0 past the 1074th after the point.
+    // No Float has a digit other than 0 past the 1074th after the point. A
+    // count below 0 has no power of ten, and is scaled as 0 is.
     let exactCount = Int.min(count, 1074);
     let scale = Option.withDefault(Int.pow(10, exactCount), 1);
     let scaled = scaledBy(float, scale);
@@ -206,14 +207,14 @@ fn scaledBy(float : Float, scale : Int) : Int =
         <<_:size(1), exponent:size(11), fraction:size(52)>> -> {
             let mantissa = if exponent == 0 then fraction else fraction + 0x10000000000000;
             let power = Int.max(exponent, 1) - 1075;
-            halved(Int.shiftLeft(mantissa * scale, power), -power)
+            shiftedToNearest(Int.shiftLeft(mantissa * scale, power), -power)
         }
       | _ ->
             fault("a Float has 64 bits")
     }
 
 // `int` divided by two `count` times, to the nearest, a tie to the even one.
-fn halved(int : Int, count : Int) : Int = {
+fn shiftedToNearest(int : Int, count : Int) : Int = {
     let below = Int.shiftRight(int, count);
     let rest = int - Int.shiftLeft(below, count);
     match compare(rest * 2, Int.shiftLeft(1, count)) {

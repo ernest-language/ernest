@@ -3885,9 +3885,10 @@ after_declarations(Inputs, Steps) ->
         {16, 74}).
 
 %% report §5.6, §11.2: after the `.` of a path in a record update, `Tab`
-%% lists the fields of the type the path has reached; written after the code
+%% lists the fields of the type the path has reached, and completes one,
+%% after `:type` too. A regression test for `:type`, where none completed
 path_completion_test_() ->
-    ern_harness:counted_test({waits, 7}, fun path_completion/0).
+    ern_harness:counted_test({waits, 8}, fun path_completion/0).
 
 path_completion() ->
     Bytes = after_declarations([{"type Stats = Stats(indexed : Int, hits : Int)", "type Stats"},
@@ -3895,7 +3896,9 @@ path_completion() ->
                                 {"let pool = Pool(name = \"p\", stats = Stats(indexed = 0,"
                                  " hits = 0))", "pool : Pool"}],
                                [{send, hex("Pool(..pool, stats.") ++ "09" ++ "09"},
-                                {expect, "indexed : Int"}]),
+                                {expect, "indexed : Int"},
+                                {send, "15" ++ hex(":type Pool(..pool, stats.hi") ++ "09"},
+                                {expect, "stats.hits"}]),
     has(Bytes, <<"indexed : Int">>),
     has(Bytes, <<"hits : Int">>).
 
@@ -5657,9 +5660,7 @@ slot_in_a_blocks_let_test() ->
 
 %% report §11.2, §2.5: inside a hole that is open, one in a hole of a
 %% string among them, the parser says what may stand there as it says it
-%% outside a string; past the hole, in the string's text and in a hole that
-%% the string's end or a comment cuts short, what an input that reads as
-%% nothing has. A regression test: a line that stops in a hole does not
+%% outside a string. A regression test: a line that stops in a hole does not
 %% lex, so `Tab` listed values wherever the cursor stood in it.
 slot_in_a_hole_test() ->
     Slot = fun(Text) -> ern_shell:slot(iolist_to_binary(Text)) end,
@@ -5669,10 +5670,20 @@ slot_in_a_hole_test() ->
                  "\"\\{f('a \\{", "{ let s = \"b\"; f(\"a \\{x + g('\\{y} \\{"],
         Text <- ["", "1 + ", "f(x, ", "fn(x : ", "match y { ", "{ let x : ", "'a' <> "]],
     ?assertNotEqual(Expression, Slot("\"\\{fn(x : ")),
-    ?assertNotEqual(Expression, Slot("\"\\{match y { ")),
-    [?assertEqual({Text, Expression}, {Text, Slot(Text)})
-     || Text <- ["\"a \\{x} fn(x : ", "\"a \\{fn(x : \"", "\"a \\{x // fn(x : ", "\"\\{} fn(x : ",
-                 "\"a \\{x\" <> f(fn(x : "]].
+    ?assertNotEqual(Expression, Slot("\"\\{match y { ")).
+
+%% report §11.2, §2.2, §2.5: no name stands in a string's text, past a hole
+%% of it too, in a raw string's, in a comment or after a `$`, and one stands
+%% after each of them. A regression test: `Tab` listed values there.
+no_slot_in_a_literal_test() ->
+    Slot = fun(Text) -> ern_shell:slot(iolist_to_binary(Text)) end,
+    [?assertEqual({Text, 'Nothing'}, {Text, Slot(Text)})
+     || Text <- ["\"", "\"the ", "'the ", "\"a \\", "f(1, \"a \\{x} fn(x : ", "`the ", "`a\nthe ",
+                 "\"\\{f('the ", "\"\\{f(`the ", "\"\\{x // ", "// the ", "1 + // the ", "/// the ",
+                 "/* the ", "/* a */ /* the ", "[$", "[$\\", "\"\\{f($"]],
+    [?assertEqual({Text, 'Expression'}, {Text, Slot(Text)})
+     || Text <- ["\"the\" <> ", "'the' <> ", "`the` <> ", "// the\n", "/* the */ ", "[$a, ",
+                 "[$', ", "[$`, ", "[$\\s, ", "\"\\{f('the', "]].
 
 %% report §11.2: the parser says when more input could finish what was
 %% typed, and the shell asks it for each reading it would try
@@ -10017,7 +10028,15 @@ signatures() ->
     ?assertEqual(ern_shell:signature(<<"String.join([], ">>),
                  ern_shell:signature(<<"\"\\{String.join(['\\{List.map([1], f)}'], ">>)),
     [?assertEqual({Before, 'None'}, {Before, ern_shell:signature(Before)})
-     || Before <- [<<"\"\\{x} List.map([1], ">>, <<"\"\\{List.map([1], \"">>]],
+     || Before <- [<<"\"\\{x} List.map([1], ">>, <<"List.map([1], \"a\") // ">>]],
+    %% and one whose argument is a string, a character or a comment that has
+    %% not ended. A regression test: the lexer refused the text, so no call
+    %% was found
+    [?assertEqual({Before, Outside}, {Before, ern_shell:signature(Before)})
+     || Before <- [<<"List.map([1], \"">>, <<"List.map([1], \"a, b">>, <<"List.map([1], 'a ">>,
+                   <<"List.map([1], \"\\{x} a">>, <<"List.map([1], `a\nb">>, <<"List.map([1], $">>,
+                   <<"List.map([1], \"a\\">>, <<"List.map([1], /* a">>, <<"List.map([1], // a">>,
+                   <<"\"\\{List.map([1], 'a ">>]],
     %% a callee that is no function has no signature; a regression test,
     %% where a system reference's showed its type glued to its name
     ?assertEqual('None', ern_shell:signature(<<"Map.empty(">>)),

@@ -19,7 +19,8 @@ export type Kind = Value | Type | Constructor | Module | Namespace
 /// answers by saying what it wanted where it stopped. Each admits its
 /// own kinds of name, which is what a completion is filtered by.
 /// `UseTarget` is a `use`'s target, whose names are its own: a module,
-/// which it takes whole.
+/// which it takes whole. `Nothing` is a string's text, a comment, or what
+/// follows a `$`, where no name stands.
 ///
 /// `Anything` and `Modules` are the shell's, for a command's argument, whose
 /// names the command has chosen already; `Modules` is `:browse`'s,
@@ -31,6 +32,7 @@ export type Slot =
   | UseTarget
   | Pattern
   | Declaration
+  | Nothing
   | Fields(List(Name))
   | Anything
   | Modules
@@ -71,32 +73,34 @@ export fn completion(line : String,
     let spaces = String.size(line) - String.size(command);
     if Command.isCommand(line) && cursor >= spaces then
         commandCompletion(command, cursor - spaces, typedWord, sourceRoot, listDirectory)
-    else {
-        let before = String.slice(line, 0, cursor - String.size(typedWord));
-        match #(slot(before), String.lastIndexOf(typedWord, ".")) {
-            #(Fields(_), Some(dot)) -> {
-                // report §5.6, §11.2: in a record update the segments before
-                // the last dot are a path's, which the parser reads, and the
-                // segment after it is the word
-                let segment = String.drop(typedWord, dot + 1);
-                let through = String.slice(line, 0, cursor - String.size(segment));
-                #(complete(segment, [], slot(through)), segment)
-            }
-          | #(found, _) ->
-                #(completeIn(found, before, typedWord), typedWord)
-        }
-    }
+    else
+        inputCompletion(String.slice(line, 0, cursor - String.size(typedWord)), typedWord)
 }
 
-// Report §11.2: the word after `before` completed where the parser says
-// what may stand: after `use` the modules in scope of two segments or more,
-// each by its whole name, and the namespaces above them, whatever the
-// session's `use`s name; anywhere else the names a word completes against.
-fn completeIn(slot : Slot, before : String, typedWord : String) : Completion =
-    match slot {
-        UseTarget -> complete(typedWord, withNamespaces(targetNames()), slot)
-      | _ -> complete(typedWord, namesFor(before, typedWord), slot)
+// Report §11.2: what the word after `before` completes to in an input, and
+// that word, where the parser says what may stand: after `use` the modules
+// in scope of two segments or more, each by its whole name, and the
+// namespaces above them, whatever the session's `use`s name; anywhere else
+// the names a word completes against.
+fn inputCompletion(before : String, typedWord : String) : #(Completion, String) = {
+    let found = slot(before);
+    match #(found, String.lastIndexOf(typedWord, ".")) {
+        #(Fields(_), Some(dot)) -> {
+            // report §5.6, §11.2: in a record update the segments before
+            // the last dot are a path's, which the parser reads, and the
+            // segment after it is the word
+            let segment = String.drop(typedWord, dot + 1);
+            let path = String.slice(typedWord, 0, dot + 1);
+            #(complete(segment, [], slot(before <> path)), segment)
+        }
+      | #(Nothing, _) ->
+            #(nothing, typedWord)
+      | #(UseTarget, _) ->
+            #(complete(typedWord, withNamespaces(targetNames()), found), typedWord)
+      | _ ->
+            #(complete(typedWord, namesFor(before, typedWord), found), typedWord)
     }
+}
 
 // Report §11.2: what completes in a command line: a command at its word,
 // and after it what the command takes.
@@ -110,8 +114,15 @@ fn commandCompletion(line : String,
         // follows the cursor stays where it is
         let command = String.slice(line, 0, cursor);
         #(wordCompletion(command, line), command)
-    } else
-        #(argument(line, cursor, typedWord, sourceRoot, listDirectory), typedWord)
+    } else {
+        // an expression's names are the parser's to choose, as at the start
+        // of a line
+        let end = Command.wordEnd(line);
+        if Command.completes(String.slice(line, 0, end)) == Some(Command.Expressions) then
+            inputCompletion(String.slice(line, end, cursor - String.size(typedWord)), typedWord)
+        else
+            #(argument(line, cursor, typedWord, sourceRoot, listDirectory), typedWord)
+    }
 
 // Report §11.2: the names a word after `before` completes against, every
 // one once something is typed, with the fields a value before a `.`
@@ -160,10 +171,9 @@ fn withSpace(completion : Completion, takes : Bool) : Completion =
             completion
     }
 
-// Report §11.2: after a command, what completes is what the command
-// takes, and after another command nothing. An expression's names are
-// the parser's to choose, as at the start of a line; anything else is
-// one word, the argument's first.
+// Report §11.2: after a command that takes no expression, what completes
+// is what the command takes, one word, the argument's first, and after
+// another command nothing.
 fn argument(line : String,
             cursor : Int,
             typedWord : String,
@@ -173,10 +183,8 @@ fn argument(line : String,
     let wordIndex = cursor - String.size(typedWord);
     let before = String.slice(line, end, wordIndex);
     match Command.completes(String.slice(line, 0, end)) {
-        Some(Command.Expressions) ->
-            completeIn(slot(before), before, typedWord)
-      // every setting takes a value after it, and `timing`'s is a word
-      | Some(Command.SettingWords) ->
+        // every setting takes a value after it, and `timing`'s is a word
+        Some(Command.SettingWords) ->
             match String.trim(before) {
                 "" -> {
                     let names =
@@ -229,7 +237,7 @@ fn argumentNames(completes : Command.Completes,
       | Command.LoadableModules ->
             loadableModules(typedWord, sourceRoot, listDirectory)
       | Command.Expressions ->
-            fault("argument completes an expression's names in a clause of its own")
+            fault("an expression's names are inputCompletion's")
       | Command.Names ->
             namesFor("", typedWord)
       | Command.SessionNames ->
@@ -423,17 +431,12 @@ fn admitted(names : List(Name), slot : Slot) : List(Name) =
 // Report §11.2: the names that may stand there, and the namespaces that
 // hold one, at any depth: where a type stands, `Net` holds no type and is not
 // offered, where `Ernest.Shell` holds `Ernest.Shell.Region.Region`.
-fn held(names : List(Name), keep : (Name) -> Bool) : List(Name) =
+fn held(names : List(Name), keep : (Name) -> Bool) : List(Name) = {
+    let kept = List.filter(names, fn(name) = !isHolder(name) && keep(name));
+    let holding = Set.fromList(List.flatMap(kept, fn(name) = namespacesOf(name.text)));
     List.filter(names,
-                fn(name) =
-                    if isHolder(name) then
-                        List.any(names,
-                                 fn(inner) =
-                                     !isHolder(inner)
-                                         && String.startsWith(inner.text, "\{name.text}.")
-                                         && keep(inner))
-                    else
-                        keep(name))
+                fn(name) = if isHolder(name) then Set.contains(holding, name.text) else keep(name))
+}
 
 // A module or a namespace, which holds the names that begin with it.
 fn isHolder(name : Name) : Bool =
@@ -459,18 +462,20 @@ fn whole(name : Name, slot : Slot) : String =
 // `Net.Http`, are namespaces though they are no modules, and a listing
 // says so, as it says `module List`.
 fn withNamespaces(names : List(Name)) : List(Name) = {
-    let texts = List.map(names, fn(name) = name.text);
-    let prefixes = List.flatMap(texts, fn(text) = {
-        let segments = String.split(text, ".");
-        List.map(List.range(1, List.size(segments) - 1),
-                 fn(count) = String.join(List.take(segments, count), "."))
-    });
-    let known = List.filterMap(names, fn(name) = if isHolder(name) then Some(name.text) else None);
-    let fresh = List.filter(List.unique(prefixes), fn(prefix) = !List.contains(known, prefix));
+    let namespaces = List.unique(List.flatMap(names, fn(name) = namespacesOf(name.text)));
+    let known = Set.fromList(List.map(List.filter(names, isHolder), fn(name) = name.text));
+    let fresh = List.filter(namespaces, fn(namespace) = !Set.contains(known, namespace));
     names
         <> List.map(fresh,
-                    fn(prefix) =
-                        Name(text = prefix, kind = Namespace, shown = "namespace \{prefix}"))
+                    fn(namespace) =
+                        Name(text = namespace, kind = Namespace, shown = "namespace \{namespace}"))
+}
+
+// The namespaces a name is in, `Net` and `Net.Http` for `Net.Http.get`.
+fn namespacesOf(text : String) : List(String) = {
+    let segments = String.split(text, ".");
+    List.map(List.range(1, List.size(segments) - 1),
+             fn(count) = String.join(List.take(segments, count), "."))
 }
 
 /// Report §11.2: the whole name the cursor stands in, what is before it

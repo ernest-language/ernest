@@ -476,7 +476,7 @@ The local half reads the file at start, and the session hands the inputs to the 
 
 - in a command's name, a command, without asking the parser, since a command is not the language's;
 - after a command, what `Ernest.Shell.Command` says the command takes;
-- anywhere else, what the parser says it wanted where it stopped, given the text before the word. Where that text stops in a hole, whose string has not closed and so does not lex, the parser is given the innermost hole's text alone (`unfinished_text/1`, §2.5).
+- anywhere else, what the parser says it wanted where it stopped, given the text before the word. Where that text stops in a hole, whose string has not closed and so does not lex, the parser is given the innermost hole's text alone (`unfinished_text/1`, §2.5). Where it stops in a string's text, a comment or after a `$`, no name stands there and nothing completes (the slot `Nothing`).
 
 The names come from the front end, which `Ernest.Shell.Complete` asks itself: every name in reach, read from the compiled interfaces and the session, each with its kind and the line a listing shows. The session's `use`s change what is offered (`used_names/2`):
 

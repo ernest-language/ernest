@@ -44,7 +44,7 @@ open_test() ->
         ?assertEqual({lists:duplicate(2, {'Right', <<"hi">>}),
                       lists:duplicate(4, {'Left', 'NotAFile'})
                       ++ lists:duplicate(3, {'Left', 'NotFound'})
-                      ++ [{'Left', {'Invalid', <<"the path a\\x00 holds U+0000">>}}]},
+                      ++ [{'Left', {'Invalid', <<"the path \"a\\u{0}\" holds U+0000">>}}]},
                      ern_waits:wait(opened))
     end).
 

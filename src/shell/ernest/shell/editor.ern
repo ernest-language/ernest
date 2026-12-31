@@ -99,7 +99,7 @@ export fn next(editing : Editing) : Editing =
     Editing(..fresh(),
             killed = editing.killed,
             history = if keeps(editing) then
-                List.take(editing.text :: editing.history, History.kept)
+                List.take(editing.text :: editing.history, History.limit)
             else
                 editing.history)
 
@@ -1557,7 +1557,7 @@ let searchShows =
     Test.Case(name = "a search shows its prompt and what it found",
               run = fn() =
                   Test.equal(shows(plays(start(["print two"]), [ctrl($r)] <> keys("two"))),
-                             "(reverse-i-search)`two\': print two"))
+                             "(reverse-i-search)`two': print two"))
 
 let searchFails =
     Test.Case(name = "a search that matches nothing says so and keeps the line",
@@ -1663,9 +1663,9 @@ let joinsHistory =
 // Report §11.2: a regression test, written after the code; the session
 // kept every input it was given.
 let lastThousand = Test.Case(name = "the history keeps the last thousand inputs", run = fn() = {
-    let full = List.map(List.range(1, History.kept), Int.toString);
+    let full = List.map(List.range(1, History.limit), Int.toString);
     let history = next(Editing(..start(full), text = "new")).history;
-    Test.equal(#(List.size(history), List.get(history, 0)), #(History.kept, Some("new")))
+    Test.equal(#(List.size(history), List.get(history, 0)), #(History.limit, Some("new")))
 })
 
 let notKept =

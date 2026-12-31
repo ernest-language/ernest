@@ -70,7 +70,7 @@ reply_of(Message) ->
 %% request is answered so before any work, the first such path named.
 work(Message, Fs) ->
     Fields = tuple_to_list(Message),
-    case [Bytes || {'Path', Bytes} <- Fields, binary:match(Bytes, <<0>>) =/= nomatch] of
+    case [Bytes || {'Path', Bytes} <- Fields, ern_io:is_holding_nul(Bytes)] of
         [] -> handle(Message, Fs);
         [Path | _] -> ern_rt:answer(reply_of(Message), {'Left', ern_io:nul_path(Path)})
     end.
@@ -455,7 +455,9 @@ not_renamed(From, To, Error) ->
 
 under_itself(Names, From, To) ->
     case lists:prefix(Names, filename:split(To)) of
-        true -> {invalid, ["the path ", To, " lies under ", From, ", the directory to rename"]};
+        true ->
+            {invalid, ["the path ", ern_io:quoted(To), " lies under ", ern_io:quoted(From),
+                       ", the directory to rename"]};
         false -> einval
     end.
 

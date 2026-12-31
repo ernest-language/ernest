@@ -77,7 +77,8 @@ fn listWritten(run : Run.Run,
     let page <- Run.linkPage(run, source, home, opening);
     let linked <- Run.linkedAll(run, opening, page);
     let lines <- List.tryMap(notes, fn(note) = {
-        let sentence <- Run.opening(source, List.map(note.blocks, fn(each) = each.block));
+        let sentence <-
+            Run.opening("\{source}, \{note.version}", List.map(note.blocks, fn(each) = each.block));
         Run.filled(run,
                    "fragments/release-line.html",
                    [#("anchor", Template.Plain(note.anchor)),
@@ -126,7 +127,8 @@ fn noteWritten(run : Run.Run, home : String, note : Note) : Either(String, Unit)
                     #("heading_html", Run.headingHtml(note.heading, None)),
                     #("body_html", Template.Markup(Html.body(linked, 1))),
                     #("page_nav_html", Template.Markup([]))]);
-    let description <- Run.described(source, List.map(placed, fn(each) = each.block));
+    let description <-
+        Run.described("\{source}, \{note.version}", List.map(placed, fn(each) = each.block));
     Run.pageWritten(run,
                     Run.Output(address = address(home, note),
                                title = "\{Markdown.text(note.heading)} · \{listName}",

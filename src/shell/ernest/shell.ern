@@ -556,8 +556,8 @@ fn unkeptReason(failure : History.Unkept, file : String) : String =
         History.Unmade(=directory, error = Io.Exists) ->
             "\{Refusal.textFromWorkingDirectory(directory)} is no directory"
       | History.Unmade(=directory, =error) -> {
-            let named = Refusal.textFromWorkingDirectory(directory);
-            "\{named} could not be made its owner's alone: \{Io.errorText(error)}"
+            let pathText = Refusal.textFromWorkingDirectory(directory);
+            "\{pathText} could not be made its owner's alone: \{Io.errorText(error)}"
         }
       | History.Unreadable(error) ->
             historyTrouble(file, "read", error)
@@ -621,12 +621,13 @@ fn readStartup(file : StartupFile) : #(List(StartupInput), List(String)) =
       | Configured ->
             if isWrittenByOthers(file.path) then {
                 let path = Path(file.path);
-                let named = Refusal.textFromWorkingDirectory(path);
+                let pathText = Refusal.textFromWorkingDirectory(path);
                 let help = match Job.commandWord(Refusal.fromWorkingDirectory(path)) {
                     Some(word) -> "; chmod go-w \{word}"
                   | None -> ""
                 };
-                #([], ["\{named} may be written by others than its owner, and is not run\{help}"])
+                #([],
+                  ["\{pathText} may be written by others than its owner, and is not run\{help}"])
             } else
                 readFileInputs(file.path)
     }
@@ -647,18 +648,18 @@ fn isWrittenByOthers(path : String) : Bool =
 // on. Each input carries the line it is on.
 fn readFileInputs(file : String) : #(List(StartupInput), List(String)) = {
     let path = Path(file);
-    let named = Refusal.textFromWorkingDirectory(path);
+    let pathText = Refusal.textFromWorkingDirectory(path);
     match Fs.read(path, Job.fileMs) {
         Left(Io.NotFound) ->
             #([], [])
       | Left(Io.NotAFile) ->
-            #([], ["\{named} is no regular file"])
+            #([], ["\{pathText} is no regular file"])
       | Left(error) ->
-            #([], ["\{named} could not be read: \{Io.errorText(error)}"])
+            #([], ["\{pathText} could not be read: \{Io.errorText(error)}"])
       | Right(bytes) ->
             match String.fromUtf8(bytes) {
                 Some(text) -> #(startupInputs(file, List.indexed(String.lines(text))), [])
-              | None -> #([], ["\{named} is not UTF-8, and is not run"])
+              | None -> #([], ["\{pathText} is not UTF-8, and is not run"])
             }
     }
 }
@@ -898,13 +899,14 @@ fn faulted(state : State,
 // as `causeLine` writes it, and beneath them its trace, as `ern run` prints
 // a fault's (§7.3).
 fn sayFault(state : State, screen : Address(ScreenMsg), cause : String, trace : String) : Unit =
-    say(screen, Style.fault(placed(state, "fault: \{cause}") <> indentedTrace(trace), state.color))
+    say(screen,
+        Style.faultLine(placed(state, "fault: \{cause}") <> indentedTrace(trace), state.color))
 
 // Report §11.2, §6.9: an input whose process the host ended answers with
 // `ended by the host:` and its cause, as `causeLine` writes it, and no
 // trace, since it met no fault.
 fn sayEnded(state : State, screen : Address(ScreenMsg), cause : String) : Unit =
-    say(screen, Style.fault(placed(state, "ended by the host: \{cause}"), state.color))
+    say(screen, Style.faultLine(placed(state, "ended by the host: \{cause}"), state.color))
 
 // Report §11.2: what an input declared, a line each in the order it was
 // written, or else its value with its type, an expression's and the `Left`
@@ -1039,7 +1041,7 @@ fn readerEnd(color : Markdown.Output, down : Down) : String =
             ""
       | other -> {
             let text = "the shell stopped reading the keyboard: \{downLine(other)}";
-            "\{Style.fault(text, color)}\n"
+            "\{Style.faultLine(text, color)}\n"
         }
     }
 
@@ -1059,7 +1061,7 @@ fn reportFault(state : State,
                report : Process.FaultReport,
                wrap : (String) -> ScreenMsg) : State = {
     let text = reportLine(report) <> indentedTrace(report.trace);
-    send(screen, wrap(Style.fault(text, state.color)));
+    send(screen, wrap(Style.faultLine(text, state.color)));
     State(..state, faults = List.take(report :: state.faults, keptFaults))
 }
 
@@ -1087,7 +1089,7 @@ fn saidLine(line : String) : ScreenMsg =
 // Report §11.2, Appendix E.21: a fault's line as `:faults` lists it, the
 // time the fault was met first, as `ern run` stamps a line.
 fn stampedLine(report : Process.FaultReport, color : Markdown.Output) : String =
-    Style.fault("\{Clock.toString(report.time)} \{reportLine(report)}", color)
+    Style.faultLine("\{Clock.toString(report.time)} \{reportLine(report)}", color)
 
 // Report §11.2: `:faults` lists the last hundred.
 let keptFaults = 100
@@ -1183,7 +1185,7 @@ fn say(screen : Address(ScreenMsg), text : String) : Unit =
 // Report §11.2: what the shell refuses is red, as a diagnostic's first
 // line is, and what it answers is plain.
 fn refuse(state : State, screen : Address(ScreenMsg), text : String) : Unit =
-    say(screen, Style.fault(placed(state, text), state.color))
+    say(screen, Style.faultLine(placed(state, text), state.color))
 
 // Report §11.2: where the input being run came from, which its diagnostics
 // name: a line of a startup file, the input beginning in that column, or
@@ -1458,18 +1460,7 @@ fn locate(screen : Address(ScreenMsg)) : Either(String, String) =
 // The screen: the only process that draws on the terminal
 //
 
-// Report §11.2: a line the shell has finished with is committed, written
-// into the terminal and never touched again, so that the scrollback, the
-// search and the selection stay the terminal's own. The last rows are
-// live: the last row of a line programs have begun and not ended, and the
-// line being typed under it. Nothing is ever written below the live
-// region, which is what makes `erase` correct.
-//
-// The shell never addresses a row. It did not clear the screen and does
-// not know where on it the region sits: it moves up from the line being
-// typed to the region's first row, erases to the end of the screen, and
-// paints again. With no terminal there is no region at all and the text
-// is written as it arrives.
+// How the region at the foot of the screen is drawn is `Ernest.Shell.Region`'s.
 
 // What the screen carries between messages beside its region: where
 // `:output` sent what programs write, since it is what appends there, its

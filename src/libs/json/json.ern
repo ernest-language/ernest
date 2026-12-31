@@ -168,8 +168,7 @@ export type Error =
 /// raise. Where `parse` runs beneath a recursion whose call is not in tail
 /// position, the raise costs time in proportion to the depth of the recursion
 /// (report §10). Where an object names a member twice, `parse` reads the text
-/// up to that object twice more, to find where the object begins, and the
-/// object's members up to the name's second appearance.
+/// up to that object's end once more, to find the name's second appearance.
 ///
 /// What `parse` holds while it reads grows with the text, and what the text
 /// writes decides by how much. A list of small objects takes about 40 bytes
@@ -230,12 +229,12 @@ export fn parse(text : String) : Either(Error, Value) = {
                             unexpected(bytes, index)
                     }
             })
-      | NamedTwice(=name) -> {
-            let start = objectStart(bytes, repeatedObject(bytes));
-            Left(RepeatedMember(=name, at = position(bytes, secondName(bytes, start, name))))
+      | NamedTwice -> {
+            let #(name, index) = repeat(bytes, bytes, []);
+            Left(RepeatedMember(name = String.fromUtf8Lossy(name), at = position(bytes, index)))
         }
       | InvalidSequence(text = sequence, =index) ->
-            Left(if Bytes.get(bytes, index) == Some(0x5C) then
+            Left(if Bytes.get(bytes, index) == Some(backslash) then
                      escapeError(bytes, sequence, index)
                  else {
                      let number = Bytes.slice(bytes, index, numberEnd(bytes, index));
@@ -255,20 +254,26 @@ type Decoded =
   | InvalidByte(index : Int)
   | InvalidSequence(text : Bytes, index : Int)
   | IntegerTooLong(digits : String)
-  | NamedTwice(name : String)
+  | NamedTwice
 
 // Report Appendix G.6: the host's `json:decode`, which raises on a text it
 // cannot read and builds terms no Ernest type describes. The bytes are a
-// text's or its first ones, which may end inside a character, so they are
-// `Bytes` and no `String`.
+// text's, or those of a member's name in one.
 foreign fn decoded(text : Bytes) : Decoded =
     "ern_json:decode/1"
 
-// Report Appendix G.6: the number of the first object to end that names a
-// member twice, in a text the host found one in, the objects numbered from
-// 1 in the order of their `{` outside strings.
-foreign fn repeatedObject(text : Bytes) : Int =
-    "ern_json:repeated_object/1"
+// The ASCII bytes that tell an escape and a number's parts.
+let backslash = 0x5C
+
+let plus = 0x2B
+
+let minus = 0x2D
+
+let point = 0x2E
+
+let upperE = 0x45
+
+let lowerE = 0x65
 
 // Report Appendix G.6: the text past a byte-order mark at its start, from
 // which positions are counted.
@@ -285,10 +290,11 @@ fn indexOfRest(text : Bytes, rest : Bytes) : Int =
 // The bytes after their JSON white space (RFC 8259, section 2).
 fn afterWhiteSpace(bytes : Bytes) : Bytes =
     match bytes {
-        <<byte, rest:bytes>> when byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D ->
-            afterWhiteSpace(rest)
-      | _ ->
-            bytes
+        <<$\s:utf8, rest:bytes>> -> afterWhiteSpace(rest)
+      | <<$\t:utf8, rest:bytes>> -> afterWhiteSpace(rest)
+      | <<$\n:utf8, rest:bytes>> -> afterWhiteSpace(rest)
+      | <<$\r:utf8, rest:bytes>> -> afterWhiteSpace(rest)
+      | _ -> bytes
     }
 
 // Report Appendix G.6: the character whose first byte is at `index`, and
@@ -307,11 +313,10 @@ fn unexpected(text : Bytes, index : Int) : Error =
 fn position(text : Bytes, index : Int) : Position = {
     let before = Bytes.slice(text, 0, index);
     let lines = Bytes.split(before, <<$\n:utf8>>);
-    let last = match Bytes.lastIndexOf(before, <<$\n:utf8>>) {
-        Some(feed) -> Bytes.drop(before, feed + 1)
-      | None -> before
-    };
-    Position(line = List.size(lines), column = 1 + codePoints(last, 0))
+    match List.last(lines) {
+        Some(last) -> Position(line = List.size(lines), column = 1 + codePoints(last, 0))
+      | None -> fault("a split answers one part at least")
+    }
 }
 
 // The code points of UTF-8 bytes, a byte from 0x80 to 0xBF continuing
@@ -333,7 +338,7 @@ fn numberIndex(text : Bytes, unread : Bytes, digits : Bytes) : Int =
     match unread {
         <<$":utf8, rest:bytes>> ->
             numberIndex(text, afterString(rest), digits)
-      | <<byte, _:bytes>> when isDigit(byte) || byte == 0x2D -> {
+      | <<byte, _:bytes>> when isDigit(byte) || byte == minus -> {
             let index = indexOfRest(text, unread);
             let end = numberEnd(text, index);
             if Bytes.slice(text, index, end) == digits then
@@ -356,15 +361,15 @@ fn isDigit(byte : Int) : Bool =
 // read the number whole, so its parts need no check.
 fn numberEnd(text : Bytes, index : Int) : Int = {
     let integer =
-        digitsEnd(text, if Bytes.get(text, index) == Some(0x2D) then index + 1 else index);
-    let fraction = if Bytes.get(text, integer) == Some(0x2E) then
+        digitsEnd(text, if Bytes.get(text, index) == Some(minus) then index + 1 else index);
+    let fraction = if Bytes.get(text, integer) == Some(point) then
         digitsEnd(text, integer + 1)
     else
         integer;
     match Bytes.get(text, fraction) {
-        Some(e) when e == 0x65 || e == 0x45 ->
+        Some(byte) when byte == lowerE || byte == upperE ->
             match Bytes.get(text, fraction + 1) {
-                Some(sign) when sign == 0x2B || sign == 0x2D -> digitsEnd(text, fraction + 2)
+                Some(sign) when sign == plus || sign == minus -> digitsEnd(text, fraction + 2)
               | _ -> digitsEnd(text, fraction + 1)
             }
       | _ ->
@@ -410,81 +415,55 @@ fn escapeError(text : Bytes, sequence : Bytes, index : Int) : Error =
             }
     }
 
-// Report Appendix G.6: the index of the `{` that begins the object
-// `number`, the objects numbered from 1 in the order of their `{` outside
-// strings. The host has read the text up to that object's end, so outside
-// its strings each `{` before the object's begins an object.
-fn objectStart(text : Bytes, number : Int) : Int =
-    objectStartFrom(text, text, number)
+// An object open as `repeat` reads: the names read in it, each its text's
+// bytes, and the first of them named a second time, with the index of its
+// second appearance.
+type Open = Open(names : Set(Bytes), again : Option(#(Bytes, Int)))
 
-fn objectStartFrom(text : Bytes, unread : Bytes, number : Int) : Int =
+// Report Appendix G.6: the name that a member has twice in a text the host
+// found one in, and the index of the `"` that opens its second appearance:
+// of the first object to end that names one twice, the first it names a
+// second time. The host has read the text up to that object's end, so
+// outside its strings each `{` begins an object, and a string that a `:`
+// follows names a member of the object open innermost, `innermostFirst`
+// those open.
+fn repeat(text : Bytes, unread : Bytes, innermostFirst : List(Open)) : #(Bytes, Int) =
     match unread {
-        <<$":utf8, rest:bytes>> ->
-            objectStartFrom(text, afterString(rest), number)
+        <<$":utf8, rest:bytes>> -> {
+            let next = afterString(rest);
+            match #(afterWhiteSpace(next), innermostFirst) {
+                #(<<$::utf8, _:bytes>>, Open(=names, again = None) :: outer) -> {
+                    let index = indexOfRest(text, unread);
+                    let name = memberName(Bytes.slice(text, index, indexOfRest(text, next)));
+                    let again = if Set.contains(names, name) then Some(#(name, index)) else None;
+                    repeat(text, next, Open(names = Set.put(names, name), =again) :: outer)
+                }
+              | _ ->
+                    repeat(text, next, innermostFirst)
+            }
+        }
       | <<${:utf8, rest:bytes>> ->
-            if number == 1 then
-                indexOfRest(text, unread)
-            else
-                objectStartFrom(text, rest, number - 1)
+            repeat(text, rest, Open(names = Set.empty, again = None) :: innermostFirst)
+      | <<$}:utf8, rest:bytes>> ->
+            match innermostFirst {
+                Open(again = Some(found)) :: _ -> found
+              | _ -> repeat(text, rest, List.drop(innermostFirst, 1))
+            }
       | <<_, rest:bytes>> ->
-            objectStartFrom(text, rest, number)
+            repeat(text, rest, innermostFirst)
       | _ ->
             fault("the object that names a member twice is not in the text")
     }
 
-// Report Appendix G.6: the index of the `"` that opens the second
-// appearance of `name` among the members of the object whose `{` is at
-// `start`, `name` being the first the object names a second time. The
-// object's own names are its strings at its depth that a `:` follows, each
-// read as `writesName` reads it, so that `"\u0061"` is `"a"`; the names are
-// read no further than the second appearance, so a third is never reached.
-fn secondName(text : Bytes, start : Int, name : String) : Int =
-    secondNameFrom(text, Bytes.drop(text, start + 1), String.toUtf8(name), 0, false)
-
-fn secondNameFrom(text : Bytes, unread : Bytes, name : Bytes, depth : Int, seen : Bool) : Int =
-    match unread {
-        <<$":utf8, rest:bytes>> -> {
-            let next = afterString(rest);
-            match afterWhiteSpace(next) {
-                <<$::utf8, _:bytes>> when depth == 0 -> {
-                    let index = indexOfRest(text, unread);
-                    let string = Bytes.slice(text, index, indexOfRest(text, next));
-                    let named = writesName(string, name);
-                    if named && seen then
-                        index
-                    else
-                        secondNameFrom(text, next, name, depth, seen || named)
-                }
-              | _ ->
-                    secondNameFrom(text, next, name, depth, seen)
-            }
-        }
-      | <<byte, rest:bytes>> when byte == 0x7B || byte == 0x5B ->
-            secondNameFrom(text, rest, name, depth + 1, seen)
-      | <<byte, rest:bytes>> when byte == 0x7D || byte == 0x5D ->
-            secondNameFrom(text, rest, name, depth - 1, seen)
-      | <<_, rest:bytes>> ->
-            secondNameFrom(text, rest, name, depth, seen)
-      | _ ->
-            fault("the member named twice is not named twice in its object")
-    }
-
-// Whether a member's string, its bytes from quote to quote, writes the
-// name whose UTF-8 is `name`. A string that holds no `\` writes its name's
-// bytes between its quotes, so they are compared as the text holds them; one
-// that holds a `\` is decoded by the host, as the name the error carries
-// was, so that two names are equal exactly where the host's are.
-fn writesName(string : Bytes, name : Bytes) : Bool =
-    if Bytes.contains(string, <<$\\:utf8>>) then
-        String.toUtf8(memberName(string)) == name
-    else
-        Bytes.slice(string, 1, Bytes.size(string) - 1) == name
-
-// A member's name, the bytes of its string from quote to quote, decoded
-// by the host.
-fn memberName(string : Bytes) : String =
-    match decoded(string) {
-        Decoded(value = Text(name)) -> name
+// The bytes of the name a member's string writes, the string's bytes from
+// quote to quote. One that holds no `\` writes its name's bytes between its
+// quotes; one that holds a `\` is decoded by the host, so that two names are
+// equal exactly where the host's are.
+fn memberName(string : Bytes) : Bytes =
+    if !Bytes.contains(string, <<$\\:utf8>>) then
+        Bytes.slice(string, 1, Bytes.size(string) - 1)
+    else match decoded(string) {
+        Decoded(value = Text(name)) -> String.toUtf8(name)
       | _ -> fault("a member's name the host read is no string")
     }
 
@@ -566,9 +545,9 @@ type Broken = Broken(kind : Kind, index : Int, error : Error)
 // breaks before its four hexadecimal digits, or `None`. A literal broken
 // off is the first character that differs from it, whose first byte follows
 // the literal's of ASCII, and an escape the escape as the text writes it up
-// to the character that breaks it. Outside a string a
-// `t`, an `f` or an `n` begins a literal and nothing else, and a literal
-// or an escape the text ends inside is broken by no byte.
+// to the character that breaks it. Outside a string a `t`, an `f` or an `n`
+// begins a literal and nothing else, and a literal or an escape the text
+// ends inside is broken by no byte.
 //
 // The host answers a literal by the count of bytes after its first, the
 // text's end where no more follow than the rest of the literal's and the
@@ -580,9 +559,9 @@ type Broken = Broken(kind : Kind, index : Int, error : Error)
 fn firstBroken(text : Bytes, unread : Bytes) : Option(Broken) =
     match unread {
         <<$":utf8, rest:bytes>> -> brokenInString(text, rest)
-      | <<$t:utf8, _:bytes>> -> fromLiteral(text, unread, String.toUtf8("true"))
-      | <<$f:utf8, _:bytes>> -> fromLiteral(text, unread, String.toUtf8("false"))
-      | <<$n:utf8, _:bytes>> -> fromLiteral(text, unread, String.toUtf8("null"))
+      | <<$t:utf8, _:bytes>> -> fromLiteral(text, unread, <<"true":utf8>>)
+      | <<$f:utf8, _:bytes>> -> fromLiteral(text, unread, <<"false":utf8>>)
+      | <<$n:utf8, _:bytes>> -> fromLiteral(text, unread, <<"null":utf8>>)
       | <<_, rest:bytes>> -> firstBroken(text, rest)
       | _ -> None
     }
@@ -730,12 +709,8 @@ fn positionWritten(at : Position) : String =
 fn shortened(text : String) : String = {
     let bytes = String.toUtf8(text);
     match charactersEnd(bytes, 0, 40) {
-        Some(end) -> {
-            let kept = String.fromUtf8Lossy(Bytes.slice(bytes, 0, end));
-            "\{kept}…"
-        }
-      | None ->
-            text
+        Some(end) -> "\{String.fromUtf8Lossy(Bytes.slice(bytes, 0, end))}…"
+      | None -> text
     }
 }
 
@@ -828,9 +803,7 @@ let repeatedMember =
 // report Appendix G.6: the object that names a member twice found past an
 // earlier object that names none, past a `{` and a `}` in a string, past
 // objects nested in an earlier one and in an array, and past characters of
-// several bytes, and the name's second appearance found in it. The case of
-// nested objects was written with the fix that numbers the objects, and
-// passes without it too
+// several bytes, and the name's second appearance found in it
 let repeatedMemberPosition =
     Test.Case(name = "a member named twice is found past the text before it", run = fn() = {
         let repeatedAt =

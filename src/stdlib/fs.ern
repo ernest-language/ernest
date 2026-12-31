@@ -722,8 +722,9 @@ fn asked(request : (IoReply(a)) -> FsMsg, ms : Int) : Either(Io.Error, a) =
 fn timed(ms : Int, call : () -> Either(Io.Error, a)) : Either(Io.Error, a) =
     if ms <= 0 then Left(Io.Timeout) else call()
 
-// Report Appendix E.17, E.21: `Tcp`'s `callLimited` (tcp.ern), where its
-// comment stands.
+// Report Appendix E.17, E.21: a call whose request carries the time its
+// callee answers within, and whose wait `Process.status` reads as limited;
+// `None` where the callee ended before it answered.
 foreign fn callLimited(address : Address(m), request : (Reply(a)) -> m) : Option(a) =
     "ern_rt:call_limited/2"
 

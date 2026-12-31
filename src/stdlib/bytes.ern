@@ -295,9 +295,10 @@ foreign fn concatenated(parts : List(Bytes)) : Bytes =
 /// // => <<1, 2, 1, 2>>
 /// ```
 export fn repeat(bytes : Bytes, count : Int) : Bytes =
-    copied(bytes, Int.max(count, 0))
+    if bytes == <<>> then <<>> else copied(bytes, Int.max(count, 0))
 
-// Raises on a count below 0, which `repeat` makes 0.
+// Raises on a count below 0, which `repeat` makes 0, and on a count past the
+// host's limit, whatever the bytes.
 foreign fn copied(bytes : Bytes, count : Int) : Bytes =
     "binary:copy/2"
 

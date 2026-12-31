@@ -4,9 +4,9 @@
 %% the one mapping of the host's errors to it.
 -module(ern_io).
 
--export([show/1, show/2, invalid/1, holds_nul/1, nul_path/1, host_error/2, start_error/2,
-         helper_error/1, helper_error/2, helper_reason/1, path_error/2, error_text/1, other/2,
-         folded/1, limited/0]).
+-export([show/1, show/2, invalid/1, quoted/1, is_holding_nul/1, nul_held/1, nul_path/1,
+         host_error/2, start_error/2, helper_error/1, helper_error/2, helper_reason/1,
+         path_error/2, error_text/1, other/2, folded/1, limited/0]).
 
 %% Report §8.4, §9.4: the function Io.show's declaration names, at the
 %% count of its parameters. The compiler calls show/2, and nothing calls
@@ -18,25 +18,35 @@ show(Value) -> show(Value, any).
 show(Value, Descriptor) -> ern_show:show(Descriptor, Value).
 
 %% Report Appendix E.1: an argument the host cannot take, Invalid(text),
-%% the text naming the argument and what is wrong with it on one line. What
-%% the text holds of the program's is written in the job's own escape, so
-%% that a path reads there as it does in a job's refusal. A program's
-%% argument and a variable's value are named and never written, since
-%% either may be a secret, so no caller gives them.
+%% the text naming the argument and what is wrong with it on one line. A
+%% text or a path of the program's is written there as Io.show writes a
+%% string (quoted/1). A program's argument and a variable's value are named
+%% and never written, since either may be a secret, so no caller gives them.
+%% The words `ern run` refuses a compiled module in (report Appendix E.28)
+%% hold its path in the job's own escape.
 -spec invalid(unicode:chardata()) -> {'Invalid', binary()}.
 invalid(Text) ->
     {'Invalid', unicode:characters_to_binary(ern_literal:control_free(Text))}.
 
-%% The same of an argument that holds U+0000, which ends a text of the
-%% host's.
--spec holds_nul(unicode:chardata()) -> {'Invalid', binary()}.
-holds_nul(Named) ->
+%% Report Appendix E.1: a text or a path as Io.show writes a string.
+-spec quoted(unicode:chardata()) -> unicode:unicode_binary().
+quoted(Text) ->
+    ern_literal:string_text(unicode:characters_to_binary(Text)).
+
+%% Whether a text holds U+0000, which ends a text of the host's.
+-spec is_holding_nul(binary()) -> boolean().
+is_holding_nul(Text) ->
+    binary:match(Text, <<0>>) =/= nomatch.
+
+%% The refusal of an argument that holds U+0000, by what names it.
+-spec nul_held(unicode:chardata()) -> {'Invalid', binary()}.
+nul_held(Named) ->
     invalid([Named, " holds U+0000"]).
 
-%% The same of a path, named as the program wrote it.
+%% The same of a path.
 -spec nul_path(unicode:chardata()) -> {'Invalid', binary()}.
 nul_path(Path) ->
-    holds_nul(["the path ", Path]).
+    nul_held(["the path ", quoted(Path)]).
 
 %% Report Appendix E.1: Io.Error for a reason of the host's, the constructor
 %% that names it, or Other.

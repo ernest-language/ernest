@@ -42,10 +42,7 @@ export fn written(run : Run.Run) : Either(String, Unit) = {
 fn programs(root : Path, directory : String) : Either(String, List(String)) = {
     let entries <- Run.listed(root <> Path(directory));
     let found <- List.tryMap(entries, fn(entry) = {
-        let name = match Path.name(entry.path) {
-            Some(found) -> found
-          | None -> fault("Fs.list joins each entry's name to its directory's path")
-        };
+        let name = Repository.nameOf(entry.path);
         let path = "\{directory}/\{name}";
         match entry.kind {
             Fs.Directory -> programs(root, path)

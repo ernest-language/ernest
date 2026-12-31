@@ -71,8 +71,7 @@ fn report(words : List(String)) : Unit = {
     let inOrder = counted(words, ordered);
     Io.println("by hash: \{shown(counted(words, hashed))}");
     Io.println("in order: \{shown(inOrder)}");
-    let mostSeen = String.join(List.map(mostFrequent(inOrder, 2), wordOf), ", ");
-    Io.println("most frequent: \{mostSeen}")
+    Io.println("most frequent: \{String.join(List.map(mostFrequent(inOrder, 2), wordOf), ', ')}")
 }
 
 // Why the file could not be counted, on standard error, and the status 1.

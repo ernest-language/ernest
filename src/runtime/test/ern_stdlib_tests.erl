@@ -904,6 +904,7 @@ string_test() ->
     ?assertEqual(<<"7">>, String(padStart)(<<"7">>, 3, <<>>)),
     ?assertEqual(<<"ababab">>, String(repeat)(<<"ab">>, 3)),
     ?assertEqual(<<>>, String(repeat)(<<"ab">>, -1)),
+    ?assertEqual(<<>>, String(repeat)(<<>>, 1 bsl 70)),
     ?assertEqual(<<"a b">>, String(trim)(<<" \ta b\n">>)),
     ?assertEqual(<<"abc">>, String(toLower)(<<"AbC">>)),
     ?assertEqual({'Some', -12}, String(toInt)(<<"-12">>)),
@@ -1127,7 +1128,8 @@ bytes_test() ->
 %% report Appendix E.20: the text functions over octets, at their edges: an
 %% empty second is at 0 for `indexOf` and at the end for `lastIndexOf`, is
 %% in every `Bytes`, begins and ends every one, splits nothing and
-%% replaces nothing; a count below 0 repeats nothing; hexadecimal is
+%% replaces nothing; a count below 0 repeats nothing, and an empty `Bytes`
+%% repeated is empty at a count the host takes for no other; hexadecimal is
 %% lower-case out and either case in, and an odd count or another
 %% character is None. A regression test: the ten functions were tested only
 %% by their pages' examples, and `lastIndexOf` was missing
@@ -1152,6 +1154,7 @@ bytes_text_test() ->
         ?assertEqual(<<>>, Bytes(join)([], <<0>>)),
         ?assertEqual(<<1, 1, 1>>, Bytes(repeat)(<<1>>, 3)),
         ?assertEqual(<<>>, Bytes(repeat)(<<1>>, -2)),
+        ?assertEqual(<<>>, Bytes(repeat)(<<>>, 1 bsl 70)),
         ?assertEqual(<<"00ff1a">>, Bytes(toHex)(<<0, 255, 26>>)),
         ?assertEqual({'Some', <<0, 255, 26>>}, Bytes(fromHex)(<<"00ff1A">>)),
         ?assertEqual('None', Bytes(fromHex)(<<"0">>)),
@@ -1842,7 +1845,7 @@ fs_sync_test() ->
                            end, <<"fs_sync_test">>, #{})),
         ?assertEqual(lists:duplicate(5, {'Right', 'Unit'})
                      ++ [{'Left', 'NotFound'}, {'Left', 'NotFound'},
-                         {'Left', {'Invalid', <<"the path a\\x00 holds U+0000">>}},
+                         {'Left', {'Invalid', <<"the path \"a\\u{0}\" holds U+0000">>}},
                          {'Left', 'NotAFile'}, {'Left', 'NotAFile'}, {'Left', 'Timeout'}],
                      ern_waits:wait(synced))
     end).
@@ -2366,10 +2369,10 @@ fs_invalid_paths_test() ->
                                             Fs(rename)(Old, {'Path', Name("older/new")}, 1000)]}
                            end, <<"fs_invalid_paths_test">>, #{})),
         Invalid = fun(Text) -> {'Left', {'Invalid', iolist_to_binary(Text)}} end,
-        ?assertEqual([Invalid(["the path ", Name("old/new"), " lies under ", Name("old"),
-                               ", the directory to rename"]),
-                      Invalid("the path b\\x0A\\x00 holds U+0000"),
-                      Invalid("the path a\\x00 holds U+0000"),
+        ?assertEqual([Invalid(["the path \"", Name("old/new"), "\" lies under \"", Name("old"),
+                               "\", the directory to rename"]),
+                      Invalid("the path \"b\\n\\u{0}\" holds U+0000"),
+                      Invalid("the path \"a\\u{0}\" holds U+0000"),
                       Invalid("invalid argument"),
                       Invalid("invalid argument"),
                       {'Right', 'Unit'}],

@@ -809,11 +809,10 @@ export fn give(program : Address(ProgramMsg), owner : Process) : Unit =
 /// as `read` does not.
 ///
 /// It answers `Left` where the program did not run to its end, as `start` and
-/// `read` answer it. Where the program could not start, the answer is
-/// one of those `start` answers.
-/// Where the milliseconds pass first, `run` kills the program and answers
-/// `Left(Timeout)`. Given 0 milliseconds or fewer, it answers `Left(Timeout)`
-/// before any other answer and starts nothing.
+/// `read` answer it. Where the program could not start, the answer is one of
+/// those `start` answers. Where the milliseconds pass first, `run` kills the
+/// program and answers `Left(Timeout)`. Given 0 milliseconds or fewer, it
+/// answers `Left(Timeout)` before any other answer and starts nothing.
 ///
 /// ### Errors
 ///

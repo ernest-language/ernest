@@ -7,16 +7,13 @@
 -include_lib("eunit/include/eunit.hrl").
 
 %% report Appendix G.6: where an object names a member twice, `parse` reads
-%% the text up to that object twice more to find where the object begins,
-%% so the host decodes the text once more, numbering its objects, wherever
-%% the object stands. Then it reads the object's names up to the name's
-%% second appearance, and the host decodes only a name that holds a `\`,
-%% here none in the first two texts and one in the third, the decode of the
-%% text counted beside them. Written with the fix, without which the text's
-%% first bytes were decoded again a number of times that grew as the
-%% logarithm of the text's length, 18 for the longer text here; and a
-%% regression test for the names, each of which was decoded
-repeat_decoded_once_more_test() ->
+%% the text up to that object's end once more to find the name's second
+%% appearance, and the host decodes the text once, wherever the object
+%% stands, and of the names only one that holds a `\`, here none in the
+%% first two texts and one in the third. A regression test: the text's first
+%% bytes were decoded again a number of times that grew as the logarithm of
+%% the text's length, 18 for the longer text here, and each name was decoded
+repeat_decoded_once_test() ->
     Objects = fun(Count) -> [[<<"{\"id\": ">>, integer_to_binary(N), <<"}, ">>]
                              || N <- lists:seq(1, Count)] end,
     Plain = <<"{\"p\": 1, \"p\": 2}]">>,
@@ -26,18 +23,17 @@ repeat_decoded_once_more_test() ->
     Cases = [{1, Plain, 8, 1}, {10000, Plain, 8, 1}, {1, Escaped, 13, 2}],
     Texts = [iolist_to_binary([<<"[">>, Objects(Count), Repeat]) || {Count, Repeat, _, _} <- Cases],
     Repeated = fun(Column) -> {'Left', {'RepeatedMember', <<"p">>, {'Position', 1, Column}}} end,
-    ?assertEqual([{Repeated(byte_size(Text) - Back + 1), Decodes, 1}
+    ?assertEqual([{Repeated(byte_size(Text) - Back + 1), Decodes}
                   || {Text, {_, _, Back, Decodes}} <- lists:zip(Texts, Cases)],
                  [decodes(Text) || Text <- Texts]).
 
 %% What `Json.parse` answers for the text, and the count of its calls of
-%% the host's decode and of the decode that numbers the objects, in a
-%% process of its own, which is traced.
+%% the host's decode, in a process of its own, which is traced.
 decodes(Text) ->
     Parse = json(parse),
-    Decodes = [{ern_json, decode, 1}, {ern_json, repeated_object, 1}],
+    Decode = {ern_json, decode, 1},
     {module, ern_json} = code:ensure_loaded(ern_json),
-    [1 = erlang:trace_pattern(MFA, true, [local]) || MFA <- Decodes],
+    1 = erlang:trace_pattern(Decode, true, [local]),
     Self = self(),
     try
         {Parser, MonitorRef} = spawn_monitor(fun() ->
@@ -48,9 +44,9 @@ decodes(Text) ->
         Parser ! go,
         normal = receive {'DOWN', MonitorRef, process, Parser, ExitReason} -> ExitReason end,
         Parsed = receive {parsed, Got} -> Got end,
-        list_to_tuple([Parsed | [calls(Parser, MFA, 0) || MFA <- Decodes]])
+        {Parsed, calls(Parser, Decode, 0)}
     after
-        [erlang:trace_pattern(MFA, false, [local]) || MFA <- Decodes]
+        erlang:trace_pattern(Decode, false, [local])
     end.
 
 %% report Appendix G.6, §8.4: `Json.parse` holds, as it reads, its answer at
@@ -91,8 +87,8 @@ held(Parse, Parts) ->
 %% bindings of the modules `parse` calls given their values (report §8.5).
 json(Name) ->
     _ = ern_rt:stdlib_modules(),
-    ok = ern_rt:init_modules(['ern@bytes', 'ern@string', 'ern@list', 'ern@map', 'ern@option',
-                              'ern@either']),
+    ok = ern_rt:init_modules(['ern@bytes', 'ern@string', 'ern@list', 'ern@map', 'ern@set',
+                              'ern@option', 'ern@either']),
     case erlang:module_loaded('ern@json') of
         true ->
             ok;

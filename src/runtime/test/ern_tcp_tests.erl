@@ -4355,8 +4355,8 @@ listen_tls_refused_test() ->
                   Refused(Garbage, "not one key"),
                   Refused(filename:join(Dir, "missing.pem"), "no such file or directory"),
                   Refused(Empty, "no certificate"),
-                  {'Left', {'Invalid', <<"the path ", (list_to_binary(Key))/binary,
-                                         "\\x00 holds U+0000">>}},
+                  {'Left', {'Invalid', <<"the path \"", (list_to_binary(Key))/binary,
+                                         "\\u{0}\" holds U+0000">>}},
                   Refused(Dir, "the wrong kind of file"),
                   Refused(Dir, "the wrong kind of file")],
                  ern_waits:wait(listened)).
@@ -5175,8 +5175,8 @@ connect_tls_refused_test() ->
     gen_tcp:close(Silent),
     ?assertEqual({'Left', 'Refused'}, ern_waits:wait(refused)),
     ?assertEqual({'Left', 'Timeout'}, ern_waits:wait(timeout)),
-    ?assertEqual({'Left', {'Invalid', <<"the path ", (list_to_binary(Ca))/binary,
-                                        "\\x00 holds U+0000">>}},
+    ?assertEqual({'Left', {'Invalid', <<"the path \"", (list_to_binary(Ca))/binary,
+                                        "\\u{0}\" holds U+0000">>}},
                  ern_waits:wait(invalid)),
     Refused = [{'Left', {'BadFile', list_to_binary([File, ": ", What])}}
                || {File, What} <- [{Missing, "no such file or directory"},

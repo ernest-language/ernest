@@ -84,8 +84,4 @@ fn measured(text : String, size : Int) : Counts =
            bytes = size)
 
 fn line(counts : Counts, name : String) : String =
-    String.join([Int.toString(counts.lines),
-                 Int.toString(counts.words),
-                 Int.toString(counts.bytes),
-                 name],
-                " ")
+    "\{counts.lines} \{counts.words} \{counts.bytes} \{name}"

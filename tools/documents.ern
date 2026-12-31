@@ -435,10 +435,8 @@ fn countedIn(glossary : List(Term), blocks : List(Markdown.Block)) : Counted = {
     let codeFirsts = Set.fromList(List.filterMap(code, fn(term) = List.get(term.tokens, 0)));
     List.foldLeft(blocks, Counted(prose = Map.empty, code = Map.empty), fn(acc, block) = {
         let written = writtenOf(block);
-        let proseParts = written.prose;
-        let codeParts = written.code;
         let proseRuns =
-            List.foldLeft(proseParts,
+            List.foldLeft(written.prose,
                           acc.prose,
                           fn(map, part) =
                               runsCounted(map,
@@ -446,7 +444,7 @@ fn countedIn(glossary : List(Term), blocks : List(Markdown.Block)) : Counted = {
                                           proseFirsts,
                                           longestOf(prose)));
         let codeRuns =
-            List.foldLeft(codeParts,
+            List.foldLeft(written.code,
                           acc.code,
                           fn(map, part) =
                               runsCounted(map, tokensOf(part), codeFirsts, longestOf(code)));

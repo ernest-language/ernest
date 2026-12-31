@@ -307,8 +307,7 @@ fn entryText(release : Manifest.Release) : String = {
                   #("url", release.url),
                   #("sha256", release.sha256)],
                  fn(#(name, value)) = "\"\{name}\": \{Json.encode(Json.Text(value))}");
-    let joined = String.join(fields, ", ");
-    "{\{joined}}"
+    "{\{String.join(fields, ', ')}}"
 }
 
 // A package's line, its project linked to its repository, `, `, its

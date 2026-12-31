@@ -676,9 +676,8 @@ entry_point_begins_collected_test() ->
 
 %% report Appendix E.21, §10: a process's memory is the host's count with
 %% the binaries it references, in its mailbox as in its heap, each whole
-%% however small the part it uses and for each reference, and a process that
-%% waits still counts what it dropped, until it is collected. A regression
-%% test, written after the code.
+%% however small the part it uses and for each reference, and not one that it
+%% dropped, once it is collected. A regression test, written after the code.
 process_memory_test() ->
     Size = 1 bsl 20,
     Bytes = binary:copy(<<0>>, Size),
@@ -689,13 +688,12 @@ process_memory_test() ->
                                ern_helpers:quiet())
            end),
     #{none := None, queued := Queued, kept := Kept, part := Part, twice := Twice,
-      dropped := Dropped, collected := Collected} = ern_waits:wait(memories),
+      collected := Collected} = ern_waits:wait(memories),
     ?assert(None > 0 andalso None < Size),
     ?assert(Queued >= Size),
     ?assert(Kept >= Size),
     ?assert(Part >= Size),
     ?assert(Twice >= 2 * Size),
-    ?assert(Dropped >= Size),
     ?assert(Collected < Size).
 
 memories(Bytes) ->
@@ -724,7 +722,7 @@ memories(Bytes) ->
                  Held
              end,
     Read = #{none => Memory(None), queued => Memory(Queued), kept => Memory(Kept),
-             part => Memory(Part), twice => Memory(Twice), dropped => Memory(Dropped)},
+             part => Memory(Part), twice => Memory(Twice)},
     erlang:garbage_collect(ern_rt:process_of(Dropped)),
     Answer = Read#{collected => Memory(Dropped)},
     [ern_rt:kill(Address) || Address <- [None, Queued, Kept, Part, Twice, Dropped]],

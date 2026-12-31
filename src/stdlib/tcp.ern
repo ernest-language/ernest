@@ -286,6 +286,9 @@ foreign fn callUntilEnded(address : Address(m), request : (Reply(Unit)) -> m) : 
 ///   outside ASCII among them. A name in another script is given in its ASCII
 ///   form, `"xn--rksmrgs-5wao1o.se"` for `"räksmörgås.se"`.
 ///
+/// The text writes the host, but for one that holds `/` or `@`, since a URL may
+/// hold a password.
+///
 /// It answers `Left(Invalid(text))` for a port outside 0 to 65535, a host that
 /// is neither an address nor a name so read, or an IPv4-mapped address,
 /// `"::ffff:a.b.c.d"`. It answers `Left(Other(text))` where the host refuses,
@@ -347,9 +350,13 @@ fn checkedToListen(host : String, port : Int) : Either(Io.Error, Unit) = {
 }
 
 // Report Appendix E.1: the refusal of a host, which is written as a string's
-// literal, so that a space or a control character in it shows.
+// literal, so that a space or a control character in it shows. One that
+// holds `/` or `@` is not written, since a URL may hold a password.
 fn refusedHost(host : String, flaw : String) : Either(Io.Error, a) =
-    Left(Io.Invalid("the host \{Io.show(host)} \{flaw}"))
+    if List.any(String.toList(host), fn(char) = char == $/ || char == $@) then
+        Left(Io.Invalid("the host is written as a URL; give its name alone"))
+    else
+        Left(Io.Invalid("the host \{Io.show(host)} \{flaw}"))
 
 // Report Appendix E.18: whether `host` is a name, which is looked up. It
 // holds the characters U+0021 to U+007E alone, no `:` or `%`, and a last
@@ -357,11 +364,11 @@ fn refusedHost(host : String, flaw : String) : Either(Io.Error, a) =
 // address. And the host's own reader of addresses does not take it for one,
 // so that the two readings cannot part.
 fn isName(host : String) : Bool =
-    List.all(String.toList(host), fn(char) = isVisible(char) && char != $: && char != $%)
+    List.all(String.toList(host), fn(char) = isVisibleAscii(char) && char != $: && char != $%)
         && !hasNumericLastLabel(host)
         && !isLaxAddress(host)
 
-fn isVisible(char : Char) : Bool = {
+fn isVisibleAscii(char : Char) : Bool = {
     let codePoint = Char.toCodePoint(char);
     codePoint >= 0x21 && codePoint <= 0x7E
 }
@@ -369,25 +376,29 @@ fn isVisible(char : Char) : Bool = {
 // What is wrong with a host that is neither a name nor an address, as an
 // operator who is to write another reads it.
 fn hostFlaw(host : String) : String =
-    match List.find(String.toList(host), fn(char) = !isVisible(char)) {
+    match List.find(String.toList(host), fn(char) = !isVisibleAscii(char)) {
         Some($\s) ->
             "holds a space"
       | Some(char) ->
-            invisible(char)
+            characterFlaw(char)
       | None ->
             if String.contains(host, "%") then
                 "holds %; write an address without its zone"
             else if String.contains(host, ":") then
                 "holds : and is not an IPv6 address, as ::1 is"
+            else if hasHexadecimalNumber(host) then
+                "has a number in hexadecimal"
             else if hasLeadingZero(host) then
                 "has a number with a leading zero"
+            else if isLaxAddress(host) && String.contains(host, "+") then
+                "holds +; write the address without it"
             else if isLaxAddress(host) then
                 "is not an address written in four numbers"
             else
                 "ends in a number and is not an address"
     }
 
-fn invisible(char : Char) : String = {
+fn characterFlaw(char : Char) : String = {
     let codePoint = Char.toCodePoint(char);
     let digits = String.padStart(Int.toStringBase(codePoint, 16), 4, "0");
     let holds = "holds U+\{digits}";
@@ -396,6 +407,10 @@ fn invisible(char : Char) : String = {
     else
         holds
 }
+
+fn hasHexadecimalNumber(host : String) : Bool =
+    List.any(String.split(String.toAsciiLower(host), "."),
+             fn(number) = String.startsWith(number, "0x"))
 
 // Report Appendix E.18: the IPv4 address that an IPv6 one's bytes map, as
 // text.
@@ -543,6 +558,13 @@ export fn acceptForever(listener : Address(ListenerMsg)) : Either(Io.Error, Addr
 /// Tcp.connect("127.0.0.010", 7000, 1000)
 /// // => Left(Io.Invalid("the host \"127.0.0.010\" has a number with a leading zero"))
 /// ```
+///
+/// A URL, which is no host:
+///
+/// ```ernest
+/// Tcp.connect("https://example.org", 443, 1000)
+/// // => Left(Io.Invalid("the host is written as a URL; give its name alone"))
+/// ```
 export fn connect(host : String, port : Int, ms : Int) : Either(Io.Error, Address(SocketMsg)) = {
     let owner = Process.current();
     let _ <- if ms > 0 then checked(host, port) else Right(Unit);
@@ -666,7 +688,7 @@ export fn listenTls(host : String,
 ///
 /// ```ernest
 /// Tcp.connectTls("0x7f.0.0.1", 443, Tcp.Unverified, 5000)
-/// // => Left(Io.Invalid("the host \"0x7f.0.0.1\" has a number with a leading zero"))
+/// // => Left(Io.Invalid("the host \"0x7f.0.0.1\" has a number in hexadecimal"))
 /// ```
 ///
 /// since 0.9.0

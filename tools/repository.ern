@@ -1,12 +1,12 @@
 //! What the tools read the repository with: the time each request of a file
-//! or a run of git is given, the report's files, git's output, a file's
-//! bytes and its text, a list of paths without the files
-//! THIRD_PARTY_LICENSES says were copied from upstream, and the end of a
-//! tool that cannot go on, its line on standard error under the tool's
-//! name. Each read has two forms: one that answers why it failed, for a
-//! tool that says it in its own words, and one that ends the tool with
-//! that line, whose name ends in `OrQuit`. A path is a path from the
-//! repository's root, where make runs each tool. A file git tracks that
+//! or a run of git is given, the report's files, git's output, the name of
+//! an entry of a directory, a file's bytes and its text, a list of paths
+//! without the files THIRD_PARTY_LICENSES says were copied from upstream,
+//! and the end of a tool that cannot go on, its line on standard error
+//! under the tool's name. Each read has two forms: one that answers why it
+//! failed, for a tool that says it in its own words, and one that ends the
+//! tool with that line, whose name ends in `OrQuit`. A path is a path from
+//! the repository's root, where make runs each tool. A file git tracks that
 //! the working tree lacks ends the tool that reads it so, and the line
 //! names it.
 
@@ -52,6 +52,14 @@ export fn gitTextOrQuit(tool : String, arguments : List(String)) : String = {
     let written = gitOutputOrQuit(tool, arguments);
     String.trimEnd(decodedOrQuit(tool, "git \{String.join(arguments, ' ')}", written))
 }
+
+/// The name of an entry that `Fs.list` found, or of its path without the
+/// extension.
+export fn nameOf(found : Path) : String =
+    match Path.name(found) {
+        Some(name) -> name
+      | None -> fault("Fs.list joins each entry's name to its directory's path")
+    }
 
 /// The bytes of the file at the path, or why they cannot be read, which
 /// names the path.

@@ -8,7 +8,7 @@
 //! one mark that must show, and has asterisks then.
 
 /// A fault, or the first line of a diagnostic: what needs the eye.
-export fn fault(text : String, color : Markdown.Output) : String =
+export fn faultLine(text : String, color : Markdown.Output) : String =
     paint(text, Ansi.Foreground(Ansi.Red), color)
 
 /// A diagnostic, its first line and each error's first line colored as a
@@ -18,9 +18,10 @@ export fn fault(text : String, color : Markdown.Output) : String =
 export fn diagnostic(text : String, color : Markdown.Output) : String =
     match String.splitOnce(text, "\n") {
         None ->
-            fault(text, color)
+            faultLine(text, color)
       | Some(#(first, rest)) ->
-            String.join(fault(first, color) :: errorsPainted(String.split(rest, "\n"), color), "\n")
+            String.join(faultLine(first, color) :: errorsPainted(String.split(rest, "\n"), color),
+                        "\n")
     }
 
 // The lines of a diagnostic after its first, each that a line of source
@@ -28,7 +29,7 @@ export fn diagnostic(text : String, color : Markdown.Output) : String =
 fn errorsPainted(lines : List(String), color : Markdown.Output) : List(String) =
     match lines {
         line :: next :: rest when !isSource(line) && isSource(next) ->
-            fault(line, color) :: next :: errorsPainted(rest, color)
+            faultLine(line, color) :: next :: errorsPainted(rest, color)
       | line :: rest ->
             line :: errorsPainted(rest, color)
       | [] ->
@@ -73,7 +74,7 @@ export fn named(text : String, color : Markdown.Output) : String = {
             let before = String.slice(text, 0, end);
             let name = match List.last(String.words(before)) {
                 Some(word) -> word
-              | None -> Prelude.fault("a listing's line holds a name before its first mark")
+              | None -> fault("a listing's line holds a name before its first mark")
             };
             let start = end - String.size(name);
             String.slice(text, 0, start) <> paint(name, Ansi.Bold, color) <> String.drop(text, end)
@@ -104,13 +105,13 @@ fn paint(text : String, style : Ansi.Style, color : Markdown.Output) : String =
 let off =
     Test.Case(name = "without color the text is unchanged",
               run = fn() =
-                  Test.equal(#(fault("f faulted", Markdown.Plain),
+                  Test.equal(#(faultLine("f faulted", Markdown.Plain),
                                named("a : Int", Markdown.Plain)),
                              #("f faulted", "a : Int")))
 
 let faults =
     Test.Case(name = "a fault is red",
-              run = fn() = Test.equal(fault("x", Markdown.Styled), "\u{1b}[31mx\u{1b}[39m"))
+              run = fn() = Test.equal(faultLine("x", Markdown.Styled), "\u{1b}[31mx\u{1b}[39m"))
 
 let diagnostics =
     Test.Case(name = "a diagnostic's first line is red, its source plain",

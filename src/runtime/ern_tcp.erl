@@ -509,9 +509,9 @@ public_key_of(#'Certificate'{tbsCertificate = #'TBSCertificate'{subjectPublicKey
 %% Report Appendix E.18: the name of a file of a listener's or a check's,
 %% or `Invalid(text)` where its path holds U+0000, which names no file.
 file_named(Path) ->
-    case binary:match(Path, <<0>>) of
-        nomatch -> {ok, unicode:characters_to_list(Path)};
-        _ -> {error, ern_io:nul_path(Path)}
+    case ern_io:is_holding_nul(Path) of
+        false -> {ok, unicode:characters_to_list(Path)};
+        true -> {error, ern_io:nul_path(Path)}
     end.
 
 %% Report Appendix E.18, E.17: the file of a check's certificates, by the

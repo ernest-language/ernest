@@ -2115,34 +2115,54 @@ slot(Before) ->
     %% a line being typed is read and not run, so reading it makes no name:
     %% the host keeps a name for ever, and a `Tab` is pressed at every word
     Read = [no_new_names],
-    Text = unfinished_text(Before),
-    case [What || {true, What} <- [wanted(ern_parser:parse_expr(Text, Read)),
-                                   wanted(ern_parser:parse_string(Text, [input | Read])),
-                                   wanted(ern_parser:parse_statement(Text, Read))],
-                  What =/= undefined] of
-        [What | _] -> slot_for(What, typed_after(Before, kept_session()));
-        [] -> 'Expression'
+    case unfinished_text(Before) of
+        {literal, _} ->
+            'Nothing';
+        {code, Text} ->
+            case [What || {true, What} <- [wanted(ern_parser:parse_expr(Text, Read)),
+                                           wanted(ern_parser:parse_string(Text, [input | Read])),
+                                           wanted(ern_parser:parse_statement(Text, Read))],
+                          What =/= undefined] of
+                [What | _] -> slot_for(What, typed_after(Before, kept_session()));
+                [] -> 'Expression'
+            end
     end.
 
 %% Report §11.2, §2.5: the part of an unfinished input that the parser reads
-%% for the cursor at its end: the text of the innermost hole that the input
-%% stops inside, whose string has not closed and so does not lex, and the
-%% whole input where it stops in none. The lexer refuses such a hole at its
-%% `\{`, the innermost first; a hole that its string's end cuts short is
-%% refused there too, and the text after it, whose last quote closes
-%% nothing, then reads as nothing.
+%% for the cursor at its end, and whether the cursor stands in `code` or in
+%% a `literal`, a string, a character or a comment that has not ended, which
+%% the part stops before, but for a `//` comment, which the parser passes
+%% over. The part begins after the `\{` of the innermost
+%% hole that the input stops inside, whose string has not closed and so does
+%% not lex, and at the input's start where it stops in none. The lexer
+%% refuses such a hole at its `\{`, the innermost first; a hole that its
+%% string's end cuts short is refused there too, and its last quote then
+%% opens a string.
 unfinished_text(Before) ->
     case ern_lexer:tokenize(Before, [no_new_names]) of
-        {error, #diagnostic{code = 'malformed-hole', span = {Line, Column, _}}} ->
-            FromLine = lists:nthtail(Line - 1, string:split(Before, "\n", all)),
-            Text = unicode:characters_to_list(lists:join("\n", FromLine)),
-            case lists:nthtail(Column - 1, Text) of
-                "\\{" ++ InHole -> unfinished_text(unicode:characters_to_binary(InHole));
-                %% a comment in a hole
-                _ -> Before
+        {error, #diagnostic{code = Code, span = {Line, Column, _}}}
+          when Code =:= 'malformed-hole'; Code =:= 'unclosed-delimiter';
+               Code =:= 'empty-character' ->
+            Chars = ern_diagnostic:without_bom(unicode:characters_to_list(Before)),
+            {Earlier, From} = lists:split(code_points_before(Chars, Line, Column), Chars),
+            case From of
+                "\\{" ++ InHole ->
+                    unfinished_text(unicode:characters_to_binary(InHole));
+                "$" ++ [_ | _] ->
+                    {code, Before};
+                _ ->
+                    {_, Text} = unfinished_text(unicode:characters_to_binary(Earlier)),
+                    {literal, Text}
             end;
-        _ ->
-            Before
+        {error, _} ->
+            {code, Before};
+        {ok, _} ->
+            %% a `//` comment ends with its line, so a backtick after the
+            %% input opens a raw string only outside one
+            case ern_lexer:tokenize([Before, "`"], [no_new_names]) of
+                {ok, _} -> {literal, Before};
+                {error, _} -> {code, Before}
+            end
     end.
 
 wanted({error, #diagnostic{incomplete = Incomplete, expected = What}}) -> {Incomplete, What};
@@ -3547,7 +3567,7 @@ constructor_info(QualifiedName, Interfaces) ->
 %% answering.
 enclosing_call(Before) ->
     %% read and not run, so no name is made of it (slot/1)
-    Text = unfinished_text(Before),
+    {_, Text} = unfinished_text(Before),
     Parsed = [ern_parser:parse_expr(Text, [no_new_names]),
               ern_parser:parse_statement(Text, [no_new_names]),
               ern_parser:parse_string(Text, [input, no_new_names])],

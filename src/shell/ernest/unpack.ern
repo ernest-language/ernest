@@ -44,10 +44,10 @@ let lib = "lib"
 /// where it made one. The lock is held by this process, and goes as it
 /// ends.
 export fn main() : Unit = {
-    let named = entries();
-    let refusals = match Either.andThen(libMade(named), fn(_) = locked()) {
+    let packages = entries();
+    let refusals = match Either.andThen(libMade(packages), fn(_) = locked()) {
         Left(refusal) -> [refusal]
-      | Right(_) -> passes(named)
+      | Right(_) -> passes(packages)
     };
     List.forEach(refusals, fn(refusal) = Job.sayAs("ern unpack", refusal));
     if List.isEmpty(refusals) then Unit else Os.exit(1)
@@ -60,9 +60,9 @@ export fn main() : Unit = {
 // anything, whatever the manifest names. Where `lib` cannot be made, or
 // what stands there cannot be read, the job is refused with the host's
 // reason, as a write that fails is.
-fn libMade(named : List(Rules.Entry)) : Either(String, Unit) =
+fn libMade(packages : List(Rules.Entry)) : Either(String, Unit) =
     match Fs.readLink(Path(lib), Job.fileMs) {
-        Left(Io.NotFound) when List.isEmpty(named) ->
+        Left(Io.NotFound) when List.isEmpty(packages) ->
             Right(Unit)
       | Left(Io.NotFound) ->
             Rules.refusedAt(Path(lib), Fs.makeDir(Path(lib), Job.fileMs))
@@ -131,19 +131,17 @@ fn standing(entry : Rules.Entry) : Standing = {
     }
 }
 
-fn directoryStanding(entry : Rules.Entry, path : Path) : Standing = {
-    let named = Path.toString(path);
+fn directoryStanding(entry : Rules.Entry, path : Path) : Standing =
     match Rules.heldVersion(path) {
         Rules.Version(=numbers, =asWritten) when numbers == entry.version ->
             Stands(asWritten)
       | Rules.Version(=asWritten) ->
-            Refused(heldOtherwise(entry, "\{named} holds \{asWritten}"))
+            Refused(heldOtherwise(entry, "\{path} holds \{asWritten}"))
       | Rules.NoVersion ->
-            Refused(heldOtherwise(entry, "\{named} holds no VERSION"))
+            Refused(heldOtherwise(entry, "\{path} holds no VERSION"))
       | Rules.NotOfForm ->
-            Refused(heldOtherwise(entry, "\{named}/VERSION is not one line that holds a version"))
+            Refused(heldOtherwise(entry, "\{path}/VERSION is not one line that holds a version"))
     }
-}
 
 fn heldOtherwise(entry : Rules.Entry, held : String) : String =
     "\{manifest}: the entry for \{entry.name} says \{entry.version}, and \{held}; remove it, and "

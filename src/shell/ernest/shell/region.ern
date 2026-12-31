@@ -708,7 +708,7 @@ let enteredTakesItAway =
 // edge as a line a program writes does, and one it wraps onto after a reset
 // begins with no style.
 let offerWraps = Test.Case(name = "a row shown under the input wraps at the edge", run = fn() = {
-    let #(region, _) = said(new(Terminal.Size(rows = 24, columns = 6)), "> ");
+    let region = promptedOn(24, 6);
     let #(plain, _) = edited(region, "", 0, ["abcdefgh"]);
     let #(reset, _) = edited(region, "", 0, ["\u{1b}[1mab\u{1b}[0mcdefgh"]);
     Test.equal(#(rowsOf(plain), rowsOf(reset)),
@@ -729,8 +729,7 @@ let wrapKeepsColor = Test.Case(name = "a wrapped row begins with the style in fo
 
 let offerCounted = Test.Case(name = "what the screen has no room for is counted", run = fn() = {
     // six rows: one for the input, four for lines, one for the count
-    let region = new(Terminal.Size(rows = 6, columns = 80));
-    let #(region, _) = said(region, "> ");
+    let region = promptedOn(6, 80);
     let #(region, _) = edited(region, "", 0, ["a", "b", "c", "d", "e", "f", "g"]);
     Test.equal(rowsOf(region), ["> ", "a", "b", "c", "d", "and 3 more"])
 })
@@ -764,7 +763,7 @@ let abandonedKeepsThePrompt =
 
 let wrapsTheInput =
     Test.Case(name = "a line wider than the screen wraps, the cursor after it", run = fn() = {
-        let #(region, _) = said(new(Terminal.Size(rows = 24, columns = 10)), "> ");
+        let region = promptedOn(24, 10);
         let #(region, _) = edited(region, "abcdefghijkl", 12, []);
         // `> ` and twelve characters are fourteen columns: two rows
         Test.equal(#(rowsOf(region), resting(region), column(region)),
@@ -773,7 +772,7 @@ let wrapsTheInput =
 
 let fillsTheWidth =
     Test.Case(name = "a line that fills the width puts the cursor on the next row", run = fn() = {
-        let #(region, _) = said(new(Terminal.Size(rows = 24, columns = 10)), "> ");
+        let region = promptedOn(24, 10);
         let #(region, _) = edited(region, "abcdefgh", 8, []);
         Test.equal(#(rowsOf(region), resting(region), column(region)), #(["> abcdefgh", ""], 1, 1))
     })
@@ -820,7 +819,7 @@ let narrowedUnended =
 // from the start of the line, where the terminal counts from the row's.
 let wrappedTab =
     Test.Case(name = "a tab on a wrapped row stops as the terminal's do", run = fn() = {
-        let #(region, _) = said(new(Terminal.Size(rows = 24, columns = 10)), "> ");
+        let region = promptedOn(24, 10);
         let #(region, _) = edited(region, "abcdefghij\tx", 12, []);
         Test.equal(#(screenInput(region), resting(region), column(region)),
                    #(["> abcdefgh", "ij      x"], 1, 10))

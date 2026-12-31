@@ -2097,7 +2097,7 @@ empty_working_directory_test() ->
                                  started(In(<<"a", 0>>))]}
            end, <<"main">>, ern_helpers:quiet()),
     ?assertEqual([{'Left', 'NotFound'}, {'Left', 'NotFound'}, {'Left', 'NotFound'},
-                  {'Left', {'Invalid', <<"the path a\\x00 holds U+0000">>}}],
+                  {'Left', {'Invalid', <<"the path \"a\\u{0}\" holds U+0000">>}}],
                  ern_waits:wait(started)).
 
 %% report Appendix E.23: a signal sent once the program has exited answers

@@ -397,10 +397,7 @@ fn treeCopied(from : Path,
     let entries <- Run.listed(from);
     let _ <- Run.made(to);
     List.tryForEach(entries, fn(entry) = {
-        let name = match Path.name(entry.path) {
-            Some(found) -> found
-          | None -> fault("Fs.list joins each entry's name to its directory's path")
-        };
+        let name = Repository.nameOf(entry.path);
         let relative = under <> [name];
         match entry.kind {
             Fs.Directory -> treeCopied(entry.path, to <> Path(name), relative, left)
@@ -447,10 +444,7 @@ fn iconsGathered(directory : Path) : Either(String, String) = {
                     fn(entry) = Path.toString(entry.path));
     let symbols <- List.tryMap(icons, fn(entry) = {
         let text <- Repository.textOf(entry.path);
-        let id = match Path.name(Path.withoutExtension(entry.path)) {
-            Some(found) -> found
-          | None -> fault("Fs.list joins each entry's name to its directory's path")
-        };
+        let id = Repository.nameOf(Path.withoutExtension(entry.path));
         symbolOf(Path.toString(entry.path), id, text)
     });
     Right(String.join(["<svg xmlns=\"http://www.w3.org/2000/svg\">",

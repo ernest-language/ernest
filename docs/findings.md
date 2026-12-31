@@ -67,15 +67,15 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 - **C. The help of a character. Done 2026-12-31.** The help is given at a lambda and not at a call, whose argument may be right as it is, and a literal that a `let` bound before has none (N1). U2, N1 and MIG2, C9-7: ``a character is written `$a` `` in a lambda, through a `let` and in a named field.
 - **D. The helps of a name. Done 2026-12-31.** K10 and K11 have their sentences. U1 *new*, K5 with C2-2, C2-3 (one sentence of §4.2, read cold), C2-4 to C2-8, C4-2, C4-3, M5, M11, MIG3, MIG4, MIG5. The names C2-9 to C2-12.
 - **E. `:reload` and `use`. Done 2026-12-31.** C2-1 with C4-1, C4-4, C4-5 with N7, M1, the four behaviors that C4 names without a test, and C4-6 to C4-11.
-- **The costs.** W1 to W4, done 2026-12-31, but the parts of W3 and W4 that the known issues have. W1: a module of many functions over many bindings, and a long string literal, build in half the time and a third of the memory where the emitter writes a binary as one string. W2 *new*, W3 and W4 go through the builder's own `read_once`. W5 goes with build 5. W6 stands outside the repository until its fix is made. The host's limit of 1,025 holes is a known issue.
+- **The costs.** W1 to W4, done 2026-12-31, but the parts of W3 and W4 that the known issues have. W1: a module of many functions over many bindings, and a long string literal, build in half the time and a third of the memory where the emitter writes a binary as one string. W2 *new*, W3 and W4 go through the builder's own `read_once`. W5 is done with build M: 3,000 modules take 35 ms. W6 stands outside the repository until its fix is made. The host's limit of 1,025 holes is a known issue.
 - **F. The help of a literal. Done 2026-12-31**, but C9-8, which is a known issue. C9-1 *new*, C9-5, C9-6, C9-8, C9-10, C9-11, C9-13.
 - **G. The compiler's crashes. Done 2026-12-31**, but KI 5, which stands in the known issues. C9-2, C9-3, C9-4, KI 5.
 - **H. The nodes.** C6-1, C6-2, C6-6 to C6-12.
 - **I. The runtime.** C3-3, C3-4, C3-5 to C3-8, C3-10 to C3-12.
-- **J. The texts of `Io.Invalid`.** C3-2 *new*, C3-9 with E2-15, E2-3, E2-4.
-- **K. The standard library.** KI 9, E2-7, E2-9 to E2-13, E2-17, KI 10's assertion in `process_memory_test`.
-- **L. The libraries.** E1-1, E1-3, E1-7 to E1-16.
-- **M. The shell's Ernest.** E3-1 to E3-4, E3-6 to E3-13, E3-15, E3-16.
+- **J. The texts of `Io.Invalid`. Done 2026-12-31.** C3-2 *new*, C3-9 with E2-15, E2-3, E2-4.
+- **K. The standard library. Done 2026-12-31**, but E2-7, which is a known issue. KI 9, E2-7, E2-9 to E2-13, E2-17, KI 10's assertion in `process_memory_test`.
+- **L. The libraries. Done 2026-12-31**, but E1-11's readers of a `Char`, which are taste. E1-1, E1-3, E1-7 to E1-16.
+- **M. The shell's Ernest. Done 2026-12-31**, but E3-11's `let package` and E3-15's walk of `.` and `..`, which stay. E3-1 to E3-4, E3-6 to E3-13, E3-15, E3-16.
 - **N. Guessed names and habits. Done 2026-12-31**, but `List.lenght`, which no measure reaches. N3, M6, L9.
 - **O. The builder's advice. Done 2026-12-31.** D2, C5-1 with C5-8, C5-2, C5-3, C5-7, C5-9 to C5-12.
 - **P. Tools, tests, the site and Emacs.** C7-2 to C7-8, C7-10 to C7-15, C1 5, C1 9 to C1 14, C9-9, C9-12.

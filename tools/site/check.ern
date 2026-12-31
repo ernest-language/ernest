@@ -195,10 +195,7 @@ fn unescaped(value : Bytes) : Bytes =
 fn filesUnder(directory : Path, prefix : String) : Either(String, List(String)) = {
     let entries <- Run.listed(directory);
     let found <- List.tryMap(entries, fn(entry) = {
-        let name = match Path.name(entry.path) {
-            Some(found) -> found
-          | None -> fault("Fs.list joins each entry's name to its directory's path")
-        };
+        let name = Repository.nameOf(entry.path);
         match entry.kind {
             Fs.Directory -> filesUnder(entry.path, "\{prefix}\{name}/")
           | _ -> Right([prefix <> name])

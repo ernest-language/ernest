@@ -10,7 +10,7 @@ use Ernest.Shell.Job
 
 /// Report §11.2: how many inputs the history keeps, in the session and in
 /// the file.
-export let kept = 1000
+export let limit = 1000
 
 // Its user's directory, `.ernest` in the home directory, which holds
 // the history and its user's startup file, and none where the
@@ -120,7 +120,7 @@ fn inputs(bytes : Bytes) : Either(Io.Error, List(String)) =
 // as one who reads it expects. Report §11.2: a trim that fails is a write
 // that fails.
 fn trim(path : Path, inputs : List(String)) : Either(Unkept, List(String)) = {
-    let extra = List.size(inputs) - kept;
+    let extra = List.size(inputs) - limit;
     if extra <= 0 then
         Right(List.reverse(inputs))
     else {
@@ -217,7 +217,7 @@ let unwritable =
     Test.Case(name = "a trim that cannot be written leaves the history unwritable",
               run = fn() =
                   Test.equal(trim(Path("/dev/null/history"),
-                                  List.map(List.range(0, kept), Int.toString)),
+                                  List.map(List.range(0, limit), Int.toString)),
                              Left(Unwritable(Io.NotFound))))
 
 fn same(input : String) : Test.Result =

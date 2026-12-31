@@ -179,23 +179,21 @@ start({'Command', Program, Arguments, Input, Environment, {'Path', Directory}}, 
 %% may be a secret; a name is named by its place, since one that holds `=`
 %% may hold a value.
 refusals(Program, Arguments, Variables, Directory, Kind) ->
-    [ern_io:holds_nul(["the program ", Program]) || holds_nul(Program)]
-        ++ [ern_io:holds_nul(["argument ", integer_to_list(Place)])
-            || {Place, Argument} <- lists:enumerate(Arguments), holds_nul(Argument)]
+    [ern_io:nul_held(["the program ", ern_io:quoted(Program)]) || ern_io:is_holding_nul(Program)]
+        ++ [ern_io:nul_held(["argument ", integer_to_list(Place)])
+            || {Place, Argument} <- lists:enumerate(Arguments), ern_io:is_holding_nul(Argument)]
         ++ lists:append([variable_refusals(Place, Name, Value)
                          || {Place, {Name, Value}} <- lists:enumerate(Variables)])
-        ++ [ern_io:nul_path(Directory) || holds_nul(Directory)]
+        ++ [ern_io:nul_path(Directory) || ern_io:is_holding_nul(Directory)]
         ++ started_size_refusals(Kind).
 
 variable_refusals(Place, Name, Value) ->
     Named = ["the name of variable ", integer_to_list(Place)],
     [ern_io:invalid([Named, " is empty"]) || Name =:= <<>>]
         ++ [ern_io:invalid([Named, " holds ="]) || binary:match(Name, <<"=">>) =/= nomatch]
-        ++ [ern_io:holds_nul(Named) || holds_nul(Name)]
-        ++ [ern_io:holds_nul(["the value of the variable ", Name]) || holds_nul(Value)].
-
-holds_nul(Bytes) ->
-    binary:match(Bytes, <<0>>) =/= nomatch.
+        ++ [ern_io:nul_held(Named) || ern_io:is_holding_nul(Name)]
+        ++ [ern_io:nul_held(["the value of the variable ", ern_io:quoted(Name)])
+            || ern_io:is_holding_nul(Value)].
 
 %% Report Appendix E.23: the helper's frames of the program's environment:
 %% under `Only` first the frame that empties the helper's own, which holds

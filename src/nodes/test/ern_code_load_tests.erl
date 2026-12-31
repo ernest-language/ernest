@@ -2053,7 +2053,7 @@ path_with_nul_test() ->
                  "    Io.println(Io.show(Code.docBlocks(path)))\n"
                  "}\n"),
     built(Dir, "main.ern"),
-    ?assertEqual(lists:duplicate(3, invalid("the path a\\\\x00b holds U+0000")),
+    ?assertEqual(lists:duplicate(3, invalid("the path \\\"a\\\\u{0}b\\\" holds U+0000")),
                  ran(filename:rootname(Main) ++ ".erc")).
 
 %% Appendix E.28, report §11.2: `load` names a file that is no compiled
