@@ -2,7 +2,7 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
-## 1.0.1, unreleased
+## 1.0.1, 2027-01-01
 
 Ernest 1.0.1 is a patch of 1.0.0. Six programs and libraries written in Ernest moved to 1.0.0, and this release says what they met and did not find said: in the helps of `ern build`, at the shell's prompt, in the library's pages and in the guides. The language is 1.0's, and so is the type of each function the library exports.
 
