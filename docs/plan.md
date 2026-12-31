@@ -70,6 +70,9 @@ It holds what a patch may (`docs/reviews/release.md`, *The number*), and goes ou
 - **465. One source has one refusal in every run**, and two builds of it are the same bytes. Built
   (the same entry).
 - **466. `make test-shell` runs in a fresh clone.** Built (the same entry).
+- **467. What a version number promises, of a program and of its nodes, is said in one place**, the
+  FAQ, and how a fleet moves to a new release in the deployment guide. Built (the log's *What a
+  Version Promises, Said in One Place*).
 
 ## Milestone 1.1.0 (the map's square, a socket's sending side, a process's memory, a security review, the processors)
 

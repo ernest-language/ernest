@@ -4,6 +4,14 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 ## 1.0.1, unreleased
 
+Ernest 1.0.1 is a patch of 1.0.0. Six programs and libraries written in Ernest moved to 1.0.0, and this release says what they met and did not find said: in the helps of `ern build`, at the shell's prompt, in the library's pages and in the guides. The language is 1.0's, and so is the type of each function the library exports.
+
+The help to know of is for a fold. Erlang gives a fold's step the element first, and Ernest gives the accumulator first. A step written in Erlang's order was refused with two types to compare. The refusal now writes the parameters in the order that fits: ``the lambda fits with its last parameter moved first, `fn(below, row)` ``.
+
+A program written for 1.0.0 is built again, since `ern run`, `ern test` and `Code.load` refuse a compiled form another build of `ern` wrote. Its source needs no change. `make install` keeps the installed packages, and `ern install` builds them again. A node of 1.0.1 connects with one of 1.0.0, as patches of one minor do: §8.7.
+
+The report of this release is what holds. What changed in it since 1.0.0 is its diff, `git diff v1.0.0 v1.0.1 -- report/`.
+
 What changed:
 
 ### The library
@@ -29,6 +37,8 @@ What changed:
 - When a `let` read once stays out of the hole: where the string fits its line with the names and not with the values. `guide/style.md`.
 - `else Unit`, for an `if` that has nothing to do in its other case: `guide/language.md`, section 2.7.
 - `KillMode=mixed` in the unit for systemd, so that a stop signals the node alone and a subscriber can end the programs it started: `guide/deployment.md`, section 1.5.
+- What a version number promises of a program's source and of its nodes, and why two nodes need the same minor release: `guide/faq.md`.
+- How a fleet moves to a new release of `ern`, node by node at a patch and whole at a minor: `guide/deployment.md`, section 6.4.
 
 ## 1.0.0, 2026-12-31
 

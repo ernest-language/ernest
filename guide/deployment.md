@@ -364,8 +364,6 @@ Nodes of different builds of a program connect, as long as they stand on one flo
 
 A definition's hash covers the hashes of the definitions it uses, so a fix to one function changes its hash and the hashes of the functions that use it. Only the definitions whose hashes changed cross to a node that runs the old build. Two versions of a type are two types, and a service offered at one is not found at the other, which `Io.OtherType` says (section 3.1, report Appendix H).
 
-Nodes on two floors never connect (section 2.2). A fleet moves to a new minor or major release of `ern`, or a new major release of OTP, in one of two ways. Either every node is stopped and started again on the new floor, or a second fleet starts beside the first, with directories of its own. Finds and placements then go to the second fleet, and the first fleet is stopped once nothing needs it.
-
 Where `ern build` writes a new build into the directory that holds the running node's `.erc`, the build reaches the node at its next start and not before. Code reaches a running node from disk through `Code.load` (the language guide's §8.4), or through `:load` at a shell attached to the node. `:load` takes the node's own compiled form where the node's load path holds one (section 6.2). Put each build in a directory of its own, outside every other build's root, and point the service manager's unit at the one meant. A node does not start where a build root lies beneath its program's root (section 1.3).
 
 ### 6.2 A fix from a shell
@@ -400,6 +398,22 @@ The tool, the second build's `main`, makes the move from a node of its own, for 
 A service under `restarting`, started so that the runtime restarts it at a fault, stays on the new code only until its next fault. The restart then runs the function the service was started with, the old code (report §6.9). A child of a `Supervisor` goes back to its old code when a sibling faults too, where the strategy of the group restarts the child with that sibling. A service under `restarting` takes new code as a new service, started when the new build's binding is evaluated. That happens at `Code.load`, the program loading a build into itself (the language guide's §8.4), or at a shell's `:reload`, which loads a module's new source in place of the old (report §11.2, Appendix E.28).
 
 Either way the new service starts beside the old one, which runs on. The exception is a binding that offers its service and, where it finds the service held, waits for the holder to end (report Appendix E.27). `:processes` lists the old version's processes, each under the site its version gave it (section 5), and `kill` ends each of them. The language guide's §8.4 says what finds those processes and moves them.
+
+### 6.4 A new release of `ern`
+
+How a fleet moves to a new release depends on which number steps, since two nodes connect only where they stand on one floor (section 2.2):
+
+| The step | How the fleet moves |
+|---|---|
+| a patch of `ern`, `1.0.0` to `1.0.1` | one node at a time, in any order, while the others run |
+| a minor or a major of `ern`, `1.0.1` to `1.1.0` | the whole fleet |
+| a new major release of OTP | the whole fleet |
+
+The program is built again at every step of `ern`, a patch among them, since `ern run` refuses a `.erc` that another release compiled (report §11). Its source needs a change where the major number steps, and the note of that release says which.
+
+A whole fleet moves in one of two ways. Either every node is stopped and started again on the new floor, or a second fleet starts beside the first, with directories of its own. Finds and placements then go to the second fleet, and the first fleet is stopped once nothing needs it.
+
+The FAQ says [why nodes ask for the same minor release](faq.md#what-does-a-version-number-promise-and-why-do-nodes-need-the-same-minor-release).
 
 ## 7. What a node says, and what to do
 

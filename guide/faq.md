@@ -116,6 +116,22 @@ Because a top-level `let` is where an Ernest program starts its processes: its i
 
 Three answers exist to the question. Emerald and Obliq keep the free names of a moved closure pointing back at the site they live on, and each read of such a name is a round trip. Unison, Cloud Haskell and Spark's `object`s take a top-level definition as code, evaluated once where it runs. This answer is safe where the top level is pure, as Unison's abilities and Haskell's `IO` type make it. The third answer takes a rule from each of three systems. Erlang's funs make a top-level name belong to the receiving node, Scala's spores make a local an explicit capture, and Gleam's `const` makes a constant part of the code. Ernest takes the third answer, since its top level is not pure and a reader from Erlang predicts that answer.
 
+### What does a version number promise, and why do nodes need the same minor release?
+
+The number promises one thing of a program's source and another of its nodes.
+
+| The step | A program's source | Two nodes, one on each release |
+|---|---|---|
+| a patch, `1.0.0` to `1.0.1` | builds, and does the same | connect |
+| a minor, `1.0.1` to `1.1.0` | builds, and does the same | do not connect |
+| a major, `1.1.0` to `2.0.0` | may be refused, or do something else | do not connect |
+
+**The source.** Only a major release may refuse a program that the last release accepted, or change what the program does. Mending a defect, so that Ernest does as the report says, is no such change. A new module of the standard library is one, since a program may have a module of that name, and so is a new constructor of a type that programs match. A new function in a module that stands is not (report §11.9). The promise is of the source alone: a program is built again at each release, a patch among them (report §11).
+
+**The nodes.** A program's code crosses to a peer, and the standard library does not. A function sent to a peer brings each definition of the program that it uses. It calls the standard library, the runtime and OTP by name, so the peer must have the functions it names, at the same types. A minor release may add a function, which a node of the last minor lacks, or change what two nodes send each other. A patch does neither. So a node refuses a peer of another minor release, or of another major release of OTP, when the two connect (report §8.7, §12.5). Otherwise the function would cross and fail later, where it calls what the peer lacks.
+
+Erlang is more generous: its nodes connect [across at least two releases](https://www.erlang.org/doc/system/misc.html) each way. There each node has its own copy of the program, and a call to a function that the copy lacks fails when it is made. Ernest's rule has a cost: a fleet does not move to a new minor release one node at a time. The deployment guide's §6.4 says how it moves.
+
 ### Why does Ernest have packages and no package manager?
 
 A package is a directory with a manifest. `ern install` puts a package into the installation of Ernest, and the installation's own manifest names the package. A program outside a project uses the package from the installation. A project's manifest names the packages the project uses, each an archive that `ern unpack` unpacks under the project's `lib` (the guide's §9.6). No job resolves a version, and there is no lockfile and no registry.

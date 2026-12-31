@@ -94,7 +94,7 @@ Read the tour first, then the guide.
 
 ## Where it stands
 
-The [releases page](https://github.com/ernest-language/ernest/releases) names the latest release, and the report says what a program does. From 1.0.0 on, a release steps the major number where it refuses a program that the release before it accepted, or changes what such a program does. Mending a defect, so that Ernest does as the report says, does not step it. Each release builds a program again, and nodes of two minor releases do not connect ([the deployment guide](guide/deployment.md), §6.1). What is known to be wrong or missing is [listed](docs/known_issues.md).
+The [releases page](https://github.com/ernest-language/ernest/releases) names the latest release, and the report says what a program does. From 1.0.0 on, a release steps the major number where it refuses a program that the release before it accepted, or changes what such a program does. Mending a defect, so that Ernest does as the report says, does not step it. Each release builds a program again, and nodes of two minor releases do not connect. The FAQ says [what the number promises, and why](guide/faq.md#what-does-a-version-number-promise-and-why-do-nodes-need-the-same-minor-release). What is known to be wrong or missing is [listed](docs/known_issues.md).
 
 ## Installing
 

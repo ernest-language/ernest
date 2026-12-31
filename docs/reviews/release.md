@@ -14,6 +14,8 @@ What a release runs to be ready, and nothing else. Between releases an item clos
 
 **The number.** A release that refuses a program the last one accepted, or changes what it does, steps the major number. A defect mended to do as the report says does not. A release that only adds is a minor, but for what a patch may add (below). A new module of the standard library is no addition here, since it takes its name from programs (§4.2), and neither is a new constructor of a type that programs match. A patch changes nothing the floor rests on (§12.5). The plan's milestone names the number, and an item that breaks a program makes the milestone the next major as it enters (the log's *0.18.0 Is Released as 1.0.0*).
 
+**The number is also the nodes'.** Nodes of two patches connect, and nodes of two minors do not ([`design/nodes.md`](../design/nodes.md), *Why the floor is one minor release*). So an addition to the standard library is a minor's however small it is, and so is a changed frame. A user reads the rule in the FAQ's question on a version number, in the README's *Where it stands* and in the deployment guide's §6.4, and a change of the rule changes all three with the report's §8.7, §11.9 and §12.5.
+
 **What a patch may add** is a function of a library of Appendix G, written in Ernest alone: no `foreign fn` beneath it is new, and no Erlang that it rests on has changed. Its code crosses to a node of the earlier patch as a program's does. That node lacks a new function of the standard library, which is called by its name, and new Erlang (the log's *A Patch May Add a Library's Function*).
 
 **A minor or a major** runs step 3's reader of the known issues whatever else its review runs, the patch rule's steps among them (the log's *The Known Issues Read at Each Minor*).
@@ -75,6 +77,7 @@ Where no bench runs, neither does `make bench-release`: the minor's release run 
    The section restates no change, and its date stands in its heading and nowhere else. It says:
    - what the release is, in words, naming no milestone, review or log entry, since a reader of the notes is a user;
    - what a program written for the previous release changes, which is the reader's next step and no history;
+   - whether its nodes connect with the nodes of the last release, §8.7, and that a fleet moves whole where they do not;
    - where the major number stepped, that it did because a program written for the previous release changes, and that the release's report is what holds;
    - the report's diff between the last release's tag and this one's, `git diff v0.2.0 v0.3.0 -- report/` for 0.3.0;
    - and what changed, one line a change naming the report's section or Appendix E's entry where it is read, and nothing else.
