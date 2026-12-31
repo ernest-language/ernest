@@ -30,9 +30,10 @@ libraries stay at 0.x, each until its names have settled (the same entry).
 
 ernest-lang.org shows 0.17.2's site and runs 0.17.2 in the visitor's shell, its server ernest-httpd
 0.8.0 on Ernest 0.17.2. The site, the server and the shell's image move to 1.0.0 together once
-ernest-httpd has released on it, on the user's word. At that deploy `site/deploy/README.md`,
-`site/deploy/certbot-deploy.sh` and `docs/design/site.md` cease to say that a renewed certificate is
-served within 2 minutes (the log's *A TLS Listener Reads Its Own Two Files*).
+ernest-httpd, ernest-epx, ernest-matrix and ernest-libsodium have released on it, on the user's
+word. At that deploy `site/deploy/README.md`, `site/deploy/certbot-deploy.sh` and
+`docs/design/site.md` cease to say that a renewed certificate is served within 2 minutes (the log's
+*A TLS Listener Reads Its Own Two Files*).
 
 ---
 
