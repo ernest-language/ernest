@@ -922,7 +922,7 @@ A `Bytes` is a container read through `toList`, which gives each octet as an `In
 
 The primitives are `size`, `toList` and `fromHex`, and functions of the host's beneath `fromList`, `toHex`, `indexOf`, `splitOnce`, `split`, `replace`, `repeat`, and `join`, private to the module (E.0 rule 1); the rest is written over them and with the bit syntax, `get` and `slice` among them. `fromHex` answers the host's raise as `None` (§10). `toHex` writes lower case, and `Int.toStringBase` upper (E.8). Of the functions `String` has for text, `Bytes` has `slice`, `drop`, `indexOf`, `lastIndexOf`, `startsWith`, `endsWith`, `split`, `splitOnce`, `replace`, `join` and `repeat`, for octets, under the same names.
 
-A part of a `Bytes`, as `slice` or `split` answers or a pattern binds (§5.11), keeps the whole in memory as long as the part is held. The host copies a part that is short, and such a part keeps nothing else in memory. `Bytes.repeat(part, 1)` answers the same octets in memory of their own. A part of a `String` keeps the whole in the same way, and `String.repeat(part, 1)` copies it.
+A part of a `Bytes`, as `slice` or `split` answers or a pattern binds (§5.11), keeps the whole in memory as long as the part is held. The host copies a part that is short, and such a part keeps nothing else in memory. A `Bytes` built from others, as `<<...>>` or `<>` builds one, may hold more memory than its octets, and more still once a longer one is built from it. `Bytes.repeat(bytes, 1)` answers the octets of either in memory of their own. A part of a `String` keeps the whole in the same way, and a `String` built from others, as an interpolation builds one, may hold more in the same way. `String.repeat(text, 1)` copies either.
 
 ```
 Bytes.size : (Bytes) -> Int // octets

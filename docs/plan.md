@@ -37,8 +37,18 @@ word. At that deploy `site/deploy/README.md`, `site/deploy/certbot-deploy.sh` an
 
 ---
 
-## Milestone 1.1.0 (the map's square, a socket's sending side, a process's memory, a security review)
+## Milestone 1.1.0 (the map's square, a socket's sending side, a process's memory, a security review, a fold's help, a namespace's module)
 
+- **Built from the tracker with no item of their own**, each with its line in `CHANGES.md`:
+  - #202 and #203, two forms the style guide chooses (the log's *Four Lines From ernest-http on
+    1.0.0, Decided*).
+  - #205, the page of `Tcp.read` (*A Socket the Program Ended Still Reads as `Closed`*).
+  - #207 and #208, an owned process's end and a `let` that stays (*Two Lines From ernest-httpd's
+    Move to 1.0.0, Decided*).
+  - #209, the page of `Ansi` (*`Ansi` Shows How Styles Are Taken Away*).
+  - #210, the guide's unit for systemd (*The Guide's Unit Signals the Node Alone*).
+  - #212 and #215, a joined value's memory and the help for a missing `else` (*Five Lines From
+    Three Projects' Reviews, Decided*).
 - **167. The map's square** (the log's *The Raise's Walk Reported* and *The Sentence Alone
   for the Square*). A raise reads a recursion beneath it whole, OTP's defect
   (`docs/otp_bugs.md`, report 28, not filed), so `List.map` over 80,000 texts that `String.toInt`
@@ -80,3 +90,14 @@ word. At that deploy `site/deploy/README.md`, `site/deploy/certbot-deploy.sh` an
 
   To decide with the user as it starts: which parts are tested beyond the reading, and whether
   the projects' repositories are read too.
+- **451. A help where a fold's step is written element first** (#211, the log's *Five Lines From
+  Three Projects' Reviews, Decided*). Erlang gives a fold's step the element first and the
+  accumulator last, and Ernest gives the accumulator first. Where a lambda does not fit the
+  function it is given to, and would fit with its last parameter moved first, the refusal's help
+  says so and writes the parameters, `fn(below, row)`. It covers `List`'s folds and `Map.fold`,
+  and both refusals, `type-mismatch` and `infinite-type`.
+- **452. `:doc` and `:browse` of a namespace name a module that is not loaded** (#214, the same
+  entry). Once `Greet.Loud` is loaded, `:doc Greet` lists the namespace and does not say that a
+  module `Greet` stands under the source root or on the load path. The list then ends with
+  `:load Greet puts it in scope`, as §11.2 answers a name that names nothing. §11.2 gains the
+  sentence.

@@ -21,6 +21,11 @@
 //! short. A program that keeps a paragraph of each long text it reads keeps a
 //! copy of it, `String.repeat(part, 1)`.
 //!
+//! **A built string may hold more than its text.** A string built from others, as
+//! an interpolation builds one, may hold more memory than its text, and more
+//! still once a longer one is built from it. `String.repeat(built, 1)` is a copy
+//! that holds its text alone.
+//!
 //! **Chars.** `toList` gives the string's `Char`s, one Unicode scalar value
 //! each, and `fromList` builds a string from them. A grapheme may be several
 //! `Char`s, and `graphemes` gives the graphemes themselves.

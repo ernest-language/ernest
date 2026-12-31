@@ -1728,7 +1728,8 @@ trailing_semicolon_test() ->
 %% report §5.8
 if_without_else_test() ->
     ?assertEqual("`if` needs an `else`", expression_refusal("if c then a")),
-    ?assertEqual("every `if` is an expression; give the other branch a value",
+    ?assertEqual("every `if` is an expression; give the other branch a value, `else Unit` where"
+                 " there is nothing to do",
                  expression_help("if c then a")).
 
 %% report §11.5: a help line says what is true of the input whatever the

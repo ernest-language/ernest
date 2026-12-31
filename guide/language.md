@@ -536,7 +536,7 @@ h : Int
 
 ### 2.7 `if` and `<-`
 
-`if cond then a else b` is an expression, and both branches have the same type. There is no `if` without `else`. As an operand it is parenthesized: `1 + (if c then a else b)`.
+`if cond then a else b` is an expression, and both branches have the same type. There is no `if` without `else`. Where there is nothing to do, the other branch is `Unit`: `if count > 0 then Io.println("some") else Unit`. As an operand it is parenthesized: `1 + (if c then a else b)`.
 
 `<-` short-circuits on `Option`, which is `None | Some(a)`, or on `Either(e, a)`, which is `Left(e) | Right(a)` (report §5.5).
 

@@ -16,6 +16,12 @@
 //! part is held, unless the part is short. A program that keeps a few bytes
 //! of each megabyte it reads keeps a copy of them, `Bytes.repeat(part, 1)`.
 //!
+//! **A joined value may hold more than its bytes.** A `Bytes` built from others,
+//! as `<<first:bytes, rest:bytes>>` or `<>` builds one, may hold more memory
+//! than its bytes, and more still once a longer one is built from it. A program
+//! that keeps many of them, or keeps one for long, keeps a copy,
+//! `Bytes.repeat(joined, 1)`.
+//!
 //! `toList` gives the bytes as `Int`s, each from 0 to 255, and `fromList`
 //! builds a `Bytes` from them.
 //!

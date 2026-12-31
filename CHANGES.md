@@ -11,11 +11,17 @@ What changed:
 - The page of `Tcp.read` saying that over TLS `Left(Closed)` means the far end's closing alert only while the socket lives, since a socket that the program itself has ended answers it too: Appendix E.18.
 - The report and the page of `Process.spawnOwned` saying that the process and whatever else its caller owns end in no order, so a read of the caller's socket may answer `Left(Closed)` before the process is killed: Appendix E.21.
 - The page of `Ansi` showing how a program takes the styles away from a text, by `Regex.replace`: Appendix G.3.
+- The report and the pages of `Bytes` and `String` saying that a value built from others may hold more memory than its octets, and that `Bytes.repeat(bytes, 1)` and `String.repeat(text, 1)` copy it: Appendix E.20.
+
+### The compiler and the shell
+
+- The help for an `if` without its `else` naming `else Unit`, for a branch with nothing to do: §5.8.
 
 ### The guides
 
 - Which form writes the bytes of a text, `String.toUtf8("hi")` for a text alone and a `utf8` segment in a pattern or beside other segments. An `if` whose branch is an interpolation is bound before the string whose hole reads it: `guide/style.md`.
 - When a `let` read once stays out of the hole: where the string fits its line with the names and not with the values. `guide/style.md`.
+- `else Unit`, for an `if` that has nothing to do in its other case: `guide/language.md`, section 2.7.
 - `KillMode=mixed` in the unit for systemd, so that a stop signals the node alone and a subscriber can end the programs it started: `guide/deployment.md`, section 1.5.
 
 ## 1.0.0, 2026-12-31

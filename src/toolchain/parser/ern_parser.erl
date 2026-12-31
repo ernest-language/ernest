@@ -1956,8 +1956,8 @@ if_expr(Tokens, Position, Place) ->
             %% report §11.2: where the input ended there, a further line may
             %% hold the `else`, and the shell takes it
             Diagnostic = diagnostic(Position, 'missing-else', "`if` needs an `else`",
-                                    "every `if` is an expression; give the"
-                                    " other branch a value"),
+                                    "every `if` is an expression; give the other branch a"
+                                    " value, `else Unit` where there is nothing to do"),
             throw({parse_error, Diagnostic#diagnostic{incomplete = is_at_end([Next])}})
     end.
 

@@ -863,7 +863,7 @@ $ ern build example.ern
 example.ern:1:24: [missing-else] `if` needs an `else`
 1 | fn f(b : Bool) : Int = if b then 1
   |                        ^^
-  | = help: every `if` is an expression; give the other branch a value
+  | = help: every `if` is an expression; give the other branch a value, `else Unit` where there is nothing to do
 ```
 
 ### `wildcard-expression`: `_` where an expression stands (§5.10)
