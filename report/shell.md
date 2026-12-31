@@ -71,7 +71,7 @@ A command begins with `:` and is not an Ernest function. A command that takes no
 - `:bindings` lists what the session declares and its `use`s, each as **Printing** prints it.
 - `:browse Module` lists the exports of `Module` with their types, in the session's names:
 
-  - a type or an alias as its page's code block writes it (§11.4), but for its own name, which is the session's, `type Counter.Msg = Inc | Get(reply : Reply(Int))`;
+  - a type or an alias as its page's code block writes it (§11.4), each type's name in it as the session writes it, `type Counter.Msg = Inc | Get(reply : Reply(Int))`;
   - a function as its page's code block writes it, each parameter's name beside its type;
   - after the functions, the members in their page's order (§11.4), each by the first line of its code block, each run of members whose operands have one type under a line naming that type, `List(a)`, `Geo.Vec(Int)`.
 
@@ -271,7 +271,7 @@ Where nothing is typed, the candidates are the names the session declares, the l
 
 #### 11.2.11 Documentation
 
-`Shift-Tab` on a name, the whole name the cursor stands in, shows the first line of its documentation's code block, its first section's where it has two, its first sentence (§11.4), and the version it appeared in as its page's *Since* line writes it. Pressed again, it shows the name's documentation (§11.4).
+`Shift-Tab` on a name, the whole name the cursor stands in, shows the first line of its documentation's code block, its first section's where it has two, its first sentence (§11.4), and the version it appeared in as its page's *Since* line writes it. Pressed again, it shows the name's documentation (§11.4). The name, and the callee below, are read under the `use`s that begin the input too.
 
 A name's documentation is its declaration's section of §11.4's page, headed by the name as the session writes it, a member's by its form (§11.4), and showing its declaration in the session's names, a function's as the page shows it. A constructor's documentation is its type's. A module's is the head of its page: the title, the version, and the module's doc block. A name that is both a type or an alias and a module has both, the type's or the alias's section first. A member's name, `Int.+` or `Main.Stack.compare`, has the member's section, after the section of the value of that name where the module of the type's name exports one. A namespace that is neither lists what it holds, each name with its type. A name bound by a `let` at the prompt has its name and type alone. `:doc` shows the same documentation.
 

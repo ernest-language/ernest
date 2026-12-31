@@ -2076,7 +2076,8 @@ fn documenting(shell : Address(ShellMsg),
     // report §11.2: the whole name the cursor stands in, and a call is
     // looked for in a command's argument as in any input
     let name = Complete.wordAt(line, cursor);
-    let page = if String.isEmpty(name) then None else documentation(name);
+    let before = String.slice(line, 0, cursor);
+    let page = if String.isEmpty(name) then None else documentation(before, name);
     let skipped = if Command.isCommand(line) then Int.min(Command.wordEnd(line), cursor) else 0;
     let rows = match page {
         Some(#(text, version)) ->
@@ -2703,11 +2704,11 @@ foreign fn needsMore(input : String) : Bool =
 foreign fn opening(before : String) : Option(Int) =
     "ern_shell:opening/1"
 
-// Report §11.2: the page for a name, which `Shift-Tab` shows a first
-// sentence of and then the whole of, as `:doc` shows it, and the version
-// the name appeared in.
-foreign fn documentation(name : String) : Option(#(String, Option(String))) =
-    "ern_shell:documentation/1"
+// Report §11.2: the page for a name in an input that `before` begins, which
+// `Shift-Tab` shows a first sentence of and then the whole of, as `:doc`
+// shows it, and the version the name appeared in.
+foreign fn documentation(before : String, name : String) : Option(#(String, Option(String))) =
+    "ern_shell:documentation/2"
 
 // Report §11.2: the signature of the call the input stops inside, with the
 // parameter at the cursor marked, which `Shift-Tab` shows where no name

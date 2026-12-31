@@ -17,7 +17,7 @@
 -module(ern_parser).
 
 -export([parse/1, parse_string/1, parse_string/2, parse_example/1, example_parts/1, parse_expr/1,
-         parse_expr/2, parse_statement/1, parse_statement/2, parse_type/1,
+         parse_expr/2, parse_statement/1, parse_statement/2, parse_type/1, leading_uses/1,
          part_at_heading/1, fenced/1, line_count/1, is_use_expression/1, is_declaration_word/1,
          precedence/1, pattern_text/1]).
 
@@ -136,15 +136,17 @@ parse_example(Text) ->
               | {error, ern_diagnostic:diagnostic()}.
 example_parts(Text) ->
     case parse_example(Text) of
-        {ok, {Line, Column}} ->
-            Lines = binary:split(unicode:characters_to_binary(Text), <<"\n">>, [global]),
-            {Above, [Own | Below]} = lists:split(Line - 1, Lines),
-            {Left, Right} = lists:split(Column - 1, unicode:characters_to_list(Own)),
-            {ok, {unicode:characters_to_binary([[Kept, "\n"] || Kept <- Above] ++ [Left]),
-                  unicode:characters_to_binary(lists:join("\n", [Right | Below]))}};
-        {error, _} = Error ->
-            Error
+        {ok, {Line, Column}} -> {ok, parted(Text, Line, Column)};
+        {error, _} = Error -> Error
     end.
+
+%% A text parted before the character at Line and Column.
+parted(Text, Line, Column) ->
+    Lines = binary:split(unicode:characters_to_binary(Text), <<"\n">>, [global]),
+    {Above, [Own | Below]} = lists:split(Line - 1, Lines),
+    {Left, Right} = lists:split(Column - 1, unicode:characters_to_list(Own)),
+    {unicode:characters_to_binary([[Kept, "\n"] || Kept <- Above] ++ [Left]),
+     unicode:characters_to_binary(lists:join("\n", [Right | Below]))}.
 
 %% One expression, an input at the prompt, for tests and the shell.
 -spec parse_expr(unicode:chardata()) -> {ok, tuple()} | {error, ern_diagnostic:diagnostic()}.
@@ -175,6 +177,28 @@ parse_statement(Text, Options) ->
 -spec parse_type(unicode:chardata()) -> {ok, tuple()} | {error, ern_diagnostic:diagnostic()}.
 parse_type(Text) ->
     parse_one(Text, [], fun type/1, type).
+
+%% Report §11.2's **Completion**, §4.2: the `use`s that begin an input
+%% being typed, Text, read up to what the lexer refuses in it, a string not
+%% closed yet, and making no name (parse_string/2).
+-spec leading_uses(unicode:chardata()) -> [#use{}].
+leading_uses(Text) ->
+    case ern_lexer:tokenize(Text, [no_new_names]) of
+        {ok, Tokens} ->
+            begun_uses(Tokens);
+        {error, #diagnostic{span = {Line, Column, _}}} ->
+            {Before, _} = parted(Text, Line, Column),
+            leading_uses(Before)
+    end.
+
+begun_uses([{ident, Position, use}, {typename, _, _} = First | Rest]) ->
+    try use(Position, [First | Rest], false) of
+        {Use, Rest1} -> [Use | begun_uses(Rest1)]
+    catch
+        throw:{parse_error, _} -> []
+    end;
+begun_uses(_) ->
+    [].
 
 %% What Parse reads from the whole of Text, which must end there; EndsIn is
 %% what Parse reads ends in, an `expression`, a statement's last among
@@ -2764,12 +2788,12 @@ spec_text(Spec) -> atom_to_list(Spec).
 texts(Text, Parts) ->
     lists:append(lists:join(", ", [Text(Part) || Part <- Parts])).
 
-conspat(Tokens) ->
+conspat([First | _] = Tokens) ->
     {Head, Rest} = atompat(Tokens),
     case Rest of
-        [{'::', Position} | Rest1] ->
+        [{'::', _} | Rest1] ->
             {Tail, Rest2} = conspat(Rest1),
-            spanned({#p_cons{span = Position, head = Head, tail = Tail}, Rest2});
+            spanned({#p_cons{span = ern_lexer:position(First), head = Head, tail = Tail}, Rest2});
         _ ->
             {Head, Rest}
     end.

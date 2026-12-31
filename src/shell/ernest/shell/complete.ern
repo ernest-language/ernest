@@ -83,19 +83,19 @@ export fn completion(line : String,
                 #(complete(segment, [], slot(through)), segment)
             }
           | #(found, _) ->
-                #(completeIn(found, typedWord), typedWord)
+                #(completeIn(found, before, typedWord), typedWord)
         }
     }
 }
 
-// Report §11.2: the word completed where the parser says what may stand:
-// after `use` the modules in scope of two segments or more, each by its
-// whole name, and the namespaces above them, whatever the session's `use`s
-// name; anywhere else the names a word completes against.
-fn completeIn(slot : Slot, typedWord : String) : Completion =
+// Report §11.2: the word after `before` completed where the parser says
+// what may stand: after `use` the modules in scope of two segments or more,
+// each by its whole name, and the namespaces above them, whatever the
+// session's `use`s name; anywhere else the names a word completes against.
+fn completeIn(slot : Slot, before : String, typedWord : String) : Completion =
     match slot {
         UseTarget -> complete(typedWord, withNamespaces(targetNames()), slot)
-      | _ -> complete(typedWord, namesFor(typedWord), slot)
+      | _ -> complete(typedWord, namesFor(before, typedWord), slot)
     }
 
 // Report §11.2: what completes in a command line: a command at its word,
@@ -113,16 +113,17 @@ fn commandCompletion(line : String,
     } else
         #(argument(line, cursor, typedWord, sourceRoot, listDirectory), typedWord)
 
-// Report §11.2: the names a word completes against, every one once
-// something is typed, with the fields a value before a `.` selects; with
-// nothing typed, the starting points: what the session declares, the last
-// segments of its `use`s, the modules in scope, and the prelude's names
-// that no module qualifies, its constructors aside, which are mostly the
-// messages of system processes and complete from a letter.
-fn namesFor(typedWord : String) : List(Name) = {
-    let all = withNamespaces(names());
+// Report §11.2: the names a word after `before` completes against, every
+// one once something is typed, with the fields a value before a `.`
+// selects; with nothing typed, the starting points: what the session
+// declares, the last segments of its `use`s and the input's, the modules in
+// scope, and the prelude's names that no module qualifies, its constructors
+// aside, which are mostly the messages of system processes and complete
+// from a letter.
+fn namesFor(before : String, typedWord : String) : List(Name) = {
+    let all = withNamespaces(names(before));
     if !String.isEmpty(typedWord) then
-        all <> fields(typedWord)
+        all <> fields(before, typedWord)
     else {
         // nothing typed reaches the names of one segment, so what is left
         // to leave out is the prelude's constructors
@@ -173,7 +174,7 @@ fn argument(line : String,
     let before = String.slice(line, end, wordIndex);
     match Command.completes(String.slice(line, 0, end)) {
         Some(Command.Expressions) ->
-            completeIn(slot(before), typedWord)
+            completeIn(slot(before), before, typedWord)
       // every setting takes a value after it, and `timing`'s is a word
       | Some(Command.SettingWords) ->
             match String.trim(before) {
@@ -230,7 +231,7 @@ fn argumentNames(completes : Command.Completes,
       | Command.Expressions ->
             fault("argument completes an expression's names in a clause of its own")
       | Command.Names ->
-            namesFor(typedWord)
+            namesFor("", typedWord)
       | Command.SessionNames ->
             sessionNames()
       | Command.SettingWords ->
@@ -323,11 +324,12 @@ fn firstSegment(text : String) : String =
 foreign fn loadRoots() : List(#(Path, Option(String))) =
     "ern_shell:load_roots/0"
 
-// Report §11.2: every name completion may reach, as the session stands.
+// Report §11.2: every name completion may reach, as the session stands
+// and an input that `before` begins writes it, its own `use`s counted.
 // Reading the compiled interfaces is the host's; the matching is
 // `Ernest.Shell.Complete`'s.
-foreign fn names() : List(Name) =
-    "ern_shell:names/0"
+foreign fn names(before : String) : List(Name) =
+    "ern_shell:names/1"
 
 // Report §11.2: what completes after `:browse`: what `:browse` alone
 // lists, and the last segments of the session's `use`s.
@@ -353,10 +355,11 @@ foreign fn sessionTexts() : List(String) =
 foreign fn slot(before : String) : Slot =
     "ern_shell:slot/1"
 
-// Report §11.2, §3.5: the fields the value before the last `.` selects,
-// named as typed and listed with their types.
-foreign fn fields(typedWord : String) : List(Name) =
-    "ern_shell:fields/1"
+// Report §11.2, §3.5: the fields the value before the word's last `.`
+// selects, named as typed and listed with their types, in an input that
+// `before` begins.
+foreign fn fields(before : String, typedWord : String) : List(Name) =
+    "ern_shell:fields/2"
 
 // Report §11.1, §4.2: the namespace segment a path component names, asked
 // of the compiler, which owns the rule.

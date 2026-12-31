@@ -25,8 +25,11 @@
 -define(MANUAL_COLUMNS, 69).
 
 %% Report §11.2: a declaration's signature as the shell gives it: the
-%% entry's own, its lines, or a member's heading and its lines.
--type signature() :: entry | [string()] | {string(), [string()]}.
+%% entry's own, its lines, a member's heading and its lines, or a type's or
+%% an alias's heading, what an interface holds of it and the state its
+%% names print under.
+-type signature() :: entry | [string()] | {string(), [string()]}
+                   | {type, string(), #type_info{} | #alias_info{}, ern_types:type_state()}.
 
 %% Report §11.4, §11.9: the `VERSION` of the package whose modules' manual
 %% pages a job writes and the version it holds, which a page's footer
@@ -428,9 +431,12 @@ since_text(Version, PackageName) -> unicode:characters_to_binary([PackageName, "
 %% as it is written, so that no name is made of what a person typed. The
 %% signature is the one given, as the shell prints it, a member's in its
 %% form with the heading given, its form in the session's names
-%% (ern_docs:member_heading/3), or with `entry` the entry's own, in the
-%% module's names. None where the documentation holds no such entry or
-%% cannot be read (ern_docs:read/1).
+%% (ern_docs:member_heading/3), a type's or an alias's with the heading
+%% given, its declaration and its fields' types made of what an interface
+%% holds of it, each name printed under the state given
+%% (ern_docs:type_lines/2), or with `entry` the entry's own, in the module's
+%% names. None where the documentation holds no such entry or cannot be read
+%% (ern_docs:read/1).
 -spec declaration(binary(), binary(), signature()) -> {ok, unicode:chardata()} | none.
 declaration(Beam, Name, Signature) ->
     declaration(Beam, Name, Signature, fun ern_namespace:text/1).
@@ -453,6 +459,9 @@ with_signature(Entry, Prefix, entry, PackageName) ->
     entry(Entry, Prefix, PackageName);
 with_signature({_, _, _, Doc, Meta}, _, {Heading, Signature}, PackageName) ->
     section(Heading, lines(Signature), Doc, Meta, PackageName);
+with_signature({_, _, _, Doc, Meta}, _, {type, Heading, Info, TypeState}, PackageName) ->
+    section(Heading, ern_docs:type_lines(Info, TypeState), Doc,
+            ern_docs:typed_items(Meta, Info, TypeState), PackageName);
 with_signature({KindNameArity, Anno, _, Doc, Meta}, Prefix, Signature, PackageName) ->
     entry({KindNameArity, Anno, lines(Signature), Doc, Meta}, Prefix, PackageName).
 
@@ -467,7 +476,7 @@ find(Name, Entries) ->
 %% Report §11.2: a declaration the session made, under the name the session
 %% writes and with the signature given, the type as the shell prints it,
 %% since a value's entry is written under the input's namespace, which is
-%% not the session's; `entry` keeps the entry's own, which a type's is.
+%% not the session's.
 %% A name with no entry, one a `let` at the prompt bound, is its name and
 %% type alone.
 -spec session_declaration(binary() | none, binary(), signature()) -> unicode:chardata().

@@ -11,11 +11,12 @@
 %% stands here too: the shortest form of a name, which the code a diagnostic
 %% and the shell write takes (§11.5), the refusal of a `use` (refused_use/3),
 %% and the help of a name unknown under a `use` that hides a module at the
-%% root (out_of_reach/4).
+%% root (out_of_reach/3).
 -module(ern_resolve).
 
--export([resolved/1, resolved/2, uses/1, whole/2, shortest/2, reaching/2, first_segment/3,
-         out_of_reach/4, through/2, refused_use/3, toolchain_named/3, name_span/2]).
+-export([resolved/1, resolved/2, uses/1, whole/2, shortest/2, reaching/2, code_form/2,
+         without_unreached/1, named_by_segment/3, out_of_reach/3, through/2, refused_use/3,
+         toolchain_named/3, name_span/2]).
 
 -export_type([is_namespace/0, uses/0, named/0, writer/0, elsewhere/0]).
 
@@ -38,14 +39,20 @@
 
 %% Report §4.2, §11.2: whose `use`s a name is read under, which the help of
 %% a name a `use` hides names: a module's, an input's at the shell's
-%% prompt, or the shell's session's.
--type writer() :: module | input | session.
+%% prompt, or the shell's session's; and `input_and_session` where an
+%% input's stands over one of its session's of the same last segment.
+-type writer() :: module | input | session | input_and_session.
 
 %% Report §4.2: what else the last segment of a `use`'s target could mean,
 %% for the help of a name unknown under the target: a namespace at the
 %% root, which the `use` hides; or, where none stands there, another module
 %% of that last segment that exports the name, with the name through it.
 -type elsewhere() :: at_root | {through, [atom(), ...], [atom(), ...]} | none.
+
+%% Report §11.5: what stands before a namespace that no form reaches where
+%% code_form/2 answers it, the control U+0000, which no source holds (§2.1)
+%% and no name a diagnostic writes, so that without_unreached/1 finds it.
+-define(UNREACHED, '\0').
 
 %% Report §4.2: Parsed with each qualified name's namespace whole, its
 %% `written` the namespace as the source writes it.
@@ -106,12 +113,45 @@ reaching(Namespace, Uses) ->
         _ -> none
     end.
 
+%% Report §11.5: Namespace as the code a diagnostic writes names it under
+%% Uses, in its shortest resolving form. One that no form reaches is whole
+%% and marked, and the diagnostic is reported without_unreached/1.
+-spec code_form([atom(), ...], uses()) -> [atom(), ...].
+code_form(Namespace, Uses) ->
+    case reaching(Namespace, Uses) of
+        {ok, Form} -> Form;
+        none -> [?UNREACHED | Namespace]
+    end.
+
+%% Report §11.5: Diagnostic, whose code names its namespaces as code_form/2
+%% answers them, without each help whose code holds a name that no form
+%% reaches; its message and its labels print such a name whole.
+-spec without_unreached(ern_diagnostic:diagnostic()) -> ern_diagnostic:diagnostic().
+without_unreached(#diagnostic{message = Message, labels = Labels, help = Help,
+                              nearest_help = NearestHelp,
+                              near_name_help = NearNameHelp} = Diagnostic) ->
+    Diagnostic#diagnostic{message = printed_whole(Message),
+                          labels = [{Span, printed_whole(Text)} || {Span, Text} <- Labels],
+                          help = reached_help(Help), nearest_help = reached_help(NearestHelp),
+                          near_name_help = reached_help(NearNameHelp)}.
+
+reached_help(undefined) ->
+    undefined;
+reached_help(Help) ->
+    case string:find(Help, atom_to_list(?UNREACHED)) of
+        nomatch -> Help;
+        _ -> undefined
+    end.
+
+printed_whole(Text) ->
+    lists:flatten(string:replace(Text, atom_to_list(?UNREACHED) ++ ".", "", all)).
+
 %% Report §4.2, §11.5: the namespace a name, Segment, names read as a
 %% qualified name's first segment: the target of the `use` it is the last
 %% segment of, else the root's where IsNamespace says that it holds a
 %% module; none where neither is. An unknown type's help reads it.
--spec first_segment(atom(), uses(), is_namespace()) -> [atom(), ...] | none.
-first_segment(Segment, Uses, IsNamespace) ->
+-spec named_by_segment(atom(), uses(), is_namespace()) -> [atom(), ...] | none.
+named_by_segment(Segment, Uses, IsNamespace) ->
     case Uses of
         #{Segment := Target} ->
             Target;
@@ -157,50 +197,47 @@ rewritten_base(Base, Uses) ->
 %% The help of a name that a `use` hides
 %%
 
-%% Report §4.2, §11.5: Diagnostic, a qualified name unknown under the target
-%% of one of Uses, with the help that names the target and what Elsewhere
-%% finds for it: the module of the `use`'s last segment that it hides at the
-%% root, or the name through another module that exports it. The help is
-%% begun by the nearest name's in place of its first clause where the target
-%% exports a name near the one written. A target that names nothing has no
-%% unknown qualified name.
+%% Report §4.2, §11.5: Diagnostic, a name unknown under the target of the
+%% `use` it is written through, its `written_through`, with the help that
+%% names the target and what Elsewhere finds for it: the module of the
+%% `use`'s last segment that it hides at the root, or the name through
+%% another module that exports it. The help is begun by the nearest name's
+%% in place of its first clause where the target exports a name near the
+%% one written. A name written whole or through no `use` is as it is, since
+%% no `use` hides what it means.
 %%
 %% Report §11.2: the `use` of a target is Writer's, a module's, an input's,
 %% or the shell's session's, whose hidden module `:forget` reaches again,
-%% where a module and an input drop the `use`.
--spec out_of_reach(ern_diagnostic:diagnostic(), uses(), fun(([atom(), ...]) -> elsewhere()),
+%% where a module and an input drop the `use`. An input whose `use` stands
+%% over the session's of that segment does both.
+-spec out_of_reach(ern_diagnostic:diagnostic(), fun(([atom(), ...]) -> elsewhere()),
                    fun(([atom(), ...]) -> writer())) -> ern_diagnostic:diagnostic().
-out_of_reach(#diagnostic{unknown_namespace = [_ | _] = Namespace, help = undefined,
-                         unknown_qualified_name = [_ | _], near_name_help = NearName} = Diagnostic,
-             Uses, Elsewhere, Writer) ->
-    %% the target the name was written through, the longest of those before it
-    case lists:sort([{length(Target), Target} || Target <- maps:values(Uses),
-                                                 lists:prefix(Target, Namespace)]) of
-        [] ->
-            Diagnostic;
-        Targets ->
-            {_, Target} = lists:last(Targets),
-            Name = atom_to_list(lists:last(Target)),
-            {Whose, Reach} = case Writer(Target) of
-                                 module -> {"this module's", "drop the `use` to reach"};
-                                 input -> {"this input's", "drop the `use` to reach"};
-                                 session -> {"the session's", ":forget " ++ Name ++ " reaches"}
-                             end,
-            Head = case NearName of
-                       undefined -> Name ++ " here is " ++ ern_namespace:text(Target) ++ ", which "
-                                        ++ Whose ++ " `use` names";
-                       _ -> NearName
-                   end,
-            case Elsewhere(Target) of
-                at_root ->
-                    Diagnostic#diagnostic{help = Head ++ "; " ++ Reach ++ " the root's " ++ Name};
-                {through, Module, Code} ->
-                    Diagnostic#diagnostic{help = Head ++ "; " ++ through(Module, Code)};
-                none ->
-                    Diagnostic
-            end
+out_of_reach(#diagnostic{written_through = [_ | _] = Target, help = undefined,
+                         near_name_help = NearName} = Diagnostic, Elsewhere, Writer) ->
+    Name = atom_to_list(lists:last(Target)),
+    {Whose, Reach} = case Writer(Target) of
+                         module ->
+                             {"this module's", "drop the `use` to reach"};
+                         input ->
+                             {"this input's", "drop the `use` to reach"};
+                         session ->
+                             {"the session's", ":forget " ++ Name ++ " reaches"};
+                         input_and_session ->
+                             {"this input's",
+                              "drop the `use`, and :forget " ++ Name ++ ", to reach"}
+                     end,
+    Head = case NearName of
+               undefined -> Name ++ " here is " ++ ern_namespace:text(Target) ++ ", which "
+                                ++ Whose ++ " `use` names";
+               _ -> NearName
+           end,
+    case Elsewhere(Target) of
+        at_root -> Diagnostic#diagnostic{help = Head ++ "; " ++ Reach ++ " the root's " ++ Name};
+        {through, Module, Code} -> Diagnostic#diagnostic{help = Head ++ "; "
+                                                                ++ through(Module, Code)};
+        none -> Diagnostic
     end;
-out_of_reach(Diagnostic, _Uses, _Elsewhere, _Writer) ->
+out_of_reach(Diagnostic, _Elsewhere, _Writer) ->
     Diagnostic.
 
 %% Report §4.2, §11.5: the clause of a help that writes a name, Code, through
@@ -230,41 +267,48 @@ through(Module, Code) ->
 -spec refused_use([tuple()], {[atom()], uses()}, named()) -> none | ern_diagnostic:diagnostic().
 refused_use(Declarations, {OwnNamespace, SessionUses}, Named) ->
     UseNodes = [Use || #use{} = Use <- Declarations],
-    BySegment = maps:groups_from_list(fun(#use{target = Target}) -> lists:last(Target) end,
-                                      UseNodes),
-    first_refused(UseNodes, {OwnNamespace, maps:merge(SessionUses, uses(UseNodes))},
-                  {BySegment, declared(Declarations), SessionUses}, Named).
+    Scope = #{namespace => OwnNamespace, uses => maps:merge(SessionUses, uses(UseNodes)),
+              session_uses => SessionUses,
+              declared => sets:from_list(lists:flatmap(fun declared_names/1, Declarations)),
+              by_segment => maps:groups_from_list(fun(#use{target = Target}) ->
+                                                          lists:last(Target)
+                                                  end, UseNodes)},
+    first_refused(UseNodes, Scope, Named).
 
-%% The names of the module's own types, aliases and constructors.
-declared(Declarations) ->
-    sets:from_list(lists:append([declared_names(Declaration) || Declaration <- Declarations])).
-
+%% The names of the module's own types and aliases, and of its constructors,
+%% which are names of another kind (§4.2).
 declared_names(#abstract_declaration{declaration = Declaration}) ->
     declared_names(Declaration);
 declared_names(#type_declaration{name = Name, constructors = Constructors}) ->
-    [Name | [Constructor || #constructor{name = Constructor} <- Constructors]];
+    [{type, Name} | [{constructor, Constructor}
+                     || #constructor{name = Constructor} <- Constructors]];
 declared_names(#foreign_type_declaration{name = Name}) ->
-    [Name];
+    [{type, Name}];
 declared_names(#alias_declaration{name = Name}) ->
-    [Name];
+    [{type, Name}];
 declared_names(_) ->
     [].
 
-first_refused([], _Place, _Module, _Named) ->
+%% The first refused of the `use`s UseNodes. Scope is what a `use` is read
+%% with: the module's namespace and the names it declares, the `use`s in
+%% force and the session's among them, and the module's own `use`s by their
+%% last segments.
+first_refused([], _Scope, _Named) ->
     none;
 first_refused([#use{target_span = Span, target = ['Ernest' | _] = Target} | _],
-              {OwnNamespace, _Uses}, _Module, _Named)
+              #{namespace := OwnNamespace}, _Named)
   when OwnNamespace =:= []; hd(OwnNamespace) =/= 'Ernest' ->
     toolchain_named(Span, "module", Target);
-first_refused([#use{target_span = Span, target = Target} = Use | Rest], {_, Uses} = Place,
-              {BySegment, Declared, SessionUses} = Module, Named) ->
+first_refused([#use{target_span = Span, target = Target} = Use | Rest],
+              #{uses := Uses, session_uses := SessionUses, by_segment := BySegment} = Scope,
+              Named) ->
     case {Named(Target, Span), maps:get(lists:last(Target), BySegment)} of
         {namespace, [Use]} when tl(Target) =:= [] ->
             shortens_nothing(Span, Target, SessionUses);
         {namespace, [Use, Later | _]} when tl(Target) =:= [] ->
             given_twice(Use, Later, Uses);
         {namespace, [Use | _]} ->
-            first_refused(Rest, Place, Module, Named);
+            first_refused(Rest, Scope, Named);
         {namespace, [First | _]} ->
             given_twice(First, Use, Uses);
         {none, _} ->
@@ -275,10 +319,10 @@ first_refused([#use{target_span = Span, target = Target} = Use | Rest], {_, Uses
                                            fun(Whole) -> Named(Whole, Span) =:= namespace end),
                         unknown_namespace = Target};
         {#diagnostic{help = Export} = Refused, _} ->
-            Refused#diagnostic{help = Export ++ exported_help(Target, Place, Declared),
+            Refused#diagnostic{help = Export ++ exported_help(Target, Scope),
                                target_name = Target};
         {Kind, _} ->
-            names_declaration(Span, Target, Kind, Place, Declared)
+            names_declaration(Span, Target, Kind, Scope)
     end.
 
 %% Report §11.5: a `use` whose target shortens nothing, with the help that
@@ -326,7 +370,7 @@ toolchain_named(Span, What, QualifiedName) ->
 %% its whole name, the module's own by its plain name, with the help that
 %% writes the name that names it where the `use` stands
 %% (declaration_help/3).
-names_declaration(Span, Target, Kind, {OwnNamespace, _Uses} = Place, Declared) ->
+names_declaration(Span, Target, Kind, #{namespace := OwnNamespace} = Scope) ->
     Named = case lists:droplast(Target) of
                 OwnNamespace -> [lists:last(Target)];
                 _ -> Target
@@ -338,13 +382,13 @@ names_declaration(Span, Target, Kind, {OwnNamespace, _Uses} = Place, Declared) -
     #diagnostic{span = Span, code = 'use-of-declaration',
                 message = ern_namespace:text(Named) ++ " is " ++ Article ++ atom_to_list(Kind)
                           ++ ", which no `use` names",
-                help = declaration_help(Target, Place, Declared), target_name = Target}.
+                help = declaration_help(Target, Kind, Scope), target_name = Target}.
 
 %% Report §11.5: the help of a target that names a declaration: the name
 %% that names it where the `use` stands (declaration_named/3), with the
 %% `use` that name needs; undefined where none names it.
-declaration_help(Target, Place, Declared) ->
-    case declaration_named(Target, Place, Declared) of
+declaration_help(Target, Kind, Scope) ->
+    case declaration_named(Target, Kind, Scope) of
         {plain, Name} -> "`" ++ Name ++ "` names it without a `use`";
         {given, Name} -> "`" ++ Name ++ "` names it";
         {use, Module, Name} -> "write `use " ++ Module ++ "`, and `" ++ Name ++ "` then names it";
@@ -355,30 +399,36 @@ declaration_help(Target, Place, Declared) ->
 %% private says after the export it writes: the `use` of that module, and
 %% the name that then names the declaration, or the name alone where it
 %% needs no `use` or has one.
-exported_help(Target, Place, Declared) ->
-    case declaration_named(Target, Place, Declared) of
+exported_help(Target, Scope) ->
+    case declaration_named(Target, type, Scope) of
         {use, Module, Name} -> ", and `use " ++ Module ++ "` then names it `" ++ Name ++ "`";
         none -> "";
         {_, Name} -> ", and `" ++ Name ++ "` then names it"
     end.
 
-%% Report §11.5: how a declaration, by its whole name, is named where a
-%% `use` of that name stands, under the writer's other `use`s, each name as
-%% text: `{plain, Name}` without a `use`, the module's own and the prelude's
-%% plain, `Prelude.` before the prelude's where the module declares the
-%% name, and another's where the `use` of its module would shorten nothing;
-%% `{given, Name}` where a `use` gives it, `Box.Key`; `{use, Module, Name}`
-%% with the `use` of its module and the name it then gives; and none where
-%% another `use` hides that name's first segment.
-declaration_named(Target, {OwnNamespace, Uses}, Declared) ->
+%% Report §11.5: how a declaration of the kind Kind, by its whole name, is
+%% named where a `use` of that name stands, under the writer's other `use`s,
+%% each name as text: `{plain, Name}` without a `use`, the module's own and
+%% the prelude's plain, `Prelude.` before the prelude's where the module
+%% declares one of that name and kind, and another's where the `use` of its
+%% module would shorten nothing; `{given, Name}` where a `use` gives it,
+%% `Box.Key`; `{use, Module, Name}` with the `use` of its module and the
+%% name it then gives; and none where another `use` hides that name's first
+%% segment.
+declaration_named(Target, Kind, #{namespace := OwnNamespace, uses := Uses,
+                                  declared := Declared}) ->
     Name = lists:last(Target),
+    Declaration = case Kind of
+                      constructor -> {constructor, Name};
+                      _ -> {type, Name}
+                  end,
     case lists:droplast(Target) of
         OwnNamespace ->
             {plain, atom_to_list(Name)};
         [] ->
             {plain, atom_to_list(Name)};
         ['Prelude'] ->
-            case sets:is_element(Name, Declared) of
+            case sets:is_element(Declaration, Declared) of
                 true -> {plain, "Prelude." ++ atom_to_list(Name)};
                 false -> {plain, atom_to_list(Name)}
             end;
@@ -425,33 +475,55 @@ given_twice(#use{target_span = FirstSpan, target = First},
 %% from the other, and by its whole name, in its shortest resolving form,
 %% where fewer do not, with each `use` those names need: the `use` of the
 %% namespace a name's first segment then names. The module's other `use`s
-%% stand.
+%% stand, so that a name whose first segment one of them gives to another
+%% namespace is passed over; undefined where no name of a target is left.
 told_apart(First, Second, Uses) ->
     Count = common_suffix(lists:reverse(First), lists:reverse(Second)) + 1,
     Others = maps:remove(lists:last(First), Uses),
-    Told = [told_by(Target, Count, Others) || Target <- [First, Second]],
-    [FirstName, SecondName] = [ern_namespace:text(Name) || {_, Name} <- Told],
-    Names = "name them `" ++ FirstName ++ "` and `" ++ SecondName ++ "`",
-    case [Above || {Above, _} <- Told, Above =/= none] of
-        [] ->
-            Names;
-        Needed ->
-            lists:flatten(["write ", lists:join(" and ", ["`use " ++ ern_namespace:text(Above)
-                                                          ++ "`" || Above <- Needed]),
-                           ", and ", Names])
+    maybe
+        {FirstName, FirstNeeds} ?= told_by(First, Count, Others),
+        WithFirst = maps:merge(Others, uses_of(FirstNeeds)),
+        {SecondName, SecondNeeds} ?= told_by(Second, Count, WithFirst),
+        First ?= whole(FirstName, maps:merge(WithFirst, uses_of(SecondNeeds))),
+        Names = ["name them `", ern_namespace:text(FirstName), "` and `",
+                 ern_namespace:text(SecondName), "`"],
+        case FirstNeeds ++ SecondNeeds of
+            [] ->
+                lists:flatten(Names);
+            Needed ->
+                lists:flatten(["write ", lists:join(" and ",
+                                                    ["`use " ++ ern_namespace:text(Above) ++ "`"
+                                                     || Above <- Needed]),
+                               ", and ", Names])
+        end
+    else
+        _ -> undefined
     end.
 
 common_suffix([Segment | First], [Segment | Second]) -> 1 + common_suffix(First, Second);
 common_suffix(_First, _Second) -> 0.
 
-%% A target named by its last Count segments, with the target of the `use`
-%% that name needs, or none: by its whole name, in its shortest resolving
-%% form, where it has no more segments.
+%% A target named by the fewest of its last segments, Count or more, that
+%% name it under Uses, with the targets of the `use`s that name needs, one
+%% or none; and by its whole name, in its shortest resolving form, where
+%% fewer do not. None where another `use` hides that one too.
 told_by(Target, Count, Uses) when Count >= length(Target) ->
-    {none, shortest(Target, Uses)};
-told_by(Target, Count, _Uses) ->
-    Above = length(Target) - Count,
-    {lists:sublist(Target, Above + 1), lists:nthtail(Above, Target)}.
+    case reaching(Target, Uses) of
+        {ok, Form} -> {Form, []};
+        none -> none
+    end;
+told_by(Target, Count, Uses) ->
+    Before = length(Target) - Count,
+    Above = lists:sublist(Target, Before + 1),
+    [Segment | _] = Name = lists:nthtail(Before, Target),
+    case Uses of
+        #{Segment := Above} -> {Name, []};
+        #{Segment := _} -> told_by(Target, Count + 1, Uses);
+        #{} -> {Name, [Above]}
+    end.
+
+uses_of(Targets) ->
+    #{lists:last(Target) => Target || Target <- Targets}.
 
 %% The span of a name as the source writes it, Written, from where its
 %% node begins (report §11.5).

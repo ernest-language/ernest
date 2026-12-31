@@ -219,12 +219,11 @@ literal_text(char, Value, Around) ->
 literal_text(string, Value, Around) ->
     unicode:characters_to_list(ern_literal:string_text(Value, Around)).
 
-%% Report §11.5, §11.4: a type as the source writes it, each name under the
+%% Report §11.5: a type as the source writes it, each name under the
 %% namespace Shown says: `written`, the source's, as a help writes it, or
-%% `resolved`, the whole one (§4.2), as a module's page writes a
-%% constructor's field; and a function-typed result under an outer
-%% `receiving` in parentheses, so that the `receiving` is the outer arrow's
-%% (§3.4).
+%% `resolved`, the whole one (§4.2), by which two annotations are told
+%% apart; and a function-typed result under an outer `receiving` in
+%% parentheses, so that the `receiving` is the outer arrow's (§3.4).
 -spec type_text(tuple(), written | resolved) -> string().
 type_text(#t_named{name = Name, args = Args} = Type, Shown) ->
     Text = ern_namespace:text(shown_namespace(Type, Shown) ++ [Name]),

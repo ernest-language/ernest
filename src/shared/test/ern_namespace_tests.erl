@@ -53,6 +53,13 @@ namespace_and_path_test() ->
     ?assertEqual('ern@$input1', ern_namespace:erlang_module(['$Input1'])),
     ?assertEqual(['$Input1'], ern_namespace:namespace(["$Input1"])).
 
+%% report §11: a term read from a `.erc` that is a namespace or a qualified
+%% name, one segment or more, each a name of the host's
+name_from_a_file_test() ->
+    [?assert(ern_namespace:is_name(Name)) || Name <- [['Main'], ['Net', 'Http', get]]],
+    [?assertNot(ern_namespace:is_name(Term))
+     || Term <- [[], 'Main', ["Main"], ['Net' | 'Http'], ['Net', 1], #{}]].
+
 %% report §4.2: a namespace and a qualified name as the source writes them.
 %% A regression test, written as six copies of the function became one.
 text_test() ->

@@ -28,10 +28,12 @@ is_lower_or_digit(Char) ->
     (Char >= $a andalso Char =< $z) orelse (Char >= $0 andalso Char =< $9).
 
 %% Report §11: whether a term read from a `.erc`, which may come from
-%% anywhere, is a namespace or a qualified name, a list of segments.
+%% anywhere, is a namespace or a qualified name, a list of one segment or
+%% more.
 -spec is_name(term()) -> boolean().
+is_name([Segment]) -> is_atom(Segment);
 is_name([Segment | Rest]) -> is_atom(Segment) andalso is_name(Rest);
-is_name(Rest) -> Rest =:= [].
+is_name(_) -> false.
 
 %% The namespace segment a component names, or error where it is no
 %% component.

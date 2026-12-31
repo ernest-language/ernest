@@ -65,8 +65,8 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 - **A. Doc examples.** C8-1 to C8-5, C8-9, C8-10, C1 6. The report's sentences: K7, C8-6, C8-7.
 - **B. The helps of a hole. Done 2026-12-31**, but C1 15, which is no defect: §11.5's row speaks of a name directly after an expression. KI 3 *new*, C1 2, C1 3, C1 4, C1 7, C1 15, P5, N4, L10, E3-5, and the message for `fault("x")` in a hole (K19). §11.5's paragraph on holes follows.
 - **C. The help of a character. Done 2026-12-31.** The help is given at a lambda and not at a call, whose argument may be right as it is, and a literal that a `let` bound before has none (N1). U2, N1 and MIG2, C9-7: ``a character is written `$a` `` in a lambda, through a `let` and in a named field.
-- **D. The helps of a name.** U1 *new*, K5 with C2-2, C2-3 (one sentence of §4.2, read cold), C2-4 to C2-8, C4-2, C4-3, M5, M11, MIG3, MIG4, MIG5. The names C2-9 to C2-12.
-- **E. `:reload` and `use`.** C2-1 with C4-1, C4-4, C4-5 with N7, M1, the four behaviors that C4 names without a test, and C4-6 to C4-11.
+- **D. The helps of a name. Done 2026-12-31.** K10 and K11 have their sentences. U1 *new*, K5 with C2-2, C2-3 (one sentence of §4.2, read cold), C2-4 to C2-8, C4-2, C4-3, M5, M11, MIG3, MIG4, MIG5. The names C2-9 to C2-12.
+- **E. `:reload` and `use`. Done 2026-12-31.** C2-1 with C4-1, C4-4, C4-5 with N7, M1, the four behaviors that C4 names without a test, and C4-6 to C4-11.
 - **The costs.** W1, done 2026-12-31: a module of many functions over many bindings, and a long string literal, build in half the time and a third of the memory where the emitter writes a binary as one string. W2 *new* and W3, W4 with build 4, through the builder's own `read_once`. W5 with build 5. W6 stands outside the repository until its fix is made. The host's limit of 1,025 holes is a known issue.
 - **F. The help of a literal. Done 2026-12-31**, but C9-8, which is a known issue. C9-1 *new*, C9-5, C9-6, C9-8, C9-10, C9-11, C9-13.
 - **G. The compiler's crashes. Done 2026-12-31**, but KI 5, which stands in the known issues. C9-2, C9-3, C9-4, KI 5.

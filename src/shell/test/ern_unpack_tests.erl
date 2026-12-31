@@ -1378,7 +1378,6 @@ global_header() ->
 pax_name(Name) ->
     {<<"PaxHeader/x">>, $x, 8#644, pax_record(<<"path">>, Name)}.
 
-%% A pax record, its length counting its own digits.
 %% The pax record of a comment that is Size bytes in all.
 pax_comment(Size) ->
     Record = pax_record(<<"comment">>,
@@ -1386,6 +1385,7 @@ pax_comment(Size) ->
     Size = byte_size(Record),
     Record.
 
+%% A pax record, its length counting its own digits.
 pax_record(Key, Value) ->
     Body = <<" ", Key/binary, "=", Value/binary, "\n">>,
     Length = byte_size(Body) + byte_size(integer_to_binary(byte_size(Body) + 2)),

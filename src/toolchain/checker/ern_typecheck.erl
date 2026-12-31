@@ -27,18 +27,18 @@
          prelude_values/1, prelude_constructor/2, prelude_constructors/1, held_prelude_env/0,
          prelude_env/0, seeded/2,
          without_interface/2, with_interfaces/2, with_module_types/2, is_prelude_type/1,
-         lookup_type/2, identity/2, position/2, reach/2,
+         lookup_type/2, declared_info/2, identity/2, position/2, reach/2,
          ground_term/2, shim/2,
          global_scheme/2,
          is_provided/2, described_type/2, let_order/1, settled/2, declared_member/2,
-         foreign_implementation/1, spawned_position/1, to_string_scheme/1, expanded/2,
+         foreign_implementation/1, spawned_position/1, to_string_scheme/1,
          constructor_code/2, compare_ways/3, fields/2, declared_scheme/3, declared_referent/3,
          is_running_never/2,
          declaration_type/2, is_lone_result/1, is_top_let/2, is_foreign/2, declaration_scheme/2,
          declared_fields/3,
-         found_in/3, is_member_name/3, prelude_one_text/2, session_member/3, lookup_constructor/4,
-         constructor_info/2, param_names/1, is_value/2, resolve_type/2, node_type/1,
-         plain_nearest_help/2, nearest/2]).
+         found_in/3, is_member_name/3, prelude_one_text/3, session_member/3, uppercase_help/3,
+         lookup_constructor/4, constructor_info/2, param_names/1, is_value/2, resolve_type/2,
+         node_type/1, plain_nearest_help/2, nearest/2]).
 
 -export_type([env/0, session_scope/0, module_types/0]).
 
@@ -438,7 +438,7 @@ check_resolved(Namespace, Declarations, Interfaces, IsNamespace) ->
 %% module declares, which ends its check and stands alone, the first in
 %% source order, before every declaration's; one that stands is gone once
 %% its names resolved, but in the forms the code a diagnostic writes takes
-%% (ern_resolve:shortest/2).
+%% (ern_resolve:code_form/2).
 -spec check_resolved([atom()], [tuple()], [#interface{}], env(), ern_resolve:is_namespace()) ->
           {ok, [tuple()], #interface{}, env()} | {error, [ern_diagnostic:diagnostic()]}.
 check_resolved(Namespace, Declarations, Interfaces, Env, IsNamespace) ->
@@ -465,7 +465,7 @@ used_checked(Namespace, Declarations, Interfaces, SessionScope, Env, IsNamespace
                                        not is_record(Declaration, use)],
             checked(Namespace, Declared, Interfaces, SessionScope,
                     Env#env{use_namespaces = Uses, is_namespace = IsNamespace},
-                    fun(Whole) -> ern_resolve:shortest(Whole, Uses) end);
+                    fun(Whole) -> ern_resolve:code_form(Whole, Uses) end);
         Refused ->
             {error, [Refused]}
     end.
@@ -675,14 +675,62 @@ checked(Namespace, Declarations, Interfaces, SessionScope, Prelude, Forms) ->
                 Kept = Env3#env{type_state = ern_types:set_forms(undefined,
                                                                  Env3#env.type_state)},
                 {ok, Typed, interface_of(WithDerived, Kept), Kept};
-            Found -> {error, hidden_notes(Declarations, Found, Seeded)}
+            Found -> {error, reported(Declarations, Found, Seeded)}
         end
     catch
         throw:{type_error, #diagnostic{} = Diagnostic} ->
-            {error, hidden_notes(Declarations, [Diagnostic], Seeded)};
+            {error, reported(Declarations, [Diagnostic], Seeded)};
         throw:{type_errors, Diagnostics} ->
-            {error, hidden_notes(Declarations, lists:sort(Diagnostics), Seeded)}
+            {error, reported(Declarations, lists:sort(Diagnostics), Seeded)}
     end.
+
+%% Report §11.5: Diagnostics, the errors of a check of Declarations, as the
+%% check answers them: with the notes of the prelude's names that are
+%% hidden (hidden_notes/3), without each help whose code no form of a name
+%% can write (ern_resolve:without_unreached/1), and each unknown name with
+%% the `use` it is written through (written_through/3). Seeded is the
+%% environment the check began with.
+reported(Declarations, Diagnostics, Seeded) ->
+    Noted = hidden_notes(Declarations, Diagnostics, Seeded),
+    written_through(Declarations, lists:map(fun ern_resolve:without_unreached/1, Noted), Seeded).
+
+%% Report §4.2: Diagnostics, each of a qualified name unknown under a `use`'s
+%% target with that target where Declarations write the name through the
+%% `use`, and not whole or through another. The names are walked only where
+%% there is one unknown so.
+written_through(Declarations, Diagnostics, #env{use_namespaces = Uses}) ->
+    Targets = maps:values(Uses),
+    IsUnder = fun(#diagnostic{unknown_qualified_name = [_ | _] = QualifiedName}) ->
+                      lists:any(fun(Target) -> lists:prefix(Target, QualifiedName) end, Targets);
+                 (_) ->
+                      false
+              end,
+    case lists:any(IsUnder, Diagnostics) of
+        true ->
+            Firsts = ern_ast:walk(fun first_segments/2, Declarations, #{}),
+            [case IsUnder(Diagnostic) of
+                 true ->
+                     First = maps:get(start_of(Span), Firsts, undefined),
+                     Diagnostic#diagnostic{written_through = maps:get(First, Uses, undefined)};
+                 false ->
+                     Diagnostic
+             end || #diagnostic{span = Span} = Diagnostic <- Diagnostics];
+        false ->
+            Diagnostics
+    end.
+
+%% By where each qualified name starts, its first segment as the source
+%% writes it, a fill's namespace among them (report §5.6).
+first_segments(#e_var{span = Span, written = [First | _]}, Acc) ->
+    Acc#{start_of(Span) => First};
+first_segments(#e_constructor{span = Span, written = Written, name = Name}, Acc) ->
+    Acc#{start_of(Span) => hd(Written ++ [Name])};
+first_segments(#p_constructor{span = Span, written = [First | _]}, Acc) ->
+    Acc#{start_of(Span) => First};
+first_segments(#t_named{span = Span, written = [First | _]}, Acc) ->
+    Acc#{start_of(Span) => First};
+first_segments(_Node, Acc) ->
+    Acc.
 
 %% Report §4.2, §11.5, §11.2: of the `use`s, Uses, by their last segments,
 %% each segment that TypeNames, the type names the module or the input and
@@ -1564,8 +1612,8 @@ lookup_type_name(Span, ['Prelude'], Name, #env{types = Types} = Env) ->
         _ ->
             unknown(Span, "type", ['Prelude', Name], Env)
     end;
-lookup_type_name(Span, ['Prelude' | _] = Namespace, Name, _Env) ->
-    prelude_one(Span, Namespace, Name);
+lookup_type_name(Span, ['Prelude' | _] = Namespace, Name, Env) ->
+    prelude_one(Span, Namespace, Name, Env);
 lookup_type_name(Span, Namespace, Name, #env{types = Types, aliases = Aliases} = Env) ->
     ernest_qualified(Span, "type", Namespace, Name, Env),
     QualifiedName = Namespace ++ [Name],
@@ -1589,7 +1637,7 @@ ambiguous_type(Span, Name, #env{use_namespaces = Uses, type_state = TypeState} =
          ++ ern_types:type_name_text(Target, Code) ++ "`").
 
 %% Report §11.5: an unknown type written unqualified. Where its name, read
-%% as a qualified name's first segment (ern_resolve:first_segment/3), names
+%% as a qualified name's first segment (ern_resolve:named_by_segment/3), names
 %% a namespace, and a module keeps private a type or an alias of that
 %% namespace's whole name, the refusal is the private name's; else, where
 %% the namespace's module exports a type or an alias of the name, the help
@@ -1602,7 +1650,7 @@ ambiguous_type(Span, Name, #env{use_namespaces = Uses, type_state = TypeState} =
 unknown_plain_type(Span, Name, #env{use_namespaces = Uses, is_namespace = IsNamespace} = Env) ->
     Namespace = case IsNamespace of
                     none -> maps:get(Name, Uses, none);
-                    _ -> ern_resolve:first_segment(Name, Uses, IsNamespace)
+                    _ -> ern_resolve:named_by_segment(Name, Uses, IsNamespace)
                 end,
     Help = case Namespace =/= none andalso {declared_type(Namespace, Env),
                                             declared_type(Namespace ++ [Name], Env)} of
@@ -1773,6 +1821,11 @@ export_help(Keyword, QualifiedName, Module) ->
 
 -spec lookup_type([atom()], env()) -> #type_info{} | undefined.
 lookup_type(QualifiedName, #env{types = Types}) -> maps:get(QualifiedName, Types, undefined).
+
+%% What the check holds of a type or an alias that a module declares.
+-spec declared_info([atom()], env()) -> #type_info{} | #alias_info{}.
+declared_info(QualifiedName, #env{types = Types, aliases = Aliases}) ->
+    maps:get(QualifiedName, maps:merge(Types, Aliases)).
 
 %% Report §11.1, Appendix H: the hash of another module's definition, which
 %% its interface holds, `foreign` for its foreign declaration, or undefined
@@ -2646,11 +2699,54 @@ run_group(Group, #env{groups = UncheckedGroups, under_way = UnderWay} = Env) ->
                     run_group(Merged, merged_group(Merged, Stopped, Env));
                 throw:{Kind, _} = Thrown when Kind =:= type_error; Kind =:= type_errors ->
                     Failed = placeholder_group(Group, Env1),
+                    Refused = with_further(Group, diagnostics(Thrown), Env1),
                     Failed#env{under_way = UnderWay,
                                typed = lists:reverse(Group, Failed#env.typed),
-                               diagnostics = [{Group, diagnostics(Thrown)}
-                                              | Failed#env.diagnostics]}
+                               diagnostics = [{Group, Refused} | Failed#env.diagnostics]}
             end
+    end.
+
+%% Report §11.5: Refused, the errors of Group, with the refusal of each
+%% other qualified name written in it whose first segment names no
+%% namespace here, marked as a further one: a first segment found nowhere
+%% is refused at every use in a definition, and the build and the prompt
+%% say which is (ern_build:refused_once/1).
+with_further(Group, Refused, Env) ->
+    Marked = [start_of(Span) || #diagnostic{span = Span} <- Refused],
+    Lookups = ern_ast:walk(fun(Node, Acc) -> qualified_lookups(Node, Env) ++ Acc end, Group, []),
+    Refused ++ [Further#diagnostic{is_further = true}
+                || {Span, First, Lookup} <- Lookups, not lists:member(start_of(Span), Marked),
+                   not is_first_segment(First, Env), Further <- unknown_refusal(Lookup)].
+
+%% The look-up of each qualified name that a node itself writes, a fill's
+%% namespace of one segment among them, after its place and its first
+%% segment.
+qualified_lookups(#e_var{span = Span, namespace = [First | _]} = Expr, Env) ->
+    [{Span, First, fun() -> infer(Expr, Env) end}];
+qualified_lookups(#e_constructor{span = Span, namespace = Namespace, name = Name, base = Base},
+                  Env) ->
+    [{Span, First, fun() -> lookup_constructor(Span, Namespace, Name, Env) end}
+     || [First | _] <- [Namespace]]
+        ++ [{BaseSpan, First, fun() -> alias_namespace(BaseSpan, [First], Env),
+                                       named_namespace(BaseSpan, [First], Env) end}
+            || #e_constructor{span = BaseSpan, namespace = [], name = First, args = none,
+                              base = undefined} <- [Base]];
+qualified_lookups(#p_constructor{span = Span, namespace = [First | _] = Namespace, name = Name},
+                  Env) ->
+    [{Span, First, fun() -> lookup_constructor(Span, Namespace, Name, Env) end}];
+qualified_lookups(#t_named{span = Span, namespace = [First | _] = Namespace, name = Name}, Env) ->
+    [{Span, First, fun() -> lookup_type_name(Span, Namespace, Name, Env) end}];
+qualified_lookups(_Node, _Env) ->
+    [].
+
+%% The refusal of a name whose namespace is unknown, as Lookup throws it,
+%% or none.
+unknown_refusal(Lookup) ->
+    try Lookup() of
+        _ -> []
+    catch
+        throw:{type_error, #diagnostic{unknown_namespace = [_ | _]} = Refusal} -> [Refusal];
+        throw:{type_error, _} -> []
     end.
 
 %% Env, in which a group met itself, with the groups that Merged joins
@@ -4908,7 +5004,8 @@ unresolved(#deferred_hole{span = Span, text = Text, operand_type = OperandType, 
             fail(Span, 'hole-type',
                  hole_needs(Text, "a value of " ++ Variable ++ ", a type variable of "
                                   ++ Declaration ++ "'s signature"), [],
-                 "under `needs " ++ Variable ++ ".show`, " ++ hole_call_help("Io.show", Text));
+                 "under `needs " ++ Variable ++ ".show`, "
+                 ++ hole_call_help(library_code('Io', show, Env), Text));
         none ->
             Hole = case Text of
                        undefined -> "this hole";
@@ -5485,7 +5582,7 @@ hole_of(Span, Text, Type, #env{type_state = TypeState} = Env) ->
             Env;
         false ->
             Call = case to_string_call(Type, Env) of
-                       undefined -> "Io.show";
+                       undefined -> library_code('Io', show, Env);
                        ToString -> ToString
                    end,
             fail(Span, 'hole-type', hole_needs(Text, kind_and_type(Type, TypeState)), [],
@@ -5775,7 +5872,7 @@ needed_of_named(QualifiedName, Annotation, Member, MemberOf, Known, Env) ->
                           || {Route, Needed} <- Routes, Part <- part_at(Annotation, Route)])
     end.
 
-%% Report §3.12, §11.4: an alias's expansion at its arguments Args as a type
+%% Report §3.12: an alias's expansion at its arguments Args as a type
 %% is written, each type named as the module names it, the module's own and
 %% the prelude's plain, `Prelude.` before a prelude type the module or the
 %% session hides, and any other's whole; each node but the arguments at
@@ -5802,11 +5899,10 @@ written_type({tfn, Params, Effect, Result}, Span, Arguments, Env) ->
                        _ -> written_type(Effect, Span, Arguments, Env)
                    end}.
 
-%% Report §11.4, §3.12: an annotation as a page writes it, each alias it
-%% names written as its expansion (expansion_syntax/4); one that names no
-%% type, or an alias at another number of arguments than it takes, is left
-%% as written, being an error where it is checked.
--spec expanded(tuple() | undefined, env()) -> tuple() | undefined.
+%% Report §3.12: an annotation with each alias it names written as its
+%% expansion (expansion_syntax/4); one that names no type, or an alias at
+%% another number of arguments than it takes, is left as written, being an
+%% error where it is checked.
 expanded(#t_named{span = Span, namespace = Namespace, name = Name, args = Args} = Node, Env) ->
     Expanded = [expanded(Arg, Env) || Arg <- Args],
     try lookup_type_name(Span, Namespace, Name, Env) of
@@ -6098,11 +6194,18 @@ named_constructor(#constructor_info{qualified_name = QualifiedName, name = Name}
 %% an expression otherwise. `Prelude.` reaches a name, not a namespace
 %% (§4.2).
 fill_namespace(#e_constructor{span = Span, namespace = ['Prelude'], name = Name, args = none,
-                              base = undefined}, _) ->
+                              base = undefined}, #env{type_state = TypeState} = Env) ->
+    Help = case is_module_or_type([Name], Env) of
+               true ->
+                   Form = ern_types:code_namespace([Name], TypeState),
+                   "write the namespace after `..` as it is, `.."
+                       ++ ern_namespace:text(Form) ++ "`";
+               false ->
+                   undefined
+           end,
     fail(Span, 'prelude-namespace',
          "`Prelude." ++ atom_to_list(Name) ++ "` names no namespace: `Prelude.` reaches"
-         " one of the prelude's names", [],
-         "write the namespace after `..` as it is, `.." ++ atom_to_list(Name) ++ "`");
+         " one of the prelude's names", [], Help);
 fill_namespace(#e_constructor{namespace = Namespace, name = Name, args = none, base = undefined},
                _) ->
     {namespace, Namespace ++ [Name]};
@@ -6149,15 +6252,16 @@ filled(#e_constructor{span = Span, name = Name,
                                            namespace = Namespace, filled = Missing,
                                            binder = Binder}, Env1).
 
-%% Report §5.6, §4.2: a fill's namespace names a module or a type: the
-%% module's own, the prelude's, a module whose interface was given, or a
-%% type in scope. One that names neither is refused as the type of its
-%% name is, `unknown type Nope`, and as private or under `Ernest` where
-%% such a type is, before any field is filled from it, so that a field it
-%% lacks is told of a namespace that is there; its whole namespace is the
-%% one the shell offers to load, and the build and the prompt name its
-%% first segment found nowhere as no module, as a qualified name's
-%% (ern_build:found_nowhere/3, §11.5).
+%% Report §5.6, §4.2: a fill's namespace names a module, the module's own,
+%% the prelude's or one whose interface was given, or a type by its
+%% qualified name. A type of the module's or the session's own names none,
+%% as its name begins no qualified name. One that names neither is refused
+%% as the type of its name is, `unknown type Nope`, and as private or under
+%% `Ernest` where such a type is, before any field is filled from it, so
+%% that a field it lacks is told of a namespace that is there; its whole
+%% namespace is the one the shell offers to load, and the build and the
+%% prompt name its first segment found nowhere as no module, as a qualified
+%% name's (ern_build:found_nowhere/3, §11.5).
 named_namespace(Span, Namespace, Env) ->
     is_module_or_type(Namespace, Env) orelse named_type_namespace(Span, Namespace, Env).
 
@@ -6197,9 +6301,9 @@ namespace_alias(Namespace, #env{namespace = Own, aliases = Aliases}) ->
     end.
 
 %% Report §3.12, §4.2: a qualified name whose first segment names no
-%% module here, neither the module's own nor one whose interface was
-%% given, but an alias of the module's or of the session's, is refused at
-%% the name, since an alias is no namespace (no_namespace/5).
+%% namespace here but an alias of the module's or of the session's
+%% (segment_alias/2) is refused at the name, since an alias is no namespace
+%% (no_namespace/5).
 alias_segment(Span, [First | Rest], Env) ->
     case segment_alias(First, Env) of
         {ok, AliasInfo} ->
@@ -6210,14 +6314,22 @@ alias_segment(Span, [First | Rest], Env) ->
     end.
 
 %% The alias a qualified name's first segment names where it names no
-%% module here, neither the module's own nor one whose interface was given,
-%% but an alias of the module's or of the session's; error otherwise.
-segment_alias(First, #env{namespace = Own, modules = Modules} = Env) ->
-    case lists:any(fun(Module) -> lists:prefix([First], Module) end,
-                   [Own | maps:keys(Modules)]) of
+%% namespace here, neither the module's own, nor one whose interface was
+%% given, nor the first segment of a `use`'s target, through which the name
+%% may be written, but an alias of the module's or of the session's; error
+%% otherwise.
+segment_alias(First, Env) ->
+    case is_first_segment(First, Env) of
         true -> error;
         false -> own_alias(First, Env)
     end.
+
+%% Whether First is the first segment of the module's own namespace, of one
+%% whose interface was given or of a `use`'s target, through which a name
+%% may be written.
+is_first_segment(First, #env{namespace = Own, modules = Modules, use_namespaces = Uses}) ->
+    lists:any(fun(Module) -> lists:prefix([First], Module) end,
+              [Own | maps:values(Uses) ++ maps:keys(Modules)]).
 
 %% Report §3.12, §11.5: an alias, named Text, written where a namespace
 %% is, a qualified name's first segment or a fill's namespace, is refused
@@ -6239,12 +6351,10 @@ no_namespace(Span, Text, #alias_info{body = Body}, Written, #env{type_state = Ty
 no_namespace(Span, Text, Help) ->
     fail(Span, 'alias-namespace', Text ++ " is an alias, which is no namespace", [], Help).
 
-named_type_namespace(Span, [Name] = Namespace, Env) ->
-    own_type_name(Name, Env) =/= error
-        orelse throw({type_error, #diagnostic{span = ern_diagnostic:span(Span),
-                                               code = 'unknown-name',
-                                               message = "unknown type " ++ atom_to_list(Name),
-                                               unknown_namespace = Namespace}});
+named_type_namespace(Span, [Name] = Namespace, _Env) ->
+    throw({type_error, #diagnostic{span = ern_diagnostic:span(Span), code = 'unknown-name',
+                                   message = "unknown type " ++ atom_to_list(Name),
+                                   unknown_namespace = Namespace}});
 named_type_namespace(Span, Namespace, Env) ->
     try lookup_type_name(Span, lists:droplast(Namespace), lists:last(Namespace), Env) of
         _ -> true
@@ -6541,8 +6651,9 @@ supply(Span, Type, service, _Need, _Outer, #env{type_state = TypeState} = Env) -
         orelse fail(Span, 'crossing-type-variable',
                     "Peer.service names a service at a message type known whole, and here"
                     " it is `" ++ Text ++ "`", [],
-                    "annotate the service where it is bound, `let service : Peer.Service(Msg) ="
-                    " Peer.service(\"name\")`"),
+                    "annotate the service where it is bound, `let service : "
+                    ++ ern_namespace:text(code_name("type", ['Peer'], 'Service', Env))
+                    ++ "(Msg) = " ++ library_code('Peer', service, Env) ++ "(\"name\")`"),
     case {ern_bound:binds(Message, Env), ern_bound:resource_message(Message)} of
         {false, _} ->
             {#service_type{type = Message}, Env};
@@ -6722,7 +6833,7 @@ misfit(Span, Type, Member, Shape, Instance, Need, TypeState) ->
 
 -spec no_member(ern_diagnostic:span(), term(), atom(), term(), term(), env()) -> no_return().
 no_member(Span, Type, Member, Need, Outer, #env{type_state = TypeState, namespace = Namespace,
-                                                 types = Types}) ->
+                                                 types = Types} = Env) ->
     Wanted = case Outer of
                  undefined -> member_text(Type, Member, TypeState);
                  {OuterType, OuterMember} -> member_text(OuterType, OuterMember, TypeState)
@@ -6730,16 +6841,18 @@ no_member(Span, Type, Member, Need, Outer, #env{type_state = TypeState, namespac
     Text = ern_types:format(Type, TypeState),
     MemberText = atom_to_list(Member),
     %% report §11.5, §3.5, §4.5: the help names the fix: the member declared
-    %% on a type of this module, `derives compare` on one the module
-    %% declares with `type`, and another's value held in a type of the
+    %% on a type of this module or of the session, `derives compare` on one
+    %% it declares with `type`, and another's value held in a type of the
     %% program's own that declares it; a function has no member to give,
     %% and one that derives the compare it lacks here is a previous
     %% version's, whose interface holds none (report §11.2)
     Own = case ern_types:resolve(Type, TypeState) of
               {tcon, QualifiedName, _} ->
-                  case {lists:droplast(QualifiedName) =:= Namespace, Types} of
-                      {true, _} -> {own, atom_to_list(lists:last(QualifiedName)),
-                                    is_underivable(QualifiedName, Types)};
+                  Name = lists:last(QualifiedName),
+                  IsOwn = lists:droplast(QualifiedName) =:= Namespace
+                      orelse session_name(types, Name, Env) =:= {ok, QualifiedName},
+                  case {IsOwn, Types} of
+                      {true, _} -> {own, atom_to_list(Name), is_underivable(QualifiedName, Types)};
                       {false, #{QualifiedName := #type_info{derives = Member}}} -> previous;
                       {false, _} -> {other, QualifiedName}
                   end;
@@ -6749,9 +6862,9 @@ no_member(Span, Type, Member, Need, Outer, #env{type_state = TypeState, namespac
                   other
           end,
     Help = case {Own, Member} of
-               {{own, Name, Underivable}, compare} -> "give " ++ Name ++ " a compare, "
-                                                      ++ compare_ways(Name, Underivable, "fn");
-               {{own, Name, _}, _} -> "declare `fn " ++ Name ++ "." ++ MemberText ++ "`";
+               {{own, OwnText, Underivable}, compare} ->
+                   "give " ++ OwnText ++ " a compare, " ++ compare_ways(OwnText, Underivable, "fn");
+               {{own, OwnText, _}, _} -> "declare `fn " ++ OwnText ++ "." ++ MemberText ++ "`";
                {function, _} -> undefined;
                {previous, _} -> undefined;
                _ -> "hold it in a type of your own that declares `" ++ MemberText ++ "`"
@@ -8003,8 +8116,7 @@ leaf_rule({segment, Text, Value}, Expr, Expected, Actual, #env{type_state = Type
     %% leaf; a String's bytes stand in a `bytes` segment
     case ern_types:resolve(Actual, TypeState) of
         ?STRING ->
-            {help, Text, called_on(ern_namespace:text(code_name("name", ['String'], toUtf8, Env)),
-                                   Value, ":bytes")};
+            {help, Text, called_on(library_code('String', toUtf8, Env), Value, ":bytes")};
         _ ->
             leaf_rule(Text, Expr, Expected, Actual, Env)
     end;
@@ -8022,8 +8134,12 @@ leaf_rule(Rule, _Expr, _Expected, _Actual, _Env) ->
 %% String expected of an expression of another type whose own module's
 %% `toString` makes it one, the help that writes that call
 %% (to_string_help/4); a Float expected of an Int, the help that writes the
-%% Float (to_float_help/2); and a Process expected of an Address, the help
-%% that writes `Process.fromAddress` on it (Appendix E.21). Expr is typed.
+%% Float (to_float_help/2); a Process expected of an Address, the help
+%% that writes `Process.fromAddress` on it (Appendix E.21); and a type
+%% expected of its constructor's name alone, the help that gives the
+%% constructor its field (given_help/4). Expr is typed.
+leaf_help(#e_constructor{args = none} = Expr, Expected, {tfn, [_], _, Result}, Env) ->
+    given_help(Expr, Expected, Result, Env);
 leaf_help(Expr, Expected, Actual, #env{type_state = TypeState} = Env) ->
     case {ern_types:resolve(Expected, TypeState), ern_types:resolve(Actual, TypeState)} of
         {{tfn, [], _, _}, _} ->
@@ -8033,9 +8149,25 @@ leaf_help(Expr, Expected, Actual, #env{type_state = TypeState} = Env) ->
         {?FLOAT, ?INT} ->
             to_float_help(Expr, Env);
         {{tcon, ['Process'], []}, {tcon, ['Address'], [_]}} ->
-            called_on(ern_namespace:text(code_name("name", ['Process'], fromAddress, Env)),
-                      Expr);
+            called_on(library_code('Process', fromAddress, Env), Expr);
         _ ->
+            undefined
+    end.
+
+%% Report §11.5: the help of a constructor of one positional field that
+%% stands without it, a function to Result (§5.6), where Result is of the
+%% type Expected and binds no annotation's variable (§3.9), which writes
+%% the constructor with its field; undefined where it is not.
+given_help(#e_constructor{span = Span, namespace = Namespace, name = Name}, Expected, Result,
+           #env{type_state = TypeState, rigid = Rigid} = Env) ->
+    case ern_types:unify(Expected, Result, TypeState) of
+        {ok, TypeState1} ->
+            ConstructorInfo = lookup_constructor(Span, Namespace, Name, Env),
+            case rigid_kept(Rigid, TypeState1) of
+                true -> "write `" ++ constructor_code(ConstructorInfo, Env) ++ "(...)`";
+                false -> undefined
+            end;
+        {error, _} ->
             undefined
     end.
 
@@ -8059,7 +8191,7 @@ called_on(Call, Expr, After) ->
 to_float_help(Expr, Env) ->
     case as_float(Expr) of
         undefined ->
-            called_on(ern_namespace:text(code_name("name", ['Int'], toFloat, Env)), Expr);
+            called_on(library_code('Int', toFloat, Env), Expr);
         Float ->
             "write `" ++ Float ++ "`"
     end.
@@ -8297,7 +8429,7 @@ helped(Rule, _Help) -> Rule.
 %% the two ways to write several checks, and none that discards it.
 test_result_help(Env) ->
     "a test answers one result: check both at once, `"
-        ++ ern_namespace:text(code_name("name", ['Test'], equal, Env))
+        ++ library_code('Test', equal, Env)
         ++ "(#(x, y), #(1, 2))`, or write a case for each check".
 
 %%
@@ -9029,8 +9161,9 @@ arity_help(Callee, _Name, ParamTypes, Args, Env) when length(Args) < length(Para
     end;
 arity_help(#e_var{referent = #remote_declaration{namespace = ['List'], member_of = undefined,
                                                  name = sort}},
-           _Name, _ParamTypes, [_, _], _Env) ->
-    "`List.sort` orders by the elements' own `compare`; `List.sortBy` orders by a key";
+           _Name, _ParamTypes, [_, _], Env) ->
+    "`" ++ library_code('List', sort, Env) ++ "` orders by the elements' own `compare`; `"
+        ++ library_code('List', sortBy, Env) ++ "` orders by a key";
 arity_help(#e_var{referent = {prelude, [spawn]}}, _Name, _ParamTypes, _Args, _Env) ->
     "`spawn` takes the function the process runs, which holds its arguments:"
         " `spawn(fn() = count(0))`";
@@ -9328,14 +9461,15 @@ use_effect(Span, Name, Effect, LambdaHelp,
 %% process `Process.run` makes; and a call whose place has the lambda's
 %% help, LambdaHelp, has that help in place of either.
 effect_mismatch_help(Name, Effect, undefined,
-                     #env{effect_origin = Origin, type_state = TypeState}) ->
+                     #env{effect_origin = Origin, type_state = TypeState} = Env) ->
     IsWrapped = case Effect of
                     {tvar, Id} -> ern_types:is_marked_in_value_position(Id, TypeState);
                     _ -> false
                 end,
     case Origin of
         #effect_origin{what = top_let} when not IsWrapped ->
-            "run " ++ Name ++ " in a process of its own with `Process.run`";
+            "run " ++ Name ++ " in a process of its own with `"
+                ++ library_code('Process', run, Env) ++ "`";
         _ ->
             undefined
     end;
@@ -9482,11 +9616,13 @@ never_receives(Span, Mailbox, #effect_origin{what = Name} = Origin, Env) ->
     fail(Span, 'cannot-receive',
          Name ++ " is declared with mailbox " ++ mailbox_text(Mailbox, Env)
          ++ " and cannot receive", labels(Origin),
-         "give " ++ Name ++ " another mailbox type with `receiving`; to wait a time, write"
-         " `Clock.sleep(ms)`");
+         "give " ++ Name ++ " another mailbox type with `receiving`; " ++ wait_help(Env));
 never_receives(Span, Mailbox, _, Env) ->
     fail(Span, 'cannot-receive',
-         unnamed_receives_text(Mailbox, Env), [], "to wait a time, write `Clock.sleep(ms)`").
+         unnamed_receives_text(Mailbox, Env), [], wait_help(Env)).
+
+wait_help(Env) ->
+    "to wait a time, write `" ++ library_code('Clock', sleep, Env) ++ "(ms)`".
 
 %% Report §6.8, §11.5: a lambda whose `receive` the type expected of it
 %% gives a type with no constructor as its mailbox is refused at the
@@ -9498,7 +9634,7 @@ never_given(Receives, Origin, #env{type_state = TypeState} = Env) when Origin =/
                       not is_no_constructor(Resolved, Env)
                           orelse fail(Span, 'cannot-receive',
                                       unnamed_receives_text(Resolved, Env), labels(Origin),
-                                      "to wait a time, write `Clock.sleep(ms)`")
+                                      wait_help(Env))
                   end, lists:reverse(Receives));
 never_given(_Receives, _Origin, _Env) ->
     ok.
@@ -11264,7 +11400,7 @@ no_member_written(Expr, Use, Env) ->
         {ok, Written, Member} ->
             fail(ern_ast:span(Expr), 'named-member',
                  "`" ++ Written ++ "` names a member, which an expression"
-                 " reaches through " ++ reaching(Member), [],
+                 " reaches through " ++ reached_by(Member), [],
                  member_help(Member, Use));
         {aliased, Alias, Member} ->
             no_namespace(ern_ast:span(Expr), Alias, member_help(Member, Use));
@@ -11339,8 +11475,9 @@ is_member_name(Namespace, Name, #env{namespace = OwnNamespace, local_values = Lo
         andalso (IsOwn orelse (Namespace =/= OwnNamespace
                                andalso is_map_key(session_member(Namespace, Name, Env), Globals))).
 
-reaching(compare) -> "`compare`";
-reaching(negate) -> "prefix `-`".
+%% What an expression reaches a member through (no_member_written/3).
+reached_by(compare) -> "`compare`";
+reached_by(negate) -> "prefix `-`".
 
 %% Report §11.5: the help that writes what reaches the member, its
 %% arguments as written where the help can write them.
@@ -11394,8 +11531,8 @@ lookup_value(Span, ['Prelude'], Name, #env{globals = Globals} = Env) ->
         _ ->
             unknown(Span, "name", ['Prelude', Name], Env)
     end;
-lookup_value(Span, ['Prelude' | _] = Namespace, Name, _Env) ->
-    prelude_one(Span, Namespace, Name);
+lookup_value(Span, ['Prelude' | _] = Namespace, Name, Env) ->
+    prelude_one(Span, Namespace, Name, Env);
 lookup_value(Span, Namespace, Name,
              #env{namespace = OwnNamespace, local_values = LocalValues} = Env) ->
     ernest_qualified(Span, "name", Namespace, Name, Env),
@@ -11449,18 +11586,22 @@ hidden(Span, QualifiedName, false) ->
 %% Report §4.2: `Prelude.` takes one name the prelude declares and no
 %% namespace, since a module's own type hides none; the help writes the
 %% name without it.
--spec prelude_one(ern_diagnostic:span(), [atom()], atom()) -> no_return().
-prelude_one(Span, Namespace, Name) ->
-    {Message, Help} = prelude_one_text(Namespace, Name),
+-spec prelude_one(ern_diagnostic:span(), [atom()], atom(), env()) -> no_return().
+prelude_one(Span, Namespace, Name, #env{use_namespaces = Uses}) ->
+    {Message, Help} = prelude_one_text(Namespace, Name, Uses),
     fail(Span, 'prelude-namespace', Message, [], Help).
 
 %% The refusal's message and help, which the shell's `:doc` writes too
-%% (report §11.2).
--spec prelude_one_text([atom()], atom()) -> {string(), string()}.
-prelude_one_text(['Prelude' | Namespace] = Written, Name) ->
+%% (report §11.2): the name in its shortest resolving form under Uses, and
+%% no help where no form reaches it (§11.5).
+-spec prelude_one_text([atom()], atom(), ern_resolve:uses()) -> {string(), string() | undefined}.
+prelude_one_text(['Prelude' | Namespace] = Written, Name, Uses) ->
+    Help = case ern_resolve:reaching(Namespace, Uses) of
+               {ok, Form} -> "write `" ++ ern_namespace:text(Form ++ [Name]) ++ "`";
+               none -> undefined
+           end,
     {ern_namespace:text(Written ++ [Name])
-     ++ ": Prelude takes one name the prelude declares, as `Prelude.Some`",
-     "write `" ++ ern_namespace:text(Namespace ++ [Name]) ++ "`"}.
+     ++ ": Prelude takes one name the prelude declares, as `Prelude.Some`", Help}.
 
 %% Report §4.4: an abstract type's constructor is its module's alone, and
 %% each input of a session is a module of its own (report §11.2).
@@ -11515,11 +11656,11 @@ lookup_outside(Span, Name, Env) ->
             %% report §11.5: a name that with its first letter in uppercase
             %% is a constructor here has the help that writes it, in place
             %% of any other (lowercase_constructor_help/4); a name with a
-            %% help of its own has it (named_help/2); report §4.9: a type
+            %% help of its own has it (named_help/3); report §4.9: a type
             %% variable names a type, and no value; report §11.5: `not`,
             %% `return`, `catch` and `try` are another language's words
             Help = case {lowercase_constructor_help(Span, [], Name, Env),
-                         named_help("name", [Name]),
+                         named_help("name", [Name], Env),
                          is_map_key(Name, Env#env.annotation_variables)} of
                        {undefined, undefined, true} ->
                            atom_to_list(Name) ++ " is a type variable of the signature, which"
@@ -11545,7 +11686,8 @@ selection_operand(#e_var{span = Span, namespace = [], name = Name} = Operand, Fi
             throw({type_error,
                    Diagnostic#diagnostic{help = "`" ++ Variable ++ ".show` names nothing in a"
                                          " body; under `needs " ++ Variable ++ ".show`, write"
-                                         " the value with `Io.show`"}});
+                                         " the value with `" ++ library_code('Io', show, Env)
+                                         ++ "`"}});
         throw:{type_error, #diagnostic{unknown_name = Name} = Diagnostic}
           when Name =:= process, Field =:= send ->
             %% report §11.5, §6.2: `process.send` is a send, which the help
@@ -11553,26 +11695,24 @@ selection_operand(#e_var{span = Span, namespace = [], name = Name} = Operand, Fi
             throw({type_error, Diagnostic#diagnostic{help = send_help()}});
         throw:{type_error, #diagnostic{unknown_name = Name, help = Help} = Diagnostic} ->
             %% report §11.5, §4.2: an unknown name before a field's
-            %% selection, that with its first letter in uppercase makes a
-            %% qualified name that names something here, was meant as a
-            %% module's; one the check was given no module of is left to
-            %% the build, which reads the roots. Such a name is a
-            %% namespace's and no constructor's, so the help that writes a
-            %% constructor (lowercase_constructor_help/4) is none here,
-            %% `path.join` meaning `Path.join` beside the prelude's `Path`
+            %% selection, that with its first letter in uppercase names a
+            %% module here, was meant as the module's; one the check was
+            %% given no module of is left to the build, which reads the
+            %% roots. Such a name is a namespace's and no constructor's, so
+            %% the help that writes a constructor
+            %% (lowercase_constructor_help/4) is none here, `path.join`
+            %% meaning `Path.join` beside the prelude's `Path`
             case Help =:= undefined
                  orelse Help =:= lowercase_constructor_help(Span, [], Name, Env) of
                 true ->
                     Capital = capitalized(Name),
-                    Hinted = case names_something(Capital, Field, Env) of
-                                 true ->
-                                     Diagnostic#diagnostic{
-                                       help = "a module's name begins with an uppercase"
-                                              " letter, `" ++ Capital ++ "."
-                                              ++ atom_to_list(Field) ++ "`"};
-                                 false ->
+                    Hinted = case is_module_field(Capital, Field, Env) of
+                                 none ->
                                      Diagnostic#diagnostic{help = undefined,
-                                                           lowercase_module = {Capital, Field}}
+                                                           lowercase_module = {Capital, Field}};
+                                 IsExported ->
+                                     Diagnostic#diagnostic{help = uppercase_help(Capital, Field,
+                                                                                 IsExported)}
                              end,
                     throw({type_error, Hinted});
                 false ->
@@ -11582,15 +11722,26 @@ selection_operand(#e_var{span = Span, namespace = [], name = Name} = Operand, Fi
 selection_operand(Operand, _Field, Env) ->
     infer(Operand, Env).
 
-%% Whether Segment.Field, Segment a first segment's text, names a function
-%% or a binding here, a member of a type among none.
-names_something(Segment, Field, #env{globals = Globals, use_namespaces = Uses}) ->
-    try
-        Namespace = ern_resolve:whole([list_to_existing_atom(Segment)], Uses),
-        is_map_key(Namespace ++ [Field], Globals)
+%% Whether the module that Segment, a first segment's text, names here
+%% exports a function or a binding Field, a member of a type among none;
+%% none where it names no module whose interface was given.
+is_module_field(Segment, Field, #env{globals = Globals, modules = Modules,
+                                     use_namespaces = Uses}) ->
+    try ern_resolve:whole([list_to_existing_atom(Segment)], Uses) of
+        Namespace when is_map_key(Namespace, Modules) -> is_map_key(Namespace ++ [Field], Globals);
+        _ -> none
     catch
-        error:badarg -> false
+        error:badarg -> none
     end.
+
+%% Report §11.5: the help of an unknown name before the selection of Field
+%% that, with its first letter in uppercase, Capital, names a module: the
+%% field qualified where IsExported says that the module exports it, and
+%% else the module alone.
+-spec uppercase_help(string(), atom(), boolean()) -> string().
+uppercase_help(Capital, Field, IsExported) ->
+    "a module's name begins with an uppercase letter, `" ++ Capital
+        ++ lists:append(["." ++ atom_to_list(Field) || IsExported]) ++ "`".
 
 %% This module's own value, a name the module declares; no expression names
 %% a member (§4.5).
@@ -11688,8 +11839,8 @@ lookup_constructor(Span, ['Prelude'], Name, _Site, #env{constructors = Construct
         _ ->
             unknown_constructor(Span, ['Prelude', Name], Env)
     end;
-lookup_constructor(Span, ['Prelude' | _] = Namespace, Name, _Site, _Env) ->
-    prelude_one(Span, Namespace, Name);
+lookup_constructor(Span, ['Prelude' | _] = Namespace, Name, _Site, Env) ->
+    prelude_one(Span, Namespace, Name, Env);
 lookup_constructor(Span, Namespace, Name, _Site,
                    #env{constructors = Constructors, types = Types} = Env) ->
     ernest_qualified(Span, "constructor", Namespace, Name, Env),
@@ -11810,7 +11961,7 @@ named_type(Name, #env{local_types = LocalTypes, types = Types} = Env) ->
 %% source.
 %%
 %% Report §11.5, §2.3: a constructor with a help of its own name has that
-%% help (named_help/2). One that stands where Site says a name was meant,
+%% help (named_help/3). One that stands where Site says a name was meant,
 %% the whole pattern of a block's `let`, a `<-` or a parameter, or a
 %% construction without arguments where a local of its name with its first
 %% letter in lowercase is in scope, has the help that writes that name,
@@ -11835,7 +11986,7 @@ unknown_plain_constructor(Span, Name, Site, #env{constructors = Constructors, ty
                     {expression, none} -> is_local_named(Lowercase, Locals);
                     _ -> false
                 end,
-    Help = case {named_help("constructor", [Name]),
+    Help = case {named_help("constructor", [Name], Env),
                  qualified_help("constructor", Name, Visible, Env)} of
                {undefined, _} when IsNamed ->
                    "a value's name begins with a lowercase letter, `" ++ Lowercase ++ "`";
@@ -11889,63 +12040,65 @@ alias_constructor_help(_, _, _) ->
 %%
 %% No program's module is `String`, `Bytes`, `List`, `Process` or `Clock`,
 %% each a taken namespace (§4.2), so a name qualified by one is the
-%% standard library's.
--spec named_help(string(), [atom()]) -> string() | undefined.
-named_help("constructor", [Either]) when Either =:= 'Ok'; Either =:= 'Error' ->
+%% standard library's, and the help of one names what that module exports
+%% as it is; any other name is written by its form there (library_code/3).
+-spec named_help(string(), [atom()], env()) -> string() | undefined.
+named_help("constructor", [Either], _Env) when Either =:= 'Ok'; Either =:= 'Error' ->
     "Either's constructors are `Right` for a result and `Left` for an error";
-named_help("constructor", [Bool]) when Bool =:= 'True'; Bool =:= 'False' ->
+named_help("constructor", [Bool], _Env) when Bool =:= 'True'; Bool =:= 'False' ->
     "a Bool is written `true` or `false`";
-named_help("constructor", ['Nil']) ->
+named_help("constructor", ['Nil'], _Env) ->
     "there is no `Nil`: the value that says nothing is `Unit`, and an empty list is `[]`";
-named_help("name", ['String', take]) ->
+named_help("name", ['String', take], _Env) ->
     "String has no take: `String.slice(text, 0, count)` is the first count graphemes";
-named_help("name", ['Bytes', take]) ->
+named_help("name", ['Bytes', take], _Env) ->
     "Bytes has no take: `Bytes.slice(bytes, 0, count)` is the first count octets";
-named_help("name", ['List', Name]) when Name =:= takeWhile; Name =:= dropWhile ->
+named_help("name", ['List', Name], _Env) when Name =:= takeWhile; Name =:= dropWhile ->
     "List has no " ++ atom_to_list(Name)
         ++ ": `List.splitWhile(list, test)` answers the prefix and the rest";
-named_help("name", ['List', Name]) when Name =:= flatten; Name =:= concat ->
+named_help("name", ['List', Name], _Env) when Name =:= flatten; Name =:= concat ->
     "`List.flatMap(xss, fn(xs) = xs)` joins a list of lists, and `xs <> ys` two lists";
-named_help("name", ['List', Name]) when Name =:= head; Name =:= first; Name =:= tail ->
+named_help("name", ['List', Name], _Env) when Name =:= head; Name =:= first; Name =:= tail ->
     "`x :: rest` in a `match` takes the first element from the rest, and `List.get(xs, 0)`"
         " answers the first alone, or `None`";
-named_help("name", ['List', append]) ->
+named_help("name", ['List', append], _Env) ->
     "`xs <> ys` joins two lists, and `xs <> [x]` puts an element last";
-named_help("name", ['String', concat]) ->
+named_help("name", ['String', concat], _Env) ->
     "`a <> b` joins two strings, and `String.join(parts, \"\")` a list of them";
-named_help("name", ['String', substring]) ->
+named_help("name", ['String', substring], _Env) ->
     "String has no substring: `String.slice(text, index, end)` is the graphemes from index up"
         " to end";
-named_help("name", ['String', padLeft]) ->
+named_help("name", ['String', padLeft], _Env) ->
     "String has no padLeft: `String.padStart` pads the start";
-named_help("name", ['String', padRight]) ->
+named_help("name", ['String', padRight], _Env) ->
     "String has no padRight: `String.padEnd` pads the end";
-named_help("name", [show]) ->
-    "a value as Ernest writes it is `Io.show`";
-named_help("name", [toString]) ->
-    "each type's is in its module, as `Int.toString`, and a value as Ernest writes it is"
-        " `Io.show`";
-named_help("name", [length]) ->
-    "`List.size` counts a list's elements, and `String.size` a string's graphemes";
-named_help("name", [integer_to_list]) ->
-    "the conversion from Int to String is `Int.toString`";
-named_help("name", [Fault]) when Fault =:= todo; Fault =:= panic ->
+named_help("name", [show], Env) ->
+    "a value as Ernest writes it is `" ++ library_code('Io', show, Env) ++ "`";
+named_help("name", [toString], Env) ->
+    "each type's is in its module, as `" ++ library_code('Int', toString, Env)
+        ++ "`, and a value as Ernest writes it is `" ++ library_code('Io', show, Env) ++ "`";
+named_help("name", [length], Env) ->
+    "`" ++ library_code('List', size, Env) ++ "` counts a list's elements, and `"
+        ++ library_code('String', size, Env) ++ "` a string's graphemes";
+named_help("name", [integer_to_list], Env) ->
+    "the conversion from Int to String is `" ++ library_code('Int', toString, Env) ++ "`";
+named_help("name", [Fault], _Env) when Fault =:= todo; Fault =:= panic ->
     "a fault is written `fault(\"...\")`";
-named_help("name", ['Process', send]) ->
+named_help("name", ['Process', send], _Env) ->
     send_help();
-named_help("name", ['Process', sleep]) ->
-    "a process sleeps with `Clock.sleep(ms)`";
-named_help("name", ['Process', self]) ->
+named_help("name", ['Process', sleep], Env) ->
+    "a process sleeps with `" ++ library_code('Clock', sleep, Env) ++ "(ms)`";
+named_help("name", ['Process', self], _Env) ->
     "a process's own address is `self()`, and the process itself `Process.current()`";
-named_help("name", ['Clock', time]) ->
+named_help("name", ['Clock', time], _Env) ->
     "Clock has no time: `Clock.now()` is the time in milliseconds";
-named_help("name", [exit]) ->
-    "a process ends as its function returns; `kill(address)` ends another, and `Os.exit(status)`"
-        " the program";
-named_help("name", [spawn_link]) ->
-    "`Process.spawnOwned` starts a process that is killed when its caller dies, and"
-        " `spawnMonitored` one whose end its caller is told";
-named_help(_What, _QualifiedName) ->
+named_help("name", [exit], Env) ->
+    "a process ends as its function returns; `kill(address)` ends another, and `"
+        ++ library_code('Os', exit, Env) ++ "(status)` the program";
+named_help("name", [spawn_link], Env) ->
+    "`" ++ library_code('Process', spawnOwned, Env) ++ "` starts a process that is killed when"
+        " its caller dies, and `spawnMonitored` one whose end its caller is told";
+named_help(_What, _QualifiedName, _Env) ->
     undefined.
 
 send_help() ->
@@ -13322,7 +13475,7 @@ unknown_name(Span, Name, Help) ->
 %% its module in scope. Report §11.5: a name that with its first letter in
 %% uppercase is a constructor there has the help that writes the
 %% constructor (lowercase_constructor_help/4), and else a name with a help
-%% of its own has it (named_help/2), which no job's or shell's help
+%% of its own has it (named_help/3), which no job's or shell's help
 %% replaces, since each stands where no help does; the help that names the
 %% nearest name of What's kind its namespace exports is kept beside, for
 %% where no other help stands. Report §3.12: a first segment that names an
@@ -13335,7 +13488,7 @@ unknown(Span, What, QualifiedName, Env) ->
     Name = lists:last(QualifiedName),
     Help = case What =:= "name" andalso lowercase_constructor_help(Span, Namespace, Name, Env) of
                Constructor when is_list(Constructor) -> Constructor;
-               _ -> named_help(What, QualifiedName)
+               _ -> named_help(What, QualifiedName, Env)
            end,
     {NearestHelp, NearName} = nearest_help(What, Namespace, Name, Env),
     throw({type_error,
@@ -13505,6 +13658,11 @@ is_exported(Own, QualifiedName, #env{namespace = Own, exported = Exported}) ->
     lists:member(QualifiedName, Exported);
 is_exported(_Namespace, _QualifiedName, _Env) ->
     true.
+
+%% The standard library's Module.Name in its shortest resolving form where
+%% the error stands (code_name/4).
+library_code(Module, Name, Env) ->
+    ern_namespace:text(code_name("name", [Module], Name, Env)).
 
 %% Namespace.Name in its shortest resolving form where the error stands,
 %% as ern_types:code_namespace/2 writes a type's: the module's own name

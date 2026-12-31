@@ -67,6 +67,40 @@ alias_page_test() ->
                               {<<"Pairs">>,
                                <<"```ernest\ntype alias Pairs = List(#(Int, Int))\n```">>}]].
 
+%% report §11.4, §4.2, §11.5: under a `use`, a type's and an alias's
+%% declaration and a field's type write each name as a diagnostic of the
+%% module does, another module's type whole and a prelude type the `use`
+%% hides as `Prelude.List`, as a function's signature does. A regression
+%% test: a type that the source writes as the `use`'s last segment was
+%% written so, `Vec`
+type_under_a_use_page_test() ->
+    Interfaces = [begin
+                      {ok, #{interface := Given}} = ern_interface:read(compiled(Namespace, Text)),
+                      Given
+                  end || {Namespace, Text} <-
+                             [{['Geo'], "export type Vec = Vec(Int)\n"},
+                              {['Geo', 'Vec'], "export type Unit = Unit(Int)\n"},
+                              {['Shop'], "export type List = List(Int)\n"},
+                              {['Shop', 'List'], "export let one : Int = 1\n"}]],
+    {ok, Parsed} =
+        ern_parser:parse_string("use Geo.Vec\nuse Shop.List\n\n"
+                                "/// A shape.\n"
+                                "export type Shape = Shape(\n    /// Where.\n    at : Vec,\n"
+                                "    unit : Vec.Unit)\n  | Line(Prelude.List(Vec))\n\n"
+                                "/// Shapes.\nexport type alias Shapes = Map(Vec, Shape)\n\n"
+                                "/// Moves.\nexport fn move(from : Vec) : Vec = from\n"),
+    {ok, Typed, Interface, Env} = ern_typecheck:check(['M'], Parsed, Interfaces),
+    {ok, _, Beam} = ern_compile:compile(['M'], Typed, Interface, Env),
+    [begin
+         {ok, Page} = ern_page:declaration(Beam, Name, entry),
+         ?assertMatch({_, {_, _}}, {Text, binary:match(unicode:characters_to_binary(Page), Text)})
+     end || {Name, Text} <-
+                [{<<"Shape">>, <<"type Shape = Shape(at : Geo.Vec, unit : Geo.Vec.Unit)"
+                                 " | Line(Prelude.List(Geo.Vec))\n">>},
+                 {<<"Shape">>, <<"at : Geo.Vec`">>},
+                 {<<"Shapes">>, <<"type alias Shapes = Map(Geo.Vec, Shape)\n">>},
+                 {<<"move">>, <<"M.move(from : Geo.Vec) : Geo.Vec\n">>}]].
+
 %% Appendix E.0 shape rule 6, report §11.4: a doc block's `since` line is
 %% its whole last line, and a sentence that ends in "since" and a number
 %% is text. A regression test: "The seconds elapsed since 1970" was read

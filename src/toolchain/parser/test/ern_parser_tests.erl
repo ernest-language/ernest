@@ -3675,6 +3675,25 @@ use_is_an_identifier_elsewhere_test() ->
                  expression("{ let use = 1; use + 1 }")),
     ?assertMatch(#e_call{callee = #e_var{name = use}}, expression("use(1)")).
 
+%% report §11.2's **Completion**, §4.2: the `use`s that begin an input being
+%% typed, whatever follows them, a string, a hole, a character or a comment
+%% that has not ended among it; a `use` whose target has not ended is none,
+%% and one after a declaration, or after a `let`, begins nothing. No name is
+%% made of what is typed: a segment the host has not met is none it can
+%% name
+leading_uses_test() ->
+    Targets = fun(Text) -> [Target || #use{target = Target} <- ern_parser:leading_uses(Text)] end,
+    Two = [['Net', 'Http'], ['Shop', 'Order']],
+    [?assertEqual({Rest, Two}, {Rest, Targets("use Net.Http use Shop.Order" ++ Rest)})
+     || Rest <- ["", " ", " fn f() : Int = Http.", " \"open", " \"\\{Order.",
+                 "\nfn f() = \"a\\{1}\\{Order.p", " $", " /* open", " `raw", " \\", " use Order.",
+                 " use"]],
+    [?assertEqual({Text, []}, {Text, Targets(Text)})
+     || Text <- ["", "use", "use Net.", "use net", "1 + ", "fn f() = 1 use Net.Http",
+                 "let x = 1 use Net.Http", "\"use Net.Http"]],
+    ?assertMatch([#use{target = ['$unmet', '$unmet']}],
+                 ern_parser:leading_uses("use Zq7x.Zq8x fn")).
+
 %% report §11.5, §4.2: a name after the name `use`, at a module's head,
 %% first in an input at the prompt and at a doc example's head, which is a
 %% module's (§11.2), writes a module's name in lowercase, and has the help

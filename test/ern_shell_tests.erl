@@ -184,7 +184,12 @@ use_browse_and_doc() ->
 %% report §11.2's **Scope**, §4.2: a `use` of the session's hides the root's
 %% module of its last segment, and a name unknown under its target, in an
 %% input and in a command, has the help that names `:forget`, after which
-%% the root's module is reached again
+%% the root's module is reached again. Where the input's own `use` stands
+%% over one of the session's, the help names both. A name written whole has
+%% no such help, and a module's name in lowercase (§11.5) has the help of
+%% what it names under the `use`. A regression test of the last three: the
+%% first named the input's `use` alone, the second the `use` it was not
+%% written through, and the third a name of the root's module
 use_hides_test_() ->
     ern_harness:counted_test({waits, 1}, fun use_hides/0).
 
@@ -193,6 +198,11 @@ use_hides() ->
                                                    "use Lib.Box\n",
                                                    "Box.open(1)\n",
                                                    ":doc Box.open\n",
+                                                   "use Lib.Box fn f() : Int = Box.open(1)\n",
+                                                   "Lib.Box.open(1)\n",
+                                                   ":doc Lib.Box.open\n",
+                                                   "box.open(1)\n",
+                                                   "box.seal(1)\n",
                                                    ":forget Box\n",
                                                    "Box.open(1)\n"]),
     Help = <<"Box here is Lib.Box, which the session's `use` names; :forget Box reaches the"
@@ -200,6 +210,16 @@ use_hides() ->
     has(Output, <<"[unknown-name] unknown name Lib.Box.open">>),
     has(Output, <<"= help: ", Help/binary>>),
     has(Output, <<"> no documentation for Box.open; ", Help/binary, "\n">>),
+    has(Output, <<"1 | use Lib.Box fn f() : Int = Box.open(1)\n  |                            "
+                  "^^^^^^^^\n  | = help: Box here is Lib.Box, which this input's `use` names; drop"
+                  " the `use`, and :forget Box, to reach the root's Box\n">>),
+    has(Output, <<"1 | Lib.Box.open(1)\n  | ^^^^^^^^^^^^\n"
+                  "  | = help: :browse Lib.Box lists Lib.Box's names\n">>),
+    has(Output, <<"> no documentation for Lib.Box.open; :browse Lib.Box lists Lib.Box's"
+                  " names\n">>),
+    Uppercase = <<"  | = help: a module's name begins with an uppercase letter, ">>,
+    has(Output, <<"1 | box.open(1)\n  | ^^^\n", Uppercase/binary, "`Box`\n">>),
+    has(Output, <<"1 | box.seal(1)\n  | ^^^\n", Uppercase/binary, "`Box.seal`\n">>),
     has(Output, <<"> 2 : Int\n">>).
 
 %% report §11.2's **Scope**, **Loading and reloading** and **Commands**,
@@ -435,6 +455,64 @@ use_reload() ->
     has(Output, <<"Lib.Box, compiled again\ninput 4, compiled again\n> 11 : Int\n"
                   "> 101 : Int\n">>).
 
+%% report §11.2's **Loading and reloading**, §4.2: `:reload` compiles again a
+%% declaration that names an alias whose body the reload changes through a
+%% `use`, the session's as it stood at the input or the input's own,
+%% unqualified and by the segment, and one that names a type of the
+%% session's by the segment's name is not. A regression test: a
+%% declaration that named the alias by the `use`'s segment alone kept the
+%% body the reload replaced
+reload_through_a_use_test_() ->
+    ern_harness:counted_test({waits, 1}, fun reload_through_a_use/0).
+
+reload_through_a_use() ->
+    Dir = source_root([{"geo.ern", "export type alias Size = Int\n"},
+                       {"geo/size.ern", "export type alias Unit2 = Int\n"
+                                        "export fn one() : Int = 1\n"}]),
+    {0, Output} =
+        source_root_session(Dir, [":load Geo\n:load Geo.Size\n",
+                                  "use Geo.Size fn own(n : Size) : Int = 1\n",
+                                  "use Geo.Size\n",
+                                  "fn plain(n : Size) : Int = 1\n",
+                                  "fn whole(n : Geo.Size) : Int = 1\n",
+                                  "fn under(n : Size.Unit2) : Int = 1\n",
+                                  "type Size = Mine\n",
+                                  "fn mine(n : Size) : Int = 1\n",
+                                  write_source(Dir, "geo.ern", "export type alias Size = String\n"),
+                                  write_source(Dir, "geo/size.ern",
+                                               "export type alias Unit2 = Bool\n"
+                                               "export fn one() : Int = 1\n"),
+                                  ":reload\n",
+                                  [[":type ", Name, "\n"]
+                                   || Name <- ["own", "plain", "whole", "under", "mine"]]]),
+    has(Output, <<"Geo.Size, compiled again\ninput 3, compiled again\ninput 5, compiled again\n"
+                  "input 6, compiled again\ninput 7, compiled again\n> own : (String) -> Int\n"
+                  "> plain : (String) -> Int\n> whole : (String) -> Int\n"
+                  "> under : (Bool) -> Int\n> mine : (Size) -> Int\n">>).
+
+%% report §11.2's **Loading and reloading** and **Scope**, §11.5: a
+%% declaration that `:reload` compiles again and refuses has the helps of an
+%% input under the session's `use`s as they stood at it, which write the
+%% name through another module in its shortest form there, though the
+%% session holds the `use` no more
+reload_refusal_under_a_use_test_() ->
+    ern_harness:counted_test({waits, 1}, fun reload_refusal_under_a_use/0).
+
+reload_refusal_under_a_use() ->
+    Mine = "export fn mine() : Int = 1\n",
+    Dir = source_root([{"watch.ern", Mine}, {"acme/shop/watch.ern", Mine}]),
+    {0, Output} =
+        source_root_session(Dir, [":load Watch\n:load Acme.Shop.Watch\nuse Acme.Shop\n",
+                                  "fn f() : Int = Watch.mine() + Shop.Watch.mine()\n",
+                                  ":forget Shop\n",
+                                  write_source(Dir, "watch.ern", "export fn other() : Int = 1\n"),
+                                  ":reload\n"]),
+    has(Output, <<"input 4:1:16: [unknown-name] unknown name Watch.mine\n"
+                  "1 | fn f() : Int = Watch.mine() + Shop.Watch.mine()\n"
+                  "  |                ^^^^^^^^^^\n"
+                  "  | = help: Watch here is the root's Watch; write `Shop.Watch.mine` to reach"
+                  " Acme.Shop.Watch\nf went: input 4 no longer compiles\n">>).
+
 %% report §11.2's **Completion** and **Scope**: after a `use`'s last segment
 %% and its dot the names under its target complete; `:forget` and
 %% `:browse` complete the last segments of the session's `use`s, whole and
@@ -527,6 +605,49 @@ use_target_completion() ->
     ?assertEqual(1, ern_pty:count(Bytes, <<"type Float">>)),
     [lacks(Bytes, Passed) || Passed <- [<<"use Shop.Supervisor.">>, <<"module Float">>,
                                         <<"module List">>]].
+
+%% report §11.2's **Completion** and **Documentation**, §4.2: the `use`s that
+%% begin the input count for `Tab` and `Shift-Tab` as the session's do, over
+%% one of the session's of the same last segment. A name under the target
+%% completes, in a hole not closed yet too, and one of a module the `use`
+%% hides does not; a constructor's fields and a value's complete, and a
+%% name's documentation and a call's signature are the target's. A
+%% regression test: the session's `use`s alone counted
+input_use_completion_test_() ->
+    ern_harness:counted_test({waits, 12}, fun input_use_completion/0).
+
+input_use_completion() ->
+    Root = source_root([{"lib/box.ern", "/// Seals it.\n"
+                                        "export fn seal(key : Key) : Int = key.n\n"
+                                        "export type Key = Key(n : Int, only : Int)\n"
+                                        "export let first : Key = Key(n = 1, only = 2)\n"},
+                        {"box.ern", "export fn open(n : Int) : Int = n\n"},
+                        {"other/box.ern", "export fn seal(n : Int) : Int = n\n"}]),
+    Keyed = fun(Written, Key, Shown) ->
+                [{send, hex("use Lib.Box fn f() : Int = " ++ Written) ++ Key},
+                 {expect, Shown}, {send, "03"}]
+            end,
+    Tab = "09",
+    ShiftTab = "1b5b5a",
+    Bytes = pty(alone("../bin/ern shell --source-root " ++ Root),
+                [{expect, "> "},
+                 {send, hex(":load Lib.Box\r:load Box\r:load Other.Box\r")},
+                 {send, hex("use Other.Box\r")},
+                 %% inputs run in order: the answer to `2` comes after the `use`
+                 {send, hex("2\r")},
+                 {expect, "2 : Int"},
+                 {expect, "> "}]
+                ++ Keyed("Box.se", Tab, "Box.seal : (Box.Key) -> Int")
+                ++ Keyed("\"\\{Box.fi", Tab, "Box.first : Box.Key")
+                ++ Keyed("Box.op", Tab ++ hex("!"), "Box.op!")
+                ++ Keyed("Box.Key(o", Tab, "Box.Key(only")
+                ++ Keyed("Box.first.o", Tab, "Box.first.only")
+                ++ Keyed("Box.seal", ShiftTab, "Seals it.")
+                ++ Keyed("Box.Key(", ShiftTab, "Box.Key(n : Int, only : Int) : Box.Key")
+                ++ Keyed("Box.seal(", ShiftTab, "Box.seal(key : Box.Key) : Int")
+                ++ [{send, "04"}],
+                {40, 100}),
+    lacks(Bytes, <<"Box.open">>).
 
 %% What a session wrote that loaded Modules and has the `use`s of Targets,
 %% and then for each of Typed had its text typed and a `Tab`, which showed
@@ -1013,17 +1134,16 @@ doc_types_as_the_shell_prints() ->
     has(Output, <<"    type Entry = Entry(path : Path,">>).
 
 %% report §11.2, §11.4: `:browse` writes a function as its page's code
-%% block does, each parameter's name beside its type, in the session's
-%% names, each qualified where the page writes `Entry` and `list`, as
-%% `:doc` and `:type` write them; and a type as its page's code block
-%% does, whole, but for its own name, which is the session's
+%% block does, each parameter's name beside its type, and a type whole, in
+%% the session's names, each qualified where the page writes `Entry`,
+%% `Kind` and `list`, as `:doc` and `:type` write them
 browse_in_the_session_names_test_() ->
     ern_harness:counted_test({waits, 1}, fun browse_in_the_session_names/0).
 
 browse_in_the_session_names() ->
     {0, Output} = line_session(":browse Fs\n"),
     has(Output, <<"> type Fs.Entry = Entry(path : Path,"
-                  " modified : Int, size : Int, kind : Kind,"
+                  " modified : Int, size : Int, kind : Fs.Kind,"
                   " mode : Int, user : Int)\n"
                   "abstract type Fs.FileMsg\n"
                   "type Fs.Kind = File | Directory | Link"
@@ -1032,10 +1152,56 @@ browse_in_the_session_names() ->
                   " Either(Io.Error, List(Fs.Entry))\n">>),
     lacks(Output, <<"\nlist(path">>).
 
+%% report §11.2's **Commands**, **Scope** and **Documentation**: `:doc` heads
+%% a type by its name in the session's names, a type that a `use` reaches
+%% by the segment alone, and writes each name of its declaration, an
+%% alias's and a type's of the session's own among them, in the session's
+%% names; and `:browse` heads its lines so and writes them so. A regression
+%% test: a declaration held its module's own names, `Key`, and a type that
+%% a `use` reaches was headed whole
+declaration_in_the_session_names_test_() ->
+    ern_harness:counted_test({waits, 1}, fun declaration_in_the_session_names/0).
+
+declaration_in_the_session_names() ->
+    Dir = source_root([{"lib/box.ern", "export type Key = Key(Int)\n"
+                                       "/// Two keys.\n"
+                                       "export type Pair = Pair(\n    /// The first.\n    a : Key,"
+                                       "\n    b : Shop.Order)\n"
+                                       "/// Pairs.\nexport type alias Pairs = List(Pair)\n"
+                                       "/// Held.\nexport abstract type Held = Held(Key)\n"},
+                       {"shop.ern", "/// One order.\nexport type Order = Order(n : Int)\n"
+                                    "export fn open(order : Order) : Int = 1\n"},
+                       {"shop/order.ern", "//! Orders.\n\nexport let one : Int = 1\n"}]),
+    {0, Output} =
+        source_root_session(Dir, [":load Lib.Box\n:load Shop\n:load Shop.Order\n",
+                                  ":doc Lib.Box.Pair\n:browse Shop\n",
+                                  "use Lib.Box\nuse Shop.Order\n",
+                                  ":doc Box.Pair\n:doc Box.Pairs\n:doc Box.Held\n:doc Order\n",
+                                  ":doc Shop.Order\n:browse Lib.Box\n:browse Shop\n",
+                                  "type Mine = Mine(key : Lib.Box.Key, order : Order)\n",
+                                  ":doc Mine\n:forget Order\n:doc Mine\n"]),
+    Orders = <<"> Order\n\n    type Order = Order(n : Int)\n\nOne order.\n\nErnest module"
+               " Shop.Order\n\nOrders.\n">>,
+    [has(Output, Said)
+     || Said <- [<<"> Lib.Box.Pair\n\n    type Pair = Pair(a : Lib.Box.Key, b : Shop.Order)\n\n"
+                   "Two keys.\n">>,
+                 <<"> type Shop.Order = Order(n : Int)\nShop.open(order : Shop.Order) : Int\n">>,
+                 <<"> Box.Pair\n\n    type Pair = Pair(a : Box.Key, b : Order)\n\nTwo keys.\n">>,
+                 <<"a : Box.Key">>,
+                 <<"> Box.Pairs\n\n    type alias Pairs = List(Box.Pair)\n\nPairs.\n">>,
+                 <<"> Box.Held\n\n    abstract type Held\n\nHeld.\n">>,
+                 <<Orders/binary, Orders/binary>>,
+                 <<"> abstract type Box.Held\ntype Box.Key = Key(Int)\n"
+                   "type Box.Pair = Pair(a : Box.Key, b : Order)\n"
+                   "type alias Box.Pairs = List(Box.Pair)\n">>,
+                 <<"> type Order = Order(n : Int)\nShop.open(order : Order) : Int\n">>,
+                 <<"> Mine\n\n    type Mine = Mine(key : Box.Key, order : Order)\n">>,
+                 <<"> Mine\n\n    type Mine = Mine(key : Box.Key, order : Shop.Order)\n">>]].
+
 %% report §11.2, §11.4: `:browse` writes each type of a module as its
-%% page's code block writes it, whole, but for its own name, which is the
-%% session's: one of constructors with named and positional fields, one
-%% that derives compare, one its page lays out over two lines, an abstract
+%% page's code block writes it, whole, in the session's names: one of
+%% constructors with named and positional fields, one that derives compare,
+%% one laid out over several lines, its names making it wider, an abstract
 %% type and a foreign type by their heads, an abstract type's ending in its
 %% `derives` (report §4.4), and a type with no constructor whole, with its
 %% parameters and without (report §3.5), and an alias whole, an alias its
@@ -1064,13 +1230,16 @@ browse_type_whole() ->
     {0, Output} = source_root_session(Dir, ":load Shapes\n:browse Shapes\n:browse Prelude\n"),
     [has(Output, Said)
      || Said <- [<<"> type Shapes.Drawing(a) =\n"
-                   "    Drawing(shapes : List(Shape), origin : Point, label : a, scale : Float,"
-                   " hidden : Bool)\n"
+                   "    Drawing(shapes : List(Shapes.Shape),\n"
+                   "            origin : Shapes.Point,\n"
+                   "            label : a,\n"
+                   "            scale : Float,\n"
+                   "            hidden : Bool)\n"
                    "foreign type Shapes.Handle(k=, v)\n"
                    "type alias Shapes.Pair(a) = #(a, a)\n"
                    "abstract type Shapes.Pile(a) derives equality\n"
                    "type Shapes.Point = Point(x : Int, y : Int) derives compare\n"
-                   "type alias Shapes.Points = List(#(Point, Point))\n"
+                   "type alias Shapes.Points = List(#(Shapes.Point, Shapes.Point))\n"
                    "type Shapes.Quiet\n"
                    "type Shapes.Shape = Dot | Circle(Float) | Box(width : Float,"
                    " height : Float)\n"
@@ -4513,7 +4682,8 @@ load_code_not_loadable() ->
 
 %% report §11.2, §11.4: a compiled form whose documentation is of another
 %% shape has none the session can show: `:doc` says so, `:browse` lists the
-%% names, and the session goes on. Each name is one an input takes, so
+%% types whole and the functions by their types, which it reads of the
+%% interface, and the session goes on. Each name is one an input takes, so
 %% that `:doc`'s refusal has no help. A regression test: `:doc` and
 %% `:browse` faulted the shell, which ended with status 70
 documentation_of_another_shape_test_() ->
@@ -4540,7 +4710,7 @@ documentation_of_another_shape() ->
                                            "Top.f()\n"),
     [has(Output, <<"no documentation for ", Name/binary, "\n">>)
      || Name <- [<<"Top.f">>, <<"Top.Pair">>, <<"Top.Pair.+">>]],
-    has(Output, <<"type Top.Pair\n">>),
+    has(Output, <<"type Top.Pair = Pair(left : Int, right : Int)\n">>),
     has(Output, <<"Top.f : () -> Int\n">>),
     lacks(Output, <<"fault">>),
     has(Output, <<"41 : Int">>).
@@ -5029,9 +5199,9 @@ use_cost_flat() ->
             "foreign fn statistics(item : Foreign.Term) : #(Int, Int) = \"erlang:statistics/1\"\n",
             "fn reductions() : Int = {"
             " let #(total, _) = statistics(Foreign.atom(\"exact_reductions\")); total }\n",
-            "foreign fn names() : Foreign.Term = \"ern_shell:names/0\"\n",
+            "foreign fn names(before : String) : Foreign.Term = \"ern_shell:names/1\"\n",
             "fn named() : Int = {"
-            " let before = reductions(); let _ = names(); reductions() - before }\n",
+            " let before = reductions(); let _ = names(\"\"); reductions() - before }\n",
             [[":load Lib.M", Index, "\n"] || Index <- Indices],
             "named()\n", Read, Ones, Read,
             [["use Lib.M", Index, "\n"] || Index <- Indices],
@@ -6840,6 +7010,24 @@ reload_refuses_a_use_whose_target_is_gone() ->
     has(Output, Refused("app.ern", <<"Acme.Price">>)),
     has(Output, Refused("top.ern", <<"Acme.Shop">>)),
     has(Output, <<"> 3 : Int\n">>).
+
+%% report §11.2, §11.1: `:load` takes no compiled form of a module whose
+%% `use`'s target is gone, though its source stands as it was: it compiles
+%% the source, which is refused; while the target stands it takes the form
+load_takes_no_form_whose_use_target_is_gone_test_() ->
+    ern_harness:counted_test({waits, 3}, fun load_takes_no_form_whose_use_target_is_gone/0).
+
+load_takes_no_form_whose_use_target_is_gone() ->
+    Dir = source_root([{"acme/price.ern", "export fn three() : Int = 3\n"},
+                       {"app.ern", "use Acme.Price\n\nexport fn one() : Int = 1\n"}]),
+    {0, _} = ern_pty:sh(filename:absname("../bin/ern") ++ " build " ++ Dir),
+    {0, Taken} = source_root_session(Dir, ":load App\nApp.one()\n"),
+    has(Taken, <<"> App, from ", (shown(Dir, "app.erc"))/binary, "\n> 1 : Int\n">>),
+    [ok = file:delete(filename:join(Dir, File)) || File <- ["acme/price.ern", "acme/price.erc"]],
+    {0, Refused} = source_root_session(Dir, ":load App\n"),
+    has(Refused, <<"> ", (shown(Dir, "app.ern"))/binary, ":1:5: [unknown-module] no module"
+                   " Acme.Price under the source root or on the load path\n">>),
+    lacks(Refused, <<"App, from">>).
 
 %% report §11, §11.2: a job that looks for a module's source passes over a
 %% `.ern` under the source root that reaches a named pipe, so `:load` of
@@ -8926,10 +9114,10 @@ typing_makes_no_names() ->
             "         ern_shell:slot(<<\"Zqx\", Word/binary, \"C.Zqx\", Word/binary, \"D(\">>),\n"
             "         ern_shell:signature(<<\"Zqx\", Word/binary, \"E.\", Word/binary,"
             " \"f(1, \">>),\n"
-            "         ern_shell:documentation(<<\"Zqx\", Word/binary, \"G.\", Word/binary,"
+            "         ern_shell:documentation(<<>>, <<\"Zqx\", Word/binary, \"G.\", Word/binary,"
             " \"h\">>),\n"
-            "         ern_shell:fields(<<Word/binary, \"i.\">>),\n"
-            "         ern_shell:documentation(<<\"List.\", Function/binary>>) =/= 'None']\n"
+            "         ern_shell:fields(<<>>, <<Word/binary, \"i.\">>),\n"
+            "         ern_shell:documentation(<<>>, <<\"List.\", Function/binary>>) =/= 'None']\n"
             "    end,\n"
             %% once for what reading loads, and again with other names
             "    Typed(<<\"zqxFirst\">>, <<\"map\">>),\n"
@@ -9155,6 +9343,22 @@ names_through_another_module_at_the_prompt() ->
     ?assertEqual({ok, <<"export fn other() : Int = 1\n">>},
                  file:read_file(filename:join(Dir, "shop/watch.ern"))),
     lacks(Output, <<"--source-root">>).
+
+%% report §11.5, §3.10, §11.2: at the prompt a type the session declared
+%% that lacks a compare has the help of a module's own type, wherever an
+%% order is asked of it. A regression test: a type an earlier input
+%% declared had none
+session_type_without_compare_test_() ->
+    ern_harness:counted_test({waits, 1}, fun session_type_without_compare/0).
+
+session_type_without_compare() ->
+    {0, Output} = line_session(["type Color = Red | Green\n", "Red < Green\n",
+                                "List.sort([Red, Green])\n",
+                                "fn Color.compare(a : Color, b : Color) : Ordering = Less\n",
+                                "Red < Green\n"]),
+    ?assertEqual(2, ern_pty:count(Output, <<"  | = help: give Color a compare, `derives compare` on"
+                                            " its declaration or `fn Color.compare`\n">>)),
+    has(Output, <<"> true : Bool\n">>).
 
 %% report §11.5, §5.6, §11.2: at the prompt a fill's namespace that a field
 %% is filled from is refused as a qualified name's is: one whose first
@@ -9528,8 +9732,8 @@ closing_dot_at_a_terminal() ->
 %% which with its first letter in uppercase names a module under the source
 %% root that exports the field, though no input names it qualified and the
 %% session has not loaded it, has the help that writes it qualified, at the
-%% prompt and in a source `:load` compiles; a field the module does not
-%% export has none
+%% prompt and in a source `:load` compiles; where the module does not
+%% export the field, the help writes the module alone
 lowercase_module_at_the_prompt_test_() ->
     ern_harness:counted_test({waits, 1}, fun lowercase_module_at_the_prompt/0).
 
@@ -9539,13 +9743,14 @@ lowercase_module_at_the_prompt() ->
     ok = file:write_file(filename:join(Dir, "user.ern"),
                          "export fn total() : Int = shapes.area()\n"),
     {0, Output} = source_root_session(Dir, ["shapes.area()\n", "shapes.zz()\n", ":load User\n"]),
-    Help = <<"  | = help: a module's name begins with an uppercase letter, `Shapes.area`\n">>,
+    Uppercase = <<"  | = help: a module's name begins with an uppercase letter, ">>,
+    Help = <<Uppercase/binary, "`Shapes.area`\n">>,
     [has(Output, Said)
      || Said <- [<<"input 1:1:1: [unknown-name] unknown name shapes\n1 | shapes.area()\n"
                    "  | ^^^^^^\n",
                    Help/binary>>,
-                 <<"input 2:1:1: [unknown-name] unknown name shapes\n1 | shapes.zz()\n  | ^^^^^^\n"
-                   "> ">>,
+                 <<"input 2:1:1: [unknown-name] unknown name shapes\n1 | shapes.zz()\n  | ^^^^^^\n",
+                   Uppercase/binary, "`Shapes`\n">>,
                  <<(shown(Dir, "user.ern"))/binary,
                    ":1:27: [unknown-name] unknown name shapes\n">>]],
     ?assertEqual(2, ern_pty:count(Output, Help)).
@@ -9602,8 +9807,8 @@ load_taken_first_segment() ->
      end || Under <- ["app", "fs"]],
     {0, Output} = source_root_session(Dir, "Fs.Io.mine()\n:load Fs.Io\n:doc Fs.Io.mine\n"
                                            "1 + 1\n:load App.Io\nApp.Io.mine()\n"),
-    Refusal = <<(shown(Dir, "fs/io.ern"))/binary, ": Fs is the standard library's namespace,"
-                " and begins no module's; give fs another name">>,
+    Refusal = <<(shown(Dir, "fs/io.ern"))/binary, ": the standard library has the name Fs;"
+                " give fs another name">>,
     has(Output, <<"  | = help: ", Refusal/binary, "\n">>),
     has(Output, <<"\n> ", Refusal/binary, "\n">>),
     has(Output, <<"> no documentation for Fs.Io.mine;"
@@ -9627,8 +9832,8 @@ load_prelude_at_any_depth() ->
      || File <- Files],
     {0, Output} = source_root_session(Dir, ":load Shop.Prelude\n:load Shop.Prelude.Inner\n"
                                            "use Shop.Prelude\nuse Prelude\n"),
-    [has(Output, <<"> ", (shown(Dir, File))/binary, ": Prelude is the prelude's namespace, and no"
-                   " module's; give prelude another name\n">>) || File <- Files],
+    [has(Output, <<"> ", (shown(Dir, File))/binary, ": the prelude has the name Prelude;"
+                   " give prelude another name\n">>) || File <- Files],
     has(Output, <<"input 3:1:5: [unknown-module] no module Shop.Prelude is in scope\n">>),
     has(Output, <<"input 4:1:5: [use-shortens-nothing] a `use` of Prelude shortens nothing\n">>),
     lacks(Output, <<"puts it in scope">>).
@@ -9816,10 +10021,10 @@ signatures() ->
     %% a callee that is no function has no signature; a regression test,
     %% where a system reference's showed its type glued to its name
     ?assertEqual('None', ern_shell:signature(<<"Map.empty(">>)),
-    {'Some', {MapPage, MapVersion}} = ern_shell:documentation(<<"List.map">>),
+    {'Some', {MapPage, MapVersion}} = ern_shell:documentation(<<>>, <<"List.map">>),
     has(MapPage, <<"## List.map">>),
     ?assertEqual({'Some', <<"0.1.0">>}, MapVersion),
-    ?assertMatch({'Some', {_, {'Some', <<"0.1.0">>}}}, ern_shell:documentation(<<"send">>)),
+    ?assertMatch({'Some', {_, {'Some', <<"0.1.0">>}}}, ern_shell:documentation(<<>>, <<"send">>)),
     ?assertEqual({'Some', {<<"Bank.scaled(">>, <<"_ : Bank.Money">>,
                            <<", factor : Int) : Bank.Money">>}},
                  ern_shell:signature(<<"Bank.scaled(">>)),
@@ -11234,9 +11439,9 @@ not_a_name() ->
                     ?assertMatch({'Left', _}, ern_shell:forget(Session, Long)),
                     ?assertMatch({'Left', _}, ern_shell:doc(Session, Long)),
                     ?assertMatch({'Left', _}, ern_shell:doc(Session, <<".">>)),
-                    ?assertEqual('None', ern_shell:documentation(<<".">>)),
-                    ?assertEqual('None', ern_shell:documentation(Long)),
-                    ?assertEqual('None', ern_shell:documentation(<<"List.", Long/binary>>))
+                    ?assertEqual('None', ern_shell:documentation(<<>>, <<".">>)),
+                    ?assertEqual('None', ern_shell:documentation(<<>>, Long)),
+                    ?assertEqual('None', ern_shell:documentation(<<>>, <<"List.", Long/binary>>))
                 end).
 
 %% report §4.2, §11.2: `:load WordCount` finds `word_count.ern` under the

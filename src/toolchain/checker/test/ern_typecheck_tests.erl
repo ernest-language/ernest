@@ -6977,7 +6977,8 @@ exports_reached_by_qualified_name_test() ->
            "  | None -> Io.println(\"bad request\")\n}",
     {ok, MainDeclarations} = ern_parser:parse_string(Main),
     ?assertMatch({ok, _, _, _}, ern_typecheck:check(['Main'], MainDeclarations, [Interface])),
-    ?assertMatch({error, [#diagnostic{span = {1, 33, _}, message = "unknown name Net.Http.parse"}]},
+    ?assertMatch({error, [#diagnostic{span = {1, 33, _}, message = "unknown name Net.Http.parse"}
+                          | _]},
                  ern_typecheck:check(['Main'], MainDeclarations, [])),
     Private = "fn f() = Net.Http.private()",
     {ok, PrivateDeclarations} = ern_parser:parse_string(Private),
@@ -8053,6 +8054,28 @@ constructor_mends_a_mismatch_test() ->
     ?assertEqual("the types differ at Path and String",
                  Help("fn many(ps : List(Path)) : Int = 1\nfn f() : Int = many([\"x\"])\n")).
 
+%% report §11.5: a constructor of one positional field written alone where a
+%% value of its type is expected has the help that writes its field, a
+%% parameter's argument, a type with a parameter and another module's
+%% constructor among them; where another type is expected, and for a
+%% function's name of the same type, there is none. A regression test: it
+%% had none
+constructor_without_its_field_test() ->
+    Help = fun(Text) ->
+               element(2, refusal_and_help("type Meters = Meters(Float) | Unknown\n"
+                                           "type Box(a) = Box(a)\n" ++ Text))
+           end,
+    [?assertEqual({Text, Expected}, {Text, Help(Text)})
+     || {Text, Expected} <-
+            [{"fn f() : Meters = Meters\n", "write `Meters(...)`"},
+             {"fn f() : Box(Int) = Box\n", "write `Box(...)`"},
+             {"fn f() : Option(Int) = Some\n", "write `Some(...)`"},
+             {"fn f() : Io.Error = Io.Invalid\n", "write `Io.Invalid(...)`"},
+             {"fn g(m : Meters) : Int = 1\nfn f() : Int = g(Meters)\n", "write `Meters(...)`"},
+             {"fn f() : Int = Meters\n", undefined},
+             {"fn f() : Box(Int) = Meters\n", undefined},
+             {"fn g(x : Float) : Meters = Meters(x)\nfn f() : Meters = g\n", undefined}]].
+
 %% report §11.5, §4.4: the constructor the help writes is visible at the
 %% site: another module's in its qualified name, and an abstract type's
 %% from no module but its own
@@ -8163,6 +8186,20 @@ helps_and_spans_test() ->
     ?assertEqual("bind two names and compare them in a guard, `when x == y`",
                  (diagnostic("fn f(p : #(Int, Int)) : Int = match p { #(x, x) -> x }\n"))
                      #diagnostic.help).
+
+%% report §11.5, §5.10: a pattern written with `::` is marked from its first
+%% character, its head's, as an expression so written is; the tail of
+%% another from its own. A regression test: the mark began at the `::`
+cons_pattern_marked_from_its_head_test() ->
+    [?assertEqual({Pattern, Span},
+                  {Pattern, (diagnostic("fn f(s : " ++ Type ++ ") : Int = match s {\n"
+                                        "    " ++ Pattern ++ " -> 1\n"
+                                        "  | _ -> 2\n}\n"))#diagnostic.span})
+     || {Type, Pattern, Span} <-
+            [{"List(Char)", "'.' :: rest", {2, 5, {2, 16}}},
+             {"Int", "first :: second :: rest", {2, 5, {2, 28}}},
+             {"List(Char)", "$a :: '.' :: rest", {2, 11, {2, 22}}},
+             {"List(List(Char))", "('.' :: x) :: rest", {2, 5, {2, 23}}}]].
 
 %% report §11.5, §3.4: an effect error names the `receive`, the `self` or
 %% the callee that receives, and the function or the guard whose type names
@@ -10385,7 +10422,9 @@ fill_test() ->
 %% refused, naming the namespace to write. A regression test: a constructor
 %% `Set` took the fill from `Set` away, and `..Prelude.Set` read as a
 %% namespace that holds nothing. A constructor `Set` is refused (§3.1), so
-%% the constructor beside the fill is `OrderedSet`, a namespace and no type
+%% the constructor beside the fill is `OrderedSet`, a namespace and no type;
+%% a name of the prelude's that is no namespace has no help, where the help
+%% wrote one, `..Some`
 fill_beside_a_constructor_test() ->
     Ops = "type Mode = OrderedSet | Plain\n"
           "type Ops(s, a) = Ops(fromList : (List(a)) -> s, toList : (s) -> List(a))\n",
@@ -10393,16 +10432,22 @@ fill_beside_a_constructor_test() ->
                         "let mode : Mode = OrderedSet\n")),
     ?assertEqual({"`Prelude.Set` names no namespace: `Prelude.` reaches one of the prelude's"
                   " names", "write the namespace after `..` as it is, `..Set`"},
-                 refusal_and_help(Ops ++ "let hashed : Ops(Set(Int), Int) = Ops(..Prelude.Set)\n")).
+                 refusal_and_help(Ops ++ "let hashed : Ops(Set(Int), Int) = Ops(..Prelude.Set)\n")),
+    ?assertEqual({"`Prelude.Some` names no namespace: `Prelude.` reaches one of the prelude's"
+                  " names", undefined},
+                 refusal_and_help(Ops ++ "let hashed : Ops(Set(Int), Int) ="
+                                         " Ops(..Prelude.Some)\n")).
 
 %% report §5.6, §4.2, §11.5: a fill's namespace is resolved as a qualified
 %% name's is, every field given beside it too: a namespace that names no
 %% module and no type is refused as the type of its name, its whole
 %% namespace the one a build names by its first segment found nowhere and
-%% the shell offers to load; the module's own type, plain or whole, and its
-%% namespace, the standard library's modules, a prelude type, and a module
-%% given and its type build, a module that exports nothing among them. A
-%% regression test: each refused one built, nothing of its namespace read
+%% the shell offers to load, and so is the module's own type written
+%% plain, whose nested namespace no qualified name finds; that type written
+%% whole, the module's namespace, the standard library's modules, a prelude
+%% type, and a module given and its type build, a module that exports
+%% nothing among them. A regression test: each refused one built, nothing
+%% of its namespace read
 fill_namespace_resolved_test() ->
     Ops = "type Rank = Rank(Int) derives compare\n"
           "type Ops = Ops(compare : (Int, Int) -> Ordering, toString : (Int) -> String)\n"
@@ -10420,7 +10465,8 @@ fill_namespace_resolved_test() ->
     ?assertEqual({"unknown type M.Nope", undefined, ['M', 'Nope']}, Refused(Given("M.Nope"))),
     ?assertEqual({"unknown type Nope.Deeper", undefined, ['Nope', 'Deeper']},
                  Refused(Given("Nope.Deeper"))),
-    ?assertEqual(ok, ok(Ops ++ "fn f() : RankOps = RankOps(..Rank, =compare)\n")),
+    ?assertEqual({"unknown type Rank", undefined, ['Rank']},
+                 Refused("fn f() : RankOps = RankOps(..Rank, =compare)\n")),
     [?assertEqual({Namespace, ok}, {Namespace, ok(Ops ++ Given(Namespace))})
      || Namespace <- ["M", "Int", "List", "OrderedSet"]],
     Exporter = "export type Point = Point(x : Int)\n",
@@ -10455,6 +10501,34 @@ unknown_name_keeps_the_modules_own_form_test() ->
              {"fn f(x : Order.Count) : Int = 1\n", {"type", Own('Count', ['Count'])}},
              {"fn f() : Int = Order.none()\n", {"name", #{}}},
              {"fn f() = Order.Status\n", {"constructor", #{}}}]].
+
+%% report §11.5, §4.2: a help whose code would name what no form reaches is
+%% not given: the standard library's `Int`, `Io`, `List`, `String` and
+%% `Clock` where a `use` gives the segment to another module, in a mismatch,
+%% a hole's text, a bare name of a slip, a call of another's function and a
+%% wait; and under a `use` that leaves the segment alone each is given. A
+%% regression test: each wrote the hidden name
+help_names_nothing_hidden_test() ->
+    Hiding = fun(Segment) ->
+                 {checked_interface(['Shop', Segment], "export fn other(n : Int) : Int = n\n"),
+                  "use Shop." ++ atom_to_list(Segment) ++ "\n"}
+             end,
+    Help = fun(Segment, Text) ->
+               {Interface, Use} = Hiding(Segment),
+               element(2, refusal_and_help_against([Interface], Use ++ Text))
+           end,
+    [?assertEqual({Text, undefined, Given}, {Text, Help(Hidden, Text), Help('Other', Text)})
+     || {Hidden, Text, Given} <-
+            [{'Int', "fn f(n : Int) : String = n\n", "write `Int.toString(n)`"},
+             {'Int', "fn f(n : Int) : Float = n\n", "write `Int.toFloat(n)`"},
+             {'Io', "fn f(xs : List(Int)) : String = \"\\{xs}\"\n", "write `\\{Io.show(xs)}`"},
+             {'List', "fn f(s : String) : Int = length(s)\n",
+              "`List.size` counts a list's elements, and `String.size` a string's graphemes"},
+             {'String', "fn f(s : String) : Bytes = <<s:bytes>>\n",
+              "write `String.toUtf8(s):bytes`"},
+             {'Clock', "type Quiet\nfn f() : Unit receiving Quiet = receive { _ -> Unit }\n",
+              "give f another mailbox type with `receiving`; to wait a time, write"
+              " `Clock.sleep(ms)`"}]].
 
 %% report §11.5, §5.6: a fill's namespace that names nothing is refused at
 %% each use as the type of its name is, whether a field is filled from it
@@ -10528,7 +10602,8 @@ alias_is_no_namespace_test() ->
 %% where the expansion is a type's name alone, an alias's expansion through
 %% another among them, and none otherwise; the module's own namespace and a
 %% module whose interface was given are namespaces, whatever alias the
-%% module declares. A regression test: the build refused it as a module
+%% module declares, and so is what a `use` names, whose target begins with
+%% the alias's name. A regression test: the build refused it as a module
 %% found nowhere
 alias_is_no_qualifier_test() ->
     Money = "type alias Money = Int\n",
@@ -10548,7 +10623,12 @@ alias_is_no_qualifier_test() ->
                                                                     " Int = n\n")],
                                           "type alias A = Int\nfn f() : Int = A.nope(1)\n")),
     ?assertMatch({error, [#diagnostic{message = "unknown name M.nope"}]},
-                 check("type alias M = Int\nfn f() : Int = M.nope(1)\n")).
+                 check("type alias M = Int\nfn f() : Int = M.nope(1)\n")),
+    ?assertEqual({"unknown name Shop.Util.nope", undefined},
+                 refusal_and_help_against([checked_interface(['Shop', 'Util', 'Deep'],
+                                                             "export let one : Int = 1\n")],
+                                          "use Shop.Util\n\ntype alias Shop = Int\n"
+                                          "fn f() : Int = Util.nope()\n")).
 
 %% report §3.12, §4.5, §11.5: an alias as the first segment of a name that
 %% with the expansion in its place names a member is refused at the name as
@@ -10595,14 +10675,14 @@ fill_takes_no_member_test() ->
                  refusal_and_help(Ops ++ "let ops : Ops(Int) = Ops(..Int)\n")),
     ?assertMatch({error, [#diagnostic{span = {2, 28, {2, 31}}}]},
                  check(Ops ++ "let ops : Ops(Int) = Ops(..Int)\n")),
-    ?assertEqual({Taken("Ops(..Coin)", "Coin.compare"), "add `=compare` beside `..Coin`"},
-                 refusal_and_help(Ops ++ Coin ++ "let ops : Ops(Coin) = Ops(..Coin)\n")),
+    ?assertEqual({Taken("Ops(..M.Coin)", "Coin.compare"), "add `=compare` beside `..M.Coin`"},
+                 refusal_and_help(Ops ++ Coin ++ "let ops : Ops(Coin) = Ops(..M.Coin)\n")),
     ?assertEqual({Taken("Neg(..Int)", "Int.negate"), "add `negate = fn(x) = -x` beside `..Int`"},
                  refusal_and_help("type Neg(a) = Neg(negate : (a) -> a)\n"
                                   "let neg : Neg(Int) = Neg(..Int)\n")),
     ?assertEqual(ok, ok(Ops ++ Coin ++ "let ops : Ops(Int) = Ops(..Int, =compare)\n"
                         "let all : Ops(Int) = Ops(..Int, =compare, toString = Int.toString)\n"
-                        "let coins : Ops(Coin) = Ops(..Coin, =compare, toString = coinText)\n")),
+                        "let coins : Ops(Coin) = Ops(..M.Coin, =compare, toString = coinText)\n")),
     ?assertEqual({"`Ops(..Set)` lacks compare: Set has no compare", undefined},
                  refusal_and_help(Ops ++ "let ops : Ops(Set(Int)) = Ops(..Set)\n")),
     %% another module's type, its namespace qualified
@@ -11748,8 +11828,9 @@ list_sort_given_two_arguments_test() ->
 
 %% report §11.5, §4.2: an unknown name before a field's selection, which
 %% with its first letter in uppercase makes a qualified name that names
-%% something, has the help that writes that name; one whose qualified name
-%% names nothing has none
+%% something, has the help that writes that name; one whose first segment
+%% alone names a module, the help that writes the module; and one whose
+%% first segment names none has none
 a_lowercase_module_test() ->
     ?assertEqual({"unknown name io", "a module's name begins with an uppercase letter,"
                                      " `Io.println`"},
@@ -11757,8 +11838,8 @@ a_lowercase_module_test() ->
     ?assertEqual({"unknown name list", "a module's name begins with an uppercase letter,"
                                        " `List.size`"},
                  refusal_and_help("fn f() : Int = list.size([1])\n")),
-    ?assertEqual({"unknown name io", undefined},
-                 refusal_and_help("fn f() : Unit = io.printline(\"a\")\n")),
+    ?assertEqual({"unknown name int", "a module's name begins with an uppercase letter, `Int`"},
+                 refusal_and_help("fn f() : String = int.to_string(3)\n")),
     ?assertEqual({"unknown name geo", undefined}, refusal_and_help("fn f() : Int = geo.area()\n")).
 
 %% report §11.5: an unknown name that with its first letter in uppercase is
@@ -11801,7 +11882,7 @@ a_constructor_in_lowercase_test() ->
     ?assertEqual({"unknown name path", "a module's name begins with an uppercase letter,"
                                        " `Path.join`"},
                  refusal_and_help("fn f() : Path = path.join([\"a\"])\n")),
-    ?assertEqual({"unknown name path", undefined},
+    ?assertEqual({"unknown name path", "a module's name begins with an uppercase letter, `Path`"},
                  refusal_and_help("fn f() : Path = path.zz([\"a\"])\n")).
 
 %% report §11.5: where a String is expected of an expression of another

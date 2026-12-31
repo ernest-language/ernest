@@ -1332,18 +1332,16 @@ placed_module(File, SourceRoot, Mode) ->
     %% but in the toolchain's own source root that provides it, and the
     %% shell's root provides `Ernest` alone; the refusal names the segment,
     %% whose it is, the prelude's where two take it, and the component of
-    %% the path to rename as it is written. `Prelude` is refused at any
-    %% depth, and `prelude` is the one component that makes it
+    %% the path to rename, the one that makes the segment. `Prelude` is
+    %% refused at any depth
     case provided(Namespace, SourceRoot) of
         provided ->
             {ok, Module};
-        prelude ->
-            {taken, Module, Shown ++ ": Prelude is the prelude's namespace, and no module's; give"
-                                     " prelude another name"};
-        {taken, Whose} ->
-            {taken, Module, lists:flatten([Shown, ": ", atom_to_list(hd(Namespace)), " is ", Whose,
-                                           " namespace, and begins no module's; give ",
-                                           hd(Components), " another name"])};
+        {taken, Segment, Taker} ->
+            Name = atom_to_list(Segment),
+            {ok, Component} = ern_namespace:component(Name),
+            {taken, Module, lists:flatten([Shown, ": ", Taker, " has the name ", Name, "; give ",
+                                           Component, " another name"])};
         not_ernest ->
             ern_job:fail(Shown ++ " is in the shell's source root, which provides Ernest alone")
     end.
@@ -2120,13 +2118,13 @@ compiled_dependencies(LoadPath) ->
 %% member they declare (members/1), each qualified reference, its
 %% namespace and its last name, whose first segment Skip does not hold, and
 %% of its `use`s' targets, of which so, each whose last segment may name
-%% what the `use` reaches (reaching/2).
+%% what the `use` reaches (type_targets/2).
 naming(Declarations, Skip) ->
     {members(Declarations),
      lists:usort([{Path, Name} || {Path, Name, _} <- references(Declarations),
                                   is_looked_for(Path, Skip)]),
-     reaching(lists:usort([Target || #use{target = Target} <- Declarations,
-                                     is_looked_for(Target, Skip)]), Declarations)}.
+     type_targets(lists:usort([Target || #use{target = Target} <- Declarations,
+                                         is_looked_for(Target, Skip)]), Declarations)}.
 
 %% Whether a reference's namespace may name a module a source depends on.
 is_looked_for([], _Skip) -> false;
@@ -2138,9 +2136,9 @@ is_looked_for([First | _], Skip) -> not lists:member(First, Skip).
 %% reaches anything; report §3.1: a type's one constructor among what is
 %% written, which is refused where it is named as what the `use` reaches.
 %% The declarations are walked only where a `use` stands.
-reaching([], _Declarations) ->
+type_targets([], _Declarations) ->
     [];
-reaching(Targets, Declarations) ->
+type_targets(Targets, Declarations) ->
     Written = plain_types(Declarations),
     Declared = type_kinds(Declarations),
     [Target || [_, _ | _] = Target <- Targets, Segment <- [lists:last(Target)],
@@ -2182,7 +2180,7 @@ plain_types(Declarations) ->
 %% member's.
 %%
 %% Report §11.1, §4.2: the module before a `use`'s last segment, where the
-%% source writes the segment unqualified in a type (reaching/2), is named
+%% source writes the segment unqualified in a type (type_targets/2), is named
 %% where Reached says it exports a type or an alias of the segment's name
 %% and the prelude declares no type of it, or its names cannot be read:
 %% the segment then names what the `use` reaches.
@@ -2390,18 +2388,17 @@ own_roots() ->
 %% standard library's provides the prelude's and its own, every one but
 %% the toolchain's, `Ernest`; the shell's provides `Ernest` and what stands
 %% under it alone; and any other root every namespace whose first segment,
-%% First, is not taken, and that has no segment `Prelude`, answered
-%% `prelude`. A taken one is answered with whose it is, the prelude's where
-%% two take it.
+%% First, is not taken, and that has no segment `Prelude`. A taken segment
+%% is answered with who takes it, the prelude where two do.
 provided([First | _] = Namespace, SourceRoot) ->
     case {is_stdlib_root(SourceRoot), is_shell_root(SourceRoot), First} of
-        {true, _, 'Ernest'} -> {taken, "the toolchain's"};
+        {true, _, 'Ernest'} -> {taken, First, "the toolchain"};
         {true, _, _} -> provided;
         {false, true, 'Ernest'} -> provided;
         {false, true, _} -> not_ernest;
         {false, false, _} ->
             case lists:member('Prelude', Namespace) of
-                true -> prelude;
+                true -> {taken, 'Prelude', "the prelude"};
                 false -> taken_by(First)
             end
     end.
@@ -2409,9 +2406,9 @@ provided([First | _] = Namespace, SourceRoot) ->
 taken_by(First) ->
     case {lists:member(First, prelude_namespaces()), lists:member(First, stdlib_namespaces()),
           First =:= 'Ernest'} of
-        {true, _, _} -> {taken, "the prelude's"};
-        {false, true, _} -> {taken, "the standard library's"};
-        {false, false, true} -> {taken, "the toolchain's"};
+        {true, _, _} -> {taken, First, "the prelude"};
+        {false, true, _} -> {taken, First, "the standard library"};
+        {false, false, true} -> {taken, First, "the toolchain"};
         {false, false, false} -> provided
     end.
 
@@ -2553,7 +2550,7 @@ is_standing(Targets, SourceRoot, LoadPath) ->
 %% Report §4.2, §11.5: a parsed module checked against the interfaces
 %% Interfaces, its names resolved. A name unknown where a `use` hides a
 %% module at the root, under SourceRoot or a root of LoadPath, is helped so
-%% (ern_resolve:out_of_reach/4), a refusal that needs another module's type
+%% (ern_resolve:out_of_reach/3), a refusal that needs another module's type
 %% to have an order or equality with the help that names its source
 %% (compare_hinted/2, equality_hinted/2), and then as any job helps an
 %% unknown name (unknown_hinted/3, lowercase_hinted/4), a module found
@@ -2591,6 +2588,7 @@ checked(#build_module{namespace = Namespace, declarations = Declarations}, Inter
         {error, Diagnostics} ->
             Uses = ern_resolve:uses(Declarations),
             Lookup = #lookup{namespace = Namespace, uses = Uses,
+                             targets = [Target || #use{target = Target} <- Declarations],
                              took = fun(Root) -> module_taken(Root, SourceRoot, LoadPath) end,
                              at_root = fun(Segment) -> IsNamespace([Segment]) end,
                              beginnings = fun() ->
@@ -2614,7 +2612,7 @@ checked(#build_module{namespace = Namespace, declarations = Declarations}, Inter
 %% says, from what the job reaches, Lookup.
 hinted(Diagnostic, #lookup{namespace = Namespace, uses = Uses, took = Took,
                            beginnings = Beginnings} = Lookup, SourceRoot, LoadPath) ->
-    OutOfReach = ern_resolve:out_of_reach(Diagnostic, Uses,
+    OutOfReach = ern_resolve:out_of_reach(Diagnostic,
                                           fun(Target) -> elsewhere(Diagnostic, Target, Lookup) end,
                                           fun(_) -> module end),
     Helped = unknown_hinted(equality_hinted(compare_hinted(OutOfReach, Took), Took), Lookup,
@@ -2638,7 +2636,9 @@ module_types(Namespace, SourceRoot, LoadPath) ->
 %% Report §11.5: the diagnostics of a module, or of an input at the prompt,
 %% in source order, without each refusal of a first segment found nowhere,
 %% with none near, that an earlier one already refused (found_nowhere/3),
-%% a type's use, a name's and a fill's namespace of one segment alike.
+%% a type's use, a name's and a fill's namespace of one segment alike, and
+%% without each further use in a definition already refused whose segment
+%% is found (ern_diagnostic.hrl's is_further).
 -spec refused_once([ern_diagnostic:diagnostic()]) -> [ern_diagnostic:diagnostic()].
 refused_once(Diagnostics) ->
     Kept = fun(#diagnostic{found_nowhere = undefined} = Diagnostic, {Acc, Refused}) ->
@@ -2649,7 +2649,10 @@ refused_once(Diagnostics) ->
                        false -> {[Diagnostic | Acc], [First | Refused]}
                    end
            end,
-    {Reversed, _} = lists:foldl(Kept, {[], []}, Diagnostics),
+    {Reversed, _} = lists:foldl(Kept, {[], []},
+                                [Diagnostic || #diagnostic{is_further = IsFurther, code = Code}
+                                                   = Diagnostic <- Diagnostics,
+                                               not IsFurther orelse Code =:= 'unknown-module']),
     lists:reverse(Reversed).
 
 %% Report §4.2, §11.5: Diagnostic, an unknown qualified name, or a `use`'s
@@ -2688,7 +2691,7 @@ root_hinted(Diagnostic, _Lookup) ->
 
 %% Report §4.2: what else the last segment of a `use`'s target, Target,
 %% could mean where Diagnostic is a name unknown under it, for its help
-%% (ern_resolve:out_of_reach/4): a namespace at the root, or another module
+%% (ern_resolve:out_of_reach/3): a namespace at the root, or another module
 %% of that last segment that exports the name written.
 -spec elsewhere(ern_diagnostic:diagnostic(), [atom(), ...], lookup()) -> ern_resolve:elsewhere().
 elsewhere(#diagnostic{unknown_namespace = Unknown, unknown_qualified_name = QualifiedName}
@@ -2753,16 +2756,20 @@ shared(_Module, _Namespace) -> 0.
 
 %% Report §11.5: Diagnostic, the refusal of a `use`'s target that names no
 %% namespace and has no help, with the help that writes a `use` of the
-%% closest module whose namespace ends in the target as written; any other
-%% diagnostic as it is.
+%% closest module whose namespace ends in the target as written; none where
+%% another `use` gives the target's last segment, beside which the one
+%% written would be refused itself (§4.2); any other diagnostic as it is.
 target_hinted(#diagnostic{code = 'unknown-module', unknown_namespace = Target,
                           help = undefined} = Diagnostic,
-              #lookup{namespace = Namespace, ending_in = EndingIn}) ->
-    case closest(EndingIn(Target), Namespace) of
+              #lookup{namespace = Namespace, targets = Targets, ending_in = EndingIn}) ->
+    IsGiven = lists:any(fun(Other) ->
+                            Other =/= Target andalso lists:last(Other) =:= lists:last(Target)
+                        end, Targets),
+    case not IsGiven andalso closest(EndingIn(Target), Namespace) of
         [Module | _] ->
             Diagnostic#diagnostic{help = "write `use " ++ ern_namespace:text(Module) ++ "`",
                                   use_targets = [Module]};
-        [] ->
+        _ ->
             Diagnostic
     end;
 target_hinted(Diagnostic, _Lookup) ->
@@ -2902,10 +2909,11 @@ equality_hinted(Diagnostic, _Took) ->
     Diagnostic.
 
 %% Report §11.5, §4.2: Diagnostic, an unknown name before a field's
-%% selection, with the help that writes it qualified where, its first
-%% letter in uppercase, it names under Uses a module, whose file Took
-%% names, that exports the field; any other diagnostic as it is. The
-%% segment is one Beginnings lists, so the text written makes no name.
+%% selection, with the help that writes it with its first letter in
+%% uppercase where it so names under Uses a module, whose file Took names:
+%% the field qualified where the module exports it, and the module alone
+%% where it does not; any other diagnostic as it is. The segment is one
+%% Beginnings lists, so the text written makes no name.
 -spec lowercase_hinted(ern_diagnostic:diagnostic(), ern_resolve:uses(),
                        fun(([atom()]) -> {ok, file:filename()} | none), fun(() -> [atom()])) ->
           ern_diagnostic:diagnostic().
@@ -2916,12 +2924,8 @@ lowercase_hinted(#diagnostic{lowercase_module = {Capital, Field}, help = undefin
                 Module <- [ern_resolve:whole([Segment], Uses)], {ok, File} <- [Took(Module)]],
     case Taken of
         [{Module, File} | _] ->
-            case lists:member(Field, maps:get("name", file_exports(File, Module))) of
-                true -> Diagnostic#diagnostic{help = "a module's name begins with an uppercase"
-                                                     " letter, `" ++ Capital ++ "."
-                                                     ++ atom_to_list(Field) ++ "`"};
-                false -> Diagnostic
-            end;
+            IsExported = lists:member(Field, maps:get("name", file_exports(File, Module))),
+            Diagnostic#diagnostic{help = ern_typecheck:uppercase_help(Capital, Field, IsExported)};
         [] ->
             Diagnostic
     end;
@@ -3145,21 +3149,26 @@ found_nowhere(#diagnostic{code = Code, unknown_namespace = [First | _] = Namespa
 found_nowhere(Diagnostic, _Lookup, _LoadPath) ->
     Diagnostic.
 
-%% Report §11.5: the help of Diagnostic, a qualified name whose first
-%% segment, First, is found nowhere, where a module has it as its last, with
-%% the targets of the `use`s it writes: the name alone where the module is
-%% the one it is written in and declares it, and else a `use` of each of the
-%% closest three (ern_diagnostic:use_help/1); undefined where none has it.
-last_segment_help(#diagnostic{unknown_qualified_name = QualifiedName, written_forms = Forms},
-                  First, #lookup{namespace = Namespace, ending_in = EndingIn}) ->
+%% Report §11.5: the help of Diagnostic, a qualified name or a fill's
+%% namespace whose first segment, First, is found nowhere, where a module
+%% has it as its last, with the targets of the `use`s it writes: where the
+%% module is the one it is written in, the name alone that it declares, or
+%% for a fill of that segment alone the module's own namespace (§5.6), in
+%% its shortest resolving form; and else a `use` of each of the closest
+%% three (ern_diagnostic:use_help/1); undefined where none has it.
+last_segment_help(#diagnostic{unknown_namespace = Unknown, unknown_qualified_name = QualifiedName,
+                              written_forms = Forms},
+                  First, #lookup{namespace = Namespace, uses = Uses, ending_in = EndingIn}) ->
+    IsOwn = Namespace =/= [] andalso lists:last(Namespace) =:= First,
     Own = case QualifiedName of
-              [First, Name] when Namespace =/= [] ->
-                  lists:last(Namespace) =:= First andalso maps:find(Namespace ++ [Name], Forms);
-              _ ->
-                  false
+              [First, Name] when IsOwn -> {"", maps:find(Namespace ++ [Name], Forms)};
+              undefined when IsOwn, Unknown =:= [First] ->
+                  {"..", ern_resolve:reaching(Namespace, Uses)};
+              _ -> none
           end,
     case {Own, lists:sublist(closest(EndingIn([First]), Namespace), 3)} of
-        {{ok, Form}, _} -> {"write `" ++ ern_namespace:text(Form) ++ "`", []};
+        {{Before, {ok, Form}}, _} ->
+            {"write `" ++ Before ++ ern_namespace:text(Form) ++ "`", []};
         {_, []} -> {undefined, []};
         {_, Targets} -> {ern_diagnostic:use_help(Targets), Targets}
     end.

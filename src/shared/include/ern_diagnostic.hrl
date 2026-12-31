@@ -6,11 +6,11 @@
                      incomplete = false,
                      expected = undefined, within = undefined, unknown_namespace = undefined,
                      unknown_qualified_name = undefined, unknown_kind = undefined,
-                     written_forms = #{}, unknown_name = undefined,
+                     written_through = undefined, written_forms = #{}, unknown_name = undefined,
                      nearest_help = undefined, near_name_help = undefined,
                      uncompared = undefined, lowercase_module = undefined,
-                     found_nowhere = undefined, unequal = undefined, misplaced_use = false,
-                     use_targets = [], target_name = undefined,
+                     found_nowhere = undefined, is_further = false, unequal = undefined,
+                     misplaced_use = false, use_targets = [], target_name = undefined,
                      number_mismatch = none}).
 %% span: ern_diagnostic:span(), the primary span.
 %% code: ern_error_code:code(), the error code, one of Appendix I's, the
@@ -34,8 +34,7 @@
 %%   #enclosing{}, for `Shift-Tab` (§11.2); `undefined` outside both.
 %% unknown_namespace: the namespace of a qualified name that names nothing
 %%   in scope, or that a `use`'s target names and that is none, for the
-%%   helps that answer one: the module at the root that a `use` hides
-%%   (ern_resolve:out_of_reach/4), the module that hides a library's
+%%   helps that answer one: the module that hides a library's
 %%   (ern_build:library_hidden/2), the refusal of a first segment found
 %%   nowhere (ern_build:found_nowhere/3), and at the shell the `:load` that
 %%   would put it in scope (§11.2) and the `:browse` that lists the
@@ -43,14 +42,18 @@
 %%   `undefined` for every other failure.
 %% unknown_qualified_name: the qualified name that names nothing, its
 %%   namespace unknown_namespace, a fill's namespace whole; `undefined` for
-%%   every other failure, the refusal of a `use`'s target among them, which
-%%   has no help of a name a `use` hides (ern_resolve:out_of_reach/4).
+%%   every other failure, the refusal of a `use`'s target among them.
 %% unknown_kind: "name", "type" or "constructor", what the qualified name that
 %%   names nothing was looked for as, for the helps that write it through
 %%   another module that exports it (§4.2, §11.5, ern_build:exported_through/3);
 %%   `any` where it was looked for as no one kind, a name given to the shell's
 %%   `:doc`, which a module exports where it exports anything by it (§11.2,
-%%   ern_shell:name_help/3); `undefined` for every other failure.
+%%   ern_shell:name_help/4); `undefined` for every other failure.
+%% written_through: [atom(), ...], the target of the `use` that the
+%%   qualified name that names nothing is written through, its first segment
+%%   as the source writes it the `use`'s last, for the help of a name that a
+%%   `use` hides (§4.2, ern_resolve:out_of_reach/3); `undefined` for a name
+%%   written through no `use` and for every other failure.
 %% written_forms: #{[atom(), ...] => [atom(), ...]}, of the qualified name that
 %%   names nothing, the whole names its last segment has where code there
 %%   writes it otherwise than after its module's shortest form, each with the
@@ -69,7 +72,7 @@
 %% near_name_help: string() | undefined, of nearest_help the help that names
 %%   the nearest name, where one is near and no conversion stands in its
 %%   place, which begins the help of a name unknown under a `use`'s target
-%%   in place of its first clause (report §4.2, ern_resolve:out_of_reach/4);
+%%   in place of its first clause (report §4.2, ern_resolve:out_of_reach/3);
 %%   `undefined` where none is.
 %% uncompared: {Namespace, Name, Underivable}, another module's type Name,
 %%   of the module Namespace, that a refusal needs an order of and that has
@@ -79,15 +82,19 @@
 %%   ern_build:compare_hinted/2); `undefined` for every other failure.
 %% lowercase_module: {Segment, Field}, an unknown name before a field's
 %%   selection with its first letter in uppercase, as text, which makes no
-%%   name, where no module the check was given exports Field under it, for
-%%   the help that writes it qualified where a module at the root does
-%%   (§11.5, ern_build:lowercase_hinted/4); `undefined` for every other
-%%   failure.
+%%   name, where the check was given no module it names, for the help that
+%%   writes a module at the root's, and Field under it where the module
+%%   exports that (§11.5, ern_build:lowercase_hinted/4); `undefined` for every
+%%   other failure.
 %% found_nowhere: atom(), the first segment of a qualified name refused as a
 %%   module found nowhere with no namespace near and no other help
 %%   (ern_build:found_nowhere/3), which a module or an input at the prompt
 %%   refuses once, at its first use (§11.5, ern_build:refused_once/1);
 %%   `undefined` for every other failure.
+%% is_further: true for a qualified name whose first segment names no
+%%   namespace the check was given, in a definition that another error
+%%   refused, which the build and the prompt report where they find the
+%%   segment nowhere, at every use (§11.5, ern_build:refused_once/1).
 %% unequal: {Namespace, Name}, another module's abstract type Name, of the
 %%   module Namespace, that derives neither `equality` nor `compare` and
 %%   whose declaration may end in `derives equality`, which a refusal of

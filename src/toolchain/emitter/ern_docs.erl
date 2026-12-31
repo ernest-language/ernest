@@ -4,7 +4,7 @@
 -module(ern_docs).
 
 -export([chunk_name/0, read/1, blocks/2, build/4, member_form/4, member_heading/3,
-         written_params/1]).
+         written_params/1, typed_items/3, type_lines/2]).
 
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("checker/include/ern_types.hrl").
@@ -193,17 +193,17 @@ build(Namespace, Declarations, Env, SourceName) ->
 doc_entry(Declaration, Namespace, Env) ->
     {Line, _, _} = ern_diagnostic:span(ern_ast:span(Declaration)),
     {Key, Declared} = doc_key(Declaration, Env),
+    Described = doc_meta(Declaration, Declared, Namespace, Env),
     Meta = case doc_exported(Declaration) of
-               true -> doc_meta(Declaration, Declared, Env);
-               false -> (doc_meta(Declaration, Declared, Env))#{private => true}
+               true -> Described;
+               false -> Described#{private => true}
            end,
     {Doc, Lined} = case ern_ast:doc(Declaration) of
                        {undefined, _} -> {none, Meta};
                        {Text, Lines} -> {#{<<"en">> => Text}, Meta#{lines => Lines}}
                    end,
     {Key, erl_anno:new(Line),
-     doc_signature(Declaration, Declared, ern_namespace:text(Namespace) ++ ".", Env), Doc,
-     Lined}.
+     doc_signature(Declaration, Declared, Namespace, Env), Doc, Lined}.
 
 %% A type declaration is a type entry; everything else is a function entry,
 %% under its Ernest name, its qualified name as the checker keys it past
@@ -246,9 +246,8 @@ doc_signature(#fn_declaration{params = Params, scheme = Scheme}, {_, Member}, _,
 doc_signature(#foreign_fn_declaration{params = Params, scheme = Scheme}, {_, Member}, _,
               Env) ->
     member_signature(Member, Params, Scheme, Env);
-doc_signature(Declaration, none, Prefix, Env) ->
-    [unicode:characters_to_binary(Line)
-     || Line <- string:split(signature(Declaration, Prefix, Env), "\n", all)].
+doc_signature(Declaration, none, Namespace, Env) ->
+    signature(Declaration, Namespace, Env).
 
 member_signature(Member, Params, Scheme, Env) ->
     {_, Form} = member_form(Member, ern_typecheck:param_names(Params), Scheme,
@@ -307,17 +306,18 @@ written_params(Names) ->
 %% and the constructors of an abstract type, which its module keeps
 %% (§4.4), whose doc blocks `ern test` runs the examples of (§11.2) and a
 %% page leaves out.
-doc_meta(#fn_declaration{params = Params, scheme = Scheme}, Declared, Env) ->
+doc_meta(#fn_declaration{params = Params, scheme = Scheme}, Declared, _, Env) ->
     member_meta(ern_typecheck:param_names(Params), Declared, Scheme, Env);
-doc_meta(#foreign_fn_declaration{params = Params, scheme = Scheme}, Declared, Env) ->
+doc_meta(#foreign_fn_declaration{params = Params, scheme = Scheme}, Declared, _, Env) ->
     member_meta(ern_typecheck:param_names(Params), Declared, Scheme, Env);
-doc_meta(#type_declaration{constructors = Constructors}, none, Env) ->
-    #{items => [constructor_item(Constructor, Env) || Constructor <- Constructors]};
-doc_meta(#abstract_declaration{declaration = #type_declaration{constructors = Constructors}},
-         none, Env) ->
-    #{items => [(constructor_item(Constructor, Env))#{private => true}
-                || Constructor <- Constructors]};
-doc_meta(_, none, _) -> #{}.
+doc_meta(#type_declaration{name = Name, constructors = Constructors}, none, Namespace, Env) ->
+    typed_items(#{items => [constructor_item(Constructor) || Constructor <- Constructors]},
+                ern_typecheck:declared_info(Namespace ++ [Name], Env),
+                ern_typecheck:type_state(Env));
+doc_meta(#abstract_declaration{declaration = Declaration}, none, Namespace, Env) ->
+    #{items := Items} = doc_meta(Declaration, none, Namespace, Env),
+    #{items => [Item#{private => true} || Item <- Items]};
+doc_meta(_, none, _, _) -> #{}.
 
 %% A function's parameters' names, and a member's type's name, which a page
 %% groups the members by, its name, which orders them, and its heading as a
@@ -331,15 +331,31 @@ member_meta(Names, {TypeQualifiedName, Member}, Scheme, Env) ->
       member => #{type => lists:last(TypeQualifiedName), name => Member,
                   heading => unicode:characters_to_binary(Heading)}}.
 
-constructor_item(#constructor{doc = Doc, doc_lines = Lines, name = Name, fields = Fields},
-                 Env) ->
+constructor_item(#constructor{doc = Doc, doc_lines = Lines, name = Name, fields = Fields}) ->
     item_doc(Doc, Lines,
              #{kind => constructor, name => Name,
-               fields => [item_doc(FieldDoc, FieldLines,
-                                   #{name => FieldName,
-                                     type => text(annotation_text(Annotation, Env))})
-                          || #field{doc = FieldDoc, doc_lines = FieldLines, name = FieldName,
-                                    annotation = Annotation} <- named_fields(Fields)]}).
+               fields => [item_doc(FieldDoc, FieldLines, #{name => FieldName})
+                          || #field{doc = FieldDoc, doc_lines = FieldLines, name = FieldName}
+                                 <- named_fields(Fields)]}).
+
+%% Report §11.4, §11.2: Meta, a documentation entry's metadata, with each
+%% field of its constructors' items at its type, each name printed under
+%% TypeState, from TypeInfo, what the check or an interface holds of the
+%% type.
+-spec typed_items(map(), #type_info{} | #alias_info{}, ern_types:type_state()) -> map().
+typed_items(#{items := Items} = Meta, #type_info{constructors = Constructors} = TypeInfo,
+            TypeState) ->
+    Types = maps:from_list([{{Name, FieldName}, text(Type)}
+                            || #constructor_info{name = Name, fields = {named, FieldNames}}
+                                   = Constructor <- Constructors,
+                               {FieldName, Type}
+                                   <- lists:zip(FieldNames,
+                                                field_types(Constructor, TypeInfo, TypeState))]),
+    Meta#{items => [Item#{fields => [Field#{type => maps:get({Name, FieldName}, Types)}
+                                     || #{name := FieldName} = Field <- Fields]}
+                    || #{name := Name, fields := Fields} = Item <- Items]};
+typed_items(Meta, _Info, _TypeState) ->
+    Meta.
 
 %% A constructor's or a field's item with its doc, or none, and its lines'
 %% numbers beside a doc.
@@ -367,81 +383,114 @@ doc_exported(#foreign_type_declaration{export = Export}) -> Export;
 doc_exported(#alias_declaration{export = Export}) -> Export;
 doc_exported(#foreign_fn_declaration{export = Export}) -> Export.
 
-%% The declaration as its page shows it (report §11.4): a function's head,
-%% each parameter named beside its type, and a `let`'s type, from their
-%% schemes, with the restrictions and the requirement every printed type
-%% shows (§11.5, §9.4); the declaration itself for the type forms, an
-%% abstract type without its representation, each alias a type form names
-%% written as its expansion, in an alias's own body too (§3.12).
-signature(#fn_declaration{name = Name, params = Params, scheme = Scheme}, Prefix, Env) ->
-    head(Prefix, Name, Params, Scheme, Env);
-signature(#let_declaration{name = Name, scheme = Scheme}, Prefix, Env) ->
-    text([Prefix, atom_to_list(Name), " : ",
-          ern_types:format_scheme(Scheme, ern_typecheck:type_state(Env))]);
-signature(#foreign_fn_declaration{name = Name, params = Params, scheme = Scheme}, Prefix,
+%% The declaration as its page shows it (report §11.4), its lines: a
+%% function's head, each parameter named beside its type, and a `let`'s
+%% type, from their schemes, with the restrictions and the requirement every
+%% printed type shows (§11.5, §9.4); and a type's or an alias's declaration
+%% (type_lines/2).
+signature(#fn_declaration{name = Name, params = Params, scheme = Scheme}, Namespace, Env) ->
+    head(Namespace, Name, Params, Scheme, Env);
+signature(#let_declaration{name = Name, scheme = Scheme}, Namespace, Env) ->
+    [text([ern_namespace:text(Namespace ++ [Name]), " : ",
+           ern_types:format_scheme(Scheme, ern_typecheck:type_state(Env))])];
+signature(#foreign_fn_declaration{name = Name, params = Params, scheme = Scheme}, Namespace,
           Env) ->
-    head(Prefix, Name, Params, Scheme, Env);
-signature(#type_declaration{} = Declaration, _, Env) ->
-    type_text(Declaration, Env);
-signature(#alias_declaration{name = Name, params = Params, body = Body}, _, Env) ->
-    laid_out(["type alias ", atom_to_list(Name), params_text(Params), " = ",
-              annotation_text(Body, Env)]);
-signature(#abstract_declaration{declaration = #type_declaration{name = TypeName, params = Params,
-                                                                derives = Derives}},
-          _, _) ->
-    %% report §11.4: an abstract type's declaration without its
-    %% constructors, ending in its `derives`
-    text(["abstract type ", atom_to_list(TypeName), params_text(Params), derives_text(Derives)]);
-signature(#foreign_type_declaration{name = Name, params = Params, equality = Equality}, _, _) ->
-    %% report §4.7: a parameter that requires equality is written `k=`
-    text(["foreign type ", atom_to_list(Name),
-          params_text([case Written of
-                           true -> list_to_atom(atom_to_list(Param) ++ "=");
-                           false -> Param
-                       end || {Param, Written} <- lists:zip(Params, Equality)])]).
+    head(Namespace, Name, Params, Scheme, Env);
+signature(#abstract_declaration{declaration = Declaration}, Namespace, Env) ->
+    signature(Declaration, Namespace, Env);
+signature(Declaration, Namespace, Env) ->
+    {{type, Name, _}, none} = doc_key(Declaration, Env),
+    type_lines(ern_typecheck:declared_info(Namespace ++ [Name], Env),
+               ern_typecheck:type_state(Env)).
 
 %% Report §11.4: a function's head, `List.take(list : List(a), count : Int)
 %% : List(a)`, each parameter named beside its type (written_params/1).
-head(Prefix, Name, Params, Scheme, Env) ->
+head(Namespace, Name, Params, Scheme, Env) ->
     Names = written_params(ern_typecheck:param_names(Params)),
     {Head, Marked, Rest} = ern_types:format_call(Scheme, Names, length(Names),
                                                  ern_typecheck:type_state(Env)),
-    text([Prefix, atom_to_list(Name), Head, Marked, Rest]).
+    [text([ern_namespace:text(Namespace ++ [Name]), Head, Marked, Rest])].
 
-%% Report §11.4, §11.6: the declaration whole, its `derives` among it, as
-%% `ern format` lays it out; a type with no constructor ends after its
-%% parameters (§3.5).
-type_text(#type_declaration{name = Name, params = Params, constructors = Constructors,
-                            derives = Derives}, Env) ->
-    laid_out(["type ", atom_to_list(Name), params_text(Params),
-              [[" = ", lists:join(" | ", [constructor_text(Constructor, Env)
+%% Report §11.4, §11.2: the lines of a type's or an alias's declaration as
+%% its page writes it, from what the check or an interface holds of it:
+%% whole, its `derives` among it, its own name plain, each type it names
+%% printed under TypeState, an alias as its expansion (§3.12). An abstract
+%% type's is without its constructors; a type with no constructor ends after
+%% its parameters (§3.5); and a foreign type's parameter that requires
+%% equality is written `k=` (§4.7).
+-spec type_lines(#type_info{} | #alias_info{}, ern_types:type_state()) ->
+          [unicode:unicode_binary()].
+type_lines(#alias_info{qualified_name = QualifiedName, params = Params, param_names = ParamNames,
+                       body = Body}, TypeState) ->
+    %% the alias applied, in which each parameter of the body occurs again,
+    %% so that none prints as an effect that occurs once
+    Applied = {tfn, [Body], none, {tcon, QualifiedName, Params}},
+    [BodyText] = ern_types:format_params(declared_scheme(#scheme{type = Applied}, Params,
+                                                         ParamNames), [], TypeState),
+    laid_out(["type alias ", head_text(QualifiedName, ParamNames), " = ", BodyText]);
+type_lines(#type_info{qualified_name = QualifiedName, param_names = ParamNames, abstract = true,
+                      derives = Derives}, _TypeState) ->
+    [text(["abstract type ", head_text(QualifiedName, ParamNames), derives_text(Derives)])];
+type_lines(#type_info{qualified_name = QualifiedName, param_names = ParamNames, foreign = true,
+                      equality = Equality}, _TypeState) ->
+    Marked = case Equality of
+                 [] -> ParamNames;
+                 _ -> [case IsMarked of
+                           true -> list_to_atom(atom_to_list(Param) ++ "=");
+                           false -> Param
+                       end || {Param, IsMarked} <- lists:zip(ParamNames, Equality)]
+             end,
+    [text(["foreign type ", head_text(QualifiedName, Marked)])];
+type_lines(#type_info{qualified_name = QualifiedName, param_names = ParamNames,
+                      constructors = Constructors, derives = Derives} = TypeInfo, TypeState) ->
+    laid_out(["type ", head_text(QualifiedName, ParamNames),
+              [[" = ", lists:join(" | ", [constructor_text(Constructor, TypeInfo, TypeState)
                                           || Constructor <- Constructors])]
                || Constructors =/= []],
               derives_text(Derives)]).
 
+%% Report §11.6: the lines of a declaration as `ern format` lays it out; one
+%% that names a type as no source writes it, a previous version's at the
+%% prompt (§11.2), stays on its line.
 laid_out(Source) ->
-    {ok, Laid} = ern_format:format(unicode:characters_to_binary(Source)),
-    string:trim(Laid, trailing, "\n").
+    Text = text(Source),
+    case ern_format:format(Text) of
+        {ok, Laid} -> binary:split(string:trim(Laid, trailing, "\n"), <<"\n">>, [global]);
+        {error, _} -> [Text]
+    end.
 
-%% Report §11.4, §3.12: an annotation as a page writes it, each alias it
-%% names as its expansion.
-annotation_text(Annotation, Env) ->
-    ern_ast:type_text(ern_typecheck:expanded(Annotation, Env), resolved).
+%% A type's own name, plain, and its parameters.
+head_text(QualifiedName, []) ->
+    atom_to_list(lists:last(QualifiedName));
+head_text(QualifiedName, ParamNames) ->
+    [head_text(QualifiedName, []), "(",
+     lists:join(", ", [atom_to_list(Param) || Param <- ParamNames]), ")"].
 
 derives_text(undefined) -> "";
-derives_text({Word, _}) -> [" derives ", atom_to_list(Word)].
+derives_text(Derives) -> [" derives ", atom_to_list(Derives)].
 
-params_text([]) -> "";
-params_text(Params) -> ["(", lists:join(", ", [atom_to_list(Param) || Param <- Params]), ")"].
-
-constructor_text(#constructor{name = Name, fields = none}, _Env) ->
+constructor_text(#constructor_info{name = Name, fields = none}, _TypeInfo, _TypeState) ->
     atom_to_list(Name);
-constructor_text(#constructor{name = Name, fields = {positional, Annotation}}, Env) ->
-    [atom_to_list(Name), "(", annotation_text(Annotation, Env), ")"];
-constructor_text(#constructor{name = Name, fields = {named, Fields}}, Env) ->
-    [atom_to_list(Name), "(",
-     lists:join(", ",
-                [[atom_to_list(FieldName), " : ", annotation_text(Annotation, Env)]
-                 || #field{name = FieldName, annotation = Annotation} <- Fields]),
-     ")"].
+constructor_text(#constructor_info{name = Name, fields = Fields} = Constructor, TypeInfo,
+                 TypeState) ->
+    Types = field_types(Constructor, TypeInfo, TypeState),
+    Shown = case Fields of
+                positional -> Types;
+                {named, Names} -> [[atom_to_list(Field), " : ", Type]
+                                   || {Field, Type} <- lists:zip(Names, Types)]
+            end,
+    [atom_to_list(Name), "(", lists:join(", ", Shown), ")"].
+
+%% The text of each field's type of a constructor of the type TypeInfo.
+field_types(#constructor_info{scheme = Scheme},
+            #type_info{params = Params, param_names = ParamNames}, TypeState) ->
+    ern_types:format_params(declared_scheme(Scheme, Params, ParamNames), [], TypeState).
+
+%% Scheme over a declaration's parameters alone, each under the name the
+%% declaration writes, and without the restrictions the check inferred,
+%% which a declaration does not write.
+declared_scheme(Scheme, Params, ParamNames) ->
+    Ids = [Id || {tvar, Id} <- Params],
+    Scheme#scheme{quantified = [{Id, []} || Id <- Ids],
+                  names = maps:from_list(lists:zip(Ids, ParamNames))}.
 

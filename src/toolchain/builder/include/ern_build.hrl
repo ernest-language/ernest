@@ -76,13 +76,15 @@
 %% What the helps of a name, or of a `use`'s target, that names nothing read
 %% of the job that refuses it (report §4.2, §11.5, ern_build:unknown_hinted/3):
 %% the namespace of the module it is written in, `namespace`, `[]` at the
-%% prompt; the `use`s it is read under, `uses`, by their last segments; and
+%% prompt; the `use`s it is read under, `uses`, by their last segments, and
+%% the targets of them all, `targets`, a refused `use`'s among them; and
 %% functions that answer the file the job took for a module at the root,
 %% `took`; whether a segment names a namespace at the root, `at_root`; the
 %% first segments a name may begin with there, `beginnings`; the modules
 %% whose namespaces end in the segments given and have more, `ending_in`;
 %% and what a module exports, `exports` (ern_build:exports/3).
--record(lookup, {namespace = [], uses = #{}, took, at_root, beginnings, ending_in, exports}).
+-record(lookup, {namespace = [], uses = #{}, targets = [], took, at_root, beginnings, ending_in,
+                 exports}).
 
 %% A compiled module a job takes (report §11.1, §11.2): its namespace, its
 %% file and the modules its compiled form records that it depends on, which
