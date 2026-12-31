@@ -10,6 +10,7 @@ What changed:
 
 - The page of `Tcp.read` saying that over TLS `Left(Closed)` means the far end's closing alert only while the socket lives, since a socket that the program itself has ended answers it too: Appendix E.18.
 - The report and the page of `Process.spawnOwned` saying that the process and whatever else its caller owns end in no order, so a read of the caller's socket may answer `Left(Closed)` before the process is killed: Appendix E.21.
+- The page of `Ansi` showing how a program takes the styles away from a text, by `Regex.replace`: Appendix G.3.
 
 ### The guides
 

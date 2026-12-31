@@ -26,10 +26,23 @@
 //! // => "\u{1B}[1mwarning\u{1B}[22m\u{1B}[J"
 //! ```
 //!
+//! A text without its styles, as a program needs it that reads what another
+//! wrote to a terminal and looks for what the screen shows. A style is `ESC [`,
+//! digits, `;` and `:`, and `m`:
+//!
+//! ```ernest
+//! {
+//!     let styled = "3\{Ansi.styled(' : Int', Ansi.Dim)}";
+//!     let style <- Regex.compile("\u{1b}\\[[0-9;:]*m");
+//!     Right(Regex.replace(styled, style, ""))
+//! }
+//! // => Right("3 : Int")
+//! ```
+//!
 //! ## See also
 //!
 //! `Terminal.width` for the columns styled text takes, `Io.print` to
-//! write it.
+//! write it, `Regex` to take its styles away.
 //!
 //! since 0.2.0
 
