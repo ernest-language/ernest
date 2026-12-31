@@ -697,10 +697,11 @@ union({Bindings, Foreigns}, {MoreBindings, MoreForeigns}) ->
 %% arrived, or from a compiled form, has no checker to give them.
 %%
 %% A reach is taken in as Others has it, its two lists sorted, so that
-%% an arrival's link names beside each binding the unit it is read in
-%% (ern_arrival) and finds both in the reaches answered.
--spec unit_reaches([#definition{}], #{binary() => {[term()], [[atom()]]}}) ->
-          #{term() => {[term()], [[atom()]]}}.
+%% an arrival's link names beside each binding the unit it is read in, and
+%% beside each foreign declaration how it is called (ern_arrival), and finds
+%% both in the reaches answered.
+-spec unit_reaches([#definition{}], #{binary() => {[term()], [term()]}}) ->
+          #{term() => {[term()], [term()]}}.
 unit_reaches(Definitions, Others) ->
     Reaches = reaches(Definitions, Others),
     maps:from_list(

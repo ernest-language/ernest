@@ -61,17 +61,17 @@
          without_application/1, own_modules/0, absent_calls/1, load/4, documented/1, chunk/1,
          chunks/0, loaded/2, loaded/3, loaded/4, unloaded/1, spawnable/1, is_lacked/1, holders/1,
          linkable/1, holder_with_value/1, holder/1, is_constant/1, grounded/1, forms/1, recorded/2,
-         definitions/2, decoded/1, called/1, absent_binding/1, absent_read/1, foreign/2,
-         declared/1, declared/2, present/1, function/2, function_text/2, value_text/1, is_free/1,
-         is_held/2, fresh_unit/1, made_beside/3, placement/4, running/1, binding_keys/1, nearing/0,
-         nearing/1, limits_reached/2, counts/0]).
+         definitions/2, decoded/1, called/1, absent_binding/1, absent_read/1, unlinked/1,
+         foreign/2, declared/1, declared/2, present/1, function/2, function_text/2, value_text/1,
+         is_free/1, is_held/2, fresh_unit/1, made_beside/3, placement/4, running/1, binding_keys/1,
+         nearing/0, nearing/1, limits_reached/2, counts/0]).
 
 -include_lib("checker/include/ern_canonical.hrl").
 -include_lib("emitter/include/ern_unit.hrl").
 -include_lib("kernel/include/file.hrl").
 -include_lib("runtime/include/ern_rt.hrl").
 
--export_type([host_table/0, reach/0, reads/0]).
+-export_type([host_table/0, function_key/0, reach/0, reads/0]).
 
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md):
 %% the wait for the table's holder, which the look cannot see deliver, and
@@ -86,21 +86,33 @@
 %% Report §11.2: the host's tables whose limits a load nears.
 -type host_table() :: module_names | exports | lambdas | atoms.
 
+%% Report §8.7: what the table holds a function under, by which a spawn on a
+%% peer names it: a declaration's hash, a lambda's or a local function's
+%% definition's hash with its position, or a foreign function's qualified
+%% name.
+-type function_key() :: {hash, binary()} | {lambda, binary(), pos_integer()}
+                      | {foreign, [atom() | binary()]}.
+
 %% Report §8.7: a function's reach as its unit lists it, the bindings by
 %% their identities and the foreign declarations by their qualified names
-%% (ern_canonical).
--type reach() :: {[{[atom()], binary()}], [[atom()]]}.
+%% (ern_canonical). A binding whose name the node had no atoms of, as an
+%% exchange brought it in its group, is named by text (ern_arrival).
+-type reach() :: {[{[atom() | binary()], binary()}], [[atom()]]}.
 
 %% Report §8.7, §12.7: where a function's code reads each binding of its
-%% reach. A unit that a build, a load or a session made calls one version of
-%% each module, so its bindings are read in the units its code calls, taken
-%% `whole` (called/1). A unit an exchange made is linked one definition at a
-%% time and may call two versions of a module, so each of its functions
-%% has, for each binding in the reach's order, the units to ask for it, each
-%% as `whole` asks one: those its own code reads the binding through
-%% (ern_arrival). It has none for a constant (§4.6), whose value its code
-%% holds, and `lacked` for a binding that no unit held as the unit was made.
--type reads() :: whole | [[module() | lacked]].
+%% reach, and what it was linked without. A unit that a build, a load or a
+%% session made calls one version of each module, so its bindings are read
+%% in the units its code calls, taken `whole` (called/1).
+%%
+%% A unit an exchange made is linked one definition at a time and may call
+%% two versions of a module, so each of its functions has, for each binding
+%% in the reach's order, the units to ask for it, each as `whole` asks one:
+%% those its own code reads the binding through (ern_arrival). It has none
+%% for a constant (§4.6), whose value its code holds, and `lacked` for a
+%% binding that no unit held as the unit was made. Beside them it has each
+%% foreign declaration of the reach that its code calls a fault for, the
+%% node having lacked the host's function as the unit was made.
+-type reads() :: whole | {[[module() | lacked]], [#foreign_function{}]}.
 
 -type count() :: {host_table(), non_neg_integer(), pos_integer()}.
 
@@ -451,7 +463,7 @@ loaded(Unit, Beam, Recorded) ->
     loaded(Unit, Beam, Recorded, whole).
 
 %% Report §12.7: the same, for a unit an exchange made, with where each of
-%% its functions reads the bindings of its reach (reads()): a function's by
+%% its functions reads its reach (reads()): a function's by
 %% its qualified name, and a lambda's or a local function's by its
 %% definition's and its position, as the unit's reaches are.
 -spec loaded(module(), binary(), #recorded{} | none, whole | #{term() => reads()}) -> ok.
@@ -561,9 +573,7 @@ forget(Unit, UnitRows) ->
 %% is how many values it captured, and its reach, the bindings and the
 %% foreign declarations it names, or none where no unit of this node holds
 %% it. Where units hold it, the one that runs it is answering/1's.
--spec spawnable({hash, binary()} | {lambda, binary(), pos_integer()}
-                | {foreign, [atom() | binary()]}) ->
-          #held_function{} | none.
+-spec spawnable(function_key()) -> #held_function{} | none.
 spawnable({foreign, QualifiedName}) ->
     case answering(lookup({foreign, texts(QualifiedName)})) of
         {_, Unit, {foreign, _, _, Function, Arity}} ->
@@ -588,17 +598,16 @@ held({_, Unit, {function, Function, Arity, Reach, Reads}}) ->
 
 %% Report §12.7: whether this node lacks a function that spawnable/1
 %% answers, by the same key, so that an exchange links it anew: an exchange
-%% brought it, no unit that holds it reads a value for every binding of its
-%% reach, and its definition is one that crosses again (linkable/1). It is
-%% asked once a spawn is refused (ern_peer), so that one that starts pays
-%% nothing for it.
--spec is_lacked({hash, binary()} | {lambda, binary(), pos_integer()}
-                | {foreign, [atom() | binary()]}) -> boolean().
+%% brought it, in no unit that holds it is its reach linked as the node now
+%% has it (reach_is_linked/1), and its definition is one that crosses again
+%% (linkable/1). It is asked once a spawn is refused (ern_peer), so that one
+%% that starts pays nothing for it.
+-spec is_lacked(function_key()) -> boolean().
 is_lacked({foreign, _}) ->
     false;
 is_lacked(Key) ->
     Rows = function_rows(Key),
-    lists:any(fun is_exchanged/1, Rows) andalso not lists:any(fun reach_has_values/1, Rows)
+    lists:any(fun is_exchanged/1, Rows) andalso not lists:any(fun reach_is_linked/1, Rows)
         andalso linkable(element(2, Key)) =:= none.
 
 %% Whether an exchange made the unit of a function's row.
@@ -620,13 +629,15 @@ holders(Key) ->
 %% loaded that holds it, or a function in a unit that exports it, the one
 %% of those that would run a peer's spawn of it (answering/1), with its
 %% reach; none where no unit holds it so.
+%%
 %% A build's unit exports the functions its module exports, and an
 %% exchange's every function it holds (§11.1), so a definition a unit
 %% holds unexported is no definition another unit's code can call: a
-%% peer's exchange counts it lacked and receives it (§12.7). So does one
-%% that exchanges alone export, where none of their units reads a value for
-%% every binding of its reach: they are linked for the node's life, and no
-%% later load gives them the value.
+%% peer's exchange counts it lacked and receives it (§12.7). So it does one
+%% that exchanges alone export, where in none of their units its reach is
+%% linked as the node now has it (reach_is_linked/1): they are linked for the
+%% node's life, and a later load may not give them the value, nor a module
+%% that comes later the host's function.
 -spec linkable(binary()) -> {type, module()} | #held_function{} | none.
 linkable(Hash) ->
     Rows = lookup({hash, Hash}),
@@ -637,7 +648,7 @@ linkable(Hash) ->
             Exported = [Row || {_, Unit, {function, Function, Arity, _, _}} = Row <- Rows,
                                erlang:function_exported(Unit, Function, Arity)],
             case lists:all(fun is_exchanged/1, Exported)
-                andalso not lists:any(fun reach_has_values/1, Exported) of
+                andalso not lists:any(fun reach_is_linked/1, Exported) of
                 true -> none;
                 false -> held(answering(Exported))
             end
@@ -656,14 +667,13 @@ holder_with_value(Key) ->
         Holders -> lists:last(Holders)
     end.
 
-%% Report §12.7: the unit a unit an exchange makes reads a top-level
-%% binding through, by its identity, and its getter: the one
-%% holder_with_value/1 answers, or where no unit holds it with its value,
-%% the latest loaded of those that hold it, whose code reads it once a
-%% load or a run gives it a value, and faults until then
-%% (ern_rt:binding/1), which no process reaches, since a spawn whose reach
-%% names the binding reads it there first (absent_read/1); none where
-%% no unit holds it.
+%% Report §12.7: the unit a unit an exchange makes reads a top-level binding
+%% through, by its identity, and its getter: the one holder_with_value/1
+%% answers, or where no unit holds it with its value, the latest loaded of
+%% those that hold it, whose code reads it once a load or a run gives it a
+%% value, and faults until then (ern_rt:binding/1), which no process
+%% reaches, since a spawn whose reach names the binding reads it there first
+%% (absent_read/1); none where no unit holds it.
 -spec holder({binding, [atom()], binary()}) -> {module(), atom()} | none.
 holder(Key) ->
     case holder_with_value(Key) of
@@ -868,13 +878,20 @@ absent_read(#held_function{reach = {[], _}}) ->
 absent_read(#held_function{unit = Unit, reach = {Bindings, _}, reads = whole}) ->
     Called = called(Unit),
     first([Binding || Binding <- Bindings, not has_value(Binding, Called)]);
-absent_read(#held_function{reach = {Bindings, _}, reads = Reads}) ->
+absent_read(#held_function{reach = {Bindings, _}, reads = {Places, _}}) ->
     %% each unit's calls walked once, whichever bindings are read through it
-    Called = #{Unit => called(Unit) || Unit <- lists:usort(lists:append(Reads)), Unit =/= lacked},
-    first([Binding || {Binding, Units} <- lists:zip(Bindings, Reads),
+    Called = #{Unit => called(Unit) || Unit <- lists:usort(lists:append(Places)), Unit =/= lacked},
+    first([Binding || {Binding, Units} <- lists:zip(Bindings, Places),
                       not lists:all(fun(lacked) -> false;
                                        (Unit) -> has_value(Binding, maps:get(Unit, Called))
                                     end, Units)]).
+
+%% Report §12.7: the foreign declarations of a function's reach that its code
+%% calls a fault for, the node having lacked the host's function as an
+%% exchange linked it (reads()).
+-spec unlinked(#held_function{}) -> [#foreign_function{}].
+unlinked(#held_function{reads = whole}) -> [];
+unlinked(#held_function{reads = {_, Unlinked}}) -> Unlinked.
 
 first([]) -> none;
 first([First | _]) -> First.
@@ -934,18 +951,18 @@ texts(QualifiedName) ->
 %% start and never evaluated, beside the units its loads and its reloads
 %% brought, each evaluated.
 %%
-%% The unit that answers is the first in which each binding that the
-%% function's reach names has its value as the unit's code reads it
-%% (absent_read/1), so an older unit answers where a reload that faulted
-%% left the latest without the value. They are asked in one order: those
+%% The unit that answers is the first in which the function's reach is linked
+%% as the node now has it (reach_is_linked/1), so an older unit answers where
+%% a reload that faulted left the latest without a binding's value. They are
+%% asked in one order: those
 %% whose initializers have run, the latest loaded first, and then the
 %% others, the latest loaded first. A refused load's unit is no version of
 %% the session, and stands among the others, so that a function whose reach
 %% names no binding, which any unit could run, does not move to it.
 %%
-%% Where none has the values, the first in that order answers, and the
-%% check of the reach as the function is spawned refuses it, naming the
-%% binding. A lone unit is asked nothing here, since that check asks it.
+%% Where there is none, the first in that order answers, and the check of
+%% the reach as the function is spawned refuses it, naming what is lacked. A
+%% lone unit is asked nothing here, since that check asks it.
 %% The table is a bag, which keeps one key's rows in the order they were
 %% inserted, so the last row is the latest unit loaded.
 answering([]) ->
@@ -956,17 +973,22 @@ answering(Rows) ->
     {Initialized, Others} = lists:partition(fun({_, Unit, _}) -> ern_rt:is_initialized(Unit) end,
                                             lists:reverse(Rows)),
     [Preferred | _] = Asked = Initialized ++ Others,
-    case lists:search(fun reach_has_values/1, Asked) of
+    case lists:search(fun reach_is_linked/1, Asked) of
         {value, Row} -> Row;
         false -> Preferred
     end.
 
-%% Whether each binding that the reach of a row's function names has its
-%% value as the code of the row's unit reads it; a foreign function's reach
-%% names none.
-reach_has_values({_, _, {function, _, _, _, _}} = Row) ->
-    absent_read(held(Row)) =:= none;
-reach_has_values({_, _, {foreign, _, _, _, _}}) ->
+%% Report §12.7: whether the reach of a row's function is linked as the node
+%% now has it: each binding it names has its value as the code of the row's
+%% unit reads it, and the unit was linked with each host's function of the
+%% reach that the node has. A foreign function's reach names no binding, and
+%% its row calls the host's.
+reach_is_linked({_, _, {function, _, _, _, _}} = Row) ->
+    Held = held(Row),
+    absent_read(Held) =:= none
+        andalso not lists:any(fun(Foreign) -> ern_peer:foreign_lacked(Foreign) =:= none end,
+                              unlinked(Held));
+reach_is_linked({_, _, {foreign, _, _, _, _}}) ->
     true.
 
 %% Whether a module a foreign declaration names is on this node: loaded, or

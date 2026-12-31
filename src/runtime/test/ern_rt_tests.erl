@@ -4,7 +4,7 @@
 -module(ern_rt_tests).
 
 -export([evaluated/0, interrupt_waited/1, constant_bound/0, kept_table/0, closed_table/0,
-         kept_proxy/0, ended_proxy/0, ran_program/0, relayed_then_faulted/0, closed_listener/0,
+         kept_process/0, ended_process/0, ran_program/0, relayed_then_faulted/0, closed_listener/0,
          kept_listener/0, kept_file/1, exited_program/0, closed_connection/1, queued_input/2]).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -1112,34 +1112,35 @@ evaluator_owns_its_table_test() ->
     ?assertEqual({true, 'None', false, Kept}, {Alive, Status, Listed, Owner}),
     ?assertEqual({false, undefined}, {ClosedAlive, After}).
 
-%% report Appendix E.28, G.7, E.21: a load's evaluator that owns a process
+%% report Appendix E.28, E.21: a load's evaluator that owns a process
 %% a binding started with `Process.spawnOwned` lives on, `Process.owned`
 %% of it naming that process; one whose started process has ended owns
 %% nothing and has ended once the load answers. The process ends with the
 %% evaluator. A regression test, written after the code (the log's *The
-%% Input's Process*): the evaluator ended with the proxy a binding started
-evaluator_owns_its_proxy_test() ->
+%% Input's Process*): the evaluator ended with the process a binding started
+evaluator_owns_its_process_test() ->
     Self = self(),
-    Units = [unit_calling('ern@zz_proxy_kept', kept_proxy),
-             unit_calling('ern@zz_proxy_ended', ended_proxy)],
+    Units = [unit_calling('ern@zz_process_kept', kept_process),
+             unit_calling('ern@zz_process_ended', ended_process)],
     try
         ok = ern_rt:run_main(
                fun() ->
                    true = register(ern_rt_tests_main, erlang:self()),
-                   {evaluated, Kept} = ern_rt:evaluate(['ern@zz_proxy_kept'], <<"S.load:1">>, none),
-                   Proxy = ern_waits:wait(proxy),
+                   {evaluated, Kept} = ern_rt:evaluate(['ern@zz_process_kept'],
+                                                       <<"S.load:1">>, none),
+                   Started = ern_waits:wait(started),
                    Seen = {erlang:is_process_alive(Kept), ern_rt:owned(Kept)},
-                   {evaluated, Ended} = ern_rt:evaluate(['ern@zz_proxy_ended'],
+                   {evaluated, Ended} = ern_rt:evaluate(['ern@zz_process_ended'],
                                                         <<"S.load:2">>, none),
                    ern_rt:kill(Kept),
-                   ok = ern_waits:ended([Kept, Proxy]),
-                   Self ! {owned, {Seen, Proxy, erlang:is_process_alive(Ended)}}
+                   ok = ern_waits:ended([Kept, Started]),
+                   Self ! {owned, {Seen, Started, erlang:is_process_alive(Ended)}}
                end, <<"main">>, ern_helpers:quiet())
     after
         [begin code:purge(Unit), code:delete(Unit) end || Unit <- Units]
     end,
-    {{Alive, Owned}, Proxy, EndedAlive} = ern_waits:wait(owned),
-    ?assertEqual({true, [Proxy], false}, {Alive, Owned, EndedAlive}).
+    {{Alive, Owned}, Started, EndedAlive} = ern_waits:wait(owned),
+    ?assertEqual({true, [Started], false}, {Alive, Owned, EndedAlive}).
 
 %% report Appendix E.28, E.23, E.18, §6.9: a load's evaluator whose binding
 %% ran `Os.run`, which kills the program it ran, ends once that program's
@@ -1498,20 +1499,20 @@ closed_table() ->
     true = ets:delete(ern_rt:made_table(ets:new(ernest, [set, public]))),
     ok.
 
-%% The bindings of evaluator_owns_its_proxy_test's units, each starting a
-%% process the evaluator owns, as `Proxy.start` starts one: the
+%% The bindings of evaluator_owns_its_process_test's units, each starting a
+%% process the evaluator owns, as `Process.spawnOwned` starts one: the
 %% first's waits and is told to the test's main process, the second's has
 %% ended before the binding has its value.
--spec kept_proxy() -> ok.
-kept_proxy() ->
-    Proxy = ern_rt:spawn_owned(fun() -> receive stop -> ok end end, <<"Proxy.start:1">>),
-    ern_rt_tests_main ! {proxy, Proxy},
+-spec kept_process() -> ok.
+kept_process() ->
+    Started = ern_rt:spawn_owned(fun() -> receive stop -> ok end end, <<"M.helper:1">>),
+    ern_rt_tests_main ! {started, Started},
     ok.
 
--spec ended_proxy() -> ok.
-ended_proxy() ->
-    Proxy = ern_rt:spawn_owned(fun() -> ok end, <<"Proxy.start:1">>),
-    ok = ern_waits:ended([Proxy]).
+-spec ended_process() -> ok.
+ended_process() ->
+    Started = ern_rt:spawn_owned(fun() -> ok end, <<"M.helper:1">>),
+    ok = ern_waits:ended([Started]).
 
 %% The bindings of evaluators_outlive_no_ending_process_test_'s units: the
 %% first runs a program to its end with `Os.run`, which kills its process

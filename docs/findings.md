@@ -70,8 +70,8 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 - **The costs.** W1 to W4, done 2026-12-31, but the parts of W3 and W4 that the known issues have. W1: a module of many functions over many bindings, and a long string literal, build in half the time and a third of the memory where the emitter writes a binary as one string. W2 *new*, W3 and W4 go through the builder's own `read_once`. W5 is done with build M: 3,000 modules take 35 ms. W6 stands outside the repository until its fix is made. The host's limit of 1,025 holes is a known issue.
 - **F. The help of a literal. Done 2026-12-31**, but C9-8, which is a known issue. C9-1 *new*, C9-5, C9-6, C9-8, C9-10, C9-11, C9-13.
 - **G. The compiler's crashes. Done 2026-12-31**, but KI 5, which stands in the known issues. C9-2, C9-3, C9-4, KI 5.
-- **H. The nodes.** C6-1, C6-2, C6-6 to C6-12.
-- **I. The runtime.** C3-3, C3-4, C3-5 to C3-8, C3-10 to C3-12.
+- **H. The nodes. Done 2026-12-31.** C6-1, C6-2, C6-6 to C6-12.
+- **I. The runtime. Done 2026-12-31.** C3-3, C3-4, C3-5 to C3-8, C3-10 to C3-12.
 - **J. The texts of `Io.Invalid`. Done 2026-12-31.** C3-2 *new*, C3-9 with E2-15, E2-3, E2-4.
 - **K. The standard library. Done 2026-12-31**, but E2-7, which is a known issue. KI 9, E2-7, E2-9 to E2-13, E2-17, KI 10's assertion in `process_memory_test`.
 - **L. The libraries. Done 2026-12-31**, but E1-11's readers of a `Char`, which are taste. E1-1, E1-3, E1-7 to E1-16.

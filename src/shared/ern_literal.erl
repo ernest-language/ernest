@@ -161,7 +161,8 @@ is_escaped(Char) -> unicode_util:category(Char) =:= {other, format}.
 %% separator (is_escaped/1) as its bytes in UTF-8, each `\xHH`, and every
 %% other character, a backslash among them, as itself; a text that holds
 %% none is as it was. An Io.Invalid that holds a job's words is written so
-%% too (ern_io:invalid/1).
+%% too (ern_io:invalid/1), and the path in an Io.BadFile
+%% (ern_io:path_error/2).
 -spec control_free(unicode:chardata()) -> string().
 control_free(Text) ->
     lists:append([case is_escaped(Char) of

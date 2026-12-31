@@ -123,15 +123,17 @@ is_posix_name(_) ->
 %% given beside its subject and could not use, BadFile(text), the path and
 %% what is wrong on one line, Io.errorText of the Io.Error, `cert.pem:
 %% permission denied`, so that it is told from the primitive's own answer.
-%% A constructor's words are the library's, its compiled Io.errorText's
+%% The path is written in the job's own escape, a line feed in it `\x0A`. A
+%% constructor's words are the library's, its compiled Io.errorText's
 %% (ern_code:function/2), whose unit a run loads at its start
-%% (ern_rt:stdlib_modules/0), so that the call opens no file at the limit
-%% of open files (report §12); an Other's are its text, as Io.errorText
+%% (ern_rt:stdlib_modules/0), so that the call opens no file at the limit of
+%% open files (report §12); an Other's are its text, as Io.errorText
 %% answers.
 -spec path_error(unicode:chardata(), atom() | {atom(), unicode:chardata()}) ->
           {'BadFile', binary()}.
 path_error(Path, Error) ->
-    {'BadFile', unicode:characters_to_binary([Path, ": ", error_text(Error)])}.
+    {'BadFile', unicode:characters_to_binary([ern_literal:control_free(Path), ": ",
+                                              error_text(Error)])}.
 
 %% Report Appendix E.1: an Io.Error's words as Io.errorText writes them: an
 %% Other's its text, and every other's the library's, its compiled

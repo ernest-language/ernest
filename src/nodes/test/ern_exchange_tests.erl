@@ -713,6 +713,64 @@ helpers_of_a_refused_lambda_test() ->
                        {Plain, Shout, Mark, Ask({main, 2}), Ask({main, 3})}
                    end)).
 
+%% report §12.7, §8.7, Appendix E.1: a node holds a build's module `Exhost`,
+%% whose foreign function calls a host's module that is not there. A lambda
+%% that reaches no foreign function runs. The others written beside it are
+%% NotLoaded, naming the module, one that calls the foreign function, one
+%% that calls the build's function over it, and one that calls a helper of
+%% the lambda's own module; and so again, nothing crossing and no unit made.
+%% A lambda of a second definition that reaches none runs, its unit linked
+%% to the helper that the first unit holds.
+%%
+%% Once the host's module is there, each is answered. The build's function
+%% calls the host's, so the lambda over it ships nothing. The one that calls
+%% the foreign function is linked anew, and so is the helper as the second
+%% definition's other lambda reaches it, each once. The defect: they stayed
+%% linked to a fault for the node's life, and the one that calls a function
+%% of the build's too was started and faulted
+refused_lambda_linked_anew_once_its_host_module_is_there_test() ->
+    HostModule = ern_exchange_tests_later,
+    {Unit, Beam, Interface, _} =
+        made(['Exhost'], "export foreign fn seven() : Int = \"ern_exchange_tests_later:seven/0\"\n"
+                         "export fn eight() : Int = seven() + 1\n"
+                         "export fn six() : Int = 6\n", [], #{}),
+    Later = string:replace(computes("Int", ["2", "own()"]), "main", "later"),
+    {_, _, _, Sends} =
+        made(['Exsender'],
+             lists:flatten(["fn own() : Int = Exhost.seven() * 10\n",
+                            computes("Int", ["1", "Exhost.seven() + Exhost.six()",
+                                             "Exhost.eight()", "own()"]),
+                            Later]), [Interface], #{}),
+    {ok, #recorded{foreign = [#foreign_function{} = Recorded]}} = ern_canonical:read(Beam),
+    Seven = Recorded#foreign_function{qualified_name = [<<"Exhost">>, <<"seven">>],
+                                      host_module = atom_to_binary(HostModule),
+                                      host_function = <<"seven">>, export = false},
+    Ask = fun({In, _} = Asked, Foreigns) ->
+              asked(Asked, [[maps:get(['Exsender', Name], Sends)] || Name <- [own, In]],
+                    {[], Foreigns}, [Seven])
+          end,
+    Plain = fun(Asked) -> Ask(Asked, []) end,
+    Reaching = fun(Asked) -> Ask(Asked, [Seven]) end,
+    Main = fun() ->
+               First = Plain({main, 1}),
+               Held = arrivals(),
+               Before = [Reaching({main, Position}) || Position <- [2, 3, 4, 2]],
+               Kept = arrivals() -- Held,
+               Second = Plain({later, 1}),
+               HostModule = ern_helpers:loaded(HostModule, ["seven() -> 7."]),
+               {First, Before, Kept, Second,
+                [Reaching(Asked) || Asked <- [{main, 3}, {later, 2}, {main, 2}, {main, 4},
+                                              {later, 2}, {main, 2}]]}
+           end,
+    Refused = {[], {'NotLoaded', {module, <<"Exhost.seven">>, atom_to_binary(HostModule)}}},
+    try
+        ?assertEqual({{[own, main], 1}, [Refused, Refused, Refused, Refused], [], {[later], 2},
+                      [{[], 8}, {[own, later], 70}, {[main], 13}, {[], 70}, {[], 70}, {[], 13}]},
+                     with_units([{Unit, Beam}], [], Main))
+    after
+        ern_helpers:unloaded(HostModule)
+    end.
+
 %% The text of a `main` that computes on a peer a lambda of each of Bodies,
 %% whose value is of type Type.
 computes(Type, Bodies) ->
@@ -796,7 +854,12 @@ lambda_of_two_versions_reads_the_one_with_the_value_test() ->
 %% unit holds it unexported. A lambda that calls it reads the node's value of
 %% the binding, and the group's `compare` names it in its reach as the node
 %% does. The defect: the reach named the binding by its code frame's text,
-%% by which no unit holds it, so the lambda was NotLoaded
+%% by which no unit holds it, so the lambda was NotLoaded.
+%%
+%% On a node that holds no such module, a lambda of the same definition that
+%% needs nothing runs, though the node has no atom of the binding's name,
+%% which it makes none of; the group's `compare` is lacked there, since no
+%% unit gives the binding a value. The defect: the arrival was refused
 group_that_holds_a_binding_test() ->
     Text = "type Rank = Rank(Int)\n"
            "let least : Rank = Rank(List.size([0]))\n"
@@ -804,17 +867,30 @@ group_that_holds_a_binding_test() ->
            "    if a == least then Less else if b == least then Greater else Equal\n",
     {Unit, Beam, _, _} = made(['Exranked'], Text, [], #{}),
     {_, _, _, Sends} = made(['Exranked'],
-                            Text ++ computes("Ordering", ["compare(Rank(1), Rank(2))"]), [], #{}),
+                            Text ++ computes("Ordering", ["compare(Rank(1), Rank(2))", "Equal"]),
+                            [], #{}),
     [Type, Least, Compare, Lambda] =
         [maps:get(['Exranked', Name], Sends) || Name <- ['Rank', least, 'Rank.compare', main]],
     ?assertMatch([#definition{group = {Group, 1}}, #definition{group = {Group, 2}},
                   #definition{group = {Group, 3}}], [Type, Least, Compare]),
+    Linked = fun() -> ern_code:linkable(Compare#definition.hash) end,
     Main = fun() ->
                ok = ern_rt:init_modules([Unit]),
-               asked({main, 1}, [[Type, Least, Compare], [Lambda]], [Least])
+               Answer = asked({main, 1}, [[Type, Least, Compare], [Lambda]], [Least]),
+               #held_function{reach = Reach} = Linked(),
+               {Answer, Reach}
            end,
-    ?assertEqual({['Rank', least, 'Rank.compare', main], 'Less'},
-                 with_units([{Unit, Beam}], [], Main)).
+    ?assertEqual({{['Rank', least, 'Rank.compare', main], 'Less'},
+                  {[{['Exranked', least], Least#definition.hash}], []}},
+                 with_units([{Unit, Beam}], [], Main)),
+    Unnamed = <<"ern_exchange_tests_unnamed">>,
+    Bare = fun() ->
+               Named = Least#definition{qualified_name = ['Exranked', Unnamed]},
+               {asked({main, 2}, [[Type, Named, Compare], [Lambda]], []), Linked()}
+           end,
+    ?assertEqual({{['Rank', Unnamed, 'Rank.compare', main], 'Equal'}, none},
+                 with_units([], [], Bare)),
+    ?assertError(badarg, binary_to_existing_atom(Unnamed)).
 
 held_identities(Beam) ->
     {ok, #recorded{definitions = Definitions}} = ern_canonical:read(Beam),
@@ -1401,6 +1477,11 @@ arrivals() ->
 %% the error it is answered. Its reach is every definition of Definitions,
 %% the members of each one code frame, and Bindings.
 asked(Named, Definitions, Bindings) ->
+    asked(Named, Definitions, {Bindings, []}, []).
+
+%% The same of a reach that holds foreign declarations too, Declared being
+%% those that the definitions call.
+asked(Named, Definitions, Reach, Declared) ->
     Alias = erlang:alias([reply]),
     ok = ern_rt:note_compute(self(), Alias),
     Hash = fun(Name) ->
@@ -1417,9 +1498,9 @@ asked(Named, Definitions, Bindings) ->
         {exchange, Identity, _} -> ok = ern_exchange:lacking(self(), Frame, Identity);
         _ -> ok
     end,
-    answered(Alias, Definitions, Bindings, []).
+    answered(Alias, Definitions, Reach, Declared, []).
 
-answered(Alias, Definitions, Bindings, Crossed) ->
+answered(Alias, Definitions, {Bindings, Foreigns} = Reach, Declared, Crossed) ->
     receive
         {ern_frame, Exchange, {reach_request, Ref, _}} ->
             Exchange ! {ern_frame, self(),
@@ -1427,15 +1508,16 @@ answered(Alias, Definitions, Bindings, Crossed) ->
                          [Hash || #definition{hash = Hash} <- lists:append(Definitions)],
                          [{ern_namespace:text_segments(QualifiedName), Hash}
                           || #definition{qualified_name = QualifiedName, hash = Hash} <- Bindings],
-                         []}},
-            answered(Alias, Definitions, Bindings, Crossed);
+                         Foreigns}},
+            answered(Alias, Definitions, Reach, Declared, Crossed);
         {ern_frame, Exchange, {lacks, Ref, Lacked}} ->
             Frames = [Members || Members <- Definitions,
                                  lists:any(fun(#definition{hash = Hash}) ->
                                                    lists:member(Hash, Lacked)
                                            end, Members)],
-            [Exchange ! {ern_frame, self(), code_frame(Ref, Members)} || Members <- Frames],
-            answered(Alias, Definitions, Bindings,
+            [Exchange ! {ern_frame, self(), code_frame(Ref, Members, Declared)}
+             || Members <- Frames],
+            answered(Alias, Definitions, Reach, Declared,
                      Crossed ++ [lists:last(QualifiedName)
                                  || #definition{qualified_name = QualifiedName}
                                         <- lists:append(Frames)]);

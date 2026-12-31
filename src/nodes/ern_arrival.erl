@@ -70,9 +70,10 @@
 %% (external/4): functions, each reference to a function or a binding
 %% with where it is, #linked{}; others, the reach of each definition of
 %% another unit referenced by hash, each binding of it with the place it is
-%% read (placed_reach/1); types, the type references; and
-%% lacking, what the node lacks beyond the spawned function's reach, each
-%% a #lacked{}, the last first.
+%% read and each foreign declaration with how it is called
+%% (placed_reach/1); types, the type references; and lacking, what the node
+%% lacks beyond the spawned function's reach, each a #lacked{}, the last
+%% first.
 -record(linking, {functions = #{}, others = #{}, types = [], lacking = []}).
 
 %% A reference the unit lacks: the reference, how many values its use
@@ -85,10 +86,9 @@
 %% dependencies first, with Declared, the foreign declarations their code
 %% frames say they call, each a #foreign_function{} whose name, module and
 %% function are text and whose scheme is none, the forms writing it; and
-%% the spawned function's reach, the bindings it names, each {Name, Hash},
-%% and its foreign declarations, each a #foreign_function{} as the peer gave
-%% it, whose module and function the node has and whose bindings their
-%% values (ern_peer:reach_lacked/2): made the unit Unit, compiled, loaded
+%% Foreigns, the foreign declarations of the spawned function's reach, each
+%% a #foreign_function{} as the peer gave it, whose module and function the
+%% node has (ern_peer:reach_lacked/2): made the unit Unit, compiled, loaded
 %% and in the code table; or the reason this node could not, in a line,
 %% which the spawns that wait are answered with as `Other(text)`. Env is
 %% the prelude's environment.
@@ -97,14 +97,12 @@
 %% value for a binding of its reach as the unit is linked, the first such
 %% binding is answered, and the unit is dropped before it is compiled, so
 %% that a refused spawn leaves nothing on the node.
--spec received(atom(), {hash, binary()} | {lambda, binary(), pos_integer()}
-                       | {foreign, [binary()]},
-               [#definition{}], [#foreign_function{}],
-               {[{[binary()], binary()}], [#foreign_function{}]}, ern_typecheck:env()) ->
-          ok | limited | {absent, {[atom()], binary()}} | {error, binary()}.
-received(Unit, Spawned, Arrived, Declared, Reach, Env) ->
+-spec received(atom(), ern_code:function_key(), [#definition{}], [#foreign_function{}],
+               [#foreign_function{}], ern_typecheck:env()) ->
+          ok | limited | {absent, {[atom() | binary()], binary()}} | {error, binary()}.
+received(Unit, Spawned, Arrived, Declared, Foreigns, Env) ->
     try
-        case made(Unit, Arrived, Declared, Reach, Env) of
+        case made(Unit, Arrived, Declared, Foreigns, Env) of
             {ok, Made, Recorded, Reads} ->
                 case absent_read(Spawned, Made, Reads) of
                     none -> compiled(Made, Recorded, Reads);
@@ -170,82 +168,90 @@ compiled(#unit{name = Unit} = Made, Recorded, Reads) ->
 %% The unit, report §12.7 and §11.1
 %%
 
-made(Unit, Arrived, Declared, {Bindings, Foreigns}, Env) ->
-    case binding_references([Definition || #definition{kind = binding, group = {_, _}} = Definition
-                                               <- Arrived]) of
+made(Unit, Arrived, Declared, Foreigns, Env) ->
+    ByPosition = binding_references(Arrived),
+    Compiled = [compiled_definition(Definition, ByPosition) || Definition <- Arrived],
+    {Called, AbsentForeign, Unlinked} = called_foreign(Compiled, Declared, Foreigns),
+    ForeignFunctions = [foreign_function(Foreign) || Foreign <- Foreigns] ++ Called,
+    case linked(Unit, Compiled, ForeignFunctions, AbsentForeign, Env) of
+        {ok, Link, Others, Lacked} ->
+            Named = #{Hash => QualifiedName
+                      || {binding, QualifiedName, Hash} <- maps:values(ByPosition)},
+            {Reaches, Reads} = read_places(ern_canonical:unit_reaches(Compiled, Others), Named,
+                                           Unlinked, Link, Unit),
+            {ok, #unit{namespace = [], name = Unit, definitions = Compiled,
+                       foreign_functions = ForeignFunctions,
+                       exported = [QualifiedName || #definition{kind = function,
+                                                                qualified_name = QualifiedName}
+                                                        <- Compiled],
+                       reaches = Reaches, link = Link, code = true, form_namespace = [],
+                       site_namespace = [], lacked = Lacked},
+             #recorded{definitions = Arrived, foreign = ForeignFunctions ++ Unlinked},
+             Reads};
         {error, _} = Error ->
-            Error;
-        {ok, ByPosition} ->
-            Compiled = [compiled_definition(Definition, ByPosition) || Definition <- Arrived],
-            {Called, Lacking, LackedDeclarations} =
-                called_foreign(Compiled, Declared, Foreigns),
-            ForeignFunctions = [foreign_function(Foreign) || Foreign <- Foreigns] ++ Called,
-            case linked(Unit, Compiled, ForeignFunctions, {Bindings, Lacking}, Env) of
-                {ok, Link, Others, Lacked} ->
-                    {Reaches, Reads} =
-                        read_places(ern_canonical:unit_reaches(Compiled, Others), Link, Unit),
-                    {ok, #unit{namespace = [], name = Unit, definitions = Compiled,
-                               foreign_functions = ForeignFunctions,
-                               exported = [QualifiedName || #definition{kind = function,
-                                                                        qualified_name =
-                                                                            QualifiedName}
-                                                                <- Compiled],
-                               reaches = Reaches,
-                               link = Link, code = true, form_namespace = [],
-                               site_namespace = [], lacked = Lacked},
-                     #recorded{definitions = Arrived,
-                               foreign = ForeignFunctions ++ LackedDeclarations},
-                     Reads};
-                {error, _} = Error ->
-                    Error
-            end
+            Error
     end.
 
 %% Report §8.7, §12.7: where the unit's functions read the bindings of their
-%% reaches. A binding is read at a place: a unit, asked for the value with
-%% the units its code calls; `constant`, a value the reading code holds; or
-%% `lacked`, a function of the arrival's own that faults.
+%% reaches, and how they call the foreign functions of them. A binding is
+%% read at a place: a unit, asked for the value with the units its code
+%% calls; `constant`, a value the reading code holds; or `lacked`, a
+%% function of the arrival's own that faults. A foreign declaration's call is
+%% `linked`, or goes to a fault, for which the declaration itself stands,
+%% #foreign_function{}.
 %%
 %% The reach of a function of another unit, each binding with each place it
-%% is read (ern_code:reads()): for a unit an exchange made, the places that
-%% unit's own link gave, so that no walk goes through an arrival, and for
-%% any other the unit itself.
+%% is read and each foreign declaration with its call (ern_code:reads()):
+%% for a unit an exchange made, those that unit's own link gave, so that no
+%% walk goes through an arrival, and for any other the unit itself.
 placed_reach(#held_function{unit = Unit, reach = {Bindings, Foreigns}, reads = whole}) ->
-    {[{Binding, Unit} || Binding <- Bindings], Foreigns};
-placed_reach(#held_function{reach = {Bindings, Foreigns}, reads = Reads}) ->
-    {lists:usort([{Binding, Place} || {Binding, Units} <- lists:zip(Bindings, Reads),
+    {[{Binding, Unit} || Binding <- Bindings], [{Name, linked} || Name <- Foreigns]};
+placed_reach(#held_function{reach = {Bindings, Foreigns}, reads = {Places, Unlinked}}) ->
+    {lists:usort([{Binding, Place} || {Binding, Units} <- lists:zip(Bindings, Places),
                                       Place <- case Units of
                                                    [] -> [constant];
                                                    _ -> Units
                                                end]),
-     Foreigns}.
+     lists:usort([{Name, unlinked(Name, Unlinked)} || Name <- Foreigns])}.
+
+%% The declaration among Unlinked, those whose calls go to a fault, that
+%% Name names, or `linked` where none does.
+unlinked(Name, Unlinked) ->
+    case lists:keyfind(Name, #foreign_function.qualified_name, Unlinked) of
+        false -> linked;
+        Foreign -> Foreign
+    end.
 
 %% The reach of each function of the unit, and its reads (ern_code:reads()),
 %% from its Placed reach: a binding the unit's own code names, which is read
 %% where the link took it, among those that the functions of other units it
-%% calls read, each with its place.
-read_places(Placed, Link, Unit) ->
+%% calls read, each with its place; and so the foreign declarations, of which
+%% the unit's own code calls those of Unlinked at a fault. Named holds the
+%% name of each binding that arrived in its group, by its hash, as the forms
+%% name it (binding_references/1), which the group's reach names by its code
+%% frame's text.
+read_places(Placed, Named, Unlinked, Link, Unit) ->
     Read = maps:map(fun(_, {Bindings, Foreigns}) ->
-                        Places = lists:usort([with_place(Binding, Link, Unit)
+                        Places = lists:usort([with_place(Binding, Named, Link, Unit)
                                               || Binding <- Bindings]),
                         Reached = lists:usort([Binding || {Binding, _} <- Places]),
-                        {{Reached, Foreigns},
-                         [[Place || {Of, Place} <- Places, Of =:= Binding, Place =/= constant]
-                          || Binding <- Reached]}
+                        Calls = lists:usort([with_call(Foreign, Unlinked) || Foreign <- Foreigns]),
+                        {{Reached, lists:usort([Name || {Name, _} <- Calls])},
+                         {[[Place || {Of, Place} <- Places, Of =:= Binding, Place =/= constant]
+                           || Binding <- Reached],
+                          [Foreign || {_, #foreign_function{} = Foreign} <- Calls]}}
                     end, Placed),
     {maps:map(fun(_, {Reach, _}) -> Reach end, Read),
      maps:map(fun(_, {_, Reads}) -> Reads end, Read)}.
 
-%% A binding that arrived as a member of its group is named in the group's
-%% reach by its code frame's text, and is the binding the forms name.
-with_place({{_, _}, _} = WithPlace, _, _) ->
+with_call({_, _} = WithCall, _) -> WithCall;
+with_call(Name, Unlinked) -> {Name, unlinked(Name, Unlinked)}.
+
+with_place({{_, _}, _} = WithPlace, _, _, _) ->
     WithPlace;
-with_place({Name, Hash}, #link{functions = Functions}, Unit) ->
-    Binding = {[case Segment of
-                    _ when is_binary(Segment) -> binary_to_existing_atom(Segment);
-                    _ -> Segment
-                end || Segment <- Name], Hash},
-    {QualifiedName, _} = Binding,
+with_place({Name, Hash}, Named, #link{functions = Functions}, Unit) ->
+    QualifiedName = maps:get(Hash, Named, Name),
+    Binding = {QualifiedName, Hash},
     {Binding, case Functions of
                   #{{binding, QualifiedName, Hash} := #linked{term = {term, _}}} -> constant;
                   #{{binding, QualifiedName, Hash} := #linked{unit = Unit}} -> lacked;
@@ -274,18 +280,13 @@ absent_read(Spawned, #unit{name = Unit, definitions = Definitions, reaches = Rea
 
 %% Report Appendix H, §8.7, §12.7: each binding that crossed as a member of its
 %% group, by its group and its position, as the reference that names it by
-%% its identity, its qualified name with its hash, which the node holds
-%% with its value, so its atoms are here.
-binding_references(Bindings) ->
-    try
-        {ok, maps:from_list([{{GroupHash, Position},
-                              {binding, [binary_to_existing_atom(Segment) || Segment <- Name],
-                               Hash}}
-                             || #definition{qualified_name = Name, hash = Hash,
-                                            group = {GroupHash, Position}} <- Bindings])}
-    catch
-        error:badarg -> reason(["it names a binding this node does not hold"])
-    end.
+%% its identity, its qualified name with its hash. A binding beyond the
+%% spawned function's reach may be one this node holds nowhere, whose name it
+%% may have no atoms of (held/1).
+binding_references(Arrived) ->
+    #{{GroupHash, Position} => {binding, [held(Segment) || Segment <- Name], Hash}
+      || #definition{kind = binding, qualified_name = Name, hash = Hash,
+                     group = {GroupHash, Position}} <- Arrived}.
 
 %% A definition as the back end compiles it, by the name its code frame
 %% gave it, the members of its group that are bindings named by their
@@ -314,18 +315,21 @@ in_group(Term, _, _) ->
 %% module and function are here; and, where they are not, what this node
 %% lacks, as a spawn whose reach named it would be answered (ern_peer), by
 %% the reference the forms make, which the link takes to a function that
-%% faults naming it, and the declaration as the unit records it, so that
-%% the node names its module where a later spawn's reach names it and ships
-%% it onward as its own (ern_code:declared/2), the module and the function
-%% each an atom of the node's where one is, and text where none is, the
-%% node never making an atom of a peer's name.
+%% faults naming it, and the declaration as the unit records it.
+%%
+%% By that declaration the node names its module where a later spawn's reach
+%% names it, finds that the host's function has come since
+%% (ern_code:unlinked/1), and ships it onward as its own
+%% (ern_code:declared/2). Its module and its function are each an atom of the
+%% node's where one is, and text where none is, the node never making an
+%% atom of a peer's name.
 called_foreign(Compiled, Declared, Foreigns) ->
     Reached = [Name || #foreign_function{qualified_name = Name} <- Foreigns],
     Calls = lists:ukeysort(1, [{ern_namespace:text_segments(QualifiedName), Reference}
                                || {foreign, QualifiedName, _} = Reference
                                       <- ern_compile:references(definition_forms(Compiled))]),
     lists:foldr(fun({Name, {foreign, QualifiedName, Scheme} = Reference},
-                    {Called, Lacking, Recorded}) ->
+                    {Called, AbsentForeign, Unlinked}) ->
                         #foreign_function{host_module = HostModule,
                                           host_function = HostFunction} = Given =
                             lists:keyfind(Name, #foreign_function.qualified_name, Declared),
@@ -338,13 +342,14 @@ called_foreign(Compiled, Declared, Foreigns) ->
                                     host_function = binary_to_existing_atom(HostFunction),
                                     export = true}
                                   | Called],
-                                 Lacking, Recorded};
+                                 AbsentForeign, Unlinked};
                             Lack ->
-                                {Called, Lacking#{Reference => ern_peer:lacked_text(Lack, here)},
+                                {Called,
+                                 AbsentForeign#{Reference => ern_peer:lacked_text(Lack, here)},
                                  [Declaration#foreign_function{qualified_name = QualifiedName,
                                                                host_module = held(HostModule),
                                                                host_function = held(HostFunction)}
-                                  | Recorded]}
+                                  | Unlinked]}
                         end
                 end, {[], #{}, []},
                 [Call || {Name, _} = Call <- Calls, not lists:member(Name, Reached)]).
@@ -384,13 +389,14 @@ foreign_function(#foreign_function{qualified_name = Name, host_module = HostModu
 %% it is, as the code table and the prelude's environment know it; and the
 %% reach of each definition of another unit its forms reference by hash,
 %% which its own reaches take in. What the forms name that this node
-%% lacks, a binding it holds in no unit or a foreign function Lacking
-%% holds, is taken to a function of the unit's own that faults naming it,
-%% each of the unit's lacked functions {Function, Arity, Text}, which no
-%% process reaches, since a spawn whose reach names it is answered
+%% lacks, a binding it holds in no unit or a foreign function that
+%% AbsentForeign holds by its reference, with the text of what is lacked
+%% (called_foreign/3), is taken to a function of the unit's own that faults
+%% naming it, each of the unit's lacked functions {Function, Arity, Text},
+%% which no process reaches, since a spawn whose reach names it is answered
 %% `NotLoaded` first. Any other reference that links to nothing is the
 %% reason the reach cannot be taken.
-linked(Unit, Compiled, ForeignFunctions, Reach, Env) ->
+linked(Unit, Compiled, ForeignFunctions, AbsentForeign, Env) ->
     Hashes = maps:from_keys([Hash || #definition{hash = Hash} <- Compiled], true),
     Foreign = [QualifiedName || #foreign_function{qualified_name = QualifiedName}
                                     <- ForeignFunctions],
@@ -415,7 +421,7 @@ linked(Unit, Compiled, ForeignFunctions, Reach, Env) ->
                                          end, External),
     try
         #linking{functions = Linked, types = TypeReferences} = First =
-            lists:foldl(fun(Reference, Acc) -> external(Reference, Acc, Reach, Env) end,
+            lists:foldl(fun(Reference, Acc) -> external(Reference, Acc, AbsentForeign, Env) end,
                         #linking{}, Direct),
         Types = types(TypeReferences, #{}, {Hashes, #{}}, Env),
         Constants = ern_emitter:ground_terms(
@@ -427,7 +433,7 @@ linked(Unit, Compiled, ForeignFunctions, Reach, Env) ->
             lists:foldl(fun({binding, _, Hash} = Reference, Acc) ->
                             case is_map_key(maps:get(Hash, Arrived), Constants) of
                                 true -> Acc;
-                                false -> external(Reference, Acc, Reach, Env)
+                                false -> external(Reference, Acc, AbsentForeign, Env)
                             end
                         end, First, Deferred),
         {Faulting, Lacked} = lacked(Unit, lists:reverse(Lacking)),
@@ -460,8 +466,8 @@ own(_, _, _) -> false.
 %% reach among its others, and what the node lacks beyond the reach among
 %% its lacking.
 external({hash, Hash} = Reference,
-         #linking{functions = Functions, others = Others, types = Types} = Linking, _Reach,
-         _Env) ->
+         #linking{functions = Functions, others = Others, types = Types} = Linking,
+         _AbsentForeign, _Env) ->
     case ern_code:linkable(Hash) of
         {type, _} ->
             Linking#linking{others = Others#{Hash => {[], []}}, types = [Reference | Types]};
@@ -476,7 +482,7 @@ external({hash, Hash} = Reference,
                               binary:encode_hex(Hash, lowercase)]})
     end;
 external({binding, QualifiedName, Hash} = Reference,
-         #linking{functions = Functions, lacking = Lacking} = Linking, _Reach, _Env) ->
+         #linking{functions = Functions, lacking = Lacking} = Linking, _AbsentForeign, _Env) ->
     case binding_held(Reference) of
         {Unit, Getter, Term} ->
             %% report §11.1: a ground binding's read is its value
@@ -493,7 +499,7 @@ external({binding, QualifiedName, Hash} = Reference,
                                        | Lacking]}
     end;
 external({named, QualifiedName} = Reference,
-         #linking{functions = Functions, types = Types} = Linking, _Reach, Env) ->
+         #linking{functions = Functions, types = Types} = Linking, _AbsentForeign, Env) ->
     case ern_typecheck:described_type(QualifiedName, Env) of
         undefined ->
             case ern_compile:named(Reference, Env) of
@@ -512,8 +518,8 @@ external({named, QualifiedName} = Reference,
             Linking#linking{types = [Reference | Types]}
     end;
 external({foreign, QualifiedName, Scheme} = Reference, #linking{lacking = Lacking} = Linking,
-         {_, Lacked}, _Env) ->
-    case Lacked of
+         AbsentForeign, _Env) ->
+    case AbsentForeign of
         #{Reference := Text} ->
             Linking#linking{lacking = [#lacked{reference = Reference,
                                                arity = ern_canonical:scheme_arity(Scheme),

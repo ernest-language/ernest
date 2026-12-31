@@ -32,7 +32,7 @@ A unit is a compiled module of the host's that holds definitions: one per source
 
 A node's code table is kept for the host's life by a holder of its own (`ern_code`), and is read from each unit's `'$code'/0` as the unit loads. A node's start loads the shell's units of its build of `ern`, its load path's and the standard library's (§8.7, §11.2). The table maps:
 
-- each function's hash to its unit, function, arity and reach, and, in an arrival, to where its code reads each binding of the reach;
+- each function's hash to its unit, function, arity and reach, and, in an arrival, to where its code reads each binding of the reach and which foreign declarations of it were linked to a fault;
 - each lambda or local function a spawn may start to its entry, the function of its unit that runs it over its captures;
 - each type's hash to its unit;
 - each binding by its identity to the key its value is kept under, and by its hash to the unit that holds its form, which the exchange ships for a lambda written in it;
@@ -56,7 +56,7 @@ Such units pile up on a node, so the row keeps each definition's form and its fo
 
 The runner reads and checks a unit's interface chunk as it loads the unit. The chunk is kept in a row of the unit's own from the load, and so is the unit's documentation (`ern_code:load/4`, `chunk/1`, `documented/1`). So what reads a running module's interface or its documentation reads the code the node runs, and never a file a build wrote again or took away. A shell's view of its node's modules, a reload's dependencies, `:doc` and the doc examples `ern test` runs read them so (the log's *The Claims, the README and the Tour*). The runner reads no unit of the shell's, so none has those rows, and none is in a session's scope.
 
-A unit loaded again with other code replaces its rows. A definition another unit's code may reach by its hash is *linkable*: a type, or a function its unit exports. A definition a peer holds in no unit that exports its function must be sent to the peer, as if the peer lacked it (`ern_code:linkable/1`). So must a function that arrivals alone export, where none of them reads a value for every binding of its reach.
+A unit loaded again with other code replaces its rows. A definition another unit's code may reach by its hash is *linkable*: a type, or a function its unit exports. A definition a peer holds in no unit that exports its function must be sent to the peer, as if the peer lacked it (`ern_code:linkable/1`). So must a function that arrivals alone export, where in none of them its reach is linked as the node now has it. That is where its code reads no value for a binding of its reach, or was linked without a host's function that the node has got since (`reach_is_linked/1`).
 
 Whether a function's bindings have their values is asked where its code reads them (`ern_code:absent_read/1`). The code of a build's, a load's or a session's unit calls one version of each module. So the unit is asked as a whole, through every unit its code calls. An arrival is linked one definition at a time, and may call two versions of a module. So each of its functions is asked on its own, as *Arrivals* says.
 
@@ -122,6 +122,8 @@ The link is made once, for the node's life. As it is made, each function of the 
 
 A constant needs no unit, and a binding the node lacked has none that will do. The spawned function's bindings are asked through this record before the host compiles the arrival, and again as each spawn starts.
 
+Each function of the arrival records too each foreign declaration of its reach that was linked to a fault, in the arrival's own code or in that of another arrival it calls. By those the node says what it lacks, and finds that a host's module has come since.
+
 What the standard library and the prelude declare is linked by its name, as the build links them, from the prelude's environment. That environment is built at the host's first need of it, a session's, an arrival's or a load's from forms. It is kept for the node's life, about 370 KB (the log's *The Report for Code with a Spawn*). A name that environment does not describe is a program's foreign type, and is linked as one (§12.7, Appendix H).
 
 Units are off the host's code path, loaded whole by the runtime at an arrival or a load and never by the host's autoload. So no name is ever resolved by the host at a call.
@@ -186,6 +188,6 @@ A module of twenty functions, each with a lambda, and a binding, which `Code.loa
 
 ## What it does not do
 
-It sends no compiled code, only forms, so that a node compiles what it runs and a mismatch of hash is caught before anything is loaded. It unloads no unit of a load, an arrival or a version while a node runs, so a version a process still runs is never taken from under it (§6.10, §11.2). The cost, a node that grows with its versions, is said and counted. A node sent code without end holds each definition once, in the unit of the exchange that brought it. So it grows with the exchanges that bring it distinct definitions and the definitions they bring, not with its spawns or its time.
+It sends no compiled code, only forms, so that a node compiles what it runs and a mismatch of hash is caught before anything is loaded. It unloads no unit of a load, an arrival or a version while a node runs, so a version a process still runs is never taken from under it (§6.10, §11.2). The cost, a node that grows with its versions, is said and counted. A node sent code without end holds each definition once, in the unit of the exchange that brought it. One that is lacked again and linked anew is held in a second unit too, once for each load or host's module that mends it (§12.7). So a node grows with the exchanges that bring it distinct definitions, the definitions they bring and what is linked anew, not with its spawns or its time.
 
 It initializes nothing because a peer asked, neither the shell a node holds from its start nor the shell's code an attach of another build brings. It looks nothing up by name across nodes, and keeps no table of which node holds which definition. A node knows what it holds and asks for what it lacks, and the spawner's node answers from what it holds. So there is no store to keep consistent and no name to translate between builds (the log's *The Report Rewritten for MVP 3.1*).

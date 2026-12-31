@@ -519,7 +519,7 @@ file_named(Path) ->
 %% reads: where the host cannot reach it or it is no regular file, the
 %% file's name and Io.errorText of what Fs answers for the path, `ca.pem:
 %% the wrong kind of file` for a directory among them (file_error/2).
-regular_file(Path) ->
+authorities_file(Path) ->
     case file_named(Path) of
         {ok, File} -> regular(File);
         Error -> Error
@@ -685,15 +685,14 @@ verification('Unverified', _) ->
 %% Report Appendix E.18, E.17: the file of a check's certificates, found a
 %% regular file, and read: one the host's decoder raises on, or from which
 %% no certificate decodes, is refused, `ca.pem: no certificate`, as
-%% listenTls refuses a certificate's file that does not decode or holds
-%% none (certificates/1), and never with the raise, which may hold a key
-%% the file holds. The host decodes the whole file as it
-%% connects, where it does not hold it already, so the whole file is
-%% decoded here, before the dial; of its certificates the first that
-%% decodes is enough, so that a check over the host's whole list of
-%% authorities decodes one of them.
+%% listenTls refuses a certificate's file that does not decode or holds none
+%% (certificates/1), and never with the raise, which may hold a key the file
+%% holds. The host decodes the whole file as it connects, where it does not
+%% hold it already, so the whole file is decoded here, before the dial; of
+%% its certificates the first that decodes is enough, so that a check over
+%% the host's whole list of authorities decodes one of them.
 authorities(Path) ->
-    case regular_file(Path) of
+    case authorities_file(Path) of
         {ok, File} ->
             case contents(File) of
                 {ok, Pem} ->
@@ -2241,7 +2240,7 @@ is_lax_address(Text) ->
 %% ssl answers of its own, a file it cannot read, an option it refuses or
 %% an alert, in its words. A CA file the host cannot read or refuses is
 %% read from the option the host names, since its words for it are the
-%% term (refused_file/2, docs/otp_bugs.md, 9). An alert's words end in a
+%% term (authorities_refused/2, docs/otp_bugs.md, 9). An alert's words end in a
 %% line feed, which ends the host's report of it and no part of the reason,
 %% so the white space that ends ssl's text is left out; a line feed within
 %% it, `Bad Certificate\n selfsigned_peer`, is one space with the white
@@ -2256,7 +2255,7 @@ io_error(_, etimedout) -> 'Timeout';
 io_error(gen_tcp, Error) -> ern_io:start_error(Error, fun inet:format_error/1);
 io_error(ssl, Error) when is_atom(Error) -> ern_io:start_error(Error, fun inet:format_error/1);
 io_error(ssl, {options, {cacertfile, File, Reason}}) ->
-    refused_file(file_name(File), Reason);
+    authorities_refused(authorities_name(File), Reason);
 io_error(ssl, Error) ->
     try ssl:format_error(Error) of
         Text -> {'Other', ern_io:folded(unicode:characters_to_binary(string:trim(Text, trailing)))}
@@ -2265,28 +2264,28 @@ io_error(ssl, Error) ->
     end.
 
 %% Report Appendix E.1, E.18: a CA file's failure as the host names it at a
-%% connect, which is what `listenTls` answers for such a file. The host
-%% reads the file again after the dial, where it does not hold it already,
-%% so a file rewritten between authorities/1's read and the host's answers
-%% as authorities/1 answers it: for one the host could not read, by its
-%% code, what Fs answers for the path (unread/2), and for one it could not
-%% decode `no certificate`, never the host's reason, which may hold a key
-%% the file holds.
-refused_file(File, {error, Code}) when is_atom(Code) ->
-    unread(File, Code);
-refused_file(File, _) ->
+%% connect. The host reads the file again after the dial, where it does not
+%% hold it already, so a file rewritten between authorities/1's read and
+%% the host's answers as authorities/1 answers it: for one the host could
+%% not read, by its code, what Fs answers for the path
+%% (authorities_unread/2), and for one it could not decode `no
+%% certificate`, never the host's reason, which may hold a key the file
+%% holds.
+authorities_refused(File, {error, Code}) when is_atom(Code) ->
+    authorities_unread(File, Code);
+authorities_refused(File, _) ->
     file_other(File, "no certificate").
 
-%% Report Appendix E.18: the name of a file the host names, which it gives
-%% as the bytes of the name in the encoding of the host's file names, read
-%% back as the name's characters, as listenTls writes the name.
-file_name(File) ->
+%% Report Appendix E.18: the name of the CA file the host names, which it
+%% gives as the bytes of the name in the encoding of the host's file names,
+%% read back as the name's characters, as authorities/1 writes the name.
+authorities_name(File) ->
     unicode:characters_to_list(list_to_binary(File), file:native_name_encoding()).
 
 %% Report Appendix E.18: what is answered for a CA file the host could not
 %% read for Code: what Fs answers for the path where it is no regular
 %% file the host can reach (regular/1), and else for Code.
-unread(File, Code) ->
+authorities_unread(File, Code) ->
     case regular(File) of
         {ok, _} -> file_error(File, Code);
         {error, Error} -> Error

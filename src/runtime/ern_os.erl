@@ -117,19 +117,19 @@ site(pipes) -> <<"Os.start">>;
 site({terminal, _}) -> <<"Os.startTerminal">>.
 
 %% Command is `Command(program, arguments, input, environment,
-%% workingDirectory)`, its fields in their declared order (report §3.5),
-%% its environment `Inherited(variables)` or `Only(variables)`, and Kind
-%% `pipes`, or `{terminal, Size}` with Size `Terminal.Size(rows,
-%% columns)`. Report Appendix E.23: what the host cannot take, and a count
-%% of rows or columns it cannot take, are `Left(Invalid(text))`, the first
-%% of them named (refusals/5). Report §12.5,
-%% §12, Appendix E.1: a host that holds as many ports as its limit, or as
-%% many files or processes as the operating system's, refuses the helper's,
-%% and the start answers `Left(AtLimit(text))` (ern_io:start_error/2); any
-%% other failure to open the helper is the helper's. Report §7.4, §12.5:
-%% the program's writer is made with the helper's port, and where the
-%% host's table of processes is full, the start answers as one whose
-%% process cannot be made, the port closed.
+%% workingDirectory)`, its fields in their declared order (report §3.5), its
+%% environment `Inherited(variables)` or `Only(variables)`, and Kind
+%% `pipes`, or `{terminal, Size}` with Size `Terminal.Size(rows, columns)`.
+%% Report Appendix E.23: what the host cannot take, and a count of rows or
+%% columns it cannot take, are `Left(Invalid(text))`, the first of them
+%% named (refusals/5). Report §12.5, §12, Appendix E.1: a host that holds as
+%% many ports as its limit, or as many files or processes as the operating
+%% system's, refuses the helper's, and the start answers
+%% `Left(AtLimit(text))` (ern_io:start_error/2); any other failure to open
+%% the helper is the helper's. Report §7.4, §12.5: the program's writer is
+%% made with the helper's port, and where the host's table of processes is
+%% full, the start answers as one whose process cannot be made, the port
+%% closed.
 start({'Command', Program, Arguments, Input, Environment, {'Path', Directory}}, Kind, Owner,
       Reply) ->
     {_, Variables} = Environment,

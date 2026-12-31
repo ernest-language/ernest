@@ -402,11 +402,11 @@ arrived(Ref, #exchange{lacked = Lacked, arrived = Arrived} = Exchange, Members, 
 %% spawn it cannot start, `AtLimit("error:system_limit")`, and nothing is
 %% said, as the gateway's worker says nothing of one.
 completed(Ref, #exchange{identity = Identity, waiting = Waiting, arrived = Arrived,
-                         reach = {_, Bindings, Foreigns}}, State) ->
+                         reach = {_, _, Foreigns}}, State) ->
     Members = lists:append(lists:reverse(Arrived)),
     {Received, State1} = received(Identity, [Definition || {Definition, _} <- Members],
                                   lists:append([Calls || {_, Calls} <- Members]),
-                                  {Bindings, Foreigns}, State),
+                                  Foreigns, State),
     case Received of
         ok ->
             lists:foreach(fun started/1, Waiting);
@@ -422,21 +422,21 @@ completed(Ref, #exchange{identity = Identity, waiting = Waiting, arrived = Arriv
     ended(Ref, State1).
 
 %% Report §12.7, §11.2: the definitions that arrived, dependencies first,
-%% with the foreign declarations their code frames say they call, and the
-%% spawned function's reach, its bindings and its foreign declarations,
-%% made one unit under the pool's next name and loaded (ern_arrival);
-%% nothing where none arrived and the node now holds the identity, another
-%% exchange having brought it, a foreign function's declaration among them.
-received(Identity, Arrived, Declared, Reach, State) ->
+%% with the foreign declarations their code frames say they call, and those
+%% of the spawned function's reach, made one unit under the pool's next name
+%% and loaded (ern_arrival); nothing where none arrived and the node now
+%% holds the identity, another exchange having brought it, a foreign
+%% function's declaration among them.
+received(Identity, Arrived, Declared, Foreigns, State) ->
     Spawned = ern_peer:key(Identity),
     case Arrived =:= [] andalso ern_code:spawnable(Spawned) =/= none of
         true -> {ok, State};
-        false -> unit_received(Spawned, Arrived, Declared, Reach, State)
+        false -> unit_received(Spawned, Arrived, Declared, Foreigns, State)
     end.
 
-unit_received(Spawned, Arrived, Declared, Reach, #state{next = Next} = State) ->
+unit_received(Spawned, Arrived, Declared, Foreigns, #state{next = Next} = State) ->
     {Unit, Taken} = ern_arrival:name(Next),
-    case ern_arrival:received(Unit, Spawned, Arrived, Declared, Reach,
+    case ern_arrival:received(Unit, Spawned, Arrived, Declared, Foreigns,
                               ern_typecheck:held_prelude_env()) of
         ok -> {ok, State#state{next = Taken}};
         Failed -> {Failed, State}

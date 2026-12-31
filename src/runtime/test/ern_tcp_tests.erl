@@ -4811,9 +4811,10 @@ tls_shakes_hands_after_its_listener_has_closed_test() ->
 %% no process of the runtime's behind the listener or the socket, the
 %% listener's, the socket's or its writer's, holds the key or the text of
 %% its file: none references a binary of the size of the key, an RSA key.
-%% Each process has a heap with room, so that it is not collected for want
-%% of it. Written with the code; before it the host's ssl read the files,
-%% and no process of the runtime's held them
+%% The socket only reads, since a write collects its writer too. Each
+%% process has a heap with room, so that it is not collected for want of
+%% it. Written with the code; before it the host's ssl read the files, and
+%% no process of the runtime's held them
 tls_keeps_no_key_test() ->
     [{ec, [Ec | _]}, {rsa, [{Certificate, Key} | _]} | _] = pairs(),
     {Served, _} = Files = copied(filename:dirname(Key), "kept", {Certificate, Key}),
@@ -4828,16 +4829,18 @@ tls_keeps_no_key_test() ->
                Freed = fun() ->
                            EntryProcess = self(),
                            Client = spawn(fun() ->
-                                              _ = connect_tls(<<"127.0.0.1">>, Port,
-                                                              'Unverified', 5000),
+                                              [_ = write(Far, <<"x">>)
+                                               || {'Right', Far} <- [connect_tls(<<"127.0.0.1">>,
+                                                                                 Port, 'Unverified',
+                                                                                 5000)]],
                                               EntryProcess ! connected,
-                                              receive written -> ok end
+                                              receive read -> ok end
                                           end),
                            {'Right', Socket} = accept(Listener, 5000),
-                           Written = write(Socket, <<"x">>),
-                           receive connected -> Client ! written end,
+                           Read = read(Socket, 5000),
+                           receive connected -> Client ! read end,
                            SocketPid = ern_rt:process_of(Socket),
-                           {ern_helpers:side(Written),
+                           {ern_helpers:side(Read),
                             [ern_waits:freed(Pid, byte_size(KeyDer))
                              || Pid <- [ern_rt:process_of(Listener), SocketPid,
                                         writer_of(SocketPid)]]}
@@ -4849,6 +4852,71 @@ tls_keeps_no_key_test() ->
            end)
          end),
     ?assertEqual([{'Right', [ok, ok, ok]}, {'Left', [ok, ok, ok]}], ern_waits:wait(freed)).
+
+%% report Appendix E.18, E.17: a handshake's certificate and key are read in
+%% one process that is not the socket's writer, which the socket's end
+%% kills whenever it comes, so that the kill leaves no file open. Written
+%% after the code
+tls_reads_its_files_apart_test() ->
+    #{self_signed := Files} = pki(),
+    Self = self(),
+    {module, _} = code:ensure_loaded(ern_fs_open),
+    ok = quietly(
+           fun() ->
+               {'Right', Listener} = listen_tls(0, Files),
+               1 = erlang:trace_pattern({ern_fs_open, opened, 3}, true, [local]),
+               _ = erlang:trace(new_processes, true, [call]),
+               {'Right', Port} = port(Listener),
+               EntryProcess = self(),
+               _ = spawn(fun() ->
+                             _ = connect_tls(<<"127.0.0.1">>, Port, 'Unverified', 5000),
+                             EntryProcess ! connected
+                         end),
+               {'Right', Socket} = accept(Listener, 5000),
+               receive connected -> ok end,
+               [First, Second] = [receive {trace, Pid, call, _} -> Pid end || _ <- [1, 2]],
+               _ = erlang:trace(new_processes, false, [call]),
+               1 = erlang:trace_pattern({ern_fs_open, opened, 3}, false, [local]),
+               Self ! {apart, {First =:= Second,
+                               First =:= writer_of(ern_rt:process_of(Socket))}}
+           end),
+    ?assertEqual({true, false}, ern_waits:wait(apart)).
+
+%% report Appendix E.18: a handshake whose process on the host ends by no
+%% end of its own fails as one the far end closes: the read answers
+%% `Left(Closed)` and the socket lives on, where the host's reason, which
+%% may hold the key, would end it. The client connects over TCP alone, and
+%% the host's process, which the writer waits on, is killed. Written after
+%% the code
+tls_handshake_whose_host_process_ends_test() ->
+    #{self_signed := Files} = pki(),
+    Self = self(),
+    ok = quietly(
+           fun() ->
+               {'Right', Listener} = listen_tls(0, Files),
+               {'Right', Port} = port(Listener),
+               %% a wait in the host's code, the deadlock detector's foreign code
+               {ok, Client} = gen_tcp:connect("127.0.0.1", Port, [binary, {active, false}]),
+               {'Right', Socket} = accept(Listener, 5000),
+               SocketPid = ern_rt:process_of(Socket),
+               Writer = writer_of(SocketPid),
+               ok = ern_waits:until(Writer, fun(Status) ->
+                                                Status =:= waiting andalso shaking(Writer) =/= []
+                                            end),
+               [HostProcess] = shaking(Writer),
+               exit(HostProcess, kill),
+               Read = read(Socket, 5000),
+               Self ! {read, {Read, erlang:is_process_alive(SocketPid)}},
+               ok = gen_tcp:close(Client)
+           end),
+    ?assertEqual({{'Left', 'Closed'}, true}, ern_waits:wait(read)).
+
+%% The host's process of the connection whose handshake Writer waits on.
+shaking(Writer) ->
+    [Pid || {current_function, {gen, do_call, _}}
+                <- [erlang:process_info(Writer, current_function)],
+            {monitors, Monitors} <- [erlang:process_info(Writer, monitors)],
+            {process, Pid} <- Monitors].
 
 %% A listener over copies of Pair's files in Dir, named Name, which serves a
 %% client before Break breaks its certificate's file or its key's, as Which
@@ -4959,12 +5027,8 @@ unusable_key() ->
 %% has taken its handshake's failure: its writer, which shook hands, waits
 %% as one whose handshake failed (ern_tcp's handshake_failed/2), having
 %% told the socket's process first, whose mailbox is then empty.
-%%
-%% The writer is waited for first: the socket's process names it once it
-%% runs on its opener's go, which the accept's answer does not wait for.
 failure_taken(Socket) ->
     SocketPid = ern_rt:process_of(Socket),
-    ok = ern_waits:until(SocketPid, fun() -> writer_of(SocketPid) =/= undefined end),
     Writer = writer_of(SocketPid),
     ok = ern_waits:until(Writer, fun() ->
                                      erlang:process_info(Writer, current_function)
@@ -4975,9 +5039,14 @@ failure_taken(Socket) ->
                                        =:= {message_queue_len, 0}
                                end).
 
-%% The writer the socket's process SocketPid names, undefined until the
-%% process has run on its opener's go (ern_rt:writes_through/1).
+%% The writer the socket's process SocketPid names, waited for: the process
+%% names it as it runs on its opener's go (ern_rt:writes_through/1), which
+%% the answer of `accept` or of `connect` does not wait for.
 writer_of(SocketPid) ->
+    ok = ern_waits:until(SocketPid, fun() -> named_writer(SocketPid) =/= undefined end),
+    named_writer(SocketPid).
+
+named_writer(SocketPid) ->
     {_, Writer} = erlang:process_info(SocketPid, {dictionary, '$ern_writer'}),
     Writer.
 

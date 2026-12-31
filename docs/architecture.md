@@ -388,7 +388,7 @@ The code table's keys are:
 
 The module's header comment gives each row.
 
-- The table's lookups are `function/2`, `function_text/2`, `value_text/1`, `spawnable/1`, `holders/1`, `linkable/1`, `holder_with_value/1`, `holder/1`, `is_constant/1`, `grounded/1`, `forms/1`, `recorded/2`, `definitions/2`, `decoded/1`, `called/1`, `absent_binding/1,2`, `foreign/2`, `declared/1,2` and `present/1`. Where several units hold an identity, `answering/1` picks one (§8.7, §11.2).
+- The table's lookups are `function/2`, `function_text/2`, `value_text/1`, `spawnable/1`, `holders/1`, `linkable/1`, `holder_with_value/1`, `holder/1`, `is_constant/1`, `grounded/1`, `forms/1`, `recorded/2`, `definitions/2`, `decoded/1`, `called/1`, `absent_binding/1`, `absent_read/1`, `unlinked/1`, `foreign/2`, `declared/1,2` and `present/1`. Where several units hold an identity, `answering/1` picks one (§8.7, §11.2).
 - `running/1` is `Code.running` (E.28).
 - `is_free/1`, `is_held/2`, `fresh_unit/1`, `made_beside/3` and `placement/4` name and place a unit for the shell's load and `Code.load`. `binding_keys/1` gives the values a refused load erases.
 - The host's limits (§11.2) are `counts/0`, the sums `ern_code_sums` keeps (`summed/1`), and `nearing/0`. `ern_carrier:say_limits/0` says the lines at a run's start, at each arrival and `Code.load`, and at each load of the shell's.
@@ -400,7 +400,7 @@ The module's header comment gives each row.
 - The exchange (§12.7) is `ern_exchange`, registered on each node from its start, which keeps its exchanges in its own state and no table. It plays both parts, the spawner's node and the node asked, which its header comment gives.
 - Its frames are `reach_request`, `reach`, `lacks` and `code_frame`, passed to it by the gateway as they come. `ern_canonical:verified/2` verifies a code frame's forms.
 - `ern_peer:reach_lacked/2` and `ern_peer:foreign_lacked/1` find what a reach needs that the node lacks; `ern_peer:failed/4` gives every refusal, said through `ern_gateway:outcome/2`. A refusal crosses to the asker as data, the lack, not text (`ern_peer:lack()`); `ern_peer:lacked_text/2` writes it, `here` in the peer's own line and the peer's name in the asker's `NotLoaded`.
-- An arrival (§12.7, §11.2) is `ern_arrival:received/5`: a reach's definitions made one `#unit{}`, compiled by `ern_compile:compiled/2`, loaded off the code path, and put in the code table with what it records.
+- An arrival (§12.7, §11.2) is `ern_arrival:received/6`: a reach's definitions made one `#unit{}`, compiled by `ern_compile:compiled/2`, loaded off the code path, and put in the code table with what it records.
 - An arrival is named from the pool, `ern$N` (`ern_arrival:name/1`). A binding it names that the node holds is linked to its holder, with its value or not (`ern_code:holder/1`), and a program's foreign type as a foreign type (§12.7). What it names that the node lacks is linked to a lacked function, `'$lacked_K'` (`lacked/2`).
 
 ### The standard library

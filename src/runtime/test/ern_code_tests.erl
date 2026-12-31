@@ -11,6 +11,7 @@
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("checker/include/ern_canonical.hrl").
+-include_lib("emitter/include/ern_unit.hrl").
 -include_lib("runtime/include/ern_rt.hrl").
 
 %% A module compiled as the build compiles it, with its canonical forms and
@@ -604,7 +605,7 @@ version_with_the_values_answers_test() ->
 compiled(Namespace, Text, Interfaces, Units) ->
     compiled(Namespace, Text, Interfaces, Units, whole).
 
-%% The same, its functions reading the bindings of their reaches at Reads
+%% The same, its functions reading their reaches at Reads
 %% (ern_code:loaded/4), as those of a unit an exchange made do.
 compiled(Namespace, Text, Interfaces, Units, Reads) ->
     {ok, Declarations} = ern_parser:parse_string(Text),
@@ -676,11 +677,19 @@ reach_read_where_the_code_reads_test() ->
 %% exchange links (linkable/1) alike: `call` reads the binding through one
 %% greeter, and `both` through two, each of which must have the value; one
 %% whose reach names no binding, `plain`, is held throughout. spawnable/1
-%% answers each all the while, since the run's check refuses the spawn
+%% answers each all the while, since the run's check refuses the spawn.
+%%
+%% One linked without a host's function, `hosted`, is held while the node
+%% has no such module, and lacked once it has
 arrival_without_the_value_is_lacked_test() ->
     Namespace = ['Tablearrival'],
     Arrival = 'ern$900001',
     Second = 'ern@tablearrived$2',
+    HostModule = ern_code_tests_later,
+    Unlinked = #foreign_function{qualified_name = ['Tablearrival', only],
+                                 scheme = {scheme, [], {arrow, [], none, {applied, {named, ['Int']},
+                                                                          []}}, []},
+                                 host_module = HostModule, host_function = <<"only">>},
     Greet = "let greeting : String = if true then \"hello\" else \"bye\"\n"
             "export fn hello() : String = greeting\n",
     {First, Interface, _} = compiled(['Tablearrived'], Greet, [], #{}),
@@ -689,19 +698,23 @@ arrival_without_the_value_is_lacked_test() ->
         compiled(Namespace,
                  "export fn call() : String = Tablearrived.hello()\n"
                  "export fn both() : String = Tablearrived.hello() <> \"!\"\n"
-                 "export fn plain() : Int = 1\n",
+                 "export fn plain() : Int = 1\n"
+                 "export fn hosted() : Int = 2\n",
                  [Interface], #{Namespace => Arrival},
-                 #{Namespace ++ [call] => [[First]], Namespace ++ [both] => [[First, Second]],
-                   Namespace ++ [plain] => []}),
-    Hashes = [hash(Namespace ++ [Name], Definitions) || Name <- [call, both, plain]],
+                 #{Namespace ++ [call] => {[[First]], []},
+                   Namespace ++ [both] => {[[First, Second]], []}, Namespace ++ [plain] => {[], []},
+                   Namespace ++ [hosted] => {[], [Unlinked]}}),
+    Hashes = [hash(Namespace ++ [Name], Definitions) || Name <- [call, both, plain, hosted]],
     {Lacked, Held} = {{true, none, Arrival}, {false, Arrival, Arrival}},
     try
-        ?assertEqual([Lacked, Lacked, Held], asked_as_a_peer_asks(Hashes, [])),
-        ?assertEqual([Held, Lacked, Held], asked_as_a_peer_asks(Hashes, [First])),
-        ?assertEqual([Lacked, Lacked, Held], asked_as_a_peer_asks(Hashes, [Second])),
-        ?assertEqual([Held, Held, Held], asked_as_a_peer_asks(Hashes, [First, Second]))
+        ?assertEqual([Lacked, Lacked, Held, Held], asked_as_a_peer_asks(Hashes, [])),
+        ?assertEqual([Held, Lacked, Held, Held], asked_as_a_peer_asks(Hashes, [First])),
+        ?assertEqual([Lacked, Lacked, Held, Held], asked_as_a_peer_asks(Hashes, [Second])),
+        ?assertEqual([Held, Held, Held, Held], asked_as_a_peer_asks(Hashes, [First, Second])),
+        HostModule = ern_helpers:loaded(HostModule, ["only() -> 2."]),
+        ?assertEqual([Held, Held, Held, Lacked], asked_as_a_peer_asks(Hashes, [First, Second]))
     after
-        [ern_helpers:unloaded(Unit) || Unit <- [Arrival, First, Second]]
+        [ern_helpers:unloaded(Unit) || Unit <- [Arrival, First, Second, HostModule]]
     end.
 
 %% report §12.7, §11.1: a function whose value a unit an exchange made does
@@ -720,7 +733,7 @@ arrival_beside_a_build_test() ->
     {Arrival, _, _} = compiled(Namespace,
                                lists:flatten(string:replace(Text, "\nfn", "\nexport fn")), [],
                                #{Namespace => Arrival},
-                               #{Namespace ++ [Name] => [[Arrival]]
+                               #{Namespace ++ [Name] => {[[Arrival]], []}
                                  || Name <- [shown, hidden, calls]}),
     Hashes = [hash(Namespace ++ [Name], Definitions) || Name <- [shown, hidden]],
     try

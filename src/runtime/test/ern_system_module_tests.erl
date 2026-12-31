@@ -568,14 +568,16 @@ os_command_working_directory_test() ->
 %% answers BadFile, the directory and Io.errorText of the answer Fs gives for
 %% its path on one line, before the program is looked for: `no such file or
 %% directory` for no directory and for a path through a file, `the wrong
-%% kind of file` for a file. A variable whose name is empty or holds `=` or
-%% U+0000, or whose value holds U+0000, under either environment, and a
-%% directory that holds U+0000 answer Invalid, whose text names a variable's
-%% name by its place and its value by its name, and holds neither the name
-%% nor the value. A directory the program may
-%% not enter is not covered, since the superuser enters any. Written before
-%% the code, a regression test: the text wrote the answer's constructor,
-%% `build: NotFound`, and the answer was Other
+%% kind of file` for a file. A line feed in the directory is in the job's
+%% own escape (Appendix E.1).
+%%
+%% A variable whose name is empty or holds `=` or U+0000, or whose value
+%% holds U+0000, under either environment, and a directory that holds U+0000
+%% answer Invalid, whose text names a variable's name by its place and its
+%% value by its name, and holds neither the name nor the value. A directory
+%% the program may not enter is not covered, since the superuser enters any.
+%% Written before the code, a regression test: the text wrote the answer's
+%% constructor, `build: NotFound`, and the answer was Other
 os_command_refusals_test() ->
     Dir = ern_program:scratch(),
     ok = file:write_file(filename:join(Dir, "file"), <<>>),
@@ -586,6 +588,7 @@ os_command_refusals_test() ->
          "/none\")));\n"
          "    Io.println(ran(\"true\", [], Os.Inherited([]), Path(\"", Dir, "/file\")));\n"
          "    Io.println(ran(\"true\", [], Os.Inherited([]), Path(\"", Dir, "/file/x\")));\n"
+         "    Io.println(ran(\"true\", [], Os.Inherited([]), Path(\"", Dir, "/a\\nb\")));\n"
          "    Io.println(ran(\"true\", [], Os.Inherited([#(\"\", \"x\")]), Os.workingDirectory));\n"
          "    Io.println(ran(\"true\", [], Os.Only([#(\"C\", \"\"), #(\"A=B\", \"x\")]),\n"
          "        Os.workingDirectory));\n"
@@ -599,6 +602,8 @@ os_command_refusals_test() ->
     ?assertEqual(iolist_to_binary(["Io.BadFile(\"", Dir, "/none: no such file or directory\")\n"
                                    "Io.BadFile(\"", Dir, "/file: the wrong kind of file\")\n"
                                    "Io.BadFile(\"", Dir, "/file/x: no such file or directory\")\n"
+                                   "Io.BadFile(\"", Dir, "/a\\\\x0Ab: no such file or"
+                                   " directory\")\n"
                                    "Io.Invalid(\"the name of variable 1 is empty\")\n"
                                    "Io.Invalid(\"the name of variable 2 holds =\")\n"
                                    "Io.Invalid(\"the name of variable 1 holds U+0000\")\n"

@@ -99,12 +99,10 @@
 %% reach, as it crosses to the asking node, which writes its text naming
 %% the peer (lacked_text/2): a binding without its value, a host module
 %% that is not there, or that its host refused, a host function not in it,
-%% `seven/0`, a foreign declaration the node does not have, or a host
-%% module that was not there when the code that calls it arrived; Named
-%% the declaration's or the binding's qualified name, and each name as a
-%% line writes it.
--type lack() :: {binding, binary()} | {undeclared, binary()}
-              | {arrived_without, binary(), binary()} | host_lack().
+%% `seven/0`, or a foreign declaration the node does not have; Named the
+%% declaration's or the binding's qualified name, and each name as a line
+%% writes it.
+-type lack() :: {binding, binary()} | {undeclared, binary()} | host_lack().
 
 %% What a node lacks of the host's function a foreign declaration calls,
 %% the three of lack/0 that host_lacked/4 gives: its module, a module the
@@ -825,9 +823,8 @@ computed_here(#found{function = Function, held = Held} = Found, Alias, From, Sit
 %% function the reach's foreign declarations call: `{started, Pid}`, or what
 %% the peer is answered, with what the node says of it, where none starts,
 %% as spawned_here/5 and computed_here/4 say.
-started_here(Kind, #found{held = #held_function{unit = Unit, reach = {_, Foreigns}},
-                          identity = Identity}, Site, Asked) ->
-    case absent_host_function(Unit, Foreigns) of
+started_here(Kind, #found{held = Held, identity = Identity}, Site, Asked) ->
+    case absent_host_function(Held) of
         none ->
             case ern_rt:asked_of_run(Asked) of
                 {answered, Pid} when is_pid(Pid) -> {started, Pid};
@@ -842,14 +839,14 @@ started_here(Kind, #found{held = #held_function{unit = Unit, reach = {_, Foreign
 
 %% Report §12.7: a spawn or a compute refused for Lack: the exchange that
 %% links the function anew, where this node lacks it again
-%% (ern_code:is_lacked/1), and else
+%% (ern_code:is_lacked/1), and else the `NotLoaded` that carries what this
+%% node lacked, Lack, of which the spawner makes its text (lacking/1).
 %%
-%% Report §8.7, §12.5, §11.2: the `NotLoaded` that carries what this node
-%% lacked, Lack, of which the spawner makes its text (lacking/1); and what
-%% the gateway says of the spawn or the compute after `was not loaded:`,
-%% the same words with `here` (lacked_text/2), the site the caller's words
-%% as they came, read as UTF-8 as the frame arrived (frame/2), and written
-%% as they are, as a fault's line and the end's lines write a site.
+%% Report §8.7, §12.5, §11.2: beside it is what the gateway says of the spawn
+%% or the compute after `was not loaded:`, the same words with `here`
+%% (lacked_text/2), the site the caller's words as they came, read as UTF-8
+%% as the frame arrived (frame/2), and written as they are, as a fault's
+%% line and the end's lines write a site.
 not_loaded(Kind, Identity, Site, Lack) ->
     case ern_code:is_lacked(key(Identity)) of
         true -> {exchange, Identity, Lack};
@@ -886,9 +883,7 @@ lacked_words({function, Named, Module, Function}, Where) ->
 lacked_words({undeclared, Named}, here) ->
     ["this node does not have ", Named];
 lacked_words({undeclared, Named}, Peer) ->
-    ["the peer ", Peer, " does not have ", Named];
-lacked_words({arrived_without, Named, Module}, Where) ->
-    [called_module(Module, Named), "was not ", where(Where), " when its code arrived"].
+    ["the peer ", Peer, " does not have ", Named].
 
 where(here) -> "here";
 where(Peer) -> ["on the peer ", Peer].
@@ -899,8 +894,7 @@ where(Peer) -> ["on the peer ", Peer].
 -spec is_lack(term()) -> boolean().
 is_lack({Kind, Named}) when Kind =:= binding; Kind =:= undeclared ->
     is_text(Named);
-is_lack({Kind, Named, Module}) when Kind =:= module; Kind =:= refused;
-                                    Kind =:= arrived_without ->
+is_lack({Kind, Named, Module}) when Kind =:= module; Kind =:= refused ->
     is_text(Named) andalso is_text(Module);
 is_lack({function, Named, Module, Function}) ->
     is_text(Named) andalso is_text(Module) andalso is_text(Function);
@@ -965,14 +959,15 @@ reach_lacked(Bindings, Foreigns) ->
     end.
 
 %% Report §12.7: what this node lacks of a foreign declaration's
-%% implementation (host_lacked/4), or none. A unit an exchange makes asks
-%% it of each foreign function its definitions call beyond the reach
-%% (ern_arrival).
+%% implementation (host_lacked/4), or none, its names this node's atoms or
+%% a peer's text. A unit an exchange makes asks it of each foreign function
+%% its definitions call beyond the reach (ern_arrival), and the code table of
+%% each that an exchange linked to a fault (ern_code:is_lacked/1).
 -spec foreign_lacked(#foreign_function{}) -> host_lack() | none.
 foreign_lacked(#foreign_function{qualified_name = QualifiedName, scheme = Scheme,
                                  host_module = HostModule, host_function = HostFunction}) ->
-    host_lacked(HostModule, HostFunction, ern_canonical:scheme_arity(Scheme),
-                qualified_text(QualifiedName)).
+    host_lacked(ern_namespace:text_segment(HostModule), ern_namespace:text_segment(HostFunction),
+                ern_canonical:scheme_arity(Scheme), qualified_text(QualifiedName)).
 
 %% Report §8.7, §12.7: what this node lacks of the host's function a
 %% foreign declaration calls, Named the declaration's name as a line writes
@@ -1098,8 +1093,7 @@ unit_function(Identity, Captures) ->
     end.
 
 %% The key the code table holds an identity under (ern_code:spawnable/1).
--spec key(identity()) -> {hash, binary()} | {lambda, binary(), pos_integer()}
-                         | {foreign, [binary()]}.
+-spec key(identity()) -> ern_code:function_key().
 key({function, Hash}) -> {hash, Hash};
 key(Identity) -> Identity.
 
@@ -1108,34 +1102,26 @@ existing_atoms(Names) ->
     catch error:badarg -> none
     end.
 
-%% Report §8.7: the first foreign declaration of a reach whose host's
-%% function this node lacks, as what it lacked (host_lacked/4), or none:
-%% each found in the units the code of Unit, which runs the function,
-%% calls (ern_code:called/1), one whose call a unit an exchange made linked
-%% to a fault, the node lacking its module or its function as its code
-%% arrived, by the declaration that unit records (ern_code:declared/2),
-%% which names them.
-absent_host_function(_Unit, []) ->
+%% Report §8.7: the first foreign declaration of a function's reach whose
+%% host's function this node lacks, as what it lacked (host_lacked/4), or
+%% none: first those its code calls a fault for (ern_code:unlinked/1), and
+%% then each other as the units its unit's code calls hold it
+%% (ern_code:called/1).
+absent_host_function(#held_function{reach = {_, []}}) ->
     none;
-absent_host_function(Unit, QualifiedNames) ->
+absent_host_function(#held_function{unit = Unit, reach = {_, QualifiedNames}} = Held) ->
+    Unlinked = ern_code:unlinked(Held),
+    Linked = QualifiedNames -- [QualifiedName || #foreign_function{qualified_name = QualifiedName}
+                                                     <- Unlinked],
     Called = ern_code:called(Unit),
-    first_lacked([lacked_host_function(Called, QualifiedName) || QualifiedName <- QualifiedNames]).
+    first_lacked([linked_to_fault(Foreign) || Foreign <- Unlinked]
+                 ++ [lacked_host_function(Called, QualifiedName) || QualifiedName <- Linked]).
 
 lacked_host_function(Called, QualifiedName) ->
     Named = qualified_text(QualifiedName),
     case ern_code:foreign(Called, QualifiedName) of
         [] ->
-            case ern_code:declared(Called, QualifiedName) of
-                [{_, #foreign_function{host_module = HostModule,
-                                       host_function = HostFunction} = Declaration} | _] ->
-                    linked_to_fault(Declaration#foreign_function{
-                                      qualified_name = ern_namespace:text_segments(QualifiedName),
-                                      host_module = ern_namespace:text_segment(HostModule),
-                                      host_function = ern_namespace:text_segment(HostFunction)},
-                                    Named);
-                [] ->
-                    {undeclared, Named}
-            end;
+            {undeclared, Named};
         Implementations ->
             first_lacked([host_lacked(atom_to_binary(HostModule), atom_to_binary(HostFunction),
                                       Arity, Named)
@@ -1150,13 +1136,15 @@ first_lacked(Asked) ->
     end.
 
 %% Report §12.7: what this node lacks of a declaration whose call a unit an
-%% exchange made linked to a fault, as a spawn whose reach named it before
-%% the code arrived is told; and where the module and the function have
-%% come since, that they were not here when the code arrived, which the
-%% unit's code still calls the fault for.
-linked_to_fault(#foreign_function{host_module = HostModule} = Declaration, Named) ->
-    case foreign_lacked(Declaration) of
-        none -> {arrived_without, Named, host_name(HostModule)};
+%% exchange made linked to a fault. Where the host's function has come
+%% since, it is the module, which the unit was linked without: the node
+%% lacks the function again (ern_code:is_lacked/1), and an exchange links it
+%% anew in place of the refusal (not_loaded/4).
+linked_to_fault(#foreign_function{qualified_name = QualifiedName,
+                                  host_module = HostModule} = Foreign) ->
+    case foreign_lacked(Foreign) of
+        none -> {module, qualified_text(QualifiedName),
+                 host_name(ern_namespace:text_segment(HostModule))};
         Lack -> Lack
     end.
 

@@ -77,8 +77,8 @@
 %% its number (§11.1); arity: how many values it takes, a lambda's the
 %% values it captured; reach: the bindings and the foreign declarations it
 %% names, {[{QualifiedName, Hash}], [QualifiedName]} (ern_code:reach());
-%% reads: where its code reads each binding of its reach
-%% (ern_code:reads()).
+%% reads: where its code reads each binding of its reach, and the foreign
+%% declarations an exchange linked it without (ern_code:reads()).
 
 -record(restartable, {cause, alias, asks, taken = 0}).
 %% The process's outermost restarting function's (§6.9, §10, §12.9,

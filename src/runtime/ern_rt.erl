@@ -7003,12 +7003,11 @@ ended_from_outside(Site, ExitReason) ->
 %% Report Appendix E.28: whether the evaluator owns what a binding opened: a
 %% listener, a socket, a running program or an open file, each of which
 %% watches its owner from before its address is given out, and stops when it
-%% is given to another (Appendix E.17, E.18, E.23), a process it started with
-%% `Process.spawnOwned` (E.21), or a table it made that it still owns
-%% (Appendix D):
-%% what `Process.owned` and `Ets.ownedCount` answer of it (owned/1,
-%% owned_tables/1), but a running program whose program has exited and a
-%% socket whose connection has closed, which are spent (spent/1). What
+%% is given to another (Appendix E.17, E.18, E.23), a process it started
+%% with `Process.spawnOwned` (E.21), or a table it made that it still owns
+%% (Appendix D): what `Process.owned` and `Ets.ownedCount` answer of it
+%% (owned/1, owned_tables/1), but a running program whose program has exited
+%% and a socket whose connection has closed, which are spent (spent/1). What
 %% watches it and what it keeps are its own, and whom a watcher's row names
 %% its owner and what is spent the runtime's table says, so the question
 %% reads no other process's state.
@@ -7021,13 +7020,14 @@ is_owner() ->
 kept_alive_by(Pid) ->
     [Owned || Owned <- owned(Pid), not is_spent(Owned)].
 
-%% Report Appendix E.28: an evaluator that owns what a binding opened,
-%% which lives on until each process it owns has ended or is spent, a
-%% listener, a socket, a running program, an open file or a proxy's, and
-%% ends then as one that owned nothing ends; one that owns a table lives
-%% until the program's end or until it is killed, since nothing tells a
-%% table's end. Report §6.9, Appendix E.28: a fault that comes to it while
-%% it lives on ends it, met at either wait as at a receive.
+%% Report Appendix E.28: an evaluator that owns what a binding opened, which
+%% lives on until each process it owns has ended or is spent, a listener, a
+%% socket, a running program, an open file or one it started with
+%% `Process.spawnOwned`, and ends then as one that owned nothing ends; one
+%% that owns a table lives until the program's end or until it is killed,
+%% since nothing tells a table's end. Report §6.9, Appendix E.28: a fault
+%% that comes to it while it lives on ends it, met at either wait as at a
+%% receive.
 %%
 %% Watched holds a monitor of each process it has owned, by its reference.
 %% At each end among them, and as one tells it it is spent, it reads what
@@ -7487,10 +7487,10 @@ restarts(F, Allowed, Times, Level, Begun) ->
 %% its subscriptions to faults and to the program's end by the reaper, with
 %% the deliveries to it whoever started them; then its mailbox is emptied
 %% (emptied/1), before the calls waiting on it are told they have ended
-%% (restarted/1),
-%% so that the request of an ended call is not taken by the new run, and
-%% before its restart monitors are told (tell_restart_monitors/0), so that
-%% what a watcher sends once it has its Restarted is the new run's.
+%% (restarted/1), so that the request of an ended call is not taken by the
+%% new run, and before its restart monitors are told
+%% (tell_restart_monitors/0), so that what a watcher sends once it has its
+%% Restarted is the new run's.
 %%
 %% The clock, the terminal and the gateway are asked at once, and the
 %% reaper once each of them has answered, so that a monitor a delivery of

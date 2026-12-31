@@ -174,11 +174,11 @@ What the runtime calls is loaded before the operating system's limit of open fil
 
 A later load that the host cannot make faults its call, as a call of a module the host lacks does. The host's loader gives no reason (§12, §8.4; `docs/otp_bugs.md`, 13; the log's *The Runtime at the Limit of Open Files*).
 
-A load's evaluator meets a fault that stands in its mailbox once every binding has its value, as a process's function meets one as it returns. The load answers it as a binding's fault (`met_at_return/0`, §6.3, E.28). The evaluator ends then, unless it owns what a binding opened, which would end with it (E.17, E.18, E.23, G.1, G.7):
+A load's evaluator meets a fault that stands in its mailbox once every binding has its value, as a process's function meets one as it returns. The load answers it as a binding's fault (`met_at_return/0`, §6.3, E.28). The evaluator ends then, unless it owns what a binding opened, which would end with it (E.17, E.18, E.21, E.23, G.1):
 
 - a listener, a socket, a running program or an open file, each of which watches its owner from before its address is given out until it is given to another;
 - a table it made that it still owns;
-- a process it started with `Process.spawnOwned`, a proxy's among them.
+- a process it started with `Process.spawnOwned`.
 
 A running program's process whose program has exited, or a socket's whose connection has closed, is *spent*. It marks itself so in `ern_held`, tells an evaluator that owns it, and keeps that evaluator alive no longer (E.28). An open file is never spent: it holds its file until it ends.
 

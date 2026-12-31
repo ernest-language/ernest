@@ -597,10 +597,19 @@ supervisor_restart_ends_what_the_run_opened_test() ->
 %% report §6.9, Appendix E.17: what decides is the moment a resource
 %% opens: an open file the old run asked for that opens after the restart
 %% is the new run's, which the restart left, and the restart that ends the
-%% new run kills it. The file system's process is held while the old run
-%% waits in its open, which the restart's ask ends, and let go once the new
-%% run has begun
-opened_after_the_restart_is_the_new_runs_test() ->
+%% new run kills it. So is one that opens while the restart is under way,
+%% once it has ended what the old run opened
+opened_after_the_restart_is_the_new_runs_test_() ->
+    [?_assertEqual({Second, 0, false}, opened_late(When))
+     || {When, Second} <- [{restarted, 0}, {restarting, 1}]].
+
+%% How many open files the second run of a restarting process owns as it
+%% begins, and the third, where one the first asked for opens as When says;
+%% and whether that file lives in the third. The file system's process is
+%% held while the first run waits in its open, which the restart's ask ends,
+%% and let go once the second run has begun, or while the clock, held in its
+%% turn, has the restart to take.
+opened_late(When) ->
     Self = self(),
     ern_helpers:tmp("ern_restart_late_", fun(Dir) ->
         ok = file:write_file(filename:join(Dir, "f"), <<"abc">>),
@@ -609,8 +618,9 @@ opened_after_the_restart_is_the_new_runs_test() ->
                    EntryProcess = self(),
                    Open = fs(open),
                    Fs = ern_rt:system_process(fs),
+                   Clock = ern_rt:system_process(clock),
                    Run = fun() ->
-                             EntryProcess ! {run, ern_rt:owned(erlang:self())},
+                             EntryProcess ! {run, length(ern_rt:owned(erlang:self()))},
                              case get(asked) of
                                  undefined -> put(asked, true), Open(in(Dir, "f"), 60000);
                                  _ -> ok
@@ -619,31 +629,39 @@ opened_after_the_restart_is_the_new_runs_test() ->
                          end,
                    1 = erlang:trace(Fs, true, [procs]),
                    true = erlang:suspend_process(Fs),
-                   {Pid, Second} =
-                       try
-                           Restarting = ern_rt:spawn(ern_rt:restarting('Unlimited', Run),
-                                                     <<"restarting">>),
-                           Spawned = ern_rt:process_of(Restarting),
-                           [] = ern_waits:wait(run),
-                           ok = ern_waits:calling(Spawned),
-                           true = ern_rt:ask_restart(Spawned),
-                           {Spawned, ern_waits:wait(run)}
-                       after
-                           erlang:resume_process(Fs)
-                       end,
-                   Worker = receive {trace, Fs, spawn, Child, _} -> Child end,
+                   Pid = ern_rt:process_of(ern_rt:spawn(ern_rt:restarting('Unlimited', Run),
+                                                        <<"restarting">>)),
+                   0 = ern_waits:wait(run),
+                   ok = ern_waits:calling(Pid),
+                   Restart = fun() -> true = ern_rt:ask_restart(Pid) end,
+                   Opened = fun() ->
+                                true = erlang:resume_process(Fs),
+                                Worker = receive {trace, Fs, spawn, Child, _} -> Child end,
+                                ok = ern_waits:ended([Worker])
+                            end,
+                   Second = case When of
+                                restarted ->
+                                    true = Restart(),
+                                    Owned = ern_waits:wait(run),
+                                    ok = Opened(),
+                                    Owned;
+                                restarting ->
+                                    true = erlang:suspend_process(Clock),
+                                    ok = ern_waits:sent(Pid, Clock, Restart),
+                                    ok = Opened(),
+                                    true = erlang:resume_process(Clock),
+                                    ern_waits:wait(run)
+                            end,
                    erlang:trace(Fs, false, [procs]),
                    ern_waits:flushed(Fs),
-                   WorkerRef = erlang:monitor(process, Worker),
-                   receive {'DOWN', WorkerRef, process, _, _} -> ok end,
                    [File] = ern_rt:owned(Pid),
-                   true = ern_rt:ask_restart(Pid),
+                   true = Restart(),
                    Third = ern_waits:wait(run),
                    Self ! {late, {Second, Third, erlang:is_process_alive(File)}},
                    ern_rt:kill(Pid)
                end, <<"main">>, ern_helpers:quiet())
     end),
-    ?assertEqual({[], [], false}, ern_waits:wait(late)).
+    ern_waits:wait(late).
 
 %%
 %% Helpers
