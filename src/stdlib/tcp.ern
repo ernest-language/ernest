@@ -733,10 +733,12 @@ export fn connectTls(host : String,
 /// `Left(Truncated)` in place of `Left(Closed)`: someone on the network between
 /// may have cut the connection, and what came may be the beginning of a
 /// message. It does not say that bytes are missing, since some far ends send
-/// every byte and never the alert. Over TCP nothing tells the two apart, and a
-/// read answers `Left(Closed)` for both. A program that must know that a
-/// message is whole reads a length sent before the message, or a mark that ends
-/// it.
+/// every byte and never the alert. `Left(Closed)` means the far end's alert
+/// only while the socket lives: a socket that the program itself has ended
+/// answers it too. Over TCP nothing tells a connection that was cut from one
+/// that was closed, and a read answers `Left(Closed)` for both. A program that
+/// must know that a message is whole reads a length sent before the message, or
+/// a mark that ends it.
 export fn read(socket : Address(SocketMsg), ms : Int) : Either(Io.Error, Bytes) =
     closedOrTimedOut(takeLimited(socket, fn(reply) = Read(=ms, =reply)), ms)
 

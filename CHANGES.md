@@ -6,6 +6,10 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 What changed:
 
+### The library
+
+- The page of `Tcp.read` saying that over TLS `Left(Closed)` means the far end's closing alert only while the socket lives, since a socket that the program itself has ended answers it too: Appendix E.18.
+
 ### The guides
 
 - Which form writes the bytes of a text, `String.toUtf8("hi")` for a text alone and a `utf8` segment in a pattern or beside other segments. An `if` whose branch is an interpolation is bound before the string whose hole reads it: `guide/style.md`.
