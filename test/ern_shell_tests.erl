@@ -5233,11 +5233,11 @@ use_cost_flat() ->
 %% docs/known_issues.md, its line on a shell input's time: an input's
 %% work, counted in the host's reductions, does not grow with the session,
 %% though its time does; the report states neither. One session answers
-%% two hundred inputs of `1` at its start, then again after a thousand
-%% declarations, and reads the host's count of the node's
+%% two hundred inputs of `1` at its start, then twice again after a
+%% thousand declarations, and reads the host's count of the node's
 %% reductions before and after each two hundred. The count is of work and
-%% not of time, so a load on the machine leaves the ratio as it is, where
-%% it moved a ratio of two times past any bound that still showed growth.
+%% not of time, so a load on the machine moves the ratio little, where it
+%% moved a ratio of two times past any bound that still showed growth.
 %%
 %% The count is of every process of the node, its collections of garbage
 %% and the reading's own input among it, which is one of the 201 inputs
@@ -5245,11 +5245,12 @@ use_cost_flat() ->
 %% little of its scan of each heap at a purge, so growth there is not
 %% this test's.
 %%
-%% The second two hundred take 1.03 times the first, beside a load too,
-%% and the bound is 1.05: one walk of the session's names at each input
-%% makes it 1.06, and one of its units 1.13. The session's 1,400 inputs
-%% are six steps of the harness, since beside three busy loops for each
-%% processor they take close to four.
+%% Each later two hundred takes 1.04 times the first, and the bound is
+%% 1.05: one walk of the session's names at each input adds 0.03, and one
+%% of its units 0.10. A load beside it adds up to 0.02 to a reading now
+%% and then and takes none away, so the smaller of the two is held to the
+%% bound. The session's 1,600 inputs are six steps of the harness, since
+%% beside three busy loops for each processor they take close to four.
 input_cost_flat_test_() ->
     ern_harness:counted_test({waits, 6}, fun input_cost_flat/0).
 
@@ -5264,13 +5265,14 @@ input_cost_flat() ->
         Read, Ones, Read,
         [["fn f", integer_to_list(Index), "() : Int = ", integer_to_list(Index), "\n"]
          || Index <- lists:seq(1, 1000)],
-        Read, Ones, Read]),
+        Read, Ones, Read, Ones, Read]),
     Command = alone("../bin/ern shell") ++ " < " ++ InputFile,
     Shell = open_port({spawn_executable, "/bin/sh"},
                       [{args, ["-c", Command]}, exit_status, stderr_to_stdout, binary]),
     {0, Output} = ern_harness:collected(Shell, 6),
-    [FreshStart, FreshEnd, GrownStart, GrownEnd] = answers(Output, 5),
-    ?assert(GrownEnd - GrownStart < 1.05 * (FreshEnd - FreshStart)).
+    [FreshStart, FreshEnd, GrownStart, GrownMiddle, GrownEnd] = answers(Output, 5),
+    ?assert(min(GrownMiddle - GrownStart, GrownEnd - GrownMiddle)
+            < 1.05 * (FreshEnd - FreshStart)).
 
 %% report §11.2: an input that builds a function value keeps its code while
 %% the session runs, the function may be held anywhere: here a lambda sent
