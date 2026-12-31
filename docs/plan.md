@@ -37,7 +37,7 @@ word. At that deploy `site/deploy/README.md`, `site/deploy/certbot-deploy.sh` an
 
 ---
 
-## Milestone 1.1.0 (the map's square, a socket's sending side, a process's memory)
+## Milestone 1.1.0 (the map's square, a socket's sending side, a process's memory, a security review)
 
 - **167. The map's square** (the log's *The Raise's Walk Reported* and *The Sentence Alone
   for the Square*). A raise reads a recursion beneath it whole, OTP's defect
@@ -69,3 +69,14 @@ word. At that deploy `site/deploy/README.md`, `site/deploy/certbot-deploy.sh` an
 
   To decide with the user as it starts: the function's name, the fault's text, and whether the
   limit holds after a restart.
+- **450. A security review, with testing** (the log's *A Security Review Once the User Is Cleared,
+  Planned*). It starts as soon as the user is approved for Defense Access in Anthropic's
+  [Cyber Verification Program](https://support.claude.com/en/articles/14604842-real-time-cyber-safeguards-on-claude),
+  before the milestone's other items. `docs/reviews/full.md`'s security reader reads `src/nodes`,
+  `src/libs` and `site/`, which it last read at `45f23c36`, and then what else has changed since
+  its last reading. What it finds is tried by a program, on machines of the user's own, and no
+  load is put on ernest-lang.org. A hole is handled as `docs/reviews/full.md`'s *The findings*
+  says, and its fix goes out in a patch.
+
+  To decide with the user as it starts: which parts are tested beyond the reading, and whether
+  the projects' repositories are read too.
