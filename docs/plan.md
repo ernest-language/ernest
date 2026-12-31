@@ -48,11 +48,8 @@ It holds what a patch may (`docs/reviews/release.md`, *The number*), and goes ou
   function it is given to, and would fit with its last parameter moved first, the refusal's help
   says so and writes the parameters, `fn(below, row)`. It covers `List`'s folds and `Map.fold`,
   and both refusals, `type-mismatch` and `infinite-type`.
-- **452. `:doc` and `:browse` of a namespace name a module that is not loaded** (#214, the same
-  entry). Once `Greet.Loud` is loaded, `:doc Greet` lists the namespace and does not say that a
-  module `Greet` stands under the source root or on the load path. The list then ends with
-  `:load Greet puts it in scope`, as §11.2 answers a name that names nothing. §11.2 gains the
-  sentence.
+- **452. `:doc` and `:browse` of a namespace name a module that is not loaded** (#214). Built (the
+  log's *A Namespace's List Ends With Its Module's `:load`*).
 - **453. The style guide chooses two forms**: `String.toUtf8("hi")` for a text's bytes, and a `let`
   for an `if` that a hole would read (#202, #203). Built (the log's *Four Lines From ernest-http on
   1.0.0, Decided*).

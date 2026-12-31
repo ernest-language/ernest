@@ -2836,7 +2836,7 @@ browse(Text, Namespace, Session) ->
                 [] ->
                     {'Left', not_in_scope_text(Session, Text)};
                 Lines ->
-                    {'Right', Lines}
+                    {'Right', Lines ++ load_line(Session, Namespace)}
             end;
         Found ->
             #interface{types = InterfaceTypes, values = InterfaceValues,
@@ -3212,19 +3212,37 @@ load_help(Session, Segments) ->
     Modules = [lists:sublist(Segments, Length) || Length <- lists:seq(length(Segments), 1, -1)],
     Unloaded = lists:takewhile(fun(Module) -> not is_loaded(Session, Module) end, Modules),
     case lists:search(fun(Module) -> is_unloaded_module(Session, Module) end, Unloaded) of
-        {value, Module} ->
-            Name = lists:join(".", Module),
-            case kept({refused, unicode:characters_to_binary(Name)}, none) of
-                none ->
-                    case hidden(Session, Module) of
-                        none -> {ok, [":load ", Name, " puts it in scope"]};
-                        Refusal -> {ok, Refusal}
-                    end;
-                Refusal ->
-                    {ok, [":load ", Name, " was refused: ", Refusal]}
+        {value, Module} -> {ok, load_answer(Session, Module)};
+        false -> none
+    end.
+
+%% The answer of load_help/2 for a module the session has not loaded, by
+%% its segments.
+load_answer(Session, Module) ->
+    Name = lists:join(".", Module),
+    case kept({refused, unicode:characters_to_binary(Name)}, none) of
+        none ->
+            case hidden(Session, Module) of
+                none -> [":load ", Name, " puts it in scope"];
+                Refusal -> Refusal
             end;
+        Refusal ->
+            [":load ", Name, " was refused: ", Refusal]
+    end.
+
+%% Report §11.2's **Loading and reloading**: the line that ends what
+%% `:browse` and `:doc` list of a namespace: the same answer, for a module
+%% the session has not loaded that stands at that very namespace, and not
+%% for one that begins it; no line where none does.
+load_line(Session, Namespace) ->
+    case is_unloaded_namespace(Session, Namespace) of
+        true ->
+            Answer = ern_build:reading_once(fun() ->
+                                                load_answer(Session, segment_texts(Namespace))
+                                            end),
+            [unicode:characters_to_binary(Answer)];
         false ->
-            none
+            []
     end.
 
 %% Whether a module of these segments is in scope: one the session loaded,
@@ -3664,7 +3682,9 @@ doc_of(Session, Segments) ->
 
 %% Report §11.2: a namespace that is no module and no documented type,
 %% `Net` where only `net/http.ern` is, is documented by what it holds, each
-%% name with its type.
+%% name with its type, and then by the `:load` of a module at that
+%% namespace the session has not loaded (load_line/2), a paragraph of its
+%% own.
 namespace_doc(_, []) ->
     none;
 namespace_doc(Session, Segments) ->
@@ -3678,8 +3698,16 @@ namespace_doc(Session, Segments) ->
         [] -> none;
         Listed -> {ok, ["# namespace ",
                         ern_namespace:text(session_form(Session, Segments)), "\n\n",
-                        [["- `", Shown, "`\n"] || Shown <- Listed]]}
+                        [["- `", Shown, "`\n"] || Shown <- Listed],
+                        [["\n", commonmark_text(Line), "\n"]
+                         || Line <- load_line(Session, Segments)]]}
     end.
+
+%% A line of text as a page writes it, each of CommonMark's ASCII
+%% punctuation characters behind a backslash, so that the page's rendering
+%% shows the line as it is: a refusal or a file's name may hold any of them.
+commonmark_text(Line) ->
+    re:replace(Line, "[!-/:-@\\[-`{-~]", "\\\\&", [global, unicode]).
 
 %% A name in scope, as text, as its segments, which its interface made.
 qualified_name(Text) ->

@@ -15,6 +15,7 @@ What changed:
 
 ### The compiler and the shell
 
+- What `:doc` and `:browse` list of a namespace ending with the `:load` of its own module, `:load Greet puts it in scope`, where the session has loaded `Greet.Loud` and not `Greet`: §11.2.
 - The help for an `if` without its `else` naming `else Unit`, for a branch with nothing to do: §5.8.
 - The refusal of a dependency on the load path that another build of `ern` wrote ending `; ern build of its source compiles Leaf again`. It ended `; ern build compiles Leaf again`, and the `ern build` that wrote it, run again, was refused again: §11.
 

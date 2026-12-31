@@ -3927,15 +3927,19 @@ listing_at_once() ->
 %% pressed again; inside a call, the callee's signature with the
 %% parameters as declared; and a command completes as a word of the
 %% shell's own, a `Tab` that adds nothing listing every command. Each is
-%% shown under the line and goes at the next key. Each step waits for
+%% shown under the line and goes at the next key. On a namespace whose own
+%% module the session has not loaded, the two presses show the `:load` that
+%% puts it in scope (§11.2), while an input runs too. Each step waits for
 %% text only the answer holds, never for what the input echoes, which is
 %% how the first test of these keys raced its own output
 shift_tab_test_() ->
-    ern_harness:counted_test({waits, 8}, fun shift_tab/0).
+    ern_harness:counted_test({waits, 14}, fun shift_tab/0).
 
 shift_tab() ->
     ShiftTab = "1b5b5a",
-    Bytes = pty(alone("../bin/ern shell"),
+    Root = source_root([{"greet.ern", "export let one : Int = 1\n"},
+                        {"greet/loud.ern", "export let one : Int = 1\n"}]),
+    Bytes = pty(alone("../bin/ern shell --source-root " ++ Root),
                 [{expect, "> "},
                  {send, hex("List.map") ++ ShiftTab},
                  {expect, "for each element x, in order."},
@@ -3955,6 +3959,18 @@ shift_tab() ->
                  {send, hex(":") ++ "09"},                % every command
                  {expect, ":processes      the live processes"},
                  {send, "03"},
+                 {send, hex(":load Greet.Loud\r")},
+                 {expect, "compiled from"},
+                 %% an input that runs until the `C-c` after the presses
+                 {send, hex("{ Io.println(\"runs \\{1 + 1}\"); receive { n -> Int.abs(n) } }\r")},
+                 {expect, "runs 2"},
+                 {send, hex("Greet") ++ ShiftTab},
+                 {expect, ":load Greet puts it in scope"},
+                 {send, ShiftTab},                        % again: the page
+                 {expect, "namespace Greet"},
+                 {expect, ":load Greet puts it in scope"},
+                 {send, "03"},
+                 {expect, "Killed, waiting in"},
                  {send, "04"}],
                 {60, 90}),
     %% the brief under the line: the declaration, the sentence, the version
@@ -3967,6 +3983,7 @@ shift_tab() ->
     %% its text and the declaration's code block without its fences
     has(Bytes, <<"> List.map\r\nList.map\r\n\r\n"
                  "    List.map(list : List(a)">>),
+    has(Bytes, <<"Greet\r\n:load Greet puts it in scope">>),
     lacks(Bytes, <<"```">>),
     has(Bytes, <<"> List.map([1], \r\n"
                  "List.map(list : List(a), f : (a) -> b receiving e)"
@@ -9203,6 +9220,59 @@ load_help() ->
     has(Output, <<":1:1: [unknown-module] no module Zz under the source root or on"
                   " the load path\n1 | Zz.f()\n  | ^^^^\n">>),
     ?assertEqual(4, length(binary:matches(Output, Help))).
+
+%% report §11.2's **Loading and reloading**: what `:doc` and `:browse` list
+%% of a namespace ends with the `:load` of the module that stands at that
+%% very namespace, where the session has not loaded it, read through the
+%% session's `use`s; with the refusal where §11.1 refuses the module, or its
+%% last `:load` was refused, each as it is written, with what CommonMark
+%% reads in it; and with no line where the module is loaded, where none
+%% stands there, or where one stands at the name's beginning alone. A
+%% regression test: the list ended with the names it holds, and said nothing
+%% of `Greet` itself
+namespace_load_line_test_() ->
+    ern_harness:counted_test({waits, 1}, fun namespace_load_line/0).
+
+namespace_load_line() ->
+    One = "export let one : Int = 1\n",
+    Dir = source_root([{"greet.ern", "//! Greetings.\n\n" ++ One}, {"greet/loud.ern", One},
+                       {"net/http.ern", One},
+                       {"lib/box.ern", One}, {"lib/box/sub.ern", One},
+                       {"ansi.ern", One}, {"ansi/more.ern", One},
+                       {"bad.ern", "export let limit : Int ="
+                                   " fault(\"_a_ \\\\* [b](c) <d> `e`\")\n"},
+                       {"bad/part.ern", One},
+                       {"outer.ern", One}, {"outer/mid/deep.ern", One}]),
+    {0, Output} =
+        source_root_session(Dir, [":load Greet.Loud\n:doc Greet\n:browse Greet\n",
+                                  ":load Greet\n:doc Greet\n:browse Greet\n",
+                                  ":load Net.Http\n:doc Net\n:browse Net\n",
+                                  ":load Lib.Box.Sub\nuse Lib.Box\n:doc Box\n:browse Box\n",
+                                  ":load Ansi.More\n:doc Ansi\n:browse Ansi\n",
+                                  ":load Bad\n:load Bad.Part\n:doc Bad\n:browse Bad\n",
+                                  ":load Outer.Mid.Deep\n:doc Outer.Mid\n:browse Outer.Mid\n"]),
+    %% the two lists of a namespace that holds one module, each to its end,
+    %% `:doc`'s with its last line a paragraph of the page; a row's end is
+    %% read as a space, since the page's rows end where the width has them
+    Joined = fun(Text) -> binary:replace(Text, <<"\n">>, <<" ">>, [global]) end,
+    Listed = fun(Namespace, Module, Line) ->
+                 Paragraph = [["\n", Line] || Line =/= ""],
+                 has(Joined(Output), Joined(unicode:characters_to_binary(
+                                              ["> namespace ", Namespace, "\n\n",
+                                               "\x{2022} `module ", Module, "`\n",
+                                               "\x{2022} `", Module, ".one : Int`\n", Paragraph,
+                                               "> ", Module, "\n", Line, "> "])))
+             end,
+    Listed("Greet", "Greet.Loud", ":load Greet puts it in scope\n"),
+    has(Output, <<"> Ernest module Greet\n\nGreetings.\n> Greet.one : Int\n> ">>),
+    Listed("Net", "Net.Http", ""),
+    Listed("Box", "Box.Sub", ":load Lib.Box puts it in scope\n"),
+    Listed("Ansi", "Ansi.More", [shown(Dir, "ansi.ern"),
+                                 ": Ansi hides the library Ansi, which the library Markdown"
+                                 " names; give ansi another name\n"]),
+    Listed("Bad", "Bad.Part", ":load Bad was refused: Bad.limit:1 faulted:"
+                              " _a_ \\* [b](c) <d> `e`; nothing was loaded\n"),
+    Listed("Outer.Mid", "Outer.Mid.Deep", "").
 
 %% report §11.5, §11.2: an input refuses a first segment found nowhere with
 %% no namespace near once, at its first use, and one with a namespace near

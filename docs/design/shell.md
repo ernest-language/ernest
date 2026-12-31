@@ -203,6 +203,8 @@ A command's argument and the reader's questions read a first segment through the
 
 The refusal of a name given to `:doc` or `:browse` takes its help on an input's path. `refusal_suffix/3` asks for the `:load` of the whole name first. `name_help/3` then makes the diagnostic that an input's refusal of the name would have, and `unknown_hinted/4` gives it the help. The name is of no kind, `any`, so a module exports it where it exports anything by it. The helps that the checker finds by a name's kind are not there.
 
+A namespace's list ends with the same answer for the module at that namespace (`load_line/2`, §11.2 *Loading and reloading*). `load_answer/2` writes it for both. On `:doc`'s page it is a paragraph, each punctuation character escaped, since a refusal can hold what CommonMark reads.
+
 The session keeps the environment of the fifth argument between inputs, so that an input's check adds no interface again:
 
 - Where the interfaces are those it was made over, it is taken as it is.
