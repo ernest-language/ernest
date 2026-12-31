@@ -512,8 +512,8 @@ export fn linked(block : Markdown.Block, page : Page) : Either(String, Markdown.
       | Markdown.Raw(lines) ->
             match Regex.find(String.join(lines, "\n"), unquoted) {
                 Some(found) ->
-                    Left("\{page.address} holds an HTML block that writes an attribute without \", "
-                             <> "\{found.text}, and the site checks a link written between \"s "
+                    Left('\{page.address} holds an HTML block that writes an attribute without ", '
+                             <> '\{found.text}, and the site checks a link written between "s '
                              <> "alone")
               | None ->
                     Right(block)

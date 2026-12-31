@@ -177,8 +177,8 @@ fn addressOf(file : String) : String =
 // which no other character's bytes hold. The references the generator
 // writes are read back, so that a value is compared as it means.
 fn valuesOf(bytes : Bytes, attribute : String) : List(String) = {
-    let quote = String.toUtf8("\"");
-    List.filterMap(List.drop(Bytes.split(bytes, String.toUtf8(" \{attribute}=\"")), 1),
+    let quote = String.toUtf8('"');
+    List.filterMap(List.drop(Bytes.split(bytes, String.toUtf8(' \{attribute}="')), 1),
                    fn(piece) =
                        Option.andThen(Bytes.indexOf(piece, quote),
                                       fn(end) =
@@ -186,7 +186,7 @@ fn valuesOf(bytes : Bytes, attribute : String) : List(String) = {
 }
 
 fn unescaped(value : Bytes) : Bytes =
-    List.foldLeft([#("&quot;", "\""), #("&lt;", "<"), #("&gt;", ">"), #("&amp;", "&")],
+    List.foldLeft([#("&quot;", '"'), #("&lt;", "<"), #("&gt;", ">"), #("&amp;", "&")],
                   value,
                   fn(acc, #(reference, char)) =
                       Bytes.replace(acc, String.toUtf8(reference), String.toUtf8(char)))

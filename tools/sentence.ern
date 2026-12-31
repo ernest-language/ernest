@@ -52,7 +52,7 @@ let readsEnds =
                   Test.equal(List.map(["end.",
                                        "two.)",
                                        "said.”",
-                                       "why?\"",
+                                       'why?"',
                                        "a.b.",
                                        "1.5",
                                        "e.g",

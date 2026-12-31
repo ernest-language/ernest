@@ -207,7 +207,7 @@ let backslash =
 
 let both =
     Test.Case(name = "a backslash before a newline reads back whole",
-              run = fn() = same("let s = \"\\\\\";\nlet t = 2"))
+              run = fn() = same('let s = "\\\\";\nlet t = 2'))
 
 let empty = Test.Case(name = "an empty input reads back empty", run = fn() = same(""))
 

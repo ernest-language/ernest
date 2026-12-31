@@ -668,7 +668,7 @@ let outsideCharacters =
                                    "/a\u{0}",
                                    "/caf\u{e9}",
                                    "?a b",
-                                   "#a\"b",
+                                   '#a"b',
                                    "//h\u{e9}",
                                    "//u\u{e9}@h",
                                    "/a<b>",

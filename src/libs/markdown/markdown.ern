@@ -3065,7 +3065,7 @@ export fn roff(blocks : List(Block), manual : Manual) : List(String) = {
 // the string AD at each item of a list, so the string says it too.
 fn header(manual : Manual) : List(String) = {
     let fields = [manual.name, manual.section, "", manual.source, manual.title];
-    let quoted = List.map(fields, fn(field) = "\"\{escaped(field)}\"");
+    let quoted = List.map(fields, fn(field) = '"\{escaped(field)}"');
     [".TH \{String.join(quoted, ' ')}",
      ".nh",
      ".ds AD l",
@@ -3412,7 +3412,7 @@ let lazyUnderline =
 let angledUrl =
     Test.Case(name = "a URL in angle brackets may hold a space",
               run = fn() =
-                  Test.equal(parse("[a](<b c>) and [d](<e> \"t\")"),
+                  Test.equal(parse('[a](<b c>) and [d](<e> "t")'),
                              [Paragraph([Link(text = [Text("a")], url = "b c"),
                                          Text(" and "),
                                          Link(text = [Text("d")], url = "e")])]))
@@ -3645,9 +3645,9 @@ let html =
 let tagAttributes =
     Test.Case(name = "a tag alone on its line may hold a : or an @ in its attributes",
               run = fn() =
-                  Test.equal(parse("<div style=\"color: red\">\n*x*\n\n<a href=\"mailto:a@b\">"),
-                             [Raw(["<div style=\"color: red\">", "*x*"]),
-                              Raw(["<a href=\"mailto:a@b\">"])]))
+                  Test.equal(parse('<div style="color: red">\n*x*\n\n<a href="mailto:a@b">'),
+                             [Raw(['<div style="color: red">', "*x*"]),
+                              Raw(['<a href="mailto:a@b">'])]))
 
 // report Appendix G.2: a tag alone on its line is an opening or a closing
 // one as CommonMark 0.31 writes it. A regression test: any text in `<` and
@@ -3659,8 +3659,8 @@ let tagsAsWritten =
           | _ -> false
         };
         let tags =
-            ["<div style=\"a:b\">",
-             "<a title=\"x>y\">",
+            ['<div style="a:b">',
+             '<a title="x>y">',
              "<a title='\"'\tb>",
              "<x-1 _b = c :d.e-f=/g />",
              "<br/>",
@@ -3672,8 +3672,8 @@ let tagsAsWritten =
              "</>",
              "<br / >",
              "<a b=>",
-             "<a b=\"c>",
-             "<a b=\"c\"d>",
+             '<a b="c>',
+             '<a b="c"d>',
              "<a b=c`>",
              "<a:b>",
              "<a>b>"];
@@ -3705,15 +3705,15 @@ let linkParts =
     Test.Case(name = "a link's destination and title are read as CommonMark reads them",
               run = fn() =
                   Test.equal(List.map(["[a](b (t))",
-                                       "[a](b \"x \\\" y\")",
+                                       '[a](b "x \\" y")',
                                        "[a](Foo_\\(bar\\))",
                                        "[a](b\\)c)",
                                        "[a](\\*b)",
                                        "[a]( b )",
                                        "[a](\nb\n)",
                                        "[a](\t<b>)",
-                                       "[a](b\t\"t\")",
-                                       "[a](b \"t\"\n)"],
+                                       '[a](b\t"t")',
+                                       '[a](b "t"\n)'],
                                       parse),
                              List.map(["b", "b", "Foo_(bar)", "b)c", "*b", "b", "b", "b", "b", "b"],
                                       fn(url) = [Paragraph([Link(text = [Text("a")], =url)])])))
@@ -3724,14 +3724,11 @@ let linkParts =
 let notLinkParts =
     Test.Case(name = "a destination with a space, or a title not closed, is no link",
               run = fn() =
-                  Test.equal(List.map(["[a](b c)",
-                                       "[a](b \"t)",
-                                       "[a](b \"t\" \"u\")",
-                                       "[a](b (t(u)))"],
+                  Test.equal(List.map(["[a](b c)", '[a](b "t)', '[a](b "t" "u")', "[a](b (t(u)))"],
                                       parse),
                              [[Paragraph([Text("[a](b c)")])],
-                              [Paragraph([Text("[a](b \"t)")])],
-                              [Paragraph([Text("[a](b \"t\" \"u\")")])],
+                              [Paragraph([Text('[a](b "t)')])],
+                              [Paragraph([Text('[a](b "t" "u")')])],
                               [Paragraph([Text("[a](b (t(u)))")])]]))
 
 // report Appendix G.2: a destination's parentheses balance or are escaped,
@@ -3743,13 +3740,13 @@ let openParentheses =
               run = fn() =
                   Test.equal(List.map(["x[a]( ( )",
                                        "x[a](\n![a](\t)",
-                                       "[a](b(c \"t\")",
-                                       "[a](b(c) \"t\")",
-                                       "[a](b\\(c \"t\")"],
+                                       '[a](b(c "t")',
+                                       '[a](b(c) "t")',
+                                       '[a](b\\(c "t")'],
                                       parse),
                              [[Paragraph([Text("x[a]( ( )")])],
                               [Paragraph([Text("x[a]( "), Link(text = [Text("a")], url = "")])],
-                              [Paragraph([Text("[a](b(c \"t\")")])],
+                              [Paragraph([Text('[a](b(c "t")')])],
                               [Paragraph([Link(text = [Text("a")], url = "b(c)")])],
                               [Paragraph([Link(text = [Text("a")], url = "b(c")])]]))
 
@@ -3816,7 +3813,7 @@ let tabBesideMark =
 let links =
     Test.Case(name = "a link's title is read past, an image is a link",
               run = fn() =
-                  inlinesAre("[a [b]](u \"t\") ![i](p)",
+                  inlinesAre('[a [b]](u "t") ![i](p)',
                              [Link(url = "u", text = [Text("a [b]")]),
                               Text(" "),
                               Link(url = "p", text = [Text("i")])]))
@@ -4146,7 +4143,7 @@ let manualHeader =
     Test.Case(name = "a manual page begins with its header and its NAME line",
               run = fn() =
                   Test.equal(roff([], hello()),
-                             [".TH \"hello\" \"1\" \"\" \"Hello 1.0\" \"Hello Manual\"",
+                             ['.TH "hello" "1" "" "Hello 1.0" "Hello Manual"',
                               ".nh",
                               ".ds AD l",
                               ".ad l",

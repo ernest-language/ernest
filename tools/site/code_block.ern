@@ -484,11 +484,11 @@ export fn html(info : String,
 fn pre(class : String, given : Buttons, body : String) : List(Template.Line) = {
     let shell = match given {
         CopyAlone -> ""
-      | Paste -> " data-shell=\"paste\""
-      | Load -> " data-shell=\"load\""
-      | Signature -> " data-tools=\"none\""
+      | Paste -> ' data-shell="paste"'
+      | Load -> ' data-shell="load"'
+      | Signature -> ' data-tools="none"'
     };
-    let open = "<pre class=\"\{class}\"\{shell}><code>";
+    let open = '<pre class="\{class}"\{shell}><code>';
     let whole = "\{open}\{body}</code></pre>";
     match String.splitOnce(whole, "\n") {
         Some(#(first, rest)) ->
@@ -511,12 +511,12 @@ fn transcript(lines : List(String)) : String =
 fn transcriptLine(line : String) : String =
     match String.stripPrefix(line, "> ") {
         Some(input) ->
-            "<span class=\"input\"><span class=\"prompt\">&gt; "
+            '<span class="input"><span class="prompt">&gt; '
                 <> "</span>\{Template.escaped(input)}</span>"
       | None when line == "" ->
             ""
       | None ->
-            "<span class=\"tok-output\">\{printed(line)}</span>"
+            '<span class="tok-output">\{printed(line)}</span>'
     }
 
 // A line a command or the shell printed, a diagnostic's carets marked.
@@ -577,7 +577,7 @@ fn tokensHtml(found : List(Token),
 fn nameHtml(name : List(Token), address : Option(String)) : List(String) =
     match #(name, address) {
         #(first :: rest, Some(found)) -> {
-            let opened = "\{Template.escaped(first.before)}<a href=\"\{Template.escaped(found)}\">";
+            let opened = '\{Template.escaped(first.before)}<a href="\{Template.escaped(found)}">';
             let inside = List.map(Token(..first, before = "") :: rest, tokenHtml);
             [opened] <> inside <> ["</a>"]
         }
@@ -766,7 +766,7 @@ fn spanned(kind : Kind, text : String) : String =
     }
 
 fn span(class : String, text : String) : String =
-    "<span class=\"\{class}\">\{Template.escaped(text)}</span>"
+    '<span class="\{class}">\{Template.escaped(text)}</span>'
 
 // The classes the stylesheet colors: the reserved words, the words read
 // by their position where they stand, and `true` and `false`, the types'
@@ -807,7 +807,7 @@ let marksWordsByPosition =
             String.join(["use Libsodium.SecretBox",
                          "export abstract type Event = Event(kind : String) derives equality",
                          "foreign type Pid",
-                         "export foreign fn self() : Pid = \"erlang:self/0\"",
+                         'export foreign fn self() : Pid = "erlang:self/0"',
                          "type alias Pair(alias) = #(alias, alias)",
                          "fn f(g : (Int) -> Int receiving m) : Int receiving m needs m.compare =",
                          "    g(1)",
@@ -883,7 +883,7 @@ let readsOneInputByTokens = Test.Case(name = "reads one input by its tokens", ru
          ["fn f() = 1;", "f()"],
          ["let x = 1", "fn f() = x"],
          ["use Lib.Box", "let x = 1"],
-         ["Io.println(\"a\")", "", "Io.println(\"b\")"],
+         ['Io.println("a")', "", 'Io.println("b")'],
          ["fn f() = 1", "use Lib.Box"],
          ["fn f() = 1", "{", "    f()", "}"],
          ["fn f() = 1", "(f())"],
@@ -970,7 +970,7 @@ let linksThroughUses =
 /// in a console and in a transcript, and no other `^` is: a source line's,
 /// a label's line's, or an input's.
 let paintsCarets = Test.Case(name = "paints a diagnostic's carets alone", run = fn() = {
-    let painted = "<span class=\"tok-caret\">^^^</span>";
+    let painted = '<span class="tok-caret">^^^</span>';
     let diagnostic =
         ["2 | a ^^^", "  | --- a : ^^^", "  |     ^^^", "  | ^^^", "  | = help: ^^^", "^^^"];
     let shown =
@@ -983,11 +983,11 @@ let paintsCarets = Test.Case(name = "paints a diagnostic's carets alone", run = 
     Test.equal(#(html("console", diagnostic, CopyAlone, Map.empty),
                  transcript([">   | ^^^", "  | ^^^"])),
                #(pre("console", CopyAlone, String.join(shown, "\n")),
-                 "<span class=\"input\"><span class=\"prompt\">&gt; </span>  | ^^^</span>\n"
-                     <> "<span class=\"tok-output\">  | \{painted}</span>"))
+                 '<span class="input"><span class="prompt">&gt; </span>  | ^^^</span>\n'
+                     <> '<span class="tok-output">  | \{painted}</span>'))
 })
 
 // The addresses a block's HTML links to, in order.
 fn addresses(html : String) : List(String) =
-    List.filterMap(List.drop(String.split(html, "<a href=\""), 1),
-                   fn(part) = Option.map(String.splitOnce(part, "\""), fn(#(address, _)) = address))
+    List.filterMap(List.drop(String.split(html, '<a href="'), 1),
+                   fn(part) = Option.map(String.splitOnce(part, '"'), fn(#(address, _)) = address))

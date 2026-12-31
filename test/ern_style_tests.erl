@@ -988,24 +988,35 @@ interpolation_test_() ->
      end}.
 
 %% guide/style.md, report §2.5: a string or an interpolation is written
-%% between double quotes, and between single quotes only in a hole, where a
-%% double quote would end the string around it. A raw string stands in
-%% either place. In every text the pun rule reads. Written with the rule
+%% between double quotes, and between single quotes in a hole, where a double
+%% quote would end the string around it, and where its text holds a `"` and
+%% neither its text nor a hole of it a `'`. A raw string stands in any place.
+%% In every text the pun rule reads. Written with the rule
 quote_test_() ->
     {timeout, 60,
      fun() ->
-         ?assertEqual([], [{File, line(Token)} || {File, _, Tokens} <- pun_texts(),
-                                                  Token <- misquoted(Tokens)])
+         ?assertEqual([], [{File, line(Token)} || {File, Lines, Tokens} <- pun_texts(),
+                                                  Token <- misquoted(Lines, Tokens)])
      end}.
 
-%% The strings and interpolations a text writes between single quotes
-%% outside a hole.
-misquoted(Tokens) ->
-    [Token || {Kind, _, _, [$' | _]} = Token <- Tokens,
-              Kind =:= string orelse Kind =:= interpolation].
+%% The strings and interpolations a text writes outside a hole between the
+%% quotes the rule does not give them.
+misquoted(Lines, Tokens) ->
+    [Token || {Kind, _, _, [Quote | _]} = Token <- Tokens,
+              Kind =:= string orelse Kind =:= interpolation,
+              Quote =/= $`, Quote =/= quote(string_units(Token, Lines))].
 
-%% guide/style.md: the strings between double quotes side by side in a
-%% chain of `<>`, whatever stands before or after them, are one text; a text
+%% The quote a string outside a hole is written between, given its units.
+quote(Units) ->
+    Text = [Unit || {text, Unit} <- Units],
+    HoldsDouble = lists:member("\"", Text) orelse lists:member("\\\"", Text),
+    case HoldsDouble andalso not lists:member($', text_of(Units)) of
+        true -> $';
+        false -> $"
+    end.
+
+%% guide/style.md: the strings between quotes side by side in a chain of
+%% `<>`, whatever stands before or after them, are one text; a text
 %% too long for its line is split into strings joined by `<>`, after each
 %% run of line ends, `\n` or `\r\n`, that more text follows and, where a
 %% line of its text still does not fit, after the last space that fits, the
@@ -1015,8 +1026,8 @@ misquoted(Tokens) ->
 %% but the inputs a user types, a console's and a session fixture's, which
 %% test what is typed, `<>` among it.
 %%
-%% A run is the strings between double quotes that stand side by side in
-%% one chain of `<>`, a raw string never among them. Its line is
+%% A run is the strings between quotes that stand side by side in one chain
+%% of `<>`, a raw string never among them. Its line is
 %% line_length_test's 100 columns, the run laid out as `ern format` lays
 %% it: the first string where it stands, each further one on a line of its
 %% own after `<> `, a step in from the chain's first operand, and the last
@@ -1090,7 +1101,7 @@ level_chain(Rest, Operands, Operators) ->
     [{lists:reverse(Operands), lists:reverse(Operators)} | level_chains(Rest)].
 
 %% The runs of a chain's operands, each the tokens of strings between
-%% double quotes side by side; a string alone in its chain is no run, and
+%% quotes side by side; a string alone in its chain is no run, and
 %% one alone between other operands is a run of one.
 runs([{_, _}]) ->
     [];
@@ -1217,7 +1228,7 @@ holes_alone(Units) ->
     Units =/= [] andalso lists:all(fun({hole, _}) -> true; (_) -> false end, Units).
 
 %% A line of a text as strings, split after the last space that fits each,
-%% `"` and `"` around it from At, the last carrying After; a word that fits
+%% its quotes around it from At, the last carrying After; a word that fits
 %% no line stands alone on its line, and no string holds holes alone.
 spaced(Units, At, Step, After) ->
     case At + string:length(text_of(Units)) + 2 + After =< 100 of

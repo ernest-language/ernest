@@ -215,7 +215,7 @@ fn claimsOf(source : String,
                     Left("\{source}: a claim is its bold name and its sentences")
             })
       | _ ->
-            Left("\{source} lists no claims after \"What Ernest adds is where the parts meet\"")
+            Left('\{source} lists no claims after "What Ernest adds is where the parts meet"')
     }
 }
 
@@ -313,8 +313,8 @@ fn sitemapWritten(out : Path, addresses : List(String)) : Either(String, Unit) =
                      fn(address) =
                          ["    <url>", "        <loc>\{urlOf(address)}</loc>", "    </url>"]);
     linesWritten(out <> Path(sitemapFile),
-                 ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
-                  "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">"]
+                 ['<?xml version="1.0" encoding="UTF-8"?>',
+                  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
                      <> urlElements
                      <> ["</urlset>"])
 }
@@ -447,7 +447,7 @@ fn iconsGathered(directory : Path) : Either(String, String) = {
         let id = Repository.nameOf(Path.withoutExtension(entry.path));
         symbolOf(Path.toString(entry.path), id, text)
     });
-    Right(String.join(["<svg xmlns=\"http://www.w3.org/2000/svg\">",
+    Right(String.join(['<svg xmlns="http://www.w3.org/2000/svg">',
                        "  <!-- Lucide icons, ISC License: icons/LICENSE. Gathered from icons/, one "
                            <> "symbol each; their line is the stylesheet's .icon. -->"]
                           <> List.flatMap(symbols, fn(lines) = lines)
@@ -469,7 +469,7 @@ fn symbolOf(named : String, id : String, text : String) : Either(String, List(St
       | _ -> Left("\{named} does not end with the line </svg> after its children")
     };
     let kept = List.filter(attributes, fn(#(name, _)) = List.contains(symbolKept, name));
-    let written = List.map(kept, fn(#(name, value)) = " \{name}=\"\{value}\"");
+    let written = List.map(kept, fn(#(name, value)) = ' \{name}="\{value}"');
     Right(["  <symbol id=\"\{id}\"\{String.join(written, '')}>"]
               <> List.map(children, fn(child) = "  \{child}")
               <> ["  </symbol>"])
@@ -478,11 +478,9 @@ fn symbolOf(named : String, id : String, text : String) : Either(String, List(St
 // An attribute of an icon's `svg` element, its name and its value; one its
 // symbol neither keeps nor leaves to another is refused.
 fn attributeOf(named : String, line : String) : Either(String, #(String, String)) = {
-    let found = match String.splitOnce(String.trim(line), "=\"") {
-        Some(#(name, rest)) ->
-            Option.map(String.stripSuffix(rest, "\""), fn(value) = #(name, value))
-      | None ->
-            None
+    let found = match String.splitOnce(String.trim(line), '="') {
+        Some(#(name, rest)) -> Option.map(String.stripSuffix(rest, '"'), fn(value) = #(name, value))
+      | None -> None
     };
     match found {
         Some(#(name, value)) when List.contains(symbolKept <> symbolLeft, name) ->
@@ -490,7 +488,7 @@ fn attributeOf(named : String, line : String) : Either(String, #(String, String)
       | Some(#(name, _)) ->
             Left("\{named} gives its svg element \{name}, which its symbol has no place for")
       | None ->
-            Left("\{named}: an attribute of its svg element is name=\"value\" on a line of its own")
+            Left('\{named}: an attribute of its svg element is name="value" on a line of its own')
     }
 }
 

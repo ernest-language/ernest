@@ -44,7 +44,7 @@
 //! A member of an object read:
 //!
 //! ```ernest
-//! match Json.parse("{\"name\": \"desk\", \"port\": 4001}") {
+//! match Json.parse('{"name": "desk", "port": 4001}') {
 //!     Right(Json.Object(members)) -> Map.get(members, "port")
 //!   | Right(_) -> fault("the text is an object")
 //!   | Left(error) -> fault(Io.show(error))
@@ -77,7 +77,7 @@
 /// ```
 ///
 /// ```ernest
-/// Json.parse("[2.5, \"x\", []]")
+/// Json.parse('[2.5, "x", []]')
 /// // => Right(Json.Array([Json.Real(2.5), Json.Text("x"), Json.Array([])]))
 /// ```
 export type Value =
@@ -102,7 +102,7 @@ export type Value =
 /// ### Examples
 ///
 /// ```ernest
-/// Json.parse("{\n  \"é\": x\n}")
+/// Json.parse('{\n  "é": x\n}')
 /// // => Left(Json.UnexpectedCharacter(char = $x, at = Json.Position(line = 2, column = 8)))
 /// ```
 ///
@@ -132,7 +132,7 @@ export type Position = Position(
 /// A member named twice, its second appearance at column 30:
 ///
 /// ```ernest
-/// Json.parse("{\"a\": 1, \"b\": {\"port\": 4001, \"port\": 4002}}")
+/// Json.parse('{"a": 1, "b": {"port": 4001, "port": 4002}}')
 /// // => Left(Json.RepeatedMember(name = "port", at = Json.Position(line = 1, column = 30)))
 /// ```
 export type Error =
@@ -781,12 +781,12 @@ export foreign fn encode(value : Value) : String =
 let repeatedMember =
     Test.Case(name = "a text that names a member twice in one object is refused",
               run = fn() =
-                  Test.equal([parse("{\"a\": 1, \"b\": 0, \"a\": 2}"),
-                              parse("{\"a\": 1, \"b\": 2, \"b\": 3, \"a\": 4}"),
-                              parse("{\"a\": 1, \"\\u0061\": 2}"),
-                              parse("[{\"a\": {\"b\": 1, \"b\": 2}}]"),
-                              parse("{\"a\": 1, \"a\": 2, \"b\": {\"c\": 1, \"c\": 2}}"),
-                              parse("[{\"a\": 1}, {\"a\": 2}]")],
+                  Test.equal([parse('{"a": 1, "b": 0, "a": 2}'),
+                              parse('{"a": 1, "b": 2, "b": 3, "a": 4}'),
+                              parse('{"a": 1, "\\u0061": 2}'),
+                              parse('[{"a": {"b": 1, "b": 2}}]'),
+                              parse('{"a": 1, "a": 2, "b": {"c": 1, "c": 2}}'),
+                              parse('[{"a": 1}, {"a": 2}]')],
                              [Left(RepeatedMember(name = "a",
                                                   at = Position(line = 1, column = 18))),
                               Left(RepeatedMember(name = "b",
@@ -809,12 +809,12 @@ let repeatedMemberPosition =
         let repeatedAt =
             fn(line, column) = Left(RepeatedMember(name = "p", at = Position(=line, =column)));
         let smileys = String.repeat("\u{1F600}", 1000);
-        Test.equal([parse("[{\"p\": 1}, {\"p\": 1, \"p\": 2}]"),
-                    parse("[\"{\", \"\\\"}\", {\"{\": {\"p\": 1, \"p\": 2}}]"),
-                    parse("{\n  \"x\": [1, {}],\n  \"y\": {\n    \"p\": 1,\n    \"p\": 2\n  }\n}"),
-                    parse("[{\"a\": {\"b\": {}}, \"c\": [{}, {\"d\": 1}]}, {\"p\": 1, \"p\": 2}]"),
-                    parse("{\"é\": 1, \"ß\": {\"p\": 1, \"p\": 2}}"),
-                    parse("[\"\{smileys}\", {\"p\": 1, \"p\": 2}, \"\{smileys}\"]")],
+        Test.equal([parse('[{"p": 1}, {"p": 1, "p": 2}]'),
+                    parse('["{", "\\"}", {"{": {"p": 1, "p": 2}}]'),
+                    parse('{\n  "x": [1, {}],\n  "y": {\n    "p": 1,\n    "p": 2\n  }\n}'),
+                    parse('[{"a": {"b": {}}, "c": [{}, {"d": 1}]}, {"p": 1, "p": 2}]'),
+                    parse('{"é": 1, "ß": {"p": 1, "p": 2}}'),
+                    parse('["\{smileys}", {"p": 1, "p": 2}, "\{smileys}"]')],
                    [repeatedAt(1, 21),
                     repeatedAt(1, 29),
                     repeatedAt(5, 5),
@@ -836,20 +836,20 @@ let repeatedMemberAppearance =
                   let repeatedAt =
                       fn(name, column) =
                           Left(RepeatedMember(=name, at = Position(line = 1, =column)));
-                  Test.equal([parse("{\n  \"root\": 1,\n  \"port\": 2,\n  \"root\": 3\n}"),
-                              parse("{\"\\u0061\": 1, \"a\": 2}"),
-                              parse("{\"a\": 1, \"b\": 2, \"\\u0062\": 3, \"a\": 4}"),
-                              parse("{\"a\": 1, \"a\": 2, \"a\": 3}"),
-                              parse("{\"q\\\"x\": 1, \"q\\\"x\": 2}"),
-                              parse("{\"a\": \"a\", \"b\": {\"a\": 1}, \"a\" : 2}"),
-                              parse("{\"é\": 1, \"\\u00e9\": 2}"),
-                              parse("{\"\\u00e9\": 1, \"é\": 2}")],
+                  Test.equal([parse('{\n  "root": 1,\n  "port": 2,\n  "root": 3\n}'),
+                              parse('{"\\u0061": 1, "a": 2}'),
+                              parse('{"a": 1, "b": 2, "\\u0062": 3, "a": 4}'),
+                              parse('{"a": 1, "a": 2, "a": 3}'),
+                              parse('{"q\\"x": 1, "q\\"x": 2}'),
+                              parse('{"a": "a", "b": {"a": 1}, "a" : 2}'),
+                              parse('{"é": 1, "\\u00e9": 2}'),
+                              parse('{"\\u00e9": 1, "é": 2}')],
                              [Left(RepeatedMember(name = "root",
                                                   at = Position(line = 4, column = 3))),
                               repeatedAt("a", 15),
                               repeatedAt("b", 18),
                               repeatedAt("a", 10),
-                              repeatedAt("q\"x", 13),
+                              repeatedAt('q"x', 13),
                               repeatedAt("a", 27),
                               repeatedAt("é", 10),
                               repeatedAt("é", 15)])
@@ -883,7 +883,7 @@ let tooLarge =
                               parse("[1.0e400]"),
                               parse("[-1e999]"),
                               parse("[0, -0.5e0999, 1]"),
-                              parse("{\"a\": 2E400}")],
+                              parse('{"a": 2E400}')],
                              [sequenceAt("1e400", 1),
                               sequenceAt("1e999", 2),
                               sequenceAt("1E+400", 2),
@@ -897,7 +897,7 @@ let tooLarge =
 let escapes =
     Test.Case(name = "an escaped pair of surrogates is one character, and one alone is no text",
               run = fn() =
-                  Test.equal(#(parse("\"\\ud83d\\ude00 \\u00e9\""), parse("\"\\udc00\"")),
+                  Test.equal(#(parse('"\\ud83d\\ude00 \\u00e9"'), parse('"\\udc00"')),
                              #(Right(Text("\u{1f600} é")),
                                Left(UnexpectedSequence(text = "\\udc00",
                                                        at = Position(line = 1, column = 2))))))
@@ -911,14 +911,14 @@ let loneSurrogate =
     Test.Case(name = "a high surrogate's escape without a low one's after it writes no character",
               run = fn() = {
                   let lone = fn(column) = sequenceAt("\\ud800", column);
-                  Test.equal([parse("\"\\ud800\""),
-                              parse("[\"\\ud800 and more\", 1]"),
-                              parse("[x, \"\\ud800 and more\"]"),
-                              parse("\"\\ud800\\n\""),
-                              parse("\"\\ud800"),
-                              parse("\"\\\\ud800\""),
-                              parse("\"\\ud800\\u0041\""),
-                              parse("[\"\\ud800\\ud800\\udc00\"]")],
+                  Test.equal([parse('"\\ud800"'),
+                              parse('["\\ud800 and more", 1]'),
+                              parse('[x, "\\ud800 and more"]'),
+                              parse('"\\ud800\\n"'),
+                              parse('"\\ud800'),
+                              parse('"\\\\ud800"'),
+                              parse('"\\ud800\\u0041"'),
+                              parse('["\\ud800\\ud800\\udc00"]')],
                              [lone(2),
                               lone(3),
                               Left(UnexpectedCharacter(char = $x,
@@ -945,7 +945,7 @@ let tooLong =
               run = fn() = {
                   let digits = longDigits();
                   Test.equal(#(parse(digits),
-                               parse("[\"\{digits}\", \{digits}]"),
+                               parse('["\{digits}", \{digits}]'),
                                parse("[-\{digits}]")),
                              #(longDigitsRefusedAt(1),
                                longDigitsRefusedAt(1300006),
@@ -1002,7 +1002,7 @@ let brokenLiteral =
                               parse("[\n\n nul]"),
                               parse("[falsy]"),
                               parse("[true, false, nulL]"),
-                              parse("[\"tru\", tru]"),
+                              parse('["tru", tru]'),
                               parse("[trü]"),
                               parse("[nul\u{1F600}]"),
                               parse("[tru"),
@@ -1026,12 +1026,12 @@ let brokenLiteral =
 let brokenEscape =
     Test.Case(name = "an escape broken off is written up to the character that breaks it",
               run = fn() =
-                  Test.equal([parse("\"\\u12\""),
-                              parse("[\"\\u12\", 1]"),
-                              parse("\"\\uZZZZ\""),
-                              parse("{\"\\u1x\": 1}"),
-                              parse("\"\\ud800\\u12\""),
-                              parse("\"\\u12")],
+                  Test.equal([parse('"\\u12"'),
+                              parse('["\\u12", 1]'),
+                              parse('"\\uZZZZ"'),
+                              parse('{"\\u1x": 1}'),
+                              parse('"\\ud800\\u12"'),
+                              parse('"\\u12')],
                              [sequenceAt("\\u12", 2),
                               sequenceAt("\\u12", 3),
                               sequenceAt("\\u", 2),
@@ -1043,7 +1043,7 @@ let brokenEscape =
 let positions =
     Test.Case(name = "a position is the line and the column in code points, past white space",
               run = fn() =
-                  Test.equal([parse("{}\n}"), parse("[\"é\", x]"), parse("[1,\n 2,\n ß]")],
+                  Test.equal([parse("{}\n}"), parse('["é", x]'), parse("[1,\n 2,\n ß]")],
                              [Left(UnexpectedCharacter(char = $},
                                                        at = Position(line = 2, column = 1))),
                               Left(UnexpectedCharacter(char = $x,
@@ -1061,15 +1061,15 @@ let unexpectedCharacters =
                       fn(char, column) =
                           Left(UnexpectedCharacter(=char, at = Position(line = 1, =column)));
                   Test.equal([parse("<html>"),
-                              parse("[\"x\", é]"),
+                              parse('["x", é]'),
                               parse("[“a”]"),
                               parse("[1, \u{1F600}]"),
                               parse("[1é]"),
-                              parse("{\"a\": 1} é"),
-                              parse("[\"a\u{1}\"]"),
+                              parse('{"a": 1} é'),
+                              parse('["a\u{1}"]'),
                               parse("[\u{1}]"),
-                              parse("[\"\\é\"]"),
-                              parse("[\"\\x\"]")],
+                              parse('["\\é"]'),
+                              parse('["\\x"]')],
                              [character($<, 1),
                               character($é, 7),
                               character($“, 2),
@@ -1095,7 +1095,7 @@ let byteOrderMark =
                     parse("\u{FEFF}"),
                     parse("\u{FEFF}[1, x]"),
                     parse("\u{FEFF}[1e999]"),
-                    parse("\u{FEFF}{\"p\": 1, \"p\": 2}"),
+                    parse('\u{FEFF}{"p": 1, "p": 2}'),
                     parse("\u{FEFF}\u{FEFF}1"),
                     parse(" \u{FEFF}1"),
                     parse("[\u{FEFF}]")],
@@ -1125,10 +1125,10 @@ let order =
                                                                       #("a", Null),
                                                                       #("B", Null)])))),
                              ["{",
-                              "  \"B\": null,",
-                              "  \"a\": null,",
-                              "  \"b\": null,",
-                              "  \"é\": null",
+                              '  "B": null,',
+                              '  "a": null,',
+                              '  "b": null,',
+                              '  "é": null',
                               "}"]))
 
 // report Appendix G.6
@@ -1139,7 +1139,7 @@ let encodeOrder =
                   Test.equal(encode(Object(Map.fromList([#("é", Array([Real(0.1), Boolean(true)])),
                                                          #("b", inner),
                                                          #("B", Null)]))),
-                             "{\"B\":null,\"b\":{\"y\":\"a\\nb\",\"z\":null},\"é\":[0.1,true]}")
+                             '{"B":null,"b":{"y":"a\\nb","z":null},"é":[0.1,true]}')
               })
 
 // report Appendix G.6
@@ -1147,7 +1147,7 @@ let readBack =
     Test.Case(name = "parse reads what format and encode write as the value they were written from",
               run = fn() = {
                   let peer =
-                      Object(Map.fromList([#("name", Text("desk \"one\"\n")),
+                      Object(Map.fromList([#("name", Text('desk "one"\n')),
                                            #("port", Integer(4001))]));
                   let weights = Array([Real(0.1), Real(0.0), Real(1.0e300)]);
                   let value =
@@ -1181,18 +1181,18 @@ let errorWords =
                              RepeatedMember(name = "port", =at)],
                             errorText),
                    ["unexpected end of the text",
-                    "unexpected \"<\" at line 2, column 7",
-                    "unexpected \"é\" at line 2, column 7",
-                    "unexpected \"“\" at line 2, column 7",
-                    "unexpected \"\\u{1}\" at line 2, column 7",
-                    "unexpected \"\\n\" at line 2, column 7",
-                    "unexpected \" \" at line 2, column 7",
-                    "unexpected \"`\" at line 2, column 7",
+                    'unexpected "<" at line 2, column 7',
+                    'unexpected "é" at line 2, column 7',
+                    'unexpected "“" at line 2, column 7',
+                    'unexpected "\\u{1}" at line 2, column 7',
+                    'unexpected "\\n" at line 2, column 7',
+                    'unexpected " " at line 2, column 7',
+                    'unexpected "`" at line 2, column 7',
                     "unexpected \"'\" at line 2, column 7",
-                    "unexpected \"\\\"\" at line 2, column 7",
+                    'unexpected "\\"" at line 2, column 7',
                     "unexpected `1e400` at line 2, column 7",
                     "unexpected `\\ud800` at line 2, column 7",
-                    "the member \"port\" named again at line 2, column 7"])
+                    'the member "port" named again at line 2, column 7'])
     })
 
 // report Appendix G.6: a member's name is the sender's, written as `Io.show`
@@ -1204,9 +1204,9 @@ let errorWordsName =
                   let named =
                       fn(shown : String) = "the member \{shown} named again at line 1, column 1";
                   Test.equal(List.map([RepeatedMember(name = "a`b", =at),
-                                       RepeatedMember(name = "\u{1B}[2J\n\"", =at)],
+                                       RepeatedMember(name = '\u{1B}[2J\n"', =at)],
                                       errorText),
-                             [named("\"a`b\""), named("\"\\u{1B}[2J\\n\\\"\"")])
+                             [named('"a`b"'), named('"\\u{1B}[2J\\n\\""')])
               })
 
 // report Appendix G.6, Appendix E.1, §2.1: a format character is written as
@@ -1217,7 +1217,7 @@ let errorWordsFormat =
     Test.Case(name = "an error in words, a format character as its escape",
               run = fn() =
                   Test.equal(Either.mapLeft(parse("\u{FEFF}\u{FEFF}{}"), errorText),
-                             Left("unexpected \"\\u{FEFF}\" at line 1, column 1")))
+                             Left('unexpected "\\u{FEFF}" at line 1, column 1')))
 
 // report Appendix G.6: a sequence or a name longer than 40 characters is
 // cut to its first 40 and `…`, a character a code point: of 40 characters
@@ -1232,8 +1232,7 @@ let errorWordsCut =
                   let longer = String.repeat("é", 41);
                   let nines = String.repeat("9", 40);
                   let named =
-                      fn(shown : String) =
-                          "the member \"\{shown}\" named again at line 1, column 1";
+                      fn(shown : String) = 'the member "\{shown}" named again at line 1, column 1';
                   Test.equal(List.map([UnexpectedSequence(text = forty, =at),
                                        UnexpectedSequence(text = longer, =at),
                                        UnexpectedSequence(text = longDigits(), =at),
@@ -1249,10 +1248,10 @@ let errorWordsCut =
 
 // report Appendix G.6
 let refusedInWords = Test.Case(name = "a text parse refuses, in words", run = fn() = {
-    let texts = ["<html>", "{\"q\": “a”}", "[1e999]", "{\"x\": 1, \"p\": {\"p\": 1, \"p\": 2}}"];
+    let texts = ["<html>", '{"q": “a”}', "[1e999]", '{"x": 1, "p": {"p": 1, "p": 2}}'];
     Test.equal(List.map(texts, fn(text) = Either.mapLeft(parse(text), errorText)),
-               [Left("unexpected \"<\" at line 1, column 1"),
-                Left("unexpected \"“\" at line 1, column 7"),
+               [Left('unexpected "<" at line 1, column 1'),
+                Left('unexpected "“" at line 1, column 7'),
                 Left("unexpected `1e999` at line 1, column 2"),
-                Left("the member \"p\" named again at line 1, column 24")])
+                Left('the member "p" named again at line 1, column 24')])
 })

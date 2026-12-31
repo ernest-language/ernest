@@ -58,7 +58,7 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 
 - **D1. The space character, `$ `** (P4, K's third section, C1 1, E1-20, E2-22, E3-19, and P3 with K2). Its text cannot be seen at a line's end, and editors delete it. Decided 2026-12-31: a space is written `$\s`, and a `$` with whitespace after it is refused. `\s` stays an error in a string. Done the same day.
 - **D2. A build deletes a compiled form it only reads** (C5-4, KI 11). A library's `build` copied beside `src` is taken for stale, and removed. Decided 2026-12-31: only a `.erc` under the build root is ever stale. Done the same day with build O.
-- **D3. Which quote a string takes that holds a `"`** (E1-21, U6). The style guide and the language guide differed. Decided 2026-12-31: one that holds a `"` and no `'` stands between single quotes. The two guides say so, and build R sweeps the sources.
+- **D3. Which quote a string takes that holds a `"`** (E1-21, U6). The style guide and the language guide differed. Decided 2026-12-31: one that holds a `"` and no `'` stands between single quotes. The two guides say so. Done the same day with build R.
 
 ### To fix, the builds
 
@@ -79,7 +79,7 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 - **N. Guessed names and habits. Done 2026-12-31**, but `List.lenght`, which no measure reaches. N3, M6, L9.
 - **O. The builder's advice. Done 2026-12-31.** D2, C5-1 with C5-8, C5-2, C5-3, C5-7, C5-9 to C5-12.
 - **P. Tools, tests, the site and Emacs. Done 2026-12-31.** With it §6.2 and §6.6 say which message to an adapted address a loss drops: P11's mend had said it of a message that a node which lives still sends on. C7-2 to C7-8, C7-10 to C7-15, C1 5, C1 9 to C1 14, C9-9, C9-12.
-- **R. The quotes of D3**, about 108 strings, 80 of them in `json.ern`. It comes after the builds that touch the same files.
+- **R. The quotes of D3. Done 2026-12-31.** 155 strings, 76 of them in `json.ern`, and the style test holds the rule.
 - **The hardening. Done 2026-12-31.** S1's three lines, S2-1 to S2-5 with S2-6, C5-5, E3-4 and W6, which stood outside the repository until their fix was made. A host of `0x` and other letters, `a.0xhost`, is still a name.
 - **Q. The manifest's minor. Done 2026-12-31.** P2: the line about an earlier release tests the first number alone.
 

@@ -306,7 +306,7 @@ fn entryText(release : Manifest.Release) : String = {
                   #("version", release.version),
                   #("url", release.url),
                   #("sha256", release.sha256)],
-                 fn(#(name, value)) = "\"\{name}\": \{Json.encode(Json.Text(value))}");
+                 fn(#(name, value)) = '"\{name}": \{Json.encode(Json.Text(value))}');
     "{\{String.join(fields, ', ')}}"
 }
 
@@ -351,7 +351,7 @@ fn packageOf(item : List(Markdown.Block)) : Either(String, Package) = {
 fn malformed(item : List(Markdown.Block)) : String = {
     let named = match item {
         [Markdown.Paragraph(Markdown.Link(=text) :: _)] -> "the line of \{Markdown.text(text)}"
-      | _ -> "the line \"\{Markdown.text(List.flatMap(item, inlinesOf))}\""
+      | _ -> 'the line "\{Markdown.text(List.flatMap(item, inlinesOf))}"'
     };
     "\{packagesSource}: \{named} is not a package's; a package's line is "
         <> "`[project](\{Manifest.repositoriesOrigin}<owner>/<project>), license: purpose` or "
@@ -413,8 +413,8 @@ let writesReleases =
                      "0.2.0 · Ernest 0.15.0 or later · Linux on x86-64 · MIT",
                      "0.2.0 · Ernest 0.15.0 or later · needs http 0.3.0 or later, leaf 1.2.0 or "
                          <> "later · Linux on x86-64 · MIT",
-                     "{\"name\": \"tree\", \"version\": \"0.2.0\", \"url\": "
-                         <> "\"https://example.org/tree.tar.gz\", \"sha256\": \"0c4a\"}"))
+                     '{"name": "tree", "version": "0.2.0", "url": '
+                         <> '"https://example.org/tree.tar.gz", "sha256": "0c4a"}'))
     })
 
 /// A package whose release site/package.conf does not name has the line of

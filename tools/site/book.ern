@@ -155,12 +155,12 @@ fn chaptered(source : String, placed : List(CodeBlock.Placed)) : Either(String, 
             let plainText = Markdown.text(text);
             let found <-
                 Either.fromOption(Links.number(plainText),
-                                  "\{source}: the chapter \"\{plainText}\" has no number");
+                                  '\{source}: the chapter "\{plainText}" has no number');
             let others <- chaptered(source, later);
             match List.find(others, fn(other) = other.number == found) {
                 Some(other) -> {
                     let otherText = Markdown.text(other.heading);
-                    Left("\{source}: the chapters \"\{plainText}\" and \"\{otherText}\" are both "
+                    Left('\{source}: the chapters "\{plainText}" and "\{otherText}" are both '
                              <> "numbered \{found}, and a chapter's number addresses its page")
                 }
               | None ->

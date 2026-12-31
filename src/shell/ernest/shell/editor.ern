@@ -1805,12 +1805,12 @@ fn shows(edited : Edit) : String =
 
 fn said(edited : Edit) : String =
     match edited {
-        Edited(Editing(=text)) -> "typing \"\{text}\""
-      | Matching(Editing(=text)) -> "closing in \"\{text}\""
+        Edited(Editing(=text)) -> 'typing "\{text}"'
+      | Matching(Editing(=text)) -> 'closing in "\{text}"'
       | Completing(_) -> "completing"
       | Documenting(_) -> "documenting"
-      | Submit(Editing(=text)) -> "submitted \"\{text}\""
-      | Cancel(Editing(=text)) -> "canceled \"\{text}\""
+      | Submit(Editing(=text)) -> 'submitted "\{text}"'
+      | Cancel(Editing(=text)) -> 'canceled "\{text}"'
       | ClearScreen(_) -> "cleared"
       | Quit -> "left"
     }

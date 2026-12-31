@@ -157,7 +157,7 @@ export fn escaped(text : String) : String =
     String.replace(String.replace(String.replace(String.replace(text, "&", "&amp;"), "<", "&lt;"),
                                   ">",
                                   "&gt;"),
-                   "\"",
+                   '"',
                    "&quot;")
 
 /// The page's text: its lines, each ended by a line feed.

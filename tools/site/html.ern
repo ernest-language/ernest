@@ -57,18 +57,12 @@ fn html(block : Markdown.Block, shift : Int, links : Map(String, String)) : List
 // An inline's HTML.
 fn inline(inline : Markdown.Inline) : String =
     match inline {
-        Markdown.Text(text) ->
-            Template.escaped(text)
-      | Markdown.CodeSpan(code) ->
-            "<code>\{Template.escaped(code)}</code>"
-      | Markdown.Emphasis(inlines) ->
-            "<em>\{inlinesHtml(inlines)}</em>"
-      | Markdown.Strong(inlines) ->
-            "<strong>\{inlinesHtml(inlines)}</strong>"
-      | Markdown.Link(=text, =url) ->
-            "<a href=\"\{Template.escaped(url)}\">\{inlinesHtml(text)}</a>"
-      | Markdown.Break ->
-            "<br>"
+        Markdown.Text(text) -> Template.escaped(text)
+      | Markdown.CodeSpan(code) -> "<code>\{Template.escaped(code)}</code>"
+      | Markdown.Emphasis(inlines) -> "<em>\{inlinesHtml(inlines)}</em>"
+      | Markdown.Strong(inlines) -> "<strong>\{inlinesHtml(inlines)}</strong>"
+      | Markdown.Link(=text, =url) -> '<a href="\{Template.escaped(url)}">\{inlinesHtml(text)}</a>'
+      | Markdown.Break -> "<br>"
     }
 
 /// The inlines' HTML, one after another.
@@ -103,17 +97,17 @@ export fn heading(level : Int, text : List(Markdown.Inline), headed : CodeBlock.
         CodeBlock.SectionHeading ->
             #("", inlinesHtml(text))
       | CodeBlock.DeclarationHeading ->
-            #(" class=\"declaration\"", "<code>\{breakableName(Markdown.text(text))}</code>")
+            #(' class="declaration"', "<code>\{breakableName(Markdown.text(text))}</code>")
       | CodeBlock.ExamplesHeading ->
-            #(" class=\"examples\"", inlinesHtml(text))
+            #(' class="examples"', inlinesHtml(text))
     };
     match headed.anchor {
         Some(CodeBlock.Anchor(=id, =label)) -> {
             let escapedId = Template.escaped(id);
             let escapedFragment = Template.escaped(fragment(id));
             let escapedLabel = Template.escaped(label);
-            "<\{tag} id=\"\{escapedId}\"\{class}>\{textHtml}<a class=\"anchor\" "
-                <> "href=\"#\{escapedFragment}\" aria-label=\"\{escapedLabel}\">#</a></\{tag}>"
+            '<\{tag} id="\{escapedId}"\{class}>\{textHtml}<a class="anchor" '
+                <> 'href="#\{escapedFragment}" aria-label="\{escapedLabel}">#</a></\{tag}>'
         }
       | None ->
             "<\{tag}\{class}>\{textHtml}</\{tag}>"
@@ -131,7 +125,7 @@ fn listOpening(start : Option(Int)) : String =
     match start {
         None -> "<ul>"
       | Some(1) -> "<ol>"
-      | Some(first) -> "<ol start=\"\{first}\">"
+      | Some(first) -> '<ol start="\{first}">'
     }
 
 // An item's first paragraph stands on the `<li>` line, as a tight list's
@@ -164,9 +158,7 @@ fn table(columns : List(Markdown.Column),
         []
     else
         enclosed("<tbody>", List.flatMap(rows, fn(cells) = row("td", classes, cells)), "</tbody>");
-    enclosed("<div class=\"table-scroll\">",
-             enclosed("<table>", head <> rest, "</table>"),
-             "</div>")
+    enclosed('<div class="table-scroll">', enclosed("<table>", head <> rest, "</table>"), "</div>")
 }
 
 fn row(tag : String,
@@ -181,8 +173,8 @@ fn row(tag : String,
 fn alignment(aligned : Markdown.Alignment) : String =
     match aligned {
         Markdown.LeftAligned -> ""
-      | Markdown.Centered -> " class=\"center\""
-      | Markdown.RightAligned -> " class=\"right\""
+      | Markdown.Centered -> ' class="center"'
+      | Markdown.RightAligned -> ' class="right"'
     }
 
 // An element's lines between its tags, a level in.
