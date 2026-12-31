@@ -27,7 +27,7 @@
 %% left uncompiled, `failed`, which a module that uses one is not compiled
 %% for (ern_build:compile/4), and of those the ones it left uncompiled,
 %% `left_uncompiled`, which the line of such a module names so (§11.1); and,
-%% where its own manifest's `ernest` names a release of an earlier minor
+%% where its own manifest's `ernest` names a release of an earlier major
 %% than the running `ern`'s, the line the job says where a module of it does
 %% not compile, `written_earlier`, and none otherwise.
 -record(named_package, {name, version, build, src, roots = [], manifest, installation = false,
@@ -55,23 +55,25 @@
 %% project's, `versions_installed`, the function that gives the versions
 %% at which the installation's package holds its packages, by their names,
 %% or none, with which a module found nowhere is refused naming a package
-%% the installation holds and the project does not
-%% (ern_package:installed_versions/0, ern_build:installed_ending/2), none
+%% the installation holds and the project neither names nor is
+%% (ern_cli:versions_beside/1, ern_build:installed_ending/2), none
 %% for any other job; and the source root of a build or of `ern doc`,
-%% `stale_under`, to which a compiled module that is stale is no module
-%% (ern_build:is_stale/3), or none; and `built_in`, the name of a job that
-%% compiles sources, whether it was given a file or a directory, and the
-%% directory of the project it read as its root package, `{Job, file |
-%% directory, Dir}`, by which a refusal of one of that package's own
+%% `stale_under`, to which a compiled module of its build root that is stale
+%% is no module (ern_build:is_stale/3), or none; and `built_in`, the name of
+%% a job that compiles sources, whether it was given a file or a directory,
+%% and the directory of the project it read as its root package, `{Job,
+%% file | directory, Dir}`, by which a refusal of one of that package's own
 %% modules names the commands that build against it
 %% (ern_build:against_package/3), or none; and `root_given`, false for a
 %% build or an `ern doc` given no `--source-root`, whose refusal of a module
 %% found nowhere may name one (ern_build:source_root_hinted/4), and true for
-%% any other job. ern_build makes and reads it (load_path/1, looked_in/3);
-%% no other module looks inside it.
+%% any other job; and `root_options`, the `--source-root` and the
+%% `--build-root` the job was given, `{Option, Dir}` each, which the command
+%% a refusal writes has too (ern_build:build_command/1). ern_build makes
+%% and reads it (load_path/1, looked_in/3); no other module looks inside it.
 -record(load_path, {roots = [], named = [], given_alone = [], root_ebin = none, own = [],
                     versions_installed = none, stale_under = none, built_in = none,
-                    root_given = true}).
+                    root_given = true, root_options = []}).
 
 %% What the helps of a name, or of a `use`'s target, that names nothing read
 %% of the job that refuses it (report §4.2, §11.5, ern_build:unknown_hinted/3):

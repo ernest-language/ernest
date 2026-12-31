@@ -355,7 +355,7 @@ package_pages(#named_package{version = Version, src = Src, build = Build}, Uncom
                                                      <- Modules,
                                                  lists:keymember(Namespace, #page.namespace,
                                                                  Outdated)],
-                                      Build, fun(_) -> ok end),
+                                      Build, fun ern_build:unsaid/1),
     LaidOut = maps:from_list([{File, text(Make(Compiled))}
                               || #page{file = File, make = Make, namespace = Namespace}
                                      <- Outdated,

@@ -1045,7 +1045,8 @@ source_root_of_a_file_built_alone_test() ->
                                                   " Net under the source root or on the load"
                                                   " path\n">>))),
     ?assertEqual({1, <<"ern build: no module Net.Http, which Main names: src/net/http.erc: no such"
-                       " file or directory; ern build compiles src/net/http.ern\n">>},
+                       " file or directory; ern build --source-root src compiles"
+                       " src/net/http.ern\n">>},
                  in_directory(Dir, fun() ->
                                        said(["build", "--source-root", "src", "src/main.ern"])
                                    end)).
@@ -1257,15 +1258,15 @@ abstract_private_fields_test() ->
 
 %% report §11.1: a dependency outside the compiled subtree must have been
 %% compiled into the build directory already, and the refusal names the
-%% source that `ern build` compiles
+%% source that `ern build` compiles, with the roots the job was given
 dependency_not_built_test() ->
     Dir = pair(tmp()),
     {1, Said} = said(["build", "--source-root", Dir ++ "/src", "--build-root", Dir ++ "/build",
                       Dir ++ "/src/main.ern"]),
-    ?assertEqual(<<"ern build: no module Net.Http, which Main names: ",
-                   (list_to_binary(Dir))/binary,
-                   "/build/net/http.erc: no such file or directory; ern build compiles ",
-                   (list_to_binary(Dir))/binary, "/src/net/http.ern\n">>,
+    ?assertEqual(iolist_to_binary(["ern build: no module Net.Http, which Main names: ", Dir,
+                                   "/build/net/http.erc: no such file or directory; ern build"
+                                   " --source-root ", Dir, "/src --build-root ", Dir, "/build"
+                                   " compiles ", Dir, "/src/net/http.ern\n"]),
                  Said),
     ?assertEqual(0, ern(["build", "--source-root", Dir ++ "/src",
                          "--build-root", Dir ++ "/build", Dir ++ "/src/net"])),
@@ -2719,8 +2720,9 @@ one_namespace_at_the_root_test() ->
 %% build root holds no `.erc` of refuses, as where no later root holds one,
 %% and reads no module of its namespace under a later root, neither the
 %% library `Json` nor a `--load-path` root's `Util`, and writes nothing;
-%% `ern doc` of the file refuses it so too. Written before the code, which
-%% read the later root's; the half of `ern doc` after it, a regression test
+%% `ern doc` of the file refuses it so too. The command that compiles it
+%% has the roots the job was given. Written before the code, which read the
+%% later root's; the half of `ern doc` after it, a regression test
 source_root_module_not_compiled_test() ->
     Dir = tmp(),
     write(Dir, "json.ern", "export fn parse(text : String) : Int = String.size(text)\n"),
@@ -2741,7 +2743,8 @@ source_root_module_not_compiled_test() ->
     ?assertEqual(<<"ern build: no module Json, which Main names: json.erc: no such file or"
                    " directory; ern build compiles json.ern\n"
                    "ern build: no module Util, which Main names: build/util.erc: no such file or"
-                   " directory; ern build compiles src/util.ern\n"
+                   " directory; ern build --source-root src --build-root build compiles"
+                   " src/util.ern\n"
                    "ern doc: no module Json, which Main names: json.erc: no such file or"
                    " directory; ern build compiles json.ern\n">>,
                  captured()),
@@ -2763,7 +2766,7 @@ directory_under_the_source_root_test() ->
                           ?assertEqual(1, build_err(["--source-root", "src", "src/app"]))
                       end),
     ?assertEqual(<<"ern build: no module Json, which App.Main names: src/json.erc: no such"
-                   " file or directory; ern build compiles src/json.ern\n">>,
+                   " file or directory; ern build --source-root src compiles src/json.ern\n">>,
                  captured()),
     ?assert(filelib:is_regular(Dir ++ "/src/app/other.erc")),
     ?assertNot(filelib:is_regular(Dir ++ "/src/app/main.erc")),
@@ -3493,8 +3496,9 @@ equality_type_name_beside_module_test() ->
     Dir = tmp(),
     write(Dir, "src/main/stack.ern", "export fn one() : Int = 1\n"),
     Refused = <<"ern build: no module Main.Stack, which Main names: ", (list_to_binary(Dir))/binary,
-                "/build/main/stack.erc: no such file or directory; ern build compiles ",
-                (list_to_binary(Dir))/binary, "/src/main/stack.ern\n">>,
+                "/build/main/stack.erc: no such file or directory; ern build --source-root ",
+                (list_to_binary(Dir))/binary, "/src --build-root ", (list_to_binary(Dir))/binary,
+                "/build compiles ", (list_to_binary(Dir))/binary, "/src/main/stack.ern\n">>,
     [begin
          write(Dir, "src/main.ern",
                ["export abstract type Stack = Stack(Int)", Derives, "\n"
@@ -6563,12 +6567,12 @@ doc_example_value_trailing_blanks_test() ->
 %% report §11.2: a doc example's `// => v` goes on over the `//` lines after
 %% it to the example's end, the text of each after one space, so that a
 %% value over two lines or three passes, and a wrong one fails with the
-%% joined text. The value begins at the last `// => ` line, whose spaces at
-%% its end are no part of it, or on the line after one that is `// =>`
-%% alone, which with no line after it is compiled and not run. A last line
-%% `// refused: c` is a refusal under one, and a `//` line after a blank
-%% line goes on no value, so that example is compiled and not run. Written
-%% with the rule: a value over several lines was compiled and not run
+%% joined text; a line that holds no text adds nothing. The value begins at
+%% the last line that begins with `// =>`, read without the spaces around
+%% it, or on the line after one that holds nothing more; empty lines after
+%% it are passed over. A last line `// refused: c` is a refusal under one.
+%% Written with the rule: a value over several lines was compiled and not
+%% run, and so was one indented or before an empty line
 doc_example_value_goes_on_test() ->
     Dir = tmp(),
     Example = fun(Lines) ->
@@ -6580,10 +6584,13 @@ doc_example_value_goes_on_test() ->
                 ["Pair.place(1)", "// => #(\"one\",", "//      99)"],
                 ["2", "// => 1", "// => 2"],
                 ["1 + $a", "// => 1", "// refused: type-mismatch"],
-                ["1", "// => 2", "", "// a note"],
                 ["Pair.place(1)", "// => #(\"one\",\s\t", "//      1)"],
                 ["Pair.place(1)", "// =>\s", "//   #(\"one\",", "//      99)"],
-                ["1", "// =>"]],
+                ["Pair.place(1)", "// => #(\"one\",", "//", "//   1)"],
+                ["1", "\s\s// => 99"],
+                ["1", "// => 99", "", "\s"],
+                ["1", "// =>99"],
+                ["1 + $a", "\t// refused: type-mismatch\s"]],
     write(Dir, "src/pair.ern",
           [lists:join("///\n", [Example(Lines) || Lines <- Examples]),
            "export fn place(n : Int) : #(String, Int) = #(\"one\", n)\n"]),
@@ -6595,12 +6602,40 @@ doc_example_value_goes_on_test() ->
                    " differing at character 10\n"
                    "Pair.place example 4: passed\n"
                    "Pair.place example 5: refused\n"
-                   "Pair.place example 6: compiled\n"
-                   "Pair.place example 7: passed\n"
-                   "Pair.place example 8: failed: expected #(\"one\", 99), got #(\"one\", 1),"
+                   "Pair.place example 6: passed\n"
+                   "Pair.place example 7: failed: expected #(\"one\", 99), got #(\"one\", 1),"
                    " differing at character 10\n"
-                   "Pair.place example 9: compiled\n"
-                   "9 cases, 2 failed\n">>,
+                   "Pair.place example 8: passed\n"
+                   "Pair.place example 9: failed: expected 99, got 1\n"
+                   "Pair.place example 10: failed: expected 99, got 1\n"
+                   "Pair.place example 11: failed: expected 99, got 1\n"
+                   "Pair.place example 12: refused\n"
+                   "12 cases, 5 failed\n">>,
+                 captured()).
+
+%% report §11.2: a doc example that holds a comment that begins with `=>`
+%% and ends in no value fails, saying where a value stands: one after code
+%% on its line, one with no space after `//`, one that a line of code, of a
+%% `//` after an empty line, of a `///` or of a `//!` follows, and one
+%% that holds no value; a string that holds the same text is no comment,
+%% and its example is compiled. A regression test: each was compiled and
+%% not run, so a wrong value passed unseen
+doc_example_misplaced_value_test() ->
+    Dir = tmp(),
+    Misplaced = [["1 // => 99"], ["1", "//=> 99"], ["let n = 1;", "// => 99", "n"],
+                 ["1", "// => 99", "", "// a note"], ["1", "// => 99", "/// a note"],
+                 ["1", "// => 99", "//! a note"], ["1", "// =>"]],
+    write(Dir, "src/one.ern",
+          [lists:join("///\n", [["/// ```ernest\n", [["/// ", Line, "\n"] || Line <- Lines],
+                                 "/// ```\n"]
+                                || Lines <- Misplaced ++ [["\"// => 99\""]]]),
+           "export fn one() : Int = 1\n"]),
+    ?assertEqual(0, ern(["build", "--build-root", Dir ++ "/build", Dir ++ "/src"])),
+    ?assertEqual(1, ern(["test", Dir ++ "/build/one.erc"])),
+    ?assertEqual(iolist_to_binary([[["One.one example ", integer_to_list(Number), ": failed: a"
+                                     " value is a line `// => v` that ends the example\n"]
+                                    || Number <- lists:seq(1, length(Misplaced))],
+                                   "One.one example 8: compiled\n8 cases, 7 failed\n"]),
                  captured()).
 
 %% report §11.2: a doc example whose last line is `// refused: c` fails
@@ -7457,11 +7492,12 @@ doc_example_program_ends_test() ->
 %% four backticks closed by four, an info string with spaces after its
 %% word, and a fence indented in a list item, whose content loses the
 %% fence's indentation, each run, and one example's closing fence does not
-%% end at the next's. A regression test, written after the code: `ern test`
-%% found the examples by a pattern that ran only three backticks and
-%% `ernest` at a line's start, so the first three never ran and the list
-%% item's ran on into the next fence; it does not cover a fence in a block
-%% quote, whose markers the reader does not take off
+%% end at the next's; and one that opens elsewhere than at most three
+%% spaces from the margin, in a quote, on an item's own line or deeper in a
+%% list, is a case that fails, the fence after its container found. A
+%% regression test, written after the code: `ern test` found the examples
+%% by a pattern that ran only three backticks and `ernest` at a line's
+%% start, so the first three never ran and the list item's ran on
 doc_example_fences_test() ->
     Dir = tmp(),
     write(Dir, "src/tilde.ern",
@@ -7480,6 +7516,31 @@ doc_example_fences_test() ->
           "//! ```ernest  \n"
           "//! Tilde.twice(3)\n"
           "//! // => 9\n"
+          "//! ```\n"
+          "\n"
+          "/// Twice.\n"
+          "export fn twice(x : Int) : Int =\n"
+          "    x * 2\n"),
+    write(Dir, "src/quoted.ern",
+          "//! > ```ernest\n"
+          "//! > Quoted.twice(3)\n"
+          "//! > // => 7\n"
+          "//! > ```\n"
+          "//!\n"
+          "//! 10. an item:\n"
+          "//!\n"
+          "//!     ```ernest\n"
+          "//!     Quoted.twice(3)\n"
+          "//!     // => 7\n"
+          "//!     ```\n"
+          "//!\n"
+          "//! - ```ernest\n"
+          "//!   Quoted.twice(3)\n"
+          "//!   // => 7\n"
+          "//!\n"
+          "//! ```ernest\n"
+          "//! Quoted.twice(3)\n"
+          "//! // => 7\n"
           "//! ```\n"
           "\n"
           "/// Twice.\n"
@@ -7514,11 +7575,19 @@ doc_example_fences_test() ->
                    "module Fence example 1: failed: expected 5, got 4\n"
                    "module Fence example 2: failed: expected 7, got 6\n"
                    "module Fence example 3: passed\n"
+                   "Quoted\n"
+                   "module Quoted example 1: failed: an example opens at most three spaces from"
+                   " the margin\n"
+                   "module Quoted example 2: failed: an example opens at most three spaces from"
+                   " the margin\n"
+                   "module Quoted example 3: failed: an example opens at most three spaces from"
+                   " the margin\n"
+                   "module Quoted example 4: failed: expected 7, got 6\n"
                    "Tilde\n"
                    "module Tilde example 1: failed: expected 7, got 6\n"
                    "module Tilde example 2: failed: expected 8, got 6\n"
                    "module Tilde example 3: failed: expected 9, got 6\n"
-                   "6 cases, 5 failed\n">>,
+                   "10 cases, 9 failed\n">>,
                  captured()).
 
 %% report §11.2, Appendix E.21: the trace of a doc example's fault names
@@ -8059,8 +8128,9 @@ doc_example_shows_under_a_use_of_io_test() ->
 %% report §11.5, §11.2: in an example in a module of its own every module is
 %% as close, so that the help writes the `use`s of the modules of a last
 %% segment by code point; in a private declaration's example, compiled
-%% inside its module, the closest to that module stands first, and the
-%% module's own name of its last segment is written plain
+%% inside its module, the closest to that module stands first, the help
+%% says that a `use` goes at the module's head, and the module's own name
+%% of its last segment is written plain
 doc_example_closest_modules_test() ->
     Dir = tmp(),
     [write(Dir, "src/" ++ Path, "export fn one() : Int = 1\n")
@@ -8078,7 +8148,7 @@ doc_example_closest_modules_test() ->
                    " `use Shop.Order`, and `Order` then names it\n"
                    "Shop.Cart.inside example 1: failed: 11:1: [unknown-module] no module Order"
                    " under the source root or on the load path; write `use Shop.Order` or"
-                   " `use Acme.Order`, and `Order` then names it\n"
+                   " `use Acme.Order` at the module's head, and `Order` then names it\n"
                    "Shop.Cart.inside example 2: failed: 15:1: [unknown-module] no module Cart"
                    " under the source root or on the load path; write `inside`\n"
                    "3 cases, 3 failed\n">>,
@@ -10145,8 +10215,9 @@ host_written(Host, Written) ->
     end.
 
 %% report §11.2: a module without tests says so, and one two of whose tests
-%% have one name is refused before any runs. A regression test: the first
-%% printed nothing, and the second two lines no reader could tell apart
+%% have one name is refused before any runs, naming the module. A
+%% regression test: the first printed nothing, and the second two lines no
+%% reader could tell apart
 test_names_test() ->
     Dir = tmp(),
     None = write(Dir, "none.ern", "export fn two() : Int =\n    2\n"),
@@ -10163,7 +10234,8 @@ test_names_test() ->
     ?assertEqual(1, ern_err(["test", Build(Twice)])),
     Output = captured(),
     ?assertMatch({_, _}, binary:match(Output, <<"no tests\n">>)),
-    ?assertMatch({_, _}, binary:match(Output, <<"ern test: two tests are named \"adds two\"">>)),
+    ?assertMatch({_, _}, binary:match(Output, <<"ern test: two tests of Twice are named"
+                                                " \"adds two\"">>)),
     ?assertEqual(nomatch, binary:match(Output, <<"failed">>)).
 
 %% report §11.2, §11.8, §6.9: as a case's process ends, every process the
@@ -10375,7 +10447,7 @@ test_count_of_a_directory_test() ->
         ?assertEqual(<<"B.broken:2 faulted: division by zero\n">>, untraced(Broken)),
         ?assertEqual({0, <<"no tests\n">>}, said(["test", "none/empty.erc"])),
         ?assertEqual({0, <<"no tests\n">>}, said(["test", "none"])),
-        ?assertEqual({1, <<"A\nsame: passed\nB\nern test: two tests are named \"twin\"\n">>},
+        ?assertEqual({1, <<"A\nsame: passed\nB\nern test: two tests of B are named \"twin\"\n">>},
                      said(["test", "twins"]))
     end).
 
@@ -10588,7 +10660,7 @@ case_text_refused_module_test() ->
         ?assertEqual({1, <<>>, Fault}, Test("nothing", "faults")),
         ?assertEqual({1, <<"A\nsame: passed\n1 case, 0 failed, 1 fault outside a case\n">>, Fault},
                      Test("same", "faults")),
-        Twins = <<"ern test: two tests are named \"twin\"\n">>,
+        Twins = <<"ern test: two tests of C are named \"twin\"\n">>,
         [?assertEqual({1, <<>>, Twins}, Test(Text, Path))
          || Text <- ["same", "twin", "nothing"], Path <- ["twins/c.erc", "twins"]]
     end).
@@ -11512,21 +11584,54 @@ stale_erc_passed_over_removed_test() ->
 
 %% report §11.1, §11.5: a stale .erc that does not hold the namespace of its
 %% path is no module that a help names: `libs/vend.erc`, compiled from the
-%% source root `libs`, holds `Vend`, and is no `Libs.Vend`. Written before
-%% the code, whose help, followed, was refused
+%% source root `libs`, holds `Vend`, and is no `Libs.Vend`; with `libs` on
+%% the load path it is read, its source there or not. Written before the
+%% code, whose help, followed, was refused
 misplaced_form_is_no_help_test() ->
     in_directory(tmp(), fun() ->
         write(".", "libs/vend.ern", "export fn one() : Int = 1\n"),
         ?assertEqual({0, <<>>}, said(["build", "--source-root", "libs", "libs"])),
         ok = file:delete("libs/vend.ern"),
         write(".", "main.ern", "export fn two() : Int = Vend.one()\n"),
-        {1, Said} = said(["build", "--load-path", "libs", "main.ern"]),
+        {1, Said} = said(["build", "main.ern"]),
         ?assertMatch({_, _}, binary:match(Said, <<"main.ern:1:25: [unknown-module] no module Vend"
-                                                  " under the source root or on the load path;"
-                                                  " libs/vend.erc was compiled from libs/vend.ern,"
-                                                  " which is not there\n">>)),
-        ?assertEqual(nomatch, binary:match(Said, <<"Libs.Vend">>))
+                                                  " under the source root or on the load path"
+                                                  "\n">>)),
+        ?assertEqual(nomatch, binary:match(Said, <<"Libs.Vend">>)),
+        ?assertEqual({0, <<>>}, said(["build", "--load-path", "libs", "main.ern"]))
     end).
+
+%% report §11.1: a .erc is stale under the build root alone: a library's
+%% build copied beside `src`, where the path a form of it records names a
+%% source under the source root that is not there, is read by a build, `ern
+%% doc` and a run, and none of it is removed, though a later root holds the
+%% module too; the build root named by `--load-path` too is the build root,
+%% whose stale module is removed. A regression test: the copy was refused
+%% as stale, and removed where a later root held it
+copied_build_is_not_stale_test_() ->
+    {timeout, 60, fun() -> in_directory(tmp(), fun copied_build_is_not_stale/0) end}.
+
+copied_build_is_not_stale() ->
+    Roots = ["--build-root", "build", "--load-path", "vendor"],
+    write(".", "geolib/src/geo.ern", "export fn one() : Int = 1\n"),
+    ?assertEqual({0, <<>>}, said(["build", "--build-root", "geolib/build", "geolib/src"])),
+    ok = file:make_dir("vendor"),
+    {ok, _} = file:copy("geolib/build/geo.erc", "vendor/geo.erc"),
+    write(".", "src/main.ern",
+          "export fn main() : Unit = Io.println(Int.toString(Geo.one()))\n"),
+    ?assertEqual({0, <<>>}, said(["build" | Roots] ++ ["src"])),
+    ?assertEqual({0, <<"1\n">>}, said(["run", "--load-path", "vendor", "build/main.erc"])),
+    ?assertEqual({0, <<>>}, said(["doc", "--doc-root", "docs" | Roots] ++ ["src"])),
+    ?assertEqual({0, <<>>}, said(["build" | Roots] ++ ["--load-path", "geolib/build", "src"])),
+    write(".", "src/json.ern", "export fn one() : Int = 1\n"),
+    ?assertEqual({0, <<>>}, said(["build" | Roots] ++ ["src"])),
+    ok = file:delete("src/json.ern"),
+    write(".", "src/main.ern", "export fn main() : Unit = Io.println(Json.encode(Json.Integer("
+                               "Geo.one())))\n"),
+    ?assertEqual({0, <<"removed build/json.erc\n">>},
+                 said(["build", "--source-root", "src" | Roots]
+                      ++ ["--load-path", "build", "src/main.ern"])),
+    ?assertEqual({0, <<"1\n">>}, said(["run", "--load-path", "vendor", "build/main.erc"])).
 
 %% report §11.1: a module that only an interface names, and whose .erc is
 %% stale, is refused with the module that names it and the stale file:
@@ -16210,7 +16315,8 @@ later_root_source_unopened_test() ->
                               "--load-path", "lp", "src/user.ern"],
                      ?assertEqual(refusal("build", "no module Util, which User names:"
                                                    " build/util.erc: no such file or directory;"
-                                                   " ern build compiles src/util.ern"),
+                                                   " ern build --source-root src --build-root"
+                                                   " build compiles src/util.ern"),
                                   said(Build)),
                      pipe_at("src/util.ern"),
                      ?assertEqual({0, <<>>}, said(Build)),
@@ -16293,10 +16399,11 @@ later_release() ->
     {Major, Minor, _} = ern_release:release(element(1, running_release())),
     lists:flatten(io_lib:format("~B.~B.0", [Major, Minor + 1])).
 
-%% A release of the minor before the running `ern`'s, which the running
-%% `ern` is a later one than.
+%% A release of the major before the running `ern`'s, which the running
+%% `ern` is a later one than, with a release before it.
 earlier_release() ->
-    earlier_than(element(1, running_release())).
+    {Major, _, _} = ern_release:release(element(1, running_release())),
+    lists:flatten(io_lib:format("~B.9.0", [Major - 1])).
 
 %% A release before the release Release, one with a release before it too.
 earlier_than(Release) ->
@@ -18929,7 +19036,7 @@ package_build_failure_passes_on() ->
     ?assert(filelib:is_regular("lib/fp_leaf/build/fp_leaf/util.erc")).
 
 %% report §11.9: a module of a named package that does not compile, the
-%% package's `ernest` naming a release of an earlier minor than the running
+%% package's `ernest` naming a release of an earlier major than the running
 %% `ern`'s: the line that says so names the package and the version text
 %% whole, ends with naming a later release of it, and stands after the
 %% build's errors and before the line of a module left uncompiled; with its
@@ -18962,7 +19069,7 @@ package_earlier_release() ->
     ?assertEqual(list_to_binary(Uncompiled), After()).
 
 %% report §11.9: a module of the root package that does not compile, its
-%% manifest's `ernest` naming a release of an earlier minor than the
+%% manifest's `ernest` naming a release of an earlier major than the
 %% running `ern`'s: the line that says so names the manifest, after the
 %% build's errors and before the line of a module left uncompiled, in `ern
 %% build` and in `ern doc`
@@ -19690,7 +19797,8 @@ named_package_advice() ->
 %% the working directory, and takes the installation's package; given
 %% `--package-dir`, it takes the directory that option names in place of
 %% either, whose manifest names no package, and its refusal of the
-%% installed package's module names the rule
+%% installed package's module names the rule. A path in a package under the
+%% installation's package's `lib` stands in one the job read
 installation_package_outside_test_() ->
     {timeout, 120, fun installation_package_outside/0}.
 
@@ -19705,6 +19813,9 @@ installation_package_outside() ->
                                    ++ " " ++ Elsewhere ++ "/ip_main.ern"),
     ?assert(lists:prefix(lines(["source root " ++ Elsewhere, "build root " ++ Elsewhere])
                          ++ Installed, Built)),
+    ?assertEqual({0, "no tests\n", ""},
+                 installed_ern(Tree, Elsewhere, "test " ++ installation_package(Tree)
+                                                ++ "/lib/ip_epx/build")),
     Main = Elsewhere ++ "/ip_main.erc",
     {0, "epx\n", Ran} = installed_ern(Tree, Project, "run --verbose " ++ Main),
     ?assert(lists:prefix(Installed, Ran)),
@@ -19989,7 +20100,9 @@ installation_package_not_built() ->
 %% given a file, after the module that uses it, the project read from the
 %% working directory or named by `--package-dir`; a project whose manifest
 %% names the package refuses the module without that ending, and says of a
-%% package under its `lib` that is not built that it is not
+%% package under its `lib` that is not built that it is not; and one that is
+%% the installed package itself, its `src` or its `build` holding the
+%% namespace, has no such ending, a run's `--load-path` in its place
 installation_package_unnamed_test_() ->
     {timeout, 120, fun installation_package_unnamed/0}.
 
@@ -20021,6 +20134,16 @@ installation_package_unnamed() ->
                                                   " the load path" ++ Ending)),
     ?assertNotEqual(nomatch, string:find(Session, "no module IpEpx under the source root . or on"
                                                   " the load path" ++ Ending)),
+    write(Work, "src/ip_epx.ern", "export fn hello() : String = \"epx\"\n"),
+    {1, _, Beside} = installed_ern(Tree, Work, "build ip_main.ern"),
+    ?assert(lists:prefix("ip_main.ern:2:16: [unknown-module] no module IpEpx under the source root"
+                         " or on the load path\n", Beside)),
+    ?assertEqual({0, "", ""}, installed_ern(Tree, Work, "build src")),
+    ok = file:del_dir_r(filename:join(Work, "src")),
+    ?assertEqual({1, "", "ern run: no module IpEpx, which IpMain names, on the load path;"
+                         " --load-path build finds IpEpx\n"},
+                 installed_ern(Tree, Work, "run ip_main.erc")),
+    ok = file:del_dir_r(filename:join(Work, "build")),
     write(Work, "package.conf", manifest_of([{"ip_epx", "0.3.0"}])),
     named_package(Work, "ip_epx", "0.3.0", "epx"),
     ?assertEqual({0, "epx\n", ""}, installed_ern(Tree, Work, "run ip_main.erc")),
@@ -20211,7 +20334,9 @@ against_package(Job, Given) ->
 %% directory, in the package's, a file and its directory, for `ern build`
 %% and `ern doc`, the commands naming what the job was given; and one that
 %% names the module under `Src`, as the package's directory holds it, with
-%% its name in the package too. The commands, run, build it. A file at the
+%% its name in the package too. One that names a module the package does
+%% not hold, under one it holds or at a directory of its `src` that holds
+%% none, has none of them. The commands, run, build it. A file at the
 %% package's top needs no source root. A regression test: each refusal's
 %% advice led to the next, `use Src.Leaf` among it, which no build of the
 %% package compiles
@@ -20223,6 +20348,7 @@ beside_src() ->
     write(".", "package.conf", manifest_of([])),
     write(".", "src/bs_leaf.ern", "export fn greeting() : String =\n    \"hello\"\n"),
     write(".", "src/bs_leaf/deep.ern", "export fn one() : Int =\n    1\n"),
+    ok = file:make_dir("src/no_module"),
     Main = "export fn main() : Unit = {\n    Io.println(BsLeaf.greeting());\n"
         "    Io.println(BsLeaf.greeting())\n}\n",
     write(".", "examples/hello.ern", Main),
@@ -20257,6 +20383,13 @@ beside_src() ->
                           against_package(Job, "examples/hello.ern")),
                   said([Job, "--source-root", "examples", "examples/hello.ern"]))
      || Job <- ["build", "doc"]],
+    [begin
+         write(".", "examples/typo.ern", Typo),
+         {1, Said} = said(["build", "examples/typo.ern"]),
+         ?assertEqual({Typo, nomatch}, {Typo, binary:match(Said, <<"ern build src">>)})
+     end || Typo <- ["use BsLeaf.Deeper\n\nexport fn two() : Int =\n    Deeper.one()\n",
+                     "export fn two() : Int =\n    NoModule.one()\n"]],
+    ok = file:delete("examples/typo.ern"),
     [?assertEqual(refusal("build", ["no module Src.BsLeaf, which Examples.Used names:"
                                     " src/bs_leaf.erc: no such file or directory; name it BsLeaf,"
                                     " and build with ",
@@ -20443,8 +20576,9 @@ unread_package_none() ->
 %% `--load-path`, which the refusal names with that `build`: `ern run`,
 %% `ern test` and `ern shell` alike, in the package and given
 %% `--package-dir`, the path written whole from a working directory it is
-%% not under; given that `--load-path`, the job runs. A refusal that ends
-%% in a node's rule keeps that alone (§8.7)
+%% not under; given that `--load-path`, the job runs. A doc example that
+%% names a module which uses it fails with that refusal, its ending too. A
+%% refusal that ends in a node's rule keeps that alone (§8.7)
 unread_package_own_build_test_() ->
     {timeout, 60, fun unread_package_own_build/0}.
 
@@ -20455,6 +20589,8 @@ unread_package_own_build() ->
     write(Pkg, "package.conf", manifest_of([])),
     write(Pkg, "src/leaf.ern", "export fn greet() : String =\n    \"hi\"\n"),
     write(Examples, "demo.ern", "export fn main() : Unit =\n    Io.println(Leaf.greet())\n"),
+    write(Examples, "told.ern",
+          "/// ```ernest\n/// Demo.main()\n/// ```\nexport fn one() : Int =\n    1\n"),
     in_directory(Pkg, fun() ->
                           ?assertEqual(0, ern_err(["build", "src"])),
                           ?assertEqual(0, ern_err(["build", "--source-root", "examples",
@@ -20471,7 +20607,10 @@ unread_package_own_build() ->
     ?assertEqual({1, <<>>, Ending("run", Pkg ++ "/build")},
                  streams_in(Examples, ["run", "--package-dir", "..", "demo.erc"])),
     ?assertEqual({0, <<"hi\n">>, <<>>},
-                 streams_in(Pkg, ["run", "--load-path", "build", "examples/demo.erc"])).
+                 streams_in(Pkg, ["run", "--load-path", "build", "examples/demo.erc"])),
+    ?assertEqual({1, <<"Told.one example 1: failed: no module Leaf, which Demo names, on the load"
+                       " path; --load-path build finds Leaf\n1 case, 1 failed\n">>, <<>>},
+                 streams_in(Pkg, ["test", "examples/told.erc"])).
 
 %% report §11.2, §11.9: a directory above the path that holds
 %% `package.conf`, that every user may write and that has the sticky bit is

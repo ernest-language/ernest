@@ -100,7 +100,8 @@ markdown(Text) ->
 %% (ern_parser:fenced/1), its lines indented as its opening fence is and
 %% each made a line by LineOf, which puts Margin columns before it, and
 %% measured with them; a line outside one, a block of another language,
-%% an unclosed block and one that does not change, as written.
+%% one that opens elsewhere than at the margin, an unclosed block and one
+%% that does not change, as written.
 laid_lines(Lines, ContentOf, Laying) ->
     laid_parts(ern_parser:fenced([ContentOf(Line) || Line <- Lines]), Lines, Laying).
 
@@ -114,8 +115,11 @@ laid_parts([_Text | Parts], [Line | Rest], Laying) ->
 laid_parts([], [], _Laying) ->
     [].
 
-%% A fenced block's lines, Own, laid out or as written.
+%% A fenced block's lines, Own, laid out or as written, as one in a quote or
+%% deep in a list is, whose lines its container writes too.
 fence_lines(#fence{closing = none}, Own, _Laying) ->
+    Own;
+fence_lines(#fence{indent = none}, Own, _Laying) ->
     Own;
 fence_lines(#fence{language = Language, indent = Indent, content = Content}, [Opening | Own],
             {LineOf, IsLaid, Margin}) ->
@@ -154,7 +158,8 @@ example(Text, Before) ->
         {ok, Formatted} -> {ok, lines(Formatted)};
         {error, _} = Error ->
             case ern_parser:example_parts(Text) of
-                {ok, {Declared, Body}} ->
+                {ok, Parts} ->
+                    {Declared, Body} = with_its_comments(Parts),
                     case {string:trim(Declared), body(Body, Before)} of
                         {_, {error, _}} -> Error;
                         {<<>>, {ok, BodyLines}} -> {ok, BodyLines};
@@ -169,6 +174,35 @@ example(Text, Before) ->
                 {error, _} -> Error
             end
     end.
+
+%% Report §11.6: an example's declarations and its body, the body begun at
+%% the comments that open its first token's line, which stay beside it; a
+%% comment after a declaration on that line stays with the declaration.
+with_its_comments({Declared, Body}) ->
+    {ok, Tokens} = ern_lexer:tokenize(Declared, [comments]),
+    [End | Before] = lists:reverse(Tokens),
+    {Line, Column, _, _} = ern_lexer:position(End),
+    case opening_comments(Before, Line, {Line, Column}) of
+        none ->
+            {Declared, Body};
+        {FirstLine, FirstColumn} ->
+            {Above, Comments} = ern_parser:parted(Declared, FirstLine, FirstColumn),
+            {Above, <<Comments/binary, Body/binary>>}
+    end.
+
+%% Where the comments begin that stand before what begins on the line Line,
+%% each ending on the line where the one after it begins, Begins where none
+%% stands there, from the tokens before it, the last first; none where a
+%% token of code stands before them on their line.
+opening_comments([Token | Before], Line, Begins) ->
+    case {ern_lexer:symbol(Token), ern_lexer:position(Token)} of
+        {_, {_, _, {EndLine, _}, _}} when EndLine < Line -> Begins;
+        {comment, {FirstLine, Column, _, _}} ->
+            opening_comments(Before, FirstLine, {FirstLine, Column});
+        _ -> none
+    end;
+opening_comments([], _Line, Begins) ->
+    Begins.
 
 %% Whether the space that ends a text holds a blank line.
 has_blank_line(Text) ->

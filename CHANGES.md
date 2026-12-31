@@ -22,7 +22,7 @@ A program changes these things too. A match on `Fs.Kind` that names every kind g
 
 Three answers change with no refusal to show it. Over TLS, a read answers `Left(Truncated)` where the connection ended without the far end's closing alert, where it answered `Left(Closed)`. A `match` with a clause `Left(Closed)` and one for every other error still builds, and takes the other: Appendix E.18. `Os.read` answers `Exited` at the program's own exit, so what a job it left behind writes after may be lost: Appendix E.23. The process of a proxy ends with the reason `Killed`, where it was `Returned`, and at a restart of its starter too: Appendix G.7.
 
-A doc example can fail that passed. The `//` lines after a `// => v` are now part of the value, so a remark written there is taken for it: §11.2.
+A doc example can fail that passed. The `//` lines after a `// => v` are now part of the value, so a remark written there is taken for it. A value written with spaces before it, or with an empty line after it, is now compared. An example that holds a `// => v` and does not end in it fails, where it was compiled and not run: §11.2.
 
 What a program prints as it starts, and which of its faulting bindings it reports, can change with no refusal to show it. A top-level binding that names a constant declared further down is now evaluated before the bindings that stand between the two, where it was evaluated after them: §8.5.
 
@@ -65,7 +65,16 @@ What changed:
 - A type declared at the prompt that lacks a `compare` helped as a module's own is, ``give Color a compare, `derives compare` on its declaration or `fn Color.compare` ``. The help was to hold it in another type: §11.5.
 - A string or a character literal in a segment that is no `utf` segment helped with ``write `"HTTP/":utf8` ``, and a computed `String` in a segment with ``write `String.toUtf8(name):bytes` ``. Both had no help: §11.5.
 - An integer literal that is the cause of an `Int` against a `Float` named in the help, wherever in the definition it stands, alone or in a tuple. For `List.foldLeft(items, 0, fn(sum, item) = sum + item.price)` it is ``help: `0` fixes the type as Int: write `0.0` ``, where there was no help, or `Int.toFloat(...)`, which mended nothing. It is named only where no `Float` then stands where the definition needs an `Int`, and not where the conversions the helps write are the whole mend: §11.5.
-- A doc example's expected value going on over the `//` lines after `// => v`, each joined to it by one space, or beginning on the line after a `// =>`. Such an example was compiled and not run, so a wrong value passed unseen: §11.2.
+- A doc example's expected value going on over the `//` lines after `// => v`, each joined to it by one space, or beginning on the line after a `// =>`. Such an example was compiled and not run, so a wrong value passed unseen, and so did one written with spaces before it or an empty line after it: §11.2.
+- A doc example that holds a comment beginning with `=>` and does not end in a value failing, ``a value is a line `// => v` that ends the example``. It was compiled and not run: §11.2.
+- A doc example in a block quote, or more than three spaces from the margin, failing, `an example opens at most three spaces from the margin`. `ern test` passed over it: §11.2.
+- `ern format` leaving a block comment that opens the body of a doc example beside what follows it, where it put the comment on a line of its own: §11.6.
+- A compiled module of a `--load-path` directory read whether its source is there or not, and never removed. A library's `build` copied beside `src` was refused as compiled from a source that is not there, and a build could remove its files: §11.1.
+- The refusal of a module that is not compiled giving the command with the options it was given, `; ern build --source-root src compiles src/util.ern`. Without them the command compiled `Src.Util`: §11.1.
+- A `use` of a module that the package does not hold, in a source beside the package's `src`, no longer helped with the commands that build it against the package's modules. They ended in the same refusal: §11.5.
+- The author of a package that is installed too told how to find its own module, `; --load-path build finds Leaf`, where the refusal said that `leaf` is installed and `package.conf` does not name it: §11.9.
+- The line that a package is written for an earlier release, where a module of it does not compile, said for an earlier major number alone. It was said for an earlier minor: §11.9.
+- The fields of a constructor standing before the first heading of the constructor's own doc block in a page of `ern doc`, where they stood under it: §11.4.
 - An unknown `List.head`, `List.first` or `List.tail` helped with ``help: `x :: rest` in a `match` takes the first element from the rest, and `List.get(xs, 0)` answers the first alone, or `None` ``. It had no help: §11.5.
 - A string of one character where a `Char` is expected helped with ``a character is written `$7` ``, inside a list, a tuple, a constructor, a pattern or a lambda too, and on either side of an operator: §11.5.
 - An `=>` in a clause helped with ``a clause is written `p -> e` ``. It had no help: §11.5.
@@ -81,6 +90,8 @@ What changed:
 
 ### Tests
 
+- `ern test` naming the module that has two tests of one name, `two tests of Dup are named "same"`: §11.2.
+- A doc example that a module's missing dependency refuses failing with the whole of `ern run`'s refusal, `; --load-path build finds Leaf` with it: §11.2.
 - `ern test --case text` running only the cases whose name holds the text, a test's or a doc example's, of a module or of every module under a directory. The last line counts the rest, `1 case, 0 failed, 112 passed over`: §11.2.
 
 ### The library

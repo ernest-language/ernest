@@ -155,12 +155,13 @@ is_escaped(16#2028) -> true;
 is_escaped(16#2029) -> true;
 is_escaped(Char) -> unicode_util:category(Char) =:= {other, format}.
 
-%% Report §11, §2.1: a text as a job writes it on standard output or
-%% standard error, in the job's own escape: each control character, each
-%% format character and each line or paragraph separator (is_escaped/1) as
-%% its bytes in UTF-8, each `\xHH`, and every other character, a backslash
-%% among them, as itself; a text that holds none is as it was. The text of
-%% an Io.Invalid is written so too, on one line (ern_io:invalid/1).
+%% Report §11, §2.1: a text as a job writes it on standard output, on
+%% standard error or in a file it writes, in the job's own escape: each
+%% control character, each format character and each line or paragraph
+%% separator (is_escaped/1) as its bytes in UTF-8, each `\xHH`, and every
+%% other character, a backslash among them, as itself; a text that holds
+%% none is as it was. The text of an Io.Invalid is written so too, on one
+%% line (ern_io:invalid/1).
 -spec control_free(unicode:chardata()) -> string().
 control_free(Text) ->
     lists:append([case is_escaped(Char) of

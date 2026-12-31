@@ -356,7 +356,9 @@ paragraphs(Text) ->
 joined(Lines) -> iolist_to_binary(lists:join(<<"\n">>, Lines)).
 
 %% The documented constructors and fields as a list; an abstract type's,
-%% which its module keeps (report §4.4, §11.4), are left out.
+%% which its module keeps (report §4.4, §11.4), are left out. A
+%% constructor's fields stand before the first heading of its own doc block,
+%% as the list does before the type's.
 items(#{items := Items}) -> list([item(Item) || Item <- Items]);
 items(_) -> [].
 
@@ -366,10 +368,17 @@ item(#{kind := constructor, name := Name, doc := Doc, fields := Fields}) ->
     FieldItems = [["  - `", atom_to_list(Field), " : ", Type, "`: ",
                    within_item(FieldDoc, "    "), "\n"]
                   || #{name := Field, type := Type, doc := FieldDoc} <- Fields, FieldDoc =/= none],
+    Opening = ["- `", atom_to_list(Name), "`"],
     case {Doc, FieldItems} of
         {none, []} -> [];
-        {none, _} -> [["- `", atom_to_list(Name), "`\n"], FieldItems];
-        _ -> [["- `", atom_to_list(Name), "`: ", within_item(Doc, "  "), "\n"], FieldItems]
+        {none, _} -> [Opening, "\n", FieldItems];
+        {_, []} -> [Opening, ": ", within_item(Doc, "  "), "\n"];
+        _ ->
+            {Before, After} = ern_parser:part_at_heading(binary:split(Doc, <<"\n">>, [global])),
+            [Opening,
+             [[": ", within_item(string:trim(joined(Before), trailing), "  ")] || Before =/= []],
+             "\n", FieldItems,
+             [["\n  ", within_item(joined(After), "  "), "\n"] || After =/= []]]
     end.
 
 %% Report §11.4: a constructor's or a field's doc block whole within its
@@ -507,7 +516,7 @@ prelude_declaration(Name) ->
 
 %% Report §11.2's **Documentation**, Appendix E.0 shape rule 6: the version the declaration
 %% Name of a module, or of the prelude, appeared in, as its page's *Since*
-%% line writes it (since_line/2): its own `since` or, without one, its
+%% line writes it (since_text/2): its own `since` or, without one, its
 %% module's, with the package's name before it where the module is a
 %% package's (package_name/1); undefined where neither has one. Whether it
 %% has one is its documentation entry's to say, not its text's.

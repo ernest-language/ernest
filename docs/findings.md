@@ -57,17 +57,17 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 ### Decided with the user
 
 - **D1. The space character, `$ `** (P4, K's third section, C1 1, E1-20, E2-22, E3-19, and P3 with K2). Its text cannot be seen at a line's end, and editors delete it. Decided 2026-12-31: a space is written `$\s`, and a `$` with whitespace after it is refused. `\s` stays an error in a string. Done the same day.
-- **D2. A build deletes a compiled form it only reads** (C5-4, KI 11). A library's `build` copied beside `src` is taken for stale, and removed. Decided 2026-12-31: only a `.erc` under the build root is ever stale. It goes with build O.
+- **D2. A build deletes a compiled form it only reads** (C5-4, KI 11). A library's `build` copied beside `src` is taken for stale, and removed. Decided 2026-12-31: only a `.erc` under the build root is ever stale. Done the same day with build O.
 - **D3. Which quote a string takes that holds a `"`** (E1-21, U6). The style guide and the language guide differed. Decided 2026-12-31: one that holds a `"` and no `'` stands between single quotes. The two guides say so, and build R sweeps the sources.
 
 ### To fix, the builds
 
-- **A. Doc examples.** C8-1 to C8-5, C8-9, C8-10, C1 6. The report's sentences: K7, C8-6, C8-7.
+- **A. Doc examples. Done 2026-12-31.** C8-1 to C8-5, C8-9, C8-10, C1 6. The report's sentences: K7, C8-6, C8-7.
 - **B. The helps of a hole. Done 2026-12-31**, but C1 15, which is no defect: §11.5's row speaks of a name directly after an expression. KI 3 *new*, C1 2, C1 3, C1 4, C1 7, C1 15, P5, N4, L10, E3-5, and the message for `fault("x")` in a hole (K19). §11.5's paragraph on holes follows.
 - **C. The help of a character. Done 2026-12-31.** The help is given at a lambda and not at a call, whose argument may be right as it is, and a literal that a `let` bound before has none (N1). U2, N1 and MIG2, C9-7: ``a character is written `$a` `` in a lambda, through a `let` and in a named field.
 - **D. The helps of a name. Done 2026-12-31.** K10 and K11 have their sentences. U1 *new*, K5 with C2-2, C2-3 (one sentence of §4.2, read cold), C2-4 to C2-8, C4-2, C4-3, M5, M11, MIG3, MIG4, MIG5. The names C2-9 to C2-12.
 - **E. `:reload` and `use`. Done 2026-12-31.** C2-1 with C4-1, C4-4, C4-5 with N7, M1, the four behaviors that C4 names without a test, and C4-6 to C4-11.
-- **The costs.** W1, done 2026-12-31: a module of many functions over many bindings, and a long string literal, build in half the time and a third of the memory where the emitter writes a binary as one string. W2 *new* and W3, W4 with build 4, through the builder's own `read_once`. W5 with build 5. W6 stands outside the repository until its fix is made. The host's limit of 1,025 holes is a known issue.
+- **The costs.** W1 to W4, done 2026-12-31, but the parts of W3 and W4 that the known issues have. W1: a module of many functions over many bindings, and a long string literal, build in half the time and a third of the memory where the emitter writes a binary as one string. W2 *new*, W3 and W4 go through the builder's own `read_once`. W5 goes with build 5. W6 stands outside the repository until its fix is made. The host's limit of 1,025 holes is a known issue.
 - **F. The help of a literal. Done 2026-12-31**, but C9-8, which is a known issue. C9-1 *new*, C9-5, C9-6, C9-8, C9-10, C9-11, C9-13.
 - **G. The compiler's crashes. Done 2026-12-31**, but KI 5, which stands in the known issues. C9-2, C9-3, C9-4, KI 5.
 - **H. The nodes.** C6-1, C6-2, C6-6 to C6-12.
@@ -77,10 +77,10 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 - **L. The libraries.** E1-1, E1-3, E1-7 to E1-16.
 - **M. The shell's Ernest.** E3-1 to E3-4, E3-6 to E3-13, E3-15, E3-16.
 - **N. Guessed names and habits. Done 2026-12-31**, but `List.lenght`, which no measure reaches. N3, M6, L9.
-- **O. The builder's advice.** D2, C5-1 with C5-8, C5-2, C5-3, C5-7, C5-9 to C5-12.
+- **O. The builder's advice. Done 2026-12-31.** D2, C5-1 with C5-8, C5-2, C5-3, C5-7, C5-9 to C5-12.
 - **P. Tools, tests, the site and Emacs.** C7-2 to C7-8, C7-10 to C7-15, C1 5, C1 9 to C1 14, C9-9, C9-12.
 - **R. The quotes of D3**, about 108 strings, 80 of them in `json.ern`. It comes after the builds that touch the same files.
-- **Q. The manifest's minor.** P2: the line about an earlier release tests the first number alone.
+- **Q. The manifest's minor. Done 2026-12-31.** P2: the line about an earlier release tests the first number alone.
 
 ### To fix in the text
 

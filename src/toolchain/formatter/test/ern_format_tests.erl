@@ -1030,8 +1030,11 @@ doc_examples_test() ->
 %% report §11.6, §11.2: an example in a doc block is laid out as §11.2
 %% reads one, its `use`s, its declarations and then its body, a blank line
 %% between the declarations and the body where the example has one, and so
-%% is an Ernest block of a CommonMark text. Written with the rule: an
-%% example with declarations and a body was left as written
+%% is an Ernest block of a CommonMark text; a block comment that opens the
+%% body's first line stays beside what follows it there, and one that ends
+%% a declaration's line stays with the declaration. Written with the rule:
+%% an example with declarations and a body was left as written, and such a
+%% comment was put on a line of its own
 doc_example_declarations_and_body_test() ->
     laid_as(["/// Doubles.",
              "///",
@@ -1059,6 +1062,17 @@ doc_example_declarations_and_body_test() ->
              "/// d(3)",
              "/// // => 6",
              "/// ```",
+             "///",
+             "/// ```ernest",
+             "/// /* a */ /* b",
+             "///    c */ f()",
+             "/// ```",
+             "///",
+             "/// ```ernest",
+             "/// fn d(x) =",
+             "///     x /* own */",
+             "/// /* c */ d(3)",
+             "/// ```",
              "fn f() =",
              "    1"],
             ["/// Doubles.",
@@ -1084,6 +1098,16 @@ doc_example_declarations_and_body_test() ->
              "/// d( 3 )",
              "/// // => 6",
              "/// ```",
+             "///",
+             "/// ```ernest",
+             "/// /* a */ /* b",
+             "///    c */ f( )",
+             "/// ```",
+             "///",
+             "/// ```ernest",
+             "/// fn d(x) = x /* own */",
+             "/// /* c */ d( 3 )",
+             "/// ```",
              "fn f() = 1"]),
     Laid = <<"```ernest\nfn d(x) =\n    x * 2\n\nd(3)\n```\n">>,
     ?assertEqual(Laid, ern_format:markdown(<<"```ernest\nfn d(x)  =  x * 2\n\nd( 3 )\n```\n">>)),
@@ -1093,10 +1117,12 @@ doc_example_declarations_and_body_test() ->
 %% blocks as CommonMark finds them, as `ern test` finds them: a fence of
 %% tildes and one indented in a list item are laid out, the indented one's
 %% lines indented as its fence is, and a block of another language, or one
-%% whose info string's first word is another, is not. A regression test,
-%% written after the code: the formatter read only three backticks and
-%% `ernest` at the start of a line's text, so `~~~ernest` was left as it
-%% was, and a block of `ernestx` was laid out
+%% whose info string's first word is another, is not; one that opens
+%% elsewhere than at the margin, in a quote or deep in a list, is left as
+%% written, and the one after it is laid out. A regression test, written
+%% after the code: the formatter read only three backticks and `ernest` at
+%% the start of a line's text, so `~~~ernest` was left as it was, and a
+%% block of `ernestx` was laid out
 doc_example_fences_test() ->
     ?assertEqual([<<"/// Fences.">>,
                   <<"///">>,
@@ -1136,7 +1162,12 @@ doc_example_fences_test() ->
                        "/// ```ernestx",
                        "/// match f(3) { 4 -> true | _ -> false }",
                        "/// ```",
-                       "export fn f(n : Int) : Int = n + 1"])).
+                       "export fn f(n : Int) : Int = n + 1"])),
+    Nested = ["/// > ```ernest", "/// > f( 1 )", "/// > ```", "///",
+              "/// 10. an item:", "///", "///     ```ernest", "///     f( 1 )", "///     ```",
+              "///", "/// ```ernest"],
+    laid_as(Nested ++ ["/// f(1)", "/// ```", "fn f(n) =", "    n"],
+            Nested ++ ["/// f( 1 )", "/// ```", "fn f(n) =", "    n"]).
 
 %% report §11.6: a module's doc block stands with one blank line after it,
 %% whatever follows it, a `use`, a `///` block, a comment or a declaration,

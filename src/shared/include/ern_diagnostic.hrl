@@ -87,9 +87,11 @@
 %%   exports that (§11.5, ern_build:lowercase_hinted/4); `undefined` for every
 %%   other failure.
 %% found_nowhere: atom(), the first segment of a qualified name refused as a
-%%   module found nowhere with no namespace near and no other help
-%%   (ern_build:found_nowhere/3), which a module or an input at the prompt
-%%   refuses once, at its first use (§11.5, ern_build:refused_once/1);
+%%   module found nowhere that is refused once, where no namespace is near
+%%   (ern_build:found_nowhere/3) and where the help is a command that mends
+%%   every use (ern_build:source_root_hinted/4, ern_build:package_hinted/4),
+%%   by a module or an input at the prompt at its first use (§11.5,
+%%   ern_build:refused_once/1);
 %%   `undefined` for every other failure.
 %% is_further: true for a qualified name whose first segment names no
 %%   namespace the check was given, in a definition that another error

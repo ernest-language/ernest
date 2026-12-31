@@ -60,7 +60,7 @@ missing_interface_dependency_names_its_namer_test() ->
         ?assertEqual(1, Status),
         ?assertMatch(<<"ern build: no module B, which A names: ", _/binary>>, Said),
         ?assertMatch({_, _}, binary:match(Said, <<"b.erc: no such file or directory;"
-                                                  " ern build compiles ">>)),
+                                                  " ern build --source-root ">>)),
         ?assertMatch({_, _}, binary:match(Said, <<"/b.ern\n">>))
     end).
 

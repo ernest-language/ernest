@@ -835,7 +835,7 @@ needs_later_than_entered() ->
                  ern(Tree, Work, "install")).
 
 %% report §11.9: a package whose `ernest` names a release of an earlier
-%% minor than the running `ern`'s and whose module does not compile,
+%% major than the running `ern`'s and whose module does not compile,
 %% entered over the installed one of its version: after the build's errors
 %% the line that says so, naming the package and the version text whole
 %% and ending with installing a later release of it, then the last line,
@@ -2249,13 +2249,11 @@ later() ->
 later_manifest_text() ->
     iolist_to_binary(["{\"ernest\": \"", later(), "\", \"packages\": []}\n"]).
 
-%% A release of the minor before the running one, and a manifest naming
+%% A release of the major before the running one, and a manifest naming
 %% no package written for it.
 earlier() ->
-    case ern_release:release(release()) of
-        {Major, 0, _} -> lists:flatten(io_lib:format("~B.0.0", [Major - 1]));
-        {Major, Minor, _} -> lists:flatten(io_lib:format("~B.~B.0", [Major, Minor - 1]))
-    end.
+    {Major, _, _} = ern_release:release(release()),
+    lists:flatten(io_lib:format("~B.0.0", [Major - 1])).
 
 earlier_manifest_text() ->
     iolist_to_binary(["{\"ernest\": \"", earlier(), "\", \"packages\": []}\n"]).

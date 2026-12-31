@@ -25,7 +25,7 @@
 %% of the modules it uses, as its interface chunk records them, so that a
 %% directory's run, whose modules and doc examples load one after another
 %% on that path, finds, reads, checks and loads each unit once (program/4,
-%% examples/5, reach/5); none on another load path. Beside them on any load
+%% examples/7, reach/5); none on another load path. Beside them on any load
 %% path, `read`: each `.erc` the job has read, by its absolute path, its
 %% bytes or why they could not be read, which a load takes in place of
 %% reading the file again, or `{taken, Namespace}` once a load took them,
@@ -59,7 +59,7 @@
 %% failed, those `--case` passed over, the faults outside a case (§11.8),
 %% and whether the names of all its cases were read, which an initializer's
 %% fault comes before.
--record(tally, {cases = 0, failed = 0, passed_over = 0, outside = 0, is_named = true}).
+-record(tally, {cases = 0, failed = 0, passed_over = 0, outside = 0, has_read_names = true}).
 
 %%
 %% Entry
@@ -515,7 +515,7 @@ reads_manifest(Job) ->
 %% package, which has none; its named packages, as the load path holds them
 %% (ern_build:load_path/1), under `ern build` the order it builds them in,
 %% under `ern unpack` the entries with their `url` and their `sha256`, the
-%% line said of an earlier minor where a module does not compile, and,
+%% line said of an earlier major where a module does not compile, and,
 %% where `--verbose` asks, what it says of them, as data, since the build,
 %% which is in the compiler's hash, calls no module of the package's
 %% (ern_build:load_path/1).
@@ -543,7 +543,7 @@ packaged(Options, Dir, Place, Job, Arguments) ->
                             installation -> {installation_package, Root};
                             _ -> {root_package, Root}
                         end]
-                ++ [{versions_installed, fun ern_package:installed_versions/0}
+                ++ [{versions_installed, fun() -> versions_beside(Root) end}
                     || Place =/= installation]
                 ++ [{root_ebin, Ebin} || Place =/= installation,
                                          lists:member(Job, ["run", "test", "shell"]),
@@ -565,6 +565,16 @@ packaged(Options, Dir, Place, Job, Arguments) ->
         {{error, Error}, _} ->
             ern_job:refused(Manifest, Error)
     end.
+
+%% Report §11.9: the versions at which the installation's package holds its
+%% packages, by their names, without one whose namespace the project in the
+%% directory Root holds itself, in its `src` or its `build`: the project is
+%% that package, whose manifest does not name it.
+versions_beside(Root) ->
+    IsHeld = ern_build:namespace_test(filename:join(Root, "src"),
+                                      ern_build:load_path_of([filename:join(Root, "build")])),
+    maps:filter(fun(Name, _) -> not IsHeld(ern_namespace:namespace([Name])) end,
+                ern_package:installed_versions()).
 
 %% Report §11.1, §11.2, §11.4: the path a job is given is refused, before
 %% the job reads it, where it stands in a package the job did not read, or,
@@ -1689,7 +1699,7 @@ test(Options, [Path], ErrorDevice) ->
             with_config_dir(Options, LoadPath, Say,
                             fun(Node) ->
                                 {Examples, _} = examples(Namespace, LoadPath, Loaded, CaseText,
-                                                         Say, #holding{}),
+                                                         Options, Say, #holding{}),
                                 tallied(run_tests(Namespace, Loaded, Examples, none,
                                                   Launching(Node)),
                                         CaseText)
@@ -1854,7 +1864,7 @@ tree_tests([{File, Heading} | Files], Options, Say,
     {{Namespace, LoadPath, Loaded}, Holding1} = program(File, Options, Say, Holding),
     %% report §11.2: a module's doc examples are cases as its tests are
     {#examples{picked = Picked, passed_over = PassedOver} = Examples, Holding2} =
-        examples(Namespace, LoadPath, Loaded, CaseText, Say, Holding1),
+        examples(Namespace, LoadPath, Loaded, CaseText, Options, Say, Holding1),
     case erlang:function_exported(ern_namespace:erlang_module(Namespace), '$tests', 0)
          orelse Picked =/= [] orelse PassedOver > 0 of
         false ->
@@ -1872,12 +1882,15 @@ tree_tests([{File, Heading} | Files], Options, Say,
 %% loaded from LoadPath with those it uses, Loaded, as ern_examples makes
 %% them, those compiled that CaseText picks (is_picked/2): a module an
 %% example names is found on LoadPath and loaded as the run loads a module
-%% the documented one uses, said by Say as it is read. Holding holds the
-%% units the job loaded before on LoadPath, taken as held, and the files it
-%% read; and beside the examples is what the job holds after their loads,
-%% which a later module's run takes as held.
-examples(Namespace, LoadPath, Loaded, CaseText, Say, Holding) ->
-    Reading = #reading{reader = program, say = Say},
+%% the documented one uses, said by Say as it is read, and refused as `ern
+%% run` refuses it in the job's root package, which Options carry
+%% (nowhere_ending/4). Holding holds the units the job loaded before on
+%% LoadPath, taken as held, and the files it read; and beside the examples
+%% is what the job holds after their loads, which a later module's run
+%% takes as held.
+examples(Namespace, LoadPath, Loaded, CaseText, Options, Say, Holding) ->
+    Reading = #reading{reader = program, say = Say,
+                       package = proplists:get_value(root_package, Options, none)},
     Load = fun(Named, Waiting, Acc, HoldingAcc) ->
                load(Named, Waiting, LoadPath, Acc, HoldingAcc, Reading)
            end,
@@ -1918,7 +1931,7 @@ report_tree(Runs, CaseText) ->
 %% the fault has been reported.
 tallied({ended, Status}, _CaseText) ->
     Status;
-tallied({ran, Status, #tally{cases = 0, is_named = false}}, _CaseText) ->
+tallied({ran, Status, #tally{cases = 0, has_read_names = false}}, _CaseText) ->
     Status;
 tallied({ran, Status, #tally{cases = 0}}, none) ->
     io:format("no tests~n"),
@@ -1936,12 +1949,12 @@ plural(1, Noun) -> ["1 ", Noun];
 plural(Count, Noun) -> [integer_to_list(Count), " ", Noun, "s"].
 
 added(#tally{cases = Cases, failed = Failed, passed_over = PassedOver, outside = Outside,
-             is_named = IsNamed},
+             has_read_names = HasReadNames},
       #tally{cases = CasesAcc, failed = FailedAcc, passed_over = PassedOverAcc,
-             outside = OutsideAcc, is_named = IsNamedAcc}) ->
+             outside = OutsideAcc, has_read_names = HasReadNamesAcc}) ->
     #tally{cases = Cases + CasesAcc, failed = Failed + FailedAcc,
            passed_over = PassedOver + PassedOverAcc, outside = Outside + OutsideAcc,
-           is_named = IsNamed andalso IsNamedAcc}.
+           has_read_names = HasReadNames andalso HasReadNamesAcc}.
 
 %% Report §12.5, §11.2: hangup sent to the node that holds the directory's
 %% `ernest.pid`, which reads its configuration again; the directory is read
@@ -2835,8 +2848,7 @@ run_tests(Namespace, Loaded,
                             _ -> {[], Line}
                         end,
     Entry = fun(Running) ->
-                tests_entry(ern_namespace:erlang_module(Namespace), AtCase, Caller, Running,
-                            Launching)
+                tests_entry(Namespace, AtCase, Caller, Running, Launching)
             end,
     Init = fun() ->
                write_lines(AtStart),
@@ -2854,7 +2866,7 @@ run_tests(Namespace, Loaded,
               {ended, Ended, _, Outside} ->
                   case report_outcome(ErrorDevice, Site, Ended) of
                       Status when Status =:= 0; Status =:= 1 ->
-                          {ran, Status, #tally{outside = Outside, is_named = false}};
+                          {ran, Status, #tally{outside = Outside, has_read_names = false}};
                       Status ->
                           {ended, Status}
                   end
@@ -3091,8 +3103,9 @@ began(Options, ErrorDevice) ->
 %% many were passed over, or that they were refused, before the module's
 %% doc examples run. Heading is written before the first. Began says that
 %% each begins, before its process starts.
-tests_entry(ErlangModule, Heading, Caller, Running,
+tests_entry(Namespace, Heading, Caller, Running,
             #launching{began = Began, case_text = CaseText}) ->
+    ErlangModule = ern_namespace:erlang_module(Namespace),
     fun() ->
         Tests = case erlang:function_exported(ErlangModule, '$tests', 0) of
                     true -> ErlangModule:'$tests'();
@@ -3104,8 +3117,9 @@ tests_entry(ErlangModule, Heading, Caller, Running,
         case Names -- lists:usort(Names) of
             [Twice | _] ->
                 ern_rt:send(ern_rt:system_process(stderr),
-                            <<"ern test: two tests are named \"",
-                              (ern_show:controls(Twice, line))/binary, "\"\n">>),
+                            unicode:characters_to_binary(
+                              ["ern test: two tests of ", ern_namespace:text(Namespace),
+                               " are named \"", ern_show:controls(Twice, line), "\"\n"])),
                 Caller ! {ern_tests, refused};
             [] ->
                 Picked = [Case || {'Case', Name, _} = Case <- Tests, is_picked(CaseText, Name)],

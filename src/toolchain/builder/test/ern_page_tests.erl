@@ -326,8 +326,9 @@ item_blocks_test() ->
 %% report §11.4: a type's constructors and fields stand before the first
 %% heading of its doc block, in the page, in the manual page and in what
 %% `:doc` prints, a `#` line of a code block no heading; first where the
-%% block begins with a heading, and last where it has none. A regression
-%% test: they stood after the block, under its last heading
+%% block begins with a heading, and last where it has none; and a
+%% constructor's fields so in its own doc block. A regression test: they
+%% stood after the block, under its last heading
 items_before_heading_test() ->
     Source = "/// A shape.\n///\n/// ```\n/// # no heading\n/// ```\n///\n"
              "/// ### Examples\n///\n/// ```ernest\n/// M.Dot\n/// ```\n///\n"
@@ -335,7 +336,12 @@ items_before_heading_test() ->
              "export type Shape =\n    /// A dot.\n    Dot\n\n"
              "/// ### Examples\n///\n/// None.\n"
              "export type Point = Point(\n    /// Across.\n    x : Int)\n\n"
-             "/// A line.\nexport type Line =\n    /// A dash.\n    Dash\n",
+             "/// A line.\nexport type Line =\n    /// A dash.\n    Dash\n\n"
+             "/// A mark.\nexport type Mark =\n"
+             "    /// A ring.\n    ///\n    /// ### Notes\n    ///\n    /// Round.\n"
+             "    Ring(\n        /// Its radius.\n        r : Int)\n"
+             "    /// ### Notes\n    ///\n    /// Thin.\n"
+             "  | Bar(\n        /// Its width.\n        w : Int)\n",
     Beam = compiled(['Geo'], Source),
     {ok, Shape} = ern_page:declaration(Beam, <<"Shape">>, entry),
     ?assertEqual(<<"## Geo.Shape\n\n```ernest\ntype Shape = Dot\n```\n\n*Since geo 0.1.0.*\n\n"
@@ -346,7 +352,9 @@ items_before_heading_test() ->
     [?assertMatch({_, _}, binary:match(Page, Text))
      || Text <- [unicode:characters_to_binary(Shape),
                  <<"```\n\n- `Point`\n  - `x : Int`: Across.\n\n### Examples\n\nNone.\n\n">>,
-                 <<"```\n\nA line.\n\n- `Dash`: A dash.\n\n">>]],
+                 <<"```\n\nA line.\n\n- `Dash`: A dash.\n\n">>,
+                 <<"A mark.\n\n- `Ring`: A ring.\n  - `r : Int`: Its radius.\n\n  ### Notes\n\n"
+                   "  Round.\n- `Bar`\n  - `w : Int`: Its width.\n\n  ### Notes\n\n  Thin.\n\n">>]],
     ?assertMatch({match, _}, re:run(manual(Beam), "A dot\\..*Examples.*See also.*Across\\."
                                                   ".*Examples.*A line\\..*A dash\\.",
                                     [dotall])).

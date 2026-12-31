@@ -506,6 +506,37 @@ fenced_test() ->
                           || Fence <- ern_parser:fenced(Lines(<<"a\n```\nx\n```\nb\n```\ny">>)),
                              is_record(Fence, fence)]).
 
+%% report §2.2, §11.2: a fenced block in a quote or in a list's item is
+%% found in the container's own lines and ends with them, its content
+%% without what makes them so and its opening, its lines and its closing as
+%% written; its indent is `none` where it opens elsewhere than at most
+%% three spaces from the margin. A quote ends at a line without its `>`,
+%% and an item at one that stands before its text. A regression test,
+%% written after the code: a fence in a quote or four spaces deep was text,
+%% and its closing one opened a block that ran on over the next
+fenced_in_a_container_test() ->
+    Fenced = fun(Lines) -> ern_parser:fenced([list_to_binary(Line) || Line <- Lines]) end,
+    X = [<<"x">>],
+    ?assertMatch([<<"> a">>,
+                  #fence{language = <<"ernest">>, indent = none, opening = <<"> ```ernest">>,
+                         lines = [<<">  x">>, <<">">>], content = [<<" x">>, <<>>],
+                         closing = <<"> ```">>},
+                  #fence{indent = 0, content = X}],
+                 Fenced(["> a", "> ```ernest", ">  x", ">", "> ```", "```", "x", "```"])),
+    ?assertMatch([#fence{indent = none, content = X, closing = none}, <<"b">>,
+                  #fence{indent = 0, content = X}],
+                 Fenced(["> ```", "> x", "b", "```", "x", "```"])),
+    ?assertMatch([<<"10. a">>, <<>>, #fence{indent = none, content = X}, <<>>,
+                  #fence{indent = 0, content = X}],
+                 Fenced(["10. a", "", "    ```", "    x", "    ```", "", "```", "x", "```"])),
+    ?assertMatch([<<"- a">>, #fence{indent = 2, content = X}, <<"b">>],
+                 Fenced(["- a", "  ```", "  x", "  ```", "b"])),
+    ?assertMatch([#fence{indent = none, content = X, closing = none}, #fence{content = X}],
+                 Fenced(["- ```", "  x", "```", "x", "```"])),
+    ?assertMatch([<<"- - a">>, #fence{indent = none, content = X}],
+                 Fenced(["- - a", "\t```", "\tx", "\t```"])),
+    ?assertMatch([<<"-a">>, <<"    ```">>, <<"2024 b">>], Fenced(["-a", "    ```", "2024 b"])).
+
 %% report §5.9: a clause lists one or more patterns separated by `or`
 or_pattern_test() ->
     ?assertMatch(#e_match{clauses = [#clause{pattern =

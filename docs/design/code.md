@@ -154,7 +154,7 @@ The installation's package, which a job that reads no manifest takes as §11.9 s
 
 Each named package carries whether it is the installation's. Where it is, a module refused at its namespace is told the other way out, a directory that holds a manifest. Where a named package's build is not there, a module found nowhere at its namespace is told what builds it, `ern install` the installation's and `ern build` a project's. The build's refusal says so, and so do a run's and the shell's two.
 
-Under a project's root package, a package the installation holds may be one the project's manifest does not name. A module found nowhere at that package's namespace is told that a package reads only what `package.conf` names (§11.9; `ern_cli:root_package/3`, `ern_build:packages_namespace/3`, `installed_ending/2`; the log's *The Installation's Package, Built*).
+Under a project's root package, a package the installation holds may be one the project's manifest does not name. A module found nowhere at that package's namespace is told that a package reads only what `package.conf` names (§11.9; `ern_cli:root_package/3`, `ern_build:packages_namespace/3`, `installed_ending/2`; the log's *The Installation's Package, Built*). A project that is that package itself, its `src` or its `build` holding the namespace, is told nothing of it (`ern_cli:versions_beside/1`).
 
 `ern install` and `ern uninstall` alone build the installation's package, with the build's rules in their words (§11.9, *`ern install` and `ern uninstall`*; `ern_package:rule_words/3`, `ern_build:packages_built/4`, `Ernest.Install`).
 

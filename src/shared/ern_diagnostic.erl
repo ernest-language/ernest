@@ -9,8 +9,8 @@
 %% count and the source's size, and not the two multiplied.
 -module(ern_diagnostic).
 
--export([span/1, short/2, format/3, use_help/1, load_first/2, lined/1, source_lines/1,
-         without_bom/1, without_return/1]).
+-export([span/1, short/2, format/3, use_help/1, use_at_head/1, load_first/2, lined/1,
+         source_lines/1, without_bom/1, without_return/1]).
 
 -export_type([position/0, span/0, diagnostic/0, lined/0]).
 
@@ -84,6 +84,17 @@ uses_written(Targets) ->
 
 use_code(Target) ->
     "`use " ++ ern_namespace:text(Target) ++ "`".
+
+%% Report §11.2: Diagnostic, of a doc example compiled inside its module,
+%% whose help, where it writes a `use` of a target, says that the `use`
+%% goes at the module's head.
+-spec use_at_head(diagnostic()) -> diagnostic().
+use_at_head(#diagnostic{use_targets = [_ | _] = Targets, help = Help} = Diagnostic) ->
+    Written = uses_written(Targets),
+    Replaced = string:replace(Help, Written, Written ++ " at the module's head"),
+    Diagnostic#diagnostic{help = unicode:characters_to_list(Replaced)};
+use_at_head(Diagnostic) ->
+    Diagnostic.
 
 %% Report §11.5: Diagnostic, whose help writes the `use`s of its targets,
 %% with the `:load` of each target in Unloaded, a module the shell's session

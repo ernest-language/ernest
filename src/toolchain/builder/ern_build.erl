@@ -112,7 +112,7 @@ compile_given(Job, Options, Path, ErrorDevice) ->
         _ -> ok
     end,
     %% report §11.9: the line said where a module of the root package does
-    %% not compile and its manifest names a release of an earlier minor
+    %% not compile and its manifest names a release of an earlier major
     {Status, _, _, _} = built_tree(Job, Given, Roots,
                                    built_in(Job, Given, Options,
                                             load_path(with_built(Options, Built))),
@@ -308,13 +308,14 @@ with_built(Options, Built) ->
 %% module failed that was not only left uncompiled.
 %%
 %% Report §11.9: where one did, and the package's manifest names a release
-%% of an earlier minor than the running `ern`'s, the line Earlier says so
+%% of an earlier major than the running `ern`'s, the line Earlier says so
 %% after the errors and before the lines of the modules left uncompiled;
 %% Earlier is none where it names none such.
 %%
 %% Report §11.1: a build that writes compiled modules, and in which every
-%% module compiled, removes each stale one it passed over for a module it
-%% took from a later root of the load path, which a run would find first.
+%% module compiled, removes each stale one of its build root that it passed
+%% over for a module it took from a later root of the load path, which a run
+%% would find first.
 built_tree(Job, Given, {SourceRoot, BuildRoot, IsRootGiven}, LoadPath, Emit, Earlier, ErrorDevice,
            Say) ->
     {Path, Files, Mode} = case Given of
@@ -325,7 +326,7 @@ built_tree(Job, Given, {SourceRoot, BuildRoot, IsRootGiven}, LoadPath, Emit, Ear
     %% report §11.1: the roots a dependency is found under, the build root
     %% and then each root of the load path, and report §11.9: a named
     %% package's namespace under its build alone; a stale compiled module
-    %% is none of them
+    %% of the build root is none of them
     DependencyRoots = (with_root(BuildRoot, LoadPath))#load_path{stale_under = SourceRoot,
                                                                  root_given = IsRootGiven},
     %% report §11.1: a path that is no module's fails that file alone, and
@@ -390,7 +391,9 @@ built_tree(Job, Given, {SourceRoot, BuildRoot, IsRootGiven}, LoadPath, Emit, Ear
                                   SaidRemoved),
                 IsErc andalso [form_removed(File, SaidRemoved)
                                || Namespace <- Taken,
-                                  File <- passed_over(Namespace, SourceRoot, DependencyRoots)],
+                                  {_, File} <- [stale_form(Namespace, DependencyRoots)],
+                                  compiled_found(Namespace, DependencyRoots, SourceRoot)
+                                      =/= none],
                 {0, Compiled, Failures, false};
             Reported ->
                 {Own, Skipped} = lists:partition(fun({Failure, _}) ->
@@ -408,31 +411,22 @@ built_tree(Job, Given, {SourceRoot, BuildRoot, IsRootGiven}, LoadPath, Emit, Ear
         put_back(SetAside)
     end.
 
-%% Report §11.9, §11.1: each stale compiled module of Namespace a build
-%% meets outside its named package's build, before the module is found
-%% (stale_forms/2), removed and said by Removed, as the cleanup removes and
-%% says one (form_removed/2). Removed is none for a job that removes none.
+%% Report §11.9, §11.1: the stale compiled module of Namespace a build meets
+%% in its build root, outside the namespace's named package's build, before
+%% the module is found (stale_form/2), removed and said by Removed, as the
+%% cleanup removes and says one (form_removed/2). Removed is none for a job
+%% that removes none.
 stale_removed(_Namespace, _LoadPath, none) ->
     ok;
 stale_removed(_Namespace, #load_path{named = []}, _Removed) ->
     ok;
 stale_removed(Namespace, #load_path{named = Named} = LoadPath, Removed) ->
-    case package_at(ern_namespace:module_path(Namespace), Named) of
-        none ->
-            ok;
-        #named_package{build = Build} ->
-            [form_removed(File, Removed)
-             || {Root, File} <- stale_forms(Namespace, LoadPath), Root =/= Build],
+    case {package_at(ern_namespace:module_path(Namespace), Named),
+          stale_form(Namespace, LoadPath)} of
+        {#named_package{build = Build}, {Root, File}} when Root =/= Build ->
+            form_removed(File, Removed);
+        _ ->
             ok
-    end.
-
-%% Report §11.1: the stale compiled modules of Namespace that a build passed
-%% over for the one it took, which stands under a later root of the load
-%% path (compiled_found/3); none where it took none.
-passed_over(Namespace, SourceRoot, LoadPath) ->
-    case compiled_found(Namespace, LoadPath, SourceRoot) of
-        none -> [];
-        _ -> [File || {_, File} <- stale_forms(Namespace, LoadPath)]
     end.
 
 %% Report §11.1: a compiled module a build removes, said by Say. A removal
@@ -1015,12 +1009,11 @@ package_at(Path, Named) ->
 %% named package whose build is not there, `; epx 0.3.0 is installed and not
 %% built; ern install builds it` of the installation's package, and `; epx
 %% 0.2.1 is under lib and not built; ern build builds it` of a project's;
-%% where the root package is a project's and it stands at the namespace of
-%% no package the project's manifest names, that of a package the
-%% installation's package holds (unnamed_installed/2); the empty text for
-%% any other. A package whose build is not there and which the job itself
-%% builds, its build on the load path all the same, has none. The version is
-%% the one its `VERSION` writes, `-dev` with it.
+%% where the root package is a project's, that of a package the installation
+%% holds and the project neither names nor is (unnamed_installed/2); the
+%% empty text for any other. A package whose build is not there and which
+%% the job itself builds, its build on the load path all the same, has
+%% none. The version is the one its `VERSION` writes, `-dev` with it.
 -spec installed_ending(file:filename(), load_path()) -> string().
 installed_ending(Path, #load_path{named = Named, versions_installed = VersionsInstalled}) ->
     case package_at(Path, Named) of
@@ -1164,7 +1157,7 @@ compiled_in_order(Order, SourceRoot, BuildRoot) ->
         %% a build in memory writes nothing, and so says nothing
         built(Order, [], {SourceRoot, load_path_of([BuildRoot]), {memory, #{}}, StdlibHash,
                           {build, true}},
-              fun(_) -> ok end)
+              fun ?MODULE:unsaid/1)
     after
         put_back(SetAside)
     end.
@@ -1799,10 +1792,14 @@ is_given_root(SourceRoot) -> is_stdlib_root(SourceRoot).
 %% Whether a module's file stands under the root Root at the path Path, or
 %% in the directory at that path at any depth: a source, read through a
 %% shell's access where one is given (ern_job:read_through/2), or a compiled
-%% module, a stale one being none (is_stale/3, report §11.1).
+%% module, a stale one being none (is_stale/3, report §11.1). A build walks
+%% a directory of sources once (reading_once/1), and one of compiled modules
+%% each time, since it writes them as it goes.
 holds_module(Root, Path, source, _LoadPath) ->
     File = filename:join(Root, Path),
-    ern_job:is_source(File ++ ".ern") orelse holds_in(File, source, fun(_) -> true end);
+    ern_job:is_source(File ++ ".ern")
+        orelse read_once({holds, File},
+                         fun() -> holds_in(File, source, fun(_) -> true end) end);
 holds_module(Root, Path, compiled, LoadPath) ->
     File = filename:join(Root, Path),
     is_compiled(Root, Path, LoadPath)
@@ -2634,11 +2631,12 @@ module_types(Namespace, SourceRoot, LoadPath) ->
     end.
 
 %% Report §11.5: the diagnostics of a module, or of an input at the prompt,
-%% in source order, without each refusal of a first segment found nowhere,
-%% with none near, that an earlier one already refused (found_nowhere/3),
-%% a type's use, a name's and a fill's namespace of one segment alike, and
-%% without each further use in a definition already refused whose segment
-%% is found (ern_diagnostic.hrl's is_further).
+%% in source order, without each refusal of a module found nowhere that is
+%% refused once (ern_diagnostic.hrl's found_nowhere) and that an earlier one
+%% already refused by its first segment, a type's use, a name's and a fill's
+%% namespace of one segment alike, and without each further use in a
+%% definition already refused whose segment is found (ern_diagnostic.hrl's
+%% is_further).
 -spec refused_once([ern_diagnostic:diagnostic()]) -> [ern_diagnostic:diagnostic()].
 refused_once(Diagnostics) ->
     Kept = fun(#diagnostic{found_nowhere = undefined} = Diagnostic, {Acc, Refused}) ->
@@ -2826,11 +2824,11 @@ source_root_hinted(Diagnostic, _Namespace, _SourceRoot, _LoadPath) ->
 %% build mends each. The commands name the source where the job was given a
 %% file or its source root is the package's directory, and otherwise the
 %% directory it was given. Any other diagnostic as it is.
-package_hinted(#diagnostic{code = 'unknown-module', unknown_namespace = [First | _],
+package_hinted(#diagnostic{code = 'unknown-module', unknown_namespace = [First | _] = Unknown,
                            use_targets = Targets} = Diagnostic,
-               Namespace, SourceRoot, #load_path{built_in = {Job, Kind, Dir}}) ->
+               Namespace, SourceRoot, #load_path{built_in = {Job, Kind, Dir}} = LoadPath) ->
     IsAtPackage = ern_job:absolute(SourceRoot) =:= Dir,
-    IsPackages = is_package_module([First], Dir)
+    IsPackages = is_package_module(Unknown, Dir, LoadPath)
         orelse IsAtPackage andalso lists:any(fun([Top | _]) -> Top =:= 'Src' end, Targets),
     Given = case IsAtPackage orelse Kind =:= file of
                 true -> source_file(Namespace, SourceRoot);
@@ -2849,9 +2847,8 @@ package_hinted(Diagnostic, _Namespace, _SourceRoot, _LoadPath) ->
 
 %% Whether the `src` of the package in the directory Dir holds a module at
 %% Namespace or under it.
-is_package_module(Namespace, Dir) ->
-    Path = filename:join([Dir, "src", ern_namespace:module_path(Namespace)]),
-    ern_job:is_source(Path ++ ".ern") orelse filelib:is_dir(Path).
+is_package_module(Namespace, Dir, LoadPath) ->
+    holds_module(filename:join(Dir, "src"), ern_namespace:module_path(Namespace), source, LoadPath).
 
 %% Report §11.5: Diagnostic, a refusal that needs an order of another
 %% module's type that has none, with the help that names where to give it
@@ -3009,11 +3006,16 @@ beginnings(SourceRoot, LoadPath) ->
 %% compiled module under a root of the load path, a source read through a
 %% shell's access where one is given, and each found where the job looks for
 %% it (is_module/3), since a help writes no module that it would not find.
+%% A build finds them once for all its modules, as it lists them (listed/2).
 -spec ending_in([atom(), ...], file:filename() | none, load_path()) -> [[atom(), ...]].
-ending_in(Ending, SourceRoot, LoadPath) ->
-    [Namespace || Namespace <- listed(SourceRoot, LoadPath), Namespace =/= Ending,
-                  lists:suffix(Ending, Namespace),
-                  is_module(ern_namespace:module_path(Namespace), SourceRoot, LoadPath)].
+ending_in(Ending, SourceRoot, #load_path{roots = Roots} = LoadPath) ->
+    read_once({ending_in, Ending, SourceRoot, Roots},
+              fun() ->
+                  [Namespace || Namespace <- listed(SourceRoot, LoadPath), Namespace =/= Ending,
+                                lists:suffix(Ending, Namespace),
+                                is_module(ern_namespace:module_path(Namespace), SourceRoot,
+                                          LoadPath)]
+              end).
 
 %% Report §11.5: the namespaces of the modules a job reaches, each source
 %% under SourceRoot and each compiled module under a root of the load path
@@ -3185,7 +3187,7 @@ stale_ended(#diagnostic{unknown_namespace = [_ | _] = Unknown, message = Message
                   is_module(ern_namespace:module_path(Namespace), SourceRoot, LoadPath)
               end,
     Ending = lists:search(fun(Namespace) ->
-                              IsThere(Namespace) orelse stale_forms(Namespace, LoadPath) =/= []
+                              IsThere(Namespace) orelse stale_form(Namespace, LoadPath) =/= none
                           end, Asked),
     case Ending of
         {value, Namespace} ->
@@ -3193,7 +3195,7 @@ stale_ended(#diagnostic{unknown_namespace = [_ | _] = Unknown, message = Message
                 true ->
                     Diagnostic;
                 false ->
-                    [{Root, File} | _] = stale_forms(Namespace, LoadPath),
+                    {Root, File} = stale_form(Namespace, LoadPath),
                     {ok, Chunk} = read_erc(File),
                     Diagnostic#diagnostic{message = Message ++ "; "
                                               ++ gone_since(File, gone(Chunk, Root, StaleUnder))}
@@ -3394,8 +3396,9 @@ type_names(_, Acc) ->
 %% and one whose source the source root holds under the build directory
 %% alone, and report §11.9: a named package's under its build, one found
 %% under any other root refused as a .erc of another module is, with the
-%% same effect (found_out_of_place/4). A stale .erc is no module, and one
-%% that alone stands where an interface names a module is refused as gone.
+%% same effect (found_out_of_place/4). A stale .erc of the build root is no
+%% module, and one that alone stands where an interface names a module is
+%% refused as gone.
 %% User is the module that names it, by its source or by its interface,
 %% which a refusal names.
 %%
@@ -3443,7 +3446,8 @@ dependency_interface(User, Dependency, Interfaces,
                 {ok, #{interface := #interface{namespace = Held}}} when Held =/= Dependency ->
                     ern_job:fail(held_another(Erc, Held, Dependency, held_advice(Reader)));
                 {ok, #{interface := Interface} = Chunk} ->
-                    case {gone(Chunk, Dir, SourceRoot),
+                    case {is_build_root(Dir, DependencyRoots)
+                              andalso gone(Chunk, Dir, SourceRoot),
                           Reader =:= shell orelse is_this_build(Chunk)} of
                         {false, true} ->
                             case changed(Chunk, Dir, SourceRoot, Reader) of
@@ -3463,7 +3467,7 @@ dependency_interface(User, Dependency, Interfaces,
 
 %% The compiled form a dependency, Namespace, is read from, beside its
 %% root, one outside its named package's build refused (report §11.9,
-%% found_out_of_place/4): the first found, or else the first stale one, or
+%% found_out_of_place/4): the first found, or else the stale one, or
 %% else the place it would have under the build root, where there is none.
 dependency_form(Namespace, #load_path{roots = [BuildRoot | _]} = LoadPath, SourceRoot) ->
     case compiled_found(Namespace, LoadPath, SourceRoot) of
@@ -3473,12 +3477,12 @@ dependency_form(Namespace, #load_path{roots = [BuildRoot | _]} = LoadPath, Sourc
                 Refusal -> ern_job:fail(Refusal)
             end;
         none ->
-            case stale_forms(Namespace, LoadPath) of
-                [Stale | _] ->
-                    Stale;
-                [] ->
+            case stale_form(Namespace, LoadPath) of
+                none ->
                     Relative = ern_namespace:module_path(Namespace) ++ ".erc",
-                    {BuildRoot, filename:join(BuildRoot, Relative)}
+                    {BuildRoot, filename:join(BuildRoot, Relative)};
+                Stale ->
+                    Stale
             end
     end.
 
@@ -3492,13 +3496,14 @@ is_this_build(Chunk) ->
 %% The advice for a dependency's .erc that another build wrote, or that is
 %% not there or cannot be read, by the Cause (read_erc/1), which a build
 %% gives and the shell does not (dependency_interface/6): for the last, the
-%% source of the module to build, and nothing where the source root holds
-%% none, since no command is known to make the form. Report §11.9: a module
-%% at a named package's namespace is compiled by the build of the root
-%% package, and not alone, by `ern install` where the root package is the
-%% installation's; and a module of the root package's own that User, which
-%% stands beside the package's `src`, names under `Src` is built by its own
-%% name alone (own_advice/4).
+%% source of the module to build and the command that builds it
+%% (build_command/1), and nothing where the source root holds none, since
+%% no command is known to make the form. Report §11.9: a module at a named
+%% package's namespace is compiled by the build of the root package, and not
+%% alone, by `ern install` where the root package is the installation's; and
+%% a module of the root package's own that User, which stands beside the
+%% package's `src`, names under `Src` is built by its own name alone
+%% (own_advice/4).
 compile_advice(shell, _User, _Dependency, _SourceRoot, _LoadPath, _Cause) ->
     "";
 compile_advice({build, _}, User, Dependency, SourceRoot, #load_path{named = Named} = LoadPath,
@@ -3511,17 +3516,29 @@ compile_advice({build, _}, User, Dependency, SourceRoot, #load_path{named = Name
             compiles_again(Dependency);
         {none, none} ->
             Source = source_file(Dependency, SourceRoot),
-            ["; ern build compiles " ++ ern_job:shown(Source) || ern_job:is_source(Source)];
+            ["; " ++ Command ++ " compiles " ++ ern_job:shown(Source)
+             || ern_job:is_source(Source), Command <- build_command(LoadPath)];
         {#named_package{installation = true}, _} -> "; ern install builds it";
         {#named_package{}, _} -> "; ern build builds it"
     end.
+
+%% Report §11.1, §11.7: `ern build` with the source root and the build root
+%% that the job was given, each a word a shell reads back
+%% (ern_job:command_word/1); none where one holds a character the job
+%% escapes.
+build_command(#load_path{root_options = Given}) ->
+    Words = [{Option, ern_job:command_word(ern_job:shown(ern_job:absolute(Dir)))}
+             || {Option, Dir} <- Given],
+    [lists:append(["ern build" | [" " ++ Option ++ " " ++ Word || {Option, Word} <- Words]])
+     || not lists:keymember(none, 2, Words)].
 
 %% Report §11.1: the advice for `Src.Leaf`, which a module beside the
 %% package's `src` names from the package's directory as its source root:
 %% the name the package builds the module by, and the commands that build
 %% User against it (against_package/3); none for any other module.
-own_advice(User, ['Src' | [_ | _] = Own], SourceRoot, #load_path{built_in = {Job, _, Dir}}) ->
-    case ern_job:absolute(SourceRoot) =:= Dir andalso is_package_module(Own, Dir)
+own_advice(User, ['Src' | [_ | _] = Own], SourceRoot,
+           #load_path{built_in = {Job, _, Dir}} = LoadPath) ->
+    case ern_job:absolute(SourceRoot) =:= Dir andalso is_package_module(Own, Dir, LoadPath)
         andalso against_package(Job, source_file(User, SourceRoot), Dir) of
         [_ | _] = Commands ->
             "; name it " ++ ern_namespace:text(Own) ++ ", and build with " ++ Commands;
@@ -3676,26 +3693,37 @@ form_roots(Path, LoadPath, GivenRoot) ->
         false -> Roots
     end.
 
-%% Report §11.1: the stale compiled modules of Namespace, each with its
-%% root, in the load path's order, before the first that is not stale;
-%% none for a job that passes over none.
-stale_forms(_Namespace, #load_path{stale_under = none}) ->
-    [];
-stale_forms(Namespace, #load_path{stale_under = SourceRoot} = LoadPath) ->
+%% Report §11.1: the stale compiled module of Namespace, with its root, the
+%% build root; none where there is none, and for a job that passes over none.
+stale_form(_Namespace, #load_path{stale_under = none}) ->
+    none;
+stale_form(Namespace, #load_path{roots = [BuildRoot | _],
+                                 stale_under = SourceRoot} = LoadPath) ->
     Path = ern_namespace:module_path(Namespace),
-    lists:takewhile(fun({Root, File}) -> is_stale(File, Root, LoadPath) end,
-                    [{Root, File} || Root <- form_roots(Path, LoadPath, SourceRoot),
-                                     File <- [filename:join(Root, Path) ++ ".erc"],
-                                     filelib:is_regular(File)]).
+    File = filename:join(BuildRoot, Path) ++ ".erc",
+    case lists:member(BuildRoot, form_roots(Path, LoadPath, SourceRoot))
+        andalso filelib:is_regular(File) andalso is_stale(File, BuildRoot, LoadPath) of
+        true -> {BuildRoot, File};
+        false -> none
+    end.
 
 %% Report §11.1: whether File, a file of the root Root, is a compiled
 %% module that the job with the load path LoadPath passes over as stale
-%% (gone/3). One that holds the module of another path is no stale one,
-%% and is refused as another module's.
+%% (gone/3), which only one of the build root is: what an option names is
+%% read. One that holds the module of another path is no stale one, and is
+%% refused as another module's.
 is_stale(_File, _Root, #load_path{stale_under = none}) ->
     false;
-is_stale(File, Root, #load_path{stale_under = SourceRoot}) ->
-    is_sourceless(File, Root, SourceRoot) andalso is_at_its_path(File, Root).
+is_stale(File, Root, #load_path{stale_under = SourceRoot} = LoadPath) ->
+    is_build_root(Root, LoadPath) andalso is_sourceless(File, Root, SourceRoot)
+        andalso is_at_its_path(File, Root).
+
+%% Report §11.1: whether Root is the job's build root, the root it put first
+%% (with_root/2), by whatever path an option names it too.
+is_build_root(Root, #load_path{own = [BuildRoot | _]}) ->
+    ern_job:absolute(Root) =:= BuildRoot;
+is_build_root(_Root, #load_path{own = []}) ->
+    false.
 
 %% Report §11.1: whether File, a file of the root Root, is a compiled form
 %% whose source is gone (gone/3), whatever path it stands at. One that does
@@ -3762,8 +3790,8 @@ recorded_uses(Namespace, DependencyRoots, SourceRoot, Say) ->
             []
     end.
 
-%% Report §11.1: a .erc under the root Dir is stale when the source it
-%% records, from Dir, lies under the source root and is not there; the
+%% Report §11.1: a .erc under the build root, Dir, is stale when the source
+%% it records, from Dir, lies under the source root and is not there; the
 %% source is returned, and false for a .erc that is not.
 gone(#{source_path := Recorded}, Dir, SourceRoot) ->
     Source = recorded_path(Dir, Recorded),
@@ -3815,7 +3843,9 @@ changed(_, _, _, _) ->
 %% Where the root package the job read is a project's, the options carry
 %% `{versions_installed, Function}`, kept, since a refusal of a module found
 %% nowhere says what the installation's package holds that the project does
-%% not name (installed_ending/2).
+%% not name (installed_ending/2). The `--source-root` and the `--build-root`
+%% are kept as given, since a refusal writes a command with them
+%% (build_command/1).
 -spec load_path([term()]) -> load_path().
 load_path(Options) ->
     Added = [{Key, Dir} || {Key, _} = Option <- Options, Dir <- added(Option)],
@@ -3832,7 +3862,11 @@ load_path(Options) ->
     #load_path{roots = Roots, named = Named,
                given_alone = [Dir || {load_path, Dir} <- Added, not lists:member(Dir, Others)],
                root_ebin = RootEbin,
-               versions_installed = proplists:get_value(versions_installed, Options, none)}.
+               versions_installed = proplists:get_value(versions_installed, Options, none),
+               root_options = [{Option, Dir}
+                               || {Key, Option} <- [{source_root, "--source-root"},
+                                                    {build_root, "--build-root"}],
+                                  Dir <- [proplists:get_value(Key, Options)], Dir =/= undefined]}.
 
 %% Report §11.9: an application that an option's directory, one of Added,
 %% and a named package both hold is refused, where the host would load the

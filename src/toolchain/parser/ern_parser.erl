@@ -16,10 +16,10 @@
 %% before the rest, set by spanned/1.
 -module(ern_parser).
 
--export([parse/1, parse_string/1, parse_string/2, parse_example/1, example_parts/1, parse_expr/1,
-         parse_expr/2, parse_statement/1, parse_statement/2, parse_type/1, leading_uses/1,
-         part_at_heading/1, fenced/1, line_count/1, is_use_expression/1, is_declaration_word/1,
-         precedence/1, pattern_text/1]).
+-export([parse/1, parse_string/1, parse_string/2, parse_example/1, example_parts/1, parted/3,
+         parse_expr/1, parse_expr/2, parse_statement/1, parse_statement/2, parse_type/1,
+         leading_uses/1, part_at_heading/1, fenced/1, line_count/1, is_use_expression/1,
+         is_declaration_word/1, precedence/1, pattern_text/1]).
 
 -include_lib("parser/include/ern_ast.hrl").
 -include_lib("parser/include/ern_fence.hrl").
@@ -141,6 +141,8 @@ example_parts(Text) ->
     end.
 
 %% A text parted before the character at Line and Column.
+-spec parted(unicode:chardata(), pos_integer(), pos_integer()) ->
+          {unicode:unicode_binary(), unicode:unicode_binary()}.
 parted(Text, Line, Column) ->
     Lines = binary:split(unicode:characters_to_binary(Text), <<"\n">>, [global]),
     {Above, [Own | Below]} = lists:split(Line - 1, Lines),
@@ -325,19 +327,113 @@ lines_before_heading([]) ->
 %% fence, a run of its character at least as long after up to three spaces
 %% and before nothing but spaces and tabs, or up to the text's end. The
 %% one reader of fences, which ern_format and ern_examples ask too.
+%%
+%% A block in a quote or in a list's item is found in the container's own
+%% lines, and ends with them (container/1, contained/3).
 -spec fenced([binary()]) -> [binary() | #fence{}].
 fenced([]) ->
     [];
 fenced([Line | Rest]) ->
-    case opening(Line) of
-        {Char, Length, Indent, Info} ->
+    case {opening(Line), container(Line)} of
+        {{Char, Length, Indent, Info}, _} ->
             {Lines, Closing, After} = fence_content(Rest, Char, Length, []),
             [#fence{language = first_word(Info), indent = Indent, opening = Line, lines = Lines,
                     closing = Closing, content = [unindented(Kept, Indent) || Kept <- Lines]}
              | fenced(After)];
-        none ->
+        {none, {Container, First}} ->
+            Inner = [First | contained(Container, Rest, First =/= <<>>)],
+            {Own, After} = lists:split(length(Inner), [Line | Rest]),
+            as_written(fenced(Inner), Own) ++ fenced(After);
+        {none, none} ->
             [Line | fenced(Rest)]
     end.
+
+%% The parts of a container's lines, read without what makes them its own,
+%% with those lines as written, Own; a block's indent is that of its opening
+%% fence as written, none where no fence opens there at the text's margin.
+as_written([#fence{lines = Lines} = Fence | Parts], Own) ->
+    {[Opening | Written], Rest} = lists:split(line_count(Fence), Own),
+    Indent = case opening(Opening) of
+                 {_, _, Before, _} -> Before;
+                 none -> none
+             end,
+    {Content, Closing} = lists:split(length(Lines), Written),
+    [Fence#fence{indent = Indent, opening = Opening, lines = Content,
+                 closing = hd(Closing ++ [none])}
+     | as_written(Parts, Rest)];
+as_written([_Text | Parts], [Line | Rest]) ->
+    [Line | as_written(Parts, Rest)];
+as_written([], []) ->
+    [].
+
+%% The container a line opens (CommonMark 0.31, *Container blocks*), with
+%% the line's text in it: a quote, or a list's item with the columns its
+%% lines stand in from the margin; none for a line that opens none.
+container(Line) ->
+    {Indent, Text} = leading(Line, 0),
+    {Digits, Marked} = string:take(Text, lists:seq($0, $9)),
+    case {byte_size(Digits), Marked} of
+        _ when Indent > 3 -> none;
+        {0, <<$>, _/binary>>} -> {quote, quoted(Text)};
+        {0, <<Bullet, After/binary>>} when Bullet =:= $-; Bullet =:= $+; Bullet =:= $* ->
+            item(Indent + 1, After);
+        {Count, <<End, After/binary>>} when Count > 0, Count < 10, End =:= $.;
+                                            Count > 0, Count < 10, End =:= $) ->
+            item(Indent + Count + 1, After);
+        _ -> none
+    end.
+
+%% A list's item whose marker ends at Column, After following it: its text
+%% begins after one to four columns of white space, and after one where
+%% there are more, the rest an indented block's, or where nothing follows.
+item(Column, After) ->
+    case leading(After, Column) of
+        {_, <<>>} -> {{item, Column + 1}, <<>>};
+        {0, _} -> none;
+        {Space, Text} when Space < 5 -> {{item, Column + Space}, Text};
+        {Space, Text} -> {{item, Column + 1}, indented(Space - 1, Text)}
+    end.
+
+%% The lines after a container's first that are its own, without what makes
+%% them so: a quote's each begin with its `>`, and an item's are blank or
+%% indented as its text is, or go on a paragraph, IsText, with no indent.
+contained(quote, [Line | Rest], _IsText) ->
+    case container(Line) of
+        {quote, Text} -> [Text | contained(quote, Rest, true)];
+        _ -> []
+    end;
+contained({item, Width} = Item, [Line | Rest], IsText) ->
+    case leading(Line, 0) of
+        {_, <<>>} ->
+            [<<>> | contained(Item, Rest, false)];
+        {Indent, Text} when Indent >= Width ->
+            [indented(Indent - Width, Text) | contained(Item, Rest, true)];
+        _ ->
+            case IsText andalso {opening(Line), container(Line)} of
+                {none, none} -> [Line | contained(Item, Rest, true)];
+                _ -> []
+            end
+    end;
+contained(_Container, [], _IsText) ->
+    [].
+
+%% A quote's line without its `>` and one column of the white space after it.
+quoted(<<$>, After/binary>>) ->
+    {Space, Text} = leading(After, 1),
+    indented(max(Space - 1, 0), Text).
+
+%% The columns of white space that begin a text which stands at Column, a
+%% tab reaching the next multiple of four, and the text after them.
+leading(Text, Column) -> leading(Text, Column, 0).
+
+leading(<<$\s, Rest/binary>>, Column, Count) -> leading(Rest, Column + 1, Count + 1);
+leading(<<$\t, Rest/binary>>, Column, Count) ->
+    Width = 4 - Column rem 4,
+    leading(Rest, Column + Width, Count + Width);
+leading(Text, _Column, Count) -> {Count, Text}.
+
+indented(Count, Text) ->
+    <<(binary:copy(<<" ">>, Count))/binary, Text/binary>>.
 
 %% Report §2.2: the count of the text's lines a fenced block takes, its
 %% opening line, its content's and its closing line where it has one.

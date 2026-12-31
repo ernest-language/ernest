@@ -38,7 +38,8 @@
 
 %% Report §11.2: a doc example found: its case's name, where it is
 %% compiled, `inside` the documented module or `outside` it, its block's
-%% text, and the lines of the source its lines stand on, from its first,
+%% text, `misplaced` for one that opens elsewhere than at the doc block's
+%% margin, and the lines of the source its lines stand on, from its first,
 %% or none.
 -record(found_example, {name, where, block, source_lines}).
 
@@ -84,7 +85,8 @@
 %% their loads have loaded what they name, from Held.
 %%
 %% Report §11.2: the examples whose name IsPicked holds of are compiled,
-%% and the rest, those `--case` passes over, are counted.
+%% and the rest, those `--case` passes over, are counted. What a help reads
+%% of the load path is read once for them all (ern_build:reading_once/1).
 %%
 %% Report §11.2: an example is named by the declaration it documents and
 %% its number among that declaration's, `List.take example 2`, a member's
@@ -124,7 +126,11 @@ cases(Namespace, [ErlangModule | _] = Loaded, LoadPath, IsPicked, Load, Held) ->
                                               {Offset, Block} <- fences(Doc)])],
     {Picked, PassedOver} = lists:partition(fun(#found_example{name = Name}) -> IsPicked(Name) end,
                                            Examples),
-    {Compiled, Held1} = compiled(Picked, Namespace, Source, Loaded, LoadPath, {Load, Held}),
+    {Compiled, Held1} =
+        ern_build:reading_once(fun() ->
+                                   compiled(Picked, Namespace, Source, Loaded, LoadPath,
+                                            {Load, Held})
+                               end),
     {#examples{picked = [Example || {Example, _} <- Compiled], passed_over = length(PassedOver),
                units = [Unit || {_, Unit} <- Compiled, Unit =/= none]},
      Held1}.
@@ -150,7 +156,11 @@ compiled(Examples, Namespace, Source, [Unit | Used] = Loaded, LoadPath, {Load, H
     Seeds = {UsedEnv, ern_typecheck:seeded(Own, UsedEnv),
              lists:keyfind(Namespace, #interface.namespace, Own)},
     Naming = {ern_build:compiled_dependencies(LoadPath), Load, LoadPath},
-    lists:mapfoldl(fun({Index, #found_example{name = Name, where = Where, block = Block,
+    lists:mapfoldl(fun({_, #found_example{name = Name, block = misplaced}}, HeldAcc) ->
+                           {{failed(Name, "an example opens at most three spaces from the"
+                                          " margin"),
+                             none}, HeldAcc};
+                      ({Index, #found_example{name = Name, where = Where, block = Block,
                                               source_lines = SourceLines}}, HeldAcc) ->
                            example(Name, Block, SourceLines,
                                    example_module(Where, Index, Namespace, Seeds, Source,
@@ -366,17 +376,21 @@ item_where(Meta, Item) ->
 
 %% Report §2.2, §11.2: a doc block's fenced `ernest` blocks, its examples,
 %% as CommonMark finds them (ern_parser:fenced/1), each with the number of
-%% the doc block's lines before its content.
+%% the doc block's lines before its content: its text, or `misplaced` where
+%% it opens more than three spaces from the margin or in a quote.
 fences(Doc) ->
     Parts = ern_parser:fenced(binary:split(Doc, <<"\n">>, [global])),
     {Blocks, _} = lists:mapfoldl(fun(Part, Offset) -> {{Offset, Part}, Offset + taken(Part)} end,
                                  0, Parts),
-    [{Offset + 1, iolist_to_binary(lists:join(<<"\n">>, Content))}
-     || {Offset, #fence{language = <<"ernest">>, content = Content}} <- Blocks].
+    [{Offset + 1, case Indent of
+                      none -> misplaced;
+                      _ -> iolist_to_binary(lists:join(<<"\n">>, Content))
+                  end}
+     || {Offset, #fence{language = <<"ernest">>, indent = Indent, content = Content}} <- Blocks].
 
 %% The lines a part of a doc block takes, a fenced block's or a line's.
-taken(#fence{lines = Lines, closing = Closing}) ->
-    1 + length(Lines) + length([Closing || Closing =/= none]);
+taken(#fence{} = Fence) ->
+    ern_parser:line_count(Fence);
 taken(_Line) ->
     1.
 
@@ -390,12 +404,13 @@ taken(_Line) ->
 %% Report §11.2, Appendix E.0 shape rule 6: an example that does not
 %% compile fails with the first of its errors (diagnosed/3), or with the
 %% refusal of a module it names that the run would refuse; one that ends in
-%% `// => v`, standing alone, runs, and fails where `Io.show` of its value
-%% is not `v`; one whose last line is `// refused: c`, standing alone, is
+%% a value (split_result/1) runs, and fails where `Io.show` of its value is
+%% another; one whose last line is `// refused: c`, standing alone, is
 %% `refused` where its first error has the error code `c`, and fails
-%% otherwise, and before it is compiled where `c` is no error code
-%% (promised/1); any other is `compiled` where it compiles. Neither of the
-%% last two runs anything (laid_out/2).
+%% otherwise, and before it is compiled where `c` is no error code, or where
+%% it writes a value that does not end it (promised/1); any other is
+%% `compiled` where it compiles. Neither of the last two runs anything
+%% (laid_out/2).
 %%
 %% Report §11.2: an example whose declarations or body are refused, read
 %% alone, fails with that refusal, placed in the example's own lines.
@@ -403,7 +418,7 @@ example(Name, Block, SourceLines,
         #example_module{before = Before} = Module, Naming, Held) ->
     {Laid, Last} = laid_out(Before, Block),
     case {promised(Last), Laid} of
-        {{unknown, Failure}, _} ->
+        {{failure, Failure}, _} ->
             {{failed(Name, Failure), none}, Held};
         {Promised, {error, Diagnostic}} ->
             {concluded(Name, {error, [Diagnostic]}, Promised, {none, 0, SourceLines}, Module),
@@ -416,9 +431,9 @@ example(Name, Block, SourceLines,
 
 %% Report §11.2, §11.5: what an example's end, Last, promises, its
 %% value, the refusal of an error code of Appendix I, or none; or the
-%% failure of an error code the appendix does not list, which names the
-%% nearest code by the measure for a near name (ern_typecheck:nearest/2)
-%% where one is near.
+%% failure of a value that does not end its example, and of an error code
+%% the appendix does not list, which names the nearest code by the measure
+%% for a near name (ern_typecheck:nearest/2) where one is near.
 promised({refused, Written}) ->
     ErrorCodes = ern_error_code:all(),
     case [ErrorCode || ErrorCode <- ErrorCodes, atom_to_binary(ErrorCode) =:= Written] of
@@ -429,8 +444,10 @@ promised({refused, Written}) ->
                           none -> [];
                           Near -> ["; the nearest is ", atom_to_list(Near)]
                       end,
-            {unknown, [Written, " is no error code" | Nearest]}
+            {failure, [Written, " is no error code" | Nearest]}
     end;
+promised(misplaced_value) ->
+    {failure, "a value is a line `// => v` that ends the example"};
 promised(Last) ->
     Last.
 
@@ -494,17 +511,22 @@ example_message(#diagnostic{message = Message}, _Module) ->
 
 %% Report §11.2, §4.2: the case's line writes a diagnostic's help, where
 %% it has one: for a `use` in an example compiled inside its module, the
-%% help that says it has the module's in place of the parser's; and in an
-%% example outside it, for an unknown name the documented module exports,
-%% the help that qualifies it in place of any other (qualifying/2).
+%% help that says it has the module's in place of the parser's, and there a
+%% help that writes a `use` says where it goes (ern_diagnostic:use_at_head/1);
+%% and in an example outside it, for an unknown name the documented module
+%% exports, the help that qualifies it in place of any other (qualifying/2).
 example_help(#diagnostic{misplaced_use = true}, #example_module{where = inside}) ->
     ["; an example of a private declaration has its module's `use`s"];
-example_help(#diagnostic{help = Help} = Diagnostic, Module) ->
-    case {qualifying(Diagnostic, Module), Help} of
-        {[], undefined} -> [];
-        {[], _} -> ["; ", Help];
-        {Qualifying, _} -> Qualifying
+example_help(Diagnostic, #example_module{where = inside}) ->
+    helped(ern_diagnostic:use_at_head(Diagnostic));
+example_help(Diagnostic, Module) ->
+    case qualifying(Diagnostic, Module) of
+        [] -> helped(Diagnostic);
+        Qualifying -> Qualifying
     end.
+
+helped(#diagnostic{help = undefined}) -> [];
+helped(#diagnostic{help = Help}) -> ["; ", Help].
 
 %% Report §11.2: where a diagnostic stands in its example, `2:14: `, the
 %% line of the module's source that holds it, counted as a frame's line is
@@ -622,7 +644,7 @@ source_line(Number, BeforeLines, SourceLines) ->
 %% (ern_cli:run_test/3), has that mailbox type, an open one being Never.
 -spec laid_out(binary(), binary()) ->
           {{iodata(), #seam{}} | {error, #diagnostic{}},
-           {value, binary()} | {refused, binary()} | none}.
+           {value, binary()} | {refused, binary()} | misplaced_value | none}.
 laid_out(Before, Block) ->
     {Body, Last} = split_result(Block),
     {Head, Close} = case Last of
@@ -670,8 +692,8 @@ loaded(Name, Namespace, #checked{typed = Typed, interface = Interface, env = Env
     {Shown, 0} = ern_code:function(Unit, Namespace ++ [?SHOWN]),
     {{'Case', Name, fun() -> compared(Unit, Shown, Expected) end}, Unit}.
 
-%% The example's value as `Io.show` writes it, against the one its last
-%% line promises; its program's start has initialized its unit (report
+%% The example's value as `Io.show` writes it, against the one its end
+%% promises (value/2); its program's start has initialized its unit (report
 %% §8.5).
 compared(Unit, Shown, Expected) ->
     case Unit:Shown() of
@@ -715,14 +737,14 @@ checked(Text, #example_module{namespace = Namespace, where = Where, env = Seeded
                   inside -> []
               end,
     case ern_parser:parse_string(Text, Options) of
-        {ok, Laid} ->
-            #build_module{declarations = Read} = Module1 =
-                ern_build:resolved_module(#build_module{namespace = Namespace}, Laid),
-            Declarations = toolchain_named(Read),
-            Resolved = Module1#build_module{declarations = Declarations},
+        {ok, Parsed} ->
+            #build_module{declarations = Resolved} = BuildModule =
+                ern_build:resolved_module(#build_module{namespace = Namespace}, Parsed),
+            Declarations = toolchain_named(Resolved),
+            NamedModule = BuildModule#build_module{declarations = Declarations},
             case named(Declarations, Module, Naming, Held) of
                 {{ok, Uses, Named}, Held1} ->
-                    case ern_build:checked(Resolved, Named, Seeded, none, LoadPath) of
+                    case ern_build:checked(NamedModule, Named, Seeded, none, LoadPath) of
                         {ok, Typed, Interface, Env} ->
                             {{ok, #checked{typed = Typed, interface = Interface, env = Env,
                                            uses = Uses}}, Held1};
@@ -735,16 +757,16 @@ checked(Text, #example_module{namespace = Namespace, where = Where, env = Seeded
             {{error, [Diagnostic]}, Held}
     end.
 
-%% Report §11.2, §4.8: the declarations of an example's module, Laid, its
-%% names resolved, with the functions its layout declares last (laid_out/2),
-%% `docExample` and `docShown`, named as no program names a function, as the
-%% prompt names an input's, so that the checker knows them for the
-%% toolchain's and names neither (ern_typecheck). The `Io.show` the layout
-%% calls is the standard library's, where a `use` of the example or of its
-%% module gives `Io` to another module (§4.2), and no dependency of the
-%% example's.
-toolchain_named(Laid) ->
-    case lists:reverse(Laid) of
+%% Report §11.2, §4.8: the declarations of an example's module, Resolved,
+%% their names resolved, with the functions its layout declares last
+%% (laid_out/2), `docExample` and `docShown`, named as no program names a
+%% function, as the prompt names an input's, so that the checker knows them
+%% for the toolchain's and names neither (ern_typecheck). The `Io.show` the
+%% layout calls is the standard library's, where a `use` of the example or
+%% of its module gives `Io` to another module (§4.2), and no dependency of
+%% the example's.
+toolchain_named(Resolved) ->
+    case lists:reverse(Resolved) of
         [#fn_declaration{name = docShown, body = #e_call{callee = Callee} = Call} = Shown,
          #fn_declaration{name = docExample, body = #e_call{callee = Io} = Given} = Example
          | Declared] ->
@@ -775,39 +797,44 @@ named(Declarations, #example_module{namespace = Namespace, uses = Uses, waiting 
         throw:{cli_error, Refusal} -> {{error, Refusal}, Held}
     end.
 
-%% Report §11.2: an example's body and what its end promises, its last line
-%% read without the spaces and tabs it ends with, which `ern format` keeps
-%% in a doc comment: `// => v`, a line standing alone, and the `//` lines
-%% after it the value v, `{value, V}` (value/2), and a last line
-%% `// refused: c` the refusal with the error code c, as written,
-%% `{refused, Written}`; none where it ends in neither.
+%% Report §11.2: an example's body and what its end promises, each line of
+%% its end read without the spaces and tabs around it, and the empty lines
+%% last in it passed over: a value v, `{value, V}` (value/2), or a last line
+%% `// refused: c`, the refusal with the error code c, as written,
+%% `{refused, Written}`. Where it ends in neither, `misplaced_value` where a
+%% comment in it begins as a value's does, and otherwise none.
 split_result(Block) ->
-    [Last | Above] = lists:reverse(binary:split(Block, <<"\n">>, [global])),
-    case string:trim(Last, trailing, " \t") of
-        <<"// refused: ", Written/binary>> ->
-            {text(Above), {refused, Written}};
-        Read ->
-            case value([Read | Above], []) of
-                {Before, Value} -> {text(Before), {value, Value}};
-                none -> {Block, none}
+    Lines = lists:reverse(binary:split(Block, <<"\n">>, [global])),
+    case lists:dropwhile(fun(Line) -> trimmed(Line) =:= <<>> end, Lines) of
+        [] ->
+            {Block, none};
+        [Last | Above] = Ending ->
+            case {trimmed(Last), value(Ending, [])} of
+                {<<"// refused: ", Written/binary>>, _} -> {text(Above), {refused, Written}};
+                {_, {Before, Value}} -> {text(Before), {value, Value}};
+                {_, none} -> {Block, case writes_value(Block) of
+                                         true -> misplaced_value;
+                                         false -> none
+                                     end}
             end
     end.
 
 %% Report §11.2: the lines before an example's value and the value, from the
-%% example's lines, the last first: the value begins at the last `// => `
-%% line, or on the line after one that is `// =>` alone, and goes on over
-%% the comments after it, each one's text after one space, GoingOn those
-%% read, and each line read without the spaces and tabs it ends with; none
-%% where another line stands first.
+%% example's lines, the last first: the value begins at the last line that
+%% begins with `// =>` and goes on over the comments after it, GoingOn the
+%% texts of those read, one space between the texts of two lines and none
+%% for a line that holds no text; none where another line stands first, or
+%% where no line holds a text.
 value([Line | Above], GoingOn) ->
-    case string:trim(Line, trailing, " \t") of
-        <<"// => ", Value/binary>> ->
-            {Above, iolist_to_binary([Value | GoingOn])};
-        <<"// =>">> when GoingOn =/= [] ->
-            {Above, iolist_to_binary(tl(GoingOn))};
-        <<"//", Text/binary>> = Read ->
-            case is_comment(Read) of
-                true -> value(Above, [" ", string:trim(Text, leading, " \t") | GoingOn]);
+    case trimmed(Line) of
+        <<"// =>", Text/binary>> ->
+            case [Part || Part <- [trimmed(Text) | GoingOn], Part =/= <<>>] of
+                [] -> none;
+                Parts -> {Above, iolist_to_binary(lists:join(" ", Parts))}
+            end;
+        <<"//", Text/binary>> = Comment ->
+            case is_comment(Comment) of
+                true -> value(Above, [trimmed(Text) | GoingOn]);
                 false -> none
             end;
         _ ->
@@ -815,6 +842,23 @@ value([Line | Above], GoingOn) ->
     end;
 value([], _GoingOn) ->
     none.
+
+%% A text without the spaces and tabs around it.
+trimmed(Text) ->
+    string:trim(Text, both, " \t").
+
+%% Report §11.2: whether a comment in an example begins with `=>`; none does
+%% in a text the lexer refuses, whose refusal the example fails with.
+writes_value(Block) ->
+    case ern_lexer:tokenize(Block, [comments]) of
+        {ok, Tokens} ->
+            lists:any(fun({comment, _, <<_:2/binary, Text/binary>>}) ->
+                              string:prefix(trimmed(Text), "=>") =/= nomatch;
+                         (_) -> false
+                      end, Tokens);
+        {error, _} ->
+            false
+    end.
 
 %% Report §2.2: whether a line begins an ordinary comment, `//` or `////`,
 %% and no doc comment, `///` or `//!`.
