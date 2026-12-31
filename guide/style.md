@@ -52,12 +52,14 @@ A string is written between double quotes, and between single quotes in two plac
 - in a hole of a string between double quotes: `"fields: \{String.join(fields, ', ')}"`;
 - where it holds a `"` and no `'`: `'say "hi"'`, not `"say \"hi\""`.
 
-A block, a `match`, a `receive` or an interpolation is bound by a `let` before the string whose hole reads it, and so is a value too long for its line. Any other `let` read once, in a hole, is written in the hole, unless its name says what its expression does not:
+A block, a `match`, a `receive` or an interpolation is bound by a `let` before the string whose hole reads it. So is an expression that holds one of them, such as an `if` whose branch is an interpolation, and so is a value too long for its line. Any other `let` read once, in a hole, is written in the hole, unless its name says what its expression does not:
 
 - `Failed("got \{Io.show(statuses)}")`, not `let shown = Io.show(statuses)` before `Failed("got \{shown}")`;
 - `let wanted = -by` before `"cannot take \{wanted} of \{held}"`, since `-by` does not say what it is.
 
 The strings between quotes side by side in a chain of `<>`, whatever stands before or after them, are one text. A text too long for its line is split into strings joined by `<>`. It is split after each run of line ends, `\n` or `\r\n`, that more text follows. Where a line of its text still does not fit, that line is split after the last space that fits, the space ending its string. A word too long for its line stands alone on it. No string holds holes alone, and a line end beside a hole is text. A text that fits its line is one string.
+
+The bytes of a text alone are `String.toUtf8("hi")`, not `<<"hi":utf8>>`. A string in a `utf8` segment stands in a pattern, or beside other segments, as in `<<"HTTP/":utf8, version:bytes>>` (report §5.11).
 
 A value that changes through a function is bound again under its name where the earlier value is never used again, `let #(seed, draw) = splitMix(seed)`, which the language guide's §2.2 provides. Where the earlier value is used again, the later value has a name of its own. No variable's name ends in a number: `seed1` is a second name for the one seed. A function's name is no exception: a loop's successor is named for what changed, `countAloud` beside `count`, not `count2`. A name whose number is the thing it names keeps it, `Crypto.sha256` for SHA-256, and so does a name the host writes, `utf8`.
 

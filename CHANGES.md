@@ -2,6 +2,14 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
+## 1.1.0, unreleased
+
+What changed:
+
+### The guides
+
+- Which form writes the bytes of a text, `String.toUtf8("hi")` for a text alone and a `utf8` segment in a pattern or beside other segments. An `if` whose branch is an interpolation is bound before the string whose hole reads it: `guide/style.md`.
+
 ## 1.0.0, 2026-12-31
 
 Ernest 1.0.0 settles how names, characters and strings are written. A name means what its own file says, and a module elsewhere in the program never changes it. A hole in a string holds any expression. A character is written `$a`, and a string stands between either quote. The compiler says what to write for many more mistakes, the words of other languages among them.

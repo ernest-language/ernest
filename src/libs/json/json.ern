@@ -559,9 +559,9 @@ type Broken = Broken(kind : Kind, index : Int, error : Error)
 fn firstBroken(text : Bytes, unread : Bytes) : Option(Broken) =
     match unread {
         <<$":utf8, rest:bytes>> -> brokenInString(text, rest)
-      | <<$t:utf8, _:bytes>> -> fromLiteral(text, unread, <<"true":utf8>>)
-      | <<$f:utf8, _:bytes>> -> fromLiteral(text, unread, <<"false":utf8>>)
-      | <<$n:utf8, _:bytes>> -> fromLiteral(text, unread, <<"null":utf8>>)
+      | <<$t:utf8, _:bytes>> -> fromLiteral(text, unread, String.toUtf8("true"))
+      | <<$f:utf8, _:bytes>> -> fromLiteral(text, unread, String.toUtf8("false"))
+      | <<$n:utf8, _:bytes>> -> fromLiteral(text, unread, String.toUtf8("null"))
       | <<_, rest:bytes>> -> firstBroken(text, rest)
       | _ -> None
     }
