@@ -27,15 +27,14 @@ entry that decided it; how it came to be is the log's.
 **Ernest 1.0.0 is the last release**, of 2026-12-31, and the checkout works toward 1.0.1. The tag is
 `v1.0.0` at `302b2a4f`, published on GitHub with its archive (the log's *Ernest 1.0.0*). From 1.0.0
 on, a release that breaks a program steps the major number (the log's *0.18.0 Is Released as
-1.0.0*). ernest-template and ernest-httpd step to 1.0.0 at their first releases on it, and the four
-libraries stay at 0.x, each until its names have settled (the same entry).
+1.0.0*).
 
-ernest-lang.org shows 0.17.2's site and runs 0.17.2 in the visitor's shell, its server ernest-httpd
-0.8.0 on Ernest 0.17.2. The site, the server and the shell's image move to 1.0.0 together once
-ernest-httpd, ernest-epx, ernest-matrix and ernest-libsodium have released on it, on the user's
-word. At that deploy `site/deploy/README.md`, `site/deploy/certbot-deploy.sh` and
-`docs/design/site.md` cease to say that a renewed certificate is served within 2 minutes (the log's
-*A TLS Listener Reads Its Own Two Files*).
+The six projects have released on it: ernest-template 1.0.4, ernest-httpd 1.0.0, ernest-http 0.6.0,
+ernest-epx 0.9.0, ernest-libsodium 0.4.0 and ernest-matrix 0.6.0. The four libraries stay at 0.x,
+each until its names have settled (the same entry).
+
+ernest-lang.org shows 1.0.0's site and runs 1.0.0 in the visitor's shell, its server ernest-httpd
+1.0.0 on Ernest 1.0.0 (the log's *The Site on 1.0.0*).
 
 ---
 
