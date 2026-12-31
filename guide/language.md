@@ -1936,7 +1936,7 @@ Beneath a fault's line `ern run` writes the fault's trace, which shows where the
 
 The trace goes no deeper than the program's outermost frame. The runtime's own frames are left out, except where the cause names a host error, a failure of the runtime or what a foreign function raised (report Appendix E.21). A function whose last act is a call leaves no frame, since the call takes its place, as a tail call does (§4.1). So the lambda that called `worker` is not in the trace: a trace shows where the process stood, not every call that led there.
 
-A trace of up to twelve lines is written whole. The trace of a deeper stack keeps its nine innermost lines, a line that counts the frames left out, `... 6 more frames`, and its three outermost. Where the stack holds more frames than the host keeps, the trace is the twelve innermost lines and the line that counts the frames left out (report Appendix E.21). A run of identical lines is one line, so a function that calls itself shows one frame, whatever its depth. A frame in the Ernest code of the standard library or of a library names its line in the release's source, as `Process.run:455` does in the trace of §6.4. An installation does not hold that source, and the repository holds it at the release's tag (report Appendix E.21).
+A trace of up to twelve lines is written whole. The trace of a deeper stack keeps its nine innermost lines, a line that counts the frames left out, `... 6 more frames`, and its three outermost. Where the stack holds more frames than the host keeps, the trace is the twelve innermost lines and the line that counts the frames left out (report Appendix E.21). A run of identical lines is one line, so a function that calls itself shows one frame, whatever its depth. A frame in the Ernest code of the standard library or of a library names its line in the release's source, as `Process.run:459` does in the trace of §6.4. An installation does not hold that source, and the repository holds it at the release's tag (report Appendix E.21).
 
 Where standard error goes to a file or a pipe, and not to a service manager's journal (§9.5), each line begins with the time of the fault (report §11.2).
 
@@ -1974,7 +1974,7 @@ $ ern run tasks.erc
 the process <process.86> of Tasks.supervise:6 faulted: division by zero
     erlang:'div'/2
     Tasks.supervise:6
-    Process.run:455
+    Process.run:459
 0: failed, division by zero
 5: 20
 all jobs done
