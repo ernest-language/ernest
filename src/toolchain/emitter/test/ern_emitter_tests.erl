@@ -861,6 +861,33 @@ beam_functions(Beam) ->
     {ok, {_, [{exports, Exports}]}} = beam_lib:chunks(Beam, [exports]),
     Exports.
 
+%% report §8.7, §11.1: a unit's '$code'/0 answers the bytes of each hash and
+%% each text it lists, and each is written as one string, never a field for
+%% each byte, which the host compiles one by one. A regression test: 300
+%% functions over as many bindings took 3 GB to compile
+code_table_bytes_test() ->
+    Texts = [<<"plain">>, <<"größe"/utf8>>, <<>>],
+    Text = lists:append(["let text" ++ integer_to_list(Index) ++ " = \""
+                         ++ unicode:characters_to_list(Each) ++ "\"\n"
+                         || {Index, Each} <- lists:enumerate(Texts)]),
+    {ok, Typed, Interface, Env} = ern_typecheck:check_string(['Tabled'], Text),
+    {ok, Unit, Beam} = ern_compile:compile(['Tabled'], Typed, Interface, Env),
+    {module, Unit} = code:load_binary(Unit, "test", Beam),
+    ?assertEqual(Texts, [Term || {_, {term, _, _, Term}} <- Unit:'$code'()]),
+    ?assertEqual([32], lists:usort([byte_size(Hash)
+                                    || {_, {binding, Hash, _}} <- Unit:'$code'()])),
+    code:purge(Unit),
+    code:delete(Unit),
+    {ok, {_, [{abstract_code, {_, Forms}}]}} = beam_lib:chunks(Beam, [abstract_code]),
+    [Table] = [Form || {function, _, '$code', 0, _} = Form <- Forms],
+    Written = erl_syntax_lib:fold(fun(Node, Acc) ->
+                                      case erl_syntax:type(Node) of
+                                          binary -> [length(erl_syntax:binary_fields(Node)) | Acc];
+                                          _ -> Acc
+                                      end
+                                  end, [], Table),
+    ?assertEqual([1], lists:usort(Written)).
+
 %% Appendix E.21, report §11.2, §11.1: a fault's trace writes a frame of a
 %% unit's function, which the unit names by its position, as a spawn site
 %% is written, by the name its sites give the definition and its line: a

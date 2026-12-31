@@ -621,12 +621,17 @@ grounds(Forms, Context) ->
     end.
 
 %% Report §11.1: a ground term's value as the code that holds it, which the
-%% host keeps in its literal area, and so a descriptor's part and a cause;
-%% a string as literal/2 writes one, which `--emit-erl` shows as text.
+%% host keeps in its literal area, and so a descriptor's part, a cause and
+%% what '$code'/0 answers; a string as literal/2 writes one, which
+%% `--emit-erl` shows as text, and a hash as one string of its bytes, since
+%% the host compiles a field for each byte that erl_syntax:abstract/1 writes.
 term_form(Term) when is_binary(Term) -> string_binary(Term);
 term_form(Term) when is_tuple(Term) -> erl_syntax:tuple([term_form(Element)
                                                          || Element <- tuple_to_list(Term)]);
 term_form(Term) when is_list(Term) -> erl_syntax:list([term_form(Element) || Element <- Term]);
+term_form(Term) when is_map(Term) ->
+    erl_syntax:map_expr([erl_syntax:map_field_assoc(term_form(Key), term_form(Value))
+                         || Key := Value <- Term]);
 term_form(Term) -> erl_syntax:abstract(Term).
 
 %% A function under a comment that names its definition as the program
@@ -1095,7 +1100,7 @@ spawned_clause(Function, Arity) ->
 
 code_function(Code) ->
     [erl_syntax:function(erl_syntax:atom('$code'),
-                         [erl_syntax:clause([], none, [erl_syntax:abstract(Code)])])].
+                         [erl_syntax:clause([], none, [term_form(Code)])])].
 
 %% Report §8.7, §11.2: the other units the unit's code calls, each the
 %% module of a remote call or of a function value that is an Ernest unit,
@@ -1474,13 +1479,14 @@ literal(char, Value) -> erl_syntax:char(Value);
 literal(string, Value) -> string_binary(Value);
 literal(bool, Value) -> erl_syntax:atom(Value).
 
-%% <<"text">>, with /utf8 only when a character is outside ASCII.
+%% <<"text">>, with /utf8 only when a character is outside ASCII, and bytes
+%% that are no text, a hash's, as they are.
 string_binary(Text) ->
-    Chars = unicode:characters_to_list(Text),
-    String = erl_syntax:string(Chars),
-    Field = case lists:all(fun(Char) -> Char < 128 end, Chars) of
-                true -> erl_syntax:binary_field(String);
-                false -> erl_syntax:binary_field(String, [erl_syntax:atom(utf8)])
+    Field = case unicode:characters_to_list(Text) of
+                Chars when length(Chars) =/= byte_size(Text) ->
+                    erl_syntax:binary_field(erl_syntax:string(Chars), [erl_syntax:atom(utf8)]);
+                _ ->
+                    erl_syntax:binary_field(erl_syntax:string(binary_to_list(Text)))
             end,
     erl_syntax:binary([Field]).
 

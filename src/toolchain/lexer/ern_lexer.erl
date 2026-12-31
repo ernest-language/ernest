@@ -251,11 +251,14 @@ braces_counted(_Symbol, Lexing) ->
     Lexing.
 
 %% Report §11.5: the help of the character Input begins with, which begins
-%% no token: a `#` before a `{` writes a map as another language does; a
-%% `\` in a hole before a quote was meant as a string's quote; and one
-%% before anything else as text, which a raw string takes.
+%% no token: a `#` before a `{` writes a map as another language does; an
+%% `@external` declares a foreign function as Gleam does (§4.7); a `\` in
+%% a hole before a quote was meant as a string's quote; and one before
+%% anything else as text, which a raw string takes.
 illegal_help([$#, ${ | _], _Lexing) ->
     "a map is made by `Map.fromList([#(k, v)])`";
+illegal_help("@external" ++ _, _Lexing) ->
+    "a foreign function is declared `foreign fn now() : Int = \"erlang:system_time/0\"`";
 illegal_help([$\\, Quote | _], #lexing{hole = #open_hole{} = Hole})
   when Quote =:= $"; Quote =:= $' ->
     hole_help(none, Hole);

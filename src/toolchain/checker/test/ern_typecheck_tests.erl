@@ -823,6 +823,13 @@ negation_named_in_its_refusal_test() ->
                   end)
      || {Source, Message} <- [{"fn f(s : String) : String = -s\n",
                                "negation is not defined on String"},
+                              %% a literal in a segment, which crashed
+                              {"fn f() : Bytes = <<-'a':utf8>>\n",
+                               "negation is not defined on String"},
+                              {"fn f() : Bytes = <<-true>>\n",
+                               "negation is not defined on Bool"},
+                              {"fn f() : Bytes = <<-$a:utf8>>\n",
+                               "negation is not defined on Char"},
                               {"fn f(list : List(Int)) : List(Int) = -list\n",
                                "negation is not defined on List(Int)"},
                               {"fn f(g : (Int) -> Int) = -g\n",
@@ -2622,7 +2629,7 @@ names_in_diagnostics_test() ->
          undefined, []},
         {"not every constructor of App.Util.Shape has the field side: App.Util.Circle has none",
          undefined, []},
-        {"App.Util.Square has no field sid", undefined, []},
+        {"App.Util.Square has no field sid", "App.Util.Square has the field `side`", []},
         {"the field side: expected Int, found String", undefined,
          ["App.Util.Square declares side : Int"]},
         {"App.Util.Dot takes no fields", undefined, []},
@@ -5352,10 +5359,11 @@ unresolved_operator_first_test() ->
 %% characters is refused, a foreign member and a derived `compare` among
 %% them, with the type's name that fits; so is a foreign fn's
 %% implementation whose module or function name passes it; a type name of
-%% §2.3's length is otherwise taken. A regression test: the emitter
-%% crashed making the name, and the checker making a foreign fn's; and
-%% the message named no member, the caret under `derives compare` alone
-%% showing which
+%% §2.3's length is otherwise taken, and has no member where one is asked
+%% for. A regression test: the emitter crashed making the name, and the
+%% checker making a foreign fn's and one to look the member up; and the
+%% message named no member, the caret under `derives compare` alone showing
+%% which
 host_name_limit_test() ->
     Long = "T" ++ lists:duplicate(254, $a),
     Refused = fun(Kind, Length) ->
@@ -5381,7 +5389,14 @@ host_name_limit_test() ->
     ?assertEqual("the implementation's function name is 256 characters long, and the host's"
                  " names are at most 255",
                  refusal("foreign fn f(x : Int) : Int = \"m:" ++ LongName ++ "/1\"\n")),
-    ?assertEqual(ok, ok("type " ++ Long ++ " = A(Int)\n")).
+    ?assertEqual(ok, ok("type " ++ Long ++ " = A(Int)\n")),
+    [?assertEqual({Body, Missing},
+                  {Body, refusal("type " ++ Long ++ " = A(Int)\n"
+                                 "fn f(x : " ++ Long ++ ") = " ++ Body ++ "\n")})
+     || {Body, Missing} <- [{"x < x", "`<` needs " ++ Long ++ ".compare, and " ++ Long
+                                      ++ " has no compare"},
+                            {"-x", "negation is not defined on " ++ Long},
+                            {Long ++ ".compare(x, x)", "unknown name " ++ Long ++ ".compare"}]].
 
 %% report §6.3, §4.8: a `receive` guard's ordering is checked once its
 %% operand type is known, a later use fixing it as well as an earlier one.
@@ -6223,6 +6238,50 @@ field_selection_test() ->
     ?assertEqual("T has no field name of one type: name is Int in A and String in B",
                  refusal("type T = A(name : Int) | B(name : String)\nfn f(t : T) = t.name")),
     ?assertEqual(ok, ok("export abstract type Box = Box(n : Int)\nfn f(b : Box) = b.n")).
+
+%% report §11.5, §3.5, §5.6, §5.10: a field that a selection's type, or a
+%% constructor given, updated, reached by a path or matched, does not have
+%% has the help that names the fields there are, in the order they are
+%% declared, a selection's those every constructor has; none, or more than
+%% eight, have none. A request with a field it does not have is refused so
+%% too, and not told to take its `Reply`
+unknown_field_help_test() ->
+    Types = "type Point = Point(y : Int, x : Int)\ntype Cup = Cup(size : Int)\n"
+            "type Shape = Dot(at : Point, name : String) | Box(side : Int, at : Point)\n"
+            "type Line = Line(from : Point, to : Point)\ntype Bare = Bare(Int) | Named(n : Int)\n"
+            "type Eight = Eight(a : Int, b : Int, c : Int, d : Int, e : Int, f : Int, g : Int,"
+            " h : Int)\n"
+            "type Nine = Nine(a : Int, b : Int, c : Int, d : Int, e : Int, f : Int, g : Int,"
+            " h : Int, i : Int)\n"
+            "type Request = Get(key : Int, reply : Reply(Int))\n",
+    Point = "Point has the fields `y` and `x`",
+    [?assertEqual({Function, Message, Help},
+                  begin
+                      {Refused, Named} = refusal_and_help(Types ++ Function ++ "\n"),
+                      {Function, Refused, Named}
+                  end)
+     || {Function, Message, Help} <-
+            [{"fn f(p : Point) = p.z", "Point has no field z", Point},
+             {"fn f(p) = { let n = p.z; let q : Point = p; n }", "Point has no field z", Point},
+             {"fn f() = Point(x = 1, z = 2)", "Point has no field z", Point},
+             {"fn f(p : Point) = Point(..p, z = 2)", "Point has no field z", Point},
+             {"fn f(l : Line) = Line(..l, to.z = 2)", "Point has no field z", Point},
+             {"fn f(l : Line) = Line(..l, too.x = 2)", "Line has no field too",
+              "Line has the fields `from` and `to`"},
+             {"fn f(p : Point) = match p { Point(z = 1) -> 1 | _ -> 2 }", "Point has no field z",
+              Point},
+             {"fn f(c : Cup) = c.sise", "Cup has no field sise", "Cup has the field `size`"},
+             {"fn f(s : Shape) = s.width", "Shape has no field width",
+              "Shape has the field `at`"},
+             {"fn f(b : Bare) = b.m", "Bare has no field m", undefined},
+             {"fn f(e : Eight) = e.z", "Eight has no field z",
+              "Eight has the fields `a`, `b`, `c`, `d`, `e`, `f`, `g` and `h`"},
+             {"fn f(n : Nine) = n.z", "Nine has no field z", undefined},
+             {"fn f(n : Int) = n.z", "Int has no field z", undefined},
+             {"fn f(result : Os.Finished) = result.output", "Os.Finished has no field output",
+              "Os.Finished has the fields `status`, `stdout` and `stderr`"},
+             {"fn f(a : Address(Request)) = Address.call(a, Get(kye = 1, key = 1), 100)",
+              "Get has no field kye", "Get has the fields `key` and `reply`"}]].
 
 %% report §5.6: a single-positional constructor is a function value
 constructor_is_a_function_value_test() ->
@@ -9122,6 +9181,20 @@ receive_guard_refused_test() ->
     [?assertEqual({Guard, ok}, {Guard, ok(Head ++ Guard ++ Tail)})
      || Guard <- ["N(k) when k > limit", "N(_) when !ready", "N(k) when k > limit && ready"]].
 
+%% report §11.5, §6.3: a guard that names a function whose own head is
+%% refused, a foreign one among them, is told by the head's error alone. A
+%% regression test: the compiler crashed
+receive_guard_names_a_refused_function_test() ->
+    [?assertEqual({Guard, Declaration, ["unknown type Intt"]},
+                  {Guard, Declaration,
+                   refusals("fn g() : Int receiving Int = receive { k when " ++ Guard
+                            ++ " -> 1 | _ -> 2 }\n" ++ Declaration ++ "\n")})
+     || {Guard, Declaration} <-
+            [{"ready", "fn ready(n : Intt) : Bool = n > 1"},
+             {"k == limit", "fn limit() : Intt = 1"},
+             {"limit > k && k != limit.size", "fn limit() : Intt = 1"},
+             {"k == limit", "foreign fn limit(n : Intt) : Int = \"erlang:abs/1\""}]].
+
 %% report §11.1, §4.2: a call of a standard library's foreign declaration
 %% calls the host's function it names directly, its shim, which the
 %% library's interface holds; one that another module's interface claims
@@ -11313,12 +11386,67 @@ a_send_named_test() ->
     ?assertEqual({"unknown name process", Send},
                  refusal_and_help("fn f() : Unit = process.send(self(), 1)\n")).
 
+%% report §11.5: a name another language gives what Ernest writes otherwise
+%% has the help that says how: a sleep and a clock (Appendix E.15), a
+%% process's own name (E.21), its end and its link (§6.9), lists and
+%% strings joined (§9.6), a string's part and its padding (E.5), a text of
+%% a value (E.1) and of an Int (E.0), and a size (E.0)
+names_of_other_languages_test() ->
+    [?assertEqual({Call, "unknown name " ++ hd(string:split(Call, "(")), Help},
+                  begin
+                      {Refused, Named} = refusal_and_help("fn f(a) = " ++ Call ++ "\n"),
+                      {Call, Refused, Named}
+                  end)
+     || {Call, Help} <-
+            [{"Process.sleep(100)", "a process sleeps with `Clock.sleep(ms)`"},
+             {"Clock.time()", "Clock has no time: `Clock.now()` is the time in milliseconds"},
+             {"Process.self()",
+              "a process's own address is `self()`, and the process itself `Process.current()`"},
+             {"exit(a)",
+              "a process ends as its function returns; `kill(address)` ends another, and"
+              " `Os.exit(status)` the program"},
+             {"spawn_link(a)",
+              "`Process.spawnOwned` starts a process that is killed when its caller dies, and"
+              " `spawnMonitored` one whose end its caller is told"},
+             {"List.append(a, a)",
+              "`xs <> ys` joins two lists, and `xs <> [x]` puts an element last"},
+             {"String.concat(a, a)",
+              "`a <> b` joins two strings, and `String.join(parts, \"\")` a list of them"},
+             {"String.substring(a, 1, 2)",
+              "String has no substring: `String.slice(text, index, end)` is the graphemes from"
+              " index up to end"},
+             {"String.padLeft(a, 1, \" \")",
+              "String has no padLeft: `String.padStart` pads the start"},
+             {"String.padRight(a, 1, \" \")",
+              "String has no padRight: `String.padEnd` pads the end"},
+             {"toString(a)",
+              "each type's is in its module, as `Int.toString`, and a value as Ernest writes it is"
+              " `Io.show`"},
+             {"integer_to_list(a)", "the conversion from Int to String is `Int.toString`"},
+             {"length(a)",
+              "`List.size` counts a list's elements, and `String.size` a string's graphemes"}]].
+
 %% report §11.5, Appendix E.0's shape rule 2: an unknown name `length`
 %% under a namespace that exports `size` has the help that names `size`, in
 %% place of any other, the namespace as the source writes it, the standard
 %% library's and another module's alike; a namespace without `size` has no
-%% such help, and `each` is helped so to `forEach`
-length_and_each_named_test() ->
+%% such help; and each other name that another language gives what the rule
+%% names is helped so, `each` to `forEach` among them
+shape_rule_names_test() ->
+    [?assertEqual({"unknown name " ++ Written ++ "." ++ Name,
+                   Written ++ " has no " ++ Name ++ ": `" ++ Written ++ "." ++ Does},
+                  refusal_and_help("fn f(a) = " ++ Written ++ "." ++ Name ++ "(a)\n"))
+     || {Written, Name, Does} <-
+            [{"Map", "insert", "put` inserts"}, {"Set", "insert", "put` inserts"},
+             {"Map", "lookup", "get` looks up by index or key"},
+             {"List", "nth", "get` looks up by index or key"},
+             {"Map", "has", "contains` tells whether it is there"},
+             {"Set", "member", "contains` tells whether it is there"},
+             {"Map", "foldLeft", "fold` folds a container that has no order"},
+             {"Option", "unwrap", "withDefault` answers the value, or a default"},
+             {"Either", "getOrElse", "withDefault` answers the value, or a default"}]],
+    ?assertEqual({"unknown name String.insert", undefined},
+                 refusal_and_help("fn f(a) = String.insert(a)\n")),
     ?assertEqual({"unknown name Map.each",
                   "Map has no each: `Map.forEach` calls a function on each element"},
                  refusal_and_help("fn f() : Unit = Map.each(Map.empty, fn(_, _) = Unit)\n")),
@@ -11578,6 +11706,20 @@ a_call_short_of_an_as_parameter_test() ->
     ?assertEqual(Lacks("`bag : A.Bag`"), Remote("fn f() : Int = A.size()\n")),
     ?assertEqual(Partial, Remote("fn f() : Int = A.first()\n")).
 
+%% report §11.5, §6.2: a call that gives `spawn` a function's arguments
+%% beside it, as Erlang's does, has the help that writes the lambda that
+%% holds them; the module's own `spawn` has none
+spawn_given_arguments_test() ->
+    Spawn = "`spawn` takes the function the process runs, which holds its arguments:"
+            " `spawn(fn() = count(0))`",
+    Count = "fn count(n : Int) : Unit receiving Int = Unit\n",
+    ?assertEqual({"spawn takes 1 argument, not 3", Spawn},
+                 refusal_and_help(Count ++ "fn f() = spawn(Main, count, [0])\n")),
+    ?assertEqual({"spawn takes 1 argument, not 2", Spawn},
+                 refusal_and_help(Count ++ "fn f() = spawn(count, 0)\n")),
+    ?assertEqual({"spawn takes 1 argument, not 2", undefined},
+                 refusal_and_help("fn spawn(n : Int) : Int = n\nfn f() = spawn(1, 0)\n")).
+
 %% report §11.5, Appendix E.2: a call that gives `List.sort` two arguments,
 %% piped or not, whatever the second is, has the help that names
 %% `List.sortBy`; one of three has none, and so has a call of two to
@@ -11770,9 +11912,9 @@ to_string_declared_after_its_use_test() ->
 %% it, at a mismatch and at an operator's operands, whichever of them is the
 %% Float: `Int.toFloat` of a name, or of `...` where it is no name, and an
 %% integer literal, a pattern's among them, as the Float it is; one that no
-%% Float equals is converted, and in a pattern has none. A Float where an
-%% Int is wanted has none, and an Int inside another type the help that says
-%% where the types differ. A regression test: each was refused with no help
+%% Float equals is converted, and in a pattern has none. One inside another
+%% pattern has the help that names it. A Float where an Int is wanted has
+%% none. A regression test: each was refused with no help
 int_for_a_float_help_test() ->
     Help = fun(Text) -> element(2, refusal_and_help(Text)) end,
     [?assertEqual({Body, Written},
@@ -11793,7 +11935,7 @@ int_for_a_float_help_test() ->
      || {Pattern, Written} <-
             [{"x { 0", "write `0.0`"}, {"x { 1.5 or -1", "write `-1.0`"},
              {"p { P(x = 1)", "write `1.0`"}, {"l { [1.0, 2]", "write `2.0`"},
-             {"o { Some(1)", "the types differ at Float and Int"},
+             {"o { Some(1)", "`1` fixes the type as Int: write `1.0`"},
              {"x { 9007199254740993", undefined}]],
     [?assertEqual({Text, undefined}, {Text, Help(Text)})
      || Text <- ["fn f(x : Float) : Int = x\n",
@@ -12065,6 +12207,62 @@ literal_named_beside_a_conversion_test() ->
                  "List.foldLeft(xs, 0, fn(s, x) = s + x) / List.size(xs)"],
         Result <- ["", " : Float"]].
 
+%% report §11.5: where conversions alone mend a definition and the literal
+%% alone does not, the conversion's help stands, and the program so written
+%% checks: a literal that the Ints of a list or a clause meet, in a fold, a
+%% `match` and a result that is declared, used once or twice. A regression
+%% test: the mean of a list of Ints was told to begin its sum with `0.0`,
+%% and that program was refused with no help
+conversion_named_beside_a_literal_test() ->
+    Program = fun(Result, Body) ->
+                  "fn f(ns : List(Int), o : Option(Int))" ++ Result ++ " = " ++ Body ++ "\n"
+              end,
+    Sum = "List.foldLeft(ns, 0, fn(s, k) = s + k)",
+    Known = "match o { None -> 0 | Some(k) -> k }",
+    [begin
+         ?assertEqual({Body, "write `Int.toFloat(" ++ Named ++ ")`"},
+                      {Body, element(2, refusal_and_help(Program(Result, Body)))}),
+         ?assertEqual({Body, ok}, {Body, ok(Program(Result, Mended))})
+     end || {Result, Body, Named, Mended} <-
+                [{" : Float", "{ let sum = " ++ Sum ++ "; sum / Int.toFloat(List.size(ns)) }",
+                  "sum",
+                  "{ let sum = " ++ Sum ++ "; Int.toFloat(sum) / Int.toFloat(List.size(ns)) }"},
+                 {" : Float", Sum ++ " / List.size(ns)", "...",
+                  "Int.toFloat(" ++ Sum ++ " / List.size(ns))"},
+                 {" : Float", "{ let sum : Float = " ++ Sum ++ "; sum * 1.5 }", "...",
+                  "{ let sum : Float = Int.toFloat(" ++ Sum ++ "); sum * 1.5 }"},
+                 {"", "{ let best = List.foldLeft(ns, 0, fn(m, k) = if k > m then k else m);"
+                      " best * 1.5 }", "best",
+                  "{ let best = List.foldLeft(ns, 0, fn(m, k) = if k > m then k else m);"
+                  " Int.toFloat(best) * 1.5 }"},
+                 {"", "{ let n = " ++ Known ++ "; n * 1.5 }", "n",
+                  "{ let n = " ++ Known ++ "; Int.toFloat(n) * 1.5 }"},
+                 {" : Float", Known ++ " / 2", "...", "Int.toFloat(" ++ Known ++ " / 2)"},
+                 {"", "{ let n = " ++ Known ++ "; #(n * 1.5, 2.5 - n, List.range(1, n)) }", "n",
+                  "{ let n = " ++ Known ++ "; #(Int.toFloat(n) * 1.5, 2.5 - Int.toFloat(n),"
+                  " List.range(1, n)) }"}]].
+
+%% report §11.5: an integer literal in a pattern is one of the definition's,
+%% and is named where it fixed the type, in a tuple with the other parts
+%% written as patterns, and the program so written checks. A regression
+%% test: the help was a conversion or where the types differ
+literal_in_a_pattern_that_is_the_cause_test() ->
+    [begin
+         Program = "fn f(xs : List(Float), o : Option(Float), x) = " ++ Body ++ "\n",
+         ?assertEqual({Body, "`" ++ Literal ++ "` fixes the type as " ++ Type ++ ": write `"
+                             ++ Written ++ "`"},
+                      {Body, element(2, refusal_and_help(Program))}),
+         ?assertEqual({Body, ok}, {Body, ok(advised(Program, Literal, Written))})
+     end || {Body, Literal, Type, Written} <-
+                [{"match x { 0 -> 1.0 | _ -> x * 2.5 }", "0", "Int", "0.0"},
+                 {"match x { -1 or 2.0 -> 1.0 | _ -> x * 2.5 }", "-1", "Int", "-1.0"},
+                 {"{ let sign = fn(y) = match y { 0 -> 0 | _ -> 1 }; List.map(xs, sign) }",
+                  "0", "Int", "0.0"},
+                 {"match #(o, x) { #(Some(1), _) -> 1 | _ -> 2 }", "1", "Int", "1.0"},
+                 {"match x { #(0, Some(_), \"a\") -> 1.0 | #(y, _, _) -> y * 2.5 }",
+                  "#(0, Some(_), \"a\")", "#(Int, Option(a), String)",
+                  "#(0.0, Some(_), \"a\")"}]].
+
 %% report §11.5: no help names a literal whose Float would then stand where
 %% an Int is expected in the definition, there or elsewhere: where another
 %% field of the lambda is an Int, where the `let` that holds the literal is
@@ -12088,8 +12286,11 @@ literal_that_is_not_the_cause_test() ->
              {"{ let k = 10; let mean = total / k; #(mean, k % 3) }", "write `Int.toFloat(k)`"},
              {"{ let last = fn(j) = j % 3; let k = 10; let mean = total / k; #(mean, last(k)) }",
               "write `Int.toFloat(k)`"},
-             %% beside an error of another kind in the statement refused
+             %% beside an error of another kind in the statement refused, or
+             %% before the place that needs the Int
              {"{ let k = 10; let _ : Bool = Some(total / k); k % 3 }",
+              "write `Int.toFloat(k)`"},
+             {"{ let k = 10; let mean = total / k; #(nothing, List.range(1, k)) }",
               "write `Int.toFloat(k)`"}]],
     %% a member written below takes an Int, whose own literal is no part of
     %% what is tried
@@ -13062,6 +13263,13 @@ conversion_help_test() ->
     ?assertEqual("the conversion from List to Map is `Map.fromList`",
                  NearestHelp("fn f() : Map(Int, Int) = List.toMap([#(1, 2)])\n")),
     ?assertEqual(undefined, NearestHelp("fn f() : Int = Float.toInt(1.0)\n")),
+    %% Appendix E.5: the two between String and Bytes name the encoding
+    [?assertEqual({Name, Help}, {Name, NearestHelp("fn f(a) = " ++ Name ++ "(a)\n")})
+     || {Name, Help} <-
+            [{"Bytes.fromString", "the conversion from String to Bytes is `String.toUtf8`"},
+             {"String.toBytes", "the conversion from String to Bytes is `String.toUtf8`"},
+             {"String.fromBytes", "the conversion from Bytes to String is `String.fromUtf8`"},
+             {"Bytes.toString", "the conversion from Bytes to String is `String.fromUtf8`"}]],
     ?assertEqual([{"unknown name App.Util.fromMain", undefined},
                   {"unknown name App.Main.fromUtil",
                    "the conversion from Util to Main is `Util.toMain`"},

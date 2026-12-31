@@ -551,9 +551,9 @@ A string or a character literal in a bitstring's segment that is no `utf` segmen
 
 Where one type is `Int` and the other `Float`, as whole types or as an operator's two operands, the help line writes the conversion on the `Int`'s expression where it is a name and on `...` otherwise, ``help: write `Int.toFloat(n)` ``. It writes an integer literal that some `Float` equals as that `Float`, ``help: write `2.0` ``. Where the two are no operator's operands and the `Float` stands where an `Int` is expected, there is no such help, since `Float` has several conversions to `Int` (§3.1).
 
-Where an `Int` and a `Float` do not fit, an integer literal elsewhere in the definition may be the cause, a `-` before it or not. Where the refused expression fits once one or more such literals are the `Float`s they equal, and no `Float` then stands where the definition needs an `Int`, the help line writes the first of them, the literal as its value is written (Appendix E.1), ``help: `0` fixes the type as Int: write `0.0` ``. A literal is one of them only where the types leave it no `Int`. This help stands in place of the conversion's above, but not where the refused expression is itself the literal.
+Where an `Int` and a `Float` do not fit, an integer literal elsewhere in the definition may be the cause, a `-` before it or not. Where the refused expression fits once one or more such literals are the `Float`s they equal, and no `Float` then stands where the definition needs an `Int`, the help line writes the first of them, the literal as its value is written (Appendix E.1), ``help: `0` fixes the type as Int: write `0.0` ``. A literal is one of them only where the types leave it no `Int`. This help stands in place of the conversion's above, but not where the refused expression is itself the literal, nor where the conversions the helps write mend the definition and such literals do not.
 
-Where the literal stands in a tuple, itself or in a tuple inside it, the help writes the outermost tuple with each such literal in it, ``help: `#(0, 0)` fixes the type as #(Int, Int): write `#(0.0, 0)` ``. It writes a tuple inside in the same way, and each other part as a call's argument is written below.
+Where the literal stands in a tuple, itself or in a tuple inside it, the help writes the outermost tuple with each such literal in it, ``help: `#(0, 0)` fixes the type as #(Int, Int): write `#(0.0, 0)` ``. It writes a tuple inside in the same way, and each other part as a call's argument is written below, or in a pattern as the pattern it is.
 
 Where the whole types differ, the expected type is `Process` and the found type an `Address`, the help line writes `Process.fromAddress` on the expression where it is a name and on `...` otherwise, ``help: write `Process.fromAddress(asker)` `` (Appendix E.21).
 
@@ -601,15 +601,13 @@ Other errors are placed and told as follows.
 - An `after` that the parser refuses where an expression has ended has a help line that gives the place of a `receive`'s `after` clause (§6.3). An `after` clause that stands alone has §6.3's help. An `after` clause that a pattern clause follows has the help `move it after the pattern clauses`. Any other refused `after`, one where a name or a pattern is expected among them, has none.
 - A `->` after a function's parameters is refused with ``a function's result type follows `:` and its body `=`, not `->` ``, whatever follows it, and its help line writes both, ``as in `fn(x) : Int = x + 1` `` (§4.5, §5.3).
 - An error whose span holds a use of a name the module's own declaration hides from the prelude (§4.2) labels that use with the prelude's qualified name: `Unknown here is this module's constructor, and the prelude's is Prelude.Unknown`.
-- A call that gives a function fewer arguments than it takes has the help ``a call supplies all the arguments; this one lacks `ms : Int` ``, each parameter it lacks named as §11.4 names it, two as `` `a : Int` and `b : Int` ``, where each has a name there and the arguments given fit the parameters before those. Otherwise its help is ``a call supplies all the arguments; there is no partial application`` (§5.2). A call that gives `List.sort` two arguments has the help `` `List.sort` orders by the elements' own `compare`; `List.sortBy` orders by a key `` (Appendix E.2).
+- A call that gives a function fewer arguments than it takes has the help ``a call supplies all the arguments; this one lacks `ms : Int` ``, each parameter it lacks named as §11.4 names it, two as `` `a : Int` and `b : Int` ``, where each has a name there and the arguments given fit the parameters before those. Otherwise its help is ``a call supplies all the arguments; there is no partial application`` (§5.2). A call that gives `List.sort` two arguments has the help `` `List.sort` orders by the elements' own `compare`; `List.sortBy` orders by a key `` (Appendix E.2). A call that gives `spawn` more than one has the help `` `spawn` takes the function the process runs, which holds its arguments: `spawn(fn() = count(0))` `` (§6.2).
 - A call of a `Reply` with one argument, `reply(n)`, has the help ``write `answer(reply, n)` ``, the callee and the argument each written as the item above writes a call's (§6.6). A construction that lacks only its one field of type `Reply`, where a function from a `Reply` is expected, `Address.call(server, Hold(amount = 1), 100)`, has the help that writes that function, its parameter the field's name, ``write `fn(reply) = Hold(amount = 1, =reply)` ``, and for a positional field, the constructor's only one (§3.5), the constructor alone, ``write `Get` ``.
 - An operand that a `receive` guard's comparison does not take (§6.3) has the help ``bind it with a `let` before the `receive`, and compare the name``, where it names no variable of the clause's pattern, and otherwise the help ``receive the message and `match` it``. A guard, or a part of one, that is neither a comparison nor an operand, as a call, has the help ``bind what the guard needs that does not come from the message with a `let` before the `receive` and compare that; or receive the message and `match` it, which takes it out of the mailbox``.
 - An unknown constructor, unqualified and without arguments, has in two places the help ``a value's name begins with a lowercase letter, `total` `` (§2.3), in place of the help that writes it qualified, above. The first is where it stands as the whole pattern of a block's `let`, of a `<-` or of a parameter, `{ let Total = 5; ... }`. The second is in an expression, where a local is in scope under the constructor's name with its first letter in lowercase. In both it has the help only where that name is no reserved word.
 - An unknown constructor `Ok` or `Error`, unqualified, with an argument or without, has in place of any other the help ``Either's constructors are `Right` for a result and `Left` for an error`` (§9.3). An unknown constructor `True` or `False`, unqualified, has in place of any other the help ``a Bool is written `true` or `false` `` (§3.1).
 - An unknown constructor `Nil`, unqualified, has in place of any other the help ``there is no `Nil`: the value that says nothing is `Unit`, and an empty list is `[]` `` (§3.1, §3.3).
-- An unknown name `String.take` has in place of any other the help ``String has no take: `String.slice(text, 0, count)` is the first count graphemes``, and `Bytes.take` ``Bytes has no take: `Bytes.slice(bytes, 0, count)` is the first count octets`` (Appendix E.5, E.20). An unknown name `List.takeWhile` has in place of any other the help ``List has no takeWhile: `List.splitWhile(list, test)` answers the prefix and the rest``, and `List.dropWhile` the same with `dropWhile` (Appendix E.2). An unknown name `show`, unqualified, has in place of any other the help ``a value as Ernest writes it is `Io.show` `` (Appendix E.1).
-- An unknown name `todo` or `panic`, unqualified, where no constructor `Todo` or `Panic` is visible, has in place of any other the help ``a fault is written `fault("...")` `` (§7.3), and an unknown name `Process.send` or `process.send` the help ``a send is written `send(address, message)` `` (§6.2). An unknown name `Process.sleep` has the help ``a process sleeps with `Clock.sleep(ms)` `` (Appendix E.15). An unknown name `length` under a namespace that exports `size` has in place of any other the help ``List has no length: `List.size` counts`` (Appendix E.0, shape rule 2), the namespace as written, and an unknown name `each` under one that exports `forEach` has in the same way the help ``List has no each: `List.forEach` calls a function on each element``.
-- An unknown name `List.flatten` or `List.concat` has in place of any other the help `` `List.flatMap(xss, fn(xs) = xs)` joins a list of lists, and `xs <> ys` two lists `` (Appendix E.0, admission rule 4). An unknown name `List.head`, `List.first` or `List.tail` has in place of any other the help `` `x :: rest` in a `match` takes the first element from the rest, and `List.get(xs, 0)` answers the first alone, or `None` `` (§5.10).
+- An unknown name that the first table below lists has the help of its row, in place of any other but the help `:quit ends the shell` below.
 - An initializer that depends on itself (§8.5) is refused with the functions between, `the initializer of tally depends on itself, through start, count`. The help of a lambda is ``a recursive function is declared with `fn tally(...) = ...` ``, whatever else the cycle holds. A cycle that another `let` closes has no help. Where a function closes the cycle, and the initializer or a function between spawns a process, the help is ``count reads tally when it is called; use `self()` in the process, or give count the address as an argument``. Where a function closes it and none of them spawns, the help is ``count reads tally when it is called; a `fn tally() = ...` builds the value when it is asked for``.
 - An operator on a type without its member, but for one that needs an order (below), is refused naming the operator, `` `-` is not defined on Distance ``, and a prefix `-` on a type without `negate` (§5.1) as `negation is not defined on Distance`. The negation has the help ``help: `fn Distance.negate` declares it`` for a type the module or the session declares, and `+` on `String` the help `` `<>` joins two strings ``; no other refusal of this item has a help.
 - Where an operator or `compare` needs an order of a type that has none (§3.10), the type a tuple's, a list's, an `Option`'s or an `Either`'s component among them, the help names where to give that type one:
@@ -628,10 +626,46 @@ Other errors are placed and told as follows.
 - A member of an alias is refused at its declared name with `Pair is an alias, and takes no member`, its help ``declare it on the type, `fn Vec.+` `` where the expansion is a type the module or the session declares (§3.12, §4.4).
 - An alias named as a value or as a pattern is an unknown constructor, with the help `Point is an alias of #(Int, Int), and has no constructor` where no other help of an unknown constructor stands. The error of a type of a recursive group named at other parameters through an alias (§3.12) labels the name in the alias's body.
 - At the prompt, an input that is `quit`, `exit`, `q` or `halt`, alone or called with no argument, where the name names nothing, has the help `:quit ends the shell` for the error it meets, and so does such an input with a `.` after it (§11.2).
-- A `#` before a `{`, which §2.1 refuses, has the help ``a map is made by `Map.fromList([#(k, v)])` `` (Appendix E.3).
+- A `#` before a `{`, which §2.1 refuses, has the help ``a map is made by `Map.fromList([#(k, v)])` `` (Appendix E.3), and the `@` of an `@external`, which it refuses too, the help ``a foreign function is declared `foreign fn now() : Int = "erlang:system_time/0"` `` (§4.7).
 - A construction as a pipe's right-hand side, `x |> Some(2)` or `x |> W(b = 2)` (§5.7), is refused with ``a construction is a value, not a call, and `|>` does not fill it``, and the help `put the piped value in the construction itself`.
 
-A token the parser refuses has, where no other sentence of the report gives it one, the help line of the table's first row that fits where it stands, a name in the table being that name unqualified:
+| The unknown name | The help line |
+|---|---|
+| `String.take` | ``String has no take: `String.slice(text, 0, count)` is the first count graphemes`` (Appendix E.5) |
+| `Bytes.take` | ``Bytes has no take: `Bytes.slice(bytes, 0, count)` is the first count octets`` (Appendix E.20) |
+| `String.substring` | ``String has no substring: `String.slice(text, index, end)` is the graphemes from index up to end`` (Appendix E.5) |
+| `String.padLeft` | ``String has no padLeft: `String.padStart` pads the start`` (Appendix E.5) |
+| `String.padRight` | ``String has no padRight: `String.padEnd` pads the end`` (Appendix E.5) |
+| `String.concat` | `` `a <> b` joins two strings, and `String.join(parts, "")` a list of them `` (§4.8, Appendix E.5) |
+| `List.append` | `` `xs <> ys` joins two lists, and `xs <> [x]` puts an element last `` (§4.8) |
+| `List.flatten` or `List.concat` | `` `List.flatMap(xss, fn(xs) = xs)` joins a list of lists, and `xs <> ys` two lists `` (Appendix E.0, admission rule 4) |
+| `List.takeWhile` or `List.dropWhile` | ``List has no takeWhile: `List.splitWhile(list, test)` answers the prefix and the rest``, the name as written (Appendix E.2) |
+| `List.head`, `List.first` or `List.tail` | `` `x :: rest` in a `match` takes the first element from the rest, and `List.get(xs, 0)` answers the first alone, or `None` `` (§5.10) |
+| `Process.send` or `process.send` | ``a send is written `send(address, message)` `` (§6.2) |
+| `Process.sleep` | ``a process sleeps with `Clock.sleep(ms)` `` (Appendix E.15) |
+| `Process.self` | ``a process's own address is `self()`, and the process itself `Process.current()` `` (§6.2, Appendix E.21) |
+| `Clock.time` | ``Clock has no time: `Clock.now()` is the time in milliseconds`` (Appendix E.15) |
+| `todo` or `panic`, where no constructor `Todo` or `Panic` is visible | ``a fault is written `fault("...")` `` (§7.3) |
+| `show` | ``a value as Ernest writes it is `Io.show` `` (Appendix E.1) |
+| `toString` | ``each type's is in its module, as `Int.toString`, and a value as Ernest writes it is `Io.show` `` (Appendix E.0, shape rule 3, E.1) |
+| `length` | `` `List.size` counts a list's elements, and `String.size` a string's graphemes `` (Appendix E.2, E.5) |
+| `integer_to_list` | ``the conversion from Int to String is `Int.toString` `` (Appendix E.0, shape rule 3) |
+| `exit` | ``a process ends as its function returns; `kill(address)` ends another, and `Os.exit(status)` the program`` (§6.9, Appendix E.23) |
+| `spawn_link` | `` `Process.spawnOwned` starts a process that is killed when its caller dies, and `spawnMonitored` one whose end its caller is told `` (§6.2, Appendix E.21) |
+
+An unknown name under a namespace that exports the name Appendix E.0's shape rule 2 gives what is meant has in place of any other the help that names it, the namespace as written, ``List has no length: `List.size` counts``. The names, and the words after the name in the help, are:
+
+| The unknown name | The name exported | The words |
+|---|---|---|
+| `length` | `size` | `counts` |
+| `each` | `forEach` | `calls a function on each element` |
+| `insert` | `put` | `inserts` |
+| `lookup` or `nth` | `get` | `looks up by index or key` |
+| `has` or `member` | `contains` | `tells whether it is there` |
+| `foldLeft` | `fold` | `folds a container that has no order` |
+| `unwrap` or `getOrElse` | `withDefault` | `answers the value, or a default` |
+
+A token the parser refuses has, where no other sentence of the report gives it one, the help line of the first row of this table that fits where it stands, a name in the table being that name unqualified:
 
 | Where the token stands | The help line |
 |---|---|
@@ -649,6 +683,9 @@ A token the parser refuses has, where no other sentence of the report gives it o
 | a `,` after a statement of a block | ``a tuple is written `#(a, b)`, and statements are separated by `;` `` (§3.2, §5.4) |
 | an `=` straight before a `>`, where a clause's `->` is expected | ``a clause is written `p -> e` `` (§5.9) |
 | an `=` after a constructor's argument, or elsewhere where a clause's `->` is expected | none |
+| an `if` after a clause's pattern | ``a clause's guard follows `when`, `n when n > 0 -> a` `` (§5.9) |
+| a `when` after a function's head | ``a guard stands in a clause, `match x { n when n > 0 -> a \| _ -> b }` `` (§5.9) |
+| a token other than `{` after `receive` | ``a `receive` holds its clauses in braces, `receive { Inc(n) -> a \| Stop -> b }` `` (§6.3) |
 | an `=` after a parameter, where §4.7 does not refuse it as a mark | `a parameter has no default value` (§4.5) |
 | an `=` straight before a `<` | ``less than or equal is written `<=` `` (§4.8) |
 | an `=` straight after a `/` | ``inequality is written `!=` `` (§4.8) |
@@ -661,13 +698,15 @@ A token the parser refuses has, where no other sentence of the report gives it o
 | a `:` after a type name or a qualified name in an expression, where a name follows the `:` | ``a module's function is written with `.`, as `List.map` `` (§4.2) |
 | an integer where the parser expects a bitstring segment's specifier | ``a size is written `size(31)` ``, the integer written (§5.11) |
 | a `:` after a bitstring segment's specifier, where what follows it to the segment's end is specifiers joined by `-` | ``specifiers are joined by `-`, as `size(31)-bytes` ``, every specifier of the segment as it writes them (§5.11) |
-| a `->` where the parser expects `then` | none |
+| a `->` where the parser expects `then` | ``an `if` is written `if c then a else b` `` (§5.8) |
 | a `->` after an expression | ``a lambda is written `fn(x) = x + 1` `` (§5.3) |
 | a `;` after a clause's body | ``clauses are separated by `\|`, and a clause of several statements is a block, `p -> { a; b }` `` (§5.9, §5.4) |
 | a `<>` after a pattern | ``no pattern takes a part of a string; match on `String.stripPrefix` or `String.stripSuffix` `` (§5.10, Appendix E.5) |
 | a `!` after an expression | ``a send is written `send(address, message)` `` (§6.2) |
 | the token after a `.`, where it is a `}`, the end of the input, `fn`, `let`, the name `use` before a type name, `type`, `abstract`, `foreign` or `export` before a token that may follow it in a declaration, or a type name after a `.` that follows an expression other than a type name | ``nothing ends with `.`, and statements are separated by `;` `` (§5.4) |
 | an integer after a `.` that follows an expression other than a type name, which is refused at the integer | ``a tuple's component is taken by a pattern, `let #(first, _) = p` `` (§3.2, §5.10) |
+| a `.` straight after a `+`, `-`, `*`, `/`, `<`, `>`, `<=` or `>=` between operands | `` `+` takes two Floats as it takes two Ints, and a Float has a digit before its `.`, `0.5` ``, the operator as written (§4.8, §2.5) |
+| a `_` where the parser expects an expression | ``a function that leaves an argument open is a lambda, `fn(x) = f(x, 1)` `` (§5.3) |
 | a `%` where the parser expects an expression or a declaration | ``a comment begins with `//` `` (§2.2) |
 | a token after the name `case`, or after a call of it | ``a `match` is written `match x { 1 -> a \| _ -> b }` `` (§5.9) |
 | a token after the name `not` | ``negation is written `!b` `` (§4.8) |

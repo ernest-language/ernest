@@ -860,7 +860,7 @@ fn count(total : Int) : Unit receiving CounterMsg =
 
 `let counter = spawn(fn() = count(0))` starts a process that runs the lambda, and `counter` is its address. The lambda calls `count`, whose mailbox takes `CounterMsg`, so the address is an `Address(CounterMsg)`, and nothing but a `CounterMsg` can be sent to it. The process runs on this node, the runtime the program runs in; `Peer.spawn(name, f, ms)` starts one on another node (§8).
 
-`send(counter, Inc(5))` puts `Inc(5)` in the mailbox of the process at `counter` and returns at once, without waiting for it to be received. A send to a process on another node waits only where 1 MB or more is queued for that node, its own message included (§8.2). `self()` is the address of the process that calls it, so a parent that gives its own address to a child takes the address before the spawn: `let me = self(); spawn(fn() = child(me))`.
+`send(counter, Inc(5))` puts `Inc(5)` in the mailbox of the process at `counter` and returns at once, without waiting for it to be received. A send to a process on another node waits only where 1 MB or more is queued for that node, its own message included (§8.2). `self()` is the address of the process that calls it, so a parent that gives its own address to a child takes the address before the spawn: `let me = self(); spawn(fn() = child(me))`. At the prompt each input runs in a process of its own, so the binding, the spawn and the `receive` stand in one input, a block: `{ let me = self(); ... }`.
 
 A `Reply(Int)` is where an answer goes. The process that asks gets a reply from `Address.call`, which puts the reply in the request and waits for the answer (§4.5). The process that receives the request answers it with `answer(reply, total)`.
 

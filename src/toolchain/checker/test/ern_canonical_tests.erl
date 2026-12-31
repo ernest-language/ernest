@@ -154,7 +154,12 @@ type_form_test() ->
     %% the parameters are the variables 1 to its arity
     ?assertEqual({type, ['T', 'Pair'], 2, false, none,
                   [{'Pair', {positional, {tuple, [{variable, 1}, {variable, 2}]}}}]},
-                 form("type Pair(a, b) = Pair(#(a, b))", 'Pair')).
+                 form("type Pair(a, b) = Pair(#(a, b))", 'Pair')),
+    %% a type whose name leaves the host no room for a compare's (§11.1) has
+    %% none; a regression test: the compiler crashed
+    Long = "T" ++ lists:duplicate(254, $a),
+    ?assertMatch({type, _, 0, false, none, [_]},
+                 form("type " ++ Long ++ " = A(Int)", list_to_atom(Long))).
 
 %% report Appendix H, §3.5, §9.3: a type with no constructor holds the
 %% empty list, and a type applied to its arguments names the type's

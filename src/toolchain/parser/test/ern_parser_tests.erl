@@ -1779,7 +1779,9 @@ member_names_test() ->
 %% constructor, or two arguments, are a call of its value, which the checker
 %% refuses (report §5.6)
 constructor_call_and_wildcard_test() ->
-    ?assertEqual("`_` is a pattern, not an expression", expression_refusal("_ + 1")),
+    ?assertEqual({"`_` is a pattern, not an expression",
+                  "a function that leaves an argument open is a lambda, `fn(x) = f(x, 1)`"},
+                 expression_refusal_and_help("_ + 1")),
     #e_call{callee = #e_constructor{name = 'None', args = none}, args = []} =
         expression("None()"),
     #e_call{callee = #e_constructor{name = 'Pair', args = none}, args = [_, _]} =
@@ -2092,6 +2094,38 @@ concatenation_help_test() ->
     ?assertEqual(undefined, expression_help("1 + + 2")),
     ?assertEqual(undefined, expression_help("1 +/* */+ 2")),
     ?assertEqual(undefined, expression_help("f(++a)")).
+
+%% report §4.8, §2.5, §11.5: a `.` straight after an operator of numbers,
+%% as Gleam's `+.` on floats, has the help that says the operator takes
+%% them, and how a float begins; one apart from it, and one after another
+%% operator, have none
+float_operator_help_test() ->
+    [?assertEqual({Operator, {"expected an expression instead of `.`",
+                              "`" ++ Operator ++ "` takes two Floats as it takes two Ints, and a"
+                              " Float has a digit before its `.`, `0.5`"}},
+                  {Operator, expression_refusal_and_help("1.0 " ++ Operator ++ ". 2.0")})
+     || Operator <- ["+", "-", "*", "/", "<", ">", "<=", ">="]],
+    ?assertEqual(undefined, expression_help("1.0 + . 2.0")),
+    ?assertEqual(undefined, expression_help("a <>. b")).
+
+%% report §11.5, §5.9, §6.3: a guard after `if`, one on a function's head,
+%% and a `receive` without braces, as other languages write them, have the
+%% help that writes Ernest's
+clauses_of_other_languages_test() ->
+    Guard = "a clause's guard follows `when`, `n when n > 0 -> a`",
+    ?assertEqual({"expected `->` instead of the reserved word `if`", Guard},
+                 expression_refusal_and_help("match x { n if n > 0 -> 1 | _ -> 2 }")),
+    ?assertEqual({"expected `->` instead of the reserved word `if`", Guard},
+                 expression_refusal_and_help("receive { Inc(n) or Dec(n) if n > 0 -> 1 }")),
+    Head = "a guard stands in a clause, `match x { n when n > 0 -> a | _ -> b }`",
+    ?assertEqual({"expected `=` instead of the reserved word `when`", Head},
+                 refusal_and_help("fn f(x : Int) : Int when x > 0 = x")),
+    ?assertEqual({"expected `=` instead of the reserved word `when`", Head},
+                 refusal_and_help("fn f(x) when x > 0 = x")),
+    ?assertEqual({"expected `{` instead of the type name `Inc`",
+                  "a `receive` holds its clauses in braces,"
+                  " `receive { Inc(n) -> a | Stop -> b }`"},
+                 expression_refusal_and_help("receive Inc(a) -> a end")).
 
 %% report §5.11, §11.5: a specifier is one of §5.11's, `bits` and `native`
 %% being Erlang's, not Ernest's, and the help lists them; an integer where
@@ -3054,7 +3088,7 @@ a_lambda_arrow_test() ->
                  expression_refusal_and_help("spawn(fun() -> Unit end)")),
     ?assertEqual({"expected end of input instead of `->`", Help},
                  expression_refusal_and_help("x -> x + 1")),
-    ?assertEqual({"expected `then` instead of `->`", undefined},
+    ?assertEqual({"expected `then` instead of `->`", "an `if` is written `if c then a else b`"},
                  expression_refusal_and_help("if x > 0 -> 1")).
 
 %% report §11.5, §5.9, §5.4: a `;` after a clause's body separates clauses

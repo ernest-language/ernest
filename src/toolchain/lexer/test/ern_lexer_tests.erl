@@ -555,6 +555,17 @@ lone_hash_test() ->
                  ern_lexer:tokenize("let m = #[1]")),
     ?assertMatch([_ | _], tokens("let t = #(1, 2)")).
 
+%% report §2.1: an `@` begins no token; report §11.5, §4.7: Gleam's
+%% `@external` has the help that writes a foreign function
+external_attribute_test() ->
+    Foreign = "a foreign function is declared `foreign fn now() : Int ="
+              " \"erlang:system_time/0\"`",
+    ?assertMatch({error, #diagnostic{span = {1, 1, _}, message = "illegal character `@`",
+                                     help = Foreign}},
+                 ern_lexer:tokenize("@external(erlang, \"erlang\", \"system_time\")")),
+    ?assertMatch({error, #diagnostic{message = "illegal character `@`", help = undefined}},
+                 ern_lexer:tokenize("let m = xs @ ys")).
+
 %% report §11.5: a token's position is its line, column, end, and the end of the
 %% token before it
 token_spans_test() ->

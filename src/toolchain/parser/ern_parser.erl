@@ -1231,6 +1231,13 @@ fn_declaration([{fn, Position} | Rest], Doc, Export, Place) ->
     {Params, Rest2} = params(Rest1),
     {ResultType, Effect, Rest3} = optional_result_type(Rest2, plain),
     {Requirement, Rest4} = optional_requirement(Rest3),
+    case Rest4 of
+        [{'when', _} = When | _] ->
+            %% report §11.5, §5.9: another language's guard on a function
+            expected_instead("`=`", When, "a guard stands in a clause,"
+                                          " `match x { n when n > 0 -> a | _ -> b }`");
+        _ -> ok
+    end,
     {Body, Rest5} = expr(expect(Rest4, '='), Place),
     Declaration = #fn_declaration{span = Position, doc = Doc, export = Export,
                                   member_of = MemberOf, name = Name, params = Params,
@@ -1842,15 +1849,18 @@ match_expr(Tokens, Position) ->
     spanned({#e_match{span = Position, scrutinee = Scrutinee, clauses = Clauses},
              expect_after_expression(Rest3, '}', {clause_body, Body})}).
 
-receive_expr(Tokens, Position) ->
-    Rest = expect(Tokens, '{'),
+receive_expr([{'{', _} | Rest], Position) ->
     {Clauses, After, Rest1} = receive_clauses(Rest, []),
     Body = case After of
                #after_clause{body = AfterBody} -> AfterBody;
                undefined -> (lists:last(Clauses))#clause.body
            end,
     spanned({#e_receive{span = Position, clauses = Clauses, 'after' = After},
-             expect_after_expression(Rest1, '}', {clause_body, Body})}).
+             expect_after_expression(Rest1, '}', {clause_body, Body})});
+receive_expr([Token | _], _Position) ->
+    %% report §11.5, §6.3: Erlang's `receive`, which has no braces
+    expected_instead("`{`", Token, "a `receive` holds its clauses in braces,"
+                                   " `receive { Inc(n) -> a | Stop -> b }`").
 
 %% Report §6.3, Appendix A: a `receive` has a pattern clause, and its
 %% `after` clause comes last, so one followed by a clause is refused for
@@ -1901,8 +1911,12 @@ clause(Tokens) ->
     refuse_equals_arrow(Rest1),
     %% report §11.5: a guard is an expression, after which an `after` has
     %% the help of its place, and a pattern is none
-    Rest2 = case Guard of
-                undefined -> expect_after_pattern(Rest1, '->', lists:last(Alternatives));
+    Rest2 = case {Guard, Rest1} of
+                {undefined, [{'if', _} = If | _]} ->
+                    %% another language's guard
+                    expected_instead("`->`", If,
+                                     "a clause's guard follows `when`, `n when n > 0 -> a`");
+                {undefined, _} -> expect_after_pattern(Rest1, '->', lists:last(Alternatives));
                 _ -> expect_after_expression(Rest1, '->', {clause_arrow, Guard})
             end,
     {Body, Rest3} = expr(Rest2, clause_body),
@@ -1936,6 +1950,15 @@ binexpr_loop(_, [{'/', _}, {'=', {Line, Column, _, {Line, Column}} = Position} |
                true -> less_or_equal_help();
                false -> "inequality is written `!=`"
            end);
+binexpr_loop(_, [{Operator, _}, {'.', {Line, Column, _, {Line, Column}} = Position} | _], _)
+  when Operator =:= '+'; Operator =:= '-'; Operator =:= '*'; Operator =:= '/';
+       Operator =:= '<'; Operator =:= '>'; Operator =:= '<='; Operator =:= '>=' ->
+    %% report §11.5, §4.8, §2.5: no expression begins with `.`, so one
+    %% written against the operator is Gleam's `+.` on floats, or begins a
+    %% float with no digit before it
+    wanted(expression, Position, 'unexpected-token', "expected an expression instead of `.`",
+           "`" ++ atom_to_list(Operator) ++ "` takes two Floats as it takes two Ints, and a"
+           " Float has a digit before its `.`, `0.5`");
 binexpr_loop(Left, [{Operator, Position} | Rest] = Tokens, Min) ->
     case precedence(Operator) of
         {Precedence, Associativity} when Precedence >= Min ->
@@ -2199,7 +2222,8 @@ primary([{'(', {Line, Column, _, _}} | Rest]) ->
     {_, _, _, End} = ern_lexer:position(hd(Rest2)),
     {setelement(2, Expr, {Line, Column, End}), Rest2};
 primary([{'_', Position} | _]) ->
-    fail(Position, 'wildcard-expression', "`_` is a pattern, not an expression");
+    fail(Position, 'wildcard-expression', "`_` is a pattern, not an expression",
+         "a function that leaves an argument open is a lambda, `fn(x) = f(x, 1)`");
 primary([{Keyword, Position} | _]) when Keyword =:= 'if'; Keyword =:= fn ->
     fail(Position, 'reserved-word-operand',
          "`" ++ atom_to_list(Keyword) ++ "` is not an operand", "parenthesize it");
@@ -3273,7 +3297,7 @@ after_expression_help({Place, Expr}, [{':', _}, {ident, _, _} | _] = Tokens) ->
         Help -> Help
     end;
 after_expression_help({then, _}, [{'->', _} | _]) ->
-    undefined;
+    "an `if` is written `if c then a else b`";
 after_expression_help(_, [{'->', _} | _]) ->
     "a lambda is written `fn(x) = x + 1`";
 after_expression_help({clause_body, _}, [{';', _} | _]) ->

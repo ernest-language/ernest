@@ -333,9 +333,15 @@ qualified(Namespace, MemberOf, Name) ->
 
 %% Report §11.1: a member's name, as the unit lists it and its
 %% documentation keys it, its type's name and its own joined by `.`,
-%% `'Vec.+'`, which no value's name spells.
+%% `'Vec.+'`, which no value's name spells. One longer than the host holds
+%% is no declaration's (ern_typecheck:host_names/1), and is asked for where
+%% a type may have the member: it is `'.'`, which nothing is named.
 member_name(MemberOf, Name) ->
-    list_to_atom(atom_to_list(MemberOf) ++ "." ++ atom_to_list(Name)).
+    Text = atom_to_list(MemberOf) ++ "." ++ atom_to_list(Name),
+    case length(Text) =< ern_namespace:host_name_limit() of
+        true -> list_to_atom(Text);
+        false -> '.'
+    end.
 
 %% Report §4.2, §4.8, Appendix H: the qualified name of the member Member of
 %% the type TypeQualifiedName, as the module that declares the type

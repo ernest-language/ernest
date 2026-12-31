@@ -877,6 +877,7 @@ $ ern build example.ern
 example.ern:1:16: [wildcard-expression] `_` is a pattern, not an expression
 1 | fn f() : Int = _
   |                ^
+  | = help: a function that leaves an argument open is a lambda, `fn(x) = f(x, 1)`
 ```
 
 ### `reserved-word-operand`: A reserved word as an operand (§5)
@@ -2982,6 +2983,7 @@ example.ern:3:27: [unknown-field] Point has no field y
 2 |
 3 | fn f(p : Point) : Int = p.y
   |                           ^
+  | = help: Point has the field `x`
 ```
 
 ### `partial-field`: A field one constructor lacks (§3.5)
@@ -3213,6 +3215,7 @@ example.ern:3:31: [unknown-field] Point has no field y
 2 |
 3 | fn f() : Point = Point(x = 1, y = 2)
   |                               ^^^^^
+  | = help: Point has the field `x`
 ```
 
 ### `missing-field`: A field left out (§5.6)
@@ -5326,6 +5329,7 @@ example.ern:5:15: [unknown-field] Point has no field z
 4 |     match p {
 5 |         Point(z = a) -> a
   |               ^^^^^
+  | = help: Point has the field `x`
 ```
 
 ### `named-fields`: A constructor of named fields matched by position (§5.10)

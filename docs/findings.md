@@ -67,16 +67,16 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 - **C. The help of a character. Done 2026-12-31.** The help is given at a lambda and not at a call, whose argument may be right as it is, and a literal that a `let` bound before has none (N1). U2, N1 and MIG2, C9-7: ``a character is written `$a` `` in a lambda, through a `let` and in a named field.
 - **D. The helps of a name.** U1 *new*, K5 with C2-2, C2-3 (one sentence of §4.2, read cold), C2-4 to C2-8, C4-2, C4-3, M5, M11, MIG3, MIG4, MIG5. The names C2-9 to C2-12.
 - **E. `:reload` and `use`.** C2-1 with C4-1, C4-4, C4-5 with N7, M1, the four behaviors that C4 names without a test, and C4-6 to C4-11.
-- **The costs.** W1 with build 2: a module of many functions over many bindings, and a long string literal, build in half the time and a third of the memory where the emitter writes a binary as one string. W2 *new* and W3, W4 with build 4, through the builder's own `read_once`. W5 with build 5. W6 stands outside the repository until its fix is made. The host's limit of 1,025 holes is a known issue.
-- **F. The help of a literal.** C9-1 *new*, C9-5, C9-6, C9-8, C9-10, C9-11, C9-13.
-- **G. The compiler's crashes.** C9-2, C9-3, C9-4, KI 5.
+- **The costs.** W1, done 2026-12-31: a module of many functions over many bindings, and a long string literal, build in half the time and a third of the memory where the emitter writes a binary as one string. W2 *new* and W3, W4 with build 4, through the builder's own `read_once`. W5 with build 5. W6 stands outside the repository until its fix is made. The host's limit of 1,025 holes is a known issue.
+- **F. The help of a literal. Done 2026-12-31**, but C9-8, which is a known issue. C9-1 *new*, C9-5, C9-6, C9-8, C9-10, C9-11, C9-13.
+- **G. The compiler's crashes. Done 2026-12-31**, but KI 5, which stands in the known issues. C9-2, C9-3, C9-4, KI 5.
 - **H. The nodes.** C6-1, C6-2, C6-6 to C6-12.
 - **I. The runtime.** C3-3, C3-4, C3-5 to C3-8, C3-10 to C3-12.
 - **J. The texts of `Io.Invalid`.** C3-2 *new*, C3-9 with E2-15, E2-3, E2-4.
 - **K. The standard library.** KI 9, E2-7, E2-9 to E2-13, E2-17, KI 10's assertion in `process_memory_test`.
 - **L. The libraries.** E1-1, E1-3, E1-7 to E1-16.
 - **M. The shell's Ernest.** E3-1 to E3-4, E3-6 to E3-13, E3-15, E3-16.
-- **N. Guessed names and habits.** N3, M6, L9.
+- **N. Guessed names and habits. Done 2026-12-31**, but `List.lenght`, which no measure reaches. N3, M6, L9.
 - **O. The builder's advice.** D2, C5-1 with C5-8, C5-2, C5-3, C5-7, C5-9 to C5-12.
 - **P. Tools, tests, the site and Emacs.** C7-2 to C7-8, C7-10 to C7-15, C1 5, C1 9 to C1 14, C9-9, C9-12.
 - **R. The quotes of D3**, about 108 strings, 80 of them in `json.ern`. It comes after the builds that touch the same files.
@@ -97,8 +97,8 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 
 Each was held against the log.
 
-- **Built, as *Helps for Three Guesses, and No Literal for a Map* of 2026-12-31 decides**: KI's `result.output`, C8's `=>`, P14 with C4's `Process.sleep`. N28 is dropped there.
-- **The guide**: M13, a clause where `self()` is taught.
+- **Built 2026-12-31, as *Helps for Three Guesses, and No Literal for a Map* decides**: KI's `result.output`, C8's `=>`, P14 with C4's `Process.sleep`. N28 is dropped there.
+- **The guide**: M13, done 2026-12-31. §4.1 says that an input at the prompt runs in a process of its own, so an annotation alone gives the address of a process that has ended.
 - **Decided before, with nothing new against the decision**: N20, N21, N24, N26, N27, L18, L19, E1-17 to E1-19, E1-22, E2-18, E2-20, E2-24, E2-25, E3-17, E3-18, E3-20 to E3-22, E3-24, M12, and the other retries of C4, C8, C9 and KI.
 - **Decided before, with an argument the decision did not weigh**, kept here and reopened by nobody:
   - N22: a fault's process number says nothing to a reader who logged none.
