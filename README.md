@@ -33,7 +33,7 @@ export fn count(total : Int) : Unit receiving CounterMsg =
     }
 ```
 
-A `Reply(Int)` carries one answer, an `Int`, back to the process that asked, and `answer` sends it. And a shell talking to a bare node `foo`, which holds only Ernest's standard library. [*Installing*](#installing) names the forms of `ern` that make and start the two nodes:
+A `Reply(Int)` carries one answer, an `Int`, back to the process that asked, and `answer` sends it. And a shell talking to a bare node `foo`, which holds only Ernest's standard library. [*Installing*](#installing) names the forms of `ern` that make the two nodes' directories and start `foo`:
 
 ```console
 $ ern shell --config-dir a
@@ -105,14 +105,14 @@ Ernest is tested on Linux, where a node started with `--config-dir` needs a kern
 - Erlang/OTP 29 on your `PATH`. On Ubuntu 26.10 and Debian unstable it is `sudo apt install erlang`. Debian 13 and earlier Ubuntus ship an older OTP, and there OTP 29 is built from its source as below.
 - GNU make and a C compiler, the packages `make` and `gcc` on Debian and Ubuntu, and Erlang's C headers, which OTP installs. Debian and Ubuntu keep them in the package `erlang-dev`, which `erlang` brings.
 
-To install the newest release, 0.17.2, check its archive, unpack it, build it and install it:
+To install the newest release, 1.0.0, check its archive, unpack it, build it and install it:
 
 ```
-curl -LO https://github.com/ernest-language/ernest/releases/download/v0.17.2/ern-0.17.2.tar.gz
-curl -LO https://github.com/ernest-language/ernest/releases/download/v0.17.2/ern-0.17.2.tar.gz.sha256
-sha256sum -c ern-0.17.2.tar.gz.sha256
-tar xzf ern-0.17.2.tar.gz
-cd ern-0.17.2
+curl -LO https://github.com/ernest-language/ernest/releases/download/v1.0.0/ern-1.0.0.tar.gz
+curl -LO https://github.com/ernest-language/ernest/releases/download/v1.0.0/ern-1.0.0.tar.gz.sha256
+sha256sum -c ern-1.0.0.tar.gz.sha256
+tar xzf ern-1.0.0.tar.gz
+cd ern-1.0.0
 make
 sudo make install           # into /usr/local
 cp /usr/local/share/doc/ernest/examples/hello.ern .

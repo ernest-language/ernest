@@ -2,7 +2,11 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
-## 1.0.0, unreleased
+## 1.0.0, 2026-12-31
+
+Ernest 1.0.0 settles how names, characters and strings are written. A name means what its own file says, and a module elsewhere in the program never changes it. A hole in a string holds any expression. A character is written `$a`, and a string stands between either quote. The compiler says what to write for many more mistakes, the words of other languages among them.
+
+`Process.spawnOwned` starts a process that ends with the one that started it. A read over TLS tells a connection that was cut from one that was closed. `ern test --case` runs the tests whose name holds a text. A node runs functions of a peer's that it refused before, as after a reload that faulted.
 
 From this release on, a release that refuses a program the last one accepted, or changes what it does, steps the major number. A defect mended to do as the report says does not. The next release that steps it is 2.0.0.
 
@@ -10,11 +14,11 @@ Every program is built again, as after each release. `make install` over an inst
 
 A program written for 0.17.2 writes its character literals anew and, where its modules stand in directories, some of its names.
 
-A character is now written after a `$`, `$a`, where it was `'a'`: §2.5. A space is `$\s`, and the other escapes are as before, `$\n`. A string stands between either quote, so `'a'` is now the string `"a"`. Where a `Char` is expected, `ern build` refuses it, with the help ``a character is written `$a` ``. A build reports only the first refusal in each function, so change every literal in one pass.
+A character is now written after a `$`, `$a`, where it was `'a'`: §2.5. A space is `$\s`, and the other escapes are as before, `$\n`. A string stands between either quote, so `'a'` is now the string `"a"`. Where a `Char` is expected, `ern build` refuses it, with the help ``a character is written `$a` ``. A build may report only the first refusal in a function, so change every literal in one pass.
 
 Three changes of the character have no refusal to show them. Where nothing asks for a `Char`, `'a'` is taken as a string: `Io.show('a')` is `"a"`, and `['a', 'b']` is a list of strings. `Io.show` writes a `Char` as `$a`, so a doc example whose value holds one expects `// => $a`: Appendix E.1. `Json.errorText` writes `unexpected "<" at line 1, column 1`, where it wrote `'<'`: Appendix G.6.
 
-Where the modules stand in directories, a qualified name is now written whole, from the root, or through a `use`, wherever the module that writes it stands: §4.2. In `shop/cart.ern`, `Order.parse` no longer names the `parse` of `shop/order.ern` beside it. The module gains `use Shop.Order` at its head, or writes `Shop.Order.parse`. The namespace after the `..` of a fill is one of these names: in `shop/order.ern` itself, `Ops(..Order)` is written `Ops(..Shop.Order)`, §5.6. A `use`'s target is written whole too. `ern build` refuses each name and each `use` that names nothing, and its help says what to write. A source that 0.17.2 is to build too writes such a name whole, since 0.17.2 refuses a `use` of a module beside the one that writes it, and refuses a whole target for a module beneath it. A program whose modules all stand at the root changes no name.
+Where the modules stand in directories, a qualified name is now written whole, from the root, or through a `use`, wherever the module that writes it stands: §4.2. In `shop/cart.ern`, `Order.parse` no longer names the `parse` of `shop/order.ern` beside it. The module gains `use Shop.Order` at its head, or writes `Shop.Order.parse`. The namespace after the `..` of a fill is one of these names: in `shop/order.ern` itself, `Ops(..Order)` is written `Ops(..Shop.Order)`, §5.6. A `use`'s target is written whole too. `ern build` refuses each name and each `use` that names nothing, and its help says what to write. A source that 0.17.2 is to build too writes such a name whole, since 0.17.2 refuses a `use` of a module beside the one that writes it, and a whole target for a module beneath either of the two. A program whose modules all stand at the root changes no name.
 
 Two changes of the names have no refusal to show them. The first takes two modules of one last segment, one of them at the root or a library's. `Json.parse` in a module beside `shop/json.ern` named that file's `parse`, and now names the library's. Where the types fit, nothing is reported: §4.2. The second is a module that a program names in a `use` alone, with no name under it. It is no longer taken, so its top-level bindings are not evaluated: §11.1.
 
@@ -22,9 +26,11 @@ A program changes these things too. A match on `Fs.Kind` that names every kind g
 
 Three answers change with no refusal to show it. Over TLS, a read answers `Left(Truncated)` where the connection ended without the far end's closing alert, where it answered `Left(Closed)`. A `match` with a clause `Left(Closed)` and one for every other error still builds, and takes the other: Appendix E.18. `Os.read` answers `Exited` at the program's own exit, so what a job it left behind writes after may be lost: Appendix E.23. The process of a proxy ends with the reason `Killed`, where it was `Returned`, and at a restart of its starter too: Appendix G.7.
 
-A doc example can fail that passed. The `//` lines after a `// => v` are now part of the value, so a remark written there is taken for it. A value written with spaces before it, or with an empty line after it, is now compared. An example that holds a `// => v` and does not end in it fails, where it was compiled and not run. One in a block quote, or more than three spaces from the margin, fails, where `ern test` passed over it: §11.2.
+A doc example can fail that passed. The `//` lines after a `// => v` are now part of the value, so a remark written there is taken for it. A value written with spaces before it, or with an empty line after it, is now compared. An example that holds a `// => v` and does not end in it fails, where it was compiled and not run. An example in a block quote, or more than three spaces from the margin, fails, where `ern test` passed over it: §11.2.
 
 What a program prints as it starts, and which of its faulting bindings it reports, can change with no refusal to show it. A top-level binding that names a constant declared further down is now evaluated before the bindings that stand between the two, where it was evaluated after them: §8.5.
+
+The report of this release is what holds. What changed in it since 0.17.2 is its diff, `git diff v0.17.2 v1.0.0 -- report/`.
 
 What changed:
 
@@ -48,6 +54,7 @@ What changed:
 - A peer's lambda that needs nothing running on a node that holds nothing of its module, where the function around it uses a type whose `compare` reads a binding. It was refused, `this node could not take the code it received: it names a binding this node does not hold`: §12.7.
 - A peer's function that a node refused for want of a host's module running once the module is installed there. One that stood beside a lambda that had run was refused until the node was started again, `was not on the peer b when its code arrived`: §8.7, §12.7.
 - A promise that a `Peer.spawnMonitored` that fails has not run its function, so that a program may spawn again and run it once. The runtime kept it before, and the report did not say it: Appendix E.27.
+- A package from its version 1.0.0 on adding no constructor to a type that a program can match, and no field to such a constructor. The report held it to every name at its type, and did not say whether a type may grow: §11.9.
 - The version of a program from 1.0.0 on promising what its own documents say, and nothing of the names its modules export. The report held a program to a library's promise, to keep every name: §11.9.
 
 ### The compiler and the shell
@@ -61,7 +68,7 @@ What changed:
 - A module's name written in lowercase helped wherever it names a module, ``help: a module's name begins with an uppercase letter, `Int` `` for `int.to_string(3)`. It had the help only where the module exports the name after the dot: §11.5.
 - A constructor that takes a value, written without it where its type is expected, as `Io.BadFile` for an `Io.Error`, helped with ``write `Io.BadFile(...)` ``. It had no help: §11.5.
 - A mismatch of a pattern `x :: rest` marked from its first character, where it was marked from the `::`: §11.5.
-- A file named as the standard library, the prelude or the toolchain is, refused in words that say so, `test.ern: the standard library has the name Test; give test another name`. It said `Test is the standard library's namespace, and no segment of a module's`: §11.1.
+- The refusal of a file that takes a name of the standard library, the prelude or the toolchain saying whose name it is, `test.ern: the standard library has the name Test; give test another name`. It said `Test is the standard library's namespace, and no segment of a module's`: §11.1.
 - `:reload` compiling again a declaration that names a changed alias through a `use`, by its last segment alone, as `Size` under `use Geo.Size`. The declaration kept the alias's old body: §11.2.
 - `:doc` and `:browse` writing each type that a declaration names as an input writes it. `:browse` shows `type Lib.Box.Pair = Pair(a : Lib.Box.Key)`, where it showed `Key`: §11.2.
 - A type declared at the prompt that lacks a `compare` helped as a module's own is, ``give Color a compare, `derives compare` on its declaration or `fn Color.compare` ``. The help was to hold it in another type: §11.5.
@@ -74,7 +81,7 @@ What changed:
 - A compiled module of a `--load-path` directory read whether its source is there or not, and never removed. A library's `build` copied beside `src` was refused as compiled from a source that is not there, and a build could remove its files: §11.1.
 - The refusal of a module that is not compiled giving the command with the options it was given, `; ern build --source-root src compiles src/util.ern`. Without them the command compiled `Src.Util`: §11.1.
 - A `use` of a module that the package does not hold, in a source beside the package's `src`, no longer helped with the commands that build it against the package's modules. They ended in the same refusal: §11.5.
-- In a package that is installed too, the refusal of its own module ending with how to find it, `; --load-path build finds Leaf`. It said that `leaf` is installed and `package.conf` does not name it: §11.9.
+- The refusal of a module of the root package, where that package is installed too, ending with what finds the module, `; --load-path build finds Leaf`. It said that `leaf` is installed and `package.conf` does not name it: §11.9.
 - The line that a package is written for an earlier release, where a module of it does not compile, said for an earlier major number alone. It was said for an earlier minor: §11.9.
 - The fields of a constructor standing before the first heading of the constructor's own doc block in a page of `ern doc`, where they stood under it: §11.4.
 - An unknown `List.head`, `List.first` or `List.tail` helped with ``help: `x :: rest` in a `match` takes the first element from the rest, and `List.get(xs, 0)` answers the first alone, or `None` ``. It had no help: §11.5.
@@ -88,7 +95,7 @@ What changed:
 - `Shift-Tab` in the shell showing a call's signature while a string argument is typed, `String.split("a,b", "`. It showed nothing before the string was closed: §11.2.
 - `Tab` in the shell completing nothing in a string's text, in a comment or after a `$`, where it wrote a name there: §11.2.
 - `Tab` after `:type` completing the fields along the path of a record update, `:type Outer(..p, inner.al`, as at the start of an input: §11.2.
-- A compiled form held to what a build writes before anything of it is used, and otherwise refused, `m.erc is not a compiled module`. One made to harm, given to a job or on its load path, could put control characters into an error of `ern build`, or take gigabytes of memory before its refusal: §11.
+- A compiled form held to what a build writes before anything of it is used, and otherwise refused, as no compiled module or as one that another build wrote. One made to harm, given to a job or on its load path, could put control characters into an error of `ern build`, or take gigabytes of memory before its refusal: §11, §11.1.
 - A line that a program writes over at a terminal, as a progress line is, keeping in the shell the last 16 of its styles since a reset. It kept them all, and a few tens of kilobytes of text with many styles could hold the shell's screen for minutes: §11.2.
 - An escape sequence that a program writes in two parts read as one by the shell. After a carriage return the second part was shown as text, `1mnew`: §11.2.
 - A peer that asks a shell's node for a function answered from the latest version in which the bindings that the function reads have their values. After a `:reload` that faulted it was refused with `NotLoaded`, though an older version held the function and the value: §11.2.

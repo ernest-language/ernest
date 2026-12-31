@@ -248,7 +248,7 @@ Output to standard output and standard error, and input from standard input, thr
 
 `NotUtf8(bytes)` is text that is not UTF-8, a name or a link's target among them, its bytes as they came. `Invalid(text)` is an argument the host cannot take whole: one that holds U+0000, a port out of range, a mode with bits the host does not write, or a time it cannot hold among them. `text` names the argument and says what is wrong with it, on one line, `the port 70000 is not from 0 to 65535`.
 
-A program's argument and a variable's name are each named by their place, and a variable's value by its variable. None of the three is written: `argument 2 holds U+0000`, `the name of variable 1 holds =`. A host that is refused and holds `/` or `@` is not written either: `the host is written as a URL; give its name alone`. Any other argument that is a text or a path is written as `Io.show` writes a string, `the path "a\u{0}b" holds U+0000`, but in the texts of `Code` (Appendix E.28). Where the host alone knows what is wrong, `text` is `invalid argument`. Where several arguments are so, `text` names one of them.
+A program's argument is named by its place, `argument 2 holds U+0000`, and so is a variable's name that is refused, `the name of variable 1 holds =`. A variable's value is named by the variable's name, `the value of the variable "HOME" holds U+0000`. The argument, the refused name and the value are not written. A host that is refused and holds `/` or `@` is not written either: `the host is written as a URL; give its name alone`. Any other argument that is a text or a path is written as `Io.show` writes a string, `the path "a\u{0}b" holds U+0000`. A text of `Code` in the words of `ern run` writes its path as the job does (Appendix E.28). Where the host alone knows what is wrong, `text` is `invalid argument`. Where several arguments are so, `text` names one of them.
 
 `NotListed`, `Unreachable`, `NotOffered` and `OtherType` are a find's, a spawn's, a compute's and a utilization's on a peer (Appendix E.27):
 
@@ -1432,7 +1432,7 @@ A table's rows are its lines to a blank line or one that begins another block; a
 - with the terminal's styles (Appendix E.16) when the output is `Styled`, a heading and strong emphasis bold, emphasis in italics and a code span cyan, emphasis within emphasis and strong emphasis within strong emphasis or a heading as the text around them;
 - when it is `Plain` a heading with no mark of its own, a code span between single backticks, emphasis between `*`s and strong emphasis between `**`s, whether the source wrote `*` or `_`, strong emphasis within a heading as the text around it.
 
-The rows of a quote and of an item stand after a margin, which is left out where it would leave them no column. There too an item's bullet or number stands before the item's first row, which is wider by it.
+The rows of a quote and of an item stand after a margin, which is left out where it would leave them no column. Where the margin is left out, an item's bullet or number still stands before the item's first row, and makes that row wider.
 
 `render` lays a table out in columns, each as wide as its widest cell, a row's cells separated by `│`, the headings bold with styles and a row of `─`s under them, each cell to the side its column aligns it to, a hard break in a cell a space, and no row wrapped.
 
