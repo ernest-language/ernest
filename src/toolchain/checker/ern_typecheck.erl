@@ -4371,8 +4371,9 @@ checked_body(#fn_declaration{result_type = undefined, body = Body} = Declaration
     {Fresh, TypeState} = ern_types:fresh(Env#env.type_state),
     {TypedBody, BodyType, Use, Env1} = checked_first(Body, Fresh,
                                                      Env#env{type_state = TypeState}),
-    {TypedBody, unify_at(ern_ast:span(Body), ResultType, BodyType, Env1,
-                         "the body does not have the result type " ++ Name ++ "'s uses give it",
+    Rule = {written, "the body does not have the result type " ++ Name ++ "'s uses give it", Body,
+            ResultType},
+    {TypedBody, unify_at(ern_ast:span(Body), ResultType, BodyType, Env1, Rule,
                          receiving_origin(giving_use(Name, Placeholder, ResultType, Env1), Use,
                                           {ResultType, TypedBody}, Env1#env.type_state))};
 checked_body(#fn_declaration{result_type = ResultAnnotation, body = Body} = Declaration,
@@ -8110,7 +8111,8 @@ check_expr(Expr, Expected, Rule, Origin, Env) ->
 %% Report §11.5: Rule with the help of a mismatch at the expression Expr,
 %% of type Actual where Expected is expected, that only the expression
 %% gives (leaf_help/4), and else with the expression, whose literals the
-%% mismatch may be at (unify_at/6); a help of Rule's own stands.
+%% mismatch may be at (unify_at/6), and which may be a lambda whose last
+%% parameter the help moves (moved_help/4); a help of Rule's own stands.
 leaf_rule({named, Rule, Named}, Expr, Expected, Actual, Env) ->
     {named, leaf_rule(Rule, Expr, Expected, Actual, Env), Named};
 leaf_rule({annotated, Rule, Annotated}, Expr, Expected, Actual, Env) ->
@@ -8129,6 +8131,10 @@ leaf_rule(Text, Expr, Expected, Actual, Env) when is_list(Text) ->
         undefined -> {written, Text, Expr, Expected};
         Help -> {help, Text, Help}
     end;
+leaf_rule({help, _Text, _Help} = Rule, #e_lambda{} = Lambda, Expected, _Actual, _Env) ->
+    %% report §11.5: the help that moves a lambda's last parameter first
+    %% stands in place of a recursive call's (moved_help/4)
+    {written, Rule, Lambda, Expected};
 leaf_rule(Rule, _Expr, _Expected, _Actual, _Env) ->
     Rule.
 
@@ -12612,12 +12618,14 @@ bound(Expected, Actual, #env{type_state = TypeState} = Env) ->
 %% {named, Rule, Named}, under which the types print (callee_signature/4),
 %% or a segment's whole value, {segment, Text, Value}, which the help of a
 %% String there writes the call on (leaf_rule/5).
+%%
 %% Rule may stand in {annotated, Rule, Annotated}, the annotation that fixed
 %% the expected type, which a help writes before any other where a function
 %% that receives is found (annotated_help/5); in {written, Rule, Node,
 %% Type}, the expression or pattern Node, of which Type is expected, whose
-%% literal the help may write otherwise (literal_help/3); and in {operands,
-%% Rule, {Left, Type}, {Right, Type}}, an operator's, each so.
+%% literal the help may write otherwise (literal_help/3), or whose
+%% parameters where it is a lambda (moved_help/4); and in {operands, Rule,
+%% {Left, Type}, {Right, Type}}, an operator's, each so.
 %%
 %% A mismatch that parts at an Int and a Float is marked, so that the
 %% literal that is its cause is looked for (literals_named/3).
@@ -12629,11 +12637,11 @@ unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = E
             case {rigid_kept(Rigid, TypeState), rigid_kept(Rigid, TypeState1)} of
                 {true, false} ->
                     Reason = rigid_reason(Rigid, Expected, Actual, TypeState, TypeState1),
-                    Help = case annotated_help(annotated(Rule), Reason, Expected, Actual, Env) of
+                    Help = case leading_help(Rule, Reason, Expected, Actual, Env) of
                                undefined when RuleHelp =:= undefined ->
                                    rigid_help(Rigid, TypeState1);
                                undefined -> RuleHelp;
-                               Written -> Written
+                               Leading -> Leading
                            end,
                     {ErrorCode, Message} =
                         unify_message(RuleText, Reason, Expected, Actual, Taken,
@@ -12650,17 +12658,73 @@ unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = E
                     Env;
                 {NumberMismatch, _} ->
                     Printing = ern_types:named_as_declared(Named, TypeState),
-                    Help = case annotated_help(annotated(Rule), Reason, Expected, Actual, Env) of
+                    Help = case leading_help(Rule, Reason, Expected, Actual, Env) of
                                undefined when RuleHelp =:= undefined ->
                                    unruled_help(Reason, Rule, Expected, Actual, Printing, Env);
                                undefined -> RuleHelp;
-                               Written -> Written
+                               Leading -> Leading
                            end,
                     {ErrorCode, Message} =
                         unify_message(RuleText, Reason, Expected, Actual, Taken, Printing),
                     Refusal = refusal(Span, ErrorCode, Message, labels(Origin), Help),
                     throw({type_error, Refusal#diagnostic{number_mismatch = NumberMismatch}})
             end
+    end.
+
+%% Report §11.5: the help that stands in place of a Rule's own and of the
+%% types': a lambda's whose last parameter moved first makes it fit, and
+%% else the one that writes the annotation; undefined where neither is.
+leading_help(Rule, Reason, Expected, Actual, Env) ->
+    case moved_help(Rule, Expected, Actual, Env) of
+        undefined -> annotated_help(annotated(Rule), Reason, Expected, Actual, Env);
+        Moved -> Moved
+    end.
+
+%% Report §11.5: the help of a mismatch at a lambda of two parameters or
+%% more, the node of Rule, that writes its parameters with the last moved
+%% first, each as the source writes it, where the lambda of the type
+%% Actual so moved fits Expected; undefined where it does not.
+moved_help({named, Rule, _Named}, Expected, Actual, Env) ->
+    moved_help(Rule, Expected, Actual, Env);
+moved_help({annotated, Rule, _Annotated}, Expected, Actual, Env) ->
+    moved_help(Rule, Expected, Actual, Env);
+moved_help({written, _Rule, #e_lambda{params = [_, _ | _] = Params}, _Type}, Expected,
+           {tfn, Types, Effect, Result}, Env) ->
+    case is_fitting(Expected, {tfn, last_first(Types), Effect, Result}, Env) of
+        true ->
+            Texts = [param_text(Param) || Param <- last_first(Params)],
+            "the lambda fits with its last parameter moved first, `fn("
+                ++ lists:append(lists:join(", ", Texts)) ++ ")`";
+        false ->
+            undefined
+    end;
+moved_help(_Rule, _Expected, _Actual, _Env) ->
+    undefined.
+
+last_first(Items) ->
+    [lists:last(Items) | lists:droplast(Items)].
+
+param_text(#param{pattern = Pattern, annotation = undefined}) ->
+    ern_parser:pattern_text(Pattern);
+param_text(#param{pattern = Pattern, annotation = Annotation}) ->
+    ern_parser:pattern_text(Pattern) ++ " : " ++ ern_ast:type_text(Annotation, written).
+
+%% Report §11.5: whether a lambda of the type Actual fits Expected: the
+%% types unify and bind no annotation's variable (§3.9), and no operator,
+%% selection, hole or `<-` whose operand's type they fix is refused at it.
+is_fitting(Expected, Actual, #env{type_state = TypeState, rigid = Rigid,
+                                  deferred = Deferred} = Env) ->
+    case ern_types:unify(Expected, Actual, TypeState) of
+        {ok, TypeState1} ->
+            Open = [Item || Item <- Deferred,
+                            ern_types:free_variables(waited_on(Item), TypeState) =/= []],
+            try solved(Env#env{type_state = TypeState1, deferred = Open}) of
+                #env{type_state = TypeState2} -> rigid_kept(Rigid, TypeState2)
+            catch
+                throw:_ -> false
+            end;
+        {error, _} ->
+            false
     end.
 
 %% Report §11.5: the help of a mismatch whose Rule carries none: that of a
@@ -13112,8 +13176,7 @@ written_help(#declared_parameter{declaration = Declaration, around = Around, ind
                     _ ->
                         case gained_annotation(Annotation, Expected, Actual, Mailbox, Env) of
                             undefined -> undefined;
-                            Gained -> [ern_parser:pattern_text(Pattern) ++ " : "
-                                       ++ ern_ast:type_text(Gained, written)]
+                            Gained -> [param_text(#param{pattern = Pattern, annotation = Gained})]
                         end
                 end,
     Written = case Effect of

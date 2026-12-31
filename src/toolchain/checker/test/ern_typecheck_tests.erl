@@ -11292,6 +11292,146 @@ discarded_lambda_value_test() ->
                  element(2, refusal_and_help("fn g(x : a) : Unit ="
                                              " List.forEach([x], fn(y : Int) = 1)\n"))).
 
+%% report §11.5: a lambda of two parameters or more refused for its type,
+%% which fits once its last parameter is moved first, has the help that
+%% writes the parameters so, a pattern and an annotation as the source
+%% writes them, wherever a type is expected of a lambda; and the lambda so
+%% written checks. A regression test: a fold's step written element first
+%% had the help that names the part in which the types differ, and one
+%% refused for a type that would contain itself had none
+moved_parameter_test() ->
+    Point = "type Point = Point(x : Int, y : Int)\n",
+    Step = "type Step = Step((String, Int) -> String)\n"
+           "type Named = Named(id : Int, step : (String, Int) -> String)\n",
+    [begin
+         With = fun(Params) -> lists:flatten(io_lib:format(Text, [Params])) end,
+         #diagnostic{code = Found, help = Help} = diagnostic(With(Refused)),
+         ?assertEqual({Text, Code, moved_help(Written)}, {Text, Found, Help}),
+         ?assertEqual({Text, Written, ok}, {Text, Written, ok(With(Written))})
+     end || {Code, Text, Refused, Written} <-
+                [{'type-mismatch', "fn f(ns : List(Int)) : String ="
+                                   " List.foldLeft(ns, \"\", fn(~s) = acc <> Int.toString(n))\n",
+                  "n, acc", "acc, n"},
+                 {'infinite-type', "fn f(rows : List(List(a)), count : Int) : List(List(a)) ="
+                                   " List.foldRight(rows, List.repeat([], count), fn(~s) ="
+                                   " List.map(List.zip(row, below), fn(#(x, xs)) = x :: xs))\n",
+                  "row, below", "below, row"},
+                 {'type-mismatch', "fn f(map : Map(k, v)) : List(v) ="
+                                   " Map.fold(map, [], fn(~s) = value :: acc)\n",
+                  "_, value, acc", "acc, _, value"},
+                 {'infinite-type', "fn f(map : Map(k, v)) : Map(v, k) ="
+                                   " Map.fold(map, Map.empty, fn(~s) = Map.put(acc, value, key))\n",
+                  "key, value, acc", "acc, key, value"},
+                 {'type-mismatch', "fn f(all : List(#(String, Int))) : Int ="
+                                   " List.foldLeft(all, 0, fn(~s) = acc + n)\n",
+                  "#(_, n), acc", "acc, #(_, n)"},
+                 {'type-mismatch', Point ++ "fn f(points : List(Point)) : Int ="
+                                   " points |> List.foldLeft(0, fn(~s) : Int = acc + p.y + x)\n",
+                  "Point(=x, y = _) as p : Point, acc : Int",
+                  "acc : Int, Point(=x, y = _) as p : Point"},
+                 {'type-mismatch', Step ++ "fn f() : Step ="
+                                   " Step(fn(~s) = acc <> Int.toString(n))\n",
+                  "n, acc", "acc, n"},
+                 {'type-mismatch', Step ++ "fn f() : Named ="
+                                   " Named(id = 1, step = fn(~s) = acc <> Int.toString(n))\n",
+                  "n, acc", "acc, n"},
+                 {'type-mismatch', "fn f() : String = { let step : (String, Int) -> String ="
+                                   " fn(~s) = acc <> Int.toString(n); step(\"\", 1) }\n",
+                  "n, acc", "acc, n"},
+                 {'type-mismatch', "fn f() : (String, Int) -> String ="
+                                   " fn(~s) = acc <> Int.toString(n)\n",
+                  "n, acc", "acc, n"},
+                 {'type-mismatch', "fn f(b : Bool) = if b then fn(text : String, n : Int) = text"
+                                   " else fn(~s) = text\n",
+                  "n : Int, text : String", "text : String, n : Int"},
+                 {'type-mismatch', "fn f(ns : List(Int)) : String = {"
+                                   " fn g() = List.foldLeft(ns, \"\", h());"
+                                   " fn h() = fn(~s) = acc <> { let _ = g(); Int.toString(n) };"
+                                   " g() }\n",
+                  "n, acc", "acc, n"}]].
+
+moved_help(Params) ->
+    "the lambda fits with its last parameter moved first, `fn(" ++ Params ++ ")`".
+
+%% report §11.5, §4.2: the help writes a pattern's constructor and an
+%% annotation under the namespace the source writes, which a `use` gives,
+%% as every help that writes a parameter does. A regression test: the help
+%% to annotate a parameter wrote its constructor's whole name
+moved_parameter_under_a_use_test() ->
+    {ok, _, Shape, _} = ern_typecheck:check_string(['Geo', 'Shape'],
+                                                   "export type Point = Point(x : Int, y : Int)\n"),
+    Help = fun(Text) ->
+               {error, [#diagnostic{help = Written} | _]} =
+                   checked_under_a_use(['Geo', 'Shape'], [Shape], Text),
+               Written
+           end,
+    ?assertEqual(moved_help("acc, Shape.Point(=x, y = _) : Shape.Point"),
+                 Help("fn f(points : List(Shape.Point)) : Int = List.foldLeft(points, 0,"
+                      " fn(Shape.Point(=x, y = _) : Shape.Point, acc) = acc + x)\n")),
+    ?assertEqual("annotate the parameter, `#(Shape.Point(=x, y = _), n) : ...`",
+                 Help("fn f(#(Shape.Point(=x, y = _), n)) = n + n\n")).
+
+%% report §11.5: the help that moves a lambda's last parameter stands in
+%% place of every other but an integer literal's: a recursive call's, the
+%% one that discards a value and an annotation's variable's, which each
+%% stood here before; an integer literal that mends the lambda as it is
+%% written is named still, and one that mends nothing is not; and an error
+%% of the definition that only its end would show, a field's of an Int,
+%% takes no help away
+moved_parameter_stands_first_test() ->
+    Help = fun(Text) -> element(2, refusal_and_help(Text)) end,
+    ?assertEqual(moved_help("acc, m"),
+                 Help("fn go(ns : List(Int), step : (String, Int) -> String) : String ="
+                      " match ns { [] -> \"\" | n :: rest ->"
+                      " step(go(rest, fn(m, acc) = acc <> Int.toString(m)), n) }\n")),
+    ?assertEqual(moved_help("acc, n"),
+                 Help("fn f(ns : List(Int)) : Unit ="
+                      " List.foldLeft(ns, Unit, fn(n, acc) = acc)\n")),
+    ?assertEqual(moved_help("acc : b, x"),
+                 Help("fn f(xs : List(a), start : b) : b ="
+                      " List.foldLeft(xs, start, fn(x, acc : b) = acc)\n")),
+    ?assertEqual("`0` fixes the type as Int: write `0.0`",
+                 Help("fn f(xs : List(Float)) : Float = List.foldLeft(xs, 0, fn(_, x) = x)\n")),
+    ?assertEqual(moved_help("acc, n"),
+                 Help("fn f(ns : List(Int)) : Float ="
+                      " List.foldLeft(ns, 0.0, fn(n, acc) = if n > 3 then acc + 1.0 else acc)\n")),
+    ?assertEqual(moved_help("acc, n"),
+                 Help("fn f(p, ns : List(Int)) : String = { let _ = p.size; let _ = [p, 1];"
+                      " List.foldLeft(ns, \"\", fn(n, acc) = acc <> Int.toString(n)) }\n")).
+
+%% report §11.5: a mismatch that the moved order does not mend keeps its
+%% help: a lambda that fits neither way, one whose moved order would bind an
+%% annotation's variable (§3.9), one whose body would then read a field or
+%% use an operator that the type has not, one of another number of
+%% parameters, and one that receives where a function that receives nothing
+%% is expected; and so does a function given by its name
+unmoved_parameter_test() ->
+    Point = "type Point = Point(x : Int, y : Int)\n",
+    Apply = "fn apply(g : (String, Int) -> Unit) : Unit = g(\"\", 1)\n",
+    [?assertEqual({Text, Kept}, {Text, element(2, refusal_and_help(Text))})
+     || {Kept, Text} <-
+            [{"the types differ at String and Bool",
+              "fn f(ns : List(Int)) : String ="
+              " List.foldLeft(ns, \"\", fn(n : Bool, acc : String) = acc)\n"},
+             {undefined,
+              "fn f(ns : List(Int)) : String = List.foldLeft(ns, \"\", fn(n, acc) = acc + n)\n"},
+             {"type variable b stands for every type a caller may choose, not for Int alone",
+              "fn f(ns : List(Int), y : b) : Int = List.foldLeft(ns, 0, fn(n : b, acc) = acc)\n"},
+             {undefined,
+              Point ++ "fn f(points : List(Point)) : Int = List.foldLeft(points, 0,"
+              " fn(acc, point) = { Io.println(\"\\{point.x}\"); point })\n"},
+             {"the types differ at String and Int",
+              "fn f(words : List(String)) : Int = List.foldLeft(words, 0,"
+              " fn(word, acc) = { let _ = word + word; acc + 1 })\n"},
+             {undefined,
+              "fn f(ns : List(Int)) : String = List.foldLeft(ns, \"\", fn(i, n, acc) = acc)\n"},
+             {"the types differ at String and Int",
+              Apply ++ "fn f() : Unit receiving Int ="
+              " apply(fn(n : Int, text : String) = receive { m -> Io.println(text) })\n"},
+             {"the types differ at String and Int",
+              "fn step(n : Int, acc : String) : String = acc <> Int.toString(n)\n"
+              "fn f(ns : List(Int)) : String = List.foldLeft(ns, \"\", step)\n"}]].
+
 %% report §11.5: an unknown name `not`, `return`, `catch` or `try` has the
 %% help the table gives a token after it; another unknown name has none,
 %% and a local of one of those names is a name like any other

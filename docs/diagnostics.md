@@ -4689,6 +4689,23 @@ example.ern:1:41: [type-mismatch] the argument does not fit List.forEach: expect
   | = help: `{ let _ = ...; Unit }` discards the value on purpose
 ```
 
+### `type-mismatch`: A fold's step that takes the accumulator last (§5.2, §11.5, Appendix E.0)
+
+```ernest-rejected
+fn cost(prices : Map(String, Int)) : Int =
+    Map.fold(prices, 0, fn(name, price, acc) = acc + price * String.size(name))
+```
+
+```console
+$ ern build example.ern
+example.ern:2:25: [type-mismatch] the argument does not fit Map.fold: expected (Int, String, Int) -> Int, found (String, Int, Int) -> Int
+1 | fn cost(prices : Map(String, Int)) : Int =
+2 |     Map.fold(prices, 0, fn(name, price, acc) = acc + price * String.size(name))
+  |     -------- Map.fold : (Map(k=, v), b, (b, k=, v) -> b receiving e) -> b receiving e
+  |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  | = help: the lambda fits with its last parameter moved first, `fn(acc, name, price)`
+```
+
 ### `not-a-function`: A call of a value that is no function (§5.2)
 
 ```ernest-rejected
@@ -4731,6 +4748,24 @@ $ ern build example.ern
 example.ern:1:11: [infinite-type] the call of g: a type that would contain itself (a against (a) -> b)
 1 | fn f(g) = g(g)
   |           ^^^^
+```
+
+### `infinite-type`: A fold's step that takes the accumulator last (§5.2, §11.5, Appendix E.0)
+
+```ernest-rejected
+fn columns(rows : List(List(a)), count : Int) : List(List(a)) =
+    List.foldRight(rows, List.repeat([], count), fn(row, below) =
+        List.map(List.zip(row, below), fn(#(x, xs)) = x :: xs))
+```
+
+```console
+$ ern build example.ern
+example.ern:2:50: [infinite-type] the argument does not fit List.foldRight: a type that would contain itself ((List(List(b)), List(a)) -> List(List(b)) against (List(b), List(List(b))) -> List(List(b)))
+1 | fn columns(rows : List(List(a)), count : Int) : List(List(a)) =
+2 |     List.foldRight(rows, List.repeat([], count), fn(row, below) =
+  |     -------------- List.foldRight : (List(a), b, (b, a) -> b receiving e) -> b receiving e
+  |                                                  ^^^^^^^^^^^^^^^^
+  | = help: the lambda fits with its last parameter moved first, `fn(below, row)`
 ```
 
 ### `never-returns`: A call that never returns, given as an argument (§5.2, §11.5)

@@ -2825,10 +2825,11 @@ spread_each([Part | Parts]) ->
     [[Spread | Others] || Spread <- spread(Part), Others <- spread_each(Parts)].
 
 %% Report §11.5: a pattern as a help writes it whole, with the parentheses
-%% it needs and no others (enclosed/2), a literal as Ernest writes its
-%% value (§2.5), a field that binds its own name as a pun, and a size as
-%% an expression's help text; the checker's help to annotate a parameter
-%% that is a pattern writes it so too (§4.8, §4.9).
+%% it needs and no others (enclosed/2), a constructor under the namespace
+%% the source writes, a literal as Ernest writes its value (§2.5), a field
+%% that binds its own name as a pun, and a size as an expression's help
+%% text; the checker's help to annotate a parameter that is a pattern
+%% writes it so too (§4.8, §4.9).
 -spec pattern_text(tuple()) -> string().
 pattern_text(#p_wildcard{}) ->
     "_";
@@ -2836,14 +2837,14 @@ pattern_text(#p_var{name = Name}) ->
     atom_to_list(Name);
 pattern_text(#p_literal{kind = Kind, value = Value, around = Around}) ->
     ern_ast:literal_text(Kind, Value, Around);
-pattern_text(#p_constructor{namespace = Namespace, name = Name, args = none}) ->
-    ern_namespace:text(Namespace ++ [Name]);
-pattern_text(#p_constructor{namespace = Namespace, name = Name, args = {positional, Pattern}}) ->
-    ern_namespace:text(Namespace ++ [Name]) ++ "(" ++ pattern_text(Pattern) ++ ")";
-pattern_text(#p_constructor{namespace = Namespace, name = Name, args = {positionals, Patterns}}) ->
-    ern_namespace:text(Namespace ++ [Name]) ++ "(" ++ texts(fun pattern_text/1, Patterns) ++ ")";
-pattern_text(#p_constructor{namespace = Namespace, name = Name, args = {named, Fields}}) ->
-    ern_namespace:text(Namespace ++ [Name]) ++ "(" ++ texts(fun field_text/1, Fields) ++ ")";
+pattern_text(#p_constructor{written = Written, name = Name, args = none}) ->
+    ern_namespace:text(Written ++ [Name]);
+pattern_text(#p_constructor{written = Written, name = Name, args = {positional, Pattern}}) ->
+    ern_namespace:text(Written ++ [Name]) ++ "(" ++ pattern_text(Pattern) ++ ")";
+pattern_text(#p_constructor{written = Written, name = Name, args = {positionals, Patterns}}) ->
+    ern_namespace:text(Written ++ [Name]) ++ "(" ++ texts(fun pattern_text/1, Patterns) ++ ")";
+pattern_text(#p_constructor{written = Written, name = Name, args = {named, Fields}}) ->
+    ern_namespace:text(Written ++ [Name]) ++ "(" ++ texts(fun field_text/1, Fields) ++ ")";
 pattern_text(#p_tuple{elements = Elements}) ->
     "#(" ++ texts(fun pattern_text/1, Elements) ++ ")";
 pattern_text(#p_list{elements = Elements}) ->
@@ -3034,8 +3035,9 @@ named_fields(Tokens, Namespace, Name, Written) ->
     {Field, Rest} =
         case Tokens of
             [{Symbol, _} | _] when Symbol =:= '..'; Symbol =:= '_' ->
-                Fewer = #p_constructor{namespace = Namespace, name = Name,
-                                       args = {named, lists:reverse(Written)}},
+                Fewer = namespaced(#p_constructor{name = Name,
+                                                  args = {named, lists:reverse(Written)}},
+                                   Namespace),
                 helped("leave the other fields out, `" ++ pattern_text(Fewer) ++ "`",
                        fun() -> Parse(Tokens) end);
             _ ->

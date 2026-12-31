@@ -42,12 +42,8 @@ ernest-lang.org shows 1.0.0's site and runs 1.0.0 in the visitor's shell, its se
 
 It holds what a patch may (`docs/reviews/release.md`, *The number*), and goes out on the user's word.
 
-- **451. A help where a fold's step is written element first** (#211, the log's *Five Lines From
-  Three Projects' Reviews, Decided*). Erlang gives a fold's step the element first and the
-  accumulator last, and Ernest gives the accumulator first. Where a lambda does not fit the
-  function it is given to, and would fit with its last parameter moved first, the refusal's help
-  says so and writes the parameters, `fn(below, row)`. It covers `List`'s folds and `Map.fold`,
-  and both refusals, `type-mismatch` and `infinite-type`.
+- **451. A help where a fold's step is written element first** (#211). Built (the log's *A Fold's
+  Step Written Element First Is Told So*).
 - **452. `:doc` and `:browse` of a namespace name a module that is not loaded** (#214). Built (the
   log's *A Namespace's List Ends With Its Module's `:load`*).
 - **453. The style guide chooses two forms**: `String.toUtf8("hi")` for a text's bytes, and a `let`
