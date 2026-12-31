@@ -4480,7 +4480,8 @@ found(Session, Given, Forms) ->
                                                  source_found(Session, Namespace, File, Acc)
                                          end, #{}, Given),
     with_found(Session, [Used || Source <- Sources, Used <- source_uses(Source)]
-                            ++ [Used || _ := Form <- Forms, Used <- form_uses(Form)],
+                            ++ [Used || _ := Form <- maps:iterator(Forms, ordered),
+                                        Used <- form_uses(Form)],
                {Sources, Forms, Declared}).
 
 with_found(_Session, [], {Sources, Forms, _}) ->

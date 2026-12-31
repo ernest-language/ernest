@@ -122,8 +122,9 @@
 %%   (§11.2, ern_shell:unloaded/2); `undefined` for every other failure.
 %% number_mismatch: of a mismatch whose types part at an Int and a Float, in
 %%   either order, `convertible` where the help writes the Int as the Float,
-%%   and `inconvertible` where it does not, `%` on a Float among them. The
-%%   checker infers the definition of either again to find the integer
+%%   `moved` where it moves a lambda's last parameter first, and
+%%   `inconvertible` for any other, `%` on a Float among them. The
+%%   checker infers the definition of each again to find the integer
 %%   literal that is the cause, which it holds here meanwhile (§11.5,
 %%   ern_typecheck:literals_named/3); `none` for every other failure.
 

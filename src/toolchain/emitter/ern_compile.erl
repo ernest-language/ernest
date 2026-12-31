@@ -98,7 +98,7 @@ compile(Namespace, Declarations, Interface, Env, Build) ->
         #{references => References, builds_functions => BuildsFunctions},
     Chunk = ern_interface:encode(Facts, held(with_terms(Interface, Canonical, Unit), Unit)),
     Docs = term_to_binary(ern_docs:build(Namespace, Declarations, Env,
-                                         maps:get(source, Build, <<>>))),
+                                         maps:get(source, Build, <<>>)), [deterministic]),
     Chunks = [{ern_interface:chunk_name(), Chunk}, {ern_docs:chunk_name(), Docs},
               {ern_canonical:chunk_name(), ern_canonical:encode(recorded(Unit, Build))}],
     case compiled(Forms, Chunks) of

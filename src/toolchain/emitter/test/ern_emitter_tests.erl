@@ -888,6 +888,35 @@ code_table_bytes_test() ->
                                   end, [], Table),
     ?assertEqual([1], lists:usort(Written)).
 
+%% report §11.1: a compiled form writes a map in the order of its keys, in
+%% its interface chunk, its documentation and the names its '$code'/0
+%% holds, which its debug information keeps too, so that one source built
+%% twice is the same bytes. A regression test: a map was written in the
+%% order the host held it in, which for atoms is the order they came to be
+%% in, and two builds of the standard library differed in the names
+compiled_maps_in_order_test() ->
+    Text = lists:append(["/// Function " ++ integer_to_list(Index) ++ ".\n"
+                         "export fn f" ++ integer_to_list(Index) ++ "(n : Int) : Int = n\n"
+                         || Index <- lists:seq(1, 12)]),
+    {ok, Typed, Interface, Env} = ern_typecheck:check_string(['Ordered'], Text),
+    {ok, _, Beam} = ern_compile:compile(['Ordered'], Typed, Interface, Env),
+    {ok, {_, [{abstract_code, {_, Forms}} | Chunks]}} =
+        beam_lib:chunks(Beam, [abstract_code, "ErnI", "Docs"]),
+    [?assertEqual({Name, term_to_binary(binary_to_term(Chunk), [deterministic])}, {Name, Chunk})
+     || {Name, Chunk} <- Chunks],
+    [Table] = [Form || {function, _, '$code', 0, _} = Form <- Forms],
+    [Keys] = erl_syntax_lib:fold(fun(Node, Acc) ->
+                                     case erl_syntax:type(Node) of
+                                         map_expr ->
+                                             [[erl_syntax:concrete(erl_syntax:map_field_assoc_name(
+                                                                     Field))
+                                               || Field <- erl_syntax:map_expr_fields(Node)]
+                                              | Acc];
+                                         _ -> Acc
+                                     end
+                                 end, [], Table),
+    ?assertEqual({12, lists:sort(Keys)}, {length(Keys), Keys}).
+
 %% Appendix E.21, report §11.2, §11.1: a fault's trace writes a frame of a
 %% unit's function, which the unit names by its position, as a spawn site
 %% is written, by the name its sites give the definition and its line: a

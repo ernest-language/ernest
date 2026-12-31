@@ -242,7 +242,7 @@ typed: $(BEAMS) named
 
 # The shell's sessions and the terminal's keys, through the pseudo-terminal
 # harness, each module's tests side by side.
-shell: $(BEAMS) prepare pty
+shell: $(BEAMS) prepare pty named
 	@$(call AREA_RUN,shell,$(call EUNIT_SIDE_BY_SIDE,$(SHELL_TESTS)))
 
 # The programs compiled here stay between runs: ern build recompiles what a

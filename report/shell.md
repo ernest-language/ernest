@@ -176,7 +176,7 @@ The module is then in scope by its qualified name. A module the session has load
 
 A name that names nothing is answered with the `:load` that would put it in scope, `:load Greet puts it in scope`, in these places: a qualified name an input writes that names nothing in scope, a `use`'s target among them, and a name given to `:browse` or `:doc`. A type's name written alone that a `use` of the session would reach were the type's module loaded (§4.2) is answered so too, `:load Shop puts it in scope`, and so is a `use`'s target that names a type in scope, where a module the session has not loaded stands at that namespace. For a qualified name, a `use`'s target and a name given to a command, the answer is given where the session has not loaded the longest module, under the source root or on the load path, whose name is that name or begins it.
 
-What `:browse` or `:doc` lists of a namespace ends with the answer too, where the session has not loaded a module that stands at that very namespace, under the source root or on the load path.
+What `:browse` or `:doc` lists of a namespace ends with the answer too, where no module in scope is at that very namespace and one stands there under the source root or on the load path.
 
 Where `:load` would refuse that module as §11.1 refuses one, the answer is the refusal: `ansi.ern: Ansi hides the library Ansi, which the library Markdown names; give ansi another name`.
 
@@ -275,7 +275,7 @@ Where nothing is typed, the candidates are the names the session declares, the l
 
 #### 11.2.11 Documentation
 
-`Shift-Tab` on a name, the whole name the cursor stands in, shows the first line of its documentation's code block, its first section's where it has two, its first sentence (§11.4), and the version it appeared in as its page's *Since* line writes it. Pressed again, it shows the name's documentation (§11.4). The name, and the callee below, are read under the `use`s that begin the input too.
+`Shift-Tab` on a name, the whole name the cursor stands in, shows the first line of its documentation's code block, its first section's where it has two, its first sentence (§11.4), and the version it appeared in as its page's *Since* line writes it. Pressed again, it shows the name's documentation (§11.4). On a namespace that is not in scope, the first press shows the answer that its list ends with (**Loading and reloading**). The name, and the callee below, are read under the `use`s that begin the input too.
 
 A name's documentation is its declaration's section of §11.4's page, headed by the name as the session writes it, a member's by its form (§11.4), and showing its declaration in the session's names, a function's as the page shows it. A constructor's documentation is its type's. A module's is the head of its page: the title, the version, and the module's doc block. A name that is both a type or an alias and a module has both, the type's or the alias's section first. A member's name, `Int.+` or `Main.Stack.compare`, has the member's section, after the section of the value of that name where the module of the type's name exports one. A namespace that is neither in scope lists what it holds, each name with its type. A name bound by a `let` at the prompt has its name and type alone. `:doc` shows the same documentation.
 

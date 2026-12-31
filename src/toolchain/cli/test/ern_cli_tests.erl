@@ -11007,6 +11007,28 @@ module_cycle_test() ->
                                    "/b.ern:1:23 names A"]),
                  said(["build", "--build-root", Dir ++ "/build", Dir])).
 
+%% report §4.1, §11.1: of several module cycles the first by its modules'
+%% names is the one refused, and the next once it is gone. A regression
+%% test: the graph gave the first in the order of the host's tables, which
+%% follows the order the names' atoms came to be in
+first_module_cycle_test() ->
+    Dir = tmp(),
+    Cycles = [{"a", "l"}, {"b", "k"}, {"c", "j"}, {"d", "i"}, {"e", "h"}, {"f", "g"}],
+    Uses = fun(File, Used) ->
+               write(Dir, File ++ ".ern",
+                     "export fn f() : Int = " ++ string:uppercase(Used) ++ ".f()\n")
+           end,
+    [begin Uses(One, Other), Uses(Other, One) end || {One, Other} <- Cycles],
+    [begin
+         First = string:uppercase(One),
+         Second = string:uppercase(Other),
+         ?assertEqual(refusal("build", ["module cycle: ", First, ", ", Second, "; ",
+                                        Dir, "/", One, ".ern:1:23 names ", Second, "; ",
+                                        Dir, "/", Other, ".ern:1:23 names ", First]),
+                      said(["build", "--build-root", Dir ++ "/build", Dir])),
+         [ok = file:delete(filename:join(Dir, File ++ ".ern")) || File <- [One, Other]]
+     end || {One, Other} <- Cycles].
+
 %% report §4.1, §11.1: a module cycle refused leaves nothing behind in the
 %% process that compiled. A regression test: the graph the order is found
 %% in was left undeleted when the cycle was refused, a table each time,

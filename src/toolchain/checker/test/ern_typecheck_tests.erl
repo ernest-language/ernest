@@ -4857,6 +4857,38 @@ type_declarations_test() ->
     ?assertEqual("field a is declared twice",
                  refusal("type T = T(a : Int, a : Int)")).
 
+%% report §3.9, §11.5: a refusal that could name one of several type
+%% variables names the one its annotation names first, of a type's field,
+%% an alias's body, a `fn`, a `let` at the top level and in a block, and a
+%% lambda. A regression test: the host's order of a map's atoms chose the
+%% one named, so that the help differed from one run to the next. That
+%% order holds two atoms one way or the other, so each text is refused with
+%% its two variables both ways, one of which that order named wrongly
+first_named_type_variable_test() ->
+    [begin
+         {Text, Named} = Refused(First, Second),
+         ?assertEqual({Text, Named}, {Text, element(2, refusal_and_help(Text))})
+     end || {First, Second} <- [{"a", "b"}, {"b", "a"}],
+            Refused <-
+                [fun(A, B) -> {"type Box = Box(run : (" ++ A ++ ") -> " ++ B ++ ")",
+                               "`type Box(" ++ A ++ ") = ...` declares it"} end,
+                 fun(A, B) -> {"type alias Run = (" ++ A ++ ") -> " ++ B,
+                               "`type alias Run(" ++ A ++ ") = ...` declares it"} end,
+                 fun(A, B) -> {"fn f(x : " ++ A ++ ", y : " ++ B ++ ") : #(" ++ B ++ ", " ++ A
+                                   ++ ") = #(1, 2)",
+                               every_type_help(A)} end,
+                 fun(A, B) -> {"let f : (" ++ A ++ ") -> " ++ B ++ " = fn(x : Int) = 1",
+                               every_type_help(A)} end,
+                 fun(A, B) -> {"fn g() : Int = { let f : (" ++ A ++ ") -> " ++ B
+                                   ++ " = fn(x : Int) = 1; 1 }",
+                               every_type_help(A)} end,
+                 fun(A, B) -> {"let f = fn(x : " ++ A ++ ", y : " ++ B ++ ") : #(" ++ B ++ ", "
+                                   ++ A ++ ") = #(1, 2)",
+                               every_type_help(A)} end]].
+
+every_type_help(Variable) ->
+    "type variable " ++ Variable ++ " stands for every type a caller may choose, not for Int alone".
+
 %% report §3.1: a type whose one constructor is named as a type in scope
 %% other than its own is refused at the constructor, a prelude type, one
 %% the module declares, one of the session's at the prompt (§11.2), and
@@ -10787,6 +10819,49 @@ update_path_test() ->
                  refusal("type Ops(s) = Ops(size : (s) -> Int)\n"
                          "let hashed : Ops(Set(Int)) = Ops(..Set, size.x = 1)")).
 
+%% report §11.5, §5.6: a value a path gives a field has the message, the
+%% labels and the help it has where the field is given plainly, with a path
+%% of one segment and of two, and beside one; and a field given plainly in
+%% an update that names a path has them too. A regression test: the help
+%% wrote the name the update binds the value to, `Int.toString($value3)`,
+%% which no program can write, and a literal, a lambda whose last parameter
+%% stands first and one that receives were told less than plainly given
+a_value_given_by_a_path_has_its_help_test() ->
+    Fields = "name : String, ratio : Float, initial : Char, step : (String, Int) -> String,"
+             " run : (Int) -> Int",
+    Types = "type Inner = Inner(" ++ Fields ++ ")\n"
+            "type Outer = Outer(label : String, inner : Inner)\n"
+            "type Top = Top(label : String, outer : Outer)\n"
+            "fn next(n : Int) : Int = n + 1\n",
+    Read = fun(Update) ->
+               #diagnostic{message = Message, labels = Labels, help = Help} =
+                   diagnostic(Types ++ Update ++ "\n"),
+               {Message, [Label || {_, Label} <- Labels], Help}
+           end,
+    [begin
+         {_, _, Given} = Plainly = Read("fn f(i : Inner, n : Int) : Inner = Inner(..i, "
+                                        ++ FieldSet ++ ")"),
+         ?assertEqual({FieldSet, Help}, {FieldSet, Given}),
+         [?assertEqual({Update, Plainly}, {Update, Read(Update)})
+          || Update <- ["fn f(o : Outer, n : Int) : Outer = Outer(..o, inner." ++ FieldSet ++ ")",
+                        "fn f(t : Top, n : Int) : Top = Top(..t, outer.inner." ++ FieldSet ++ ")",
+                        "fn f(t : Top, n : Int) : Top ="
+                        " Top(..t, outer.label = \"\", label = \"\", outer.inner." ++ FieldSet
+                            ++ ")"]]
+     end || {FieldSet, Help} <-
+                [{"name = n", "write `Int.toString(n)`"},
+                 {"name = next(n)", "write `Int.toString(...)`"},
+                 {"ratio = n", "write `Int.toFloat(n)`"},
+                 {"ratio = 1", "write `1.0`"},
+                 {"initial = \"x\"", "a character is written `$x`"},
+                 {"step = fn(n, acc) = acc <> Int.toString(n)", moved_help("acc, n")},
+                 {"run = fn(n) = receive { 1 -> n }",
+                  "`type Inner(e) = Inner(" ++ Fields ++ " receiving e)` lets it hold a function"
+                  " that receives"}]],
+    ?assertEqual({"the field label: expected String, found Int", "write `Int.toString(n)`"},
+                 refusal_and_help(Types ++ "fn f(o : Outer, n : Int) : Outer ="
+                                  " Outer(..o, label = n, inner.ratio = 1.5)")).
+
 %% report §3.9, §11.5: within a recursive group a type of the group is
 %% named in the group's fields at the declaring type's parameters alone,
 %% refused at the declaration, self-recursive and mutually recursive alike;
@@ -11372,12 +11447,19 @@ moved_parameter_under_a_use_test() ->
                  Help("fn f(#(Shape.Point(=x, y = _), n)) = n + n\n")).
 
 %% report §11.5: the help that moves a lambda's last parameter stands in
-%% place of every other but an integer literal's: a recursive call's, the
-%% one that discards a value and an annotation's variable's, which each
-%% stood here before; an integer literal that mends the lambda as it is
-%% written is named still, and one that mends nothing is not; and an error
-%% of the definition that only its end would show, a field's of an Int,
-%% takes no help away
+%% place of every other but an integer literal's whose literals all stand
+%% outside the lambda: a recursive call's, the one that discards a value
+%% and an annotation's variable's, which each stood here before. An integer
+%% literal that mends the lambda as it is written is named still, and one
+%% that mends nothing is not. An error of the definition that only its end
+%% would show, a field's of an Int, takes no help away.
+%%
+%% Where one of the literals that mend the lambda stands inside it, the
+%% lambda's help stands, wherever the first of them is, and each refusal of
+%% a definition is told by its own literals, whatever another's are; and
+%% where the lambda's order is right, a literal inside it is named. A
+%% regression test: a count of Floats was told to begin with `0.0`, then to
+%% add `1.0`, and answered the last element
 moved_parameter_stands_first_test() ->
     Help = fun(Text) -> element(2, refusal_and_help(Text)) end,
     ?assertEqual(moved_help("acc, m"),
@@ -11395,6 +11477,39 @@ moved_parameter_stands_first_test() ->
     ?assertEqual(moved_help("acc, n"),
                  Help("fn f(ns : List(Int)) : Float ="
                       " List.foldLeft(ns, 0.0, fn(n, acc) = if n > 3 then acc + 1.0 else acc)\n")),
+    Count = fun(Params) ->
+                "fn(" ++ Params ++ ") = if x > 2.0 then count + 1 else count"
+            end,
+    [begin
+         With = fun(Params) -> lists:flatten(io_lib:format(Text, [Params])) end,
+         ?assertEqual({Text, moved_help(Moved)}, {Text, Help(With(Given))}),
+         ?assertEqual({Text, ok}, {Text, ok(With(Moved))})
+     end || {Text, Given, Moved} <-
+                [{"fn above(xs : List(Float)) : Int = List.foldLeft([1.5, 2.5], 0, "
+                      ++ Count("~s") ++ ")\n", "x, count", "count, x"},
+                 {"fn above(xs) = List.foldLeft([1.5, 2.5], 0, " ++ Count("~s") ++ ")\n",
+                  "x, count", "count, x"},
+                 {"fn f() : Float = List.foldLeft([1, 2], 0.0,"
+                  " fn(~s) = if n > 3 then acc + 1.0 else acc)\n", "n, acc", "acc, n"},
+                 {"fn f(xs : List(#(Float, Int))) = List.foldLeft(xs, #(0, 0),"
+                  " fn(~s) = if x > 2.0 then #(n + 1, m) else #(n, m + k))\n",
+                  "#(x, k), #(n, m)", "#(n, m), #(x, k)"}]],
+    ?assertEqual("`2` fixes the type as Int: write `2.0`",
+                 Help("fn f(xs : List(Float)) : Int ="
+                      " List.foldLeft(xs, 0, fn(acc, x) = if x > 2 then acc + 1 else acc)\n")),
+    Counted = " = List.foldLeft(xs, 0, " ++ Count("x, count") ++ ")",
+    Last = " = List.foldLeft(xs, 0, fn(_, x) = x)",
+    [begin
+         {error, Diagnostics} = check("fn f(xs : List(Float)) = { let _" ++ First ++ "; let _"
+                                      ++ Second ++ "; 1 }\n"),
+         ?assertEqual({First, Second, Helps},
+                      {First, Second, [Each || #diagnostic{help = Each} <- Diagnostics]})
+     end || Zero <- ["`0` fixes the type as Int: write `0.0`"],
+            {First, Second, Helps} <-
+                [{Counted, Last, [moved_help("count, x"), Zero]},
+                 {Last, Counted, [Zero, moved_help("count, x")]},
+                 {" : Int" ++ Counted, " : Float" ++ Last, [moved_help("count, x"), Zero]},
+                 {" : Float" ++ Last, " : Int" ++ Counted, [Zero, moved_help("count, x")]}]],
     ?assertEqual(moved_help("acc, n"),
                  Help("fn f(p, ns : List(Int)) : String = { let _ = p.size; let _ = [p, 1];"
                       " List.foldLeft(ns, \"\", fn(n, acc) = acc <> Int.toString(n)) }\n")).

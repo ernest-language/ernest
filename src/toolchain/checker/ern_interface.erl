@@ -25,10 +25,12 @@ chunk_name() ->
     ?CHUNK.
 
 %% The chunk's bytes: the build's facts beside the interface, normalized,
-%% and the format they are written in.
+%% and the format they are written in, a map's keys in their own order, so
+%% that one build's bytes are the next's.
 -spec encode(map(), #interface{}) -> binary().
 encode(Facts, Interface) ->
-    term_to_binary(Facts#{format => ?FORMAT, interface => normalized(Interface, keep)}).
+    term_to_binary(Facts#{format => ?FORMAT, interface => normalized(Interface, keep)},
+                   [deterministic]).
 
 %% A chunk of another format, from another version of the compiler, reads
 %% as an error, which makes the module stale (report §11.1) and which a

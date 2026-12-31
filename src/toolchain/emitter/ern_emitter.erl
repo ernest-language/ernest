@@ -624,14 +624,16 @@ grounds(Forms, Context) ->
 %% host keeps in its literal area, and so a descriptor's part, a cause and
 %% what '$code'/0 answers; a string as literal/2 writes one, which
 %% `--emit-erl` shows as text, and a hash as one string of its bytes, since
-%% the host compiles a field for each byte that erl_syntax:abstract/1 writes.
+%% the host compiles a field for each byte that erl_syntax:abstract/1
+%% writes. A map's keys are written in their own order, since the host's
+%% order of a map with atoms in its keys differs from one build to the next.
 term_form(Term) when is_binary(Term) -> string_binary(Term);
 term_form(Term) when is_tuple(Term) -> erl_syntax:tuple([term_form(Element)
                                                          || Element <- tuple_to_list(Term)]);
 term_form(Term) when is_list(Term) -> erl_syntax:list([term_form(Element) || Element <- Term]);
 term_form(Term) when is_map(Term) ->
     erl_syntax:map_expr([erl_syntax:map_field_assoc(term_form(Key), term_form(Value))
-                         || Key := Value <- Term]);
+                         || {Key, Value} <- lists:sort(maps:to_list(Term))]);
 term_form(Term) -> erl_syntax:abstract(Term).
 
 %% A function under a comment that names its definition as the program

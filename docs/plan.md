@@ -65,6 +65,11 @@ It holds what a patch may (`docs/reviews/release.md`, *The number*), and goes ou
 - **461. The help for a missing `else` names `else Unit`** (#215). Built (the same entry).
 - **463. The refusal of a library that another release built names what mends it** (#217). Built
   (the log's *Two More Lines From the Projects' Reviews, Decided*).
+- **464. A value given by a path has the help it has given plainly**, `Int.toString(n)` for
+  `inner.name = n`. Built (the log's *What the Review Before 1.0.1 Mended*).
+- **465. One source has one refusal in every run**, and two builds of it are the same bytes. Built
+  (the same entry).
+- **466. `make test-shell` runs in a fresh clone.** Built (the same entry).
 
 ## Milestone 1.1.0 (the map's square, a socket's sending side, a process's memory, a security review, the processors)
 

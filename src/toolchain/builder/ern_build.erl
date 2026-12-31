@@ -1595,11 +1595,14 @@ outside_uses(Graph, [Namespace | Rest], Outside, Seen) ->
 
 %% Report §11.1, §4.1: a cycle among the graph's modules refused
 %% (module_cycle/3), a module of the sources, ByNamespace, by its source and
-%% any other by the compiled form the job takes.
+%% any other by the compiled form the job takes; of several cycles, the
+%% first by its modules' names, since the graph gives them in no order of
+%% its own (ordered/2).
 acyclic(Graph, ByNamespace, Roots) ->
     case digraph_utils:is_acyclic(Graph) of
         false ->
-            [Cycle | _] = digraph_utils:cyclic_strong_components(Graph),
+            Cycle = lists:min([lists:sort(Modules)
+                               || Modules <- digraph_utils:cyclic_strong_components(Graph)]),
             Member = fun(Namespace) ->
                          case ByNamespace of
                              #{Namespace := Module} -> Module;

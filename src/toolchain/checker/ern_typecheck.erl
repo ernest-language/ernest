@@ -124,7 +124,7 @@
               declared_params = #{}, local_fn_params = #{}, place = none, generalized = #{},
               aliases = #{}, local_aliases = #{}, alias_bodies = #{}, private_names = #{},
               modules = #{}, own_declarations = #{}, functions = [], use_namespaces = #{},
-              reached = #{},
+              reached = #{}, path_values = #{},
               is_namespace = none, module_types = none, ambiguous = [], trial = none}).
 %% aliases: every alias in scope by its qualified name, the module's own,
 %% the session's and those the interfaces given export, an #alias_info{}
@@ -148,6 +148,11 @@
 %% lambda, which it generalizes, the scheme it is bound at, so that a call
 %% of the name is told one report §5.2 knows never to return where its
 %% binding is still that one (§3.9, bound_scheme/2)
+%%
+%% path_values: by each name an update that names a path binds a field's
+%% value to (report §5.6), the value, typed, and the use its mismatch
+%% labels (inferred/2), which the field's refusal reads for the name, since
+%% no program spells the name (§2.3, §11.5, given_value/3)
 %%
 %% exported: the qualified names of the types and values the module's own
 %% declarations export, among which the nearest name of its own namespace
@@ -257,29 +262,34 @@
                 #env.requirement, #env.signature, #env.definition, #env.binder,
                 #env.generalizing, #env.definition_type, #env.definition_level,
                 #env.parameters, #env.let_locals, #env.lambda_parameters, #env.function,
-                #env.local_fn_params, #env.place, #env.generalized, #env.functions]).
+                #env.local_fn_params, #env.place, #env.generalized, #env.path_values,
+                #env.functions]).
 
 %% Report §11.5: a trial, another inference of a group that was refused with
 %% an Int against a Float, which finds the integer literals that are the
 %% cause: each that some Float equals has a variable for its type, which
 %% Int and Float alone bind (ern_types:fresh_number/2). It is for a help
 %% alone, and nothing else of it is kept (literals_named/3).
+%%
 %% refused: the errors of the first inference that the trial repeats, each
 %% with its #cause{} where literals that are Floats mend it (repeated/3)
-%% floats: by their spans, the literals that are Floats from the start
+%% given: by their spans, the types of the literals that have one from the
+%% start, the Float of a cause or the Int one is written as (causes_named/4)
 %% converts: whether each literal is the Int it is written as, and each
 %% mismatch whose help writes an Int as a Float is taken as so mended
 %% (unify_at/6)
 %% noted: each literal so typed, a `-` before it or not, and each tuple, as
 %% typed, the latest first, a tuple after those in it
--record(trial, {refused = [], floats = #{}, converts = false, noted = []}).
+-record(trial, {refused = [], given = #{}, converts = false, noted = []}).
 
 %% What mends an error a trial repeats: by their spans, the literals that
 %% are Floats where it stands; the first of them in the source; what the
 %% help names, that one or the outermost tuple that holds it, itself or in a
-%% tuple inside it; and the type of what it names in the program as
-%% written, as text.
--record(cause, {floats, literal, holder, type}).
+%% tuple inside it; the type of what it names in the program as written, as
+%% text; and whether the refused expression is a lambda whose help moves its
+%% last parameter first and that holds one of the literals, which then says
+%% that the order is the mistake, so that the lambda's help stands.
+-record(cause, {floats, literal, holder, type, is_moved}).
 
 %% What fixes the mailbox where an expression stands, which an effect error
 %% names (report §11.5): what receives nothing or has the mailbox, "f",
@@ -1585,6 +1595,18 @@ annotation_types(Syntaxes, AnnotationVariables, Env) ->
         lists:mapfoldl(Step, {AnnotationVariables, Env#env.type_state}, Syntaxes),
     {Types, AnnotationVariables1, TypeState}.
 
+%% Report §3.9, §11.5: the annotations' variables, each with its name, in
+%% the order the annotations first name them, which is the order the
+%% variables were made in, so that a refusal that names one names the same
+%% one in every run: the host orders a map's atoms by when each came to
+%% be, which differs from one run to the next.
+in_naming_order(AnnotationVariables) ->
+    lists:keysort(2, maps:to_list(AnnotationVariables)).
+
+%% The same, of those the annotations around, Around, do not name.
+named_anew(AnnotationVariables, Around) ->
+    in_naming_order(maps:without(maps:keys(Around), AnnotationVariables)).
+
 %% Report §4.2, §3.12: the type or the alias a type name names, a type by
 %% its qualified name and the number of its parameters, an alias as {alias,
 %% QualifiedName, #alias_info{}}: unqualified, the module's own, then the
@@ -2608,10 +2630,10 @@ declared_field_type(Syntax, {TypeName, Params}, AnnotationVariables, Env) ->
     declared_field_type(Syntax, {type, TypeName, Params}, AnnotationVariables, Env);
 declared_field_type(Syntax, {Kind, TypeName, Params}, AnnotationVariables, Env) ->
     {Type, AnnotationVariables1, TypeState} = annotation_type(Syntax, AnnotationVariables, Env),
-    case maps:keys(AnnotationVariables1) -- maps:keys(AnnotationVariables) of
+    case named_anew(AnnotationVariables1, AnnotationVariables) of
         [] ->
             {Type, Env#env{type_state = TypeState}};
-        [Extra | _] ->
+        [{Extra, _} | _] ->
             Keyword = case Kind of
                           type -> "`type ";
                           alias -> "`type alias "
@@ -3948,10 +3970,10 @@ check_value(#fn_declaration{span = Span, params = Params, result_type = ResultAn
     Members = [Member#member{type = maps:get(Variable, AnnotationVariables1)}
                || #member{member_of = Variable} = Member <- Requirement],
     Signature = [{Variable, VariableName, Name}
-                 || VariableName := Variable <- AnnotationVariables1,
-                    not is_map_key(VariableName, Env#env.annotation_variables)],
+                 || {VariableName, Variable} <- named_anew(AnnotationVariables1,
+                                                           Env#env.annotation_variables)],
     {_, Declared} = declaration_key(Declaration),
-    Env3 = with_rigid(maps:to_list(AnnotationVariables1),
+    Env3 = with_rigid(in_naming_order(AnnotationVariables1),
                       Env2#env{type_state = ern_types:value_positions_marked(FunctionType,
                                                                             TypeState1),
                                effect = EffectType,
@@ -3989,7 +4011,7 @@ check_value(#let_declaration{span = Span, name = Name, annotation = Annotation,
                             label = "the initializer of " ++ declaration_name(Declaration)
                                     ++ " runs as a body of mailbox type Never",
                             help = "receive in a process the initializer spawns"},
-    Env1 = with_rigid(maps:to_list(AnnotationVariables),
+    Env1 = with_rigid(in_naming_order(AnnotationVariables),
                       Env#env{type_state = TypeState, effect = ?NEVER, pending = [],
                               deferred = [], standing = [], mailboxes = [], receives = [],
                               annotation_variables = AnnotationVariables,
@@ -4519,11 +4541,13 @@ bind_locals(Bindings, #env{locals = Locals, generalized = Generalized} = Env) ->
 
 %% Report §5.4, §5.9, §5.10: Inner, the environment as an inner scope ends,
 %% with the scope of Outer, where it began, back: its locals, which of them
-%% are generalized, and its local fns' parameters, so that what the inner
-%% scope bound is its own.
-restored_scope(#env{locals = Locals, generalized = Generalized, local_fn_params = LocalFnParams},
+%% are generalized, its local fns' parameters and its paths' values, so
+%% that what the inner scope bound is its own.
+restored_scope(#env{locals = Locals, generalized = Generalized, local_fn_params = LocalFnParams,
+                    path_values = PathValues},
                Inner) ->
-    Inner#env{locals = Locals, generalized = Generalized, local_fn_params = LocalFnParams}.
+    Inner#env{locals = Locals, generalized = Generalized, local_fn_params = LocalFnParams,
+              path_values = PathValues}.
 
 %%
 %% Post checks per definition
@@ -6426,7 +6450,9 @@ updated_through_paths(#e_constructor{span = Span, name = Name} = Expr, Names, Fi
                   end, FieldSets),
     no_path_covers_another(FieldSets),
     %% report §5.2: the base and each field's value are places; §11.5: a
-    %% field's value here has no help
+    %% call that is a field's value here has none of §5.2's help, and a
+    %% value that does not fit has the help it has where its field is given
+    %% plainly (given_value/3)
     Made = made_place(Expr),
     {TypedBase, BaseType, Env1} = infer(Base, placed(Base, Made, Env)),
     Label = {constructor_name_span(Expr),
@@ -6465,9 +6491,19 @@ bound_value({_, FieldSet}, Place, Env) ->
 
 fresh_bound_value(#field_set{span = SetSpan, expr = Value} = FieldSet, Place, Env) ->
     ValueName = list_to_atom("$value" ++ integer_to_list(map_size(Env#env.locals))),
-    {TypedValue, ValueType, Env1} = infer(Value, placed(Value, Place, Env)),
+    {TypedValue, ValueType, Use, Env1} = inferred(Value, placed(Value, Place, Env)),
+    Env2 = bind_locals([{ValueName, ValueType}], Env1),
     {{FieldSet, {binding(ValueName, SetSpan, TypedValue, ValueType), ValueName}},
-     bind_locals([{ValueName, ValueType}], Env1)}.
+     Env2#env{path_values = (Env2#env.path_values)#{ValueName => {TypedValue, Use}}}}.
+
+%% Report §5.6, §11.5: a field's value as its refusal reads it, with the use
+%% its mismatch labels: Typed and Use themselves, and where a path gives
+%% the field, and so Typed is the name its update binds the value to, the
+%% value.
+given_value(#e_var{namespace = [], name = Name} = Typed, Use, #env{path_values = PathValues}) ->
+    maps:get(Name, PathValues, {Typed, Use});
+given_value(Typed, Use, _Env) ->
+    {Typed, Use}.
 
 binding(Name, Span, TypedExpr, Type) ->
     #binding{span = Span, pattern = #p_var{span = Span, name = Name, type = Type},
@@ -7838,8 +7874,7 @@ lambda(#e_lambda{span = LambdaSpan, params = Params, result_type = ResultAnnotat
     %% rigid; a name new here means every type, as it does in a `fn`, and
     %% is rigid where the lambda is generalized; one that is not generalized
     %% may name none
-    New = [{Name, Variable} || Name := Variable <- AnnotationVariables1,
-                               not is_map_key(Name, Env#env.annotation_variables)],
+    New = named_anew(AnnotationVariables1, Env#env.annotation_variables),
     case {New, Env#env.generalizing} of
         {[_ | _], false} ->
             fail(LambdaSpan, 'ungeneralized-type-variable',
@@ -9816,14 +9851,15 @@ check_field_set(#field_set{name = FieldName, expr = Value} = FieldSet, Expr, Nam
                 end;
             none -> {"the field " ++ atom_to_list(FieldName), TypedValue}
         end,
-    Rule1 = leaf_rule(Rule, TypedValue, FieldType, ValueType, Env1),
+    {GivenValue, GivenUse} = given_value(TypedValue, Use, Env1),
+    Rule1 = leaf_rule(Rule, GivenValue, FieldType, ValueType, Env1),
     #e_constructor{span = Span, namespace = ConstructorNamespace, name = Constructor} = Expr,
     Rule2 = field_rule(Rule1, lookup_constructor(Span, ConstructorNamespace, Constructor, Env1),
                        FieldName, Env1),
     {FieldSet#field_set{expr = Given},
      unify_at(ern_ast:span(Value), FieldType, ValueType, Env1, Rule2,
-              receiving_origin({constructor_name_span(Expr), Declares}, Use,
-                               {FieldType, TypedValue}, Env1#env.type_state))}.
+              receiving_origin({constructor_name_span(Expr), Declares}, GivenUse,
+                               {FieldType, GivenValue}, Env1#env.type_state))}.
 
 %% Report §11.5: a field's type as its constructor's declaration writes it,
 %% under the type's own parameter names, for the label at a field given.
@@ -10746,8 +10782,7 @@ self_dependent(Thrown, #binding{span = Span, pattern = Pattern, expr = Expr}) ->
 annotated_value(BindingSpan, Pattern, Annotation, Expr, Generalize, Env) ->
     {AnnotationType, AnnotationVariables, TypeState} =
         annotation_type(Annotation, Env#env.annotation_variables, Env),
-    New = [{Name, Variable} || Name := Variable <- AnnotationVariables,
-                               not is_map_key(Name, Env#env.annotation_variables)],
+    New = named_anew(AnnotationVariables, Env#env.annotation_variables),
     case {New, Generalize} of
         {[_ | _], false} ->
             fail(BindingSpan, 'ungeneralized-type-variable',
@@ -12653,7 +12688,7 @@ unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = E
                     settle(Span, TypeState, Env1)
             end;
         {error, Reason} ->
-            case {number_mismatch(Reason, Rule, Expected, Actual, TypeState), Env#env.trial} of
+            case {number_mismatch(Reason, Rule, Expected, Actual, Env), Env#env.trial} of
                 {convertible, #trial{converts = true}} ->
                     Env;
                 {NumberMismatch, _} ->
@@ -12738,8 +12773,10 @@ unruled_help(Reason, Rule, Expected, Actual, Printing, #env{type_state = TypeSta
 %% Report §11.5: whether a mismatch parts at an Int and a Float, and there
 %% whether its help writes the Int as the Float, `convertible`: where the
 %% whole types are an Int's expression and the Float expected of it, or an
-%% operator's two operands, either way round.
-number_mismatch({mismatch, First, Second}, Rule, Expected, Actual, TypeState)
+%% operator's two operands, either way round; or moves the last parameter
+%% of a lambda first, `moved`.
+number_mismatch({mismatch, First, Second}, Rule, Expected, Actual,
+                #env{type_state = TypeState} = Env)
   when First =:= ?INT, Second =:= ?FLOAT; First =:= ?FLOAT, Second =:= ?INT ->
     case {ern_types:resolve(Expected, TypeState), ern_types:resolve(Actual, TypeState), Rule} of
         {First, Second, {operands, _, _, _}} -> convertible;
@@ -12748,9 +12785,13 @@ number_mismatch({mismatch, First, Second}, Rule, Expected, Actual, TypeState)
                 value -> convertible;
                 pattern -> inconvertible
             end;
-        _ -> inconvertible
+        _ ->
+            case moved_help(Rule, Expected, Actual, Env) of
+                undefined -> inconvertible;
+                _ -> moved
+            end
     end;
-number_mismatch(_Reason, _Rule, _Expected, _Actual, _TypeState) ->
+number_mismatch(_Reason, _Rule, _Expected, _Actual, _Env) ->
     none.
 
 %% Report §11.5: Type, the type of an expression, where its place or its
@@ -12863,21 +12904,31 @@ number_mismatches(Diagnostics) ->
 %% against a Float but one that a conversion mends, and conversions alone
 %% leave one that none does. An error of another kind that Diagnostics has
 %% not may hide an Int that is needed after it, and so mends nothing, but a
-%% type left open, which the whole definition was read for.
+%% type left open, which the whole definition was read for. A moved
+%% lambda's cause is not named: its literals are the Ints they are written
+%% as, so that its refusal is met again and no other is judged by them.
 causes_named(Caused, Group, Diagnostics, Env) ->
-    Floats = lists:foldl(fun(#diagnostic{number_mismatch = #cause{floats = Spans}}, Acc) ->
-                             maps:merge(Acc, Spans)
-                         end, #{}, Caused),
-    {Left, Settled} = tried(Group, #trial{floats = Floats}, Env),
+    {Moved, Named} = lists:partition(fun(#diagnostic{number_mismatch = #cause{is_moved = Is}}) ->
+                                             Is
+                                     end, Caused),
+    Floats = given(?FLOAT, Named),
+    {Left, Settled} = tried(Group, #trial{given = maps:merge(given(?INT, Moved), Floats)}, Env),
     New = [Code || #diagnostic{code = Code} <- Left -- Diagnostics, Code =/= 'undetermined-type'],
     IsCause = New =:= []
-        orelse not lists:keymember(inconvertible, #diagnostic.number_mismatch, Left)
+        orelse lists:all(fun(#diagnostic{number_mismatch = Mismatch}) ->
+                                 Mismatch =:= convertible
+                         end, number_mismatches(Left))
         andalso not is_converted(Group, Env),
     case IsCause of
-        true -> [cause_named(Diagnostic, Caused, maps:merge(Floats, Settled))
+        true -> [cause_named(Diagnostic, Named, maps:merge(Floats, Settled))
                  || Diagnostic <- Diagnostics];
         false -> Diagnostics
     end.
+
+%% The literals of the causes Caused holds, by their spans, each of Type.
+given(Type, Caused) ->
+    #{Span => Type || #diagnostic{number_mismatch = #cause{floats = Spans}} <- Caused,
+                      Span := _ <- Spans}.
 
 %% Whether Group has no Int against a Float left where each Int that a help
 %% converts is the Float.
@@ -12911,10 +12962,20 @@ repeated(Span, Before, #env{trial = #trial{refused = Refused}} = Env) ->
                 Literals ->
                     {_, _, Literal, Holder} = lists:min(Literals),
                     Cause = #cause{floats = spans(Literals), literal = Literal, holder = Holder,
-                                   type = type_as_written(Holder, Before)},
+                                   type = type_as_written(Holder, Before),
+                                   is_moved = is_moved(Diagnostic, Literals)},
                     throw({type_error, Diagnostic#diagnostic{number_mismatch = Cause}})
             end
     end.
+
+%% Whether the help of Diagnostic moves the last parameter of a lambda first
+%% and one of the literals, as float_literals/1 gives them, stands in it.
+is_moved(#diagnostic{number_mismatch = moved, span = Span}, FloatLiterals) ->
+    lists:any(fun({_, _, Literal, _}) ->
+                      is_within(ern_diagnostic:span(ern_ast:span(Literal)), Span)
+              end, FloatLiterals);
+is_moved(_Diagnostic, _FloatLiterals) ->
+    false.
 
 %% The literals a trial has made Floats, each {Start, Index, Literal,
 %% Holder}, so that the least is the first in the source, held by the
@@ -12988,17 +13049,17 @@ written_by(_Holder) ->
     fun ern_ast:help_text/1.
 
 %% In a trial, the type of an integer literal, an expression's or a
-%% pattern's: open where some Float equals it, or the Float where the trial
-%% says it is one; and Env with it.
-open_literal(Literal, #env{trial = #trial{refused = Refused, floats = Floats},
+%% pattern's: open where some Float equals it, or the one the trial gives
+%% it; and Env with it.
+open_literal(Literal, #env{trial = #trial{refused = Refused, given = Given},
                            type_state = TypeState} = Env) ->
-    {Type, TypeState1} = case {as_float(Literal), is_map_key(ern_ast:span(Literal), Floats)} of
+    {Type, TypeState1} = case {as_float(Literal), maps:find(ern_ast:span(Literal), Given)} of
                              {undefined, _} -> {?INT, TypeState};
-                             {_, true} -> {?FLOAT, TypeState};
+                             {_, {ok, LiteralType}} -> {LiteralType, TypeState};
                              %% while the cause is looked for, an Int
                              %% leaves it open: a deferred check that makes
                              %% it a Float may be solved after the Int is met
-                             {_, false} -> ern_types:fresh_number([loose || Refused =/= []],
+                             {_, error} -> ern_types:fresh_number([loose || Refused =/= []],
                                                                   TypeState)
                          end,
     {Type, Env#env{type_state = TypeState1}}.

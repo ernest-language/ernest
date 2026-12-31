@@ -12413,10 +12413,10 @@ raw(Command, Steps) ->
 
 %% Report §11.2: every terminal session ends as its test ends it, by
 %% `C-d` or a command, with status 0, so a shell that no longer ends, which
-%% the harness kills, fails its test.
+%% the harness kills, fails its test, with what it wrote until then.
 raw(Command, Steps, Options) ->
     {Status, Data} = ern_pty:run(Command, Steps, Options),
-    ?assertEqual(0, Status),
+    ?assertEqual({0, Data}, {Status, Data}),
     Data.
 
 %% Report §8.3, §11.2: a configuration directory `ern config` made, for a
