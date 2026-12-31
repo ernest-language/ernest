@@ -469,7 +469,7 @@ fn spacedOnto(octets : Bytes, acc : Bytes) : Option(Bytes) =
     match Bytes.splitOnce(octets, <<$+:utf8>>) {
         Some(#(before, rest)) -> {
             let acc <- decodedOnto(before, acc);
-            spacedOnto(rest, <<acc:bytes, $ :utf8>>)
+            spacedOnto(rest, <<acc:bytes, $\s:utf8>>)
         }
       | None ->
             decodedOnto(octets, acc)

@@ -7694,7 +7694,8 @@ hole_never_returns_test() ->
                                              " 1 + tick(0)")),
                  element(2, refusal_and_help(Tick ++ "fn f() : String receiving Unit ="
                                              " \"\\{tick(0)}\""))),
-    ?assertEqual("`fault(\"no\")` never returns, so the string is never made",
+    %% report §11.5: the call is written for its place in the hole
+    ?assertEqual("`fault('no')` never returns, so the string is never made",
                  refusal("fn f() : String = \"\\{fault('no')}\"\n")),
     ?assertEqual(ok, ok("fn f(n : Int) : String ="
                         " \"\\{if n > 0 then n else fault('no')}\"\n")).
@@ -7762,9 +7763,10 @@ hole_is_checked_as_its_expression_test() ->
 %% report §11.5, §2.5: a string literal of one character where a Char is
 %% expected, an expression or a pattern, has the help that writes the
 %% character, with its escape where it has one: an argument, a field's
-%% value, an operand, a list's element and a clause's pattern, alone, in
-%% a list, a tuple and a constructor, and an alternative among them; a
-%% longer string, and a name of a String, has none
+%% value, an operand on either side, a list's element and a clause's
+%% pattern, alone, in a list, a tuple and a constructor's positional and
+%% named fields, and an alternative among them; a longer string, and a name
+%% of a String, has none
 one_character_string_help_test() ->
     Help = fun(Written) -> "a character is written `" ++ Written ++ "`" end,
     Message = "the argument does not fit Char.isDigit: expected Char, found String",
@@ -7806,14 +7808,56 @@ one_character_string_help_test() ->
                    "type T = T(c : Char)\n"
                    "fn f(t : T) : Int = match t { T(c = 'a') -> 1 | _ -> 2 }\n",
                    "fn f(c : Char) : Int = match c { $b or 'a' -> 1 | _ -> 2 }\n",
-                   "fn f(c : Char) : String = \"\\{c == 'a'}\"\n"]],
+                   "fn f(c : Char) : String = \"\\{c == 'a'}\"\n",
+                   "fn f(c : Char) : Bool = 'a' == c\n",
+                   "fn f(c : Char) : Bool = 'a' < c\n",
+                   "fn f(p : #(Char, Int)) : Bool = #('a', 1) == p\n",
+                   "fn f(c : Char) = c :: ['a']\n",
+                   "fn f(p : #(String, Char)) : Bool = p == #('b', 'a')\n",
+                   "type P(a) = P(key : a, tag : String)\n"
+                   "fn f() : P(Char) = P(tag = 'b', key = 'a')\n",
+                   "type P(a) = P(key : a, tag : String)\n"
+                   "fn f(p : P(Char)) : Int ="
+                   " match p { P(tag = 'b', key = 'a') -> 1 | _ -> 0 }\n"]],
     ?assertEqual("the types differ at Char and String",
                  element(2, refusal_and_help("fn f(e : Either(Int, Char)) : Bool ="
                                              " e == Right('ab')\n"))),
-    %% where a String is expected beside a Char, the Char is what is written
-    %% as one
-    ?assertEqual("write `Char.toString(c)`",
-                 element(2, refusal_and_help("fn f(c : Char) : Bool = 'a' == c\n"))).
+    %% `<>` joins no Char, so beside one the Char is written as a String
+    [?assertEqual({Source, "write `Char.toString(c)`"},
+                  {Source, element(2, refusal_and_help(Source))})
+     || Source <- ["fn f(c : Char) : String = 'a' <> c\n",
+                   "fn f(c : Char) : String = c <> 'a'\n",
+                   "fn f(c : Char) : Bool = 'ab' == c\n"]].
+
+%% report §11.5: a mismatch at a lambda, where a Char is expected and a
+%% String is found, has the help that writes the first string literal of one
+%% character in it as a character, a space as `$\s`; one that holds none, one
+%% whose types differ the other way, and one at a call, whose argument may be
+%% right as it is, has not
+held_one_character_string_help_test() ->
+    Filter = fun(Lambda) ->
+                 "fn f(cs : List(Char)) : List(Char) = List.filter(cs, " ++ Lambda ++ ")\n"
+             end,
+    [?assertEqual({Source, "a character is written `" ++ Written ++ "`"},
+                  {Source, element(2, refusal_and_help(Source))})
+     || {Source, Written} <-
+            [{Filter("fn(c) = c == 'a'"), "$a"},
+             {Filter("fn(c) = c != ' '"), "$\\s"},
+             {Filter("fn(c) = c >= '0' && c <= '9'"), "$0"},
+             {Filter("fn(c) : Bool = c == 'a'"), "$a"},
+             {Filter("fn(c) = match c { '/' -> true | _ -> false }"), "$/"},
+             {Filter("fn(c) = List.contains(['ab', 'b'], c)"), "$b"},
+             {"fn f(cs : List(Char)) : List(Char) = cs |> List.filter(fn(c) = 'a' == c)\n", "$a"}]],
+    [?assertEqual({Source, Help}, {Source, element(2, refusal_and_help(Source))})
+     || {Source, Help} <-
+            [{Filter("fn(c) = c == 'ab'"), "the types differ at Char and String"},
+             {Filter("{ let a = 'a'; fn(c) = c == a }"), "the types differ at Char and String"},
+             {Filter("{ let isA = fn(c) = c == 'a'; isA }"), "the types differ at Char and String"},
+             {"fn f(xs : List(String)) : List(String) = List.map(xs, fn(c : Char) = 'x')\n",
+              "the types differ at String and Char"},
+             {"fn f(text : String) : List(Char) = String.split(text, ',')\n",
+              "the types differ at Char and String"},
+             {"fn f() : Char = String.trim('a')\n", undefined}]].
 
 %% The first diagnostic, whole.
 diagnostic(Text) ->
@@ -8928,6 +8972,30 @@ literal_in_no_utf_segment_test() ->
                  {"$H:bytes", Bytes ++ "Char", "$H:utf8"}],
             With <- [fun built/1, fun matched/1],
             Text <- [With(Segments)]].
+
+%% report §11.5, §2.5: a literal that a help writes for a place in a hole
+%% stands between the quotes that no string open around the hole has, and
+%% between backticks where both are open, a quote after a `$` with its
+%% escape where a string around it has that quote; what it writes is
+%% accepted there
+literal_help_in_a_hole_test() ->
+    [begin
+         ?assertEqual({Hole, "write `" ++ Advised ++ "`"},
+                      {Hole, element(2, refusal_and_help(In(Written)))}),
+         ?assertEqual({Hole, ok}, {Hole, ok(In(Advised))})
+     end || {Hole, Written, Advised} <-
+                [{"\"\\{f(<<_>>)}\"", "'a'", "'a':utf8"},
+                 {"\"\\{f(<<_>>)}\"", "'\\\"\\n'", "'\\\"\\n':utf8"},
+                 {"'\\{f(<<_>>)}'", "\"a\"", "\"a\":utf8"},
+                 {"\"\\{f(<<_>>)}\"", "`a`", "'a':utf8"},
+                 {"\"\\{'\\{f(<<_>>)}'}\"", "`a`", "`a`:utf8"},
+                 {"\"\\{f(<<_>>)}\"", "$\\\"", "$\\\":utf8"},
+                 {"\"\\{f(<<_>>)}\"", "$'", "$':utf8"},
+                 {"\"\\{match b { <<_>> -> 1 | _ -> 0 }}\"", "'a'", "'a':utf8"}],
+            In <- [fun(Segment) ->
+                       "fn f(b : Bytes) : Int = 1\nfn g(b : Bytes) : String = "
+                           ++ lists:append(string:replace(Hole, "_", Segment)) ++ "\n"
+                   end]].
 
 %% report §11.5, §5.11: any other expression of type String as a segment's
 %% value has the help that writes its bytes, the call on a name and on `...`

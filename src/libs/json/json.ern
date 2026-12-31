@@ -1199,7 +1199,7 @@ let errorWords =
                              UnexpectedCharacter(char = $“, =at),
                              UnexpectedCharacter(char = $\u{1}, =at),
                              UnexpectedCharacter(char = $\n, =at),
-                             UnexpectedCharacter(char = $ , =at),
+                             UnexpectedCharacter(char = $\s, =at),
                              UnexpectedCharacter(char = $`, =at),
                              UnexpectedCharacter(char = $', =at),
                              UnexpectedCharacter(char = $", =at),

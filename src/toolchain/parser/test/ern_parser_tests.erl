@@ -1589,7 +1589,8 @@ interpolation_pattern_test() ->
                  expression_refusal("{ let \"\\{x}\" = y; y }")).
 
 %% report §2.5, Appendix A's Hole: a hole holds an expression, which is the
-%% tree it is outside a string: an operator's, a call's, an `if`, a block
+%% tree it is outside a string, but for the quotes its literals are told
+%% stand around them: an operator's, a call's, an `if`, a block
 %% with a `let` and a local `fn`, a lambda, a `match`, a `receive`, a
 %% construction with `..`, an update through a path, a `<-` and a qualified
 %% name
@@ -1607,10 +1608,15 @@ hole_expressions_test() ->
 
 hole_of(#e_interpolation{parts = [Hole]}) -> Hole.
 
-%% A tree with each span of three or four parts, a position's, undefined.
+%% A tree with each span of three or four parts, a position's, undefined,
+%% and no literal told of quotes around it.
 without_spans({Line, Column, {EndLine, EndColumn}})
   when is_integer(Line), is_integer(Column), is_integer(EndLine), is_integer(EndColumn) ->
     undefined;
+without_spans(#e_literal{around = [_ | _]} = Literal) ->
+    without_spans(Literal#e_literal{around = []});
+without_spans(#p_literal{around = [_ | _]} = Literal) ->
+    without_spans(Literal#p_literal{around = []});
 without_spans(Node) when is_tuple(Node) ->
     list_to_tuple(without_spans(tuple_to_list(Node)));
 without_spans([First | Rest]) ->
@@ -2704,6 +2710,52 @@ an_equals_sign_after_an_expression_test() ->
                   " `foreign`) instead of `=`", undefined},
                  refusal_and_help("= 1")),
     ?assertEqual({Declaration, undefined}, refusal_and_help("type T = A\n= 1")).
+
+%% report §11.5, §5.9: another language's `=>` where a clause's `->` is
+%% expected, after a pattern, a guard and an `after`'s time, has the help
+%% that writes a clause; an `=` there that no `>` stands straight after has
+%% none
+an_arrow_of_another_language_test() ->
+    Refusal = "expected `->` instead of `=`",
+    [?assertEqual({Text, {Refusal, Help}}, {Text, expression_refusal_and_help(Text)})
+     || {Text, Help} <- [{"receive { 1 => 2 }", "a clause is written `p -> e`"},
+                         {"match x { Some(n) => n }", "a clause is written `p -> e`"},
+                         {"match x { 1 or 2 => 3 }", "a clause is written `p -> e`"},
+                         {"match x { n when n > 1 => n }", "a clause is written `p -> e`"},
+                         {"receive { n -> n | after 10 => 0 }", "a clause is written `p -> e`"},
+                         {"match x { 1 = 2 }", undefined},
+                         {"match x { 1 = > 2 }", undefined},
+                         {"match x { n when n > 1 = n }", undefined}]].
+
+%% report §11.5, §2.5: a name, a type name or a literal straight after the
+%% closing quote of a string, a quote meant as the string's own, has the
+%% help that writes that quote, after an interpolation, in a hole and in a
+%% pattern too; one a space stands before has the help of a call, and so
+%% has one after a raw string, whose backtick no escape writes; a clause
+%% without its `|` and an `end` keep their own
+an_operand_after_a_closing_quote_test() ->
+    Ended = fun(Quote) ->
+                "the string ends at the quote before it; a `" ++ Quote ++ "` in the string is"
+                    " written `\\" ++ Quote ++ "`"
+            end,
+    Call = "a call is written `f(x)`, and statements are separated by `;`",
+    [?assertEqual({Text, Help}, {Text, element(2, expression_refusal_and_help(Text))})
+     || {Text, Help} <- [{"\"say \"hi\" too\"", Ended("\"")}, {"'say 'hi' too'", Ended("'")},
+                         {"\"say \"Hi\" too\"", Ended("\"")}, {"\"say \"1\" too\"", Ended("\"")},
+                         {"f(1 + \"a\"b\"\")", Ended("\"")},
+                         {"\"char \\{c} and \"a\" too\"", Ended("\"")},
+                         {"\"\\{'say 'hi''}\"", Ended("'")},
+                         {"match s { \"a\"b\"\" -> 1 }", Ended("\"")},
+                         {"match s { Some(\"a\"b\"\") -> 1 }", Ended("\"")},
+                         {"match s { [x, \"a\"b\"\"] -> 1 }", Ended("\"")},
+                         {"match s { P(x = \"a\"b\"\") -> 1 }", Ended("\"")},
+                         {"match s { x :: \"a\"b\"\" -> 1 }", Ended("\"")},
+                         {"\"a\" b", Call}, {"`a`b", Call}, {"f(\"a\")b", Call},
+                         {"\"the \"end\" of\"",
+                          "there is no `end`: a `match`, a `receive` and a block end at `}`"},
+                         {"match s { \"a\" b -> 1 }", undefined}]],
+    ?assertMatch("clauses are separated by" ++ _,
+                 element(2, expression_refusal_and_help("match s { 1 -> \"a\"\"b\" -> 2 }"))).
 
 %% report §11.5, §5.2: an `=` after a function call's argument is answered
 %% by the help that an argument is given by its position

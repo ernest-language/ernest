@@ -370,7 +370,7 @@ fn isVisible(char : Char) : Bool = {
 // operator who is to write another reads it.
 fn hostFlaw(host : String) : String =
     match List.find(String.toList(host), fn(char) = !isVisible(char)) {
-        Some($ ) ->
+        Some($\s) ->
             "holds a space"
       | Some(char) ->
             invisible(char)

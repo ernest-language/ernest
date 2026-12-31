@@ -180,7 +180,7 @@ fn Stack.compare(a : Stack, b : Stack) : Order = Equal
 
 ;; the character after a `$' opens and closes nothing, whichever it is,
 ;; and what follows the literal is code (report §2.5)
-(dolist (literal '("$\"" "$'" "$`" "$(" "$)" "$[" "$]" "${" "$}" "$/" "$ " "$$"
+(dolist (literal '("$\"" "$'" "$`" "$(" "$)" "$[" "$]" "${" "$}" "$/" "$\\s" "$$"
                    "$<" "$\\\\" "$\\\"" "$\\'" "$\\n" "$\\u{1b}"))
   (ernest-test-want (concat "the state after " literal)
                     (ernest-color-state (concat "let x = f(" literal ", 1)")) '(0 nil nil))

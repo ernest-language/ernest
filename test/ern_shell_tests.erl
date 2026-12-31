@@ -1689,7 +1689,7 @@ prompt_shows_as_io_show() ->
                     "type Msg = Ping", "let a : Address(Msg) = self()",
                     "let none : Option(Int) = None", "let empty : List(Int) = []",
                     "let either : Either(String, Int) = Left(\"e\")"],
-    Values = ["42", "-7", "1.5", "-0.0", "1.0e100", "true", "$a", "$\\n", "$ ", "$'",
+    Values = ["42", "-7", "1.5", "-0.0", "1.0e100", "true", "$a", "$\\n", "$\\s", "$'",
               "\"a\\\"b\\n\"", "<<1, 2, 255>>", "#(1, \"a\", $c)", "[1, 2, 3]", "empty",
               "Set.fromList([3, 1, 2])", "Map.fromList([#(1, \"a\"), #(2, \"b\")])", "Some(1)",
               "none", "either", "Circle(3)", "Rect(width = 2, height = 3)", "Dot",

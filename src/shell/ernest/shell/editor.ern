@@ -199,7 +199,7 @@ export fn typedChar(editing : Editing, event : Terminal.Event) : Option(Char) =
 // them: none below a space, which it binds or passes over, and not
 // `Backspace`'s, DEL; every other, U+0080 to U+009F among them.
 fn isInserted(char : Char) : Bool =
-    char >= $  && char != $\u{7f}
+    char >= $\s && char != $\u{7f}
 
 /// Report §11.2: what a run of characters that came together does, each
 /// one that `typedChar` gave for `editing`: the run is put in as `typed`
@@ -267,7 +267,7 @@ fn isApart(last : String, chars : List(Char), next : String) : Bool =
 fn sequence(editing : Editing, before : Previous, begun : String, event : Terminal.Event) : Edit =
     match event {
         Terminal.Key(char) ->
-            if char >= $  && char <= $? then
+            if char >= $\s && char <= $? then
                 Edited(Editing(..editing,
                                pending = Sequence(begun <> Char.toString(char)),
                                previous = before))
@@ -348,7 +348,7 @@ fn character(editing : Editing, before : Previous, char : Char) : Edit = {
       // report §11.2: the reader shows the bracket it closes
       | $) or $] or $} -> Matching(insert(editing, Char.toString(char)))
       // every other control character is not bound and does nothing
-      | _ -> if char < $  then Edited(editing) else Edited(insert(editing, Char.toString(char)))
+      | _ -> if char < $\s then Edited(editing) else Edited(insert(editing, Char.toString(char)))
     }
 }
 
@@ -541,7 +541,7 @@ fn searching(editing : Editing, search : Search, event : Terminal.Event) : Edit 
       | Terminal.Key($\u{8}) or Terminal.Key($\u{7f}) ->
             Edited(shorten(editing, search))
       | Terminal.Key(char) ->
-            if char < $  then edit(stop(editing), event) else Edited(narrow(editing, search, char))
+            if char < $\s then edit(stop(editing), event) else Edited(narrow(editing, search, char))
       | _ ->
             edit(stop(editing), event)
     }
@@ -1706,7 +1706,7 @@ fn listedKeys() : List(Key) =
 // §12.1, the editor's `sequence`).
 fn tried() : List(List(Terminal.Event)) = {
     let ascii = List.filterMap(List.range(0, 127), Char.fromCodePoint);
-    let controls = List.filter(ascii, fn(char) = char < $  || char == $\u{7f});
+    let controls = List.filter(ascii, fn(char) = char < $\s || char == $\u{7f});
     let unbegun = List.filter(ascii, fn(char) = char != $[ && char != $O);
     let finals = List.filter(ascii, fn(char) = char >= $@ && char <= $~);
     let endings =

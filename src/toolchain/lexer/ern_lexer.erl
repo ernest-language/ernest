@@ -4,28 +4,33 @@
 %% columns in code points, then where it ends and where the token before it
 %% ended.
 %%
-%% Tokens: {int | float | char | string | bool | ident | typename | doc |
-%% module_doc, Position, Value} and {Symbol, Position} for reserved words,
-%% operators, and delimiters. A doc token holds a `///` block's lines, a
-%% module_doc token a `//!` block's, each line with where its `///` or
-%% `//!` stands (report §2.2); doc_text/1 joins them. With `comments`, an
-%% ordinary comment is a token {comment, Position, Text} too, one among a
-%% doc block's lines after the block's token (tokenize/2).
+%% Tokens: {int | float | bool | ident | typename | doc | module_doc,
+%% Position, Value}, {char | string, Position, Value, Opened} and {Symbol,
+%% Position} for reserved words, operators, and delimiters. A doc token
+%% holds a `///` block's lines, a module_doc token a `//!` block's, each
+%% line with where its `///` or `//!` stands (report §2.2); doc_text/1
+%% joins them. With `comments`, an ordinary comment is a token {comment,
+%% Position, Text} too, one among a doc block's lines after the block's
+%% token (tokenize/2).
 %%
 %% A string between quotes, `"foo"` or `'foo'`, that holds a hole is
-%% {interpolation, Position, Parts} (report §2.5): its text runs, each a
-%% binary that is not empty, and its holes, each {hole, Position, Tokens},
-%% the tokens of the expression it holds at their own columns, as they are
-%% lexed outside a string, and the `}` that ends it, last. One without a
-%% hole is a `string` token, and so is a raw string; no token says which
-%% quote its source wrote.
+%% {interpolation, Position, Parts, Opened} (report §2.5): its text runs,
+%% each a binary that is not empty, and its holes, each {hole, Position,
+%% Tokens}, the tokens of the expression it holds at their own columns, as
+%% they are lexed outside a string, and the `}` that ends it, last. One
+%% without a hole is a `string` token, and so is a raw string.
+%%
+%% Opened is the quotes of the strings open around a character, the
+%% innermost first, and of a string or an interpolation its own quote, or
+%% a raw string's backtick, before them, by which a help writes a literal
+%% for the place it stands in (report §11.5).
 -module(ern_lexer).
 
 -export([tokenize/1, tokenize/2, doc_text/1, symbol/1, position/1]).
 
 -include_lib("shared/include/ern_diagnostic.hrl").
 
--export_type([position/0, token/0, part/0, doc_line/0]).
+-export_type([position/0, token/0, part/0, opened/0, doc_line/0]).
 
 -type position() :: ern_diagnostic:position().
 %% line, column, the end (exclusive) as line and column, and the end of the
@@ -33,9 +38,9 @@
 -type token() ::
     {int, position(), integer()}
   | {float, position(), float()}
-  | {char, position(), char()}
-  | {string, position(), unicode:unicode_binary()}
-  | {interpolation, position(), [part()]}
+  | {char, position(), char(), opened()}
+  | {string, position(), unicode:unicode_binary(), opened()}
+  | {interpolation, position(), [part()], opened()}
   | {bool, position(), boolean()}
   | {ident, position(), atom()}
   | {typename, position(), atom()}
@@ -49,6 +54,10 @@
 
 %% Report §2.5: an interpolation's text run, or one of its holes.
 -type part() :: unicode:unicode_binary() | {hole, position(), [token()]}.
+
+%% Report §2.5: the quotes of the strings open at a place, the innermost
+%% first.
+-type opened() :: [char()].
 
 %% Report §2.4: the reserved words but `true` and `false`, which
 %% word_token/3 makes tokens of their own; a word read by its position is
@@ -68,10 +77,17 @@
 %% hole the text at hand stands in, or none.
 -record(lexing, {comments, no_new_names, hole = none}).
 
-%% Report §2.5: a hole whose tokens are read: where its `\{` stands, the
-%% quote of the string around it, and how many `{` tokens of its own are
-%% open.
--record(open_hole, {line, column, quote, braces = 0}).
+%% Report §2.5: a hole whose tokens are read: where its `\{` stands; the
+%% quotes of the strings open around it; what ends the text it is read
+%% from, the quote of one of those strings or `line`; and how many `{`
+%% tokens of its own are open.
+-record(open_hole, {line, column, opened, ended_by, braces = 0}).
+
+%% What the end of a hole's text cuts short, which the refusal's help reads
+%% (hole_help/2): a character literal, a string between quotes, a raw
+%% string, or any other token or the space between two; `none` where the
+%% hole ends before its text does.
+-type cut() :: character | string | raw_string | token | none.
 
 -spec tokenize(unicode:chardata()) -> {ok, [token()]} | {error, ern_diagnostic:diagnostic()}.
 tokenize(Source) ->
@@ -126,7 +142,7 @@ refuse_controls([Char | Rest], Line, Column) ->
 refused(Line, Column, Kind, Char) ->
     error_at(Line, Column, 'control-character', io_lib:format("~ts U+~4.16.0B", [Kind, Char]),
              lists:flatten(["a string or a character literal writes it `",
-                            ern_literal:escape(Char, none), "`"])).
+                            ern_literal:escape(Char, []), "`"])).
 
 refused_kind(Char) when Char < 16#A0 -> "control character";
 refused_kind(16#2028) -> "line separator";
@@ -143,12 +159,12 @@ refused_kind(_) -> "bidirectional control".
 lex([], Line, Column, PreviousEnd, Acc, #lexing{hole = none}) ->
     {lists:reverse([{eof, {Line, Column, {Line, Column}, PreviousEnd}} | Acc]), [], Column};
 lex([], _Line, _Column, _PreviousEnd, _Acc, #lexing{hole = Hole}) ->
-    malformed_hole(Hole);
+    malformed_hole(token, Hole);
 lex([$} | Rest], Line, Column, PreviousEnd, Acc,
     #lexing{hole = #open_hole{braces = 0} = Hole}) ->
     %% report §2.5: a hole ends at the first `}` that closes no `{` of its
     %% own, and one that holds no expression is an error
-    Acc =/= [] orelse malformed_hole(Hole),
+    Acc =/= [] orelse malformed_hole(none, Hole),
     EndColumn = Column + 1,
     {lists:reverse([{'}', {Line, Column, {Line, EndColumn}, PreviousEnd}} | Acc]), Rest,
      EndColumn};
@@ -177,23 +193,27 @@ lex([Char | _] = Input, Line, Column, PreviousEnd, Acc, Lexing)
         [{Kind, {Line, Column, {Line, EndColumn}, PreviousEnd}, Value} | Acc], Lexing);
 lex([Quote | Rest], Line, Column, PreviousEnd, Acc, Lexing) when Quote =:= $"; Quote =:= $' ->
     {Body, After} = string_end(Rest, Quote, []),
-    After =/= [] orelse cut_short(Lexing),
+    %% a hole of the string's own that is cut short is refused before the
+    %% hole the string stands in
     {Parts, BodyEnd} = string_body(Body, After, Quote, Line, Column + 1, [], [], Lexing),
+    After =/= [] orelse cut_short(string, Lexing),
     Rest1 = after_string(After, Line, Column, BodyEnd),
     EndColumn = BodyEnd + 1,
     Position = {Line, Column, {Line, EndColumn}, PreviousEnd},
-    lex(Rest1, Line, EndColumn, {Line, EndColumn}, [quoted(Position, Parts) | Acc], Lexing);
+    lex(Rest1, Line, EndColumn, {Line, EndColumn},
+        [quoted(Position, Parts, [Quote | around(Lexing)]) | Acc], Lexing);
 lex([$` | Rest], Line, Column, PreviousEnd, Acc, Lexing) ->
     %% report §2.5: a raw string, no escapes, may span lines
     {Chars, Rest1, EndLine, EndColumn} = raw_body(Rest, Line, Column + 1, Line, Column, [], Lexing),
     lex(Rest1, EndLine, EndColumn, {EndLine, EndColumn},
         [{string, {Line, Column, {EndLine, EndColumn}, PreviousEnd},
-          unicode:characters_to_binary(Chars)} | Acc], Lexing);
+          unicode:characters_to_binary(Chars), [$` | around(Lexing)]} | Acc], Lexing);
 lex([$$ | Rest], Line, Column, PreviousEnd, Acc, Lexing) ->
     {Char, Rest1, EndColumn} = char_body(Rest, Line, Column, Lexing),
     refuse_word_after_character(Rest1, Line, EndColumn),
     lex(Rest1, Line, EndColumn, {Line, EndColumn},
-        [{char, {Line, Column, {Line, EndColumn}, PreviousEnd}, Char} | Acc], Lexing);
+        [{char, {Line, Column, {Line, EndColumn}, PreviousEnd}, Char, around(Lexing)} | Acc],
+        Lexing);
 lex([Char | _] = Input, Line, Column, PreviousEnd, Acc, Lexing)
   when Char >= $a, Char =< $z; Char =:= $_ ->
     {Name, Rest} = word(Input, Line, Column),
@@ -231,10 +251,14 @@ braces_counted(_Symbol, Lexing) ->
     Lexing.
 
 %% Report §11.5: the help of the character Input begins with, which begins
-%% no token: a `#` before a `{` writes a map as another language does, and
-%% a `\` in a hole was meant as text, which a raw string takes.
+%% no token: a `#` before a `{` writes a map as another language does; a
+%% `\` in a hole before a quote was meant as a string's quote; and one
+%% before anything else as text, which a raw string takes.
 illegal_help([$#, ${ | _], _Lexing) ->
     "a map is made by `Map.fromList([#(k, v)])`";
+illegal_help([$\\, Quote | _], #lexing{hole = #open_hole{} = Hole})
+  when Quote =:= $"; Quote =:= $' ->
+    hole_help(none, Hole);
 illegal_help([$\\ | _], #lexing{hole = #open_hole{}}) ->
     "a raw string, between backticks, takes a backslash as written";
 illegal_help(_Input, _Lexing) ->
@@ -558,13 +582,14 @@ after_string([_Quote | Rest], _Line, _Column, _BodyEnd) ->
 string_body([], _After, _Quote, _Line, Column, Chars, Parts, _Lexing) ->
     {lists:reverse(with_text(Chars, Parts)), Column};
 string_body([$\\, ${ | Rest], After, Quote, Line, Column, Chars, Parts, Lexing) ->
-    {Hole, Rest1, EndColumn} = hole(Rest, Quote, Line, Column, Lexing),
+    {Hole, Rest1, EndColumn} = hole(Rest, After, Quote, Line, Column, Lexing),
     string_body(Rest1, After, Quote, Line, EndColumn, [], [Hole | with_text(Chars, Parts)],
                 Lexing);
-string_body([$\\], After, _Quote, Line, Column, _Chars, _Parts, _Lexing) ->
-    escape(After, Line, Column);
+string_body([$\\], After, _Quote, Line, Column, _Chars, _Parts, Lexing) ->
+    After =/= [] orelse cut_short(string, Lexing),
+    escape(After, Line, Column, string);
 string_body([$\\ | Rest], After, Quote, Line, Column, Chars, Parts, Lexing) ->
-    {Char, Rest1, Length} = escape(Rest, Line, Column),
+    {Char, Rest1, Length} = escape(Rest, Line, Column, string),
     string_body(Rest1, After, Quote, Line, Column + 1 + Length, [Char | Chars], Parts, Lexing);
 string_body([Char | Rest], After, Quote, Line, Column, Chars, Parts, Lexing) ->
     string_body(Rest, After, Quote, Line, Column + 1, [Char | Chars], Parts, Lexing).
@@ -575,45 +600,72 @@ with_text(Chars, Parts) -> [unicode:characters_to_binary(lists:reverse(Chars)) |
 
 %% Report §2.5: a string between quotes is a `string` token where it holds
 %% no hole, and an `interpolation` where it holds one.
-quoted(Position, []) -> {string, Position, <<>>};
-quoted(Position, [Text]) when is_binary(Text) -> {string, Position, Text};
-quoted(Position, Parts) -> {interpolation, Position, Parts}.
+quoted(Position, [], Opened) -> {string, Position, <<>>, Opened};
+quoted(Position, [Text], Opened) when is_binary(Text) -> {string, Position, Text, Opened};
+quoted(Position, Parts, Opened) -> {interpolation, Position, Parts, Opened}.
+
+%% The quotes of the strings open around the text at hand.
+around(#lexing{hole = none}) -> [];
+around(#lexing{hole = #open_hole{opened = Opened}}) -> Opened.
 
 %% Report §2.5: a hole after its `\{`, which stands at Column in a string
 %% between Quotes: its tokens, read as they are outside a string, from
-%% Input, the string's text after the `\{`; the rest of that text, and the
-%% column after the hole's `}`.
-hole(Input, Quote, Line, Column, Lexing) ->
+%% Input, the string's text after the `\{`, After what follows that text;
+%% the rest of it, and the column after the hole's `}`.
+hole(Input, After, Quote, Line, Column, Lexing) ->
     Start = Column + 2,
-    Open = #open_hole{line = Line, column = Column, quote = Quote},
+    Open = #open_hole{line = Line, column = Column, opened = [Quote | around(Lexing)],
+                      ended_by = ended_by(After, Lexing)},
     {Tokens, Rest, EndColumn} =
         lex(Input, Line, Start, {Line, Start}, [], Lexing#lexing{hole = Open}),
     {{hole, {Line, Column, {Line, EndColumn}, {Line, Column}}, Tokens}, Rest, EndColumn}.
 
+%% What ends the text of a string, After what follows it: where nothing
+%% does, the end of the text around its hole, or the input's, which ends
+%% the line.
+ended_by([], #lexing{hole = #open_hole{ended_by = EndedBy}}) -> EndedBy;
+ended_by([Quote | _], _Lexing) when Quote =:= $"; Quote =:= $' -> Quote;
+ended_by(_After, _Lexing) -> line.
+
 %% Report §2.5: a hole that holds no expression, or that the string's end
 %% or the line's meets before its `}`, a token of its own cut short there
-%% among them, refused at its `\{`. More input finishes none. Report §11.5:
-%% the help writes a string in the hole by the quote around it.
--spec malformed_hole(#open_hole{}) -> no_return().
-malformed_hole(#open_hole{line = Line, column = Column, quote = Quote}) ->
+%% among them, refused at its `\{` with the help of what is cut
+%% (hole_help/2). More input finishes none.
+-spec malformed_hole(cut(), #open_hole{}) -> no_return().
+malformed_hole(Cut, #open_hole{line = Line, column = Column} = Hole) ->
+    error_at(Line, Column, 'malformed-hole', "`\\{` needs an expression followed by `}`",
+             hole_help(Cut, Hole)).
+
+%% Report §11.5: the help of a hole that is refused. No raw string holds
+%% the quote that ends the text, and where both quotes are open around the
+%% hole none is left for a string in it, so its value is bound outside it.
+-spec hole_help(cut(), #open_hole{}) -> string().
+hole_help(Cut, #open_hole{ended_by = line}) when Cut =/= none ->
+    "a hole stands on one line; bind its value with a `let` first";
+hole_help(character, #open_hole{ended_by = Quote}) ->
+    "the quote is written `$\\" ++ [Quote] ++ "` in a hole";
+hole_help(string, #open_hole{ended_by = Quote}) ->
+    "the quote is written `\\" ++ [Quote] ++ "` in a hole";
+hole_help(Cut, #open_hole{opened = Opened}) when Cut =:= raw_string; length(Opened) =:= 2 ->
+    "bind the hole's value with a `let` first";
+hole_help(_Cut, #open_hole{opened = [Quote]}) ->
     {Around, Within} = case Quote of
                            $" -> {"`\"...\"`", "`'...'`"};
                            $' -> {"`'...'`", "`\"...\"`"}
                        end,
-    error_at(Line, Column, 'malformed-hole', "`\\{` needs an expression followed by `}`",
-             "a string in a hole takes the other quote, " ++ Within ++ " in " ++ Around
-             ++ "; a raw string takes `\\{` as written").
+    "a string in a hole takes the other quote, " ++ Within ++ " in " ++ Around
+        ++ "; a raw string takes `\\{` as written".
 
 %% Report §2.5: a token that the end of the text cuts short. In a hole the
 %% text is the string's around it, so the hole has no `}`; outside one the
 %% token's own refusal follows.
-cut_short(#lexing{hole = none}) -> ok;
-cut_short(#lexing{hole = Hole}) -> malformed_hole(Hole).
+cut_short(_Cut, #lexing{hole = none}) -> ok;
+cut_short(Cut, #lexing{hole = Hole}) -> malformed_hole(Cut, Hole).
 
 %% Report §2.5: everything up to the next backtick, a line break being a
 %% line feed and a carriage return before it dropped.
 raw_body([], _Line, _Column, StartLine, StartColumn, _Acc, Lexing) ->
-    cut_short(Lexing),
+    cut_short(raw_string, Lexing),
     unfinished_at(StartLine, StartColumn, 'unclosed-delimiter', "the raw string never closes");
 raw_body([$` | Rest], Line, Column, _StartLine, _StartColumn, Acc, _Lexing) ->
     {lists:reverse(Acc), Rest, Line, Column + 1};
@@ -626,17 +678,22 @@ raw_body([Char | Rest], Line, Column, StartLine, StartColumn, Acc, Lexing) ->
 
 %% Report §2.5: a character literal after its `$`, which stands at Column:
 %% the code point, the rest, and the column after the literal. It holds one
-%% character or escape and has no closing quote, so a space or a quote after
-%% the `$` is the character; more input finishes no `$` that has none.
+%% character or escape and has no closing quote, so a quote after the `$`
+%% is the character; whitespace is none, a space having an escape of a
+%% character literal's own, and more input finishes no `$` that has none.
+char_body([$\\, $s | Rest], _Line, Column, _Lexing) ->
+    {$\s, Rest, Column + 3};
 char_body([$\\ | Rest], Line, Column, Lexing) ->
-    Rest =/= [] orelse cut_short(Lexing),
-    {Char, Rest1, Length} = escape(Rest, Line, Column + 1),
+    Rest =/= [] orelse cut_short(character, Lexing),
+    {Char, Rest1, Length} = escape(Rest, Line, Column + 1, character),
     {Char, Rest1, Column + 2 + Length};
-char_body([Char | Rest], _Line, Column, _Lexing) when Char =/= $\n, Char =/= $\r ->
+char_body([Char | Rest], _Line, Column, _Lexing)
+  when Char =/= $\s, Char =/= $\t, Char =/= $\n, Char =/= $\r ->
     {Char, Rest, Column + 2};
-char_body(_, Line, Column, Lexing) ->
-    cut_short(Lexing),
-    error_at(Line, Column, 'empty-character', "`$` needs a character after it").
+char_body(After, Line, Column, Lexing) ->
+    After =/= [] orelse cut_short(character, Lexing),
+    error_at(Line, Column, 'empty-character', "`$` needs a character after it",
+             "a space is written `$\\s`, a tab `$\\t` and a line feed `$\\n`").
 
 %% Report §2.5: nothing word-like directly after a character literal, so
 %% that `$ab` is not read as `$a` and `b`.
@@ -650,14 +707,15 @@ refuse_word_after_character([], _, _) ->
     ok.
 
 %% After the backslash: the code point, the rest, and the characters the
-%% escape took after the backslash.
-escape([$' | Rest], _Line, _Column) -> {$', Rest, 1};
-escape([$" | Rest], _Line, _Column) -> {$", Rest, 1};
-escape([$\\ | Rest], _Line, _Column) -> {$\\, Rest, 1};
-escape([$n | Rest], _Line, _Column) -> {$\n, Rest, 1};
-escape([$r | Rest], _Line, _Column) -> {$\r, Rest, 1};
-escape([$t | Rest], _Line, _Column) -> {$\t, Rest, 1};
-escape([$u, ${ | Rest], Line, Column) ->
+%% escape took after the backslash. Literal says which literal it stands in,
+%% for an unknown escape's help.
+escape([$' | Rest], _Line, _Column, _Literal) -> {$', Rest, 1};
+escape([$" | Rest], _Line, _Column, _Literal) -> {$", Rest, 1};
+escape([$\\ | Rest], _Line, _Column, _Literal) -> {$\\, Rest, 1};
+escape([$n | Rest], _Line, _Column, _Literal) -> {$\n, Rest, 1};
+escape([$r | Rest], _Line, _Column, _Literal) -> {$\r, Rest, 1};
+escape([$t | Rest], _Line, _Column, _Literal) -> {$\t, Rest, 1};
+escape([$u, ${ | Rest], Line, Column, _Literal) ->
     {Hex, Rest1} = lists:splitwith(fun is_hex/1, Rest),
     case {Hex, Rest1} of
         {[], _} -> error_at(Line, Column, 'malformed-unicode-escape',
@@ -674,20 +732,27 @@ escape([$u, ${ | Rest], Line, Column) ->
         _ -> error_at(Line, Column, 'malformed-unicode-escape',
                       "`\\u{` needs one to six hexadecimal digits followed by `}`")
     end;
-escape([Char | _], Line, Column) when Char =:= $\n; Char =:= $\r ->
+escape([Char | _], Line, Column, _Literal) when Char =:= $\n; Char =:= $\r ->
     error_at(Line, Column, 'line-break-in-literal', "a line break cannot follow `\\`", "use `\\n`");
-escape([$( | _], Line, Column) ->
-    %% report §11.5, §2.5: Swift's interpolation
-    error_at(Line, Column, 'unknown-escape', "unknown escape `\\(`", "a hole is written `\\{...}`");
-escape([Char | _], Line, Column) ->
-    %% report §2.5: the help lists the escapes, and the one that writes any
-    %% code point, and names the raw string, which takes a backslash as written
+escape([Char | _], Line, Column, Literal) ->
     error_at(Line, Column, 'unknown-escape', io_lib:format("unknown escape `\\~ts`", [[Char]]),
-             "the escapes are `\\'`, `\\\"`, `\\\\`, `\\n`, `\\r`, `\\t` and `\\u{...}`, which"
-             " writes any code point, a bell as `\\u{7}`; a raw string, between backticks,"
-             " takes a backslash as written");
-escape([], Line, Column) ->
+             unknown_escape_help(Char, Literal));
+escape([], Line, Column, _Literal) ->
     error_at(Line, Column, 'unclosed-delimiter', "the input ends inside an escape").
+
+%% Report §11.5, §2.5: the help of the unknown escape of Char lists the
+%% escapes of the literal it stands in, and the one that writes any code
+%% point, and in a string names the raw string, which takes a backslash as
+%% written; a string's `\(` is Swift's interpolation.
+unknown_escape_help($(, string) ->
+    "a hole is written `\\{...}`";
+unknown_escape_help(_Char, string) ->
+    "the escapes are `\\'`, `\\\"`, `\\\\`, `\\n`, `\\r`, `\\t` and `\\u{...}`, which"
+    " writes any code point, a bell as `\\u{7}`; a raw string, between backticks,"
+    " takes a backslash as written";
+unknown_escape_help(_Char, character) ->
+    "the escapes are `\\'`, `\\\"`, `\\\\`, `\\n`, `\\r`, `\\t`, `\\s` and `\\u{...}`, which"
+    " writes any code point, a bell as `\\u{7}`".
 
 %%
 %% Words: identifiers, type names, reserved words, bool literals, wildcard.
@@ -733,9 +798,8 @@ symbol_at(Input, [Text | Texts]) ->
         false -> symbol_at(Input, Texts)
     end.
 
-%% A token is {Symbol, Position} or {Symbol, Position, Value}, a shape
-%% that is the lexer's own, its symbol its kind or the reserved word or
-%% the symbol it is.
+%% A token is a tuple whose shape is the lexer's own, its symbol first, its
+%% kind or the reserved word or the symbol it is, and then its position.
 -spec symbol(token()) -> atom().
 symbol(Token) -> element(1, Token).
 

@@ -1311,7 +1311,7 @@ fn isBlank(line : String) : Bool =
     List.all(String.toList(line), isSpaceOrTab)
 
 fn isSpaceOrTab(char : Char) : Bool =
-    char == $  || char == $\t
+    char == $\s || char == $\t
 
 // A line's structure is read by code point, as CommonMark 0.31 reads it,
 // and not by grapheme, of which a space and a combining mark after it are
@@ -2987,7 +2987,7 @@ fn partedPiece(piece : Piece) : List(#(Bool, Piece)) =
     else
         List.map(parted(String.toList(piece.text), [], []),
                  fn(chars) =
-                     #(List.contains(chars, $ ), Piece(..piece, text = String.fromList(chars))))
+                     #(List.contains(chars, $\s), Piece(..piece, text = String.fromList(chars))))
 
 // The characters in runs of spaces and runs of other characters,
 // alternately, in order.
@@ -2997,7 +2997,7 @@ fn parted(chars : List(Char), current : List(Char), acc : List(List(Char))) : Li
             List.reverse(if current == [] then acc else List.reverse(current) :: acc)
       | char :: rest ->
             match current {
-                previous :: _ when (previous == $ ) != (char == $ ) ->
+                previous :: _ when (previous == $\s) != (char == $\s) ->
                     parted(rest, [char], List.reverse(current) :: acc)
               | _ ->
                     parted(rest, char :: current, acc)

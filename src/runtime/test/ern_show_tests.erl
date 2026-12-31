@@ -106,17 +106,17 @@ show_format_test() ->
                  ern_show:show(string, <<16#FEFF/utf8, 16#FEFF/utf8, "{}">>)).
 
 %% report Appendix E.1, §2.5: a character is written after a `$`, a
-%% letter, a space and each quote as itself, a backslash and the three
+%% letter and each quote as itself, a space, a backslash and the three
 %% named controls by their escapes, and another control as `\u{...}`; the
 %% lexer reads each back as the one character it was
 character_shown_test() ->
     [begin
          ?assertEqual(Written, ern_show:show(char, Char)),
-         ?assertMatch({Char, {ok, [{char, _, Char}, {eof, _}]}},
+         ?assertMatch({Char, {ok, [{char, _, Char, []}, {eof, _}]}},
                       {Char, ern_lexer:tokenize(Written)})
      end || {Char, Written} <- [{$a, <<"$a">>}, {$7, <<"$7">>}, {$_, <<"$_">>}, {$$, <<"$$">>},
                                 {$', <<"$'">>}, {$", <<"$\"">>}, {$`, <<"$`">>},
-                                {$\s, <<"$ ">>}, {$\\, <<"$\\\\">>}, {$\n, <<"$\\n">>},
+                                {$\s, <<"$\\s">>}, {$\\, <<"$\\\\">>}, {$\n, <<"$\\n">>},
                                 {$\t, <<"$\\t">>}, {$\r, <<"$\\r">>},
                                 {16#1B, <<"$\\u{1B}">>}, {16#FEFF, <<"$\\u{FEFF}">>},
                                 {16#E9, <<"$\x{e9}"/utf8>>}, {16#1F600, <<"$\x{1F600}"/utf8>>}]].

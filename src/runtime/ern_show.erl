@@ -219,7 +219,7 @@ controls(Text, Keep) ->
 
 control($\n, lines) -> "\n";
 control($\\, _) -> "\\";
-control(Char, _) -> ern_literal:escape(Char, none).
+control(Char, _) -> ern_literal:escape(Char, []).
 
 join(Parts) -> lists:join(", ", Parts).
 

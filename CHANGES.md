@@ -59,7 +59,9 @@ What changed:
 - An integer literal that is the cause of an `Int` against a `Float` named in the help, wherever in the definition it stands, alone or in a tuple. For `List.foldLeft(items, 0, fn(sum, item) = sum + item.price)` it is ``help: `0` fixes the type as Int: write `0.0` ``, where there was no help, or `Int.toFloat(...)`, which mended nothing. It is named only where no `Float` then stands where the definition needs an `Int`: §11.5.
 - A doc example's expected value going on over the `//` lines after `// => v`, each joined to it by one space, or beginning on the line after a `// =>`. Such an example was compiled and not run, so a wrong value passed unseen: §11.2.
 - An unknown `List.head`, `List.first` or `List.tail` helped with ``help: `x :: rest` in a `match` takes the first element from the rest, and `List.get(xs, 0)` answers the first alone, or `None` ``. It had no help: §11.5.
-- A string of one character where a `Char` is expected helped with ``a character is written `$7` ``, inside a list, a tuple, a constructor or a pattern too: §11.5.
+- A string of one character where a `Char` is expected helped with ``a character is written `$7` ``, inside a list, a tuple, a constructor, a pattern or a lambda too, and on either side of an operator: §11.5.
+- An `=>` in a clause helped with ``a clause is written `p -> e` ``. It had no help: §11.5.
+- A name or a literal straight after a string's closing quote, as in `"say "hi" too"`, helped with ``the string ends at the quote before it; a `"` in the string is written `\"` ``. It was told how a call is written: §11.5.
 - `Tab` and `Shift-Tab` in the shell reading an unfinished hole as they read an input outside a string: §11.2.
 - A peer that asks a shell's node for a function answered from the latest version in which the bindings that the function reads have their values. After a `:reload` that faulted it was refused with `NotLoaded`, though an older version held the function and the value: §11.2.
 - A list whose rows each leave a type open, as `None` and `[]` do, checked in time that grows with the rows, 10,000 in 0.07 s, where it took 3.5 s: §3.3.

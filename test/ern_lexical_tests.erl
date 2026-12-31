@@ -68,15 +68,15 @@ derived_tokens() ->
 
 %% Whether a text derived from a rule of Kind lexed as the prose says: one
 %% token of Kind where nothing in it is refused, and an error where it is.
-lexed_as(Kind, Text, false, {ok, [{Kind, _, _} = Token, {eof, _}]}) ->
-    holes_as_outside(Token, Text);
+lexed_as(Kind, Text, false, {ok, [Token, {eof, _}]}) ->
+    element(1, Token) =:= Kind andalso holes_as_outside(Token, Text);
 lexed_as(_Kind, _Text, IsRefused, Outcome) ->
     IsRefused andalso element(1, Outcome) =:= error.
 
 %% Report §2.5: whether each hole of an interpolation of the text Text, one
 %% line, holds the tokens that the hole's text has outside a string, before
 %% its `}`, and so in a hole of a hole.
-holes_as_outside({interpolation, _, Parts}, Text) ->
+holes_as_outside({interpolation, _, Parts, _}, Text) ->
     lists:all(fun({hole, {1, Column, {1, EndColumn}, _}, Tokens}) ->
                       Held = lists:sublist(Text, Column + 2, EndColumn - Column - 3),
                       {ok, Outside} = ern_lexer:tokenize(Held),
@@ -91,14 +91,17 @@ holes_as_outside({interpolation, _, Parts}, Text) ->
 holes_as_outside(_Token, _Text) ->
     true.
 
-%% Tokens without their positions, those of a hole among them.
+%% Tokens without their positions and the quotes open around them, those
+%% of a hole among them.
 bare(Tokens) ->
     [case Token of
-         {interpolation, _, Parts} ->
+         {interpolation, _, Parts, _} ->
              {interpolation, [case Part of
                                   {hole, _, Held} -> {hole, bare(Held)};
                                   _ -> Part
                               end || Part <- Parts]};
+         {Kind, _, Value, _} ->
+             {Kind, Value};
          _ ->
              setelement(2, Token, none)
      end || Token <- Tokens].
@@ -174,6 +177,9 @@ derive({terminal, Text}, _, _, Coverage) ->
     {Text, Coverage};
 derive({range, From, To}, _, _, Coverage) ->
     {[From + rand:uniform(To - From + 1) - 1], Coverage};
+derive({nonterminal, character}, char, #{opened := Opened}, Coverage) ->
+    %% report §2.5: a space and a tab are no character after a `$`
+    {[drawn([$\\, $\n, $\r, $\s, $\t | Opened])], Coverage};
 derive({nonterminal, character}, _, #{opened := Opened}, Coverage) ->
     {[drawn([$\\, $\n, $\r | Opened])], Coverage};
 derive({sequence, [{terminal, [Quote]} | _] = Items}, Rule, #{opened := Opened} = Context,

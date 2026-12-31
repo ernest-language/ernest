@@ -189,6 +189,7 @@ $ ern build example.ern
 example.ern:1:28: [empty-character] `$` needs a character after it
 1 | export fn blank() : Char = $
   |                            ^
+  | = help: a space is written `$\s`, a tab `$\t` and a line feed `$\n`
 ```
 
 ### `letter-after-character`: A letter directly after a character literal (§2.5)

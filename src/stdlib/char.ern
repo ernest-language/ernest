@@ -190,7 +190,7 @@ export foreign fn isSymbol(char : Char) : Bool =
 /// ### Examples
 ///
 /// ```ernest
-/// #(Char.isSeparator($ ), Char.isSeparator($\u{3000}), Char.isSeparator($\n))
+/// #(Char.isSeparator($\s), Char.isSeparator($\u{3000}), Char.isSeparator($\n))
 /// // => #(true, true, false)
 /// ```
 ///

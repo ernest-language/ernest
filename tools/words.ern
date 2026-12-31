@@ -421,7 +421,7 @@ fn commentOf(line : String) : Option(String) = {
         let #(_, rest) = List.splitWhile(String.toList(trimmed), fn(char) = char == mark);
         let rest = if String.startsWith(trimmed, "//!") then List.drop(rest, 1) else rest;
         match rest {
-            $  :: text -> String.fromList(text)
+            $\s :: text -> String.fromList(text)
           | $\t :: text -> String.fromList(text)
           | text -> String.fromList(text)
         }

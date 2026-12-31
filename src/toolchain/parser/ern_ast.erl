@@ -2,8 +2,8 @@
 %% not: a node's span; a declaration's doc block; every node in
 %% pre-order; what a pattern binds; the type variables a declaration's
 %% signature names; the unqualified names free in an expression; an
-%% expression as a help writes it, and a type as a help or a module's page
-%% writes it; the words that refuse a mark where none is written; and the
+%% expression and a literal as a help writes them, and a type as a help or
+%% a module's page writes it; the words that refuse a mark where none is written; and the
 %% help of another language's word. The parser, the formatter, the
 %% checker, the reply check, the exhaustiveness check and the emitter each
 %% use them rather than a copy of their own, since copies of one rule
@@ -11,7 +11,8 @@
 -module(ern_ast).
 
 -export([span/1, doc/1, with_doc_lines/2, walk/3, pattern_binders/1, pattern_bindings/1,
-         free_names/2, free_uses/2, help_text/1, type_text/2, mark_refusal/2, word_help/1]).
+         free_names/2, free_uses/2, help_text/1, literal_text/3, type_text/2, mark_refusal/2,
+         word_help/1]).
 
 -include_lib("parser/include/ern_ast.hrl").
 
@@ -188,16 +189,8 @@ unsigned_text(#e_constructor{written = Written, name = Name, base = undefined, a
     ern_namespace:text(Written ++ [Name]);
 unsigned_text(#e_list{elements = []}) ->
     "[]";
-unsigned_text(#e_literal{kind = int, value = Value}) ->
-    integer_to_list(Value);
-unsigned_text(#e_literal{kind = float, value = Value}) ->
-    ern_literal:float_text(Value);
-unsigned_text(#e_literal{kind = bool, value = Value}) ->
-    atom_to_list(Value);
-unsigned_text(#e_literal{kind = char, value = Value}) ->
-    unicode:characters_to_list(ern_literal:char_text(Value));
-unsigned_text(#e_literal{kind = string, value = Value}) ->
-    unicode:characters_to_list(ern_literal:string_text(Value));
+unsigned_text(#e_literal{kind = Kind, value = Value, around = Around}) ->
+    literal_text(Kind, Value, Around);
 unsigned_text(Expr) ->
     selected_text(Expr).
 
@@ -210,6 +203,21 @@ selected_text(#e_selection{expr = Expr, field = Field}) ->
     end;
 selected_text(_) ->
     "...".
+
+%% Report §11.5: a literal as its value is written (Appendix E.1), a string
+%% or a character in a hole for its place there, Around the quotes of the
+%% strings open around it (§2.5).
+-spec literal_text(int | float | bool | char | string, term(), [char()]) -> string().
+literal_text(int, Value, _) ->
+    integer_to_list(Value);
+literal_text(float, Value, _) ->
+    ern_literal:float_text(Value);
+literal_text(bool, Value, _) ->
+    atom_to_list(Value);
+literal_text(char, Value, Around) ->
+    unicode:characters_to_list(ern_literal:char_text(Value, Around));
+literal_text(string, Value, Around) ->
+    unicode:characters_to_list(ern_literal:string_text(Value, Around)).
 
 %% Report §11.5, §11.4: a type as the source writes it, each name under the
 %% namespace Shown says: `written`, the source's, as a help writes it, or

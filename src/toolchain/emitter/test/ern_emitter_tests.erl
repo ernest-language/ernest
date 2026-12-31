@@ -1585,7 +1585,7 @@ either_quote_test() ->
         "fn kind(text : String) : Int =\n"
         "    match text { 'it\\'s' -> 1 | \"say \\\"hi\\\"\" -> 2 | _ -> 0 }\n"
         "fn named(char : Char) : String =\n"
-        "    match char { $  -> 'space' | $' -> 'quote' | $\" -> 'double' | _ -> 'other' }\n"
+        "    match char { $\\s -> 'space' | $' -> 'quote' | $\" -> 'double' | _ -> 'other' }\n"
         "export fn main() : Unit = {\n"
         "    Io.println(Io.show(#(band(6, 3), kind(\"it's\"), kind('say \"hi\"'), kind('no'))));\n"
         "    Io.println(Io.show(#('a' == \"a\", List.map(String.toList(\" '\\\"a\"), named))))\n"

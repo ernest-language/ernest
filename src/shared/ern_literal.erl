@@ -14,8 +14,9 @@
 %% its answer and no list of its characters.
 -module(ern_literal).
 
--export([float_text/1, string_text/1, char_text/1, escape/2, escaped/3, is_escaped/1,
-         control_free/1, hex_byte/1, is_in_no_source/1, is_bidirectional_or_separator/1]).
+-export([float_text/1, string_text/1, string_text/2, char_text/1, char_text/2, escape/2, escaped/3,
+         is_escaped/1, control_free/1, hex_byte/1, is_in_no_source/1,
+         is_bidirectional_or_separator/1]).
 
 %% Report Appendix E.9: the shortest digits that read back as the same
 %% value, which float_to_list/2's `short` gives, written plain from 0.0001
@@ -60,20 +61,43 @@ scientific([First | Rest], Point) ->
 
 -spec string_text(unicode:unicode_binary()) -> unicode:unicode_binary().
 string_text(Text) ->
-    <<(escaped(Text, fun(Char) -> escape(Char, $") end, <<$">>))/binary, $">>.
+    string_text(Text, []).
 
-%% Report Appendix E.1: a character after its `$`, a space and each quote
-%% as itself, `$ `, `$'`.
+%% Report §2.5, §11.5: a string as a literal in a hole writes it, Around
+%% the quotes of the strings open around the hole: between the quote that
+%% none of them has, a double one where either is free, and between
+%% backticks, as its source wrote it, where both are open.
+-spec string_text(unicode:unicode_binary(), [char()]) -> unicode:unicode_binary().
+string_text(Text, Around) ->
+    case [$", $'] -- Around of
+        [Quote | _] ->
+            Escape = fun(Char) -> escape(Char, [Quote | Around]) end,
+            <<(escaped(Text, Escape, <<Quote>>))/binary, Quote>>;
+        [] ->
+            <<$`, Text/binary, $`>>
+    end.
+
+%% Report §2.5, Appendix E.1: a character after its `$`, a space as `$\s`
+%% and each quote as itself, `$'`; in a hole, where Around holds the quotes
+%% of the strings open around it, each of those as its escape, `$\"`.
 -spec char_text(char()) -> unicode:chardata().
-char_text(Char) -> [$$, escape(Char, none)].
+char_text(Char) ->
+    char_text(Char, []).
 
-%% Report §2.5: the escapes a literal needs, the quote being the one around
-%% a string, or `none` for a character's literal, which has none, and
-%% outside a literal. Report Appendix E.1, §2.1: a character
-%% every escape escapes (is_escaped/1) is written as `\u{...}`,
-%% `"a\u{FEFF}b"`.
--spec escape(char(), char() | none) -> unicode:chardata().
-escape(Quote, Quote) -> [$\\, Quote];
+-spec char_text(char(), [char()]) -> unicode:chardata().
+char_text($\s, _Around) -> "$\\s";
+char_text(Char, Around) -> [$$, escape(Char, Around)].
+
+%% Report §2.5: the escapes a literal needs, Opened the quotes of the
+%% strings the character stands in, `[]` for none. Report Appendix E.1,
+%% §2.1: a character every escape escapes (is_escaped/1) is written as
+%% `\u{...}`, `"a\u{FEFF}b"`.
+-spec escape(char(), [char()]) -> unicode:chardata().
+escape(Quote, Opened) when Quote =:= $"; Quote =:= $' ->
+    case lists:member(Quote, Opened) of
+        true -> [$\\, Quote];
+        false -> [Quote]
+    end;
 escape($\\, _) -> "\\\\";
 escape($\n, _) -> "\\n";
 escape($\t, _) -> "\\t";

@@ -1024,6 +1024,7 @@ expression_text({in_hole, Opened, {string, Text}}) ->
     Quote = pick_by(Text, [$", $'] -- Opened),
     [Quote, quoted(Text, [Quote | Opened]), Quote];
 expression_text({in_hole, _, {char, $\\}}) -> "$\\\\";
+expression_text({in_hole, _, {char, $\s}}) -> "$\\s";
 expression_text({in_hole, Opened, {char, Char}}) -> [$$, quoted(<<Char>>, Opened)];
 %% report §2.5, Appendix H: between both quotes no interpolation stands,
 %% and the chain it is takes its place
@@ -1329,6 +1330,7 @@ show(Text) when is_binary(Text) ->
     iolist_to_binary([$", quoted(Text, [$\\, $"]), $"]);
 show(Float) when is_float(Float) -> float_text(Float);
 show({char, $\\}) -> <<"$\\\\">>;
+show({char, $\s}) -> <<"$\\s">>;
 show({char, Char}) -> <<$$, Char>>;
 show(true) -> <<"true">>;
 show(false) -> <<"false">>;

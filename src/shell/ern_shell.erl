@@ -1383,7 +1383,7 @@ input_text(#checked{text = Text, origin = Origin, printed_name = PrintedName},
 
 %% A token, or the tokens of an interpolation's holes, an interpolation in
 %% one read the same (report §2.5).
-written_tokens({interpolation, _, Parts}) ->
+written_tokens({interpolation, _, Parts, _}) ->
     [Written || {hole, _, Tokens} <- Parts, Token <- Tokens, Written <- written_tokens(Token)];
 written_tokens(Token) ->
     [Token].
@@ -2122,7 +2122,7 @@ slot(Before) ->
 %% for the cursor at its end: the text of the innermost hole that the input
 %% stops inside, whose string has not closed and so does not lex, and the
 %% whole input where it stops in none. The lexer refuses such a hole at its
-%% `\{`, the outermost first; a hole that its string's end cuts short is
+%% `\{`, the innermost first; a hole that its string's end cuts short is
 %% refused there too, and the text after it, whose last quote closes
 %% nothing, then reads as nothing.
 unfinished_text(Before) ->
@@ -3026,7 +3026,7 @@ escaped(Text) ->
 
 escaped_char(Char) ->
     case ern_literal:is_escaped(Char) of
-        true -> ern_literal:escape(Char, none);
+        true -> ern_literal:escape(Char, []);
         false -> [Char]
     end.
 

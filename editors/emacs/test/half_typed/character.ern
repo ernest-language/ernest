@@ -4,7 +4,7 @@ fn operators() : List(Char) = {
         $+
     let bracket = $(
     let comma = $,
-    let space = $ 
+    let space = $\s
     f($,, $),
       $|)
     let last = $=

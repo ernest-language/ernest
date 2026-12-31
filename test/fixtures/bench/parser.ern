@@ -90,7 +90,7 @@ fn lex(chars : List(Char), index : Int, acc : List(Token)) : Either(LexError, Li
     match chars {
         [] ->
             Right(List.reverse(acc))
-      | $  :: rest ->
+      | $\s :: rest ->
             lex(rest, index + 1, acc)
       | $( :: rest ->
             lex(rest, index + 1, OpenParen :: acc)

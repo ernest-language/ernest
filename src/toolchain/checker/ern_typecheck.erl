@@ -7945,9 +7945,10 @@ check_expr(#e_constructor{} = Expr, Expected, Rule, Origin, Env) ->
               leaf_rule(Rule, Expr, Expected, Type, Env1), Origin)};
 check_expr(#e_lambda{result_type = ResultAnnotation} = Expr, Expected, Rule, Origin, Env) ->
     {Typed, Type, Use, Env1} = lambda(Expr, Env),
+    Written = leaf_rule(Rule, Expr, Expected, Type, Env1),
     Rule1 = case ResultAnnotation of
-                undefined -> discard_helped(Rule, Expected, Type, Env1);
-                _ -> Rule
+                undefined -> discard_helped(Written, Expected, Type, Env1);
+                _ -> Written
             end,
     Env2 = unify_at(ern_ast:span(Expr), Expected, Type, expecting(Type, Origin, Env1), Rule1,
                     receiving_origin(Origin, Use, {Expected, Typed}, Env1#env.type_state)),
@@ -8051,20 +8052,44 @@ equal_float(Value) when Value =:= trunc(Value / 1) ->
 equal_float(_Value) ->
     undefined.
 
-%% Report §11.5: the help of a mismatch that parts at a Char and a String
-%% for Reason, which writes a string literal of one character as the
-%% character, where the node of Rule holds one that a Char is expected of
-%% (character_help/3); undefined for any other.
-literal_help({named, Rule, _Named}, Reason, Env) ->
-    literal_help(Rule, Reason, Env);
-literal_help({annotated, Rule, _Annotated}, Reason, Env) ->
-    literal_help(Rule, Reason, Env);
-literal_help({written, _Rule, Node, Type}, {mismatch, ?CHAR, ?STRING}, Env) ->
+%% Report §11.5: the help of a mismatch whose types differ at a Char and a
+%% String, Differing the type expected there and the one found, which
+%% writes a string literal of one character as the character, where the
+%% node of Rule, or the operand of the String, holds one (character_help/3,
+%% lambda_character_help/1); undefined for any other.
+literal_help({named, Rule, _Named}, Differing, Env) ->
+    literal_help(Rule, Differing, Env);
+literal_help({annotated, Rule, _Annotated}, Differing, Env) ->
+    literal_help(Rule, Differing, Env);
+literal_help({written, _Rule, #e_lambda{} = Lambda, _Type}, {?CHAR, ?STRING}, _Env) ->
+    lambda_character_help(Lambda);
+literal_help({written, _Rule, Node, Type}, {?CHAR, ?STRING}, Env) ->
     character_help(Node, Type, Env);
-literal_help({written, _Rule, Node, Type}, {mismatch, ?STRING, ?CHAR}, Env) ->
+literal_help({written, _Rule, Node, Type}, {?STRING, ?CHAR}, Env) ->
     character_help(Node, Type, Env);
-literal_help(_Rule, _Reason, _Env) ->
+literal_help({operands, _Rule, _Left, {Right, Type}}, {?CHAR, ?STRING}, Env) ->
+    character_help(Right, Type, Env);
+literal_help({operands, _Rule, {Left, Type}, _Right}, {?STRING, ?CHAR}, Env) ->
+    character_help(Left, Type, Env);
+literal_help(_Rule, _Differing, _Env) ->
     undefined.
+
+%% The help that writes the first string literal of one character in a
+%% lambda as the character; undefined where it holds none.
+lambda_character_help(Lambda) ->
+    case lists:sort(ern_ast:walk(fun one_character/2, Lambda, [])) of
+        [{_Span, Char, Around} | _] -> character_written(Char, Around);
+        [] -> undefined
+    end.
+
+one_character(#e_literal{span = Span, kind = string, value = <<Char/utf8>>, around = Around},
+              Acc) ->
+    [{Span, Char, Around} | Acc];
+one_character(#p_literal{span = Span, kind = string, value = <<Char/utf8>>, around = Around},
+              Acc) ->
+    [{Span, Char, Around} | Acc];
+one_character(_Node, Acc) ->
+    Acc.
 
 %% The help that writes a string literal of one character as the character,
 %% where Node, an expression or a pattern, is one and a Char is expected of
@@ -8072,10 +8097,10 @@ literal_help(_Rule, _Reason, _Env) ->
 %% `'a' :: rest` against a List(Char) does; undefined for any other.
 character_help(Node, Expected, #env{type_state = TypeState} = Env) ->
     case {Node, ern_types:resolve(Expected, TypeState)} of
-        {#e_literal{kind = string, value = <<Char/utf8>>}, ?CHAR} ->
-            character_written(Char);
-        {#p_literal{kind = string, value = <<Char/utf8>>}, ?CHAR} ->
-            character_written(Char);
+        {#e_literal{kind = string, value = <<Char/utf8>>, around = Around}, ?CHAR} ->
+            character_written(Char, Around);
+        {#p_literal{kind = string, value = <<Char/utf8>>, around = Around}, ?CHAR} ->
+            character_written(Char, Around);
         {_, Resolved} ->
             {Parts, Env1} = parts(Node, Resolved, Env),
             Helps = [character_help(Part, Type, Env1) || {Part, Type} <- Parts],
@@ -8085,19 +8110,19 @@ character_help(Node, Expected, #env{type_state = TypeState} = Env) ->
             end
     end.
 
-character_written(Char) ->
-    "a character is written `" ++ unicode:characters_to_list(ern_literal:char_text(Char)) ++ "`".
+character_written(Char, Around) ->
+    "a character is written `" ++ ern_ast:literal_text(char, Char, Around) ++ "`".
 
 %% The parts that the expression or the pattern Node is written with, the
-%% elements of a list or a tuple, a constructor's one positional argument
-%% and a pattern's alternatives, each with the type that Type, the one
-%% expected of the whole, gives it; none where Type is no such type.
-parts(#e_constructor{span = Span, namespace = Namespace, name = Name, args = {positional, Arg}},
-      Type, Env) ->
-    argument_type(lookup_constructor(Span, Namespace, Name, Env), Arg, Type, Env);
-parts(#p_constructor{span = Span, namespace = Namespace, name = Name, args = {positional, Arg}},
-      Type, Env) ->
-    argument_type(lookup_constructor(Span, Namespace, Name, Env), Arg, Type, Env);
+%% elements of a list or a tuple, a constructor's arguments and a pattern's
+%% alternatives, each with the type that Type, the one expected of the
+%% whole, gives it; none where Type is no such type.
+parts(#e_constructor{span = Span, namespace = Namespace, name = Name, args = Args}, Type, Env)
+  when Args =/= none, Args =/= {named, []} ->
+    given_fields(lookup_constructor(Span, Namespace, Name, Env), Args, Type, Env);
+parts(#p_constructor{span = Span, namespace = Namespace, name = Name, args = Args}, Type, Env)
+  when Args =/= none, Args =/= {named, []} ->
+    given_fields(lookup_constructor(Span, Namespace, Name, Env), Args, Type, Env);
 parts(Node, Type, Env) ->
     {elements(Node, Type), Env}.
 
@@ -8123,16 +8148,28 @@ elements(#p_as{pattern = Pattern}, Type) ->
 elements(_Node, _Type) ->
     [].
 
-%% The argument Arg of a constructor with the type that its field has where
-%% the constructor makes a Type, and the environment that type stands in;
-%% none where it makes no such type.
-argument_type(ConstructorInfo, Arg, Type, #env{type_state = TypeState} = Env) ->
-    {{tfn, [FieldType], none, Constructed}, TypeState1} =
+%% The arguments a constructor is given, each with the type that its field
+%% has where the constructor makes a Type, and the environment that type
+%% stands in; none where it makes no such type.
+given_fields(#constructor_info{fields = Fields} = ConstructorInfo, Args, Type,
+             #env{type_state = TypeState} = Env) ->
+    {{tfn, FieldTypes, none, Constructed}, TypeState1} =
         constructor_instance(ConstructorInfo, TypeState),
     case ern_types:unify(Type, Constructed, TypeState1) of
-        {ok, TypeState2} -> {[{Arg, FieldType}], Env#env{type_state = TypeState2}};
-        {error, _} -> {[], Env}
+        {ok, TypeState2} ->
+            {typed_fields(Args, Fields, FieldTypes), Env#env{type_state = TypeState2}};
+        {error, _} ->
+            {[], Env}
     end.
+
+typed_fields({positional, Arg}, positional, [FieldType]) ->
+    [{Arg, FieldType}];
+typed_fields({named, Given}, {named, Names}, FieldTypes) ->
+    Type = fun(Name) -> lists:nth(index_of(Name, Names), FieldTypes) end,
+    lists:flatmap(fun(#field_set{name = Name, path = [], expr = Expr}) -> [{Expr, Type(Name)}];
+                     (#field_set{}) -> [];
+                     (#field_pattern{name = Name, pattern = Pattern}) -> [{Pattern, Type(Name)}]
+                  end, Given).
 
 %% Report §11.5: where a String is expected of an expression of the type
 %% Actual, and its type's `toString` makes it one (to_string_call/2), the
@@ -9655,11 +9692,12 @@ binop_type(_Span, Operator, Left, LeftType, Right, RightType, Env)
 binop_type(_Span, '::', Left, LeftType, Right, RightType, Env) ->
     ListType = {tcon, ['List'], [LeftType]},
     Text = "the right operand of `::` must be a list of the left operand's type",
+    Separated = unit_left(Text, LeftType, Env),
     Rule = case ern_types:resolve(RightType, Env#env.type_state) of
                {tcon, ['List'], [ElementType]} ->
-                   {written, unit_left(Text, LeftType, Env), Left, ElementType};
+                   {operands, Separated, {Left, ElementType}, {Right, ListType}};
                _ ->
-                   unit_left(Text, LeftType, Env)
+                   Separated
            end,
     Env1 = unify_at(ern_ast:span(Right), ListType, RightType, Env, Rule,
                     {ern_ast:span(Left), "the left operand has type "
@@ -9677,11 +9715,12 @@ same_operands(Operator, Left, LeftType, Right, RightType, Env) ->
     %% report §4.8: both operands have one type; report §11.5: a left
     %% operand of type Unit has the help that separates statements
     %% (unit_left/3), a String expected of the right operand the help that
-    %% writes its type's `toString` on it, and so has the left operand of
-    %% `<>` whose right operand is a String (left_to_string/5); and an Int
-    %% beside a Float, on either side, the help that writes the Float
+    %% writes its type's `toString` on it (right_to_string/6), and so has
+    %% the left operand of `<>` whose right operand is a String
+    %% (left_to_string/5); and an Int beside a Float, on either side, the
+    %% help that writes the Float
     Rule = case {unit_left(Text, LeftType, Env), Operator,
-                 to_string_help(Right, LeftType, RightType, Env),
+                 right_to_string(Operator, Left, LeftType, Right, RightType, Env),
                  float_operands_help(Left, LeftType, Right, RightType, Env)} of
                {{help, _, _} = Separated, _, _, _} -> Separated;
                {_, _, ToString, _} when ToString =/= undefined -> {help, Text, ToString};
@@ -9689,7 +9728,8 @@ same_operands(Operator, Left, LeftType, Right, RightType, Env) ->
                {_, '<>', _, _} -> left_to_string(Text, Left, LeftType, RightType, Env);
                _ -> Text
            end,
-    unify_at(ern_ast:span(Right), LeftType, RightType, Env, {written, Rule, Right, LeftType},
+    unify_at(ern_ast:span(Right), LeftType, RightType, Env,
+             {operands, Rule, {Left, RightType}, {Right, LeftType}},
              {ern_ast:span(Left), "the left operand has type "
                                   ++ ern_types:format(LeftType, Env#env.type_state)}).
 
@@ -9714,6 +9754,19 @@ unit_left(Text, LeftType, #env{type_state = TypeState}) ->
 
 separated_help() ->
     "statements are separated by `;`".
+
+%% Report §11.5: the help of a right operand of which the left operand's
+%% String is expected, that writes its type's `toString` on it; none where
+%% the left operand is a character's string beside a Char, whose own help
+%% says so (literal_help/3), but of `<>`, which joins no Char.
+right_to_string(Operator, Left, LeftType, Right, RightType, Env) ->
+    ToString = to_string_help(Right, LeftType, RightType, Env),
+    IsCharacter = Operator =/= '<>' andalso ToString =/= undefined
+        andalso character_help(Left, RightType, Env) =/= undefined,
+    case IsCharacter of
+        true -> undefined;
+        false -> ToString
+    end.
 
 %% Report §11.5: the left operand of `<>` whose right operand is a String
 %% has the help that writes its type's `toString` on it, where the
@@ -12301,9 +12354,10 @@ bound(Expected, Actual, #env{type_state = TypeState} = Env) ->
 %% String there writes the call on (leaf_rule/5).
 %% Rule may stand in {annotated, Rule, Annotated}, the annotation that fixed
 %% the expected type, which a help writes before any other where a function
-%% that receives is found (annotated_help/5); and in {written, Rule, Node,
-%% Type}, the expression or the pattern Node, of which Type is expected, a
-%% literal of which the help may write otherwise (literal_help/3).
+%% that receives is found (annotated_help/5); in {written, Rule, Node,
+%% Type}, the expression or pattern Node, of which Type is expected, whose
+%% literal the help may write otherwise (literal_help/3); and in {operands,
+%% Rule, {Left, Type}, {Right, Type}}, an operator's, each so.
 %%
 %% A mismatch that parts at an Int and a Float is marked, so that the
 %% literal that is its cause is looked for (literals_named/3).
@@ -12334,7 +12388,8 @@ unify_at(Span, Expected, Actual, #env{type_state = TypeState, rigid = Rigid} = E
             Printing = ern_types:named_as_declared(Named, TypeState),
             Help = case annotated_help(annotated(Rule), Reason, Expected, Actual, Env) of
                        undefined when RuleHelp =:= undefined ->
-                           case literal_help(Rule, Reason, Env) of
+                           Differing = ern_types:mismatch_pair(Expected, Actual, TypeState),
+                           case literal_help(Rule, Differing, Env) of
                                undefined ->
                                    mismatch_help(Reason, found(Rule), Expected, Actual, Printing,
                                                  Env);
@@ -12365,6 +12420,8 @@ rule_parts({named, Rule, Named}) ->
     {Text, Help, Taken, _} = rule_parts(Rule),
     {Text, Help, Taken, Named};
 rule_parts({written, Rule, _Node, _Type}) ->
+    rule_parts(Rule);
+rule_parts({operands, Rule, _Left, _Right}) ->
     rule_parts(Rule);
 rule_parts({help, Text, Help}) -> {Text, Help, [], #{}};
 rule_parts({pattern, Text, Bound}) -> {Text, undefined, Bound, #{}};

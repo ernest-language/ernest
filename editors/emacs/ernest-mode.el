@@ -165,8 +165,8 @@ in a raw string is punctuation, since a raw string has no escapes
 \(report §5.11)."
   (funcall
    (syntax-propertize-rules
-    ;; a character literal, report §2.5: $a, $\n, $\u{1b}, a space, $"
-    ("\\$\\(?:\\\\u{[[:xdigit:]]+}\\|\\\\.\\|[^\\\\\n]\\)"
+    ;; a character literal, report §2.5: $a, $\n, $\s, $\u{1b}, $"
+    ("\\$\\(?:\\\\u{[[:xdigit:]]+}\\|\\\\.\\|[^\\\\ \t\r\n]\\)"
      (0 (ernest--propertize-character)))
     ("\\\\"
      (0 (when (eq (nth 3 (save-excursion

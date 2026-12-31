@@ -178,21 +178,11 @@ fn choice(words : List(String)) : String =
             fault("a choice is between two words or more")
     }
 
-/// Report §11.2: an input without the white space around it. Report §2.5:
-/// a `$` ends no input, so what follows one is its character, the space of
-/// `$ ` among them, and stays.
-export fn trimmed(input : String) : String = {
-    let begun = String.trimStart(input);
-    let kept = String.trim(begun);
-    let size = String.size(kept);
-    String.slice(begun, 0, if String.endsWith(kept, "$") then size + 1 else size)
-}
-
 // A command line: its first word, the command with its `:`, and what
 // follows it, trimmed.
 fn split(line : String) : #(String, String) = {
     let end = wordEnd(line);
-    #(String.slice(line, 0, end), trimmed(String.drop(line, end)))
+    #(String.slice(line, 0, end), String.trim(String.drop(line, end)))
 }
 
 /// Report §11.2: whether a line is a command, a `:` after any spaces, as
@@ -339,14 +329,6 @@ let lines =
               run = fn() =
                   Test.equal(#(parse(":br  List "), parse(":help"), parse(":browse ")),
                              #(Right(#(Browse, "List")), Right(#(Help, "")), Right(#(Browse, "")))))
-
-// Report §2.5, §11.2: a space `Char` ends an input or a command's argument.
-let spaceKept =
-    Test.Case(name = "the space of a character literal is not trimmed",
-              run = fn() =
-                  Test.equal(#(List.map([" $  ", " 1  ", "$", "  ", " $a "], trimmed),
-                               parse(":type $  ")),
-                             #(["$ ", "1", "$", "", "$a"], Right(#(Type, "$ ")))))
 
 let refusals = Test.Case(name = "a command line that selects nothing says why", run = fn() = {
     let lines = [":zz", ":f", ":b", ":type", ":help me", ":type 1 +\n2"];

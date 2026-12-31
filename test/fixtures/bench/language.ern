@@ -42,7 +42,7 @@ export fn guarded(count : Int, char : Char, acc : Int) : Int =
 
 fn classified(char : Char) : Int =
     match char {
-        $  -> 0
+        $\s -> 0
       | _ when isDigit(char) -> 1
       | _ when isLetter(char) -> 2
       | _ -> 3

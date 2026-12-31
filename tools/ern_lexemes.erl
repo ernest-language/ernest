@@ -51,9 +51,9 @@ lexeme(Token) ->
 %% §2.4), any other an operator or a delimiter (report §2.6).
 kind({int, _, _}) -> 'IntLiteral';
 kind({float, _, _}) -> 'FloatLiteral';
-kind({char, _, _}) -> 'CharLiteral';
-kind({string, _, _}) -> 'StringLiteral';
-kind({interpolation, _, _}) -> 'StringLiteral';
+kind({char, _, _, _}) -> 'CharLiteral';
+kind({string, _, _, _}) -> 'StringLiteral';
+kind({interpolation, _, _, _}) -> 'StringLiteral';
 kind({bool, _, _}) -> 'BoolLiteral';
 kind({ident, _, _}) -> 'Name';
 kind({typename, _, _}) -> 'TypeName';

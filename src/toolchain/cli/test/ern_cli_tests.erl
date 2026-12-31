@@ -11933,14 +11933,15 @@ built(Source) ->
     said(["build", "--build-root", Dir ++ "/build", Dir]).
 
 %% report §2.5, §11.5: a `$` that no character follows on its line is
-%% refused at the `$`, and a letter directly after a character literal at
-%% the letter, neither with a help
+%% refused at the `$`, with the help that writes a space, and a letter
+%% directly after a character literal at the letter, with none
 character_literal_errors_test() ->
     {1, Empty} = built("export fn f() : Char = $\n"),
     ?assertMatch({_, _},
                  binary:match(Empty, <<":1:24: [empty-character] `$` needs a character"
                                        " after it\n">>)),
-    ?assertEqual(nomatch, binary:match(Empty, <<"help:">>)),
+    ?assertMatch({_, _}, binary:match(Empty, <<"= help: a space is written `$\\s`, a tab `$\\t`"
+                                               " and a line feed `$\\n`\n">>)),
     {1, Long} = built("export fn f() : Char = $'b\n"),
     ?assertMatch({_, _},
                  binary:match(Long, <<":1:26: [letter-after-character] `b` cannot follow a"

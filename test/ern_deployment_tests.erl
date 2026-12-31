@@ -537,7 +537,9 @@ another_build(Base) ->
     ?assertNot(filelib:is_file(filename:join(Dir, "ernest.pid"))),
     %% this build's version, which its record holds before the digest
     [Version, _] = string:split(binary_to_list(ern_build:compiler_build()), "+", trailing),
-    cataloged(Err, "7", "compiled by ern", [{"prog.erc", "stale.erc"}, {"0.14.1", Version}]).
+    cataloged(Err, "7", "compiled by ern", [{"prog.erc", "stale.erc"},
+                                            {"by ern 1.0.0", "by ern 0.14.0"},
+                                            {"1.0.1", Version}]).
 
 %% guide/deployment.md, section 7, report §11.7: a `--config-dir` that names
 %% nothing is refused with what makes it, and nothing is made

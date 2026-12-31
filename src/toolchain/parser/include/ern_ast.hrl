@@ -110,9 +110,12 @@
 %% Expressions
 %%
 
--record(e_literal, {span, kind, value, type}).
-%% kind: int | float | char | string | bool
--record(e_interpolation, {span, parts, type}).
+-record(e_literal, {span, kind, value, quote, around = [], type}).
+%% kind: int | float | char | string | bool; quote: a string's own, or a
+%% raw string's backtick; around: the quotes of the strings open around a
+%% string or a character that stands in a hole, the innermost first, by
+%% which a help writes it for its place (report §2.5, §11.5)
+-record(e_interpolation, {span, parts, quote, type}).
 %% parts: the text before, between and after the holes, each a binary that
 %% is not empty, and each hole's expression, in source order (report §2.5);
 %% the checker makes it the `<>` chain Appendix H names once its holes are
@@ -175,7 +178,8 @@
 
 -record(p_wildcard, {span, type}).
 -record(p_var, {span, name, type}).
--record(p_literal, {span, kind, value, type}).
+-record(p_literal, {span, kind, value, quote, around = [], type}).
+%% quote and around as an e_literal's
 -record(p_constructor, {span, namespace = [], name, args = none, written = [], type}).
 %% args: none | {positional, Pattern} | {named, [#field_pattern{}]}, or
 %% {positionals, [Pattern]}, several patterns naming no field, which the

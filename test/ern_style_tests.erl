@@ -744,11 +744,11 @@ statements([{'}', _} | _], 0) -> 1;
 statements([{';', _} | Rest], 0) -> 1 + statements(Rest, 0);
 statements([Token | Rest], Depth) -> statements(Rest, Depth + depth(Token)).
 
-%% A name or a literal, a token of three, ends an expression, as a
+%% A name or a literal, a token with a value, ends an expression, as a
 %% closing bracket does.
-ends_expression({_, _, _}) -> true;
+ends_expression(none) -> false;
 ends_expression({Kind, _}) -> lists:member(Kind, [')', ']', '}', '>>', 'receive']);
-ends_expression(none) -> false.
+ends_expression(_) -> true.
 
 depth({Kind, _}) ->
     case Kind of
@@ -986,8 +986,8 @@ closed([], _) -> false.
 interpolation_test_() ->
     {timeout, 60,
      fun() ->
-         ?assertEqual([], [{File, line(Token)} || {File, Lines, Tokens} <- pun_texts(),
-                                                  Token <- unwritten_holes(Lines, Tokens)])
+         ?assertEqual([], [{File, line(Token)} || {File, _, Tokens} <- pun_texts(),
+                                                  Token <- unwritten_holes(Tokens)])
      end}.
 
 %% guide/style.md, report §2.5: a string or an interpolation is written
@@ -997,15 +997,15 @@ interpolation_test_() ->
 quote_test_() ->
     {timeout, 60,
      fun() ->
-         ?assertEqual([], [{File, line(Token)} || {File, Lines, Tokens} <- pun_texts(),
-                                                  Token <- misquoted(Lines, Tokens)])
+         ?assertEqual([], [{File, line(Token)} || {File, _, Tokens} <- pun_texts(),
+                                                  Token <- misquoted(Tokens)])
      end}.
 
 %% The strings and interpolations a text writes between single quotes
 %% outside a hole.
-misquoted(Lines, Tokens) ->
-    [Token || {Kind, _, _} = Token <- Tokens, Kind =:= string orelse Kind =:= interpolation,
-              quote(Token, Lines) =:= $'].
+misquoted(Tokens) ->
+    [Token || {Kind, _, _, [$' | _]} = Token <- Tokens,
+              Kind =:= string orelse Kind =:= interpolation].
 
 %% guide/style.md: the strings between double quotes side by side in a
 %% chain of `<>`, whatever stands before or after them, are one text; a text
@@ -1051,8 +1051,7 @@ unsplit(File, Lines, Tokens) ->
                 Offset + string:length(lists:sublist(Text, Column - 1))
             end,
     [{First, Expected}
-     || {Operands, Operators} <- string_chains(items([raw_marked(Token, Lines)
-                                                     || Token <- Tokens])),
+     || {Operands, Operators} <- string_chains(marked_items(Tokens)),
         [First | _] = Run <- runs(Operands),
         Expected <- [run_laid(Run, Operands, Operators, Lines, Width)],
         Expected =/= [text_of(string_units(Token, Lines)) || Token <- Run]].
@@ -1149,10 +1148,10 @@ string_units(Token, Lines) ->
     {Line, Column, {_, EndColumn}, _} = element(2, Token),
     {Line, Source} = lists:keyfind(Line, 1, Lines),
     Holes = case Token of
-                {interpolation, _, Parts} ->
+                {interpolation, _, Parts, _} ->
                     [HoleEnd - HoleColumn
                      || {hole, {_, HoleColumn, {_, HoleEnd}, _}, _} <- Parts];
-                {string, _, _} ->
+                {string, _, _, _} ->
                     []
             end,
     units(lists:sublist(Source, Column + 1, EndColumn - Column - 2), Holes).
@@ -1251,17 +1250,17 @@ cut(Units, At) ->
 %% The first token of each operand that should be in a hole, each
 %% interpolation of holes alone, each `{` and each interpolation in a hole,
 %% and the first token of each hole that is a `toString` call alone.
-unwritten_holes(Lines, Tokens) ->
+unwritten_holes(Tokens) ->
     Holes = holes(Tokens),
-    lists:append([joined(marked_items(Part, Lines)) || Part <- [Tokens | Holes]])
-        ++ [Token || {interpolation, _, Parts} = Token <- Tokens,
+    lists:append([joined(marked_items(Part)) || Part <- [Tokens | Holes]])
+        ++ [Token || {interpolation, _, Parts, _} = Token <- Tokens,
                      lists:all(fun is_tuple/1, Parts)]
         ++ [Token || Hole <- Holes, Token <- Hole,
                      lists:member(element(1, Token), ['{', interpolation])]
         ++ [hd(Hole) || Hole <- Holes, text_call(items(Hole))].
 
-marked_items(Tokens, Lines) ->
-    items([raw_marked(Token, Lines) || Token <- Tokens]).
+marked_items(Tokens) ->
+    items([raw_marked(Token) || Token <- Tokens]).
 
 %% Report §2.5: whether a hole's items are the call of the `toString` that
 %% the hole's type gives it, and nothing else.
@@ -1277,24 +1276,12 @@ with_holes(Tokens) ->
 %% Report §2.5: the tokens of each hole of a text's interpolations, a hole
 %% in a hole among them, each without the `}` that ends the hole.
 holes(Tokens) ->
-    lists:append([with_holes(lists:droplast(Hole)) || {interpolation, _, Parts} <- Tokens,
+    lists:append([with_holes(lists:droplast(Hole)) || {interpolation, _, Parts, _} <- Tokens,
                                                       {hole, _, Hole} <- Parts]).
 
 %% Report §2.5: a raw string, between backticks, holds no hole.
-raw_marked({string, Position, Text} = Token, Lines) ->
-    case quote(Token, Lines) of
-        $` -> {raw, Position, Text};
-        _ -> Token
-    end;
-raw_marked(Token, _) ->
-    Token.
-
-%% The first character of a string or an interpolation, which tells how it
-%% is written.
-quote(Token, Lines) ->
-    {Line, Column, _, _} = element(2, Token),
-    {Line, Source} = lists:keyfind(Line, 1, Lines),
-    lists:nth(Column, Source).
+raw_marked({string, Position, Text, [$` | _]}) -> {raw, Position, Text};
+raw_marked(Token) -> Token.
 
 %% Tokens as items, each a token or a bracket with the items it holds,
 %% {group, Open, Items}. A closing bracket ends the group open, whichever
@@ -1434,7 +1421,7 @@ line(Token) ->
 
 %% A token whose line is a number of lines further down, and so those of its
 %% holes; only the line is moved, the one part read here that counts lines.
-moved({interpolation, _, Parts} = Token, Offset) ->
+moved({interpolation, _, Parts, _} = Token, Offset) ->
     Moved = [case Part of
                  {hole, Position, Tokens} ->
                      {hole, Position, [moved(Inner, Offset) || Inner <- Tokens]};

@@ -619,7 +619,7 @@ fn withCursorLine(grid : Grid, line : Map(Int, Char)) : Grid =
 fn rowText(grid : Grid, row : Int) : String = {
     let line = lineOf(grid, row);
     List.range(0, grid.size.columns - 1)
-        |> List.map(fn(column) = Option.withDefault(Map.get(line, column), $ ))
+        |> List.map(fn(column) = Option.withDefault(Map.get(line, column), $\s))
         |> String.fromList
         |> String.trimEnd
 }

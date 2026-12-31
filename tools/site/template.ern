@@ -137,7 +137,7 @@ fn valueOf(values : Map(String, Value), name : String) : Value =
     }
 
 fn isIndentation(text : String) : Bool =
-    List.all(String.toList(text), fn(char) = char == $ )
+    List.all(String.toList(text), fn(char) = char == $\s)
 
 /// The line placed `indent` further in, an empty line and a `<pre>`'s body
 /// as they are.
