@@ -77,6 +77,16 @@ uncompressed_test() ->
     ?assertEqual(error, ern_chunk:uncompressed(Compressed)),
     ?assertEqual(error, ern_chunk:uncompressed(<<>>)).
 
+%% report §11.1: a compiled module is one as the host's compiler writes it,
+%% and its bytes compressed as a whole are none, whatever they hold
+compressed_module_test() ->
+    {ok, Beam} = file:read_file(code:which(?MODULE)),
+    Compressed = zlib:gzip(Beam),
+    ?assertMatch({ok, _}, ern_chunk:read(Beam, <<"AtU8">>)),
+    ?assertMatch({ok, _}, ern_chunk:md5(Beam)),
+    ?assertEqual(error, ern_chunk:read(Compressed, <<"AtU8">>)),
+    ?assertEqual(error, ern_chunk:md5(Compressed)).
+
 %% report §11: a chunk with a name that holds a character every job escapes
 %% is refused, one that is compressed too, wherever the name stands in it;
 %% a term of a peer's is its reader's to check. A regression test: such a

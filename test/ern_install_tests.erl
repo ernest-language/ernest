@@ -116,6 +116,7 @@ install() ->
     ?assertEqual({ok, "../lib/ernest/bin/ern"}, file:read_link(Base ++ "/a/bin/ern")),
     ?assertEqual([], debug_information(Base ++ "/a")),
     ?assertEqual([], forms_missing(Base ++ "/a")),
+    ?assertEqual([], unread(Base ++ "/a")),
     Code = filelib:wildcard("**", Base ++ "/a/lib/ernest"),
     [?assert(lists:member(File, Code))
      || File <- ["build/toolchain/cli/ebin/ern_cli.beam", "build/shared/ebin/ern_tree.beam",
@@ -953,6 +954,15 @@ compiled(SourceRoot) ->
 installed(Dir) ->
     lists:sort([File || File <- filelib:wildcard("**/*", Dir),
                         not filelib:is_dir(filename:join(Dir, File))]).
+
+%% Report §11.1: the modules under a directory that are not written as the
+%% host's compiler writes one, which no job reads.
+unread(Dir) ->
+    [File || File <- filelib:wildcard(Dir ++ "/**/*.{beam,erc}"),
+             begin
+                 {ok, Beam} = file:read_file(File),
+                 ern_chunk:md5(Beam) =:= error
+             end].
 
 %% The modules under a directory that carry the host's debug information.
 debug_information(Dir) ->

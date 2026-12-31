@@ -239,13 +239,15 @@ roff(Name, Title, Namespace, {docs_v1, _, ernest, _, ModuleDoc, _, Entries}, Sou
 %% Report §11.4: an entry of a manual page, a function's head that the
 %% page's line does not hold laid out over lines (head_lines/3). A binding
 %% of a function type has a ` : ` before its first parenthesis, and is no
-%% head. Nor is a text whose parenthesis is never closed, which no build
-%% writes and a .erc from anywhere may hold.
+%% head. Nor is a text whose parenthesis is never closed, or whose name is
+%% longer than the host's names are (§11.1), which no build writes and a
+%% .erc from anywhere may hold.
 narrowed({{function, _, _} = Key, Anno, [Signature], Doc, Meta} = Entry)
   when not is_map_key(member, Meta) ->
     Line = unicode:characters_to_list(Signature),
     {Name, Rest} = lists:splitwith(fun(Char) -> Char =/= $( end, Line),
-    IsHead = Rest =/= [] andalso not lists:member($\s, Name),
+    IsHead = Rest =/= [] andalso not lists:member($\s, Name)
+                 andalso length(Name) =< ern_namespace:host_name_limit(),
     case length(Line) > ?MANUAL_COLUMNS andalso IsHead andalso parameters(tl(Rest), 0, [], []) of
         {Params, Result} ->
             Lines = [unicode:characters_to_binary(HeadLine)

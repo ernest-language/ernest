@@ -42,6 +42,10 @@
 
 -include_lib("runtime/include/ern_rt.hrl").
 
+%% Report §12.3: the characters a mismatch's cause holds of each term of the
+%% host's, and of the steps to the part that fails.
+-define(CAUSE_LIMIT, 80).
+
 %% Report §8.6: each receive that can wait, by its kind (docs/code_style.md).
 -receives({own_process, [checker_loop/5, lookout_loop/4]}).
 
@@ -238,32 +242,34 @@ returned(Descriptor, Value, Cause) ->
 %% the first part of the value that fails, read as the check reads it, and
 %% the host's term there, `: element 3, field 2, is three`, or `: is foo`
 %% where the value itself fails; each term written on one line as the host
-%% writes it, its length bounded (ern_rt:host_term/2). Read only once the
-%% check has failed, on the value with each negative zero made the
-%% language's, as the check made it (conformed/3), inside the mu bindings
-%% Bound around the descriptor.
+%% writes it, its length bounded (ern_rt:host_term/2), and the steps to the
+%% part bounded alike (steps_text/2). Read only once the check has failed,
+%% on the value with each negative zero made the language's, as the check
+%% made it (conformed/3), inside the mu bindings Bound around the
+%% descriptor.
 -spec returned_cause(binary(), descriptor(), term()) -> binary().
 returned_cause(Cause, Descriptor, Value) ->
     returned_cause(Cause, Descriptor, Value, #{}).
 
 returned_cause(Cause, Descriptor, Value, Bound) ->
     {Steps, Term} = part(Descriptor, zero(Descriptor, Value, Bound), Bound),
-    unicode:characters_to_binary([Cause, ": ", [[Step, ", "] || Step <- Steps], "is ",
-                                  ern_rt:host_term(Term, 80)]).
+    unicode:characters_to_binary([Cause, ": ", steps_text(Steps, ?CAUSE_LIMIT), "is ",
+                                  ern_rt:host_term(Term, ?CAUSE_LIMIT)]).
 
-%% The steps to the first part of Value, which Descriptor does not describe
-%% inside the mu bindings Bound, and the term there: a list's element by
-%% its place from 1, a tuple's or a constructor's field by its place from
-%% 1, a map's key, the value of a map's key, and a set's member; Value
-%% itself where it is not of the descriptor's shape, an improper list
-%% among them.
+%% The steps to the first part of Value that Descriptor does not describe
+%% inside the mu bindings Bound, and the term there, or `ok` where it
+%% describes Value, as matches/3 answers `true`, in one walk of the value:
+%% a list's element by its place from 1, a tuple's or a constructor's field
+%% by its place from 1, a map's key, the value of a map's key, and a set's
+%% member; Value itself where it is not of the descriptor's shape, an
+%% improper list among them.
 part({list, ElementDescriptor}, Value, Bound) when is_list(Value) ->
     elements_part(ElementDescriptor, Value, 1, Value, Bound);
 part({tuple, ElementDescriptors}, Value, Bound)
   when is_tuple(Value), tuple_size(Value) =:= length(ElementDescriptors) ->
-    fields_part(ElementDescriptors, tuple_to_list(Value), 1, Value, Bound);
+    fields_part(ElementDescriptors, tuple_to_list(Value), 1, Bound);
 part({map, KeyDescriptor, ValueDescriptor}, Value, Bound) when is_map(Value) ->
-    entries_part(KeyDescriptor, ValueDescriptor, maps:to_list(Value), Value, Bound);
+    entries_part(KeyDescriptor, ValueDescriptor, maps:to_list(Value), Bound);
 part({set, ElementDescriptor}, Value, Bound) when is_map(Value) ->
     members_part(ElementDescriptor, maps:to_list(Value), Value, Bound);
 part({con, _, Constructors}, Value, Bound)
@@ -271,54 +277,77 @@ part({con, _, Constructors}, Value, Bound)
     [Tag | Fields] = tuple_to_list(Value),
     case constructor_fields(Tag, Constructors) of
         Descriptors when is_list(Descriptors), length(Descriptors) =:= length(Fields) ->
-            fields_part(Descriptors, Fields, 1, Value, Bound);
+            fields_part(Descriptors, Fields, 1, Bound);
         _ ->
             {[], Value}
     end;
 part({abstract, Descriptor}, Value, Bound) -> part(Descriptor, Value, Bound);
 part({mu, Id, Descriptor}, Value, Bound) -> part(Descriptor, Value, Bound#{Id => Descriptor});
 part({ref, Id}, Value, Bound) -> part(maps:get(Id, Bound), Value, Bound);
-part(_, Value, _) -> {[], Value}.
+part(Descriptor, Value, Bound) ->
+    case matches(Descriptor, Value, Bound) of
+        true -> ok;
+        false -> {[], Value}
+    end.
 
 elements_part(Descriptor, [Item | Items], Place, Whole, Bound) ->
-    case matches(Descriptor, Item, Bound) of
-        true -> elements_part(Descriptor, Items, Place + 1, Whole, Bound);
-        false -> step(["element ", integer_to_list(Place)], part(Descriptor, Item, Bound))
+    case part(Descriptor, Item, Bound) of
+        ok -> elements_part(Descriptor, Items, Place + 1, Whole, Bound);
+        {Steps, Term} -> {[{element, Place} | Steps], Term}
     end;
+elements_part(_, [], _, _, _) ->
+    ok;
 elements_part(_, _, _, Whole, _) ->
     {[], Whole}.
 
-fields_part([Descriptor | Descriptors], [Field | Fields], Place, Whole, Bound) ->
-    case matches(Descriptor, Field, Bound) of
-        true -> fields_part(Descriptors, Fields, Place + 1, Whole, Bound);
-        false -> step(["field ", integer_to_list(Place)], part(Descriptor, Field, Bound))
+fields_part([Descriptor | Descriptors], [Field | Fields], Place, Bound) ->
+    case part(Descriptor, Field, Bound) of
+        ok -> fields_part(Descriptors, Fields, Place + 1, Bound);
+        {Steps, Term} -> {[{field, Place} | Steps], Term}
     end;
-fields_part([], [], _, Whole, _) ->
-    {[], Whole}.
+fields_part([], [], _, _) ->
+    ok.
 
-entries_part(KeyDescriptor, ValueDescriptor, [{Key, Item} | Entries], Whole, Bound) ->
-    case {matches(KeyDescriptor, Key, Bound), matches(ValueDescriptor, Item, Bound)} of
-        {false, _} ->
-            step("a key", part(KeyDescriptor, Key, Bound));
-        {true, false} ->
-            step(["the value of key ", ern_rt:host_term(Key, 80)],
-                 part(ValueDescriptor, Item, Bound));
-        {true, true} ->
-            entries_part(KeyDescriptor, ValueDescriptor, Entries, Whole, Bound)
+entries_part(KeyDescriptor, ValueDescriptor, [{Key, Item} | Entries], Bound) ->
+    case part(KeyDescriptor, Key, Bound) of
+        ok ->
+            case part(ValueDescriptor, Item, Bound) of
+                ok -> entries_part(KeyDescriptor, ValueDescriptor, Entries, Bound);
+                {Steps, Term} -> {[{value_of, Key} | Steps], Term}
+            end;
+        {Steps, Term} ->
+            {[key | Steps], Term}
     end;
-entries_part(_, _, [], Whole, _) ->
-    {[], Whole}.
+entries_part(_, _, [], _) ->
+    ok.
 
 members_part(ElementDescriptor, [{Item, []} | Members], Whole, Bound) ->
-    case matches(ElementDescriptor, Item, Bound) of
-        true -> members_part(ElementDescriptor, Members, Whole, Bound);
-        false -> step("a member", part(ElementDescriptor, Item, Bound))
+    case part(ElementDescriptor, Item, Bound) of
+        ok -> members_part(ElementDescriptor, Members, Whole, Bound);
+        {Steps, Term} -> {[member | Steps], Term}
     end;
+members_part(_, [], _, _) ->
+    ok;
 members_part(_, _, Whole, _) ->
     {[], Whole}.
 
-step(Step, {Steps, Term}) ->
-    {[Step | Steps], Term}.
+%% Report §12.3: the steps to a part, each ended by a comma, `element 3,
+%% field 2, `. Those from the first that begins past Limit characters on are
+%% written `..., `, as the host bounds a term, so that the steps into a
+%% value nested deep are never written whole.
+steps_text([], _) ->
+    [];
+steps_text(_, Limit) when Limit =< 0 ->
+    "..., ";
+steps_text([Step | Steps], Limit) ->
+    Text = [step_text(Step), ", "],
+    [Text | steps_text(Steps, Limit - string:length(Text))].
+
+step_text({element, Place}) -> ["element ", integer_to_list(Place)];
+step_text({field, Place}) -> ["field ", integer_to_list(Place)];
+step_text({value_of, Key}) -> ["the value of key ", ern_rt:host_term(Key, ?CAUSE_LIMIT)];
+step_text(key) -> "a key";
+step_text(member) -> "a member".
 
 %% Report §12.3, §8.4: the result of Function, a function value foreign
 %% code gave, as the program holds it, or the fault Cause, which names the

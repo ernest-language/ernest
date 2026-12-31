@@ -19,6 +19,10 @@
 %% raises, and the digest answers the raise as a value
 %% (docs/otp_bugs.md, 18). Both are taken as the error. So is whether the
 %% host will load the module's code, which only its loader can tell.
+%%
+%% The host's reader inflates bytes that do not begin as a module's do,
+%% `FOR1`, whatever they inflate to. No build and no installation writes a
+%% module compressed, and such bytes are taken as none, unread.
 -module(ern_chunk).
 
 -export([term/1, uncompressed/1, read/2, md5/1, is_loadable/2]).
@@ -61,24 +65,28 @@ uncompressed(_) ->
 %% is no compiled module, without the host's text of the error, which
 %% quotes the bytes it was given.
 -spec read(binary(), binary()) -> {ok, binary()} | missing | error.
-read(Beam, Name) ->
+read(<<"FOR1", _/binary>> = Beam, Name) ->
     try beam_lib:chunks(Beam, [binary_to_list(Name)], [allow_missing_chunks]) of
         {ok, {_, [{_, missing_chunk}]}} -> missing;
         {ok, {_, [{_, Chunk}]}} -> {ok, Chunk};
         {error, beam_lib, _} -> error
     catch
         error:{badmatch, {'EXIT', _}} -> error
-    end.
+    end;
+read(_, _) ->
+    error.
 
 %% Report §11: the host's digest of the compiled module Beam, or `error`
 %% where Beam is none.
 -spec md5(binary()) -> {ok, binary()} | error.
-md5(Beam) ->
+md5(<<"FOR1", _/binary>> = Beam) ->
     case beam_lib:md5(Beam) of
         {ok, {_, Md5}} -> {ok, Md5};
         {error, beam_lib, _} -> error;
         {'EXIT', {{badmatch, {'EXIT', _}}, _}} -> error
-    end.
+    end;
+md5(_) ->
+    error.
 
 %% Report §11: whether the host will load the compiled module Beam as the
 %% unit Unit, asked of its loader, which prepares the code and loads

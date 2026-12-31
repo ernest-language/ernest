@@ -3,12 +3,12 @@
 -module(ern_emitter_tests).
 
 -export([write_golden/0, frame_of/1, poke/1, stack_here/0, stack_size/0, calls_held/0, pair/0,
-         funs/0, opt/1, improper/1, remember/1, junk/1, good/1, tell/1, junk_all/1, junk_node/0,
-         junk_server/0, called_junk/1, called_good/1, node_called_junk/1, result_called_bad/1,
-         result_called_good/1, twice/2, stranger/0, hello_junk/0, hello_good/0,
-         hello_called_junk/0, relay_junk/1, relay_good/1, same/1, identical/2,
-         call_nested_bad/1, call_nested_good/1, ask_junk/1, ask_good/1, ask_called_junk/1,
-         checker_ended/1, reply_of/1, checker_ended_unseen/1]).
+         funs/0, opt/1, chain/1, improper/1, remember/1, junk/1, good/1, tell/1, junk_all/1,
+         junk_node/0, junk_server/0, called_junk/1, called_good/1, node_called_junk/1,
+         result_called_bad/1, result_called_good/1, twice/2, stranger/0, hello_junk/0, hello_good/0,
+         hello_called_junk/0, relay_junk/1, relay_good/1, same/1, identical/2, call_nested_bad/1,
+         call_nested_good/1, ask_junk/1, ask_good/1, ask_called_junk/1, checker_ended/1, reply_of/1,
+         checker_ended_unseen/1]).
 
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("parser/include/ern_ast.hrl").
@@ -4043,7 +4043,8 @@ foreign_faults_test() ->
 %% constructor's field by their places, a map's key or the value of one, a
 %% set's member, and the return itself where it fails whole; the term on
 %% one line as the host writes it with a `chars_limit` of 80, which ends
-%% what it cuts with `...`
+%% what it cuts with `...`, as the places on the way to a part nested deep
+%% are cut
 foreign_return_part_test() ->
     Main = "export fn main() : Unit = ",
     Cause = fun(Declaration, Body) ->
@@ -4080,7 +4081,12 @@ foreign_return_part_test() ->
                               "is [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,"
                               "25,26,27,28|...]"),
                  Cause("foreign fn seq(from : Int, to : Int) : Int = \"lists:seq/2\"\n",
-                       "Io.println(Int.toString(seq(1, 200)))")).
+                       "Io.println(Int.toString(seq(1, 200)))")),
+    ?assertEqual(return_cause("ern_emitter_tests:chain/1", "M.Chain",
+                              lists:append(lists:duplicate(9, "field 1, ")) ++ "..., is three"),
+                 Cause("type Chain = End | Link(Chain)\n"
+                       "foreign fn chain(count : Int) : Chain = \"ern_emitter_tests:chain/1\"\n",
+                       "Io.println(Io.show(chain(100_000)))")).
 
 %% report §12.3, §8.4: a call of a foreign function whose module the host
 %% lacks faults naming the module, and one the module does not export
@@ -5334,6 +5340,11 @@ funs() -> [fun(X) -> X + 1 end, fun(_) -> not_an_int end].
 -spec opt(integer()) -> {'Some', integer() | binary()}.
 opt(0) -> {'Some', 3};
 opt(_) -> {'Some', <<"x">>}.
+
+%% A chain of Count links whose end is a term of the host's.
+-spec chain(non_neg_integer()) -> tuple().
+chain(Count) ->
+    lists:foldl(fun(_, Next) -> {'Link', Next} end, three, lists:seq(1, Count)).
 -spec improper(Element) -> nonempty_improper_list(Element, Element).
 improper(Element) -> [Element | Element].
 %% report §8.4: remembers the first address it is given and says whether

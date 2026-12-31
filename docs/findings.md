@@ -2,7 +2,7 @@
 
 Found on 2026-12-31 over commit `d457b45e`, by the release review of [`reviews/release.md`](reviews/release.md). The lines sorted from the readers' lists come first, and the lists stand whole below. A finding is named by its list's letter and its number, as its list writes it.
 
-Some lines stand outside the repository until each fix is made, as [`reviews/full.md`](reviews/full.md)'s *The findings* says: the lists of S1 and S2, C5-5 and W6.
+Some lines stood outside the repository until each fix was made, as [`reviews/full.md`](reviews/full.md)'s *The findings* says: the lists of S1 and S2, C5-5 and W6. All are fixed.
 
 The readers' briefs, their scratch directories and the checklist are kept outside the repository, in the session's probes directory, `release_100/`. In the lists `P` is that directory, `CLONE` the review's clone and `S` the session's scratch directory.
 
@@ -67,7 +67,7 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 - **C. The help of a character. Done 2026-12-31.** The help is given at a lambda and not at a call, whose argument may be right as it is, and a literal that a `let` bound before has none (N1). U2, N1 and MIG2, C9-7: ``a character is written `$a` `` in a lambda, through a `let` and in a named field.
 - **D. The helps of a name. Done 2026-12-31.** K10 and K11 have their sentences. U1 *new*, K5 with C2-2, C2-3 (one sentence of §4.2, read cold), C2-4 to C2-8, C4-2, C4-3, M5, M11, MIG3, MIG4, MIG5. The names C2-9 to C2-12.
 - **E. `:reload` and `use`. Done 2026-12-31.** C2-1 with C4-1, C4-4, C4-5 with N7, M1, the four behaviors that C4 names without a test, and C4-6 to C4-11.
-- **The costs.** W1 to W4, done 2026-12-31, but the parts of W3 and W4 that the known issues have. W1: a module of many functions over many bindings, and a long string literal, build in half the time and a third of the memory where the emitter writes a binary as one string. W2 *new*, W3 and W4 go through the builder's own `read_once`. W5 is done with build M: 3,000 modules take 35 ms. W6 stands outside the repository until its fix is made. The host's limit of 1,025 holes is a known issue.
+- **The costs.** W1 to W4, done 2026-12-31, but the parts of W3 and W4 that the known issues have. W1: a module of many functions over many bindings, and a long string literal, build in half the time and a third of the memory where the emitter writes a binary as one string. W2 *new*, W3 and W4 go through the builder's own `read_once`. W5 is done with build M: 3,000 modules take 35 ms. W6 is done with the hardening. The host's limit of 1,025 holes is a known issue.
 - **F. The help of a literal. Done 2026-12-31**, but C9-8, which is a known issue. C9-1 *new*, C9-5, C9-6, C9-8, C9-10, C9-11, C9-13.
 - **G. The compiler's crashes. Done 2026-12-31**, but KI 5, which stands in the known issues. C9-2, C9-3, C9-4, KI 5.
 - **H. The nodes. Done 2026-12-31.** C6-1, C6-2, C6-6 to C6-12.
@@ -80,6 +80,7 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 - **O. The builder's advice. Done 2026-12-31.** D2, C5-1 with C5-8, C5-2, C5-3, C5-7, C5-9 to C5-12.
 - **P. Tools, tests, the site and Emacs. Done 2026-12-31.** With it §6.2 and §6.6 say which message to an adapted address a loss drops: P11's mend had said it of a message that a node which lives still sends on. C7-2 to C7-8, C7-10 to C7-15, C1 5, C1 9 to C1 14, C9-9, C9-12.
 - **R. The quotes of D3**, about 108 strings, 80 of them in `json.ern`. It comes after the builds that touch the same files.
+- **The hardening. Done 2026-12-31.** S1's three lines, S2-1 to S2-5 with S2-6, C5-5, E3-4 and W6, which stood outside the repository until their fix was made. A host of `0x` and other letters, `a.0xhost`, is still a name.
 - **Q. The manifest's minor. Done 2026-12-31.** P2: the line about an earlier release tests the first number alone.
 
 ### To fix in the text

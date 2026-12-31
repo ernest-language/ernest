@@ -279,8 +279,9 @@ foreign fn callUntilEnded(address : Address(m), request : (Reply(Unit)) -> m) : 
 ///   leading zero marks, `"0177.0.0.1"`, or in hexadecimal, `"0x7f.0.0.1"`;
 /// - an address with a `+` or a zone, `"::1%1"`, and any other text with a `:`
 ///   or a `%` that is no address;
-/// - a text whose last part between `.`s is digits alone, an empty last part not
-///   counted, and that is no address, `"999.1.1.1"` and `"1.2.3.4.5"`;
+/// - a text whose last part between `.`s is a number, in digits alone or in
+///   hexadecimal after `0x`, an empty last part not counted, and that is no
+///   address, `"999.1.1.1"`, `"1.2.3.4.5"` and `"10.0x0"`;
 /// - an IPv6 address in `fe80::/10`, a link-local one, `"fe80::1"`;
 /// - a text with a character outside U+0021 to U+007E, a space or a letter
 ///   outside ASCII among them. A name in another script is given in its ASCII
@@ -360,7 +361,7 @@ fn refusedHost(host : String, flaw : String) : Either(Io.Error, a) =
 
 // Report Appendix E.18: whether `host` is a name, which is looked up. It
 // holds the characters U+0021 to U+007E alone, no `:` or `%`, and a last
-// label that is not digits alone, since a resolver may read any other as an
+// label that is no number, since a resolver may read any other as an
 // address. And the host's own reader of addresses does not take it for one,
 // so that the two readings cannot part.
 fn isName(host : String) : Bool =
@@ -409,8 +410,14 @@ fn characterFlaw(char : Char) : String = {
 }
 
 fn hasHexadecimalNumber(host : String) : Bool =
-    List.any(String.split(String.toAsciiLower(host), "."),
-             fn(number) = String.startsWith(number, "0x"))
+    List.any(String.split(host, "."), isHexadecimal)
+
+// Whether a label is a number in hexadecimal, `0x` or `0X` and digits or
+// none, which a resolver may read as 0.
+fn isHexadecimal(label : String) : Bool =
+    (String.startsWith(label, "0x") || String.startsWith(label, "0X"))
+        && List.all(String.graphemes(String.drop(label, 2)),
+                    fn(digit) = String.contains("0123456789abcdefABCDEF", digit))
 
 // Report Appendix E.18: the IPv4 address that an IPv6 one's bytes map, as
 // text.
@@ -429,12 +436,12 @@ fn isLinkLocal(bytes : Bytes) : Bool =
     }
 
 // Report Appendix E.18: whether the text's last label, the last that is not
-// empty of what its `.` separate, is the digits `0` to `9` alone, which no
-// host name's is (RFC 1123, section 2.1).
+// empty of what its `.` separate, is a number: the digits `0` to `9` alone,
+// which no host name's is (RFC 1123, section 2.1), or one in hexadecimal.
 fn hasNumericLastLabel(text : String) : Bool = {
     let labels = List.filter(String.split(text, "."), fn(label) = !String.isEmpty(label));
     match List.last(labels) {
-        Some(label) -> List.all(String.toList(label), Char.isAsciiDigit)
+        Some(label) -> List.all(String.toList(label), Char.isAsciiDigit) || isHexadecimal(label)
       | None -> false
     }
 }

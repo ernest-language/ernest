@@ -22,14 +22,16 @@
 //! for, the cursor's among them (report §11.2 *Editing*).
 
 /// What the region shows: the last row of the line programs have begun
-/// and not ended, with a carriage return that came last, the prompt and
-/// the input being typed after it with the cursor in it, the first of the
-/// input's screen rows its window draws, the rows shown under the input,
-/// the row the cursor was left on, and the terminal's size. Abstract
+/// and not ended, what came last of that line and shows nothing until more
+/// comes, a carriage return and an escape sequence not finished, the prompt
+/// and the input being typed after it with the cursor in it, the first of
+/// the input's screen rows its window draws, the rows shown under the
+/// input, the row the cursor was left on, and the terminal's size. Abstract
 /// (report §4.4): the region alone keeps the line not ended within a row,
 /// the cursor within what is typed and the cursor's row within the window.
 export abstract type Region =
     Region(writing : String,
+           pending : String,
            prompt : String,
            typed : String,
            cursor : Int,
@@ -50,9 +52,17 @@ let continuation = "... "
 // default and the only stop the region assumes.
 let tabStop = 8
 
+// Report §11.2 *Printing*: the most escape sequences a style holds.
+let styleLimit = 16
+
+// Report §11.2 *Printing*: the most characters of an escape sequence. What
+// is longer is text.
+let sequenceLimit = 128
+
 /// A region at the foot of a terminal of that size.
 export fn new(size : Terminal.Size) : Region =
     Region(writing = "",
+           pending = "",
            prompt = "",
            typed = "",
            cursor = 0,
@@ -81,17 +91,19 @@ export fn noted(region : Region, text : String) : #(Region, String) =
 /// as the terminal would wrap it, and one not yet ended keeps its last row
 /// back, since only that row can still change; so the region holds a row
 /// of it at most. A carriage return after the last text is kept with that
-/// row, since a line feed or more text may follow it in the next write.
+/// row, since a line feed or more text may follow it in the next write, and
+/// so is an escape sequence the write ends inside.
 export fn wrote(region : Region, text : String) : #(Region, String) = {
-    let #(lines, rest) = split(region.writing <> text);
+    let #(lines, rest) = split(region.writing <> region.pending <> text);
     let ended = List.flatMap(lines, fn(line) = {
         let #(rows, last) = filled(shown(line).text, region.size.columns);
         rows <> [last]
     });
-    let unended = shown(rest);
+    let #(whole, unfinished) = parted(rest);
+    let unended = shown(whole);
     let #(rows, left) = filled(unended.text, region.size.columns);
     let returned = if unended.isReturned then "\r" else "";
-    painted(Region(..region, writing = left <> returned), ended <> rows)
+    painted(Region(..region, writing = left, pending = returned <> unfinished), ended <> rows)
 }
 
 /// The line being typed, where the cursor is in it, and the rows shown
@@ -308,23 +320,27 @@ fn fits(grapheme : String, left : Int, taken : Bool) : Bool = {
     columns <= left || !taken && columns > 0
 }
 
-// An escape sequence at the head of the graphemes, `ESC [` to its final
-// character, and what follows it.
+// Report §11.2 *Printing*: an escape sequence at the head of the graphemes,
+// `ESC [` to its final character, and what follows it.
 fn sequence(graphemes : List(String)) : Option(#(String, List(String))) =
     match graphemes {
-        "\u{1b}" :: "[" :: rest -> {
-            let remaining = afterSequence(rest);
-            let escape = List.take(graphemes, List.size(graphemes) - List.size(remaining));
-            Some(#(String.join(escape, ""), remaining))
-        }
-      | _ ->
-            None
+        "\u{1b}" :: "[" :: rest -> sequenceFrom(rest, "\u{1b}[", sequenceLimit - 2)
+      | _ -> None
     }
 
-fn afterSequence(graphemes : List(String)) : List(String) =
+fn sequenceFrom(graphemes : List(String),
+                acc : String,
+                left : Int) : Option(#(String, List(String))) =
     match graphemes {
-        [] -> []
-      | grapheme :: rest -> if isFinal(grapheme) then rest else afterSequence(rest)
+        [] ->
+            Some(#(acc, []))
+      | grapheme :: rest ->
+            if left < 1 then
+                None
+            else if isFinal(grapheme) then
+                Some(#(acc <> grapheme, rest))
+            else
+                sequenceFrom(rest, acc <> grapheme, left - 1)
     }
 
 // The character that ends a sequence, `m` among them.
@@ -337,13 +353,11 @@ fn isFinal(grapheme : String) : Bool =
 // Report §11.2: the row of the line programs have begun and not ended,
 // none where it shows nothing, and drawn only where the screen has a row
 // for it beside the input's.
-fn writingRows(region : Region) : List(String) = {
-    let row = shown(region.writing).text;
-    if String.isEmpty(row) || region.size.rows < 2 then
+fn writingRows(region : Region) : List(String) =
+    if String.isEmpty(region.writing) || region.size.rows < 2 then
         []
     else
-        [clip(expand(row), region.size.columns)]
-}
+        [clip(expand(region.writing), region.size.columns)]
 
 // Report §11.2: an input may span lines, the first typed after the
 // prompt and the rest after `... `. `String.lines` is not this split: a
@@ -470,17 +484,17 @@ fn clipping(graphemes : List(String),
 // the input's and what is shown under it. A grapheme wider than what is left
 // of a row begins the next, but for the first, which a row always takes,
 // so a narrow screen moves on, and a tab takes the columns to its stop and
-// never passes the edge. A row after the first begins with the escape
-// sequences since the last reset, the style in force, so that it is
-// painted as it would have been unbroken in the fewest bytes.
+// never passes the edge. A row after the first begins with the style in
+// force (`styled`), so that it is painted as it would have been unbroken in
+// the fewest bytes.
 fn filled(line : String, width : Int) : #(List(String), String) =
-    if width < 1 then #([], line) else filling(String.graphemes(line), width, 0, "", "", [])
+    if width < 1 then #([], line) else filling(String.graphemes(line), width, 0, "", [], [])
 
 fn filling(graphemes : List(String),
            width : Int,
            used : Int,
            row : String,
-           style : String,
+           style : List(String),
            rows : List(String)) : #(List(String), String) =
     match sequence(graphemes) {
         Some(#(escape, remaining)) ->
@@ -496,7 +510,7 @@ fn filling(graphemes : List(String),
                         Terminal.width(grapheme);
                     if used > 0
                         && (used >= width || grapheme != "\t" && used + columns > width) then
-                        filling(graphemes, width, 0, style, style, row :: rows)
+                        filling(graphemes, width, 0, inForce(style), style, row :: rows)
                     else
                         filling(rest,
                                 width,
@@ -508,17 +522,23 @@ fn filling(graphemes : List(String),
             }
     }
 
-// The style after a sequence. A reset ends every sequence before it. A
-// sequence that sets no style, as the one that clears to the line's end,
-// holds for nothing after it. One given again stands once, as the last, so
-// that a line written over many times holds no more than its styles.
-fn styled(style : String, escape : String) : String =
+// Report §11.2 *Printing*: the style after a sequence, the sequences in
+// force, the last first. A reset ends every sequence before it. A sequence
+// that sets no style, as the one that clears to the line's end, holds for
+// nothing after it. One given again stands once, as the last, and of more
+// than `styleLimit` the first go, so that a line written over many times
+// holds no more than those.
+fn styled(style : List(String), escape : String) : List(String) =
     if escape == "\u{1b}[0m" || escape == "\u{1b}[m" then
-        ""
+        []
     else if String.endsWith(escape, "m") then
-        String.replace(style, escape, "") <> escape
+        List.take(escape :: List.filter(style, fn(held) = held != escape), styleLimit)
     else
         style
+
+// A style as it is written, in the order it was given.
+fn inForce(style : List(String)) : String =
+    String.join(List.reverse(style), "")
 
 // Report §11.2 *Printing*: the text up to each line feed, and what is
 // left without one. A search finds the line feed of a carriage return and
@@ -532,34 +552,58 @@ fn split(text : String) : #(List(String), String) = {
     }
 }
 
+// Report §11.2 *Printing*: a line not ended, parted before the escape
+// sequence it ends inside, `ESC` alone or `ESC [` with no final character
+// after it, which the next write may finish.
+fn parted(line : String) : #(String, String) =
+    match String.lastIndexOf(line, "\u{1b}") {
+        Some(index) when isUnfinished(String.drop(line, index)) ->
+            #(String.slice(line, 0, index), String.drop(line, index))
+      | _ ->
+            #(line, "")
+    }
+
+fn isUnfinished(text : String) : Bool =
+    text == "\u{1b}"
+        || String.startsWith(text, "\u{1b}[")
+            && String.size(text) < sequenceLimit
+            && !List.any(List.drop(String.graphemes(text), 2), isFinal)
+
 // Report §11.2 *Printing*: what a line shows. The text after a carriage
-// return stands in place of what the line held before, whose escape
-// sequences still hold for it, those since the last reset. What stands
-// between two carriage returns and is sequences alone replaces nothing: they
-// hold where they stand, after the text before them.
+// return stands in place of what the line held before, whose style still
+// holds for it (`styled`). What stands between two carriage returns and is
+// sequences alone replaces nothing: they hold where they stand, after the
+// text before them.
 fn shown(line : String) : Shown =
     match String.splitOnce(line, "\r") {
         None ->
             Shown(text = line, isReturned = false)
-      | Some(#(first, rest)) ->
-            List.foldLeft(String.split(rest, "\r"),
-                          Shown(text = first, isReturned = true),
-                          fn(before, part) = {
-                              let #(isText, _) = read(part);
-                              let #(_, style) = read(before.text);
-                              if isText then
-                                  Shown(text = style <> part, isReturned = false)
-                              else
-                                  Shown(text = before.text <> part, isReturned = true)
-                          })
+      | Some(#(first, rest)) -> {
+            let #(_, style) = read(first, []);
+            let #(last, _) =
+                List.foldLeft(String.split(rest, "\r"),
+                              #(Shown(text = first, isReturned = true), style),
+                              writtenOver);
+            last
+        }
     }
 
-// Whether a text holds more than escape sequences, and the style in force
-// after it.
-fn read(text : String) : #(Bool, String) =
-    reading(String.graphemes(text), false, "")
+// What a line shows and the style in force after it, once a part that
+// stands after a carriage return is written over it.
+fn writtenOver(#(line, style) : #(Shown, List(String)), part : String) : #(Shown, List(String)) = {
+    let #(isText, styleAfter) = read(part, style);
+    if isText then
+        #(Shown(text = inForce(style) <> part, isReturned = false), styleAfter)
+    else
+        #(Shown(text = line.text <> part, isReturned = true), styleAfter)
+}
 
-fn reading(graphemes : List(String), isText : Bool, style : String) : #(Bool, String) =
+// Whether a text holds more than escape sequences, and the style in force
+// after it, that before it given.
+fn read(text : String, style : List(String)) : #(Bool, List(String)) =
+    reading(String.graphemes(text), false, style)
+
+fn reading(graphemes : List(String), isText : Bool, style : List(String)) : #(Bool, List(String)) =
     match sequence(graphemes) {
         Some(#(escape, remaining)) ->
             reading(remaining, isText, styled(style, escape))
@@ -938,6 +982,59 @@ let sequencesReplaceNothing =
                                ["\u{1b}[32m10%\u{1b}[0m", "> "],
                                ["20%", "> "]))
               })
+
+// Report §11.2 *Printing*: of the styles a line written over held, the last
+// 16 different ones hold for the new text, in one write and in several.
+let carriageReturnKeepsTheLastStyles =
+    Test.Case(name = "a line written over keeps the last 16 of its styles", run = fn() = {
+        let color = fn(number : Int) = "\u{1b}[38;5;\{number}m";
+        let steps = List.map(List.range(1, 1000), fn(number) = "\{color(number)}\{number}\r");
+        let #(once, _) = wrote(prompted(), "\{String.join(steps, '')}done");
+        let region = List.foldLeft(steps, prompted(), fn(before, step) = {
+            let #(written, _) = wrote(before, step);
+            written
+        });
+        let #(apart, _) = wrote(region, "done");
+        let held = String.join(List.map(List.range(985, 1000), color), "");
+        Test.equal(#(rowsOf(once), rowsOf(apart)), #(["\{held}done", "> "], ["\{held}done", "> "]))
+    })
+
+// Report §11.2 *Printing*: an escape sequence a write ends inside waits for
+// the next write, wherever it is cut, and is read with it: it replaces
+// nothing alone, and holds for the text after it. A line not ended is drawn
+// without it.
+let sequenceOverTwoWrites =
+    Test.Case(name = "an escape sequence cut between two writes is one sequence", run = fn() = {
+        let cut = fn(first : String, rest : String) = {
+            let #(begun, _) = wrote(prompted(), first);
+            let #(next, _) = wrote(begun, rest);
+            #(rowsOf(begun), rowsOf(next))
+        };
+        let red = #(["text", "> "], ["\u{1b}[31mnew", "> "]);
+        let #(alone, _) = wrote(prompted(), "text\r\u{1b}[3");
+        let #(alone, _) = wrote(alone, "1m");
+        Test.equal([cut("text\r\u{1b}", "[31mnew"),
+                    cut("text\r\u{1b}[", "31mnew"),
+                    cut("text\r\u{1b}[3", "1mnew"),
+                    cut("text\u{1b}[31", "mnew"),
+                    #(rowsOf(alone), [])],
+                   [red,
+                    red,
+                    red,
+                    #(["text", "> "], ["text\u{1b}[31mnew", "> "]),
+                    #(["text\u{1b}[31m", "> "], [])])
+    })
+
+// Report §11.2 *Printing*: an escape sequence is 128 characters at most, and
+// what is longer is text, which the line's rows hold.
+let sequenceTooLong =
+    Test.Case(name = "an escape sequence of more than 128 characters is text", run = fn() = {
+        let longest = "\u{1b}[\{String.repeat('1', 125)}m";
+        let #(styled, _) = wrote(prompted(), "\{longest}a\rb");
+        let #(text, _) = wrote(prompted(), "\u{1b}[\{String.repeat('1', 1000)}");
+        Test.equal(#(rowsOf(styled), String.size(text.writing) <= 80, text.pending),
+                   #(["\{longest}b", "> "], true, ""))
+    })
 
 // A regression test: an ended line was cut off at the screen's edge.
 let endedRows = Test.Case(name = "an ended line is committed as each row it fills", run = fn() = {

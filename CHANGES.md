@@ -88,6 +88,8 @@ What changed:
 - `Shift-Tab` in the shell showing a call's signature while a string argument is typed, `String.split("a,b", "`. It showed nothing before the string was closed: §11.2.
 - `Tab` in the shell completing nothing in a string's text, in a comment or after a `$`, where it wrote a name there: §11.2.
 - `Tab` after `:type` completing the fields along the path of a record update, `:type Outer(..p, inner.al`, as at the start of an input: §11.2.
+- A line that a program writes over at a terminal, as a progress line is, keeping in the shell the last 16 of its styles since a reset, where it kept them all: §11.2.
+- An escape sequence that a program writes in two parts read as one by the shell. After a carriage return the second part was shown as text, `1mnew`: §11.2.
 - A peer that asks a shell's node for a function answered from the latest version in which the bindings that the function reads have their values. After a `:reload` that faulted it was refused with `NotLoaded`, though an older version held the function and the value: §11.2.
 - A list whose rows each leave a type open, as `None` and `[]` do, checked in time that grows with the rows, 10,000 in 0.07 s, where it took 3.5 s: §3.3.
 - A `receive` guard that names a function whose own head is refused, as one with a misspelled type is, refused with that head's error alone, where it ended `ern build` in an internal error. So did a negated string or `Bool` in a bitstring, `<<-true>>`, now refused as `negation is not defined on Bool`, and a type whose name is 248 characters or longer, which now builds: §6.3, §5.11, §2.3.
@@ -115,6 +117,8 @@ What changed:
 - `Process.spawnOwned(f)`, which starts a process as `spawn(f)` does and kills it when the process that called it ends or restarts, as a socket is closed. A helper written so needs no monitor of its owner, nor a message for the owner's end: Appendix E.21, §6.9.
 - `Tcp.ipAddressText(bytes)`, the text of an IP address's 4 or 16 bytes as `Tcp.remote` writes it, which `Tcp.ipAddress` reads back, and `None` for another count of bytes: Appendix E.18.
 - `Io.Invalid` holding a text, which `Io.errorText` answers, `the port 70000 is not from 0 to 65535` or `the host "127.0.0.1 " holds a space`, where it was `invalid argument`. A program's argument or a variable's value is named by its place or its variable, `argument 3 holds U+0000`, and never written. Nor is a host that holds a `/` or a `@`, since a URL may hold a password: Appendix E.1, E.17, E.18, E.23.
+- `Tcp.connect` and the other openers answering `Left(Invalid(text))` for a host whose last label is a number in hexadecimal, as `10.0x0`, where they looked it up as a name. They answer so for one whose last label is digits alone: Appendix E.18.
+- The cause of a value from foreign code that does not match, where the part that fails lies deep, naming the first steps to it and then `...`, `field 3, field 3, ..., is leaf`. It named every step: §12.3.
 - The path in an `Io.BadFile` on one line, as `a\x0Ab: no such file or directory` for a directory whose name holds a line feed, where it made two: Appendix E.1.
 - `Code.load`, `Code.hashes` and `Code.docBlocks` saying why they refuse a file, in the words of `ern run`, `m.erc is not a compiled module`: Appendix E.28.
 - `Markdown.located` answering a `Markdown.Located` for each block, its `line`, its `block` and `within`, the block quotes and list items the block stands in. So a program tells a document's own heading from one in a quote or a list: Appendix G.2.

@@ -715,9 +715,11 @@ refusal_control_written_test() ->
                  said(["stop", "--config-dir", Dir ++ "/c\eg"])).
 
 %% report §11, §11.1, §11.2: so is a path in the refusal of a module of a
-%% build, here one whose namespace is the prelude's, and in the refusal of
-%% a test whose module's source is gone, which its .erc records. A
-%% regression test: both reached the terminal as the path held them
+%% build, here one whose namespace is the prelude's, in the refusal of a
+%% test whose module's source is gone, which its .erc records, in the
+%% message of a diagnostic that names that .erc, and in the heading of a
+%% module's cases. A regression test: each reached the terminal as the path
+%% held it
 module_refusal_control_written_test() ->
     in_directory(tmp(), fun() ->
         write(".", "a\e[2Jb/src/prelude.ern", "export fn one() : Int = 1\n"),
@@ -731,7 +733,23 @@ module_refusal_control_written_test() ->
         ok = file:delete("c\ed/src/tool.ern"),
         ?assertEqual(refusal("test", "build/tool.erc was compiled from c\\x1Bd/src/tool.ern,"
                                      " which is not there"),
-                     said(["test", "build/tool.erc"]))
+                     said(["test", "build/tool.erc"])),
+        write(".", "c\ed/src/main.ern",
+              "export fn main() : Unit = Io.print(Io.show(Tool.one()))\n"),
+        {1, Refused} = said(["build", "--source-root", "c\ed/src", "--build-root", "build",
+                             "c\ed/src/main.ern"]),
+        ?assertMatch({_, _}, binary:match(Refused, <<"; build/tool.erc was compiled from"
+                                                     " c\\x1Bd/src/tool.ern, which is not"
+                                                     " there\n">>)),
+        [begin
+             write(".", "e\ef/" ++ Root ++ "/tool.ern",
+                   "let t = Test.Case(name = \"passes\", run = fn() = Test.Passed)\n"),
+             ?assertEqual({0, <<>>}, said(["build", "e\ef/" ++ Root]))
+         end || Root <- ["one", "two"]],
+        ?assertEqual({0, <<"Tool (e\\x1Bf/one/tool.erc)\npasses: passed\n"
+                           "Tool (e\\x1Bf/two/tool.erc)\npasses: passed\n"
+                           "2 cases, 0 failed\n">>},
+                     said(["test", "e\ef"]))
     end).
 
 %% report §11: a refusal writes a bidirectional control, U+061C, U+200E,
@@ -12722,25 +12740,27 @@ crafted_module_test() ->
     ?assertMatch({_, _}, said_text(<<"compiled by another build of ern">>)).
 
 %% report §11.4: a signature longer than a manual page's line whose
-%% parenthesis is never closed, which no build writes, stands on the page as
-%% the chunk holds it. A regression test: it ended the job with an internal
+%% parenthesis is never closed, or whose name is longer than a name is
+%% (§11.1), which no build writes, stands on the page as the chunk holds it,
+%% on one line. A regression test: the first ended the job with an internal
 %% error
 unclosed_signature_test() ->
     Dir = tmp(),
     File = write(Dir, "tool.ern", "/// One.\nexport fn one() : Int = 1\n"),
     ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
     Erc = filename:join(Dir, "tool.erc"),
-    Signature = "one(" ++ lists:duplicate(78, $a),
-    ok = file:write_file(
-           Erc,
-           ern_helpers:forge(element(2, file:read_file(Erc)), "Docs",
-                             fun({docs_v1, Anno, Language, Format, Module, Meta, Entries}) ->
-                                 {docs_v1, Anno, Language, Format, Module, Meta,
-                                  [setelement(3, Entry, [list_to_binary(Signature)])
-                                   || Entry <- Entries]}
-                             end)),
-    {0, Page} = said(["doc", "--man", Erc]),
-    ?assertMatch({_, _}, binary:match(Page, list_to_binary(Signature))).
+    {ok, Beam} = file:read_file(Erc),
+    lists:foreach(
+      fun(Signature) ->
+          Signed = fun({docs_v1, Anno, Language, Format, Module, Meta, Entries}) ->
+                       {docs_v1, Anno, Language, Format, Module, Meta,
+                        [setelement(3, Entry, [list_to_binary(Signature)]) || Entry <- Entries]}
+                   end,
+          ok = file:write_file(Erc, ern_helpers:forge(Beam, "Docs", Signed)),
+          {0, Page} = said(["doc", "--man", Erc]),
+          ?assertMatch({_, _}, binary:match(Page, list_to_binary(Signature)))
+      end, ["one(" ++ lists:duplicate(78, $a),
+            lists:duplicate(256, $a) ++ "(first : Int, second : Int) : Int"]).
 
 %% report §11.4, §11.2: `ern doc` given a compiled form of another format,
 %% which another build of `ern` wrote, refuses it naming the build it
@@ -14380,9 +14400,10 @@ another_build_refused_test() ->
 
 %% report §11, §11.1, §11.2, §11.4: a compiled form this build of `ern`
 %% marks as its own whose records are not of the kinds a build writes, its
-%% namespace, its source's path, its modules used or the definitions of
-%% theirs it references, or an interface's name that holds an escape, is
-%% taken for one another build wrote: `ern doc`,
+%% namespace, its source's path, its modules used, the definitions of
+%% theirs it references or its `use`s' targets, one of them missing, or an
+%% interface's name that holds an escape, is taken for one another build
+%% wrote: `ern doc`,
 %% `ern run` and `ern test` refuse it, given or used, naming the build it
 %% records, and `ern build` compiles a source's own again. A regression
 %% test: such a form ended each job with an internal error, and such a name
@@ -14403,6 +14424,9 @@ records_not_of_kind_test() ->
              fun(Chunk) -> Chunk#{deps => 42} end,
              fun(Chunk) -> Chunk#{deps => [x]} end,
              fun(Chunk) -> Chunk#{references => 42} end,
+             fun(Chunk) -> Chunk#{targets => 42} end,
+             fun(Chunk) -> Chunk#{targets => [[<<"Geo">>]]} end,
+             fun(Chunk) -> maps:remove(source_hash, Chunk) end,
              fun(#{interface := Interface} = Chunk) ->
                      Chunk#{interface => setelement(2, Interface, 42)}
              end,
@@ -14430,6 +14454,70 @@ records_not_of_kind_test() ->
               ?assertEqual(Refusal("ern test", ern_job:shown(Shape)), said(["test", Main])),
               ok = file:write_file(Shape, ShapeBeam)
       end, Forms).
+
+%% report §11.1: each name in a compiled form's interface is an atom, as
+%% its records' names and its shape's words are: with any one of them a
+%% text in its place, the form reads as another build's
+interface_atoms_test() ->
+    Dir = tmp(),
+    File = write(Dir, "tool.ern",
+                 "export type Shape(a) = Dot | Circle(Int) | Box(width : Int, tag : a)\n"
+                 "    derives compare\n"
+                 "export abstract type Held(k) = Held(Map(k, Int))\n"
+                 "export type alias Pair(a) = #(a, List(a))\n"
+                 "export foreign type Raw\n"
+                 "type Hidden = Hidden(Int)\n"
+                 "type alias Short = List(Int)\n"
+                 "export let three : Int = 3\n"
+                 "let four = 4\n"
+                 "fn hidden(xs : Short) : Hidden = Hidden(List.size(xs) + four)\n"
+                 "export fn size(xs : List(Int)) : Int = match hidden(xs) { Hidden(n) -> n }\n"
+                 "export fn least(first : a, second : a) : a needs a.compare =\n"
+                 "    if first < second then first else second\n"
+                 "export fn each(list : List(a), step : (a) -> b receiving e) : List(b)\n"
+                 "    receiving e = List.map(list, step)\n"
+                 "export foreign fn now() : Int = \"erlang:system_time/0\"\n"),
+    ?assertEqual(0, ern(["build", "--source-root", Dir, File])),
+    {ok, Beam} = file:read_file(filename:join(Dir, "tool.erc")),
+    #{interface := Interface} = binary_to_term(element(2, ern_chunk:read(Beam, <<"ErnI">>))),
+    Read = fun(Rewritten) ->
+               ern_interface:read(ern_helpers:forge(Beam, fun(Chunk) ->
+                                                              Chunk#{interface => Rewritten}
+                                                          end))
+           end,
+    ?assertMatch({ok, _}, Read(Interface)),
+    Paths = atom_paths(Interface),
+    ?assert(length(Paths) > 100),
+    ?assertEqual([], [Path || Path <- Paths,
+                              Read(with_text(Interface, Path))
+                                  =/= {error, "compiled by another build of ern"}]).
+
+%% The path to each atom of a term, its place in each tuple and each list
+%% and its key in each map on the way, but to none in a value the compiler
+%% computed, `{term, Value}`, which may hold any.
+atom_paths(Atom) when is_atom(Atom) ->
+    [[]];
+atom_paths({term, _}) ->
+    [[1]];
+atom_paths(Tuple) when is_tuple(Tuple) ->
+    atom_paths(tuple_to_list(Tuple));
+atom_paths(List) when is_list(List) ->
+    [[Place | Path] || {Place, Item} <- lists:enumerate(List), Path <- atom_paths(Item)];
+atom_paths(Map) when is_map(Map) ->
+    [[Key | Path] || Key := Item <- Map, Path <- atom_paths(Item)];
+atom_paths(_) ->
+    [].
+
+%% The term with the atom at Path a text.
+with_text(Atom, []) ->
+    atom_to_binary(Atom);
+with_text(Tuple, Path) when is_tuple(Tuple) ->
+    list_to_tuple(with_text(tuple_to_list(Tuple), Path));
+with_text(List, [Place | Path]) when is_list(List) ->
+    {Before, [Item | Rest]} = lists:split(Place - 1, List),
+    Before ++ [with_text(Item, Path) | Rest];
+with_text(Map, [Key | Path]) ->
+    maps:update_with(Key, fun(Item) -> with_text(Item, Path) end, Map).
 
 %% report §11.1, §11.2: a single-file build from another source root does
 %% not write over a .erc of another namespace, naming --source-root where

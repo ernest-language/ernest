@@ -1247,8 +1247,8 @@ malformed_recorded_test() ->
 %% report §11, §11.1: an interface chunk of this build's format whose
 %% interface is of another shape, a field of it no list of pairs, reads as
 %% another build's, `compiled by another build of ern`, and raises
-%% nothing; the values a field holds are not checked. A regression test: a
-%% field that was no list of pairs raised `badarg`
+%% nothing. A regression test: a field that was no list of pairs raised
+%% `badarg`
 malformed_interface_test() ->
     {ok, _, Written, _} = ern_typecheck:check_string(['M'], "fn f() : Int = 1\n"),
     #{format := Format} = binary_to_term(ern_interface:encode(#{}, Written)),

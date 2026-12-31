@@ -3590,9 +3590,12 @@ changed_cause(Erc, Source) ->
     lists:flatten([ern_job:shown(Erc), " was compiled from ", ern_job:shown(Source),
                    ", which has changed since"]).
 
+%% Report §11, §11.1: a compiled form whose source is gone, each path in the
+%% job's own escape, since a diagnostic's message, which the text ends
+%% (stale_ended/3), is written as it stands.
 -spec gone_since(file:filename(), file:filename()) -> string().
 gone_since(Erc, Source) ->
-    lists:flatten([ern_job:shown(Erc), " was compiled from ", ern_job:shown(Source),
+    lists:flatten([ern_job:path_text(Erc), " was compiled from ", ern_job:path_text(Source),
                    ", which is not there"]).
 
 %% Report §11.2: the source of the module Namespace that its compiled form,
@@ -4384,15 +4387,17 @@ interface_chunk(Beam) ->
 %% Report §11: whether what a compiled form records, which a job reads, is
 %% of the kinds a build of `ern` writes: its source's path, a text; that
 %% source's hash, bytes; the modules it uses, each a namespace and a hash;
-%% and the definitions of theirs its forms reference, each a qualified name
-%% and a hash. One whose records are not is a form no job can read, another
-%% build's, since a .erc may come from anywhere; so is one whose
-%% interface's names are not (ern_interface:read/1).
-is_of_kind(Chunk) ->
-    is_text(maps:get(source_path, Chunk, <<>>))
-        andalso is_binary(maps:get(source_hash, Chunk, <<>>))
-        andalso is_named_hashes(maps:get(deps, Chunk, []))
-        andalso is_named_hashes(maps:get(references, Chunk, [])).
+%% the definitions of theirs its forms reference, each a qualified name
+%% and a hash; and its `use`s' targets, each a namespace. One whose records
+%% are not, or that lacks one, is a form no job can read, another build's,
+%% since a .erc may come from anywhere; so is one whose interface is not
+%% (ern_interface:read/1).
+is_of_kind(#{source_path := SourcePath, source_hash := SourceHash, deps := Dependencies,
+             references := References, targets := Targets}) ->
+    is_text(SourcePath) andalso is_binary(SourceHash) andalso is_named_hashes(Dependencies)
+        andalso is_named_hashes(References) andalso are_names(Targets);
+is_of_kind(_) ->
+    false.
 
 is_text(Text) ->
     is_binary(Text) andalso is_list(unicode:characters_to_list(Text)).
@@ -4402,6 +4407,9 @@ is_named_hashes([{Name, Hash} | Rest]) ->
     ern_namespace:is_name(Name) andalso is_binary(Hash) andalso is_named_hashes(Rest);
 is_named_hashes(Rest) ->
     Rest =:= [].
+
+are_names([Name | Rest]) -> ern_namespace:is_name(Name) andalso are_names(Rest);
+are_names(Rest) -> Rest =:= [].
 
 %% Report §11.2: why a compiled form's interface chunk does not read, a
 %% chunk of another format or of another shape naming the build it records

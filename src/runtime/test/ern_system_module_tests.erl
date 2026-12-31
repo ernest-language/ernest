@@ -1006,11 +1006,12 @@ read_and_closed(Listen) ->
 %% addresses takes for one answers `Left(Invalid(text))`, each form E.18
 %% names, and so does any other that holds `:` or `%`, a zone the host's
 %% reader refuses and the system's resolver reads among them, or whose last
-%% label, the last that is not empty of what its `.` separate, is digits
-%% alone. So does an IPv6 address in `fe80::/10`, a link-local one,
-%% `fe80::1` and `febf::1` at the two ends of the range, which each host
-%% system refused in its own way, `connectTls` with `Left(Other(text))`. So
-%% does one that holds a character outside U+0021 to U+007E.
+%% label, the last that is not empty of what its `.` separate, is a number,
+%% digits alone or `0x` with hexadecimal digits or none after it. So does an
+%% IPv6 address in `fe80::/10`, a link-local one, `fe80::1` and `febf::1` at
+%% the two ends of the range, which each host system refused in its own way,
+%% `connectTls` with `Left(Other(text))`. So does one that holds a character
+%% outside U+0021 to U+007E.
 %%
 %% The text writes the host as a literal, and says what is wrong with it;
 %% one that holds `/` or `@`, a URL that may hold a password, it does not
@@ -1029,7 +1030,9 @@ tcp_host_read_as_ip_address_test() ->
                     <- [{"is not an address written in four numbers",
                          ["127.1", "2130706433", "0"]},
                         {"holds +; write the address without it", ["+127.0.0.1", "127.0.0.+1"]},
-                        {"has a number in hexadecimal", ["0x7f.0.0.1", "0X7F000001"]},
+                        {"has a number in hexadecimal",
+                         ["0x7f.0.0.1", "0X7F000001", "0x7f.0x0.0x0.0x1", "10.0X0.", "0x0",
+                          "a.0x1"]},
                         {"has a number with a leading zero",
                          ["0177.0.0.1", "127.0.0.010", "192.0.2.08"]},
                         {"holds %; write an address without its zone",
@@ -1050,7 +1053,8 @@ tcp_host_read_as_ip_address_test() ->
                         {url, ["https://user:password@example.org", "user:password@example.org",
                                "https://example.org"]}],
                 Form <- Forms],
-    Onward = ["127.0.0.1", "::1", "localhost", "1e3", "a.0x1", "example.com", ".", "", "fec0::1"],
+    Onward = ["127.0.0.1", "::1", "localhost", "1e3", "0x1.a", "a.0xhost", "example.com", ".", "",
+              "fec0::1"],
     Texts = fun(Hosts) -> ["[\"", lists:join("\", \"", Hosts), "\"]"] end,
     ern_helpers:tmp(
       "ern_tcp_host_",

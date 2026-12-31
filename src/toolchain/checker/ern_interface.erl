@@ -40,17 +40,13 @@ read(Beam) ->
     case ern_chunk:read(Beam, ?CHUNK) of
         {ok, Chunk} ->
             %% data alone, since a `.erc` may come from anywhere (ern_chunk),
-            %% and a chunk of another format, or an interface of another
-            %% shape, a field of it no list of pairs, or with a name no
-            %% source holds (ern_chunk:term/1), is another build's; the
-            %% values the fields hold are not checked otherwise
+            %% and a chunk of another format, or an interface that is not of
+            %% the kinds a build writes (is_of_kind/1) or holds a name no
+            %% source holds (ern_chunk:term/1), is another build's
             try
-                {ok, #{format := ?FORMAT,
-                       interface := {interface, _, _, _, _, _, _, _, _, _, _} = Written}
-                     = Read} = ern_chunk:term(Chunk),
-                Interface = interface(Written),
-                true = ern_namespace:is_name(Interface#interface.namespace),
-                {ok, Read#{interface => Interface}}
+                {ok, #{format := ?FORMAT, interface := Written} = Read} = ern_chunk:term(Chunk),
+                true = is_of_kind(Written),
+                {ok, Read#{interface => interface(Written)}}
             catch _:_ ->
                 {error, "compiled by another build of ern"}
             end;
@@ -94,6 +90,123 @@ interface({interface, Namespace, Types, Values, Lets, PrivateTypes, BackEnd, Pri
                private_values = maps:from_list(PrivateValues),
                params = maps:from_list(Params), aliases = maps:from_list(Aliases),
                private_names = maps:from_list(PrivateNames)}.
+
+%% Report §11.1: whether an interface as its chunk holds it, normalized/2's,
+%% is of the kinds a build writes in every part: each name an atom, and
+%% each other value as include/ern_types.hrl says it, since what reads an
+%% interface reads it as it stands. A part that is no list where one stands
+%% raises, which read/1 takes as false.
+is_of_kind({interface, Namespace, Types, Values, Lets, PrivateTypes, BackEnd, PrivateValues,
+            Params, Aliases, PrivateNames}) ->
+    ern_namespace:is_name(Namespace)
+        andalso is_table(fun is_type_info/1, Types)
+        andalso is_table(fun is_scheme/1, Values)
+        andalso lists:all(fun ern_namespace:is_name/1, Lets)
+        andalso is_table(fun is_type_info/1, PrivateTypes)
+        andalso is_table(fun is_back_end/1, BackEnd)
+        andalso is_table(fun is_private_value/1, PrivateValues)
+        andalso is_table(fun are_atoms/1, Params)
+        andalso is_table(fun is_alias_info/1, Aliases)
+        andalso lists:all(fun is_private_name/1, PrivateNames);
+is_of_kind(_) ->
+    false.
+
+%% Whether Pairs are each a qualified name and a value that Is holds of.
+is_table(Is, Pairs) ->
+    lists:all(fun({QualifiedName, Value}) ->
+                  ern_namespace:is_name(QualifiedName) andalso Is(Value)
+              end, Pairs).
+
+is_type_info(#type_info{qualified_name = QualifiedName, params = Params, param_names = ParamNames,
+                        constructors = Constructors, abstract = IsAbstract, foreign = IsForeign,
+                        equality = Equality, derives = Derives}) ->
+    ern_namespace:is_name(QualifiedName) andalso are_variables(Params)
+        andalso are_atoms(ParamNames) andalso lists:all(fun is_constructor/1, Constructors)
+        andalso is_boolean(IsAbstract) andalso is_boolean(IsForeign)
+        andalso lists:all(fun is_boolean/1, Equality) andalso is_atom(Derives);
+is_type_info(_) ->
+    false.
+
+is_alias_info(#alias_info{qualified_name = QualifiedName, params = Params,
+                          param_names = ParamNames, body = Body}) ->
+    ern_namespace:is_name(QualifiedName) andalso are_variables(Params)
+        andalso are_atoms(ParamNames) andalso is_type(Body);
+is_alias_info(_) ->
+    false.
+
+%% A constructor's scheme is over its fields, and the exhaustiveness check
+%% makes a pattern for each that its arity counts.
+is_constructor(#constructor_info{name = Name, qualified_name = QualifiedName,
+                                 type_qualified_name = TypeName, fields = Fields,
+                                 tag_arity = TagArity, scheme = #scheme{type = Type} = Scheme}) ->
+    FieldCount = case Type of
+                     {tfn, FieldTypes, _, _} -> length(FieldTypes);
+                     _ -> 0
+                 end,
+    AreFields = case Fields of
+                    none -> TagArity =:= 0;
+                    positional -> TagArity =:= 1;
+                    {named, Names} -> are_atoms(Names) andalso length(Names) =:= TagArity
+                end,
+    is_atom(Name) andalso ern_namespace:is_name(QualifiedName)
+        andalso ern_namespace:is_name(TypeName) andalso AreFields
+        andalso TagArity =:= FieldCount andalso is_scheme(Scheme);
+is_constructor(_) ->
+    false.
+
+is_scheme(#scheme{quantified = Quantified, type = Type, names = Names,
+                  requirement = Requirement}) ->
+    lists:all(fun({Id, Restrictions}) -> is_integer(Id) andalso are_atoms(Restrictions) end,
+              Quantified)
+        andalso is_type(Type)
+        andalso lists:all(fun({Id, Name}) -> is_integer(Id) andalso is_atom(Name) end,
+                          maps:to_list(Names) ++ Requirement);
+is_scheme(_) ->
+    false.
+
+is_type({tvar, Id}) -> is_integer(Id);
+is_type({tcon, QualifiedName, Args}) ->
+    ern_namespace:is_name(QualifiedName) andalso lists:all(fun is_type/1, Args);
+is_type({ttuple, Elements}) -> lists:all(fun is_type/1, Elements);
+is_type({tfn, Params, Effect, Result}) ->
+    lists:all(fun is_type/1, Params) andalso (Effect =:= none orelse is_type(Effect))
+        andalso is_type(Result);
+is_type(_) -> false.
+
+is_back_end(#back_end{identity = Identity, reach = {Bindings, Foreign}, position = Position,
+                      term = Term, shim = Shim}) ->
+    (is_hash(Identity) orelse Identity =:= foreign orelse Identity =:= undefined)
+        andalso is_table(fun is_hash/1, Bindings)
+        andalso lists:all(fun ern_namespace:is_name/1, Foreign)
+        andalso (is_integer(Position) orelse Position =:= undefined)
+        andalso case Term of
+                    {term, _} -> true;
+                    _ -> Term =:= none
+                end
+        andalso case Shim of
+                    {Module, Function} -> is_atom(Module) andalso is_atom(Function);
+                    _ -> Shim =:= none
+                end;
+is_back_end(_) ->
+    false.
+
+is_hash(Hash) -> is_binary(Hash) andalso byte_size(Hash) =:= 32.
+
+is_private_value({Kind, Namespace}) -> is_atom(Kind) andalso ern_namespace:is_name(Namespace);
+is_private_value(_) -> false.
+
+is_private_name({{type, QualifiedName}, Kind}) ->
+    ern_namespace:is_name(QualifiedName) andalso is_atom(Kind);
+is_private_name({{constructor, QualifiedName}, TypeName}) ->
+    ern_namespace:is_name(QualifiedName) andalso ern_namespace:is_name(TypeName);
+is_private_name(_) ->
+    false.
+
+are_variables(Params) ->
+    lists:all(fun({tvar, Id}) -> is_integer(Id) end, Params).
+
+are_atoms(Names) ->
+    lists:all(fun is_atom/1, Names).
 
 %% Report §11.1, Appendix H: the hash of each of an interface's definitions,
 %% `foreign` for a foreign declaration, by qualified name.

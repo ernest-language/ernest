@@ -1839,7 +1839,7 @@ heading(File, Namespace, Count) ->
     Name = ern_namespace:text(Namespace),
     unicode:characters_to_binary(case Count of
                                      #{Namespace := 1} -> Name;
-                                     #{} -> [Name, " (", ern_job:shown(File), ")"]
+                                     #{} -> [Name, " (", ern_job:path_text(File), ")"]
                                  end).
 
 %% Report §11.2: the modules of a directory in the order of their paths,

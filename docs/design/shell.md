@@ -393,9 +393,9 @@ Only `C-l` clears the screen, and paints the region at the top. After it, and un
 
 A line a program writes is committed as the rows it fills at the screen's width. A line not yet ended keeps its last row back, so the region holds one row of it at most, drawn where the screen has a row for it beside the input's. The scrollback holds the rest, as the rows the terminal would have wrapped it into (the log's *An Unfinished Line Leaves the Region a Row at a Time*, *`:set rows` and the Kept Rows Go, Decided*).
 
-A line ends at a line feed, and a carriage return before it shows nothing. The text after any other carriage return takes the place of what its line held, so a progress line redrawn with `\r` stays one row. One that ends a write is kept with the row, since a line feed may follow it in the next. A carriage return and a line feed are one grapheme (E.5), and a search for a line feed finds it there (the log's *A Line Feed Is Found After a Carriage Return, Decided*).
+A line ends at a line feed, and a carriage return before it shows nothing. The text after any other carriage return takes the place of what its line held, so a progress line redrawn with `\r` stays one row. One that ends a write is kept beside the row, since a line feed may follow it in the next. So is an escape sequence that a write ends inside, whose last characters come in the next. Neither is drawn until then. A carriage return and a line feed are one grapheme (E.5), and a search for a line feed finds it there (the log's *A Line Feed Is Found After a Carriage Return, Decided*).
 
-The escape sequences of what a carriage return replaces hold for the text after it, as they do in the terminal, which keeps its style over the return. Text of sequences alone replaces nothing: its sequences follow what the row holds.
+The style of what a carriage return replaces holds for the text after it, as it does in the terminal, which keeps its style over the return. The style is the sequences that end in `m` since the last reset, each once, and the last 16 of them at most. The region holds them as a list while it reads a line, so a line is read in time that grows with its length, however often it is written over. A style that more than 16 others followed with no reset is lost on that line. An escape sequence is 128 characters at most, and a longer one is text, so that no row begins with more than those bounds hold. Text of sequences alone replaces nothing: its sequences follow what the row holds.
 
 A resize paints the row of the line not ended at the new width as a program's write does. A window made narrower commits the rows the text now fills but the last, so the text is drawn whole. A row already committed is the terminal's.
 
@@ -407,7 +407,7 @@ The input is drawn through a window of them, which the region holds as the first
 
 ### Width
 
-A row is measured with `Terminal.width` (E.16), a grapheme at a time, so a wide glyph takes two columns and is never split across rows. An escape sequence takes no column. A clipped row keeps its sequences whole and ends with the reset where one was cut short. One cutter wraps every line, a program's, the input's and what is shown under it. Each row a line wraps onto begins with the escape sequences since the last reset, the style in force. So the line's color carries on as it would unbroken, in the fewest bytes.
+A row is measured with `Terminal.width` (E.16), a grapheme at a time, so a wide glyph takes two columns and is never split across rows. An escape sequence takes no column. A clipped row keeps its sequences whole and ends with the reset where one was cut short. One cutter wraps every line, a program's, the input's and what is shown under it. Each row a line wraps onto begins with the style in force (*Rows*). So the line's color carries on as it would unbroken, in the fewest bytes.
 
 A tab is painted by the row it falls on (§11.2 *Editing*), and what is committed keeps it.
 
