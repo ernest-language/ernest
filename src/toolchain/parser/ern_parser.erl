@@ -1132,10 +1132,10 @@ comment_help() ->
 %% Report §2.2: the doc block first in Tokens, its text and the line each
 %% of its lines stands on, and the tokens after it; `undefined` and no line
 %% where none stands there.
-doc([{doc, _, _} = Block | Rest]) -> {documented(Block), Rest};
+doc([{doc, _, _} = Block | Rest]) -> {doc_and_lines(Block), Rest};
 doc(Tokens) -> {{undefined, []}, Tokens}.
 
-documented({doc, _, DocLines}) ->
+doc_and_lines({doc, _, DocLines}) ->
     {ern_lexer:doc_text(DocLines), doc_lines(DocLines)}.
 
 doc_lines(DocLines) ->
@@ -1267,7 +1267,7 @@ constructors(Tokens) ->
     constructors_rest(Rest, [Constructor]).
 
 constructors_rest([{doc, _, _} = Block, {'|', _} | Rest], Acc) ->
-    {Constructor, Rest1} = constructor(no_doc_after(Rest), documented(Block)),
+    {Constructor, Rest1} = constructor(no_doc_after(Rest), doc_and_lines(Block)),
     constructors_rest(Rest1, [Constructor | Acc]);
 constructors_rest([{'|', _} | Rest], Acc) ->
     {Constructor, Rest1} = constructor(Rest),

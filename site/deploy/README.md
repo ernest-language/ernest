@@ -101,7 +101,7 @@ httpd$ cd && command -v ernest_httpd
 /home/httpd/opt/local/bin/ernest_httpd
 ```
 
-`ern --version` prints the version alone, the archive being a release's. `make` without a C compiler fails at the line of the first part in C, `make: cc: No such file or directory`, and without OTP it says `make: erl, of Erlang/OTP 29, is not on the path`. A prefix the user cannot write is refused by Ernest's `make install` before it writes anything, `make install: /home/httpd/opt cannot be written; run make install as a user who can write there, or give another PREFIX`, naming the prefix's nearest directory that exists. The server's `make install` fails at its first `mkdir`, `Permission denied`.
+`ern --version` prints the version alone, the archive being a release's. `make` without a C compiler fails at the line of the first part in C, `make: cc: No such file or directory`, and without OTP it says `make: erl, of Erlang/OTP 29, is not on the path`. Where the OTP has no `erl_nif.h`, it says `make: this Erlang/OTP has no erl_nif.h, which Debian and Ubuntu keep in the package erlang-dev`. A prefix the user cannot write is refused by Ernest's `make install` before it writes anything, `make install: /home/httpd/opt cannot be written; run make install as a user who can write there, or give another PREFIX`, naming the prefix's nearest directory that exists. The server's `make install` fails at its first `mkdir`, `Permission denied`.
 
 The server's `make install` puts:
 
@@ -237,7 +237,7 @@ httpd$ cat /sys/fs/cgroup$(systemctl --user show ernest-shell.slice -p ControlGr
 
 A slice whose user's instance holds no `cpu` controller has no `cpu.max`, and `cat` says `No such file or directory`.
 
-A start whose `foo` did not listen says `foo did not start`, and the container ends with the status 1.
+A start whose `foo` did not listen says what `foo` wrote and then `foo did not start`, and the container ends with the status 1.
 
 Without the wrapper, by a command of `podman run` alone, the container outlives its visitor, since `podman run` leaves running a container whose terminal hangs up. Each visitor's stop then leaves one `Up`, which `podman ps` shows. Remove it by `podman rm -f -t 0` and its id. A wrapper run without the linger exits at once, `mktemp: failed to create directory via template`, since `/run/user/` and the user's number is not there.
 

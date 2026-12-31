@@ -956,7 +956,7 @@ A function that calls a function argument runs it in the caller's process and is
 
 The language has one silence. An act that asks nothing back, on what has ended or cannot be reached, does nothing and says nothing:
 
-- a message whose receiver has ended or restarts (§6.9), or whose request has timed out or been answered, or that waits in a process kept for an adapted address when that process is killed (§6.5), or that the node of an adapted address had not sent on as it went out of reach (§6.6), is dropped;
+- a message whose receiver has ended or restarts (§6.9), or whose request has timed out or been answered, or that waits in a process kept for an adapted address when that process is killed (§6.5), or that the node of an adapted address had not received as it went out of reach or had not sent on as it ended (§6.6), is dropped;
 - a message or a `kill` to a process whose node is out of reach or not listed vanishes, while the process may live on (§8.7);
 - a `kill` (§6.9), a close, a `give` or a `closeInput` of a resource that has ended (Appendix E.17, E.18, E.23) does nothing.
 
@@ -1045,7 +1045,7 @@ Where the process behind `address` is the caller's own, the one `Process.current
 
 Where more waits to be sent to the callee's node than §8.7 states, either call waits as a `send` waits there. It can wait so at two points, before its wait for the answer begins and after that wait has ended, and it returns or faults only once it waits so no longer.
 
-When the process `address` names has ended, or ends or restarts before it answers, the wait ends at once, and so it does when the process's node goes out of reach (§8.7). `Address.call` then returns `None`, which says that no answer came, and nothing of whether the request was received or ran. Where the callee is on another node, its death ends the wait when a `Down` to the caller would be sent, which may wait on a third node (§8.7). Where an adapted address was made on a node other than the callee's (§6.5) and that node goes out of reach, the wait does not end, and a request that the node had not yet sent on is dropped.
+When the process `address` names has ended, or ends or restarts before it answers, the wait ends at once, and so it does when the process's node goes out of reach (§8.7). `Address.call` then returns `None`, which says that no answer came, and nothing of whether the request was received or ran. Where the callee is on another node, its death ends the wait when a `Down` to the caller would be sent, which may wait on a third node (§8.7). Where an adapted address was made on a node other than the callee's (§6.5) and that node goes out of reach, the wait does not end. A request that the node had not received by then is dropped, and so is one that it had not sent on as it ended.
 
 `Address.callForever` faults the caller:
 

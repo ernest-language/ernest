@@ -4080,10 +4080,11 @@ adapted_calls(Base) ->
     [ern_harness:has(Out, Line)
      || Line <- ["found meanwhile: Right", "through the gate: 50", "gated: Returned"]].
 
-%% report §6.5, §6.6, §8.7: a call through an adapted address made on a node
-%% that is lost, the caller and the callee both on the desk. The store makes
-%% the address over the callee's in a compute, and is then killed. The desk
-%% asks once its monitor of a process of the store's has told it so.
+%% report §6.2, §6.5, §6.6, §8.7: a call through an adapted address made on
+%% a node that is lost, the caller and the callee both on the desk. The
+%% store makes the address over the callee's in a compute, and is then
+%% killed. The desk asks once its monitor of a process of the store's has
+%% told it so.
 %%
 %% The callee answers a direct call with the count of the requests it has
 %% taken. A call through the address answers None, and no earlier than its

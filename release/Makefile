@@ -10,7 +10,7 @@ PREFIX = /usr/local
 DESTDIR =
 HELPER = lib/ernest/build/runtime/priv/ern_exec
 FS_OPEN = lib/ernest/build/runtime/priv/ern_fs_open.so
-HOST_HEADERS = $(shell erl -noshell \
+HOST_HEADERS = $(shell command -v erl > /dev/null && erl -noshell \
 	-eval 'io:put_chars([code:root_dir(), "/usr/include"]), halt().')
 LOADED = $(if $(filter Darwin,$(shell uname)),-bundle -undefined dynamic_lookup,-shared)
 

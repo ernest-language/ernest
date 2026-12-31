@@ -427,9 +427,8 @@ function ended(reason) {
     panel.warning.hidden = true;
     const ending = endings[reason];
     setState(ending);
-    if (next === "restart") {
-        session.clear = true;
-    } else {
+    session.clear = next === "restart";
+    if (!session.clear) {
         markEnd(ending);
     }
     if (next !== null) {

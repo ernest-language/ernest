@@ -101,30 +101,24 @@ quoted([{Number, Line} | Rest], Under) ->
 %% writes, `utf8`, `sha1`, and one whose number is the thing named,
 %% `year10000`, the low 64 bits, `low64`, an RFC's format, `rfc3339`. A
 %% regression test for the function's name, which it once did not read,
-%% when `count2` stood in the tour's upgrade
+%% when `count2` stood in the tour's upgrade, and for the names after a
+%% character `$"` and in a hole (report §2.5), and a word of a string's text
 numbered_name_test() ->
-    ?assertEqual([], lists:append([numbered_names(File) || File <- modules()])).
+    ?assertEqual(["count2", "total3"],
+                 numbered_names("fn count2(c) = c == $\" || f('over http2 \\{total3}') // step4")),
+    ?assertEqual([], [{File, Name} || File <- modules(),
+                                      Name <- numbered_names(ern_repository:read(File))]).
 
-numbered_names(File) ->
-    Text = ern_repository:read(File),
-    %% A character, a string, a raw string and a comment are no code
-    %% (report §2.5), so a pattern's `[a-z0-9]` names nothing.
-    Code = re:replace(Text, "'(?:[^'\\\\]|\\\\.)'|\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`|//[^\n]*", "",
-                      [global, {return, binary}]),
+%% The names of an Ernest text that end in a number, but the host's and
+%% those whose number is the thing named, read as the lexer's tokens.
+numbered_names(Text) ->
+    {ok, Tokens} = ern_lexer:tokenize(Text),
     Host = ["utf8", "utf16", "sha1", "sha256", "base64", "atan2", "crc32", "md5", "int64"],
-    Meant = [<<"year10000">>, <<"yearMinus9999">>, <<"rfc3339">>, <<"low64">>],
-    [{File, Name} || Name <- matches("\\b([a-z][A-Za-z]*[0-9]+)\\b", Code),
-                     not lists:member(Name, Meant),
-                     not lists:any(fun(Word) -> lists:suffix(Word, lowercase(Name)) end, Host)].
-
-lowercase(Name) ->
-    string:lowercase(binary_to_list(Name)).
-
-matches(Pattern, Text) ->
-    case re:run(Text, Pattern, [global, {capture, all_but_first, binary}]) of
-        {match, Found} -> [Name || [Name] <- Found];
-        nomatch -> []
-    end.
+    Meant = ["year10000", "yearMinus9999", "rfc3339", "low64"],
+    [Name || Part <- with_holes(Tokens), {ident, _, Atom} <- Part,
+             Name <- [atom_to_list(Atom)], holds(Name, "[0-9]$"),
+             not lists:member(Name, Meant),
+             not lists:any(fun(Word) -> lists:suffix(Word, string:lowercase(Name)) end, Host)].
 
 %% docs/code_style.md "Ernest": every private top-level function of a
 %% tracked module under src/, tools/, examples/ and tour/ is named
@@ -202,20 +196,23 @@ declarations([_ | Rest]) ->
 declarations([]) ->
     [].
 
-%% An Ernest module's lines from `fn tokenize` on, each without its comment
-%% and the blanks before it, a line that holds nothing else left out.
+%% An Ernest module's tokens from `fn tokenize` on, each without its place,
+%% its doc blocks left out.
 code_from(Path) ->
-    Lines = string:split(binary_to_list(ern_repository:read(Path)), "\n", all),
-    [Code || Line <- lists:dropwhile(fun(Line) -> not lists:prefix("fn tokenize", Line) end,
-                                     Lines),
-             Code <- [string:trim(uncommented(Line, false), trailing)], Code =/= ""].
+    {ok, Tokens} = ern_lexer:tokenize(ern_repository:read(Path)),
+    [placeless(Token) || Token <- from_tokenize(Tokens), element(1, Token) =/= doc].
 
-%% A line cut at a comment's `//`, one outside a string literal.
-uncommented("//" ++ _, false) -> [];
-uncommented([$\\, Char | Rest], true) -> [$\\, Char | uncommented(Rest, true)];
-uncommented([$" | Rest], InString) -> [$" | uncommented(Rest, not InString)];
-uncommented([Char | Rest], InString) -> [Char | uncommented(Rest, InString)];
-uncommented([], _) -> [].
+from_tokenize([{fn, _}, {ident, _, tokenize} | _] = Tokens) -> Tokens;
+from_tokenize([_ | Rest]) -> from_tokenize(Rest).
+
+%% A token without its place, nor those of its holes.
+placeless({interpolation, _, Parts, Opened}) ->
+    {interpolation, [case Part of
+                         {hole, _, Hole} -> [placeless(Token) || Token <- Hole];
+                         Text -> Text
+                     end || Part <- Parts], Opened};
+placeless(Token) ->
+    setelement(2, Token, none).
 
 %% docs/code_style.md: no tracked file of text holds a tab but a Makefile; a
 %% borrowed file keeps its upstream form (borrowed/0), and the plain

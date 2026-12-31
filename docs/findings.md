@@ -78,7 +78,7 @@ A line to fix is made at once: a sentence or prose by the session, code and test
 - **M. The shell's Ernest. Done 2026-12-31**, but E3-11's `let package` and E3-15's walk of `.` and `..`, which stay. E3-1 to E3-4, E3-6 to E3-13, E3-15, E3-16.
 - **N. Guessed names and habits. Done 2026-12-31**, but `List.lenght`, which no measure reaches. N3, M6, L9.
 - **O. The builder's advice. Done 2026-12-31.** D2, C5-1 with C5-8, C5-2, C5-3, C5-7, C5-9 to C5-12.
-- **P. Tools, tests, the site and Emacs.** C7-2 to C7-8, C7-10 to C7-15, C1 5, C1 9 to C1 14, C9-9, C9-12.
+- **P. Tools, tests, the site and Emacs. Done 2026-12-31.** With it §6.2 and §6.6 say which message to an adapted address a loss drops: P11's mend had said it of a message that a node which lives still sends on. C7-2 to C7-8, C7-10 to C7-15, C1 5, C1 9 to C1 14, C9-9, C9-12.
 - **R. The quotes of D3**, about 108 strings, 80 of them in `json.ern`. It comes after the builds that touch the same files.
 - **Q. The manifest's minor. Done 2026-12-31.** P2: the line about an earlier release tests the first number alone.
 

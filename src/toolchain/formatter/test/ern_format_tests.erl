@@ -175,7 +175,8 @@ specifiers_together_test() ->
 
 %% report §11.6, §5.11: a string literal in a segment stays as written, its
 %% escapes, its specifiers and its parentheses with it, in a pattern and in
-%% a construction
+%% a construction. A guard: the layout was so before such a segment was in
+%% the language
 string_segment_test() ->
     fixed(["fn f(b) =",
            "    match b {",
@@ -1759,7 +1760,8 @@ comment_after_brace_test() ->
 %% layout breaks there. A regression test: it was tied to the token before
 %% it and labeled the wrong argument, and it was counted in the line's
 %% width once and not again, so a second layout moved what the first had
-%% written
+%% written. A space parts it from the `=` of a pun, and one of several
+%% lines breaks the bracket it stands in
 comment_beside_what_follows_test() ->
     laid_as(["fn start() =",
              "    Http.get(\"http://example.com/a/long/address/indeed/that/is/long\",",
@@ -1787,6 +1789,17 @@ comment_beside_what_follows_test() ->
              "}"],
             ["fn g(x) = { let y = /* why */ x; /* how */ let z <- /* what */ h(y); match z {"
              " Some(a) -> /* a\n   note */ /* on it */ a | None -> /* none */ { 0 } } }"]),
+    laid_as(["fn h(x) = {",
+             "    let y <-",
+             "        /* why */ g(" ++ Long($a, 45) ++ ",",
+             "                    " ++ Long($b, 45) ++ ");",
+             "    y",
+             "}"],
+            ["fn h(x) = { let y <- /* why */ g(" ++ Long($a, 45) ++ ", " ++ Long($b, 45)
+             ++ "); y }"]),
+    fixed(["fn p(P(= /* why */ x)) =", "    x"]),
+    laid_as(["fn q(x) =", "    g(x,", "      /* a", "   note */ 1)"],
+            ["fn q(x) = g(x, /* a", "   note */ 1)"]),
     laid_as(["fn i(x) =",
              "    /* c */ if x then",
              "        /* one */ " ++ Long($a, 50),

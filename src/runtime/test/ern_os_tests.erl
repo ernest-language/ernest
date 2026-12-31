@@ -1235,6 +1235,24 @@ close_input_hangs_up_test() ->
            end, <<"main">>, ern_helpers:quiet()),
     ?assertEqual({<<>>, 129}, ern_waits:wait(ended)).
 
+%% report Appendix E.23: a program that closes its terminal itself is hung up
+%% where a read of it waits, by a signal it can handle: `sh`, whose trap
+%% exits with 7, waits for a `sleep` that holds no terminal either. It does
+%% not cover a program no read of which waits
+closed_terminal_hangs_up_test() ->
+    Self = self(),
+    ok = ern_rt:run_main(
+           fun() ->
+               {'Right', Sh} = start_terminal(<<"sh">>,
+                                              [<<"-c">>, <<"trap 'exit 7' HUP; echo ready;"
+                                                           " exec <&- >&- 2>&-; sleep 1000 &"
+                                                           " wait">>],
+                                              ?SIZE),
+               _ = read_until(Sh, <<"ready\r\n">>, <<>>),
+               Self ! {ended, read_to_end(Sh, <<>>)}
+           end, <<"main">>, ern_helpers:quiet()),
+    ?assertEqual({<<>>, 7}, ern_waits:wait(ended)).
+
 %% report Appendix E.23: under a terminal `closeInput` answers once the
 %% terminal is hung up, so that what its caller does next, by whatever way,
 %% comes after the hangup: once it has returned, the helper holds no

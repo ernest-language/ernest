@@ -328,8 +328,78 @@ link_left_behind_test() ->
                         ?assertEqual({0, <<>>}, Install()),
                         ?assertEqual(Files, lists:sort(filelib:wildcard(Root ++ "/**/*"))),
                         ?assertEqual({ok, "../lib/ernest/bin/ern"},
-                                     file:read_link(Root ++ "/bin/ern"))
+                                     file:read_link(Root ++ "/bin/ern")),
+                        ok = file:del_dir_r(Root ++ "/lib/ernest"),
+                        ok = file:delete(Root ++ "/bin/ern"),
+                        ok = file:make_symlink("../lib/other/ern", Root ++ "/bin/ern"),
+                        ?assertEqual({1, iolist_to_binary(["make install: ", Root,
+                                                           "/bin/ern is there already and is not"
+                                                           " Ernest's\n"])},
+                                     Install()),
+                        ?assertEqual({ok, "../lib/other/ern"},
+                                     file:read_link(Root ++ "/bin/ern")),
+                        ?assertNot(filelib:is_file(Root ++ "/lib/ernest"))
                     end).
+
+%% docs/design/install.md: the checkout's make and the archive's each stop,
+%% before they compile the library in C, with a line that names `erl` where
+%% the PATH holds none, and one that names Debian's package where its
+%% Erlang/OTP has no header. The `erl` without one is a script that names a
+%% root that is not there
+library_not_built_test_() ->
+    [{atom_to_list(Kind), {timeout, 60, fun() -> library_not_built(Kind) end}}
+     || Kind <- [checkout, archive]].
+
+library_not_built(Kind) ->
+    ern_helpers:tmp("ern_install_make_", fun(Dir) ->
+        Bin = Dir ++ "/bin",
+        ok = filelib:ensure_path(Bin),
+        [ok = file:make_symlink(os:find_executable(Name), Bin ++ "/" ++ Name)
+         || Name <- ["cat", "dirname", "mkdir", "sed", "sh", "uname"]],
+        Library = Dir ++ "/ern_fs_open.so",
+        Command = "env -u MAKEFLAGS -u MAKELEVEL PATH=" ++ Bin ++ " " ++ os:find_executable("make")
+                      ++ " -s FS_OPEN=" ++ Library ++ " " ++ Library,
+        Make = fun() ->
+                   {2, Printed} = ern_helpers:sh(Command, [{cd, made_in(Kind, Dir)}]),
+                   hd(lines(Printed))
+               end,
+        ?assertEqual("make: erl, of Erlang/OTP 29, is not on the path", Make()),
+        _ = ern_helpers:write(Dir, "bin/erl", "#!/bin/sh\necho /none/usr/include\n"),
+        ok = file:change_mode(Bin ++ "/erl", 8#755),
+        ?assertEqual("make: this Erlang/OTP has no erl_nif.h, which Debian and Ubuntu keep in the"
+                     " package erlang-dev",
+                     Make())
+    end).
+
+%% Where the make of the checkout or of the archive runs, the archive's
+%% directory made in Dir of its Makefile and the library's source.
+made_in(checkout, _) ->
+    "..";
+made_in(archive, Dir) ->
+    {ok, _} = file:copy("../release/Makefile", Dir ++ "/Makefile"),
+    {ok, _} = file:copy("../src/runtime/c_src/ern_fs_open.c", Dir ++ "/ern_fs_open.c"),
+    Dir.
+
+%% report §11: the archive's `make` leaves a library in C that does not
+%% load as it stands, and `make -B`, which `ern` then names, builds it. A
+%% regression test: `ern` named `make` alone
+library_built_again_test_() ->
+    {timeout, 60, fun library_built_again/0}.
+
+library_built_again() ->
+    ern_helpers:tmp("ern_install_again_", fun(Dir) ->
+        Archive = made_in(archive, Dir),
+        %% written after its source, or make would build it for its age
+        Library = ern_helpers:write(Dir, "ern_fs_open.so", "no library"),
+        Make = fun(Options) ->
+                   _ = ern_helpers:succeed("env -u MAKEFLAGS -u MAKELEVEL make -s " ++ Options
+                                           ++ "FS_OPEN=" ++ Library ++ " " ++ Library,
+                                           [{cd, Archive}]),
+                   {ok, Built} = file:read_file(Library),
+                   Built =:= <<"no library">>
+               end,
+        ?assertEqual({true, false}, {Make(""), Make("-B ")})
+    end).
 
 %% tools/install.sh: install over an installation whose package's directory
 %% cannot be written, so that its build could not be removed, is refused,

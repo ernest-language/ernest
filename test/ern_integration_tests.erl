@@ -512,7 +512,8 @@ hangup() ->
 %% once, the process that monitored the one that grew never told, with
 %% status 1 and the host's message, and no crash dump is left in the working
 %% directory. The limit is the shell's on the virtual memory, which the host
-%% meets within a second. A regression test (the log's *The Full Review's
+%% meets within a second. At half of it the host fails as it boots, on some
+%% sets of the machine's processors. A regression test (the log's *The Full Review's
 %% Questions, One by One*): the guide called it a fault of one process, and
 %% the host wrote its dump where the program ran. Under `make sanitize` the
 %% helper is built with the address sanitizer, whose shadow memory no limit
@@ -536,7 +537,7 @@ out_of_memory() ->
                          "    receive { Ended(_) -> Io.println(\"main was told\") }\n"
                          "}\n"),
     0 = ern_helpers:build("--source-root " ++ Dir ++ " " ++ Dir ++ "/grows.ern"),
-    {Status, Output} = ern_helpers:sh("sh -c 'cd " ++ Dir ++ " && ulimit -v 3000000"
+    {Status, Output} = ern_helpers:sh("sh -c 'cd " ++ Dir ++ " && ulimit -v 6000000"
                           " && ../../../bin/ern run grows.erc'"),
     ?assertEqual(1, Status),
     ?assertMatch({_, _}, binary:match(Output, <<"Cannot allocate">>)),
@@ -1603,9 +1604,18 @@ removed_working_directory(Dir) ->
 %% enter, as one of another user's of mode 0700 reached by `sudo -u`, with
 %% its own line alone, and `ern --version` and `ern --help` answer there. A
 %% regression test: the host failed as it booted, with a report of its own.
-%% Its steps: the three commands.
+%% Its steps: the three commands. Root may enter every directory, so it is
+%% not tried as root.
 closed_working_directory_test_() ->
-    ern_harness:counted_test({waits, 3}, fun closed_working_directory/0).
+    case string:trim(os:cmd("id -u")) of
+        "0" ->
+            fun() ->
+                io:format(user, "  run as root; a directory that cannot be entered was not"
+                                " tried.~n", [])
+            end;
+        _ ->
+            ern_harness:counted_test({waits, 3}, fun closed_working_directory/0)
+    end.
 
 closed_working_directory() ->
     ern_helpers:tmp("ern_closed_cwd_", fun closed_working_directory/1).
@@ -1717,8 +1727,8 @@ library_not_loaded() ->
         {0, _} = ern_helpers:sh(Ern ++ " build x.ern", [{cd, Dir}]),
         {0, Printed} = ern_helpers:sh("pwd -P", [{cd, Dir}]),
         Named = [string:trim(Printed, trailing, "\n"), "/build/runtime/priv/ern_fs_open.so"],
-        ?assertEqual({1, iolist_to_binary(["ern run: ", Named, " does not load; make builds it for"
-                                           " this machine and its Erlang/OTP\n"])},
+        ?assertEqual({1, iolist_to_binary(["ern run: ", Named, " does not load; make -B builds it"
+                                           " for this machine and its Erlang/OTP\n"])},
                      ern_helpers:sh(Ern ++ " run x.erc", [{cd, Dir}]))
     end).
 

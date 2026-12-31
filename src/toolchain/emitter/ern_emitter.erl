@@ -655,7 +655,9 @@ head_patterns(Params, {scheme, _, _, Requirement}, Context) ->
 %% `Process.run` and `Process.runEach`. Its function takes that site as its
 %% last parameter, which the program does not write and every call and value
 %% of it passes (caller_site/3), and its body reads by `Process.callerSite`.
-%% Appendix H names it by its qualified name wherever it is referenced.
+%% Appendix H names it by its qualified name wherever it is referenced. The
+%% checker lists what starts a process too, in is_spawn_name/2 and
+%% spawned_position/1 of ern_typecheck.
 -spec caller_sited([atom() | binary()]) -> boolean().
 caller_sited(QualifiedName) ->
     lists:member(QualifiedName, [['Process', spawnOwned], ['Process', run], ['Process', runEach]]).

@@ -20,7 +20,8 @@
 %% sitemap/0 was written after the generator, a regression test.
 %%
 %% Beside the generator, deployment_test/0 holds what the files of the
-%% site's deployment, ../site/deploy/, must agree on with the site's own.
+%% site's deployment, ../site/deploy/, must agree on with the site's own,
+%% and shell_start_test/0 runs the start of a visitor's shell.
 %%
 %% The tests need the repository's history: the pages' dates are read at
 %% ?TAG, and head/0 exports HEAD, so they run in a clone that holds both,
@@ -1155,6 +1156,31 @@ limits_test() ->
     ?assertEqual(5, length(Keys)),
     ?assertNotEqual([], Named),
     ?assertEqual([], Named -- Keys).
+
+%% docs/design/site.md *The deployment*, *The shell's nodes.*: the start of a
+%% visitor's shell says what a `foo` that ends before it listens said, and
+%% exits with 1; and it drops the lines of one that listens, and runs the
+%% shell. The `ern` it runs is a script that writes the lines. A regression
+%% test: a `foo` that did not start was said without its reason
+shell_start_test() ->
+    ern_helpers:tmp("ern_site_start_", fun(Dir) ->
+        [ok = filelib:ensure_path(filename:join(Dir, Name)) || Name <- ["a", "foo", "home"]],
+        Script = binary:replace(read(?DEPLOY, "shell-start.sh"),
+                                <<"/usr/local/share/ernest-shell">>, list_to_binary(Dir)),
+        _ = ern_helpers:write(Dir, "shell-start.sh", Script),
+        Start = fun(Foo) ->
+                    Ern = ern_helpers:write(Dir, "bin/ern",
+                                            ["#!/bin/sh\n[ $1 = shell ] && exec echo a shell\n",
+                                             Foo]),
+                    ok = file:change_mode(Ern, 8#755),
+                    ern_helpers:sh("env HOME=" ++ Dir ++ "/home PATH=" ++ Dir ++ "/bin:"
+                                   ++ os:getenv("PATH") ++ " sh " ++ Dir ++ "/shell-start.sh")
+                end,
+        ?assertEqual({1, <<"one line\nand the reason\nfoo did not start\n">>},
+                     Start("echo one line\necho and the reason >&2\nexit 1\n")),
+        ?assertEqual({0, <<"a shell\n">>},
+                     Start("echo one line\necho listening on 127.0.0.1:8655\necho more\n"))
+    end).
 
 %% The site generated from the fixture's tree, the tree made afresh: the
 %% fixture's documents at their paths, the site's tracked files as the

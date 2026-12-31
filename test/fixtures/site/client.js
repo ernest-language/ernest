@@ -6,7 +6,8 @@
 // reads; the test tells the page through the session's `told` and `end`
 // what the server would. A session attaches new and writes its prompt, or,
 // as `window.stubMode` asks before it starts, attaches joined, answering
-// C-l, or holds its prompt until the test calls `prompt`.
+// C-l, holds its prompt until the test calls `prompt`, or is turned away
+// before it attaches.
 
 export const limits = {
     lifetime: 300000,
@@ -50,6 +51,10 @@ export function start(rows, columns, told) {
     };
     window.stub.sessions.push(session);
     setTimeout(() => {
+        if (mode.refused === true) {
+            session.end("unavailable");
+            return;
+        }
         session.attached = true;
         told.attached(mode.joined === true);
         if (session.stopping) {

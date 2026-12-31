@@ -103,7 +103,8 @@ program_ends_test() ->
 %% `spawnOwned` is written, which the `Down` and `Process.status` name too,
 %% where `spawnOwned` is called and where it is named as a value.
 %% `Process.owned` lists the process from its start to its end, and
-%% `Process.live` with it
+%% `Process.live` with it. A `monitor` made once it has ended answers
+%% `Unknown` (report §6.8)
 helper_ends_first_test() ->
     {ok, Output} = ern_program:run(['M'],
         "type Msg = Ended(Down)\n"
@@ -117,6 +118,8 @@ helper_ends_first_test() ->
         "    monitor(process, Ended);\n"
         "    send(started, 1);\n"
         "    receive { Ended(down) -> Io.println(Io.show(#(down.reason, down.site))) };\n"
+        "    monitor(process, Ended);\n"
+        "    receive { Ended(down) -> Io.println(Io.show(down.reason)) };\n"
         "    Io.println(Io.show(#(sites(), Option.map(Process.status(Process.current()),\n"
         "                                             fn(status) = status.queued))))\n"
         "}\n"
@@ -131,10 +134,10 @@ helper_ends_first_test() ->
         "}\n",
         #{faults => ern_helpers:reporter(), stderr => fun(_) -> ok end}),
     ?assertEqual(<<"[]\n"
-                   "[\"M.main:17\", \"M.main:18\"]\n"
-                   "true\n#(Returned, \"M.main:17\")\n#([\"M.main:18\"], Some(0))\n"
-                   "true\n#(Fault(\"boom\"), \"M.main:18\")\n#([], Some(0))\n">>, Output),
-    ?assertMatch([{'FaultReport', _, <<"M.main:18">>, <<"boom">>, _, _, _, _, _, _}],
+                   "[\"M.main:19\", \"M.main:20\"]\n"
+                   "true\n#(Returned, \"M.main:19\")\nUnknown\n#([\"M.main:20\"], Some(0))\n"
+                   "true\n#(Fault(\"boom\"), \"M.main:20\")\nUnknown\n#([], Some(0))\n">>, Output),
+    ?assertMatch([{'FaultReport', _, <<"M.main:20">>, <<"boom">>, _, _, _, _, _, _}],
                  ern_helpers:reported()).
 
 %% report Appendix E.21: `Process.owned` lists no process that has ended,

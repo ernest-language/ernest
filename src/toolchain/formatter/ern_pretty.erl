@@ -72,8 +72,8 @@
 %% The mark is not a layout but what the trial puts after the choice's
 %% first layout, so that a choice inside it, whose own trial is over, marks
 %% nothing.
--record(printer, {width = ?WIDTH, column = 0, code = 0, pending = none, line = [], lines = [],
-                  started = false, suffixes = [], trial = false, passed = false,
+-record(printer, {width = ?WIDTH, column = 0, code_column = 0, pending = none, line = [],
+                  lines = [], started = false, suffixes = [], trial = false, passed = false,
                   marked = false}).
 
 %% The text a layout lays out, each line without the spaces the layout
@@ -104,7 +104,7 @@ print([{Indent, Mode, Layout} | Rest], Printer) ->
             Written = text(Text, Indent, Printer),
             print(Rest, case is_space(Text) of
                             true -> Written;
-                            false -> Written#printer{code = Written#printer.column}
+                            false -> Written#printer{code_column = Written#printer.column}
                         end);
         Layouts when is_list(Layouts) ->
             print([{Indent, Mode, Part} || Part <- Layouts] ++ Rest, Printer);
@@ -227,7 +227,7 @@ text(Text, _Indent, #printer{pending = {BreakIndent, Blank}} = Printer) ->
                     end,
             Printer1 = Printer#printer{pending = none, lines = Lines, suffixes = [],
                                        line = [binary:copy(<<" ">>, BreakIndent)],
-                                       column = BreakIndent, code = BreakIndent},
+                                       column = BreakIndent, code_column = BreakIndent},
             append(Text, Printer1)
     end;
 text(Text, _Indent, #printer{started = false} = Printer) ->
@@ -397,8 +397,8 @@ accept(clauses, [Table | _], Printer) ->
 accept(Kind, Stack, Printer) ->
     Start = case Printer#printer.pending of
                 {Indent, _} ->
-                    Printer#printer{pending = none, column = Indent, code = Indent, line = [],
-                                    started = true};
+                    Printer#printer{pending = none, column = Indent, code_column = Indent,
+                                    line = [], started = true};
                 none ->
                     Printer#printer{line = []}
             end,
@@ -406,7 +406,7 @@ accept(Kind, Stack, Printer) ->
     Tried = try print(Stack, Trial) catch throw:{first_line, Stopped} -> Stopped end,
     Written = string:trim(unicode:characters_to_binary(lists:reverse(Tried#printer.line)),
                           trailing, " "),
-    Tried#printer.code =< Tried#printer.width andalso not Tried#printer.passed andalso
+    Tried#printer.code_column =< Tried#printer.width andalso not Tried#printer.passed andalso
         case Kind of
             _ when Kind =:= hug; Kind =:= branch -> ends_in_brace(Written);
             _ when Kind =:= whole; Kind =:= result -> Tried#printer.marked;

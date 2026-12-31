@@ -652,11 +652,11 @@ hole_help(string, #open_hole{ended_by = Quote}) ->
 hole_help(Cut, #open_hole{opened = Opened}) when Cut =:= raw_string; length(Opened) =:= 2 ->
     "bind the hole's value with a `let` first";
 hole_help(_Cut, #open_hole{opened = [Quote]}) ->
-    {Around, Within} = case Quote of
-                           $" -> {"`\"...\"`", "`'...'`"};
-                           $' -> {"`'...'`", "`\"...\"`"}
-                       end,
-    "a string in a hole takes the other quote, " ++ Within ++ " in " ++ Around
+    {Own, Other} = case Quote of
+                       $" -> {"`\"...\"`", "`'...'`"};
+                       $' -> {"`'...'`", "`\"...\"`"}
+                   end,
+    "a string in a hole takes the other quote, " ++ Other ++ " in " ++ Own
         ++ "; a raw string takes `\\{` as written".
 
 %% Report §2.5: a token that the end of the text cuts short. In a hole the

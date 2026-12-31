@@ -12,20 +12,29 @@ share=/usr/local/share/ernest-shell
 cp -Rp "$share/a" "$share/foo" "$HOME/" || exit 1
 fifo="$HOME/.foo-listening"
 mkfifo -m 0600 "$fifo" || exit 1
-# foo's lines are read to its end, and dropped, so that foo never writes to
-# a closed pipe; the fifo is told once, at the line that says foo listens,
-# or at foo's end where it ended first.
+# foo's lines are read to its end, so that foo never writes to a closed
+# pipe, and kept until the one that says foo listens; what comes after it
+# is dropped. The fifo is told once, at that line, or at foo's end where it
+# ended first, once the lines kept, which say why, are written.
 ern run --config-dir "$HOME/foo" 2>&1 | {
     told=no
+    lines=
     while IFS= read -r line; do
         case $told$line in
             no*"listening on"*)
                 echo listening > "$fifo"
                 told=yes
                 ;;
+            no*)
+                lines="$lines$line
+"
+                ;;
         esac
     done
-    [ "$told" = yes ] || echo ended > "$fifo"
+    if [ "$told" = no ]; then
+        printf '%s' "$lines" >&2
+        echo ended > "$fifo"
+    fi
 } &
 read -r said < "$fifo"
 rm -f "$fifo"

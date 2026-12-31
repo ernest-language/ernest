@@ -3747,6 +3747,8 @@ is_spawn(#remote_declaration{namespace = Namespace, member_of = undefined, name 
 is_spawn(_) ->
     false.
 
+%% What starts a process is listed in spawned_position/1 too, for its
+%% function's mailbox, and in ern_emitter:caller_sited/1, for its site.
 is_spawn_name(['Process'], Name) ->
     Name =:= spawnOwned;
 is_spawn_name(Namespace, Name) ->
@@ -4789,7 +4791,9 @@ spawned_call(_Callee, _Args) ->
 %% `spawn`'s, `spawnMonitored`'s, `Process.spawnOwned`'s, and `Peer`'s
 %% spawns' and computes', after the peer's name where one is taken, are a
 %% spawned function, and `Process.run`'s, `Process.runEach`'s,
-%% `Test.faults`'s and `Test.faultsWith`'s are named as given to them.
+%% `Test.faults`'s and `Test.faultsWith`'s are named as given to them. What
+%% starts a process is listed in is_spawn_name/2 and in
+%% ern_emitter:caller_sited/1 too.
 -spec spawned_position(term()) -> {pos_integer(), string()} | none.
 spawned_position({prelude, [spawn]}) -> {1, "a spawned function"};
 spawned_position({prelude, [spawnMonitored]}) -> {1, "a spawned function"};
@@ -11330,22 +11334,26 @@ spec_of(Span, Specs) ->
 
 %% Report §5.11: a bit count that is constant and not a multiple of 8 is
 %% an error. A segment with a dynamic size counted in bits, an `int` or a
-%% `float` one, leaves the count open; one in octets keeps it.
+%% `float` one, leaves the count open. One in octets keeps it, and so does
+%% one that says no size, a `utf` or a `bytes` one: each is whole bytes,
+%% which the refusal says stand beside the bits it counts.
 alignment(Span, Segments, What) ->
-    Count = fun(#bit_segment{specs = Specs}, {BitsAcc, OpenAcc}) ->
-                {ok, #{size := Size, unit := Unit}} = ern_bitspec:spec(Specs),
-                case Size of
-                    {const, Width} -> {BitsAcc + Width * Unit, OpenAcc};
-                    {expr, _} when Unit rem 8 =:= 0 -> {BitsAcc, OpenAcc};
-                    {expr, _} -> {BitsAcc, true};
-                    none -> {BitsAcc, OpenAcc}
-                end
-            end,
-    {Bits, Open} = lists:foldl(Count, {0, false}, Segments),
-    case not Open andalso Bits rem 8 =/= 0 of
+    Sizes = [begin
+                 {ok, #{size := Size, unit := Unit}} = ern_bitspec:spec(Specs),
+                 {Size, Unit}
+             end || #bit_segment{specs = Specs} <- Segments],
+    Constant = [Width * Unit || {{const, Width}, Unit} <- Sizes],
+    Bits = lists:sum(Constant),
+    IsOpen = [Unit || {{expr, _}, Unit} <- Sizes, Unit rem 8 =/= 0] =/= [],
+    case not IsOpen andalso Bits rem 8 =/= 0 of
         true ->
+            Beside = case length(Constant) =:= length(Sizes) of
+                         true -> "";
+                         false -> " beside its segments of whole bytes"
+                     end,
             fail(Span, 'unaligned-bitstring',
-                 What ++ " is " ++ integer_to_list(Bits) ++ " bits, not a multiple of 8");
+                 What ++ " is " ++ integer_to_list(Bits) ++ " bits" ++ Beside
+                     ++ ", not a multiple of 8");
         false ->
             ok
     end.

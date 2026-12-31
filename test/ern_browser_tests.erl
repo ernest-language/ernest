@@ -711,6 +711,8 @@ keyboard(#{page := Page, url := Url}) ->
 %% to stop, and the session's end `stopped` is marked in the terminal in the
 %% bar's word, which then takes no keys; Start after an end begins below the
 %% ended screen, and Restart, a stop and a new session, on a clear one.
+%% Where the Restart's session is turned away, the Start after it begins
+%% below that ended screen; a regression test, since it cleared the screen.
 ends(#{page := Page, url := Url}) ->
     fresh(Page, Url ++ "/guide/1.html", {1440, 900}),
     eval(Page, "document.querySelector('.panel-toggle .beside').click()"),
@@ -726,7 +728,16 @@ ends(#{page := Page, url := Url}) ->
     asked(Page, Second, "stop"),
     Third = connected(Page, Second + 1),
     until(Page, state() ++ " === 'running' && !" ++ rows() ++ ".includes('stopped')"),
-    stop(Page, Third).
+    eval(Page, "window.stubMode = { refused: true }; panel.start.click()"),
+    Refused = connected(Page, Third + 1),
+    until(Page, state() ++ " === 'unavailable'"),
+    eval(Page, "window.stubMode = {}"),
+    Last = start(Page),
+    ?assertEqual(Refused + 1, Last),
+    until(Page, state() ++ " === 'running'"),
+    drawn(Page),
+    ?assert(eval(Page, rows() ++ ".includes('unavailable')")),
+    stop(Page, Last).
 
 %% docs/design/site.md *The live shell*: the client's warning
 %% is a banner that says the seconds once, and Extend asks the client to

@@ -170,12 +170,12 @@ segments_free_uses(Segments, Bound) ->
 
 param_names(Params) -> lists:append([bound_names(Pattern) || #param{pattern = Pattern} <- Params]).
 
-%% Report §11.5, §6.3: an argument or a callee as a help writes it in the
-%% fix for the text at hand: a name, a constructor of no fields among them,
-%% a field's selection or `[]` as the source writes it, a literal as its
-%% value is written (Appendix E.1), a `-` before it or not, and `...` for
-%% any other. A callee that reaches a help is a function, so a name or a
-%% field's selection.
+%% Report §11.5, §6.3: an argument, an operand, a callee or what a hole
+%% holds, as a help writes it in the fix for the text at hand: a name, a
+%% constructor of no fields among them, a field's selection or `[]` as the
+%% source writes it, a literal as its value is written (Appendix E.1), a
+%% `-` before it or not, and `...` for any other. A callee that reaches a
+%% help is a function, so a name or a field's selection.
 -spec help_text(tuple()) -> string().
 help_text(#e_negation{expr = Operand}) ->
     case unsigned_text(Operand) of

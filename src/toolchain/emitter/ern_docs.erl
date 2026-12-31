@@ -188,7 +188,7 @@ build(Namespace, Declarations, Env, SourceName) ->
         end,
     {docs_v1, erl_anno:new(0), ernest, <<"text/markdown">>, ModuleDoc, ModuleMeta,
      [doc_entry(Declaration, Namespace, Env)
-      || Declaration <- Declarations, documented(Declaration)]}.
+      || Declaration <- Declarations, is_listed(Declaration)]}.
 
 doc_entry(Declaration, Namespace, Env) ->
     {Line, _, _} = ern_diagnostic:span(ern_ast:span(Declaration)),
@@ -369,9 +369,9 @@ text(IoList) -> unicode:characters_to_binary(IoList).
 
 %% Report §11.4: every exported declaration, and every declaration with a
 %% doc block; a `use` is none (§4.2).
-documented(#module_doc{}) -> false;
-documented(#use{}) -> false;
-documented(Declaration) ->
+is_listed(#module_doc{}) -> false;
+is_listed(#use{}) -> false;
+is_listed(Declaration) ->
     {Doc, _} = ern_ast:doc(Declaration),
     doc_exported(Declaration) orelse Doc =/= undefined.
 

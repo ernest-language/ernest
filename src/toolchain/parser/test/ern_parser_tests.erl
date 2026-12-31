@@ -3321,7 +3321,8 @@ a_closing_dot_test() ->
 
 %% report §11.2's **Completion**: each `use` of an input wants a target of its
 %% own, told apart from the type name wanted anywhere else. A regression
-%% test: a `use` wanted a type name, so completion offered types there
+%% test: a `use` wanted a type name, so completion offered types there. A
+%% `{` after the `.` stands where a target does
 use_target_wanted_test() ->
     Wanted = fun(Text) ->
                  {error, #diagnostic{incomplete = true, expected = Expected}} =
@@ -3330,7 +3331,9 @@ use_target_wanted_test() ->
              end,
     ?assertEqual([use_target, use_target, use_target, typename, typename],
                  [Wanted(Text) || Text <- ["use ", "use Lib.", "use Lib.Box use ",
-                                           "use Lib.Box fn f(x : ", "type T = "]]).
+                                           "use Lib.Box fn f(x : ", "type T = "]]),
+    ?assertMatch({error, #diagnostic{expected = use_target}},
+                 ern_parser:parse_string("use Lib.{", [input])).
 
 %% report §11.5, §2.1, Appendix A: the token after a `.` is read by what it
 %% is, never by its line. The name `use` before a type name, or a
@@ -3898,7 +3901,9 @@ type_alias_written_otherwise_test() ->
                  refusal_and_help("export type Pair(a, b) = #(a, b)")),
     ?assertEqual(undefined, help("alias Callback")),
     ?assertEqual({"expected a type name instead of `(`", undefined},
-                 refusal_and_help("type Shape = (Circle | Square)")).
+                 refusal_and_help("type Shape = (Circle | Square)")),
+    ?assertEqual({"expected a type name instead of `(`", undefined},
+                 refusal_and_help("type Shape = (Circle)")).
 
 %% report §11.5: the name `alias` after a declaration's body, on its line
 %% or the next, before no type names joined by `.`, has the help any other

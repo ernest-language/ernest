@@ -102,7 +102,7 @@ The launcher needs `sh`, `readlink`, `dirname` and `iconv`, and uses `nproc` or 
 
 Each member's owner and group are 0, root's, whoever made the archive. Root's `tar` gives a file it unpacks the owner the archive names, by name first and then by number. A maker's own would give the tree to whichever user has that name or that number where root unpacks it.
 
-The archive's `make` compiles the two with `cc`, or the `CC` given. It builds the library against the header `erl_nif.h` of the OTP on the `PATH`, and stops with a line that names Debian's package where that OTP has none. Its `make install` and `make uninstall` take `PREFIX` and `DESTDIR` as the checkout's do. Its version text says what it was made from (§11.7). At the release's tag with no uncommitted change it is the version alone. Else it is the version, `+` and the commit, with `.dirty` after it where the tree had changes. `ern_release` is compiled into the archive with that mark.
+The archive's `make` compiles the two with `cc`, or the `CC` given. It builds the library against the header `erl_nif.h` of the OTP on the `PATH`, and stops with a line that says so where there is no OTP, and with one that names Debian's package where that OTP has no such header. The checkout's `make` does the same. Its `make install` and `make uninstall` take `PREFIX` and `DESTDIR` as the checkout's do. Its version text says what it was made from (§11.7). At the release's tag with no uncommitted change it is the version alone. Else it is the version, `+` and the commit, with `.dirty` after it where the tree had changes. `ern_release` is compiled into the archive with that mark.
 
 ## Removing it
 

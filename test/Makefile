@@ -256,11 +256,11 @@ prepare:
 pty: prepare
 	@../bin/ern build --source-root fixtures/pty --build-root build/pty fixtures/pty/pty.ern
 
-diagnostics: $(EBIN)/ern_guide_tests.beam $(EBIN)/ern_pty.beam $(HELPERS)
+diagnostics: $(EBIN)/ern_guide_tests.beam $(HELPERS)
 	erl -noshell $(CODE_PATH) -pa $(EBIN) -eval \
 	  'ern_guide_tests:write_diagnostics(), halt().'
 
-contents: $(EBIN)/ern_docs_tests.beam
+contents: $(EBIN)/ern_docs_tests.beam $(EBIN)/ern_repository.beam
 	erl -noshell -pa $(EBIN) -eval 'ern_docs_tests:write_contents(), halt().'
 
 site-expected: $(BEAMS) prepare
@@ -270,7 +270,7 @@ site-unrunnable: $(BEAMS) prepare pty
 	@$(call AREA_RUN,site_shell,erl -noshell $(CODE_PATH) -pa $(EBIN) \
 	    -eval 'ern_site_shell_tests:write_unrunnable()$(comma) halt().')
 
-format: $(EBIN)/ern_style_tests.beam
+format: $(EBIN)/ern_style_tests.beam $(EBIN)/ern_repository.beam
 	erl -noshell $(CODE_PATH) -pa $(EBIN) -eval 'ern_style_tests:write_formatted(), halt().'
 
 # The load programs under fixtures/load/ and the shell under a long

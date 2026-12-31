@@ -92,6 +92,9 @@ What changed:
 - A list whose rows each leave a type open, as `None` and `[]` do, checked in time that grows with the rows, 10,000 in 0.07 s, where it took 3.5 s: §3.3.
 - A `receive` guard that names a function whose own head is refused, as one with a misspelled type is, refused with that head's error alone, where it ended `ern build` in an internal error. So did a negated string or `Bool` in a bitstring, `<<-true>>`, now refused as `negation is not defined on Bool`, and a type whose name is 248 characters or longer, which now builds: §6.3, §5.11, §2.3.
 - A module of many functions that read top-level bindings, or that holds a long string in one, built in less time and memory. One of 300 functions over 300 bindings takes 3.5 s and 0.8 GB, where it took 6.4 s and 3.1 GB, and one that holds a string of 1 MB takes 1.3 s and 0.8 GB, where it took 4.3 s and 3.6 GB: §11.1.
+- A bitstring that is no whole number of bytes refused with a count that says what it leaves out. For `<<"a":utf8, 1:size(4)>>` it is `the bitstring is 4 bits beside its segments of whole bytes, not a multiple of 8`, where it said `4 bits` alone: §5.11.
+- A library in C that does not load refused with the command that builds it, `make -B`, where `make` alone, which the refusal named, did nothing: §11.
+- `make` in a checkout, where no Erlang/OTP is on the path, saying so, `make: erl, of Erlang/OTP 29, is not on the path`. It named the package of a missing header: Appendix E.17.
 
 ### Tests
 

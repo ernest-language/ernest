@@ -451,7 +451,9 @@ string_literal_errors_test() ->
     %% the closing quote is the one that opened the string
     ?assertEqual({1, 1, "the string literal never closes"}, refusal("'abc\"")),
     ?assertEqual({1, 1, "the string literal never closes"}, refusal("\"don't")),
-    ?assertEqual({1, 5, "a line break in a string literal"}, refusal("'abc\ndef'")).
+    ?assertEqual({1, 5, "a line break in a string literal"}, refusal("'abc\ndef'")),
+    %% a carriage return ends the line too (report §2.1)
+    ?assertEqual({1, 5, "a line break in a string literal"}, refusal("\"abc\rdef\"")).
 
 %% report §2.5: an escape is one of §2.5's, and `\u{...}` names a Unicode
 %% scalar value in one to six hex digits
@@ -743,20 +745,21 @@ malformed_hole_test() ->
 %% are open
 malformed_hole_help_test() ->
     Raw = "; a raw string takes `\\{` as written",
-    Within = fun(Single) ->
-                 "a string in a hole takes the other quote, "
-                     ++ case Single of
-                            true -> "`\"...\"` in `'...'`";
-                            false -> "`'...'` in `\"...\"`"
-                        end ++ Raw
-             end,
+    Other = fun(Single) ->
+                "a string in a hole takes the other quote, "
+                    ++ case Single of
+                           true -> "`\"...\"` in `'...'`";
+                           false -> "`'...'` in `\"...\"`"
+                       end ++ Raw
+            end,
     Line = "a hole stands on one line; bind its value with a `let` first",
     Bind = "bind the hole's value with a `let` first",
     [?assertEqual({Text, Help}, {Text, malformed_hole_help(Text)})
-     || {Text, Help} <- [{"\"\\{x\"", Within(false)}, {"'\\{x'", Within(true)},
-                         {"\"\\{}\"", Within(false)}, {"\"\\{ }", Within(false)},
-                         {"\"\\{f(\"x\")}\"", Within(false)},
+     || {Text, Help} <- [{"\"\\{x\"", Other(false)}, {"'\\{x'", Other(true)},
+                         {"\"\\{}\"", Other(false)}, {"\"\\{ }", Other(false)},
+                         {"\"\\{f(\"x\")}\"", Other(false)},
                          {"\"\\{f(\n'x')}\"", Line}, {"\"\\{f('x", Line}, {"\"\\{$\r\n}\"", Line},
+                         {"\"\\{$\\\n}\"", Line},
                          {"\"\\{'\\{x", Line}, {"\"\\{`a\nb`}\"", Line},
                          {"\"\\{f($\")}\"", "the quote is written `$\\\"` in a hole"},
                          {"'\\{f($')}'", "the quote is written `$\\'` in a hole"},

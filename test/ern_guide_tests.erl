@@ -23,9 +23,9 @@
 %% its own: not a code the lexer or the parser gives and not an unknown
 %% name, each told by its error code; one after a source tree under its
 %% heading is built beside the tree's files. When a console
-%% follows it, its `$ ern build` line names the file and the error is
-%% compared whole; where a line of the block holds a comment `// rejected`,
-%% the error is on that line.
+%% follows it, its `$ ern build` line names the file, or `.`, the
+%% directory, and the error is compared whole; where a line of the block
+%% holds a comment `// rejected`, the error is on that line.
 %%
 %% A console whose command is `$ ern shell` is a session: its `> ` lines
 %% are the inputs, and the rest is what the shell prints; `$ ern shell

@@ -79,7 +79,7 @@ EXEC = build/runtime/priv/ern_exec
 # Debian keeps in a package of their own. macOS builds such a library as a
 # bundle whose names the host gives as it loads it.
 FS_OPEN = build/runtime/priv/ern_fs_open.so
-HOST_HEADERS = $(shell erl -noshell \
+HOST_HEADERS = $(shell command -v erl > /dev/null && erl -noshell \
 	-eval 'io:put_chars([code:root_dir(), "/usr/include"]), halt().')
 LOADED = $(if $(filter Darwin,$(shell uname)),-bundle -undefined dynamic_lookup,-shared)
 
@@ -125,6 +125,8 @@ $(EXEC): src/runtime/c_src/ern_exec.c
 
 $(FS_OPEN): src/runtime/c_src/ern_fs_open.c
 	@mkdir -p $(dir $@)
+	@command -v erl > /dev/null || { echo "make: erl, of Erlang/OTP 29, is not on the path"; \
+	  exit 1; }
 	@test -f "$(HOST_HEADERS)/erl_nif.h" || { echo "make: this Erlang/OTP has no erl_nif.h," \
 	  "which Debian and Ubuntu keep in the package erlang-dev"; exit 1; }
 	$(CC) -std=c99 -pedantic -O2 -D_FORTIFY_SOURCE=2 -Wall -Wextra -Wshadow -Werror -fPIC \
@@ -721,18 +723,19 @@ dialyzer: units build/dialyzer.plt
 	@dialyzer --plt build/dialyzer.plt -Wextra_return -Werror_handling \
 	  $(ROOT_BEAMS) $(SHIM_BEAMS) $(UNITS)/*.beam
 
-# The helper in C under Clang's static analyzer and under the address and
-# undefined-behavior sanitizers (docs/reviews/release.md): the analyzer
-# over its source, which must say nothing; then the helper built with the
-# sanitizers where make builds it, the runtime's tests and the programs'
-# run with it, each sanitizer writing what it finds into build/sanitize,
-# and the helper built again as make builds it, whatever the tests did. It
-# passes where nothing was written. Without clang it says so and stops
-# with the status 2, as test-browser does without Chrome.
+# The helper and the library in C under Clang's static analyzer, and the
+# helper under the address and undefined-behavior sanitizers
+# (docs/reviews/release.md): the analyzer over their sources, which must
+# say nothing; then the helper built with the sanitizers where make
+# builds it, the runtime's tests and the programs' run with it, each
+# sanitizer writing what it finds into build/sanitize, and the helper
+# built again as make builds it, whatever the tests did. It passes where
+# nothing was written. Without clang it says so and stops with the status
+# 2, as test-browser does without Chrome.
 SANITIZE = $(HERE)/build/sanitize
 sanitize: all
-	@command -v clang > /dev/null || { echo "make sanitize: no clang found; the helper's" \
-	  "analysis and its sanitizers run under it"; exit 2; }
+	@command -v clang > /dev/null || { echo "make sanitize: no clang found; it analyzes" \
+	  "the helper and the library in C, and builds the helper under its sanitizers"; exit 2; }
 	@for f in ern_exec ern_fs_open; do \
 	  found=$$(clang --analyze -Xclang -analyzer-output=text -std=c99 -isystem "$(HOST_HEADERS)" \
 	    -o /dev/null src/runtime/c_src/$$f.c 2>&1); \
