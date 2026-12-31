@@ -980,6 +980,8 @@ Its `memory` is the bytes the process holds as the host counts them: its stack, 
 
 Where the process waits in a call of the caller as the caller dies, it is killed or faults with the call (§6.6), whichever comes first. One that a wrap (§6.9) or an adapted address's function (§6.5) starts for a process that has ended is killed before it runs `f`.
 
+The process and whatever else the caller owns end in no order. A read of the caller's socket in the process may answer `Left(Closed)` first, and the process then runs on until it is killed.
+
 The process's site is where `spawnOwned` is written, as a spawn's is (§6.9). Its mailbox type is `f`'s, read as §6.2 reads a spawned function's, with `spawnOwned` in the spawn's place: `Never` where it is unfixed.
 
 `peer` names the peer the process is on, by its name as the configuration lists it (§8.3), as `spawnedBy` names one. It answers `None` for a process of this node, and for one of a node the configuration does not list.

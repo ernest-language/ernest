@@ -57,6 +57,8 @@ A block, a `match`, a `receive` or an interpolation is bound by a `let` before t
 - `Failed("got \{Io.show(statuses)}")`, not `let shown = Io.show(statuses)` before `Failed("got \{shown}")`;
 - `let wanted = -by` before `"cannot take \{wanted} of \{held}"`, since `-by` does not say what it is.
 
+Where the string fits its line with the names in its holes and not with the values, every such `let` stays.
+
 The strings between quotes side by side in a chain of `<>`, whatever stands before or after them, are one text. A text too long for its line is split into strings joined by `<>`. It is split after each run of line ends, `\n` or `\r\n`, that more text follows. Where a line of its text still does not fit, that line is split after the last space that fits, the space ending its string. A word too long for its line stands alone on it. No string holds holes alone, and a line end beside a hole is text. A text that fits its line is one string.
 
 The bytes of a text alone are `String.toUtf8("hi")`, not `<<"hi":utf8>>`. A string in a `utf8` segment stands in a pattern, or beside other segments, as in `<<"HTTP/":utf8, version:bytes>>` (report §5.11).

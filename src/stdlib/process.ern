@@ -315,6 +315,10 @@ export foreign fn peer(process : Process) : Option(String) =
 /// the caller started before it called its restarting function lives on
 /// (report §6.9).
 ///
+/// The process and whatever else the caller owns end in no order. Where the
+/// process reads the caller's socket, the read may answer `Left(Closed)` first,
+/// and the process then runs on until it is killed.
+///
 /// The end of the process does nothing to the caller. A caller that must know
 /// of it monitors the process. The process cannot be given to another owner.
 ///
