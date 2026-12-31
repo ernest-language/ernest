@@ -9,8 +9,8 @@
 # of mode 0600, 0644 for the chain, and the two are renamed over the old pair
 # once both are written, so that nothing is written in the directory but what
 # httpd may write there itself.
-# The server's listeners serve the new pair within 2 minutes, with no restart,
-# since the host reads the two files again (report Appendix E.18). It does
+# The server's listeners serve the new pair from the next handshake on, with no
+# restart, since each handshake reads the two files (report Appendix E.18). It does
 # nothing else, and exits with an error where a file cannot be written.
 set -eu
 

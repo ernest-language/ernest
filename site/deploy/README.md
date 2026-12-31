@@ -290,7 +290,7 @@ A command line the rule does not hold, `sudo systemctl restart ernest-httpd` or 
 
 ## 9. The certificate
 
-One certificate names the four hosts, issued by certbot in webroot mode against the challenge's directory, which the server's redirect listener serves on 80. The deploy hook, installed first, copies it into the node's directory, and the server's listeners serve it within 2 minutes, with no restart:
+One certificate names the four hosts, issued by certbot in webroot mode against the challenge's directory, which the server's redirect listener serves on 80. The deploy hook, installed first, copies it into the node's directory, and the server's listeners serve it from the next handshake on, with no restart:
 
 ```console
 $ sudo install -D -m 0755 ~/deploy/certbot-deploy.sh /etc/letsencrypt/renewal-hooks/deploy/ernest-httpd.sh
@@ -315,32 +315,26 @@ $ sudo logrotate -d /etc/logrotate.d/ernest-httpd
 From the unpacked server archive, as `httpd`, on the configuration the server runs:
 
 ```console
-httpd$ cd ernest_httpd-RELEASE && make smoke HOST=ernest-lang.org CONFIG=/home/httpd/ernest-httpd/node/config.json
+httpd$ cd ernest_httpd-RELEASE && make smoke HOST=ernest-lang.org CONFIG=/home/httpd/ernest-httpd/node/config.json \
+      LINE='Peer.compute("foo", fn() = 3 + 4, 5000)' ANSWER='Right(7)'
 https://ernest-lang.org:443/ answers 200: ok
 http://ernest-lang.org:80/ answers 301 to https://ernest-lang.org/: ok
 https://ernest-lang.org:443/ for www.ernest-lang.org answers 301 to https://ernest-lang.org/: ok
 https://ernest-lang.org:443/ for elsewhere answers 421: ok
 https://ernest-lang.org:443/shell/client.js answers 200 as text/javascript; charset=utf-8: ok
-https://ernest-lang.org:443/shell/session runs 1 + 2 and closes with 4004 at a stop: ok
+https://ernest-lang.org:443/shell/session runs Peer.compute("foo", fn() = 3 + 4, 5000) and closes with 4004 at a stop: ok
 ```
 
-The smoke test reads the checks it runs from the configuration `CONFIG=` names. It checks every rule of the configuration but the file system's, since the files those rules name are the machine's. A configuration it refuses is said with its path, `smoke: /home/httpd/ernest-httpd/node/config.json: listeners is required`. The configuration's `shell` gives the last two lines, the client's and the shell's.
+The smoke test reads the checks it runs from the configuration `CONFIG=` names. It checks every rule of the configuration but the file system's, since the files those rules name are the machine's. A configuration it refuses is said with its path, `smoke: /home/httpd/ernest-httpd/node/config.json: listeners is required`. The configuration's `shell` gives the last two lines, the client's and the shell's. The last types `LINE` into a visitor's shell and looks for `ANSWER` in what comes back, and the two are given together. The line is a compute on the second node, since `1 + 2` is answered by the first where the second is dead.
 
 A check that fails says what came, and `make smoke` then exits with an error:
 
 - `failed: connection refused` where nothing listens.
-- `failed: TLS client: ... Bad Certificate ...` where the certificate is still step 6's, as for up to 2 minutes after step 9, or names another host.
+- `failed: TLS client: ... Bad Certificate ...` where the certificate is still step 6's, or names another host.
 - For the shell, `failed: output "..." then ErnestHttpd.WebSocket.Close(code = Some(4003), reason = "")` where no session is free.
 - For the shell, the output podman wrote before the session closed, where the container did not start.
 
-Then open the shell's page, `https://ernest-lang.org/shell/`, in a browser, and type a compute on the second node. The smoke test types `1 + 2` alone, which the first node answers when the second is dead:
-
-```console
-> Peer.compute("foo", fn() = 3 + 4, 5000)
-Right(7) : Either(Io.Error, Int)
-```
-
-Where it answers `Left(Io.Unreachable)`, or the session ends there, the container's memory is too small for the two nodes: `--memory` in the configuration's `shell.command` (step 7).
+Where the shell answers `Left(Io.Unreachable)`, or the session ends there, the container's memory is too small for the two nodes: `--memory` in the configuration's `shell.command` (step 7).
 
 A visitor's session the server started, the shell of the site's page, holds the container's caps, which step 7's terminal does not show, since the server's unit starts that container. A line typed there reads its memory, its swap, its processes and the map of its users:
 
@@ -389,14 +383,14 @@ As `httpd`:
 1. Do step 4 again. Fetch, check and install Ernest, and then install the server again from its archive, since an installed program runs under the `ern` that built it.
 2. Build step 7's image again with the new archive as `ern.tar.gz`, and run it as step 7 runs it, the wrapper's run among them. Without that run, step 11's check of the shell fails while podman copies the image's layers.
 3. Restart the unit through the rule of step 8.
-4. Run step 11's smoke test and its compute.
+4. Run step 11's smoke test.
 
 Where a check fails, the way back is the same steps with the last release's archive, which stays in `httpd`'s home.
 
 ## A new server
 
-As `httpd`: step 4's server, fetched, checked and installed from its archive; the unit restarted through the rule of step 8; and step 11's smoke test from the new archive and its compute. A release built on another Ernest than the one installed is *A new Ernest* as well. Where a check fails, the way back is `make install` from the last release's unpacked archive, which stays in `httpd`'s home, and a restart.
+As `httpd`: step 4's server, fetched, checked and installed from its archive; the unit restarted through the rule of step 8; and step 11's smoke test from the new archive. A release built on another Ernest than the one installed is *A new Ernest* as well. Where a check fails, the way back is `make install` from the last release's unpacked archive, which stays in `httpd`'s home, and a restart.
 
 ## A changed configuration
 
-Commit a change to `site/deploy/config.json` here, copy it as step 2 copies the files, and install it as step 6 installs it. Restart the unit through the rule of step 8, since the server reads the file only at its start. Then run step 11's smoke test and its compute. A changed wrapper or slice is installed as step 7 installs it, and a changed `Containerfile` or `shell-start.sh` builds the image again. A changed unit, hook, rotation or rule of `sudo` is the superuser's, installed from `~/deploy/` as steps 8, 9 and 10 install them, the unit followed by `sudo systemctl daemon-reload` and its restart. Where a check fails, the way back is the last commit's file, copied and installed the same way.
+Commit a change to `site/deploy/config.json` here, copy it as step 2 copies the files, and install it as step 6 installs it. Restart the unit through the rule of step 8, since the server reads the file only at its start. Then run step 11's smoke test. A changed wrapper or slice is installed as step 7 installs it, and a changed `Containerfile` or `shell-start.sh` builds the image again. A changed unit, hook, rotation or rule of `sudo` is the superuser's, installed from `~/deploy/` as steps 8, 9 and 10 install them, the unit followed by `sudo systemctl daemon-reload` and its restart. Where a check fails, the way back is the last commit's file, copied and installed the same way.
