@@ -6430,11 +6430,12 @@ closing(Socket) ->
 %% buffer's size as the drop began, and waits for no more: against a far end
 %% that sends 2000000 bytes, more than the buffer holds, and one that sends
 %% as fast as it can, the drop reads fewer bytes than that size and a piece,
-%% and the close answers, over TCP and over TLS. The drop's reads are the
-%% host's, traced: its `recbuf` read as it begins, and each read of no wait
-%% with what it answered. Whether the far end then reads a reset is not
-%% tested: the drop may end at a moment with nothing arrived. Written with
-%% the code
+%% and the close answers, over TCP and over TLS. More has arrived before the
+%% close than the host takes ahead over TLS, so that the drop has bytes to
+%% read. The drop's reads are the host's, traced: its `recbuf` read as it
+%% begins, and each read of no wait with what it answered. Whether the far
+%% end then reads a reset is not tested: the drop may end at a moment with
+%% nothing arrived. Written with the code
 drop_waits_for_no_more_test_() ->
     {timeout, 60,
      fun() ->
@@ -6445,20 +6446,22 @@ drop_waits_for_no_more_test_() ->
      end}.
 
 %% A socket over Kind whose far end sends as Mode says, closed: the close's
-%% answer, and whether each drop read fewer bytes than its bound and a
-%% piece, at least one drop made.
+%% answer, and whether bytes were dropped, each drop reading fewer than its
+%% bound and a piece.
 dropped_against(Server, {Kind, Mode} = Case) ->
     Self = self(),
     Traced = [{inet, getopts, 2}, {gen_tcp, recv, 3}],
-    _ = erlang:trace_pattern({inet, getopts, 2}, [{['_', [recbuf]], [], [{return_trace}]}],
+    %% a pattern set before the host has loaded its module matches nothing
+    ok = code:ensure_modules_loaded([Module || {Module, _, _} <- Traced]),
+    1 = erlang:trace_pattern({inet, getopts, 2}, [{['_', [recbuf]], [], [{return_trace}]}],
                              [global]),
-    _ = erlang:trace_pattern({gen_tcp, recv, 3}, [{['_', 0, 0], [], [{return_trace}]}], [global]),
+    1 = erlang:trace_pattern({gen_tcp, recv, 3}, [{['_', 0, 0], [], [{return_trace}]}], [global]),
     try
         ok = quietly(
                fun() ->
                    {'Right', Listener} = listener_of(Kind, Server),
                    {'Right', Port} = port(Listener),
-                   FarEnd = python_end(Port, Kind, Mode, 2000000),
+                   FarEnd = python_end(Port, Kind, Mode, 2 * ?TLS_PIECE),
                    {'Right', Socket} = accept(Listener, 5000),
                    _ = python_connected(FarEnd),
                    {'Right', 'Unit'} = write(Socket, <<"w">>),
@@ -6474,7 +6477,7 @@ dropped_against(Server, {Kind, Mode} = Case) ->
         Delivered = erlang:trace_delivered(all),
         receive {trace_delivered, all, Delivered} -> ok end,
         Drops = drops(),
-        {Case, Closed, Drops =/= [] andalso
+        {Case, Closed, lists:sum([Dropped || {_, Dropped} <- Drops]) > 0 andalso
                            lists:all(fun({Bound, Dropped}) -> Dropped < Bound + ?TCP_PIECE end,
                                      Drops)}
     after
@@ -7459,14 +7462,17 @@ host_socket_of(tls, _, FarPort) -> tls_host_socket(FarPort).
 %% the buffer for receiving is full, which no mode leaves so while it waits
 %% but `after`, whose wait the reset ends.
 %%
-%% `go` reads once told; `flood` sends its bytes and `hose` sends for ever,
-%% each from a thread of its own while it reads; `reset` resets the
-%% connection once its bytes are acknowledged; `records` reads the
-%% connection's own bytes, saying each record's plain bytes over TLS, a
-%% record of none as none and the closing record as `close`; `answer` sends
-%% its own closing record after the end; `garbage` sends bytes that are no
-%% TLS; `later` and `after`, once told, send their bytes and wait as above,
-%% `later` then closing and saying `closed`, and `after` then reading.
+%% `go` reads once told; `flood`, once connected, sends 2000000 bytes more
+%% before it reads, and `hose` sends until the connection has ended;
+%% `reset` resets the connection once its bytes are acknowledged; `records`
+%% reads the connection's own bytes, saying each record's plain bytes over
+%% TLS, a record of none as none and the closing record as `close`;
+%% `answer` sends its own closing record after the end; `garbage` sends
+%% bytes that are no TLS; `later` and `after`, once told, send their bytes
+%% and wait as above, `later` then closing and saying `closed`, and `after`
+%% then reading. No mode sends from one thread as it reads from another,
+%% which Python's `ssl` is not made for over one connection: a read then
+%% fails now and then, and the far end ends before the socket does.
 python_end(Port, Kind, Mode, Count) ->
     erlang:open_port({spawn_executable, os:find_executable("python3")},
                      [{args, ["-I", "-c", lists:flatten(lists:join("\n", python_script())),
@@ -7475,7 +7481,7 @@ python_end(Port, Kind, Mode, Count) ->
                       {line, 1024}, binary, exit_status, use_stdio]).
 
 python_script() ->
-    ["import fcntl, os, select, socket, ssl, struct, sys, termios, threading",
+    ["import fcntl, os, select, socket, ssl, struct, sys, termios",
      "port, kind, mode, count = int(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4])",
      "raw = socket.create_connection(('127.0.0.1', port))",
      "s = raw",
@@ -7540,10 +7546,7 @@ python_script() ->
      "            size -= s.send(b'u' * (1048576 if size < 0 else min(size, 1048576)))",
      "    except OSError:",
      "        pass",
-     "if mode in ('flood', 'hose'):",
-     "    size = count if mode == 'flood' else -1",
-     "    threading.Thread(target=sending, args=(size,), daemon=True).start()",
-     "elif count and mode not in ('later', 'after'):",
+     "if count and mode not in ('later', 'after'):",
      "    sent((b'g' if mode == 'garbage' else b'u') * count)",
      "if mode == 'reset':",
      "    sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))",
@@ -7551,6 +7554,8 @@ python_script() ->
      "    say('reset')",
      "    sys.exit(0)",
      "say('connected %d' % sock.getsockname()[1])",
+     "if mode in ('flood', 'hose'):",
+     "    sending(2000000 if mode == 'flood' else -1)",
      "if mode == 'records':",
      "    raw.settimeout(30)",
      "    stream, seen = b'', []",
