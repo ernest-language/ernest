@@ -12,7 +12,7 @@ An application's development is its own session's whole. Ernest's session reads 
 - `.gitignore`, `README.md`, `docs/README.md` and `SECURITY.md`;
 - the move or rename of any file, with the paths that name it.
 
-It writes only while the application's session is not at work and its tree is clean, in a commit by paths, and pushes on the user's word. It tells that session by a message after, which is news (*The messages*). It runs `make` there to check what it wrote, against the installed release the application names, never against its own checkout.
+It writes only while the application's session is not at work and its tree is clean, in a commit by paths. It never pushes there: the application's own session does, on the user's word. It tells that session by a message after, which is news (*The messages*). It runs `make` there to check what it wrote, against the installed release the application names, never against its own checkout.
 
 What the program says is the application's own session's: its sources, tests and examples beyond a moved file's paths, its design, its plan, its log beyond that entry, its findings and its feedback file. A part one repository hands to another is moved whole by one session, in both repositories. So ernest-lang.org's deployment came from ernest-httpd's to Ernest's (the log's *The Site's Deployment Comes to Ernest*), and the library `Http` went from Ernest's to ernest-http's (*`Http` Moved by One Session*).
 
