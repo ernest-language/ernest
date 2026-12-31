@@ -22,62 +22,19 @@ entry that decided it; how it came to be is the log's.
 
 ## Where we are
 
-**Ernest 0.17.2 is the last release**, of 2026-12-29, a patch of 0.17.1, and the checkout works
-toward 1.0.0. The tag is `v0.17.2` at `45935b1d`, published on GitHub with its archive (the
-log's *Ernest 0.17.2*). From 1.0.0 on, a release that breaks a program steps the major number (the
-log's *0.18.0 Is Released as 1.0.0*). ernest-template and ernest-httpd step to 1.0.0 at their first
-releases on it, and the four libraries stay at 0.x, each until its names have settled (the same
-entry).
+**Ernest 1.0.0 is the last release**, of 2026-12-31, and the checkout works toward 1.1.0. The tag is
+`v1.0.0` at `302b2a4f`, published on GitHub with its archive (the log's *Ernest 1.0.0*). From 1.0.0
+on, a release that breaks a program steps the major number (the log's *0.18.0 Is Released as
+1.0.0*). ernest-template and ernest-httpd step to 1.0.0 at their first releases on it, and the four
+libraries stay at 0.x, each until its names have settled (the same entry).
 
-ernest-lang.org shows 0.17.2's site and runs 0.17.2 in the visitor's shell since 2026-12-29. Its
-server is ernest-httpd 0.8.0 on Ernest 0.17.2 since the same day (the log's *Ernest 0.17.2*, *The
-Server on Ernest 0.17.2*). Its packages' pages are those of the five releases on 0.17.
+ernest-lang.org shows 0.17.2's site and runs 0.17.2 in the visitor's shell, its server ernest-httpd
+0.8.0 on Ernest 0.17.2. The site, the server and the shell's image move to 1.0.0 together once
+ernest-httpd has released on it, on the user's word. At that deploy `site/deploy/README.md`,
+`site/deploy/certbot-deploy.sh` and `docs/design/site.md` cease to say that a renewed certificate is
+served within 2 minutes (the log's *A TLS Listener Reads Its Own Two Files*).
 
 ---
-
-## Milestone 1.0.0 (a block's place, a program's exit, an owned process)
-
-- **393. `Markdown` says what a block stands in** (#151). Built (the log's *What a Block Stands In*).
-- **406. A string in a bitstring** (#166). Built (the log's *A String in a Bitstring*).
-- **407. `ern test` runs one case** (#163). Built (the log's *One Case of a Module*).
-- **430. `Io.Invalid` says which argument** (#172). Built (the log's *The Argument That Is Wrong*).
-- **431. A program's exit is told as it exits** (#173). Built (the log's *A Program's Exit Is Told as
-  It Exits*).
-- **432. A process that ends with the one that starts it** (#175). Built (the log's *A Process That
-  Ends With Its Owner*).
-- **433. `Fs.Kind` tells a device** (#180), **434. a `Float` at a count of decimals** (#186) and
-  **435. an address's bytes as text** (#197). Built (the log's *Three Additions to the Library*).
-- **436. A TLS listener reads its own two files.** Built (the log's *A TLS Listener Reads Its Own
-  Two Files*). At the release's deploy, `site/deploy/README.md`, `site/deploy/certbot-deploy.sh`
-  and `docs/design/site.md` cease to say that a renewed certificate is served within 2 minutes.
-- **437. A read says that a connection over TLS was cut.** Built (the log's *A Read Over TLS Tells
-  a Cut From a Close*). At the release, advisory GHSA-f9v9-rhgj-4x46 names it as the version that
-  ends the limit.
-- **438. What `Json.parse` holds.** Built (the log's *What `Json.parse` Holds, Mended*). It gets no
-  limit.
-- **439. The help for `0.0` in a fold that begins with a tuple.** Built (the log's *A Tuple That
-  Fixed the Type*).
-- **440. The help for `0.0` wherever the literal is the cause.** Built (the log's *The Literal That
-  Is the Cause*).
-- **441. Absolute namespaces.** Built (the log's *Absolute Namespaces, Decided*, and its five
-  builds, the last *The Documents Follow the Names*). ernest-httpd and ernest-libsodium add their
-  `use` lines by the compiler's helps, each at its first release on 1.0.0, which it then needs,
-  since 0.17.2 refuses such a `use`.
-- **442. The guide's wait for an answer or an end** (#200). Built (the log's *A Wait in a Process of
-  Its Own*).
-- **443. A hole takes an expression, and a string either quote** (feedback 386). Built (the
-  log's *A Hole Takes an Expression, Decided*, and its builds, the last *The Documents Say the
-  Hole*).
-- **444. A constant has no place in the order of initialization.** Built (the log's *Three Items
-  From Two Reviews of the Report* and *The Constants Leave the Order*).
-- **445. The unit that answers a peer after a reload that faults.** Built (the log's *Three Items
-  From Two Reviews of the Report* and *An Older Version Answers a Peer*).
-- **446. Sentences that promise more than the runtime does.** Built (the log's *Three Items From
-  Two Reviews of the Report* and *The Report Promises What the Runtime Does*).
-- **447. A peer's lambda that a node refused once.** Built (the log's *A Refused Lambda Is Linked
-  Anew*).
-- **448. Whether Ernest takes contributions from 1.0.0 on.** It takes no pull requests (the log's
-  *Ernest Takes No Pull Requests*).
 
 ## Milestone 1.1.0 (the map's square, a socket's sending side)
 
