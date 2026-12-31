@@ -7,7 +7,7 @@ The token files the generator, [`tools/site.ern`](../../tools/site.ern), fills. 
 | File | What it is | Its tokens |
 |---|---|---|
 | `base.html` | every page's head, header and footer, the page's own part in `main` | `title`, `description`, `stylesheet`, `script`, `icons`, `navigation_html`, `main_html`, `source_html`, `version`, `tag`, `origin` |
-| `page.html` | a chapter of the tour or the guide, a file of the report, a module's page, the library's or a package's, Why, the questions, the deployment guide, Install, Releases, Packages, the examples' list and each program's page, the 404 page and the page at `/projects/` | `layout`, `contents_html`, `book_html`, `heading_html`, `body_html`, `page_nav_html` |
+| `page.html` | a chapter of the tour or the guide, a file of the report, a module's page, the library's or a package's, Why, the questions, the deployment guide, Install, a release's page, Packages, the examples' list and each program's page, the 404 page, the page at `/projects/` and each project's | `layout`, `contents_html`, `book_html`, `heading_html`, `body_html`, `page_nav_html` |
 | `toc.html` | a contents page: the tour's, the guide's, the report's, the releases', the library's and a package's | `heading_html`, `opening_html`, `entries_html` |
 | `home.html` | the homepage, its text the site's own | `claims_html`, `counter_html`, `session_html`, `icons` |
 | `shell.html` | the shell's page, its numbers the running server's, which the script writes | `tag` |

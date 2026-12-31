@@ -180,7 +180,8 @@ export type Alignment =
   /// To the right, where the delimiter cell has a colon only at its end.
   | RightAligned
 
-/// A block of a text that holds no block, as `located` answers it.
+/// A block that holds no other block, with where it stands, as `located`
+/// answers it.
 ///
 /// ### Examples
 ///
@@ -2501,7 +2502,7 @@ fn utf8(bytes : Bytes) : String =
 /// cyan. Emphasis within emphasis, and strong emphasis within strong emphasis
 /// or a heading, are styled as the text around them. Without styles a code
 /// span is between single backticks, emphasis between `*`s and strong emphasis
-/// between `**`s.
+/// between `**`s, and strong emphasis within a heading is as the text around it.
 ///
 /// ### Examples
 ///

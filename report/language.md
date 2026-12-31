@@ -158,7 +158,7 @@ int      = decimal | "0x" hexdigit { [ "_" ] hexdigit } | "0o" octdigit { [ "_" 
 float    = decimal ( "." decimal [ exponent ] | exponent ) .
 exponent = ( "e" | "E" ) [ "+" | "-" ] decimal .
 decimal  = digit { [ "_" ] digit } .
-char     = "$" ( character | escape ) .
+char     = "$" ( character | escape | '\s' ) .
 string   = '"' { character | escape } '"' | "'" { character | escape } "'" | "`" { rawchar } "`" .
 escape   = '\' ( "'" | '"' | '\' | "n" | "r" | "t"
            | "u{" hexdigit [ hexdigit ] [ hexdigit ] [ hexdigit ] [ hexdigit ] [ hexdigit ] "}" ) .
@@ -180,17 +180,18 @@ The escapes:
 | `\n`         | line feed (U+000A)                             |
 | `\r`         | carriage return (U+000D)                       |
 | `\t`         | tab (U+0009)                                   |
+| `\s`         | space (U+0020), in a character literal alone   |
 | `\u{...}`    | Unicode scalar; one to six hex digits          |
 
-`\u{...}` denotes a Unicode scalar value, U+0000 through U+10FFFF excluding the surrogates U+D800 through U+DFFF. One that names a surrogate or a value above U+10FFFF is an error: `$\u{D800}`. A `character` is any code point other than `\`, U+000A and U+000D. In a `string` or an `interpolation` between quotes, the quote that opened it is no `character` either.
+`\u{...}` denotes a Unicode scalar value, U+0000 through U+10FFFF excluding the surrogates U+D800 through U+DFFF. One that names a surrogate or a value above U+10FFFF is an error: `$\u{D800}`. A `character` is any code point other than `\`, U+000A and U+000D. In a `string` or an `interpolation` between quotes, the quote that opened it is no `character` either, and after a `$` a space and a tab are none.
 
 A string or an interpolation between single quotes has the value it has between double quotes: `'foo'` is `"foo"`. A double quote stands between single quotes as itself, and a single quote between double quotes: `'say "hi"'`, `"don't"`. A raw string, `` `\d+\.\d+` ``, is a `String` whose text is taken as written: `rawchar` is any code point other than the backtick, there are no escapes, and it may span lines, a line break in it being a line feed, with a carriage return before it dropped.
 
-A character is written after a `$`: `$a`, `$\n`, `$\u{1F600}`, a space `$ ` and a quote `$"` or `$\"`. A `$` with a line break or the input's end after it is an error. A letter, a digit or an `_` directly after a character literal is an error: `$ab`.
+A character is written after a `$`: `$a`, `$\n`, `$\u{1F600}`, a space `$\s` and a quote `$"` or `$\"`. A `$` with whitespace (§2.1) or the input's end after it is an error. A letter, a digit or an `_` directly after a character literal is an error: `$ab`.
 
 A *hole*, `\{count}`, stands in a string between quotes and makes it an *interpolation*: `"count is \{count} of \{total}"`. A hole holds one expression, the `Expr` of §5, in the tokens of this section: `"took \{micros / 1000} ms"`. An interpolation in a hole is one token of that hole.
 
-The quote that ends an interpolation is found before its holes are read. From the opening quote to the line's end, a `\` is passed over with the character after it, in a hole as in the text. The first quote of the opening kind that is not passed over ends the interpolation. So a string in a hole is written between backticks, or between a quote that opened no interpolation around the hole: `"fields: \{String.join(fields, ', ')}"`. A quote that did open one stands in the hole only where it is passed over: `'say \"hi\"'`, `$\"`.
+The quote that ends an interpolation is found before its holes are read. From the opening quote to the line's end, a `\` is passed over with the character after it, in a hole as in the text. The first quote of the opening kind that is not passed over ends the interpolation. So a string in a hole is written between backticks, or between a quote that opened no interpolation around the hole: `"fields: \{String.join(fields, ', ')}"`. A quote that opened an interpolation around the hole stands in the hole only where a `\` is passed over with it: `'say \"hi\"'` and `$\"` in a hole between `"`.
 
 A line break in a hole is an error, in a raw string too, and so is a comment. A hole ends at the first `}` token that closes no `{` token of the hole. A hole that holds no expression is an error: `"\{}"`. So is a hole that has no such `}` before the interpolation's end or the line's end: `"\{count"`, `"\{String.join(rows, ", ")}"`.
 
@@ -492,7 +493,7 @@ The type of an exported declaration, the field types of an exported type that is
 
 `Ernest` is taken too, with every namespace under it; the toolchain's own Ernest stands there, the shell as `Ernest.Shell` (§11.2). `ernest.ern` at the source root and `ernest/shell.ern` under it are errors as `io.ern` is, and a program names nothing under `Ernest`: `Ernest.Shell.main` is refused as an unknown name, and `use Ernest.Shell.Style` as an unknown module.
 
-The first segment of a module's namespace is no taken one: `fs/entry.ern` is an error as `io.ern` is. Below the first segment a taken name is free: `shop/supervisor.ern` provides `Shop.Supervisor`, and `fides/ernest.ern` provides `Fides.Ernest`. The toolchain's own source roots are the exception: the standard library's provides the prelude's namespaces and its own, and the shell's provides `Ernest` and what stands under it, each root's files providing its namespaces alone, built to a build root of the toolchain's own. A file under one is compiled with it as the source root (§11.1); another source root is an error.
+The first segment of a module's namespace is no taken one: `fs/entry.ern` is an error as `io.ern` is. Below the first segment every taken name is free but `Prelude`, which is refused at any depth (§11.1): `shop/supervisor.ern` provides `Shop.Supervisor`, and `fides/ernest.ern` provides `Fides.Ernest`. The toolchain's own source roots are the exception: the standard library's provides the prelude's namespaces and its own, and the shell's provides `Ernest` and what stands under it, each root's files providing its namespaces alone, built to a build root of the toolchain's own. A file under one is compiled with it as the source root (§11.1); another source root is an error.
 
 The namespace of a library of the toolchain's own (Appendix G) is not taken. A program's module whose namespace is that of a library's module hides that module, the library standing last on the load path (**Qualified lookup**, §11.2). A qualified name unknown under the namespace of a module that hides a library's module has a help line naming the two: `help: Json here is json.ern, which hides the library Json; give it another name to reach the library's`. The help names the module by the file the job took for it, a source or a compiled form, its path written as §11.5 writes one.
 
@@ -542,7 +543,7 @@ A `use` whose target names a namespace by one segment is an error: `use Io`. Two
 
 A `use` hides the namespace at the root of its last segment: under `use Acme.Lib`, `Lib.Box.seal` names `Acme.Lib.Box.seal`. A namespace under the hidden one is reached through a `use` of its own, `use Lib.Box` for the root's `Lib.Box`. A hidden module of one segment, the root's `Box` under `use Libsodium.Box`, is out of reach.
 
-A qualified name unknown under a `use`'s target, where a namespace of the `use`'s last segment stands at the root, has a help line naming the two: ``help: Box here is Libsodium.Box, which this module's `use` names; drop the `use` to reach the root's Box``. Where none stands at the root, and another module of that last segment exports the name written, the help writes after its `;` the name through that module, the closest such module (§11.5): ``write `Top.Box.open` to reach Top.Box``. Where the target exports a name near the one written (§11.5), the help names that name in place of its first clause, ``help: the nearest name Libsodium.Box exports is `Box.opened`; write `Top.Box.open` to reach Top.Box``.
+A qualified name that is written through a `use` and names nothing under its target, where a namespace of the `use`'s last segment stands at the root, has a help line naming the two: ``help: Box here is Libsodium.Box, which this module's `use` names; drop the `use` to reach the root's Box``. Where none stands at the root, and another module of that last segment exports the name written, the help writes after its `;` the name through that module, the closest such module (§11.5): ``write `Top.Box.open` to reach Top.Box``. Where the target exports a name near the one written (§11.5), the help names that name in place of its first clause, ``help: the nearest name Libsodium.Box exports is `Box.opened`; write `Top.Box.open` to reach Top.Box``.
 
 A `use` *reaches* the exported type or alias whose whole name is that of its target, where there is one: `use Epx.Window` reaches the `Window` that `epx.ern` exports, and no type of `epx/window.ern`. The target's last segment, written unqualified in a type, a `TypeAtom` of Appendix A, names what the `use` reaches where the module declares no type or alias of that name and the prelude no type. Under that `use`, `Window` in `let w : Window` is `Epx.Window`, and `Window(Int)` is `Epx.Window(Int)`.
 
@@ -867,7 +868,7 @@ A guard is a `Bool` expression that receives nothing and sees the pattern's vari
 
 A pattern decomposes a value and binds its parts; the same patterns appear in `let`, in `match` and `receive` clauses, and in parameters.
 
-`_` matches anything and binds nothing. An identifier binds the whole value at its position to a new variable, shadowing any outer one; it never refers to an existing variable. A literal matches itself, and a number literal may carry `-`: `match n { -1 -> "minus one" | _ -> "other" }`.
+`_` matches anything and binds nothing. An identifier binds the whole value at its position to a new variable, shadowing any outer one; it never refers to an existing variable. A literal matches itself, and a number literal may carry `-`: `match n { -1 -> "minus one" | _ -> "other" }`. A pattern holds no interpolation (§2.5).
 
 A constructor pattern, `Some(p)` or `Snapshot(seen = s)`, matches that constructor and decomposes its fields; field patterns may omit fields. A field pattern that binds a variable of the field's name may be written `=seen`, a pun, for `seen = seen`. A nullary constructor is written bare: `None`. A single-positional constructor takes one pattern: `Some(p)`. A constructor with named fields takes its field patterns in parentheses, and may omit them all: `Circle()` matches any `Circle`. Any other form is a type error: `None()`, `Some`, `Some()`, and a bare `Circle`; so is a pun in a single-positional constructor's pattern, `Some(=x)`, `Some has one positional field`, with the help ``write `Some(x)` ``.
 
@@ -955,7 +956,7 @@ A function that calls a function argument runs it in the caller's process and is
 
 The language has one silence. An act that asks nothing back, on what has ended or cannot be reached, does nothing and says nothing:
 
-- a message whose receiver has ended or restarts (§6.9), or whose request has timed out or been answered, or that waits in a process kept for an adapted address when that process is killed (§6.5), is dropped;
+- a message whose receiver has ended or restarts (§6.9), or whose request has timed out or been answered, or that waits in a process kept for an adapted address when that process is killed (§6.5), or that the node of an adapted address had not sent on as it went out of reach (§6.6), is dropped;
 - a message or a `kill` to a process whose node is out of reach or not listed vanishes, while the process may live on (§8.7);
 - a `kill` (§6.9), a close, a `give` or a `closeInput` of a resource that has ended (Appendix E.17, E.18, E.23) does nothing.
 
@@ -1098,7 +1099,7 @@ The runtime applies a `wrap` as it delivers the message. A fault in it is the fa
 
 The entry process's site is the entry point's name, and a bare node's (§8.1) is `bare node`. With the reason `Unknown` or `Unreachable` it is the empty string, and so it is for a process of another node: a process's site is its node's record, and the node where a process faulted reports the fault with its site (§11.2).
 
-A program links two processes in two ways, by a monitor and by an owner. A process the program spawns has no owner, and ends only as this section says. One started with `Process.spawnOwned` belongs to the process that called it, and is killed when that process dies (Appendix E.21). A process the runtime starts for a resource, a socket, a listener, a program the runtime started or an open file, belongs to the process that opened it or was given it, and is killed when that process dies. Closing the resource ends its process with the reason `Returned`, and killing its process closes it. An alarm is no process and belongs to the process that set it (Appendix E.15).
+A program links two processes in two ways, by a monitor and by an owner. A process has an owner only where this paragraph gives it one. One started with `spawn` or `spawnMonitored` ends only as this section says. One started with `Process.spawnOwned` belongs to the process that called it, and is killed when that process dies (Appendix E.21). A process the runtime starts for a resource, a socket, a listener, a program the runtime started or an open file, belongs to the process that opened it or was given it, and is killed when that process dies. Closing the resource ends its process with the reason `Returned`, and killing its process closes it. An alarm is no process and belongs to the process that set it (Appendix E.15).
 
 `restarting(RestartLimit(restarts = n, within = t), f)`, §9.5, is a function that runs `f()` and, when `f` faults, runs `f()` again in the same process. The `f` run again is the one given, so a process that has moved to new code by a message of its type (§6.10) runs, at its next restart, the code it started with, whether a fault restarts it or the restart is asked for (below).
 
@@ -1108,7 +1109,7 @@ What the process has asked the runtime for is canceled, with what is on its way 
 
 The old run is the run that a restart ends, the latest run of the restarting function that restarts. A restart ends each process that the process started with `Process.spawnOwned` during the old run (Appendix E.21). It ends each listener, socket, running program and open file that the process opened during the old run, unless a give has made another process its owner (Appendix E.17, E.18, E.23). What decides is the moment the process starts or the resource opens, not the moment it was asked for. What starts or opens as the process restarts is the old run's or the new run's.
 
-The restart kills each such process, socket, running program and open file as `kill` kills it, and closes each such listener as `Tcp.closeListener` closes it. The new run begins once each such process, and the process of each such resource, has ended, and a listener's host socket has closed by then. It does not wait for the end of what such a process owned. What the process started or opened so before the old run began lives on, and a resource that another process gave the process lives on.
+The restart kills each such process, socket, running program and open file as `kill` kills it, and closes each such listener as `Tcp.closeListener` closes it. The new run begins once each such process, and the process of each such resource, has ended, and a listener's host socket has closed by then. It does not wait for the end of what such a process owned. What the process started with `Process.spawnOwned` or opened before the old run began lives on, and so does a resource that another process gave the process.
 
 When `n` restarts have happened within the last `t` milliseconds, the next fault is not restarted; a window and a count are corrected as §7.4 says. A fault restarts the innermost restarting function the process runs, which counts the fault against its own limit. A restarting function that does not restart the fault gives the fault to the restarting function around it, and where there is none the process dies with the fault's cause. A fault that ends its process at once (§7.3) restarts none. A restarting function counts from when it is entered, so one entered again by the restart of the one around it counts afresh. `restarting(Unlimited, f)` restarts with no limit. `f` returning, a `kill`, and the program's end end the process as they end any other.
 
@@ -1271,7 +1272,7 @@ A reserved word of Erlang's may stand bare too, as a module or a function, `erla
 
 Before `main` runs, the runtime evaluates in the entry process, in dependency order, every top-level `let` but a constant (§4.6): the standard library's, and then those of the entry point's module and of every module it depends on, directly or through others. The standard library is initialized whole, whether the program depends on each of its modules or not; another module the program does not depend on is not initialized. On a bare node (§8.7) the standard library's bindings are evaluated and no other.
 
-A binding depends on every top-level `let` its initializer names, and on what every function it names depends on, called or not; a lambda's body is part of its initializer. A member is named where an operator resolves to it (§4.8), and where it is supplied: by a requirement (§4.9), a fill (§5.6), or a derived `compare` (§3.5). The binding that a module evaluates next is the first declared of those not yet evaluated whose dependencies all have their values. A binding whose initializer is a constant (§4.6) is not among the bindings evaluated. A module's bindings are evaluated after those of every module it depends on. `let handlers = [f]` is a cycle when `f` names `handlers`, and so is `let a = fn() = a()`. The order of modules that do not depend on one another is unspecified. A cycle is a compile-time error. Only `let` requires evaluation.
+A binding depends on every top-level `let` its initializer names, and on what every function it names depends on, called or not; a lambda's body is part of its initializer. A member is named where an operator or a prefix `-` resolves to it (§4.8, §5.1), and where it is supplied: by a requirement (§4.9), a fill (§5.6), or a derived `compare` (§3.5). Of the bindings that are evaluated, a module evaluates next the first declared that has no value yet and whose dependencies all have their values. A module's bindings are evaluated after those of every module it depends on. `let handlers = [f]` is a cycle when `f` names `handlers`, and so is `let a = fn() = a()`. The order of modules that do not depend on one another is unspecified. A cycle is a compile-time error. Only `let` requires evaluation.
 
 An initializer runs as a body of mailbox type `Never` (§4.6), whatever the entry process's mailbox type: it receives nothing, and `self()` in it is an `Address(Never)`. A service it spawns runs from then on. The initializers of two modules that do not depend on one another print in no promised order, and within a module they print in the order the initializers run, as above.
 
@@ -1412,7 +1413,7 @@ In the spawned function a top-level `let` and a declaration's name are the peer'
 
 **The exchange.** What the peer lacks of the function's reach crosses to it as the definitions' canonical forms (Appendix H), never compiled code, dependencies first, within the spawn's time. The peer verifies each against its hash, compiles the reach and loads it whole before anything of it runs (§12.7). A reach the peer cannot compile or load fails the spawn with `Other(text)`, `text` the peer's reason.
 
-A definition that arrived stays for the node's life (§11.2), and a spawn that names it ships nothing. Where a function that arrived reads no value for a binding of its reach, the peer lacks it again (§12.7), and links what crosses to what it holds by then. A foreign function spawned or computed by its name (§3.11), which has no hash, crosses as its declaration where the peer lacks it, and a received definition calls the host's function the sender's declaration names, the module's code being the node's (**Connections**).
+A definition that arrived stays for the node's life (§11.2), and a spawn that names it ships nothing. Where a function that arrived reads no value for a binding of its reach, or was linked without a host's function that the peer has since, the peer lacks that function again (§12.7). The peer links what then crosses to what it holds by then. A foreign function spawned or computed by its name (§3.11), which has no hash, crosses as its declaration where the peer lacks it, and a received definition calls the host's function the sender's declaration names, the module's code being the node's (**Connections**).
 
 A node trusts each peer it lists. A peer runs what it is sent as its own code: a peer that may spawn on a node may run anything on it. Code crosses with a spawn and a compute and nowhere else: a find ships nothing, a message ships nothing, and the shell's load is the session's (§11.2).
 
@@ -1753,6 +1754,7 @@ Every technical term this report introduces, with a gloss and the section that d
 - **chain** — the process at the head of a process's spawns and every process that one started, directly or through one it started. §6.5, Appendix E.24.
 - **child** — a process of a `Supervisor`'s group, which its supervisor restarts. Appendix E.22.
 - **clause** — one pattern-branch of a `match` or `receive`. §5.9, §6.3.
+- **closest module** — of the modules a help may name, the one whose namespace shares the most leading segments with the namespace of the module where the name is written, the first by code point of two as close. §4.2, §11.5.
 - **code frame** — the exchange's frame that carries one definition's canonical form. §12.7.
 - **code replacement** — a running process going on in a new function it received in a message. §6.10.
 - **code table** — a node's table from each definition's hash to the unit and function that hold it. §10.
@@ -1914,7 +1916,7 @@ Every technical term this report introduces, with a gloss and the section that d
 - **system process** — a process the runtime starts and keeps, its implementation foreign, its address a system reference. §8.2, §8.4.
 - **system reference** — a system process's address, a private top-level binding of its system module that the runtime binds. §8.2.
 - **tail position** — a function's body, and the branches, clause bodies, last block expressions, right operands of `&&` and `||`, and pipes' calls within it. §10.
-- **taken namespace** — a namespace of the prelude, of the standard library or of the toolchain's own `Ernest`, which the first segment of no other module's namespace may be. §4.2.
+- **taken namespace** — a namespace of the prelude, of the standard library or of the toolchain's own `Ernest`, which the first segment of no other module's namespace may be; `Prelude` is no segment of any module's namespace. §4.2, §11.1.
 - **target** — the namespace a `use` names, a module's or a directory's (§4.2); also the process an adapted address delivers to (§6.5).
 - **telling** — the frame a node sends each peer every `utilization-interval` with how busy it is, which the peer holds to draw a peer for `Peer.computeAnywhere`. §8.7, Appendix E.27.
 - **termination** — the host's signal `SIGTERM`, which ends the Ernest program as a return of `main` does, its subscribers told; sent to a running program by `Os.signal`. §8.6, Appendix E.23.

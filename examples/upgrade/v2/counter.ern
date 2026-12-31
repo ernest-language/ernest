@@ -25,8 +25,8 @@
 //!   §8.7).
 //! - Where the tool cannot spawn on a peer, it says the peer and the
 //!   failure, which is a value, and passes the peer over. It waits five
-//!   seconds at most for each process to tell how many it sent to, and names
-//!   each peer whose process did not tell.
+//!   seconds at most for each process to tell how many counters it sent an
+//!   `Upgrade` to, and names each peer whose process told nothing.
 //! - `move` is exported, so that it runs at the prompt of a shell attached
 //!   to a node of the first build. At that prompt, `:reload` first compiles
 //!   this build on the node from its source (report §11.2; the deployment

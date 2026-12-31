@@ -113,7 +113,7 @@ export type Position = Position(
     /// The column, counted in code points.
     column : Int)
 
-/// Why a text holds no JSON value, as the host's `json` finds it, and where.
+/// Why a text holds no JSON value, and where.
 ///
 /// ### Examples
 ///

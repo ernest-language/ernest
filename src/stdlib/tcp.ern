@@ -271,28 +271,20 @@ foreign fn callUntilEnded(address : Address(m), request : (Reply(Unit)) -> m) : 
 /// the listener opened closes the listener as `closeListener` does, before the
 /// new run begins (report §6.9).
 ///
-/// `host` is read as `ipAddress` reads an address, and any other text is looked
-/// up as a name, its IPv4 address before its IPv6 one. A text that `ipAddress`
-/// does not read but that the host's own reader of addresses takes for an
-/// address is not looked up, and answers `Left(Invalid(text))`. Such texts
-/// include an IPv4 address written in fewer than four numbers, `"127.1"`, in
-/// octal, which a leading zero marks, `"0177.0.0.1"` and `"127.0.0.010"`, or in
-/// hexadecimal, `"0x7f.0.0.1"`. They also include an address with a `+` or a
-/// zone.
+/// `host` is an address in the form `ipAddress` reads, or a name, which is
+/// looked up, its IPv4 address before its IPv6 one. Neither is, and each answers
+/// `Left(Invalid(text))`:
 ///
-/// Any other text that `ipAddress` does not read answers `Left(Invalid(text))`
-/// too where it holds `:` or `%`, which no name holds, such as `"::1%1"`. Any
-/// other text that `ipAddress` does not read answers `Left(Invalid(text))` too
-/// where its last label is digits alone, which no name's last label is:
-/// `"192.0.2.08"`, `"999.1.1.1"` and `"1.2.3.4.5"`. A text's labels are what
-/// its `.` separate, and its last label is the last of them that is not empty.
-/// An IPv6 address in `fe80::/10`, a link-local one, answers
-/// `Left(Invalid(text))` too, `"fe80::1"` among them.
-///
-/// A name holds the characters U+0021 to U+007E alone. A text with any other, a
-/// space or a letter outside ASCII among them, answers `Left(Invalid(text))`,
-/// and a name in another script is given in its ASCII form,
-/// `"xn--rksmrgs-5wao1o.se"` for `"räksmörgås.se"`.
+/// - an IPv4 address in fewer than four numbers, `"127.1"`, in octal, which a
+///   leading zero marks, `"0177.0.0.1"`, or in hexadecimal, `"0x7f.0.0.1"`;
+/// - an address with a `+` or a zone, `"::1%1"`, and any other text with a `:`
+///   or a `%` that is no address;
+/// - a text whose last part between `.`s is digits alone, an empty last part not
+///   counted, and that is no address, `"999.1.1.1"` and `"1.2.3.4.5"`;
+/// - an IPv6 address in `fe80::/10`, a link-local one, `"fe80::1"`;
+/// - a text with a character outside U+0021 to U+007E, a space or a letter
+///   outside ASCII among them. A name in another script is given in its ASCII
+///   form, `"xn--rksmrgs-5wao1o.se"` for `"räksmörgås.se"`.
 ///
 /// It answers `Left(Invalid(text))` for a port outside 0 to 65535, a host that
 /// is neither an address nor a name so read, or an IPv4-mapped address,
@@ -965,9 +957,7 @@ export fn closeListener(listener : Address(ListenerMsg)) : Unit =
 
 /// The far end of the connection, or `Left(Closed)` once the connection has
 /// closed or the socket has ended, however it ended. The `host` of the
-/// endpoint is the address as the host writes an address. The host writes an
-/// IPv6 address in lower case with its longest run of zero groups as `::`,
-/// an IPv4-mapped address with its last 32 bits dotted, and no zone.
+/// endpoint is the address as `ipAddressText` writes one.
 ///
 /// On a socket accepted over TLS it does not wait for the handshake. Where the
 /// handshake has failed it may answer `Left(Closed)`, and the first read of
@@ -1081,7 +1071,10 @@ foreign fn strictAddress(text : String) : Option(Bytes) =
 /// // => #(Some("192.0.2.1"), None)
 /// ```
 ///
-/// An IPv6 address written whole, in the form that `remote` writes:
+/// An IPv6 address is written in lower case and without a zone. The longest run
+/// of two zero groups or more is written `::`, the first of two as long. The last
+/// 32 bits are dotted in an IPv4-mapped address, `::ffff:192.0.2.1`, and in one
+/// whose first 96 bits are zero, `::192.0.2.1`, but for `::` and `::1`:
 ///
 /// ```ernest
 /// Option.andThen(Tcp.ipAddress("2001:DB8:0:0:0:0:0:1"), Tcp.ipAddressText)

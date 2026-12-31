@@ -100,10 +100,11 @@ export type DocBlock = DocBlock(name : String, lines : List(#(Int, String)))
 /// They are evaluated in a process of the runtime's own, the load's evaluator,
 /// while the calling process waits. The evaluator lives on while it owns what a
 /// binding opened: a listener, a socket, a running program, an open file, a
-/// table or a proxy. It lives until each process it owns has ended: a running
-/// program once it has exited, a socket once its connection has closed, and one
-/// it gave away once that one has ended. Where it owns a table, it lives until
-/// the program ends. A kill ends it at any time (report Appendix E.28).
+/// table or a process started with `Process.spawnOwned`. It lives until each
+/// process it owns has ended: a running program once it has exited, a socket
+/// once its connection has closed, and one it gave away once that one has
+/// ended. Where it owns a table, it lives until the program ends. A kill ends it
+/// at any time (report Appendix E.28).
 ///
 /// A node makes one load at a time, a shell session's `:load` and `:reload`
 /// among them, and a program's start is one until its last binding has its

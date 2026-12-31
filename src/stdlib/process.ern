@@ -372,9 +372,9 @@ export foreign fn owned(process : Process) : List(Process) =
 /// Puts `wrap(report)` in the caller's mailbox for every fault of every process
 /// the runtime started, from now on. The faults of the system processes, of the
 /// runtime's own processes, of each session's own processes and of the
-/// processes `Test.faults` started are left out. A process holds one
-/// subscription: a second call replaces the first, and its `wrap` is used from
-/// then on. A subscription ends when its process dies or restarts. It does not
+/// processes `Test.faults` and `Test.faultsWith` started are left out. A
+/// process holds one subscription: a second call replaces the first, and its
+/// `wrap` is used from then on. A subscription ends when its process dies or restarts. It does not
 /// keep a deadlock from being found (report §8.6).
 ///
 /// ### Errors

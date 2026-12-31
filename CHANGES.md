@@ -4,21 +4,25 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 ## 1.0.0, unreleased
 
-From this release on, a release that refuses a program the last one accepted, or changes what it does, steps the major number. The next release that does is 2.0.0.
+From this release on, a release that refuses a program the last one accepted, or changes what it does, steps the major number. A defect mended to do as the report says does not. The next release that steps it is 2.0.0.
+
+Every program is built again, as after each release. `make install` over an installation keeps the packages installed there, and `ern install` builds them again once their sources are changed as below. A node of 1.0.0 and one of 0.17.2 do not connect: §8.7.
 
 A program written for 0.17.2 writes its character literals anew and, where its modules stand in directories, some of its names.
 
-A character is now written after a `$`, `$a`, where it was `'a'`: §2.5. A space is `$ `, and the escapes are as before, `$\n`. A string stands between either quote, so `'a'` is now the string `"a"`. Where a `Char` is expected, `ern build` refuses it, with the help ``a character is written `$a` ``.
+A character is now written after a `$`, `$a`, where it was `'a'`: §2.5. A space is `$\s`, and the other escapes are as before, `$\n`. A string stands between either quote, so `'a'` is now the string `"a"`. Where a `Char` is expected, `ern build` refuses it, with the help ``a character is written `$a` ``. A build reports the first of a function, so change every literal in one pass.
 
 Three changes of the character have no refusal to show them. Where nothing asks for a `Char`, `'a'` is taken as a string: `Io.show('a')` is `"a"`, and `['a', 'b']` is a list of strings. `Io.show` writes a `Char` as `$a`, so a doc example whose value holds one expects `// => $a`: Appendix E.1. `Json.errorText` writes `unexpected "<" at line 1, column 1`, where it wrote `'<'`: Appendix G.6.
 
-Where the modules stand in directories, a qualified name is now written whole, from the root, or through a `use`, wherever the module that writes it stands: §4.2. In `shop/cart.ern`, `Order.parse` no longer names the `parse` of `shop/order.ern` beside it. The module gains `use Shop.Order` at its head, or writes `Shop.Order.parse`. A `use`'s target is written whole too. `ern build` refuses each name and each `use` that names nothing, and its help says what to write. A source that 0.17.2 is to build too writes such a name whole, since 0.17.2 refuses a `use` of a module beside the one that writes it. A program whose modules all stand at the root changes no name.
+Where the modules stand in directories, a qualified name is now written whole, from the root, or through a `use`, wherever the module that writes it stands: §4.2. In `shop/cart.ern`, `Order.parse` no longer names the `parse` of `shop/order.ern` beside it. The module gains `use Shop.Order` at its head, or writes `Shop.Order.parse`. A `use`'s target is written whole too. `ern build` refuses each name and each `use` that names nothing, and its help says what to write. A source that 0.17.2 is to build too writes such a name whole, since 0.17.2 refuses a `use` of a module beside the one that writes it, and the whole target of one beneath it. A program whose modules all stand at the root changes no name.
 
 Two changes of the names have no refusal to show them. The first takes two modules of one last segment, one of them at the root or a library's. `Json.parse` in a module beside `shop/json.ern` named that file's `parse`, and now names the library's. Where the types fit, nothing is reported: §4.2. The second is a module that a program names in a `use` alone, with no name under it. It is no longer taken, so its top-level bindings are not evaluated: §11.1.
 
 A program changes these things too. A match on `Fs.Kind` that names every kind gains a clause for `Device`, and one on `Io.Error` that names each constructor gains one for `Truncated`. A test for `Fs.Other` that meant a device tests for `Fs.Device`, which no refusal shows: Appendix E.1, E.17. A match on `Io.Invalid` is written `Io.Invalid(_)`, and a program that makes the error gives it a text: Appendix E.1. What reads `#(line, block)` of `Markdown.located` reads `Markdown.Located(=line, =block)`, or `found.line` and `found.block`: Appendix G.2.
 
-One answer changes with no refusal to show it. `Os.read` answers `Exited` at the program's own exit, so what a job it left behind writes after may be lost: Appendix E.23. The process of a proxy ends with the reason `Killed`, where it was `Returned`, and at a restart of its starter too: Appendix G.7.
+Three answers change with no refusal to show it. Over TLS, a read answers `Left(Truncated)` where the connection ended without the far end's closing alert, where it answered `Left(Closed)`. A `match` with a clause `Left(Closed)` and one for every other error still builds, and takes the other: Appendix E.18. `Os.read` answers `Exited` at the program's own exit, so what a job it left behind writes after may be lost: Appendix E.23. The process of a proxy ends with the reason `Killed`, where it was `Returned`, and at a restart of its starter too: Appendix G.7.
+
+A doc example can fail that passed. The `//` lines after a `// => v` are now part of the value, so a remark written there is taken for it: §11.2.
 
 What a program prints as it starts, and which of its faulting bindings it reports, can change with no refusal to show it. A top-level binding that names a constant declared further down is now evaluated before the bindings that stand between the two, where it was evaluated after them: §8.5.
 
@@ -40,7 +44,7 @@ What changed:
 - A top-level binding waiting for no constant that it names, since a constant has its value from the program's start. `let a = Io.println(c)`, `let b = Io.println("b")` and `let c = "a"` print `a`, then `b`, where they printed `b`, then `a`. The report now states the order whole: a module evaluates next the first declared of the bindings whose dependencies all have their values. So of two bindings of one module that fault, the first in that order is reported, which the report left open: §8.5.
 - A peer's lambda that a node refused for a binding without a value running once a load there gives what it calls the value. It was refused until the node was started again: §8.7, §12.7.
 - A peer's function that calls two versions of a module, after a reload that faulted, running where the version that reads the binding has its value. It was refused, since the other version had none: §8.7.
-- A peer's lambda that calls a type's `compare`, where that function reads a binding of the type, running. It was always refused, `NotLoaded`: §12.7.
+- A peer's lambda that calls a type's `compare`, where that function reads a binding of the type, running where the peer holds another version of the type's module. It was refused, `NotLoaded`: §12.7.
 - A promise that a `Peer.spawnMonitored` that fails has not run its function, so that a program may spawn again and run it once. The runtime kept it before, and the report did not say it: Appendix E.27.
 - The version of a program from 1.0.0 on promising what its own documents say, and nothing of the names its modules export. The report held a program to a library's promise, to keep every name: §11.9.
 
@@ -54,7 +58,7 @@ What changed:
 - A string or a character literal in a segment that is no `utf` segment helped with ``write `"HTTP/":utf8` ``, and a computed `String` in a segment with ``write `String.toUtf8(name):bytes` ``. Both had no help: §11.5.
 - An integer literal that is the cause of an `Int` against a `Float` named in the help, wherever in the definition it stands, alone or in a tuple. For `List.foldLeft(items, 0, fn(sum, item) = sum + item.price)` it is ``help: `0` fixes the type as Int: write `0.0` ``, where there was no help, or `Int.toFloat(...)`, which mended nothing. It is named only where no `Float` then stands where the definition needs an `Int`: §11.5.
 - A doc example's expected value going on over the `//` lines after `// => v`, each joined to it by one space, or beginning on the line after a `// =>`. Such an example was compiled and not run, so a wrong value passed unseen: §11.2.
-- An unknown `List.head`, `List.first` or `List.tail` helped with ``help: `x :: rest` in a `match` takes the first element from the rest, and `List.get(xs, 0)` answers the first alone, or `None```. It had no help: §11.5.
+- An unknown `List.head`, `List.first` or `List.tail` helped with ``help: `x :: rest` in a `match` takes the first element from the rest, and `List.get(xs, 0)` answers the first alone, or `None` ``. It had no help: §11.5.
 - A string of one character where a `Char` is expected helped with ``a character is written `$7` ``, inside a list, a tuple, a constructor or a pattern too: §11.5.
 - `Tab` and `Shift-Tab` in the shell reading an unfinished hole as they read an input outside a string: §11.2.
 - A peer that asks a shell's node for a function answered from the latest version in which the bindings that the function reads have their values. After a `:reload` that faulted it was refused with `NotLoaded`, though an older version held the function and the value: §11.2.
@@ -76,9 +80,10 @@ What changed:
 - `Process.spawnOwned(f)`, which starts a process as `spawn(f)` does and kills it when the process that called it ends or restarts, as a socket is closed. A helper written so needs no monitor of its owner, nor a message for the owner's end: Appendix E.21, §6.9.
 - `Tcp.ipAddressText(bytes)`, the text of an IP address's 4 or 16 bytes as `Tcp.remote` writes it, which `Tcp.ipAddress` reads back, and `None` for another count of bytes: Appendix E.18.
 - `Io.Invalid` holding a text, which `Io.errorText` answers, `the port 70000 is not from 0 to 65535` or `the host "127.0.0.1 " holds a space`, where it was `invalid argument`. A program's argument or a variable's value is named by its place or its variable, `argument 3 holds U+0000`, and never written: Appendix E.1, E.17, E.18, E.23.
-- `Code.load`, `Code.hashes` and `Code.docBlocks` saying why they refuse a file, in the words of `ern run`, `m.ern is not a compiled module`: Appendix E.28.
+- `Code.load`, `Code.hashes` and `Code.docBlocks` saying why they refuse a file, in the words of `ern run`, `m.erc is not a compiled module`: Appendix E.28.
 - `Markdown.located` answering a `Markdown.Located` for each block, its `line`, its `block` and `within`, the block quotes and list items the block stands in. So a program tells a document's own heading from one in a quote or a list: Appendix G.2.
 - `Os.read` and `Os.readForever` answering `Exited` as the program exits, after all that was written before the exit, where they waited until no process held the program's output. `Os.run` answers then too. A job that a shell leaves under a terminal, or a process that `setsid` runs, no longer holds the answer back. What it writes after the exit comes before `Exited` or is lost, and its later writes fail, which may end it. A program that read on until such a process ended has the process write to a file, or has the shell wait for it: Appendix E.23.
+- Two limits that the report now says, of what the runtime did before. `Code.running` reads each process's stack at a moment of its own, so a process that starts or moves during the call may be listed or not: Appendix E.28. A `callForever` of an address adapted on a third node waits without end where that node goes out of reach: §6.6.
 
 ### The guides
 

@@ -13,7 +13,7 @@ What Ernest adds is where the parts meet:
 - **A restart keeps the address.** A process started under `restarting` runs its function again when it faults, in the same process. An address kept anywhere, on another node too, therefore still reaches it, with no registry. OTP's supervisor starts a new process, with a new pid.
 - **Little else.** The language has seventeen reserved words, and no macro, no mutable variable and no behavior with callbacks: a server is a `receive` loop, and a supervision tree is the library's `Supervisor`. Generic code names what it needs of a type, and the compiler supplies it.
 
-Ernest is for programs written in it from the start. An Ernest program is not an OTP application, and its own code is Ernest. What ships with Erlang/OTP is reached through declarations that give it Ernest types. So is any other library of the host, such as a package from hex, the BEAM's package index. A program may write such declarations for itself. The guide's §10 and [the questions](faq.md) say what an OTP programmer finds in place of OTP's parts. For `sys` see [*Where are `gen_server` and the supervisors?*](faq.md#where-are-gen_server-and-the-supervisors), and for releases see [*Where are ETS, tracing, `observer`, `global`, `pg`, back pressure and releases?*](faq.md#where-are-ets-tracing-observer-global-pg-back-pressure-and-releases).
+Ernest is for programs written in it from the start. An Ernest program is not an OTP application, and its own code is Ernest. What ships with Erlang/OTP is reached through declarations that give it Ernest types. So is any other library of the host, such as a package from hex, the BEAM's package index. A program may write such declarations for itself. The guide's [§10](language.md#10-from-erlang) and [the questions](faq.md) say what an OTP programmer finds in place of OTP's parts. For `sys` see [*Where are `gen_server` and the supervisors?*](faq.md#where-are-gen_server-and-the-supervisors), and for releases see [*Where are ETS, tracing, `observer`, `global`, `pg`, back pressure and releases?*](faq.md#where-are-ets-tracing-observer-global-pg-back-pressure-and-releases).
 
 ## The claims, in code
 
@@ -21,7 +21,7 @@ Ernest is for programs written in it from the start. An Ernest program is not an
 
 The hash is never written in a program. It is what a peer asks for, and what tells two versions of a definition apart.
 
-A counter is a process that holds a number. A spawn names its function by hash. A peer that lacks the function is sent the definition before the process starts, together with each definition that the function references and the peer lacks. `foo` is a bare node on the same floor, one minor release of `ern` on one major release of OTP, started from a configuration directory and no program (the guide's §8). It holds the standard library and the host modules that the program's foreign declarations name, and nothing of the program. It runs whichever version the spawn names:
+A counter is a process that holds a number. A spawn names its function by hash. A peer that lacks the function is sent the definition before the process starts, together with each definition that the function references and the peer lacks. `foo` is a bare node on the same floor, one major and minor release of `ern` on one major release of OTP, started from a configuration directory and no program (the guide's §8). It holds the standard library and the host modules that the program's foreign declarations name, and nothing of the program. It runs whichever version the spawn names:
 
 ```ernest-fragment
 match Peer.spawn("foo", fn() = count(0), 5000) {
@@ -70,7 +70,7 @@ send(counter, Upgrade(next = countTwice))
 
 `=next` is `next = next`, the field bound to a variable of its own name. `next` is of the counter's own type, `receiving CounterMsg`, so the loop that a message may install reads this mailbox and no other. A message that carries a loop changes the loop and not the messages. A process keeps its mailbox type for life, so changing the messages takes a new process, started beside the old one or in its place.
 
-Ernest keeps each version of a module beside the others, and no load ends a process. The cost is memory, since a version stays loaded while its node lives. Erlang keeps two versions of a module: a third loads only once the oldest is purged, and the purge kills the processes still running it.
+Ernest keeps each version of a module beside the others, and no load ends a process. The cost is memory and a share of the host's tables of names, since a version stays loaded while its node lives (the deployment guide's [§4.2](deployment.md#42-what-a-node-keeps-and-when-to-restart)). Erlang keeps two versions of a module: a third loads only once the oldest is purged, and the purge kills the processes still running it.
 
 In the shell the versions are visible. `:reload` recompiles every module edited since it was loaded. A binding made before the reload keeps the old version.
 
@@ -188,7 +188,7 @@ A whole program: [`examples/services.ern`](../examples/services.ern).
 
 ### Distribution needs no trusted network
 
-Every running Ernest program is a node. A node started from a configuration directory has peers, whether it runs a program or none. What passes between two nodes is the host's: Erlang's own distribution, with its protocol and its way of finding that a peer is lost ([the questions](faq.md#what-does-needs-no-trusted-network-mean)). What is Ernest's is who connects, and when. There is no shared secret, no port mapper and no mesh. The distribution as Erlang sets it up assumes a trusted network: a shared cookie guards a node, the port mapper answers anyone, and every node connects to every other. A node's `ernest.conf` lists the peers it knows, each by a name, a public key and an address. A node accepts a connection only from a listed key, under the name that key gives. It dials the one connection to a peer over TLS when an operation first needs that connection:
+Every running Ernest program is a node. A node started from a configuration directory has peers, whether it runs a program or none. What passes between two nodes is the host's: Erlang's own distribution, with its protocol and its way of finding that a peer is lost ([the questions](faq.md#what-does-needs-no-trusted-network-mean)). Ernest's part is who connects, and when. The `ernest.conf` of a node lists the peers the node knows, each by a name, a public key and an address. A node accepts a connection only from a listed key, under the name that key gives. It dials the one connection to a peer over TLS when an operation first needs that connection:
 
 ```json
 {
@@ -205,6 +205,8 @@ Every running Ernest program is a node. A node started from a configuration dire
 ```
 
 `ern config` makes the directory, the node's private key and its certificate, and prints the public key, which is what another node lists. A service is a process that a node offers its peers under a name. A peer finds a service's address by that name and the hash of its message type, so either two programs built apart agree on what passes between them, or the find answers `Io.OtherType`. `services`, empty here, lists each service a program looks up, with the peers that may offer it.
+
+The distribution as Erlang sets it up assumes a trusted network: a shared cookie guards a node, a port mapper answers anyone, and every node connects to every other. Ernest uses none of the three.
 
 A node keeps one connection to a peer, opened at the first operation towards the peer. A peer that closes is found lost at once. A peer that falls silent is found silent in 45 to 75 seconds, as the host's distribution finds a silence, and is found lost when the host closes the connection. The next operation towards the peer dials again. No setting shortens that window, and the deployment guide's §2.3 says what waits on a silent peer meanwhile. A node that only dials, such as a laptop behind a router, lists no `listen` (report Appendix C).
 
@@ -308,7 +310,7 @@ A process stuck while another can still run or deliver is not found: two workers
 
 Finding a deadlock rests on a count, and the count costs a running program a message at each spawn, at each monitor and when each process ends. The check itself runs only once the program has been quiet. A program started with `--config-dir`, by `ern run` or `ern test`, looks for no deadlock, since a peer can always deliver to it (report §8.6). It still sends the same message at each spawn, for the record that `Process.live` and `Process.status` read.
 
-In a checkout of the repository, `make bench` measures a counted spawn and a counted monitor against the host's own spawn and monitor. Measured on one scheduler of a machine of twelve cores on 2026-12-28, a counted spawn took 3.7 microseconds where the host's took 0.8. In the same run, a counted spawn with its monitor and its `Down` received took 7.2 where the host's took 1.3. The same run measured what a program pays for typed messages and for foreign calls whose results are checked. A send and its receive took 99 nanoseconds where the host's took 88. An `Address.call` took 1.6 microseconds, and a call made the way `gen_server:call` makes one took 1.0. A `foreign fn` took from 6.5 nanoseconds where the result it checks is an `Int` to 32 where it is an `Option(Int)`, and the host's call took 6.4.
+In a checkout of the repository, `make bench` measures a counted spawn and a counted monitor against the host's own spawn and monitor. Measured on one scheduler of a machine of twelve cores on 2026-12-28, a counted spawn took 3.7 microseconds where the host's took 0.8. In the same run, a counted spawn with its monitor and its `Down` received took 7.2 where the host's took 1.3. The same run measured what a program pays for typed messages and for foreign calls whose results are checked. A send and its receive took 99 nanoseconds where the host's took 88. An `Address.call` took 1.6 microseconds, and a call made the way `gen_server:call` makes one took 1.0. A `foreign fn` took 6.5 nanoseconds where the result it checks is an `Int`, and 32 where the result is an `Option(Int)`. The host's call took 6.4.
 
 A whole program: [`examples/philosophers.ern`](../examples/philosophers.ern).
 

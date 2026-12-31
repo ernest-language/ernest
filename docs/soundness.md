@@ -205,7 +205,7 @@ A selection `e.f` is typed only where every constructor of the type has the fiel
 
 An operator is a call of a member chosen when the program is compiled (6.6). `==` takes two values of one type and is defined on every pair of them (6.10). Division by zero, a float out of range, a bitstring that does not fit and `fault` are faults, which claim 1 counts as defined (§7.4).
 
-A name is read only after its binding has a value. A binding whose initializer is a constant has its value from the program's start (§4.6). The other top-level bindings are evaluated in dependency order, a member counting as named where it is supplied, and a cycle is refused (§8.5). A local `fn` is not used before the `let`s it references (§5.4).
+A name is read only after its binding has a value. A binding whose initializer is a constant has its value from the program's start (§4.6). The other top-level bindings are evaluated in dependency order, a member counting as named where an operator or a prefix `-` resolves to it and where it is supplied, and a cycle is refused (§8.5). A local `fn` is not used before the `let`s it references (§5.4).
 
 **Generalization.** A top-level `let` is generalized where its initializer is a value. Such an initializer is a literal, a negated number literal, a name, a lambda, a tuple or a list of values, a list built with `::` from values, or a constructor applied to values (§4.6). Such a value holds no value of the types its variables stand for, so it is a value of each instance. That is why `let empty = []` is generalized though it is no lambda.
 
@@ -316,7 +316,7 @@ A variable that a definition keeps is, at each use of the definition, the mailbo
 
 One definition starts a process with no call, a top-level `let` whose initializer is no value. It is generalized only where its type holds no address, no function type, no reply, no foreign type and no abstract type of another module (§4.6), so no use of it holds a way to that process. The variable is then one that the `let`'s annotation names, which is rigid (§3.9), and the initializer has no value of it to send.
 
-Where nothing fixes the variable and the type of the definition that the use stands in does not hold it, no value is sent to the process: a `send` would fix the variable to the type of what it sends. So I1 holds of the process's empty mailbox.
+Where nothing fixes the variable and the type of the definition that the use stands in does not hold it, no value is sent to the process, since a `send` would fix the variable. So I1 holds of the process's empty mailbox. Where a `send` fixes it to a type that holds a variable that nothing fixes, as `Option(b)` in `send(p, None)`, that variable is one variable of the definition, which is not generalized over it. The `send` and the spawn read it alike, so the value sent is of the mailbox's type. The functions given to `Process.spawnOwned`, `Process.run` and `Process.runEach` are read as a spawned function is (Appendix E.21).
 
 ### 6.3 Process-only
 

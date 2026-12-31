@@ -18,7 +18,7 @@ The package in this example is called `leaf`.
 
 ```json
 {
-  "ernest": "0.16.0",
+  "ernest": "1.0.0",
   "packages": [
     {"name": "leaf", "version": "1.2.0", "url": "…", "sha256": "…"}
   ]

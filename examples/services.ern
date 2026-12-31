@@ -54,7 +54,7 @@
 //!     audit: #1 add pears 2
 //!
 //! `ern run` writes the lines of the fault on standard error. The line `the
-//! store restarted, and holds apples 0` may come after `apples: 0`, shown
+//! store restarted, and holds apples 0` may come after `apples: 0`, the line
 //! below it, since `main` reads the restart only once it waits for a line.
 //! Four takes that fault within ten seconds end the group, and `main` then
 //! says `the store has ended, past its group's limit: Killed`.

@@ -17,8 +17,8 @@
 //! - Randomness is a seed passed from step to step, so every step is pure and
 //!   no hidden source decides where an apple lands (`Random`, report Appendix
 //!   E.13). The first seed is the clock's time, or the number the command
-//!   line gives (`Os.arguments`, report Appendix E.23). With one number,
-//!   every game places the same apples.
+//!   line gives (`Os.arguments`, report Appendix E.23). Every game
+//!   given the same number places the same apples.
 //! - The program's own tests, `ern test`, check two of its rules.
 //!
 //! It draws with the library `libs/ansi`, which is on the load path already,

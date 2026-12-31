@@ -125,7 +125,7 @@ Every program and every shell runs as a node, and one started with a configurati
 
 A node accepts a connection only from a listed key, and nothing else is set up. Two nodes are two configuration files, each naming the other, with no cluster to join and no shared secret. That is *Why Ernest*'s claim *Distribution needs no trusted network*.
 
-In two more terminals, run `ern run --config-dir foo` in one and `ern run --config-dir bar` in the other. Each says where it listens, `listening on 127.0.0.1:8655` for `foo`, and waits. `foo` and `bar` are *bare nodes*, started with no program: they hold none of the counter's code and wait for work. Then `:quit` the shell of chapter 1 and start it again in your directory as a node:
+In two more terminals, run `ern run --config-dir foo` in one and `ern run --config-dir bar` in the other. Each says where it listens, `listening on 127.0.0.1:8655` for `foo`, and waits. `foo` and `bar` are *bare nodes*, started with no program: they read none of the files in the directory, hold none of the counter's code and wait for work. Then `:quit` the shell of chapter 1 and start it again in your directory as a node:
 
 ```console
 $ ern shell --config-dir a
@@ -146,7 +146,7 @@ Chapter 1's counter ended with its shell; this shell runs to the end of the tour
 
 `Peer.spawn` starts `count` on `foo` and answers an `Either`: `Right(address)`, or `Left(error)` with the reason it could not. `let far <-` binds the address inside a `Right`, as `<-` does in a block (the guide's §2.7). On a `Left` it binds no name and shows the reason. Where no peer is named `foo`, it shows `Left(Io.NotListed)`, as in a shell started without `--config-dir a`, since that shell lists no peer. The shell connected to `foo` when the spawn needed it, and `count` crossed with the spawn, since `foo` had none of its code. The counter there is then the counter of chapter 1: the same `send`, the same call, the same answer. That is *Why Ernest*'s claim *Code travels*: a process started on another node brings its code along, and nothing was installed first.
 
-One thing on the page is not promised: that the `Inc` reaches `foo`'s counter before the `Get`. Each input runs in a process of its own, and messages keep their order only from one sender (the guide's §5.1 and §9.3).
+One thing on the page is not promised: that the `Inc` reaches `foo`'s counter before the `Get`. The counter is on another node, each input runs in a process of its own, and between nodes messages keep their order only from one sender (the guide's §5.1 and §9.3).
 
 ## 3. The client
 
@@ -372,7 +372,9 @@ input 21:1:15: [type-mismatch] the argument does not fit Counter.apply: expected
 > kill(Process.fromAddress(far))
 ```
 
-`:reload` brings `Tally` in from the build and compiles `Counter` again, and this time a type changed. Each reload makes a *version* of the module, counted from the first load; `Counter$3` is the third, as in chapter 4's trace. A trace numbers every version but the first. A type is numbered only where the version that holds it is no longer current. `CounterMsg` did not change from the first version to the third, so the three versions share it. The shared type takes the number of the newest of the three, `Counter$3.CounterMsg` (report §11.2). A process keeps its mailbox type for life. So the two counters spawned under the old type are of `Counter$3.CounterMsg`: `counter`, bound in chapter 4 and since ended, and `far`, spawned in chapter 2 under the first version. The compiler refuses them the new protocol and gives the reason.
+`:reload` brings `Tally` in from the build and compiles `Counter` again, and this time a type changed. Each reload makes a *version* of the module, counted from the first load; `Counter$3` is the third, as in chapter 4's trace. A trace numbers every version but the first. A type is numbered only where the version that holds it is no longer current. So one screen can show the first version as `Counter` in a trace and as `Counter$1` in a type, and the current one as `Counter$3` in a trace and as `Counter` in a type.
+
+`CounterMsg` did not change from the first version to the third, so the three versions share it. The shared type takes the number of the newest of the three, `Counter$3.CounterMsg` (report §11.2). A process keeps its mailbox type for life. So the two counters spawned under the old type are of `Counter$3.CounterMsg`: `counter`, bound in chapter 4 and since ended, and `far`, spawned in chapter 2 under the first version. The compiler refuses them the new protocol and gives the reason.
 
 *Why Ernest*'s claims *Code travels* and *The mailbox in the function's type* meet here. A process on another node that has run since chapter 2 cannot be sent what it does not take. Only `far`, bound before the reload, still reaches that process. That process is killed. Chapter 8 changes a counter's code without a kill, through the door chapter 6 gives it. A new counter counts per key:
 
@@ -543,7 +545,7 @@ Right(17984) : Either(Io.Error, Int)
 
 Each compute printed `counting the primes below 200000` in the terminal of the node that ran it. In the page's run, `foo` ran all three. `Peer.computeAnywhere` takes the less busy peer by what each last told the shell. `Peer.utilizations()` lists each peer with its utilization and how many milliseconds ago it said so (the guide's §8.1, *Which peer*). `bar`'s 0.25 is what it read as it connected. Five seconds later `bar` tells the shell again. Both peers then read near 0.0, and the computes fall on either node. Nothing was installed on `foo` or `bar`, and nothing named either. That is *Why Ernest*'s claim *Code travels*: a computation that names no node goes to the less busy of two peers drawn at random, and no program is deployed first.
 
-The number is written into each lambda. A `let` typed at the prompt, even of a constant, binds a name on the session's node, and no peer has that name. A function that captures the name is not started on a peer (the guide's §9.3). After `let below = 200000`, `Peer.computeAnywhere(fn() = Counter.primes(below), 5000)` answers `Left(Io.NotLoaded("the binding $Session1.below has no value on the peer foo"))`, with the peer that the compute fell on. That peer says so on its terminal too, with `here` for its name. A block's local crosses with the lambda that captures it, so `{ let n = below; Peer.computeAnywhere(fn() = Counter.primes(n), 5000) }` runs.
+The number is written into each lambda. A `let` typed at the prompt, even of a constant, binds a name on the session's node, and no peer has that name. A function that captures the name is not started on a peer (the guide's §9.3). After `let below = 200000`, `Peer.computeAnywhere(fn() = Counter.primes(below), 5000)` answers `Left(Io.NotLoaded("the binding $Session1.below has no value on the peer foo"))`, which names the peer that the compute fell on. That peer writes the same words on its terminal, with `here` where the answer names the peer. A block's local crosses with the lambda that captures it, so `{ let n = below; Peer.computeAnywhere(fn() = Counter.primes(n), 5000) }` runs.
 
 ## 8. The fix
 
@@ -588,7 +590,7 @@ Counter, compiled again
 
 `Code.running(f)` lists the processes on this node that are running `f`, or an earlier definition of the same name with the same message type as `f`, within the limits the guide states. So the two lists show the two versions side by side. `Code.running` is a *primitive*, an operation beneath what Ernest writes. Its argument `f` is the name of a top-level `fn` (the guide's §8.4).
 
-`move` sends each counter on the old loop its `Upgrade`, whose `next` is a function on this node that never crosses. Each counter switches to `countGuarded` with its tally in hand. The next input, the `report`, was answered after the `Upgrade`. A `send` puts its message in the mailbox before it returns, and the shell runs an input only once the one before it has ended (the guide's §1.2 and §4.1). The lists then read the other way round, the same address in each, which shows where the process now runs.
+`move` sends each counter on the old loop its `Upgrade`, whose `next` is a function on this node that never crosses. Each counter switches to `countGuarded` with its tally in hand. The next input, the `report`, was answered after the `Upgrade`, since the counter is on this node. A `send` puts its message in the mailbox before it returns, and the shell runs an input only once the one before it has ended (the guide's §1.2 and §4.1). The lists then read the other way round, the same address in each, which shows where the process now runs.
 
 `Client(Inc(=amount)) when amount < 0` names one field and guards the clause (the guide's §2.6). A negative amount is now passed over, and the tally stands.
 
@@ -605,7 +607,7 @@ $ ern config --config-dir foo --peer-dir ops
 $ ern reload --config-dir foo
 ```
 
-`foo`'s terminal says `ernest.conf was read again` and `the peer ops was added`. Without the reload `foo` does not know `ops`, and the attach below is told `the peer foo is unreachable, or refused this node's key or its floor`. Then, in a fifth terminal, in your directory:
+`foo`'s terminal says `ernest.conf was read again` and `the peer ops was added`. Without the reload `foo` does not know `ops`, and the attach below is told `the peer foo is unreachable, or refused this node's key or its floor`. A floor is one major and minor release of `ern` on one major release of OTP. Then, in a fifth terminal, in your directory:
 
 ```console
 $ ern shell --config-dir ops --attach foo
@@ -641,7 +643,7 @@ At the attached shell the lists now read the other way round, as on `a`:
 
 The counter on `foo`, the node started with none of this program's code, runs its new code with the tally it has counted since chapter 6. It is the same process on new code, its state kept, told by a message of its own type. The move lasts as long as the node: a node started again runs the build on its disk, and holds nothing a shell or a peer gave it (the deployment guide's §6.2).
 
-`start` spawns `countGuarded` from here on, so a counter started after the fix runs it. `count` stays in the source, since its name and its message type are how the counters still on it are found. It may go once no counter on any node runs it, and an empty `Code.running(count)` says only that this call found none. Nothing a node has loaded is unloaded while it runs, so a node reloaded without end grows with its versions (the deployment guide's §4.2). After a fix in `count` or in a function it calls, `Code.running(count)` would still find the counters, and after a change to `CounterMsg` it would not. A counter of the new `CounterMsg` is then a new process, started from the old counter's tally, and the clients are given its address (the guide's §8.4).
+`start` spawns `countGuarded` from here on, so a counter started after the fix runs it. `count` stays in the source, since its name and its message type are how the counters still on it are found. It may go once no counter on any node runs it, and an empty `Code.running(count)` says only that the one call found none. Nothing a node has loaded is unloaded while it runs, so a node reloaded without end grows with its versions (the deployment guide's §4.2). After a fix in `count` or in a function it calls, `Code.running(count)` would still find the counters, and after a change to `CounterMsg` it would not. A counter of the new `CounterMsg` is then a new process, started from the old counter's tally, and the clients are given its address (the guide's §8.4).
 
 In your own terminal, run `ern stop --config-dir foo`. The attached shell ends with `foo`, where its session ran, and exits with status 0. Its last prompt is left as it stood, with the shell's line under it:
 

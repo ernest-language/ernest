@@ -16,7 +16,9 @@ What a release runs to be ready, and nothing else. Between releases an item clos
 
 **A minor or a major** runs step 3's reader of the known issues whatever else its review runs, the patch rule's steps among them (the log's *The Known Issues Read at Each Minor*).
 
-**Its review starts with [`language_feedback.md`](../language_feedback.md) empty.** Each entry is decided before it, one at a time with the user: a report change, an item, a line of the known issues or a drop. What a decision builds in the release is built before the review too, which reads it. An entry that the review adds is decided with its findings, before the tag. A patch decides none (the log's *The Language Feedback Is Decided Before a Minor's Review*).
+**Its review starts with [`language_feedback.md`](../language_feedback.md) empty.** Each entry is decided before it, one at a time with the user: a report change, an item, a line of the known issues or a drop. What a decision builds in the release is built before the review too, which reads it.
+
+An entry that the review adds is decided with its findings, before the tag where it can be, so that the release goes out with the file empty. One that cannot becomes an item of the next patch where it changes no rule and adds nothing to the library, as a help does, and otherwise of the next minor. One that would break a program is always decided before a major's tag, since after it the entry waits for the next major. The log's *The Language Feedback Is Decided Before a Minor's Review* and *An Entry Left at a Release Is an Item of the Next* have the reasons.
 
 Where no bench runs, neither does `make bench-release`: the minor's release run stays the reference, and the figure in `guide/why.md` stands.
 

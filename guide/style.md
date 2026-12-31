@@ -12,7 +12,7 @@ What a program written in Ernest looks like: what a tool writes, what the report
 - A `match`, a `receive` and a block run over lines.
 - A bracket that does not fit holds one item a line.
 - A field whose value or pattern is its own name is a pun, `Desk(=local, size = s)`, not `Desk(local = local, size = s)` (report §5.6, §5.10).
-- A string stands as it was written, the expressions in its holes too (report §2.5), so the writer lays them out.
+- A string stands as it was written, the expressions in its holes too (report §11.6), so the writer lays them out.
 
 `ern format src` lays every module under `src` out so, and `ern format --check src` names one that is not. A file's name is lowercase words joined by `_` (report §11.1), and the module's name is read from it, `kv_parser.ern` for `KvParser` (report §4.2).
 
@@ -47,7 +47,10 @@ A chain of `<>` that holds a string between quotes is one interpolation, each ot
 
 A `Char`, an `Int`, a `Float`, a `Bool` or a `Path` stands bare in its hole: `"\{List.size(items)} items"`, not `"\{Int.toString(List.size(items))} items"`. An interpolation holds text beside its holes: `first <> last` and `Int.toString(count)`, not `"\{first}\{last}"` and `"\{count}"`.
 
-A string is written between double quotes, and between single quotes only in a hole: `"fields: \{String.join(fields, ', ')}"`.
+A string is written between double quotes, and between single quotes in two places:
+
+- in a hole: `"fields: \{String.join(fields, ', ')}"`;
+- where it holds a `"` and no `'`: `'say "hi"'`, not `"say \"hi\""`.
 
 A block, a `match`, a `receive` or an interpolation is bound by a `let` before the string whose hole reads it, and so is a value too long for its line. Any other `let` read once, in a hole, is written in the hole, unless its name says what its expression does not:
 

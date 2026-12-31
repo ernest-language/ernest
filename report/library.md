@@ -246,7 +246,9 @@ Output to standard output and standard error, and input from standard input, thr
 
 `BadFile(text)` is a file or a directory a call was given beside its subject and that the host cannot use: a socket's file of certificates or of a key (E.18), or the directory a program is to run in (E.23). `text` is its name and what is wrong, on one line.
 
-`NotUtf8(bytes)` is text that is not UTF-8, a name or a link's target among them, its bytes as they came. `Invalid(text)` is an argument the host cannot take whole: one that holds U+0000, a port out of range, a mode with bits the host does not write, or a time it cannot hold among them. `text` names the argument and says what is wrong with it, on one line, `the port 70000 is not from 0 to 65535`. A program's argument or a variable's value is named by its place or its variable, and not written. Where the host alone knows what is wrong, `text` is `invalid argument`. Where several arguments are so, `text` names one of them.
+`NotUtf8(bytes)` is text that is not UTF-8, a name or a link's target among them, its bytes as they came. `Invalid(text)` is an argument the host cannot take whole: one that holds U+0000, a port out of range, a mode with bits the host does not write, or a time it cannot hold among them. `text` names the argument and says what is wrong with it, on one line, `the port 70000 is not from 0 to 65535`.
+
+A program's argument or a variable's value is named by its place or its variable, and not written. A host that holds `/` or `@` is not written either, since a URL may hold a password: `the host is written as a URL; give its name alone`. Any other argument that is a text or a path is written as `Io.show` writes a string, `the path "a\u{0}b" holds U+0000`. Where the host alone knows what is wrong, `text` is `invalid argument`. Where several arguments are so, `text` names one of them.
 
 `NotListed`, `Unreachable`, `NotOffered` and `OtherType` are a find's, a spawn's, a compute's and a utilization's on a peer (Appendix E.27):
 
@@ -294,7 +296,7 @@ Io.errorText : (Error) -> String // the error in words, NotUtf8 without its byte
 Io.log : (String) -> Unit // the text and "\n" to standard error, the time first where the job's lines carry one and no capture runs (§11.2, E.24)
 ```
 
-`Io.show` writes each value as its literal or construction is written: a negative number with `-` before it, `-1`, a `Char` as `$a`, `Bytes` as `<<104, 105>>`, a named constructor with its fields in their declared order (§3.5), `Main.Snap(dir = "x", seen = 2)`. A `String` is written between double quotes, a double quote in it as `\"`, and a quote after a `Char`'s `$` as itself, `$'`. In either, a backslash is written `\\`, and a tab, a line feed and a carriage return `\t`, `\n` and `\r`.
+`Io.show` writes each value as its literal or construction is written: a negative number with `-` before it, `-1`, a `Char` as `$a`, `Bytes` as `<<104, 105>>`, a named constructor with its fields in their declared order (§3.5), `Main.Snap(dir = "x", seen = 2)`. A `String` is written between double quotes, a double quote in it as `\"`, and a quote after a `Char`'s `$` as itself, `$'`. In either, a backslash is written `\\`, and a tab, a line feed and a carriage return `\t`, `\n` and `\r`. A space is written `$\s` as a `Char`.
 
 Each other character §2.1 refuses in source, and each format character (§2.1), is written `\u{...}`, its digits uppercase with no leading zero: `"\u{1B}"`, `"a\u{FEFF}b"`. A `Map` prints as `Map.fromList` of its pairs, a `Set` as `Set.fromList` of its elements, in an order the values fix: ascending where the keys or the elements are `Int`, `Float`, `Char`, `String`, or `Bool`. A function prints as `<function>`, and a `Reply` as `<reply>`.
 
@@ -974,7 +976,7 @@ Its `memory` is the bytes the process holds as the host counts them: its stack, 
 
 `live` answers the processes a program spawned, with the entry process and the process `run` or `runEach` keeps while it waits (below), and the listeners, sockets, running programs and open files a system module opened (Appendix E.17, E.18, E.23), that have not ended. No process of the runtime's own, its evaluators among them (E.28), and no system process is among them. In a shell, and on a node a shell is attached to, each session's own processes are excepted too (§11.2).
 
-`spawnOwned(f)` starts a process as `spawn(f)` does (§6.2) and answers its address. The caller owns the process. The process is killed, as `kill` kills it (§6.9), once the caller has died, by its function's return too, and at a restart of the caller as §6.9 says. The end of the process does nothing to the caller, and the process cannot be given to another.
+`spawnOwned(f)` starts a process as `spawn(f)` does (§6.2) and answers its address. The caller owns the process. The process is killed, as `kill` kills it (§6.9), once the caller has died, by the return of the caller's function too, and at a restart of the caller as §6.9 says. The end of the process does nothing to the caller, and the process cannot be given to another. A `monitor` after `spawnOwned` can come after the process has ended, and answers `Unknown` then (§6.8).
 
 Where the process waits in a call of the caller as the caller dies, it is killed or faults with the call (§6.6), whichever comes first. One that a wrap (§6.9) or an adapted address's function (§6.5) starts for a process that has ended is killed before it runs `f`.
 
@@ -1091,7 +1093,7 @@ When `ms` milliseconds pass first, `read` answers `Left(Timeout)`, the program r
 
 `readForever(program)` is `read` without a time: it waits without a limit, and answers as `read` does, but for `Left(Timeout)`. `read` answers two `Left`s, `Left(Timeout)` and, on a program whose process has ended, `Left(Closed)`.
 
-A program ends by its own exit, by a signal `signal` sends that it does not handle, or by `kill`, and has no `close`. A program is killed when its process is killed or a fault ends it (§6.5).
+A program ends by its own exit, by a signal `signal` sends that it does not handle, or by `kill`, and has no `close`. One under a terminal that closes the terminal itself may be hung up, by a signal it can handle, where a read of it waits. A program is killed when its process is killed or a fault ends it (§6.5).
 
 A program's process is owned by the process that called `start`, `startTerminal` or `run`, and `give(program, process)` makes another its owner. A give to its own owner changes nothing. The death of the owner kills the program's process. A restart of the owner kills the program's process as §6.9 says. A program given to a process that has ended is killed at once. A program whose owner has ended before it opens is killed as it opens, and may run briefly first. The processes the program started that are still in its process group are killed with it. A process put in another group, by a shell's job control or by `setsid`, is not killed and may outlive the program and the Ernest program.
 
@@ -1281,7 +1283,7 @@ The time bounds how long the peer is waited for. The runtime's own step of makin
 
 A spawn faults for nothing the network or the peer does. A monitored spawn that fails leaves no monitor.
 
-A reply the function captured crosses with it as any value does, and the spawner keeps its own copy. Where the spawn or the compute fails, the process never started, the caller waits as it waits on any reply no process has answered (§6.6), to its deadline or to an answer the spawner gives. Where the time runs out, or the connection is lost while the spawner waits, the process may have started: where the connection lasts, it is killed as soon as its answer arrives (§6.9), and where the connection was lost, a process of `spawn` may run on, and the spawner holds no address of it. A process of `spawnMonitored` runs `f` only after the spawner has its monitor: where the spawn fails, `f` has not run, and a process that started ends.
+A reply the function captured crosses with it as any value does, and the spawner keeps its own copy. Where the spawn or the compute fails and the process never started, the caller waits as it waits on any reply no process has answered (§6.6), to its deadline or to an answer the spawner gives. Where the time runs out, or the connection is lost while the spawner waits, the process may have started: where the connection lasts, it is killed as soon as its answer arrives (§6.9), and where the connection was lost, a process of `spawn` may run on, and the spawner holds no address of it. A process of `spawnMonitored` runs `f` only after the spawner has its monitor: where the spawn fails, `f` has not run, and a process that started ends.
 
 **A compute.** The caller waits as a spawner waits, at most `ms` milliseconds, and a compute answers `Right(v)`, or an `Io.Error` where no connection can be opened, where the connection is lost, or where the time runs out. The peer runs `f` only where it would start it for a spawn, and otherwise answers `NotLoaded` and says what it lacked, as for a spawn.
 
@@ -1334,7 +1336,7 @@ A node's code after its start (§8.7, §11.2): a compiled module loaded by the p
 
 `load`, `hashes` and `docBlocks` answer `Left(NotAFile)` for a path that names a named pipe, a device or a socket, as `Fs.read` does (Appendix E.1), and do not open it. They answer `Left(Other("resource temporarily unavailable"))` where `Fs.read` answers so (Appendix E.17). `hashes` and `docBlocks` answer `Left(Invalid(text))` for a directory, as `load` does. `load` answers `Left(NotFound)` for a path with no file or a module it depends on that the load path lacks, and the host's error for a file the host cannot read (Appendix E.1).
 
-A module it depends on whose file is one that the list above refuses answers `Left(Invalid(text))` as the file given does. A directory, a named pipe, a device or a socket at such a module's path is no file there, and the load path lacks the module. `text` is in the words of `ern run` where it refuses the file (§11.2), `m.ern is not a compiled module`, for `load`, `hashes` and `docBlocks` alike.
+A module it depends on whose file is one that the list above refuses answers `Left(Invalid(text))` as the file given does. A directory, a named pipe, a device or a socket at such a module's path is no file there, and the load path lacks the module. `text` is in the words of `ern run` where it refuses the file (§11.2), `m.erc is not a compiled module`, for `load`, `hashes` and `docBlocks` alike.
 
 `load` evaluates the bindings of the module and of those it depends on that have no value on the node, in §8.5's order, each as a body of mailbox type `Never`, as `ern run` evaluates a program's before `main`. It evaluates them in a process of the runtime's own, its *evaluator*, while the calling process waits. A fault that stands in the evaluator's mailbox once every binding has its value (§6.3) fails the load as a fault of the last binding evaluated does (below).
 
@@ -1430,7 +1432,7 @@ A table's rows are its lines to a blank line or one that begins another block; a
 - with the terminal's styles (Appendix E.16) when the output is `Styled`, a heading and strong emphasis bold, emphasis in italics and a code span cyan, emphasis within emphasis and strong emphasis within strong emphasis or a heading as the text around them;
 - when it is `Plain` a heading with no mark of its own, a code span between single backticks, emphasis between `*`s and strong emphasis between `**`s, whether the source wrote `*` or `_`, strong emphasis within a heading as the text around it.
 
-The rows of a quote and of an item stand after a margin, which is left out where it would leave them no column.
+The rows of a quote and of an item stand after a margin, which is left out where it would leave them no column. An item's bullet or number stands before its first row there too, and widens it.
 
 `render` lays a table out in columns, each as wide as its widest cell, a row's cells separated by `│`, the headings bold with styles and a row of `─`s under them, each cell to the side its column aligns it to, a hard break in a cell a space, and no row wrapped.
 
@@ -1522,7 +1524,7 @@ JSON text as RFC 8259 defines it, read into a value and written from one by the 
 
 `parse` reads one value, with white space before it and after it and nothing else. It passes over a byte-order mark (U+FEFF) at the text's start, and counts positions from the character after it. A number written with neither a fraction nor an exponent is an `Integer`, of any size the host can hold, and one written with either is a `Real`; a `Real` nearer to zero than a `Float` can hold is `0.0`, and so is `-0.0` (§3.1). An object is a `Map` from its members' names to their values, and a text that names a member twice in one object is an error.
 
-An error says what the host found and where:
+An error says what is wrong and where:
 
 - `UnexpectedEnd` is a text that ends inside its value or holds none;
 - `UnexpectedCharacter` is a character that cannot stand where it is, the one after a `\` that begins no escape, `x` in `"\x"`, or the first that differs from the `true`, `false` or `null` the text breaks off, with its position;

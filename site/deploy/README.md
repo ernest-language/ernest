@@ -101,7 +101,7 @@ httpd$ cd && command -v ernest_httpd
 /home/httpd/opt/local/bin/ernest_httpd
 ```
 
-`ern --version` prints the version alone, the archive being a release's. `make` without a C compiler fails at the line of the first part in C, `make: cc: No such file or directory`, and `ern` without OTP says `ern: erl, of Erlang/OTP 29, is not on the path`. A prefix the user cannot write is refused by Ernest's `make install` before it writes anything, `make install: /home/httpd/opt cannot be written; run make install as a user who can write there, or give another PREFIX`, naming the prefix's nearest directory that exists. The server's `make install` fails at its first `mkdir`, `Permission denied`.
+`ern --version` prints the version alone, the archive being a release's. `make` without a C compiler fails at the line of the first part in C, `make: cc: No such file or directory`, and without OTP it says `make: erl, of Erlang/OTP 29, is not on the path`. A prefix the user cannot write is refused by Ernest's `make install` before it writes anything, `make install: /home/httpd/opt cannot be written; run make install as a user who can write there, or give another PREFIX`, naming the prefix's nearest directory that exists. The server's `make install` fails at its first `mkdir`, `Permission denied`.
 
 The server's `make install` puts:
 
@@ -260,7 +260,7 @@ A start that fails is said too:
 - A port another server holds: `cannot listen on :::443: address already in use`.
 - A directory of `ReadWritePaths` that does not exist, step 7's `podman info` not yet run. systemd says it: `Failed to set up mount namespacing`, the status `226/NAMESPACE`.
 
-The journal holds a line for each visitor's shell the caps decide, with no address: `a shell started, 3 running` or `a shell was turned away by shell.most-at-once, 6 running`. The line is the one of the server's design's *The sessions*. `journalctl -u ernest-httpd -o cat | grep -c 'by shell.most-at-once'` counts the shells that `shell.most-at-once` turned away.
+The journal holds a line for each visitor's shell the caps decide, with no address: `a shell started, 3 running` or `a shell was turned away by shell.most-at-once, 20 running`. The line is the one of the server's design's *The sessions*. `journalctl -u ernest-httpd -o cat | grep -c 'by shell.most-at-once'` counts the shells that `shell.most-at-once` turned away.
 
 The unit binds 80 and 443 as no root by `AmbientCapabilities=CAP_NET_BIND_SERVICE`, a capability that goes with systemd; a server without it says `cannot listen on 0.0.0.0:443: permission denied: a port below 1024 needs CAP_NET_BIND_SERVICE`. A server run without systemd binds the two ports by `setcap cap_net_bind_service=+ep` on the BEAM binary `erl` runs, `/usr/local/lib/erlang/erts-*/bin/beam.smp`, the binary itself and not a link to it. Without systemd, that is done again at each install of OTP. A file capability puts the binary in secure-exec mode, which drops `LD_LIBRARY_PATH` and the like. authbind and privbind, root's helpers in front of `ern`, are not used.
 

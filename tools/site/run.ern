@@ -3,7 +3,7 @@
 //! header's room marked and the footer naming its source; a page's sidebar,
 //! its previous and next, its title and its description; and the files read
 //! and written. Each kind of page is a module of its own, Site.Book,
-//! Site.Report, Site.Library, Site.Packages, Site.Document and
+//! Site.Report, Site.Library, Site.Packages, Site.Document, Site.Notes and
 //! Site.Examples, which writes its pages through this one.
 
 use Site.CodeBlock

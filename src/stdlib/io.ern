@@ -369,8 +369,9 @@ export fn debug(value : a) : a needs a.show = {
 
 /// The error in words, to stand after a program's own words:
 /// `no such file or directory` for `NotFound`, `timed out` for `Timeout`, and
-/// `not UTF-8` for `NotUtf8`, without its bytes. `BadFile(text)`,
-/// `NotLoaded(text)`, `AtLimit(text)` and `Other(text)` are their `text`.
+/// `not UTF-8` for `NotUtf8`, without its bytes. `Invalid(text)`,
+/// `BadFile(text)`, `NotLoaded(text)`, `AtLimit(text)` and `Other(text)` are
+/// their `text`.
 ///
 /// A program words the cases it cares about by its own `match` and leaves
 /// the rest to `errorText`.

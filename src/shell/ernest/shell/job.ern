@@ -1,7 +1,8 @@
 //! What a job of the toolchain's own written in Ernest has, whichever it is
 //! (report §11), the shell, `ern unpack`, `ern install` or `ern uninstall`:
-//! how long it waits for a file, and how it says a line on standard error,
-//! under `--verbose` alone or always, after its name or as it stands.
+//! how long it waits for a file, how it says a line on standard error, under
+//! `--verbose` alone or always, after its name or as it stands, and how a line
+//! writes a path that is typed as a word of a command.
 
 /// How long a job waits for a call of the file system, on a local file.
 export let fileMs = 5000
