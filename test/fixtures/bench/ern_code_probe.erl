@@ -24,9 +24,9 @@
 -define(STEPS, [{ern_exchange, asked, 4}, {ern_exchange, frame, 3},
                 {ern_canonical, verified, 2}, {ern_exchange, framed, 4},
                 {ern_exchange, kept, 3}, {ern_exchange, completed, 3},
-                {ern_typecheck, prelude_env, 0}, {ern_arrival, received, 5},
+                {ern_typecheck, prelude_env, 0}, {ern_arrival, received, 6},
                 {ern_emitter, unit, 1}, {ern_compile, compiled, 2}, {code, atomic_load, 1},
-                {ern_code, loaded, 3}, {ern_carrier, say_limits, 0}, {ern_exchange, started, 1},
+                {ern_code, loaded, 4}, {ern_carrier, say_limits, 0}, {ern_exchange, started, 1},
                 {ern_gateway, outcome, 2}]).
 
 %% The spawner's node's two steps, each with its return: the reach answered
@@ -55,8 +55,8 @@ traced() ->
                           {['_', '$1', '_'], [], [{message, {element, 1, '$1'}}]}],
                          [local]),
     %% the definitions an arrival holds
-    erlang:trace_pattern({ern_arrival, received, 5},
-                         [{['_', '$1', '_', '_', '_'], [], [{message, {length, '$1'}}]}],
+    erlang:trace_pattern({ern_arrival, received, 6},
+                         [{['_', '_', '$1', '_', '_', '_'], [], [{message, {length, '$1'}}]}],
                          [local]),
     [erlang:trace_pattern(Answer, [{'_', [], [{exception_trace}]}], [local])
      || Answer <- ?ANSWERS],

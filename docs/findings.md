@@ -44,7 +44,11 @@ On nike, OTP 29.1.3, in a fresh clone at `d457b45e`. `make` passed, and `make te
 
 Step 6: no OTP release came after 29.2.1, and none of the 44 followed issues changed since 2026-12-28.
 
-Step 2 runs after the first commit, on an idle machine.
+Step 2 ran on 2026-12-31 over `d457b45e`, on an idle machine. `make sections`, `make sanitize`, `make service`, `make load` and `make test-browser` passed, every load flat. The projects' tests are MIG's: each project's own sources need the changes that `CHANGES.md` names, and its moved copy passed.
+
+`make bench` stopped at its part `code` in each of three runs. **B1, done 2026-12-31:** its probe traces two functions by their arity, `ern_arrival:received` and `ern_code:loaded`, and this release gave each one more argument. Mended, every part ran three times. No row of Ernest's own is slower in every run than 0.17.2's by a fifth but one, the load of an arrival's module, 602 to 652 µs where it was 459, which is the host's `code:atomic_load/1`.
+
+The panel against a real shell is still to be tried by hand.
 
 ## The lines
 
