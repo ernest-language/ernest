@@ -2,7 +2,7 @@
 
 *Ernest technical note 2 · Ernest 1.0.1*
 
-`gen_server` gives an Erlang programmer a loop, a call that waits for its answer, and a place under a supervisor. Ernest has each of these as a part of its own, and the compiler checks the type of every message. So it has no `gen_server`.
+`gen_server` gives an Erlang programmer a loop, a call that waits for its answer, and a place under a supervisor. Ernest has each of these separately, and the compiler checks the type of every message. So it has no `gen_server`.
 
 | Erlang/OTP | Ernest |
 |---|---|
@@ -15,7 +15,7 @@
 
 You can still [call a `gen_server`](#calling-a-gen_server-from-ernest) that you already have.
 
-Ernest's own runtime is written in Erlang, and it has no `gen_server` either. [The reason there](#why-the-runtime-has-none-either) is another one: it must know what every process is waiting for.
+Ernest's own runtime is written in Erlang, and it has no `gen_server` either. It has [a different reason](#why-the-runtime-has-none-either): it must know what every process is waiting for.
 
 ## A server in Ernest
 
@@ -48,7 +48,7 @@ export fn main() : Unit = {
 }
 ```
 
-It prints
+On standard output it prints
 
 ```text
 Some(2)
@@ -56,13 +56,15 @@ None
 Some(3)
 ```
 
+On standard error comes a report of the fault, with the line that spawned the counter.
+
 The second call gets no answer, since the counter faulted. It [ends as soon as the counter restarts](../report/language.md#66-request-reply) and does not wait the full second. The third answer is 3, since the counter began again at zero.
 
-**The state** is the argument to `count`. A tail call changes it. A state machine has a function for each state, each with its own `receive`.
+The state is the argument to `count`. A tail call changes it. A state machine has a function for each state, each with its own `receive`.
 
-**The protocol** is the type `CounterMsg`. `receiving CounterMsg` says that the mailbox takes those messages and no others. The request carries a `Reply(Int)`, so the type of the answer is checked too. In the pattern, `=amount` is short for `amount = amount`.
+The protocol is the type `CounterMsg`. `receiving CounterMsg` says that the mailbox takes those messages and no others. The request carries a `Reply(Int)`, so the type of the answer is checked too. `=amount` is short for `amount = amount`.
 
-**The name** is the top-level `let`, which is [evaluated before `main`](../report/language.md#85-initialization). Nothing is registered. A program that needs a counter for each customer keeps their addresses in a map.
+The name is the top-level `let`, which is [evaluated before `main`](../report/language.md#85-initialization). Nothing is registered. A program that needs a counter for each customer has a process that keeps their addresses in a map.
 
 ## When one server faults
 
@@ -72,12 +74,12 @@ An [OTP supervisor](https://www.erlang.org/doc/system/sup_princ.html) starts a n
 
 [A restart](../report/language.md#69-death) clears most of what the old run had.
 
-- **Gone:** the state, the mailbox and the message in hand. Calls that wait for an answer end. Alarms, monitors and subscriptions are canceled. Files, sockets, listeners and external programs that the old run opened are closed, and the helpers it started with `Process.spawnOwned` are killed.
-- **Kept:** the address, the processes started with plain `spawn`, and what was written to an ETS table. A message still on its way can reach the new run.
+- **Gone:** the state, the mailbox and the message in hand. Calls that wait for an answer end. Alarms, which are timers, are canceled, and so are monitors. Files, sockets, listeners and external programs that the old run opened are closed, and the helpers it started with `Process.spawnOwned` are killed.
+- **Kept:** the address, the processes started with plain `spawn`, what was written to an ETS table, and what foreign code left on the process, such as an entry in its process dictionary. A message still on its way can reach the new run.
 
-`None` says only that no answer came. The server may have made a payment before it faulted, and a client that tries again must allow for that. `Address.callForever` faults with the cause instead.
+`None` says only that no answer came. The server may have made a payment before it faulted, and a client that tries again must allow for that. `Address.callForever` makes the caller fault instead, with the server's cause.
 
-Ernest has no links and no exit signals. A `monitor` reports that a process has ended, and [`monitorRestarts`](../report/language.md#69-death) reports its restarts too.
+Ernest has no `link` and no `trap_exit`. A process ends with another only where that one owns it, as a helper started with `Process.spawnOwned` ends with the process that started it. A `monitor` reports that a process has ended, and [`monitorRestarts`](../report/language.md#69-death) reports its restarts too.
 
 ## When several must restart together
 
@@ -102,9 +104,11 @@ The strategies are OTP's.
 
 `RestForOne` goes by the order in which the children were spawned, and `visits` was spawned first.
 
-Every child is what OTP calls `transient`: one that returns or is killed leaves the group and is not restarted. The limit is the group's. When its children fault more often than that, the supervisor faults, and the children are killed unless a group above restarts it.
+A child that returns or is killed leaves the group and is not restarted. This is not OTP's `transient`, whose child is restarted when it is killed.
 
-The program calls `spawn` itself, since a fault report names the place of the `spawn`. If the library spawned the children, every report would name the library.
+The limit is the group's. When its children fault more often than that, the supervisor faults. If it is itself a child of another group, it restarts, and so do its children. If not, its children are killed.
+
+The program spawns each child itself, so that a fault report names the child's own line and not one in the library.
 
 When `visits` faults under `OneForAll`, `sales` is asked to restart. It does so the next time it waits, in a `receive`, a `Clock.sleep` or a call. `visits` does not run again until `sales` has restarted or ended. [Technical note 1](01-why-ernest-requires-otp-29.md#a-restart-at-the-head-of-the-queue) says how the request gets past a full mailbox.
 
@@ -120,7 +124,7 @@ fn stock(ms : Int) : Option(Int) =
     Foreign.toInt(call(Foreign.atom("stock"), Foreign.atom("count"), ms))
 ```
 
-If the server registered as `stock` answers 42, `stock(1000)` is `Some(42)`. The answer is an Erlang term, and `Foreign.toInt` gives `None` for one that is not an integer. If the server takes too long, `gen_server:call/3` raises and the calling process faults.
+If the server registered as `stock` answers 42, `stock(1000)` is `Some(42)`. The answer is an Erlang term, and `Foreign.toInt` gives `None` for one that is not an integer. If the server takes too long, `gen_server:call/3` exits, and the calling process faults.
 
 The Erlang modules are built with their own tools. `ern run --libs-dir` [puts them on the load path](../guide/faq.md#how-does-ernest-talk-to-erlang-and-to-the-other-languages-on-the-runtime).
 
@@ -134,7 +138,7 @@ One process, [the reaper](../docs/design/runtime.md#the-process-model), monitors
 
 The compiler has no `gen_server` for a simpler reason. It builds something and exits.
 
-[The rule](../docs/code_style.md#erlang) is for the processes we write. Where OTP owns the process, we write its callback module. There are three: a `gen_event` handler for [the terminal's size](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_tty_signal.erl), one for [the signals that end a node or reload it](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/cli/ern_signals.erl#L1-L28), and a `logger_handler` that sends [OTP's warnings](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/cli/ern_out.erl#L17-L75) to standard error.
+The rule, no OTP behavior, is for the processes we write. Where OTP owns the process, we write its callback module, as for [the signal server](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/cli/ern_signals.erl#L1-L28) and for [the logger](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/cli/ern_out.erl#L17-L75).
 
 ## What we give up
 
@@ -144,7 +148,9 @@ The compiler has no `gen_server` for a simpler reason. It builds something and e
 
 **`code_change`.** A server takes new code as a message, as in [the upgrade example](https://github.com/ernest-language/ernest/blob/v1.0.1/examples/upgrade/v1/counter.ern#L35-L46). The process decides when to change and which state to carry over. But [its next restart](../report/language.md#69-death) runs the function it was started with, so the new loop is lost there.
 
-**A time limit on a restart.** OTP gives each sibling a shutdown time and then kills it. Ours waits for a sibling that computes, for as long as it computes. A program that cannot accept that must `kill` the sibling, which then leaves the group.
+**A time limit on a restart.** OTP gives each sibling a shutdown time, five seconds for a worker by default, and then kills it. Ours waits for a sibling that computes, for as long as it computes. A program that cannot accept that must `kill` the sibling, which then leaves the group.
+
+**A child that was killed.** OTP restarts it, unless it is `temporary`. Ours is gone from the group, and the program has to start another.
 
 **A last word.** When a group stops, its children are killed, not asked to stop. A `gen_server` that traps exits can save what it holds in `terminate`. An Ernest child must be asked to save it before the group is stopped.
 
