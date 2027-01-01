@@ -2,186 +2,88 @@
 
 *Ernest technical note 1 · Ernest 1.0.1*
 
-We chose OTP 29 before we needed it. Ernest was new, so there was no one running it on an older release.
+Ernest needs OTP 28 for its priority messages and OTP 29 for its Unicode tables.
 
-Now we do need it. A supervisor asks a child to restart by a priority message, which OTP 28 introduced. And `Char` calls a function that only OTP 29 has.
+This note goes through these two, then three older parts of OTP that Ernest leans on, and last what it means to require a single release. Each section says what we use, why, how it works and what it costs.
 
-This note begins with what Ernest needs of OTP 28 and 29. Then it goes through what Ernest uses of older releases, what for, and what the alternative was.
+## Priority messages, from OTP 28
 
-## A restart at the head of the queue
+**What.** A supervisor asks a running process to restart with a [priority message](https://www.erlang.org/doc/system/ref_man_processes.html#priority-messages). The process takes it before everything else in its mailbox.
 
-Suppose two counters, `visits` and `sales`, belong to a [`OneForAll` group](../guide/language.md#66-a-supervisor). The first faults. Its supervisor asks the second to restart. There are ten thousand ordinary messages in the second counter's mailbox.
+**Why.** Suppose two counters, `visits` and `sales`, must [restart together](../guide/language.md#66-a-supervisor). `visits` faults, and `sales` has ten thousand messages waiting. An OTP supervisor would kill `sales` and start a new process. Ernest runs the function again [in the same process](../report/language.md#69-death), so that every address of it goes on working. An address is Ernest's typed pid. So `sales` must take a message that asks it to restart. If that message came last, `sales` would first handle all ten thousand, and `visits` would wait.
 
-Which message should it take next?
+Before OTP 28, each `receive` would have had to search the whole mailbox for the request first.
 
-In Ernest [a restart](../report/language.md#69-death) runs the child's original function again **in the same process**. An address is Ernest's typed pid. Killing the child and spawning a replacement would leave every address already handed out pointing at a dead process. So the child has to take part in its own restart.
-
-[OTP 28 priority messages](https://www.erlang.org/doc/system/ref_man_processes.html#priority-messages) let us give the restart request precedence over the ten thousand messages. The restart then empties the mailbox, and the ten thousand are dropped. The supervisor is the standard library's [`Supervisor`](../report/library.md#appendix-e22-supervisorern-namespace-supervisor), written in Ernest, and it asks through [one private function of the runtime](https://github.com/ernest-language/ernest/blob/v1.0.1/src/stdlib/supervisor.ern#L320-L324).
+**How.** The process makes an alias that accepts priority messages, and the supervisor sends to it.
 
 ```erlang
-%% The child creates a private address for restart requests.
+%% The process
 Alias = erlang:alias([priority]).
 
-%% The supervisor sends through that address.
+%% The supervisor
 erlang:send(Alias, '$ern_restart', [priority]).
 ```
 
-A sender that knows only the pid cannot jump the queue. The send option marks this particular message for priority delivery. Once accepted, it goes behind any earlier priority messages and ahead of ordinary messages. The [Ernest compiler](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/emitter/ern_emitter.erl#L1337-L1353) emits a clause for it before the programmer's clauses in every `receive`.
+The [compiler](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/emitter/ern_emitter.erl#L1337-L1353) adds a clause for the request to every `receive`, before the programmer's own. The restart then empties the mailbox.
 
-Priority changes queue order. It cannot interrupt running code or make an unmatched message match. If `sales` is computing, it runs on until it reaches a wait that handles restarts. Meanwhile `visits`, which faulted, waits for `sales` before it runs again. Nothing bounds that time. A program that cannot accept it has to `kill` the sibling.
+One wait has no such clause. A process that waits for the answer to a call takes only messages with the reference of that call. So the supervisor also [looks whether the process waits](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L7285-L7401), and if so wakes it through that reference. It may look just as the wait begins. Therefore the supervisor counts each request in an `atomics` counter before it looks, and the process notes its wait before it reads the counter. One of them always sees the other.
 
-### What if the child is waiting for a reply?
+**What it costs.** Priority does not interrupt. If `sales` computes, it takes the request only when it next waits, and nothing bounds that time. A program that cannot accept it has to `kill` the process.
 
-A call waits in the runtime, not in a `receive` the compiler wrote. Its wait takes only messages that carry a fresh reference. It passes over the restart request, even at the head of the queue. `Clock.sleep` and two waits of the `Test` library do the same.
+## Unicode tables, from OTP 29
 
-So the supervisor must also wake a child in such a wait, and it may look just as the child enters one.
+**What.** `Char` and `String` read OTP's own Unicode tables, in the module `unicode_util`. `Char.isAlpha('Å')` asks `unicode_util:category/1`, which answers `{letter, uppercase}`.
 
-The [restart protocol](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L7285-L7401) closes the gap with a single atomic counter in each child.
+**Why.** The two must agree on what a letter is, and they once did not. `String` used Erlang's `string` module. `Char` asked the regular expression engine, whose tables were older. We asked both about every code point, and 4,644 letters were missing from the engine's.
 
-1. The supervisor sends the priority message, increments the counter, and then reads the child's process dictionary for a current wait. If it finds one, it also sends a numbered wake-up through the reference that wait accepts.
-2. The child puts the reference of its wait in its process dictionary **before** it reads the counter. If more requests have been counted than it has taken, it knows a priority message is waiting.
+OTP 29 is the first release whose tables are enough. In OTP 28 `unicode_util:is_whitespace/1` answers `false` for the no-break space, so `String.trim` would leave it where it stands. OTP 28 also has Unicode 16, where 29 has 17.
 
-Either the supervisor sees the wait or the child sees the count. If both happen, the number lets the child discard a stale wake-up. A single restart request must never turn into two restarts.
+**How.** [`Char`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_char.erl#L1-L38) answers for ASCII itself and asks the tables for the rest. A question takes 1 to 30 nanoseconds, where the regular expression took 0.6 to 3 microseconds.
 
-Two earlier additions to OTP make this practical. [`atomics`](https://www.erlang.org/doc/apps/erts/atomics.html) arrived in **21.2**. In [**26.2**](https://www.erlang.org/doc/apps/erts/notes.html#erts-14-2), `process_info(Pid, {dictionary, Key})` made it possible to read just the entries that describe the child's restart and wait.
+**What it costs.** `unicode_util` is internal to OTP and can change without notice. Our tests of `Char` would fail on that release, and we would have to follow. Tables of our own would have let Ernest run on OTP 28. But then we would have to keep them in step with OTP's, and two tables that disagreed were the fault we had mended.
 
-### An open file has a simpler problem
+## Aliases, from OTP 24
 
-A process serving an open file watches its owner. If the owner dies, there is no point in draining a queue of reads first. [`ern_fs`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_fs.erl#L244-L291) uses the other form of priority reception we need, a priority monitor, also from OTP 28.
+**What.** Each call to a server has a return address of its own, an [alias](https://www.erlang.org/doc/apps/erts/erlang.html#alias/1), which stops working when the call ends.
 
-```erlang
-MonitorRef = erlang:monitor(process, Owner, [priority]).
-```
+**Why.** A client waits one second for an answer, and the server answers after two. Without the alias that answer would lie in the client's mailbox for good. The other way was a helper process for each call.
 
-The owner's `DOWN` takes precedence over queued requests. A read already in progress can finish first.
-
-A restart and an open file are all we use priority for. Everything else in the runtime makes do with ordinary messages.
-
-## Is Å a letter?
-
-```ernest
-Char.isAlpha($Å)
-```
-
-Ernest [answers `true`](../report/library.md#appendix-e6-charern-namespace-char). Where does it look that up?
-
-We used to ask the regular expression engine whether a character was a letter. For operations on strings, we used Erlang's `string` module. The two read different Unicode tables, and the engine's were older.
-
-They agreed about Å. When we checked every Unicode code point, we found 4,644 letters that Erlang's tables knew about and the regular expression engine's tables did not. The letters had been added in Unicode 17.
-
-[`ern_char`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_char.erl#L1-L38) now handles the easy ASCII cases directly. For Å it calls `unicode_util:category/1` and gets `{letter, uppercase}`. `Char` and `String` now use the same tables. On the machine we used, testing one character took 0.6 to 3 microseconds with a compiled regular expression and 1 to 30 nanoseconds with the tables.
-
-The function appears in the exports of [OTP 29](https://github.com/erlang/otp/blob/OTP-29.0/lib/stdlib/uc_spec/gen_unicode_mod.escript#L283-L286). It is absent from [OTP 28](https://github.com/erlang/otp/blob/OTP-28.4/lib/stdlib/uc_spec/gen_unicode_mod.escript#L278-L281), where the call fails with `undef`. It is the only function Ernest calls that OTP 28 lacks. The [literal printer](https://github.com/ernest-language/ernest/blob/v1.0.1/src/shared/ern_literal.erl#L141-L156) uses it too, to recognize invisible format characters that need escaping.
-
-You can check the difference in an Erlang shell.
-
-```erlang
-lists:member({category, 1}, unicode_util:module_info(exports)).
-```
-
-There is a price. `unicode_util` is an internal module, and OTP can change it without notice. If it does, our tests of `Char` fail on that release. Two more internal functions stand in the tables below, `inet_tls_dist:get_ssl_server_options/1` and `net_kernel:async_disconnect/1`.
-
-## Where does a late reply go?
-
-A client [calls a server with a deadline](../report/language.md#66-request-reply), and the server answers too late. [`Address.call`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L1024-L1043) handles this as `gen_server:call` has since **OTP 24**, with one reference that is both a monitor of the server and an [alias](https://www.erlang.org/doc/apps/erts/erlang.html#alias/1) of the client.
+**How.** One reference is both a monitor of the server and the alias, as in `gen_server:call`.
 
 ```erlang
 Reply = erlang:monitor(process, Callee, [{alias, demonitor}]).
 ```
 
-When the call ends, the monitor is removed and the alias with it, so a late answer is dropped. The alternative was a helper process for each call, or a mailbox where such answers pile up.
+When [the call](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L1024-L1043) ends, the monitor is removed and the alias with it. A late answer is dropped.
 
-## What belongs in a persistent term?
+**What it costs.** The client does not learn that a late answer came. The server has done the work all the same.
 
-OTP 21.2 introduced `persistent_term`, `atomics` and `counters`. Ernest uses the first two.
+## Persistent terms, from OTP 21.2
 
-[`persistent_term`](https://www.erlang.org/doc/apps/erts/persistent_term.html) makes a value cheap to read from many processes without copying it to each reader's heap. Replacing or erasing a complex value can make every process on the node look for references to the old one. That is a poor bargain for a value that changes on every request. The shell used to keep its session there and replaced it at every input. We measured it with a session of 5,600 words. With 100,000 processes alive, each replacement took 99 ms of CPU. The session is now a row in an ETS table, and writing the row took 0.07 ms.
+**What.** What many processes read and what seldom changes is kept in [persistent terms](https://www.erlang.org/doc/apps/erts/persistent_term.html): the addresses of a program's services, the standard streams, the names of a node's peers.
 
-The alternative was an ETS table for everything. A table copies the value to the reader at every read, which took 13 ms for a list of a million elements.
+**Why.** A read of a persistent term copies nothing. Each read from an ETS table copies the value, and for a list of a million elements that took 13 ms.
 
-Compiled Ernest code uses persistent terms too. The value of the shell's last input, `it`, has a [generated getter](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/emitter/ern_emitter.erl#L264-L276), and [initializers](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/emitter/ern_emitter.erl#L880-L910) store top-level values.
+**How.** We store such a value once, as a rule when the program starts. What changes often never goes there. A node [counts the connections it refuses](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_carrier.erl#L525-L599) in an `atomics` array. The persistent term holds only the reference to the array, and only the numbers in it change.
 
-The [inventory](../docs/design/runtime.md#what-the-runtime-keeps-and-where) makes more sense grouped by lifetime.
+**What it costs.** When a persistent term is replaced, the VM looks through every process for the old value. Our shell kept its session in one, and replaced it at every input. With a session of 5,600 words and 100,000 processes alive, that took 99 ms. The session is now a row in an ETS table, which takes 0.07 ms to write.
 
-| Lifetime | What we keep there |
-|---|---|
-| A loaded unit of code | [Top-level values](../report/language.md#85-initialization) that need storage, the address of every service among them. A constant the compiler can put directly in the code needs no lookup. The shell is the awkward case, since a unit can come and go on almost every input. |
-| Until a node reloads its configuration | Peer names, node identities and the peers to ask for each [service](../guide/language.md#82-services-across-nodes). |
-| A job or a launch | Standard streams, the destination of diagnostics, the load path and the process identifiers of runtime services. |
-| A compiler or runtime instance | The compiler build identity, the standard library's interfaces, the type checker's initial environment and the toolchain's own modules. |
+## Trace sessions, from OTP 27
 
-### Three counters for a whole node
+**What.** [`Test.reaches`](../report/library.md#appendix-e24-testern-namespace-test) lets a test wait until a process has come to a certain point, for instance until it waits for a message. It follows the process with a [trace session](https://www.erlang.org/doc/apps/kernel/trace.html).
 
-Suppose a node [refuses a thousand incoming connections](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_carrier.erl#L482-L503) with unlisted keys in under a minute. We want [the first report immediately](../report/runtime.md#125-the-carrier). We also want to know whether it happened once or a thousand times.
+**Why.** A test that sleeps for 50 milliseconds knows that 50 milliseconds have passed. It does not know what the other process has done. And before OTP 27 all tracing on a node shared one set of settings, so our trace would have disturbed a trace of the programmer's own.
 
-[`ern_carrier`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_carrier.erl#L525-L599) stores a reference to an `atomics` array in `persistent_term` [once at startup](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_carrier.erl#L238-L245). There are three cells, one each for an overloaded handshake queue, an unlisted key and a certificate naming the wrong host.
+**How.** [One process](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L3727-L3842) receives the trace events of all the tests that wait, and tells each test when its processes have changed. They share one session.
 
-Each cell starts at −1. The caller that gets zero from `atomics:add_get/3` logs the event and starts a 60-second timer. Other callers increment the same cell. At the end of the minute `atomics:exchange/3` restores −1 and returns the number of repeats. In our example the second line reports 999 more refusals.
+**What it costs.** The session stays when the last test has stopped waiting. To destroy it sends a signal to every process on the node, and a process that waits can then look as if it runs, which is just what the next test asks about.
 
-A thousand keys cost us the same three cells as one.
+## One major release
 
-Our [parallel test runner](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_eunit.erl#L45-L75) uses the same increment for a different purpose. Each worker claims the next test by its index when it finishes the previous one. There is no dispatcher.
+**What.** Ernest 1.0.1 runs on OTP 29 and no other release.
 
-The [`counters` module](https://www.erlang.org/doc/apps/erts/counters.html), also from OTP 21.2, would not do. We need the value returned by the increment and the old value returned by the reset, each in one indivisible operation. `counters:add/3` returns `ok`. A separate read would introduce a race.
+**Why.** Two Ernest nodes must run the same major release of OTP. Ernest sends code between nodes and names each definition by a hash. The hash is taken of what `term_to_binary` gives with the option `deterministic`, which promises equal bytes only within one major release.
 
-## A test that must know when a process is waiting
+**How.** The major release of OTP is part of [the cookie](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_carrier.erl#L182-L202) that two Ernest nodes must share. Nodes on 29.1 and 29.2 connect. Nodes on 29 and 30 will not.
 
-Sleeping for 50 milliseconds in a test tells us that 50 milliseconds have passed. It tells us very little about what another process has done.
-
-[`Test.reaches`](../report/library.md#appendix-e24-testern-namespace-test) lets a test wait for a predicate on the statuses of a group of processes. The runtime uses the [trace sessions introduced in OTP 27](https://www.erlang.org/doc/apps/kernel/trace.html) to follow execution, message reception and process events. A [router](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L3727-L3842) shares one session among the active watches. The events go to the router, not to the program, and a test can run a trace of its own beside ours. Before OTP 27 all tracing on a node shared one set of settings, and the two would have disturbed each other.
-
-The session stays when the last watch ends, since destroying it sends a cleanup signal to every process on the node. A status check just then can report a waiting process as running.
-
-## Which versions can talk to one another?
-
-An Ernest [node](../report/language.md#87-nodes) includes the OTP major version in its [compatibility check](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_carrier.erl#L182-L202), beside Ernest's own major and minor version. Erlang distribution's own compatibility rules are wider.
-
-Ours are narrower because Ernest sends program code to other nodes. It names each definition by a hash, and two nodes must get the same hash. The hash is taken of what `term_to_binary` gives with the option `deterministic`, which promises equal bytes only within one major release.
-
-Two otherwise compatible nodes on different minor releases of OTP 29 can connect. Even if we ported Ernest to 28, [the present rule](../guide/faq.md#what-does-a-version-number-promise-and-why-do-nodes-need-the-same-minor-release) would keep those nodes from connecting to nodes on 29. It will keep nodes on 29 from nodes on 30 as well.
-
-## Which release of 29?
-
-Any of them, but they do not all compile alike. One of our tests [ran into a compiler defect](../docs/otp_bugs.md#27-the-destructive-update-pass-appends-in-place-to-a-literal-binary) that could crash the VM. [OTP 29.2 disabled the offending optimization](https://www.erlang.org/doc/apps/compiler/notes.html#compiler-10-0-9). Ernest 1.0.1 [disables it explicitly](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/emitter/ern_compile.erl#L230-L246), since it must also run on the releases before 29.2.
-
-## Other parts of OTP we use
-
-Each table is in order of importance. Each version dates the particular facility or change of behavior. Some of the modules are much older. Each release number links to OTP. The examples link to the code that uses it.
-
-### Processes, code and distribution
-
-| What Ernest uses it for | Since OTP |
-|---|---|
-| The [compiler](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/checker/ern_canonical.erl#L122-L131) encodes a definition's canonical form with `term_to_binary` and `deterministic` before hashing it. Equal terms must give the same bytes across runs on the same OTP major release. | [24.1](https://www.erlang.org/doc/apps/erts/erlang.html#term_to_binary/2) |
-| [`Code.load`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_code_load.erl#L332-L357) uses `code:atomic_load/1` to install a batch of BEAM modules together or none of them. | [19](https://www.erlang.org/doc/apps/kernel/code.html#atomic_load/1) |
-| Our [incoming connection handler](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_tls_dist.erl#L210-L248) gets OTP's distribution TLS options through `inet_tls_dist:get_ssl_server_options/1`, performs the handshake and hands the connection to `net_kernel`. This is an internal interface. | [28](https://github.com/erlang/otp/blob/OTP-28.0/lib/ssl/src/inet_tls_dist.erl#L31-L37) |
-| [`net_kernel:start/2`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_carrier.erl#L234-L250) starts Erlang distribution. Its option `dist_listen` omits the listener on a node that only dials out. The function is from 24.3, and the option from 25.1. | [25.1](https://www.erlang.org/doc/apps/kernel/net_kernel.html#start/2) |
-| The [code exchange](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_exchange.erl#L111-L124) and selected [runtime processes](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L1910-L1925) use `async_dist` so a congested peer cannot suspend them. Those sends lose the VM's usual flow control. | [25.3](https://www.erlang.org/doc/apps/erts/erlang.html#process_flag_async_dist) |
-| [Tagged asynchronous suspension](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L1940-L1986) lets the runtime keep working while it waits for processes to stop running. | [21](https://www.erlang.org/doc/apps/erts/erlang.html#suspend_process/2) |
-| The [clock](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_clock.erl#L37-L57) uses monotonic time for durations and monitors changes to the system time offset so it can reschedule wall-clock alarms. | [18](https://www.erlang.org/doc/apps/erts/time_correction.html) |
-| A [TLS connection](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_tcp.erl#L1247-L1280) can pause at the client's first handshake message and resume with the certificate and key for that connection, even if the listener has since closed. The [client](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_tcp.erl#L890-L897) uses OTP's HTTPS wildcard rules for certificate names. | [21](https://www.erlang.org/doc/apps/ssl/ssl.html#handshake_continue/3) |
-| [Tagged monitors](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_tcp.erl#L217-L231) let the TCP listener distinguish the death of a caller from the death of the worker accepting its connection. | [24](https://www.erlang.org/doc/apps/erts/erlang.html#monitor/3) |
-| [`Peer.computeAnywhere`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/stdlib/peer.ern#L253-L264) favors the less busy of two randomly drawn eligible peers. The [default load estimate](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_gateway.erl#L552-L567) takes `statistics(total_active_tasks)`, subtracts the measuring process and divides by the number of online schedulers. | [18.3](https://www.erlang.org/news/101) |
-| When a configuration reload removes peers, [the carrier](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_carrier.erl#L386-L399) asks `net_kernel` to disconnect them asynchronously. It uses the internal `net_kernel:async_disconnect/1` so a stalled connection cannot hold up the signal handler. | [25.1](https://github.com/erlang/otp/blob/OTP-25.1/lib/kernel/src/net_kernel.erl#L344-L348) |
-| The [clock](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_clock.erl#L37-L42) keeps queued messages off its heap so garbage collection need not copy a burst of alarms. | [19](https://www.erlang.org/doc/apps/erts/erlang.html#process_flag_message_queue_data) |
-| [Logger](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/cli/ern_out.erl#L46-L75) sends host warnings to standard error. The explicit [`logger_handler` behavior](https://github.com/erlang/otp/blob/OTP-27.0/lib/kernel/src/logger_handler.erl#L28-L36) dates from 27. | [21](https://www.erlang.org/doc/apps/kernel/logger.html) |
-| [`os:set_signal/2`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_tty_signal.erl#L13-L23) lets a terminal resize wake the terminal process. The function is from 20, and `SIGWINCH` came to it in 28. | [28](https://www.erlang.org/doc/apps/kernel/os.html#set_signal/2) |
-| [The terminal](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_tty.erl#L651-L662) can ask `io:getopts/1` about standard input and output separately. A program reading from a pipe may still be writing to a terminal. | [27](https://github.com/erlang/otp/blob/OTP-27.0/lib/stdlib/src/io.erl#L440-L454) |
-| [`ets:lookup_element/4`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L3404-L3423) supplies a default when a process record has already gone away. | [26](https://www.erlang.org/doc/apps/stdlib/ets.html#lookup_element/4) |
-| [`ets:select_replace/2`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/cli/ern_cli.erl#L2708-L2716) helps suppress duplicate warnings about the same module. | [20](https://www.erlang.org/doc/apps/stdlib/ets.html#select_replace/2) |
-
-### Compiler, shell and libraries
-
-| What Ernest uses it for | Since OTP |
-|---|---|
-| OTP 27 supplied `json`. [`ern_conf`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/builder/ern_conf.erl#L53-L69) retains object members in order so it can diagnose duplicate keys. OTP 27.1 added formatting and 27.2 added the key-value list formatters. [`Json`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/libs/json/ern_json.erl#L79-L109) uses them to print keys in sorted order. | [27, 27.1 and 27.2](https://www.erlang.org/doc/apps/stdlib/json.html) |
-| OTP switched `re` to PCRE2. That determines the pattern language of [`Regex`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/libs/regex/regex.ern#L129-L151). The library translates a byte offset in a rejected pattern to a grapheme position. | [28](https://www.erlang.org/doc/apps/stdlib/re.html) |
-| OTP 24 introduced map-backed sets, 27 added `sets:map/2` and 28 made maps the default. [`Set`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/stdlib/set.ern#L40-L49) uses the default constructors and [walks the resulting map](https://github.com/ernest-language/ernest/blob/v1.0.1/src/stdlib/set.ern#L198-L223) directly. | [24, 27 and 28](https://www.erlang.org/doc/apps/stdlib/sets.html) |
-| [`float_to_list(F, [short])`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/shared/ern_literal.erl#L25-L36) gives the printer the shortest digits that round-trip to the same float. [`filelib:ensure_path/1`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_fs.erl#L108) creates missing directories along a path. | [25](https://www.erlang.org/doc/apps/erts/notes.html#erts-13-0) |
-| [The emitter](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/emitter/ern_docs.erl#L1-L31) writes an EEP 48 `Docs` chunk into each compiled module. `ern doc` and the shell's `:doc` read the same documentation. | [23](https://www.erlang.org/blog/otp-23-highlights/) |
-| [Map iterators](https://github.com/ernest-language/ernest/blob/v1.0.1/src/stdlib/set.ern#L198-L223) let a search stop at the first match without building a list. [`uri_string`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/libs/uri/ern_uri.erl) parses URIs. [`calendar:system_time_to_rfc3339/2`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/shared/ern_job_line.erl#L43-L49) timestamps diagnostics. | [21](https://www.erlang.org/doc/apps/stdlib/maps.html#iterator/1) |
-| The [type checker](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/checker/ern_typecheck.erl#L13731-L13745) ranks possible corrections to a misspelled name by Jaro similarity. [Triple-quoted strings](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/checker/ern_prelude.erl#L29-L54) keep the documentation for built-in types readable. [`file:read_file/2`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_code.erl#L155-L162) reads compiled units in raw mode. | [27](https://www.erlang.org/doc/apps/stdlib/string.html#jaro_similarity/2) |
-| The [shell](https://github.com/ernest-language/ernest/blob/v1.0.1/src/shell/ern_shell.erl#L3500-L3516) uses `maybe` and `?=` to abandon a sequence of checks as soon as one fails. | [25](https://www.erlang.org/doc/system/features.html), on by default in 27 |
-| The [shell](https://github.com/ernest-language/ernest/blob/v1.0.1/src/shell/ern_shell.erl#L5489-L5501) uses map generators with ordered iterators to visit definitions in a predictable order. [`binary:encode_hex/2`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_carrier.erl#L173) writes lowercase identifiers. | [26](https://www.erlang.org/doc/apps/stdlib/maps.html#iterator/2) |
-
-We also use small functions that came in 23, 24 and 25, such as `file:del_dir_r/1`, `maps:from_keys/2` and `lists:enumerate/1`.
+**What it costs.** Most Linux systems have an older OTP, and [the README](../README.md#installing) says where to find 29 for each. We also meet the defects of a new release. One in the compiler [could crash the VM](../docs/otp_bugs.md#27-the-destructive-update-pass-appends-in-place-to-a-literal-binary). [OTP 29.2](https://www.erlang.org/doc/apps/compiler/notes.html#compiler-10-0-9) turned the faulty optimization off, and Ernest [turns it off itself](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/emitter/ern_compile.erl#L230-L246) for those who run an earlier 29.

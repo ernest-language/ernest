@@ -6,7 +6,7 @@ When an Ernest process faults under [`restarting`](../report/language.md#69-deat
 
 We do it this way because nobody knows who holds an address, so nobody could be told of a new one.
 
-It has a price. A new process starts clean, and ours must be made clean. This note says what a restart clears, in which order, what it leaves, and what a client may rely on afterwards. [Technical note 2](02-why-ernest-has-no-gen-server.md) shows the server itself.
+It has a price. A new process starts clean, and ours must be made clean. This note says why we chose so, how a restart cleans the process, what a client may rely on afterwards, and what it costs. [Technical note 2](02-why-ernest-has-no-gen-server.md) shows the server itself.
 
 ## Why the address must hold
 
@@ -27,7 +27,7 @@ There were three other ways.
 
 Each of them would have given us a clean process for free. We clean the old one instead. In return an address names its process directly, and lasts as long as the process does.
 
-## What a restart clears
+## How a restart cleans the process
 
 The [runtime](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L7441-L7528) does five things, in this order.
 
@@ -37,54 +37,38 @@ The [runtime](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/
 4. It tells those who watch for restarts.
 5. It runs the function again, from the start.
 
-**Why empty the mailbox?** A caller whose call the restart ends gets `None`, and may try again. If its first request were still in the mailbox, the new run would carry out both. Akka Typed stops a failing actor unless told to restart it. When it restarts one, it [keeps the mailbox](https://doc.akka.io/libraries/akka-core/current/general/supervision.html#what-happens-to-the-mailbox), so that only the message in hand is lost. Ernest loses more messages. In return, the new run carries out no request that waited in the mailbox when the process faulted.
+**Why empty the mailbox?** A caller whose call the restart ends gets `None`, and may try again. If its first request were still in the mailbox, the new run would carry out both. Akka Typed stops a failing actor unless told to restart it. When it restarts one, it [keeps the mailbox](https://doc.akka.io/libraries/akka-core/current/general/supervision.html#what-happens-to-the-mailbox), so that only the message in hand is lost. In Ernest the new run carries out no request that waited in the mailbox when the process faulted.
 
 **Why tell the watchers last?** A watcher may send a request as soon as it hears of the restart. If the mailbox were emptied after that, the request would be thrown away. If the calls were ended after that, the watcher's own call would end.
 
 Ernest had both wrong at first. It kept the mailbox, and later it told the watchers too early. A test now holds each: [the mailbox](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L266-L305) and [the order](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L193-L231).
 
-## What a restart leaves
+## What a client may rely on
 
-No value of the old run is left. An Ernest process keeps its state in its arguments, and `count(0)` gets only what we gave it. Ernest itself has no process dictionary.
+**The address lasts as long as the process.** It works after every restart, on other nodes too, and a service that is offered to other nodes stays offered. A lost connection does not end it: if the process is still alive when the nodes connect again, the address works again. Only the monitors end with the connection, and the client sets them up anew.
 
-Three things do stay.
-
-- A process that the old run started with plain `spawn` lives on.
-- What the old run wrote to an ETS table is still there.
-- What Erlang code, called from Ernest through a `foreign fn`, did to the process itself [stays](../report/language.md#69-death): an entry in its process dictionary, a flag, a link or a monitor.
-
-A new process would not have the last of these, nor a table that the old one had made itself. Erlang code that leaves such things behind can run in a helper started with `Process.spawnOwned`, which the restart ends.
-
-## What a watcher may rely on
-
-An ordinary `monitor` says nothing of a restart, since the process is alive. [`monitorRestarts`](../report/language.md#69-death) reports it, with the reason `Restarted`, and goes on watching. [A process that lends leases](../guide/language.md#65-a-service) needs this. A borrower that restarts has forgotten its leases, and the lender can take them back.
+**A watcher can hear of each restart.** An ordinary `monitor` says nothing of a restart, since the process is alive. [`monitorRestarts`](../report/language.md#69-death) reports it, with the reason `Restarted`, and goes on watching. [A process that lends leases](../guide/language.md#65-a-service) needs this. A borrower that restarts has forgotten its leases, and the lender can take them back.
 
 A watcher that has read `Restarted` may send to the process at once. The notice reaches it before anything that the new run sends.
 
-An answer is less certain. Suppose a watcher asks a store for its stock, gets *seven*, and then reads `Restarted`. The store may have answered before it faulted, or after. [A call takes its answer](../guide/language.md#65-a-service) past the notices that wait in the mailbox, so the watcher cannot tell which. It should ask again, as [the stock example](https://github.com/ernest-language/ernest/blob/v1.0.1/examples/services.ern#L139-L166) does for every item it knows.
+**An answer does not say which run gave it.** Suppose a watcher asks a store for its stock, gets *seven*, and then reads `Restarted`. The store may have answered before it faulted, or after. [A call takes its answer](../guide/language.md#65-a-service) past the notices that wait in the mailbox, so the watcher cannot tell which. It should ask again, as [the stock example](https://github.com/ernest-language/ernest/blob/v1.0.1/examples/services.ern#L139-L166) does for every item it knows.
 
 ```ernest
 let known = Map.map(known, fn(key, held) = Option.withDefault(stockOf(key), held));
 ```
 
-## What `None` means
+## What it costs
 
-[`None`](../report/language.md#66-request-reply) from a call means that no answer came. It does not mean that nothing was done.
+**The process is not quite as clean as a new one.** No value of the old run is left, since an Ernest process keeps its state in its arguments and has no process dictionary of its own. But three things stay.
 
-The old run may have written to an ETS table before it faulted. And a request can still be on its way when the restart ends its call, most often from another node. The new run then takes it.
+- A process that the old run started with plain `spawn` lives on.
+- What the old run wrote to an ETS table is still there.
+- What Erlang code, called from Ernest through a `foreign fn`, did to the process itself [stays](../report/language.md#69-death): an entry in its process dictionary, a flag, a link or a monitor. Such code can run in a helper started with `Process.spawnOwned`, which the restart ends.
 
-To try again safely, give each request a number. The server writes the number and the new total to an ETS table in one operation, and ignores a number that is there already. The table is made before `restarting` is called, so that every run has the same one.
+**Messages are lost.** All that waited in the mailbox is dropped, also what had nothing to do with the fault. An OTP process that dies loses its mailbox too, but one that is restarted in place could have kept it.
 
-## Across nodes
+**A request can slip through.** One that is on its way when the restart ends its call, most often from another node, is taken by the new run. So [`None`](../report/language.md#66-request-reply) from a call says that no answer came, and not that nothing was done. To try again safely, give each request a number. The server writes the number and the new total to an ETS table in one operation, and ignores a number that is there already. The table is made before `restarting` is called, so that every run has the same one.
 
-A client that found the process with [`Peer.find`](../report/library.md#appendix-e27-peerern-namespace-peer) keeps its address over a restart too. The process stays offered under its name.
+**A watcher can hold up a restart.** Each watcher supplies a function that turns the notice into a message of its own type. The restart waits until that function has returned for every watcher, [on other nodes too](../report/language.md#87-nodes). One that never returns holds up the restart. Across nodes, losing the connection ends the wait.
 
-The order above holds across nodes, and that has a cost. Each watcher supplies a function that turns the notice into a message of its own type. The restart waits until that function has returned for every watcher, [on other nodes too](../report/language.md#87-nodes). One that never returns holds up the restart. Across nodes, losing the connection ends the wait.
-
-A lost connection also ends the monitors, with the reason `Unreachable`. If the process is still alive when the nodes connect again, the address works again. The client sets up its monitors anew.
-
-## When the address stops working
-
-The address lasts as long as the process. That ends when its function returns, when it is killed, and when it faults more often than its limit allows, here a fourth time within a minute. It ends with its node too.
-
-Every copy of `s` then names a dead process, and a new counter offered under the same name does not change that. A client that must outlive a service can hold the address of a [`Proxy`](../report/library.md#appendix-g7-libsproxy-namespace-proxy) instead. It is a process that forwards, as in the list above, and it finds the service again. Only the clients that need it pay for the extra hop.
+**The address dies with the process.** The process ends when its function returns, when it is killed, when its node ends, and when it faults more often than its limit allows, here a fourth time within a minute. Every copy of `s` then names a dead process, and a new counter offered under the same name does not change that. A client that must outlive a service can hold the address of a [`Proxy`](../report/library.md#appendix-g7-libsproxy-namespace-proxy) instead. It is a process that forwards, as in the list above, and it finds the service again. Only the clients that need it pay for the extra hop.

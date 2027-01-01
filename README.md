@@ -113,7 +113,7 @@ Ernest is tested on Linux, where a node started with `--config-dir` needs a kern
 
 Ernest 1.0.1 has been installed and run on each of the named systems, on x86-64, with Rocky Linux standing in for Red Hat Enterprise Linux.
 
-Why OTP 29, and nothing older? [A technical note](notes/01-why-ernest-requires-otp-29.md) goes through what Ernest uses of the newer releases, and what for.
+Why OTP 29, and nothing older? [A technical note](notes/01-why-ernest-requires-otp-29.md) says why, and what it costs.
 
 Debian 12 and 13 and Ubuntu 22.04 to 26.04 have an older OTP of their own. The RabbitMQ team, whose server is written in Erlang, publishes OTP 29 for them on x86-64:
 

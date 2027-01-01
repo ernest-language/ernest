@@ -118,9 +118,9 @@ Three answers exist to the question. Emerald and Obliq keep the free names of a 
 
 ### Why does Ernest require Erlang/OTP 29?
 
-Two things in it need a new release. A supervisor asks a child to restart by a priority message, which OTP 28 introduced. And `Char` reads the host's Unicode tables through a function that only OTP 29 has. Ernest was new when it chose OTP 29, so no one had to move from an older release.
+It needs OTP 28 for its priority messages and OTP 29 for its Unicode tables. A supervisor asks a child to restart by a priority message, which goes ahead of all that waits in the child's mailbox. `Char` and `String` read the host's tables, and those of OTP 28 do not know every space: `String.trim` would leave a no-break space where it stands.
 
-Much else that Ernest uses is fairly new too, such as process aliases, trace sessions and persistent terms. [A technical note](../notes/01-why-ernest-requires-otp-29.md) goes through them: what each is used for, since which release it has been there, and what the alternative was.
+[A technical note](../notes/01-why-ernest-requires-otp-29.md) says more: what Ernest uses of the newer parts of OTP, why, how, and what each costs.
 
 ### What does a version number promise, and why do nodes need the same minor release?
 

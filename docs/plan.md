@@ -49,7 +49,7 @@ name 1.1.0 until the release's own commit.
 - **469. A host that prints a warning as it starts** no longer stops `make`, nor a node. Built (the
   log's *A Host That Prints a Warning as It Starts*).
 - **470. Why Ernest requires OTP 29**, in the FAQ and in a technical note that the README's
-  *Installing* links. Built (the log's *The Technical Notes*).
+  *Installing* links. Built (the log's *The Technical Notes* and *OTP 29 for Its Unicode Tables*).
 - **471. What foreign code leaves on a process at a restart**, said in §6.9. Built (the log's *What
   Foreign Code Leaves on a Process*).
 

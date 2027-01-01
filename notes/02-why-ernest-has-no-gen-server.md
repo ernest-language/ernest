@@ -13,9 +13,17 @@
 | a supervisor with several children | the `Supervisor` module |
 | `code_change` | a message that carries the new loop |
 
-You can still [call a `gen_server`](#calling-a-gen_server-from-ernest) that you already have.
+This note says why, shows how a server is written and restarted, and ends with what it costs. You can still [call a `gen_server`](#calling-a-gen_server-from-ernest) that you already have.
 
-Ernest's own runtime is written in Erlang, and it has no `gen_server` either. It has [a different reason](#why-the-runtime-has-none-either): it must know what every process is waiting for.
+## Why there is none
+
+**There would be more to learn.** To write a `gen_server` is to learn its callbacks and what each may return. An Ernest programmer knows functions, messages and `receive` already, and a server needs nothing else. A behavior would be a second way to write the same thing.
+
+**The types would be weaker.** A `gen_server` takes any term, and a wrong one is found when it arrives. An Ernest process has one type of message. The compiler refuses a program that sends it anything else, and it knows the type of each answer.
+
+**The restart is useful by itself.** In OTP it belongs to the supervisor, and it asks for a child that is started in a certain way. In Ernest it is a function that goes around any loop.
+
+Ernest's own runtime is written in Erlang and has no `gen_server` either, for a reason of its own. A program in which every process waits, and nothing can wake any of them, [ends with a fault](../report/language.md#86-program-termination) that says so. To find that out, the runtime [records what each process waits for](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L4719-L4752) before the wait begins. In loops of our own we do that where the wait is.
 
 ## A server in Ernest
 
@@ -110,7 +118,7 @@ The limit is the group's. When its children fault more often than that, the supe
 
 The program spawns each child itself, so that a fault report names the child's own line and not one in the library.
 
-When `visits` faults under `OneForAll`, `sales` is asked to restart. It does so the next time it waits, in a `receive`, a `Clock.sleep` or a call. `visits` does not run again until `sales` has restarted or ended. [Technical note 1](01-why-ernest-requires-otp-29.md#a-restart-at-the-head-of-the-queue) says how the request gets past a full mailbox.
+When `visits` faults under `OneForAll`, `sales` is asked to restart. It does so the next time it waits, in a `receive`, a `Clock.sleep` or a call. `visits` does not run again until `sales` has restarted or ended. [Technical note 1](01-why-ernest-requires-otp-29.md) says how the request gets past a full mailbox.
 
 ## Calling a `gen_server` from Ernest
 
@@ -128,19 +136,7 @@ If the server registered as `stock` answers 42, `stock(1000)` is `Some(42)`. The
 
 The Erlang modules are built with their own tools. `ern run --libs-dir` [puts them on the load path](../guide/faq.md#how-does-ernest-talk-to-erlang-and-to-the-other-languages-on-the-runtime).
 
-## Why the runtime has none either
-
-An Ernest program in which every process waits, and nothing can wake any of them, [ends with a fault](../report/language.md#86-program-termination) that says so. To find that out, the runtime must know what each process waits for and what could wake it: a timer, a socket, a process outside the program.
-
-So the runtime [records what may bring a message](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L4719-L4752) before a wait begins, and removes the record when it ends. With loops of our own we do that where the wait is. An OTP behavior brings a loop, a call protocol, and rules for exits and system messages. We would have had to account for those as well.
-
-One process, [the reaper](../docs/design/runtime.md#the-process-model), monitors every process of the program. When nothing has happened for a while, it reads the records. On a node started with `--config-dir` another node may send work at any time, so the check is off there. It is off too while a shell holds the terminal.
-
-The compiler has no `gen_server` for a simpler reason. It builds something and exits.
-
-The rule, no OTP behavior, is for the processes we write. Where OTP owns the process, we write its callback module, as for [the signal server](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/cli/ern_signals.erl#L1-L28) and for [the logger](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/cli/ern_out.erl#L17-L75).
-
-## What we give up
+## What it costs
 
 **A known shape.** An Erlang programmer can open any `gen_server` and know where to look for its start, its calls and its casts. An Ernest programmer has to read the protocol and follow the loop.
 
