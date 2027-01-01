@@ -102,7 +102,7 @@ The front page of [ernest-lang.org](https://ernest-lang.org) runs a shell in the
 
 Ernest is tested on Linux, where a node started with `--config-dir` needs a kernel of 5.3 or later. On macOS the steps below are expected to work. Ernest needs:
 
-- Erlang/OTP 29 on your `PATH`. On Ubuntu 26.10 and Debian unstable it is `sudo apt install erlang`. Debian 13 and earlier Ubuntus ship an older OTP, and there OTP 29 is built from its source as below.
+- Erlang/OTP 29 on your `PATH`. On Ubuntu 26.10 and Debian unstable it is `sudo apt install erlang`. Debian 13 and earlier Ubuntus ship an older OTP. There [Homebrew](https://brew.sh), which runs on Linux as on macOS, has OTP 29 ready built: `brew install erlang`. OTP can also be built from its source, as below.
 - GNU make and a C compiler, the packages `make` and `gcc` on Debian and Ubuntu, and Erlang's C headers, which OTP installs. Debian and Ubuntu keep them in the package `erlang-dev`, which `erlang` brings.
 
 To install the newest release, 1.0.1, check its archive, unpack it, build it and install it:
@@ -123,9 +123,9 @@ man ern                     # the toolchain
 man Ernest.List             # a module
 ```
 
-The archive holds the source and a README that says where to begin. `make` compiles the source with OTP 29. Every release is on the [releases page](https://github.com/ernest-language/ernest/releases). [`CHANGES.md`](CHANGES.md) says what each release changes, and what a program written for the previous release must change.
+The archive holds Ernest compiled, and a README that says where to begin. `make` compiles the two parts of Ernest in C for your machine. Every release is on the [releases page](https://github.com/ernest-language/ernest/releases). [`CHANGES.md`](CHANGES.md) says what each release changes, and what a program written for the previous release must change.
 
-Where a distribution's own packages hold an older OTP, build OTP 29 from its source: download the source archive from [erlang.org/downloads](https://www.erlang.org/downloads), unpack it, and run these commands in the directory the archive unpacks to:
+To build OTP 29 from its source, download the source archive from [erlang.org/downloads](https://www.erlang.org/downloads), unpack it, and run these commands in the directory the archive unpacks to:
 
 ```
 ./configure
@@ -133,7 +133,7 @@ make
 sudo make install           # into /usr/local
 ```
 
-OTP's `configure` wants the headers of ncurses and of OpenSSL, on Debian and Ubuntu the packages `libncurses-dev` and `libssl-dev`. Without OpenSSL's headers, OTP builds no `crypto` and no `ssl`, and Ernest needs both. A version manager such as kerl is the other way to get OTP 29. `erl -noshell -eval 'io:format("~s~n", [erlang:system_info(otp_release)]), halt().'` prints the release of the OTP on `PATH`.
+OTP's `configure` wants the headers of ncurses and of OpenSSL, on Debian and Ubuntu the packages `libncurses-dev` and `libssl-dev`. Without OpenSSL's headers, OTP builds no `crypto` and no `ssl`, and Ernest needs both. A version manager such as kerl is one more way to get OTP 29. `erl -noshell -eval 'io:format("~s~n", [erlang:system_info(otp_release)]), halt().'` prints the release of the OTP on `PATH`.
 
 From a clone, to work on Ernest itself:
 

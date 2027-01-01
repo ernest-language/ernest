@@ -2,6 +2,14 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
+## 1.1.0, unreleased
+
+What changed:
+
+### The documents
+
+- The README of a release saying where OTP 29 comes ready built: Ubuntu 26.10, Debian unstable and Homebrew. It said that the package of Debian and of Ubuntu is older: `README.md`.
+
 ## 1.0.1, 2027-01-01
 
 Ernest 1.0.1 is a patch of 1.0.0. Six programs and libraries written in Ernest moved to 1.0.0, and this release says what they met and did not find said: in the helps of `ern build`, at the shell's prompt, in the library's pages and in the guides. The language is 1.0's, and so is the type of each function the library exports.
