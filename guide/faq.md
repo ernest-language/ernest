@@ -116,6 +116,12 @@ Because a top-level `let` is where an Ernest program starts its processes: its i
 
 Three answers exist to the question. Emerald and Obliq keep the free names of a moved closure pointing back at the site they live on, and each read of such a name is a round trip. Unison, Cloud Haskell and Spark's `object`s take a top-level definition as code, evaluated once where it runs. This answer is safe where the top level is pure, as Unison's abilities and Haskell's `IO` type make it. The third answer takes a rule from each of three systems. Erlang's funs make a top-level name belong to the receiving node, Scala's spores make a local an explicit capture, and Gleam's `const` makes a constant part of the code. Ernest takes the third answer, since its top level is not pure and a reader from Erlang predicts that answer.
 
+### Why does Ernest require Erlang/OTP 29?
+
+Two things in it need a new release. A supervisor asks a child to restart by a priority message, which OTP 28 introduced. And `Char` reads the host's Unicode tables through a function that only OTP 29 has. Ernest was new when it chose OTP 29, so no one had to move from an older release.
+
+Much else that Ernest uses is fairly new too, such as process aliases, trace sessions and persistent terms. [A technical note](../notes/01-why-ernest-requires-otp-29.md) goes through them: what each is used for, since which release it has been there, and what the alternative was.
+
 ### What does a version number promise, and why do nodes need the same minor release?
 
 The number promises one thing of a program's source and another of its nodes.

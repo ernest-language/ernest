@@ -31,6 +31,9 @@ guide/             the guides: language.md, the language guide; deployment.md,
                    Running Ernest, the operator's; style.md, the rules a program
                    is written by; why.md, the argument for the design, its list
                    held equal to the README's; and faq.md
+notes/             the technical notes, each one question about how Ernest is built,
+                   which README.md lists; each names the release it was written
+                   for, and its links to the code lead there
 tour/              the tour, README.md, one program grown through eight chapters, and
                    1/ to 8/, the program as it stands at each chapter's end, which a
                    test holds equal to the document's blocks

@@ -1,6 +1,6 @@
 # The documents
 
-The project's own documents: what each file and directory here is, the READMEs that stand beside the code, and the documents at the repository's root. What a user of Ernest reads is [`report/`](../report/) and [`guide/`](../guide/), each with a README of its own, and the tour, [`tour/`](../tour/).
+The project's own documents: what each file and directory here is, the READMEs that stand beside the code, and the documents at the repository's root. What a user of Ernest reads is [`report/`](../report/) and [`guide/`](../guide/), each with a README of its own, and the tour, [`tour/`](../tour/). The technical notes, [`notes/`](../notes/), say why Ernest is built as it is.
 
 - **[`development.md`](development.md)**: where things are, and how to build and test them.
 - **[`plan.md`](plan.md)**: where the project stands and what comes next.

@@ -26,7 +26,8 @@ Each document does one job, and the job decides its voice.
 - **The deployment guide** shows how to do a job: the task, the commands, and what to watch
   for.
 - **The report and the module pages** state the rules, for a reader who looks one up.
-- ***Why Ernest*, the FAQ and the log** explain why.
+- ***Why Ernest*, the FAQ, the technical notes and the log** explain why. A section of a
+  technical note may open with a question or a scene, where its point is the answer.
 
 A sentence that belongs to another kind of document goes there, and a link points to it.
 
