@@ -25,7 +25,7 @@ entry that decided it; how it came to be is the log's.
 ## Where we are
 
 **Ernest 1.0.1 is the last release**, of 2027-01-01, a patch of 1.0.0, and the checkout works toward
-1.1.0. The tag is `v1.0.1` at `c32f422d`, published on GitHub with its archive (the log's *Ernest
+1.0.2. The tag is `v1.0.1` at `c32f422d`, published on GitHub with its archive (the log's *Ernest
 1.0.1*). A release that breaks a program steps the major number, and nodes of two minors do not
 connect (the log's *What a Version Promises, Said in One Place*).
 
@@ -36,6 +36,22 @@ have settled (the log's *0.18.0 Is Released as 1.0.0*).
 
 ernest-lang.org shows 1.0.1's site and runs 1.0.1 in the visitor's shell, its server ernest-httpd
 1.0.0 on Ernest 1.0.0 (the log's *The Site on 1.0.1*).
+
+---
+
+## Milestone 1.0.2 (where OTP 29 comes from, and why Ernest requires it)
+
+The release waits for item 468's macOS, and the site is built from it. `VERSION` and `CHANGES.md`
+name 1.1.0 until the release's own commit.
+
+- **468. Where OTP 29 comes from**, for each Linux system, in the README. Built (the log's *Where
+  OTP 29 Comes From*). The instructions for macOS wait for the user's trial on a Mac.
+- **469. A host that prints a warning as it starts** no longer stops `make`, nor a node. Built (the
+  log's *A Host That Prints a Warning as It Starts*).
+- **470. Why Ernest requires OTP 29**, in the FAQ and in a technical note that the README's
+  *Installing* links. Built (the log's *The Technical Notes*).
+- **471. What foreign code leaves on a process at a restart**, said in §6.9. Built (the log's *What
+  Foreign Code Leaves on a Process*).
 
 ---
 
@@ -86,11 +102,3 @@ ernest-lang.org shows 1.0.1's site and runs 1.0.1 in the visitor's shell, its se
   More Lines From the Projects' Reviews, Decided*). §12 of the runtime report states the number
   as a rule, and a program that sizes a pool by it declares a host function today. The tour's
   `Counter.schedulers` does so, and its page needs another host function to show.
-- **468. Where OTP 29 comes from**, for each Linux system, in the README. Built (the log's *Where
-  OTP 29 Comes From*). The instructions for macOS wait for the user's trial on a Mac.
-- **469. A host that prints a warning as it starts** no longer stops `make`, nor a node. Built (the
-  log's *A Host That Prints a Warning as It Starts*).
-- **470. Why Ernest requires OTP 29**, in the FAQ and in a technical note that the README's
-  *Installing* links. Built (the log's *The Technical Notes*).
-- **471. What foreign code leaves on a process at a restart**, said in §6.9. Built (the log's *What
-  Foreign Code Leaves on a Process*).
