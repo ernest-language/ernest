@@ -2014,6 +2014,7 @@ OTP 29.1.3, erts 17.1.2, ssl 11.7.9, on Linux x86_64.
 | 39 | No | A read of standard input waits forever where the input is a directory or open for writing alone. |
 | 41 | No | An archive read in memory fails after a directory whose name begins with `/`. Ernest extracts files alone. |
 | 49 | No | A malformed address with an IPv6 host is accepted. `Uri.parse` refuses it. |
+| 50 | No | A warning on standard output at each start where `libsctp` is missing. The package `libsctp1` ends it. |
 | 30 | No | `+1.2.3.4` is taken as an address. `Tcp.ipAddress` refuses it. |
 | 34 | No | An option set right after a node connects can be refused. Nothing of Ernest's sets one there. |
 | 33 | No | An option for future connections cannot be set under TLS. Nothing of Ernest's sets one there. |
@@ -2878,3 +2879,37 @@ http://[::1]8080/ -> #{scheme => "http",path => "/",host => "::1]8080"}
 **Affected versions**
 
 OTP 29.1.3, erts 17.1.2, stdlib 8.1.2, on Linux x86_64.
+
+### 50. A missing `libsctp` is reported on standard output as the emulator starts
+
+Not filed, and no action is planned from us: the package `libsctp1` ends it. Found on 2027-01-01 in a container of Debian 13 with the RabbitMQ team's packages of OTP 29.2.1, and reproduced with OTP alone the same day.
+
+**Title:** The emulator prints "Failed open sctp dynamic library" on standard output where libsctp is missing
+
+**Describe the bug**
+
+An emulator built for SCTP opens `libsctp.so.1` as it starts. Where the library is not installed, it prints a warning of two lines on standard output, before any Erlang code runs, though the program uses no SCTP. A script that reads what `erl -noshell -eval` prints then reads the warning too.
+
+**To Reproduce**
+
+On Debian 13, with `erlang-base` installed by `apt-get install --no-install-recommends`, so that `libsctp1`, which it recommends, is not there:
+
+```sh
+erl -noshell -eval 'io:put_chars(code:root_dir()), halt().' 2> /dev/null
+```
+
+It prints:
+
+```
+=ESOCK WARNING MSG==== 01-Jan-2027::16:14:24.640561 ===
+[UNIX-ESSIO] Failed open sctp dynamic library: libsctp.so.1
+/usr/lib/erlang
+```
+
+**Expected behavior**
+
+Nothing until SCTP is used, or the warning on standard error.
+
+**Affected versions**
+
+OTP 29.2.1, erts 17.1.4, on Linux x86_64.

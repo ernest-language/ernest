@@ -77,10 +77,12 @@ EXEC = build/runtime/priv/ern_exec
 # in C since the host's own open waits for another process at a named pipe.
 # The host loads it, so it is built against the host's own headers, which
 # Debian keeps in a package of their own. macOS builds such a library as a
-# bundle whose names the host gives as it loads it.
+# bundle whose names the host gives as it loads it. The host prints a warning
+# before all else where it finds no libsctp, so its last line is the one that
+# says where the headers are.
 FS_OPEN = build/runtime/priv/ern_fs_open.so
 HOST_HEADERS = $(shell command -v erl > /dev/null && erl -noshell \
-	-eval 'io:put_chars([code:root_dir(), "/usr/include"]), halt().')
+	-eval 'io:put_chars([code:root_dir(), "/usr/include"]), halt().' | sed -n '$$p')
 LOADED = $(if $(filter Darwin,$(shell uname)),-bundle -undefined dynamic_lookup,-shared)
 
 all: $(EXEC) $(FS_OPEN)

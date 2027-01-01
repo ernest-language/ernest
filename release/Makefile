@@ -10,8 +10,10 @@ PREFIX = /usr/local
 DESTDIR =
 HELPER = lib/ernest/build/runtime/priv/ern_exec
 FS_OPEN = lib/ernest/build/runtime/priv/ern_fs_open.so
+# The host prints a warning before all else where it finds no libsctp, so its
+# last line is the one that says where the headers are.
 HOST_HEADERS = $(shell command -v erl > /dev/null && erl -noshell \
-	-eval 'io:put_chars([code:root_dir(), "/usr/include"]), halt().')
+	-eval 'io:put_chars([code:root_dir(), "/usr/include"]), halt().' | sed -n '$$p')
 LOADED = $(if $(filter Darwin,$(shell uname)),-bundle -undefined dynamic_lookup,-shared)
 
 all: $(HELPER) $(FS_OPEN)

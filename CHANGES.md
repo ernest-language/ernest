@@ -6,9 +6,14 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 What changed:
 
+### The nodes and the installation
+
+- A node starting where Erlang/OTP finds no `libsctp` and prints a warning first, as in an image of Debian made without the packages that others recommend. `ern run`, `ern test` and `ern shell` with `--config-dir` ended in `the host's distribution was not started`: §12.5.
+- `make` finding the headers of such an Erlang/OTP. It said that there is no `erl_nif.h`: `README.md`.
+
 ### The documents
 
-- The README of a release saying where OTP 29 comes ready built: Ubuntu 26.10, Debian unstable and Homebrew. It said that the package of Debian and of Ubuntu is older: `README.md`.
+- Where Erlang/OTP 29 comes from on Debian, Ubuntu, Red Hat Enterprise Linux, Fedora, Arch Linux and Alpine Linux, with the commands, each run with 1.0.1: `README.md`.
 
 ## 1.0.1, 2027-01-01
 

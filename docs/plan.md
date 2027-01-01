@@ -86,5 +86,7 @@ ernest-lang.org shows 1.0.1's site and runs 1.0.1 in the visitor's shell, its se
   More Lines From the Projects' Reviews, Decided*). §12 of the runtime report states the number
   as a rule, and a program that sizes a pool by it declares a host function today. The tour's
   `Counter.schedulers` does so, and its page needs another host function to show.
-- **468. Where OTP 29 comes from, and what the archive holds**, in the two READMEs. Built (the log's
-  *Where OTP 29 Comes From, and What the Archive Holds*).
+- **468. Where OTP 29 comes from**, for each Linux system, in the README. Built (the log's *Where
+  OTP 29 Comes From*). The instructions for macOS wait for the user's trial on a Mac.
+- **469. A host that prints a warning as it starts** no longer stops `make`, nor a node. Built (the
+  log's *A Host That Prints a Warning as It Starts*).

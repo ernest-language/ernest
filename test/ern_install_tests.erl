@@ -346,7 +346,10 @@ link_left_behind_test() ->
 %% before they compile the library in C, with a line that names `erl` where
 %% the PATH holds none, and one that names Debian's package where its
 %% Erlang/OTP has no header. The `erl` without one is a script that names a
-%% root that is not there
+%% root that is not there. The host prints a warning before all else where it
+%% finds no libsctp, as on a Debian whose packages came without those they
+%% recommend, so the headers are where the last line says: a regression test,
+%% with a script that prints the warning and a compiler that prints its words
 library_not_built_test_() ->
     [{atom_to_list(Kind), {timeout, 60, fun() -> library_not_built(Kind) end}}
      || Kind <- [checkout, archive]].
@@ -369,7 +372,16 @@ library_not_built(Kind) ->
         ok = file:change_mode(Bin ++ "/erl", 8#755),
         ?assertEqual("make: this Erlang/OTP has no erl_nif.h, which Debian and Ubuntu keep in the"
                      " package erlang-dev",
-                     Make())
+                     Make()),
+        Headers = Dir ++ "/usr/include",
+        ok = filelib:ensure_path(Headers),
+        _ = ern_helpers:write(Dir, "usr/include/erl_nif.h", ""),
+        _ = ern_helpers:write(Dir, "bin/erl",
+                              "#!/bin/sh\necho '=ESOCK WARNING MSG===='\n"
+                              "echo '[UNIX-ESSIO] Failed open sctp dynamic library: libsctp.so.1'\n"
+                              "echo " ++ Headers ++ "\n"),
+        {0, Compiled} = ern_helpers:sh(Command ++ " CC=echo", [{cd, made_in(Kind, Dir)}]),
+        ?assertNotEqual(nomatch, string:find(Compiled, " -isystem " ++ Headers ++ " "))
     end).
 
 %% Where the make of the checkout or of the archive runs, the archive's

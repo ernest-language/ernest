@@ -10938,9 +10938,12 @@ limited_node() ->
     {Node, Dir ++ "/build/waits.erc"}.
 
 %% bin/ern given Words, with a stand-in for erl first on its path. For the
-%% first start the stand-in runs the host, which writes its schedulers of
-%% each kind as it boots; for the second it writes the words it was given,
-%% one a line, and runs nothing. Answers the schedulers, `[1,1,1]` for one
+%% first start the stand-in prints a warning, as the host does before all
+%% else where it finds no libsctp, and runs the host, which writes its
+%% schedulers of each kind as it boots; for the second it writes the words
+%% it was given, one a line, and runs nothing. The warning is a regression's:
+%% the launcher dropped every flag where text stood before the flags' line,
+%% and a node did not start. Answers the schedulers, `[1,1,1]` for one
 %% of each, and the second start's words, each line ended.
 launched(Words) ->
     Dir = tmp(),
@@ -10952,6 +10955,9 @@ launched(Words) ->
     StandIn = write(Dir, "erl", ["#!/bin/sh\n"
                                  "case \" $* \" in\n"
                                  "    *\" -run ern_cli config_dir_flags \"*)\n"
+                                 "        echo '=ESOCK WARNING MSG===='\n"
+                                 "        echo '[UNIX-ESSIO] Failed open sctp dynamic library:"
+                                 " libsctp.so.1'\n"
                                  "        exec ", os:find_executable("erl"), " -eval '",
                                  Counted, "' \"$@\" ;;\n"
                                  "esac\n"
@@ -10970,8 +10976,8 @@ launched(Words) ->
 %% output holds the flags' one line. A regression test, written after the
 %% code: the first start kept the host's own log handler, which writes on
 %% standard output, and a warning before the flags made the launcher drop
-%% every flag. It does not cover what the host logs as it boots, before the
-%% first start begins.
+%% every flag. What the host prints as it boots, before the first start
+%% begins, is launched/1's.
 first_start_writes_the_flags_alone_test() ->
     Dir = tmp(),
     Node = filename:join(Dir, "node"),

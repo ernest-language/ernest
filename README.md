@@ -100,10 +100,41 @@ The [releases page](https://github.com/ernest-language/ernest/releases) names th
 
 The front page of [ernest-lang.org](https://ernest-lang.org) runs a shell in the browser, where you can try Ernest before installing anything.
 
-Ernest is tested on Linux, where a node started with `--config-dir` needs a kernel of 5.3 or later. On macOS the steps below are expected to work. Ernest needs:
+Ernest is tested on Linux, where a node started with `--config-dir` needs a kernel of 5.3 or later. Instructions for macOS are on their way. Ernest needs Erlang/OTP 29 with its C headers, GNU make and a C compiler:
 
-- Erlang/OTP 29 on your `PATH`. On Ubuntu 26.10 and Debian unstable it is `sudo apt install erlang`. Debian 13 and earlier Ubuntus ship an older OTP. There [Homebrew](https://brew.sh), which runs on Linux as on macOS, has OTP 29 ready built: `brew install erlang`. OTP can also be built from its source, as below.
-- GNU make and a C compiler, the packages `make` and `gcc` on Debian and Ubuntu, and Erlang's C headers, which OTP installs. Debian and Ubuntu keep them in the package `erlang-dev`, which `erlang` brings.
+| The system | Erlang/OTP 29 | make and a C compiler |
+|---|---|---|
+| Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04 | the packages of the RabbitMQ team, as below | `build-essential` |
+| Debian testing and unstable, Ubuntu 26.10 | `sudo apt install erlang-nox erlang-dev` | `build-essential` |
+| Red Hat Enterprise Linux 8, 9 and 10 and the systems built from it, Fedora | the RPM of the RabbitMQ team, as below | `make` and `gcc` |
+| Arch Linux | `sudo pacman -Syu erlang` | `make` and `gcc` |
+| Alpine Linux edge | `erlang29` and `erlang29-dev`, from `testing` | `make`, `gcc` and `musl-dev` |
+| another Linux | built from its source, as below | its own packages |
+
+Ernest 1.0.1 has been installed and run on each of the named systems, on x86-64, with Rocky Linux standing in for Red Hat Enterprise Linux.
+
+Debian 12 and 13 and Ubuntu 22.04 to 26.04 have an older OTP of their own. The RabbitMQ team, whose server is written in Erlang, publishes OTP 29 for them on x86-64:
+
+```
+sudo apt install curl gnupg build-essential
+curl -fsSL https://keys.openpgp.org/vks/v1/by-fingerprint/0A9AF2115F4687BD29803A206B73A36E6026DFCA |
+    gpg --dearmor | sudo tee /usr/share/keyrings/com.rabbitmq.team.gpg > /dev/null
+. /etc/os-release
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/com.rabbitmq.team.gpg]" \
+    "https://deb1.rabbitmq.com/rabbitmq-erlang/$ID/$VERSION_CODENAME $VERSION_CODENAME main" |
+    sudo tee /etc/apt/sources.list.d/rabbitmq-erlang.list
+sudo apt update
+sudo apt install erlang-nox erlang-dev
+```
+
+An image made with `--no-install-recommends` needs the package `libsctp1` too. Without it OTP prints a warning on standard output each time it starts.
+
+On Red Hat Enterprise Linux 9 it is one package, and `el8`, `el10` or `fc42` stands for `el9` on version 8, version 10 or Fedora:
+
+```
+sudo dnf install make gcc \
+    https://github.com/rabbitmq/erlang-rpm/releases/download/v29.2.1/erlang-29.2.1-1.el9.x86_64.rpm
+```
 
 To install the newest release, 1.0.1, check its archive, unpack it, build it and install it:
 
