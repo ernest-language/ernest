@@ -49,9 +49,9 @@ Ernest had both wrong at first. It kept the mailbox, and later it told the watch
 
 ### What a client may rely on
 
-**The address lasts as long as the process.** It works after every restart, on other nodes too, and a service that is offered to other nodes stays offered. A lost connection does not end it: if the process is still alive when the nodes connect again, the address works again. But the connection takes with it the monitors, the calls that wait for an answer, and what was not yet sent. The client sets its monitors up anew.
+**The address lasts as long as the process.** It works after every restart, on other nodes too, and a service that is [offered to other nodes](../guide/language.md#82-services-across-nodes) stays offered. A lost connection does not end it: if the process is still alive when the nodes connect again, the address works again. But the connection takes with it the monitors, the calls that wait for an answer, and what was not yet sent. The client sets its monitors up anew.
 
-**A watcher can hear of each restart.** An ordinary `monitor` says nothing of a restart, since the process is alive. [`monitorRestarts`](../report/language.md#69-death) reports it, with the reason `Restarted`, and goes on watching. [A process that lends leases](../guide/language.md#65-a-service) needs this. A borrower that restarts has forgotten its leases, and the lender can take them back.
+**A watcher can hear of each restart.** An ordinary [`monitor`](../guide/language.md#52-monitor-and-down) says nothing of a restart, since the process is alive. [`monitorRestarts`](../report/language.md#69-death) reports it, with the reason `Restarted`, and goes on watching. [A process that lends leases](../guide/language.md#65-a-service) needs this. A borrower that restarts has forgotten its leases, and the lender can take them back.
 
 A watcher that has read `Restarted` may send to the process at once. The notice reaches the watcher before anything that the new run sends.
 
@@ -67,7 +67,7 @@ let known = Map.map(known, fn(key, held) = Option.withDefault(stockOf(key), held
 
 - A process that the old run started with plain `spawn` lives on.
 - What the old run wrote to an ETS table is still there.
-- What Erlang code, called from Ernest through a `foreign fn`, did to the process itself [stays](../report/language.md#69-death): an entry in its process dictionary, a flag, a link or a monitor. Such code can run in a helper started with `Process.spawnOwned`, which the restart ends.
+- What Erlang code, called from Ernest through a [`foreign fn`](../guide/language.md#85-foreign-types-and-functions), did to the process itself [stays](../report/language.md#69-death): an entry in its process dictionary, a flag, a link or a monitor. Such code can run in a helper started with `Process.spawnOwned`, which the restart ends.
 
 **Messages are lost.** All that waited in the mailbox is dropped, also what had nothing to do with the fault. A supervised Erlang process loses its mailbox too, since it dies. Ours lives on and could have kept it.
 

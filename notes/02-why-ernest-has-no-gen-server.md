@@ -12,14 +12,14 @@ This is what stands in the place of each part of OTP.
 
 | Erlang/OTP | Ernest |
 |---|---|
-| the loop of a `gen_server` or a `gen_statem` | a function that receives a message and calls itself |
-| `gen_server:call` | `Address.call` |
-| a registered name | a top-level `let` |
-| `handle_info` for a message nobody expected | Ernest code that sends one does not compile |
-| a crash report | the runtime writes one for every process that faults |
-| a supervisor with one child | `restarting` |
-| a supervisor with several children | the `Supervisor` module |
-| `code_change` | a message that carries the new loop |
+| the loop of a `gen_server` or a `gen_statem` | [a function that receives a message and calls itself](../guide/language.md#41-message-type-and-receive-loop) |
+| `gen_server:call` | [`Address.call`](../guide/language.md#45-addresscall) |
+| a registered name | [a top-level `let`](../guide/language.md#65-a-service) |
+| `handle_info` for a message nobody expected | Ernest code that sends one [does not compile](../guide/language.md#0-what-the-compiler-refuses) |
+| a crash report | [the runtime writes one](../guide/language.md#63-a-fault) for every process that faults |
+| a supervisor with one child | [`restarting`](../guide/language.md#65-a-service) |
+| a supervisor with several children | [the `Supervisor` module](../guide/language.md#66-a-supervisor) |
+| `code_change` | [a message that carries the new loop](../guide/language.md#46-explicit-code-replacement) |
 | `sys` | nothing |
 
 ## Why

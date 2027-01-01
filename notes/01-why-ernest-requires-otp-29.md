@@ -31,11 +31,11 @@ The [compiler](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolcha
 
 A few waits have no such clause. A process that waits for the answer to a call takes only messages with the reference of that call. For these waits the requests are also counted, in an `atomics` array. The supervisor sends the request, adds one to the counter, and then [looks whether the process waits](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L7285-L7401). If so, it wakes the process through that reference. The process goes the other way: it notes that it waits, and then reads the counter. If the counter has risen, it takes the request instead of waiting. So either the supervisor sees the wait, or the process sees the request.
 
-**What it costs.** Priority does not interrupt. If `sales` computes, it takes the request only when it next waits, in a `receive`, a sleep or a call, and nothing bounds the time until then. A program that cannot accept it has to `kill` the process.
+**What it costs.** Priority does not interrupt. If `sales` computes, it takes the request only when it next waits, in a `receive`, a sleep or a call, and nothing bounds the time until then. A program that cannot accept it has to [`kill`](../guide/language.md#53-kill) the process.
 
 ## Unicode tables, from OTP 29
 
-**What.** `Char` and `String` read OTP's own Unicode tables, in the module `unicode_util`. `Char.isAlpha('Å')` asks `unicode_util:category/1`, which answers `{letter, uppercase}`.
+**What.** [`Char`](../report/library.md#appendix-e6-charern-namespace-char) and [`String`](../report/library.md#appendix-e5-stringern-namespace-string) read OTP's own Unicode tables, in the module `unicode_util`. `Char.isAlpha('Å')` asks `unicode_util:category/1`, which answers `{letter, uppercase}`.
 
 **Why.** The two must agree on what a letter is, and they once did not. `String` used Erlang's `string` module. `Char` asked the regular expression engine, whose tables were older. We asked both about every code point, and 4,644 letters were missing from the engine's.
 
@@ -49,7 +49,7 @@ With tables of our own Ernest could run on OTP 28. But they would have to be kep
 
 ## Aliases, from OTP 24
 
-**What.** Each call to a server has a return address of its own, an [alias](https://www.erlang.org/doc/apps/erts/erlang.html#alias/1), which stops working when the call ends.
+**What.** Each [call to a server](../guide/language.md#45-addresscall) has a return address of its own, an [alias](https://www.erlang.org/doc/apps/erts/erlang.html#alias/1), which stops working when the call ends.
 
 **Why.** A client waits one second for an answer, and the server answers after two. That answer must not lie in the client's mailbox for good, where every later `receive` that looks for something else would search past it. Without an alias each call would need a helper process, which takes the answer and dies with it.
 
@@ -69,7 +69,7 @@ When [the call](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtim
 
 **Why.** Every process of a program may read such a value, and often. A read of a persistent term copies nothing. From an ETS table each use of a top-level `let` would copy its value, and for a list of a million elements one copy took 13 ms.
 
-**How.** A top-level `let` is computed once, before `main` runs, and then stored. What changes often never goes there. A node [counts the connections it refuses](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_carrier.erl#L525-L599) in an `atomics` array. The persistent term holds only the reference to the array, and only the numbers in it change.
+**How.** A top-level `let` is [computed once, before `main` runs](../report/language.md#85-initialization), and then stored. What changes often never goes there. A node [counts the connections it refuses](https://github.com/ernest-language/ernest/blob/v1.0.1/src/nodes/ern_carrier.erl#L525-L599) in an `atomics` array. The persistent term holds only the reference to the array, and only the numbers in it change.
 
 **What it costs.** When a persistent term is replaced, the VM looks through every process for the old value. Our shell kept its session in one, and replaced it at every input. With a session of 5,600 words and 100,000 processes alive, each replacement cost 99 ms of processor time. The session is now a row in an ETS table, which takes 0.07 ms to write.
 
