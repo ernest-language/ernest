@@ -2,7 +2,7 @@
 
 *Ernest technical note 2 · Ernest 1.0.1*
 
-`gen_server` gives an Erlang programmer a loop, a call that waits for its answer, and a place under a supervisor. Ernest has each of these separately, and the compiler checks the type of every message. So it has no `gen_server`.
+`gen_server` gives an Erlang programmer a loop, a call that waits for its answer, and a place under a supervisor. Ernest has each of these separately, and the compiler checks every message that Ernest code sends. So it has no `gen_server`.
 
 You can still [call one](#calling-a-gen_server-from-ernest) that you already have.
 
@@ -21,9 +21,9 @@ This is what stands in the place of each part of OTP.
 
 ## Why
 
-A server needs a loop, a way to ask it something, and a way to start it again. An Ernest programmer has the first two already. A function that calls itself is a loop, and a message can carry the address for its answer. Only the restart was missing. It became a function of its own, which goes around any loop.
+A `gen_server` is three things in one: a loop, a protocol, and a process that can be restarted. Each is useful without the others. A process that only collects events is a loop that answers nobody, and a process need not be a server to be restarted. So we kept the three apart, and a server is what you get when you put them together.
 
-The compiler can check each of these. An Ernest process has one type of message. A program that sends it anything else is refused, and the type of each answer is known.
+The compiler then checks a server as it checks any other code. An Ernest process has one type of message. Ernest code that sends it anything else does not compile, and the type of each answer is known.
 
 ## How
 
@@ -58,7 +58,9 @@ export fn main() : Unit = {
 }
 ```
 
-On standard output it prints
+`=amount` is short for `amount = amount`. `Address.call` waits at most 1000 ms for the answer, and gives `Some` of it, or `None`.
+
+On standard output the program prints
 
 ```text
 Some(2)
@@ -72,28 +74,28 @@ The second call gets no answer, since the counter faulted. It [ends as soon as t
 
 The state is the argument to `count`. A tail call changes it. A state machine has a function for each state, each with its own `receive`.
 
-The protocol is the type `CounterMsg`. `receiving CounterMsg` says that the mailbox takes those messages and no others. The request carries a `Reply(Int)`, so the type of the answer is checked too. `=amount` is short for `amount = amount`.
+The protocol is the type `CounterMsg`. `receiving CounterMsg` says that the mailbox takes those messages and no others. The request carries a `Reply(Int)`, so the type of the answer is checked too.
 
-The name is the top-level `let`, which is [evaluated before `main`](../report/language.md#85-initialization). Nothing is registered. A program that needs a counter for each customer has a process that keeps their addresses in a map.
+The name is the top-level `let`, which is [evaluated before `main`](../report/language.md#85-initialization). Nothing is registered, unless the service is offered to other nodes, which find it by a name. A program that needs a counter for each customer has a process that keeps their addresses in a map.
 
 ### When one server faults
 
-`restarting(limit, f)` runs `f`, and runs it again when it faults, here at most three times in five seconds. At the next fault the process dies, and each later call to it answers `None` at once.
+`restarting(limit, f)` gives a function that runs `f`, and runs it again when it faults, here at most three times in five seconds. At the next fault the process dies, and each later call to it answers `None` at once.
 
-An [OTP supervisor](https://www.erlang.org/doc/system/sup_princ.html) starts a new process in place of the dead one, and a client finds it by its registered name. In Ernest the same process runs the function again, so every address that a client holds still works.
+An [OTP supervisor](https://www.erlang.org/doc/system/sup_princ.html) starts a new process in place of the dead one, and a client finds it by its registered name. In Ernest the same process runs the function again, so every address that a client holds still works. Nobody knows who holds one, so nobody could be told of a new one.
 
 [A restart](../report/language.md#69-death) clears most of what the old run had.
 
-- **Gone:** the state, the mailbox and the message in hand. Calls that wait for an answer end. Alarms, which are timers, are canceled, and so are monitors. Files, sockets, listeners and external programs that the old run opened are closed, and the helpers it started with `Process.spawnOwned` are killed.
+- **Gone:** the state, the mailbox and the message in hand. Calls that wait for its answer end. Its alarms, which are timers, are canceled, and so are the monitors it set. Files, sockets, listeners and external programs that the old run opened are closed, and the helpers it started with `Process.spawnOwned` are killed.
 - **Kept:** the address, the processes started with plain `spawn`, what was written to an ETS table, and what foreign code left on the process, such as an entry in its process dictionary. A message still on its way can reach the new run.
 
 `None` says only that no answer came. The server may have made a payment before it faulted, and a client that tries again must allow for that. `Address.callForever` makes the caller fault instead, with the server's cause.
 
-Ernest has no `link` and no `trap_exit`. A process ends with another only where that one owns it, as a helper started with `Process.spawnOwned` ends with the process that started it. A `monitor` reports that a process has ended, and [`monitorRestarts`](../report/language.md#69-death) reports its restarts too.
+Ernest has no `link` and no `trap_exit`. A helper started with `Process.spawnOwned` ends with the process that started it, and a supervisor's children end with the supervisor. Otherwise the death of one process ends no other, until `main` returns and the program ends. A `monitor` reports that a process has ended, as a message of the watcher's own type, and [`monitorRestarts`](../report/language.md#69-death) reports its restarts too.
 
 ### When several must restart together
 
-The [`Supervisor`](../report/library.md#appendix-e22-supervisorern-namespace-supervisor) module restarts a group of processes together. It is [written in Ernest](https://github.com/ernest-language/ernest/blob/v1.0.1/src/stdlib/supervisor.ern). Here are the bindings of [a program with two counters](../guide/language.md#66-a-supervisor).
+The [`Supervisor`](../report/library.md#appendix-e22-supervisorern-namespace-supervisor) module restarts a group of processes together. It is [written in Ernest](https://github.com/ernest-language/ernest/blob/v1.0.1/src/stdlib/supervisor.ern), on top of five functions of the runtime. Here are the bindings of [a program with two counters](../guide/language.md#66-a-supervisor).
 
 ```ernest
 let group : Address(Supervisor.GroupMsg) =
@@ -104,7 +106,7 @@ let visits : Address(CounterMsg) = spawn(Supervisor.child(group, fn() = count(0)
 let sales : Address(CounterMsg) = spawn(Supervisor.child(group, fn() = count(0)))
 ```
 
-The strategies are OTP's.
+The strategies are three of OTP's four.
 
 | Strategy | If `visits` faults | If `sales` faults |
 |---|---|---|
@@ -114,7 +116,7 @@ The strategies are OTP's.
 
 `RestForOne` goes by the order in which the children were spawned, and `visits` was spawned first.
 
-A child that returns or is killed leaves the group and is not restarted. This is not OTP's `transient`, whose child is restarted when it is killed.
+A child that returns or is killed leaves the group and is not restarted.
 
 The limit is the group's. When its children fault more often than that, the supervisor faults. If it is itself a child of another group, it restarts, and so do its children. If not, its children are killed.
 
@@ -142,7 +144,7 @@ The Erlang modules are built with their own tools. `ern run --libs-dir` [puts th
 
 **A known shape.** An Erlang programmer can open any `gen_server` and know where to look for its start, its calls and its casts. An Ernest programmer has to read the protocol and follow the loop.
 
-**`sys`.** Nothing in Ernest suspends a server, shows its state or traces its callbacks. An operator can [attach a shell](../guide/deployment.md#5-looking-in) and list the processes with `:processes`.
+**`sys`.** Nothing in Ernest suspends a server, shows its state or traces its messages. An operator can [attach a shell](../guide/deployment.md#5-looking-in) and list the processes with `:processes`.
 
 **`code_change`.** A server takes new code as a message, as in [the upgrade example](https://github.com/ernest-language/ernest/blob/v1.0.1/examples/upgrade/v1/counter.ern#L35-L46). The process decides when to change and which state to carry over. But [its next restart](../report/language.md#69-death) runs the function it was started with, so the new loop is lost there.
 
@@ -156,12 +158,12 @@ The Erlang modules are built with their own tools. `ern run --libs-dir` [puts th
 
 ## With a `gen_server` instead
 
-Ernest could have had a `gen_server` of its own.
+Ernest could have built its servers on OTP's `gen_server`. They would have had `sys` and `code_change`, and decades of use behind them. This is what it would have cost.
 
 **There would be more to learn.** A `gen_server` has its callbacks, and each has its own return values. They would come on top of functions, messages and `receive`, and there would be two ways to write the same server.
 
-**The types would be weaker.** A `gen_server` takes any term, and a wrong one is found when it arrives.
+**The types would be weaker.** A `gen_server` takes any term, and a wrong one is found when it arrives. Types can be laid over it, but that layer would have to be learned too.
 
-**Fewer processes could be restarted.** In OTP the restart belongs to the supervisor, and it asks for a child that is started in a certain way.
+**Addresses would die.** OTP's supervisor starts a new process after a fault, and every copy of the old address would name a dead one.
 
-**The runtime would see less.** An Ernest program in which every process waits, and nothing can wake any of them, [ends with a fault](../report/language.md#86-program-termination) that says so. To find that out, the runtime [records what each process waits for](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L4719-L4752) before the wait begins. The wait of a `gen_server` is inside OTP's loop, where we cannot do that. This is also why the runtime, which is written in Erlang, has no `gen_server` of its own.
+**The runtime would see less.** When every process of a program waits, and nothing can wake any of them, the program [ends with a fault](../report/language.md#86-program-termination) that says so. This is for a program run by itself. A node started with `--config-dir` is not checked. The runtime can tell because [every such wait is in Ernest's own code](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L4493-L4552). A process that waits in the loop of a `gen_server` is in OTP's, and has to be taken for one that may still be woken. The processes of the runtime itself are plain loops for the same reason.
