@@ -6,6 +6,10 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 What changed:
 
+### The language
+
+- What a restart in place leaves of what foreign code did to the process, its dictionary, flags, links and monitors, said where it was silent. Nothing behaves otherwise than in 1.0.1: §6.9.
+
 ### The nodes and the installation
 
 - A node starting where Erlang/OTP finds no `libsctp` and prints a warning first, as in an image of Debian made without the packages that others recommend. `ern run`, `ern test` and `ern shell` with `--config-dir` ended in `the host's distribution was not started`: §12.5.

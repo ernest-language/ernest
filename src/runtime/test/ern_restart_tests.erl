@@ -304,6 +304,70 @@ restart_empties_the_mailbox_test() ->
         "}\n"),
     ?assertEqual(<<"None\n0\n">>, Output).
 
+%% report §6.9, §8.4: what foreign code did to the process itself lives on
+%% across a restart: an entry in the process's dictionary, a flag, a link
+%% and a monitor, each made by a host function the program declares. Each
+%% run first reads which of the four stand, then makes them, and answers
+%% what it read: the first run found none and the second all four. The
+%% second is asked once main is told Restarted. A regression test, written
+%% after the code
+restart_keeps_what_foreign_code_did_test() ->
+    {ok, Output} = ern_program:run(
+        "type Msg = Look(Reply(Found)) | Crash\n"
+        "type MainMsg = Told(Down)\n"
+        "type Found = Found(entry : Bool, flag : Bool, link : Bool, monitor : Bool)\n"
+        "foreign fn put(key : Foreign.Term, value : Bool) : Foreign.Term = \"erlang:put/2\"\n"
+        "foreign fn get(key : Foreign.Term) : Foreign.Term = \"erlang:get/1\"\n"
+        "foreign fn setFlag(flag : Foreign.Term, value : Bool) : Bool ="
+        " \"erlang:process_flag/2\"\n"
+        "foreign fn link(other : Process) : Bool = \"erlang:link/1\"\n"
+        "foreign fn hostMonitor(kind : Foreign.Term, other : Process) : Foreign.Term ="
+        " \"erlang:monitor/2\"\n"
+        "foreign fn flagOf(process : Process, item : Foreign.Term) : #(Foreign.Term, Bool) ="
+        " \"erlang:process_info/2\"\n"
+        "foreign fn linksOf(process : Process, item : Foreign.Term) :"
+        " #(Foreign.Term, List(Process)) = \"erlang:process_info/2\"\n"
+        "foreign fn monitorsOf(process : Process, item : Foreign.Term) :"
+        " #(Foreign.Term, List(#(Foreign.Term, Process))) = \"erlang:process_info/2\"\n"
+        "fn found(me : Process, other : Process) : Found = {\n"
+        "    let #(_, flag) = flagOf(me, Foreign.atom(\"trap_exit\"));\n"
+        "    let #(_, links) = linksOf(me, Foreign.atom(\"links\"));\n"
+        "    let #(_, monitors) = monitorsOf(me, Foreign.atom(\"monitors\"));\n"
+        "    Found(entry = Foreign.toBool(get(Foreign.atom(\"entry\"))) == Some(true),\n"
+        "          =flag,\n"
+        "          link = List.contains(links, other),\n"
+        "          monitor = List.any(monitors, fn(#(_, process)) = process == other))\n"
+        "}\n"
+        "fn leave(other : Process) : Unit = {\n"
+        "    let _ = put(Foreign.atom(\"entry\"), true);\n"
+        "    let _ = setFlag(Foreign.atom(\"trap_exit\"), true);\n"
+        "    let _ = link(other);\n"
+        "    let _ = hostMonitor(Foreign.atom(\"process\"), other);\n"
+        "    Unit\n"
+        "}\n"
+        "fn run(other : Process) : Unit receiving Msg = {\n"
+        "    let atStart = found(Process.fromAddress(self()), other);\n"
+        "    leave(other);\n"
+        "    loop(atStart)\n"
+        "}\n"
+        "fn loop(atStart : Found) : Unit receiving Msg =\n"
+        "    receive {\n"
+        "        Look(reply) -> { answer(reply, atStart); loop(atStart) }\n"
+        "      | Crash -> fault(\"crash\")\n"
+        "    }\n"
+        "export fn main() : Unit receiving MainMsg = {\n"
+        "    let other = spawn(fn() : Unit receiving Int = receive { _ -> Unit });\n"
+        "    let s = spawn(restarting(Unlimited, fn() = run(Process.fromAddress(other))));\n"
+        "    monitorRestarts(Process.fromAddress(s), Told);\n"
+        "    Io.println(Io.show(Address.callForever(s, Look)));\n"
+        "    send(s, Crash);\n"
+        "    receive { Told(_) -> Unit };\n"
+        "    Io.println(Io.show(Address.callForever(s, Look)))\n"
+        "}\n"),
+    ?assertEqual(<<"M.Found(entry = false, flag = false, link = false, monitor = false)\n"
+                   "M.Found(entry = true, flag = true, link = true, monitor = true)\n">>,
+                 Output).
+
 %% report §6.9, Appendix E.15, E.21: a restart cancels the process's alarm,
 %% its monitor and its subscription to faults, so the new run hears nothing
 %% of what the old one asked for. A regression test: the alarm, the Down

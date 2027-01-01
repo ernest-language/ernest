@@ -90,3 +90,5 @@ ernest-lang.org shows 1.0.1's site and runs 1.0.1 in the visitor's shell, its se
   OTP 29 Comes From*). The instructions for macOS wait for the user's trial on a Mac.
 - **469. A host that prints a warning as it starts** no longer stops `make`, nor a node. Built (the
   log's *A Host That Prints a Warning as It Starts*).
+- **471. What foreign code leaves on a process at a restart**, said in §6.9. Built (the log's *What
+  Foreign Code Leaves on a Process*).
