@@ -2,32 +2,28 @@
 
 *Ernest technical note 3 · Ernest 1.0.1*
 
-When an Ernest process faults under [`restarting`](../report/language.md#69-death), the same process runs its function again. It keeps its address, so every client that holds the address can go on using it. An Erlang supervisor starts a new process instead, and a client finds that one by a registered name.
+When an Ernest process faults, the same process can start over, at the same address. An Erlang supervisor starts a new process instead, and a client finds that one by a registered name. [Technical note 2](02-why-ernest-has-no-gen-server.md) shows how such a server is written.
 
-We do it this way because nobody knows who holds an address, so nobody could be told of a new one.
+## What
 
-It has a price. A new process starts clean, and ours must be made clean. This note says why we chose so, how a restart cleans the process, what a client may rely on afterwards, and what it costs. [Technical note 2](02-why-ernest-has-no-gen-server.md) shows the server itself.
-
-## Why the address must hold
-
-An address is a value. This one is `s`.
+[`restarting`](../report/language.md#69-death) runs a function, and runs it again in the same process when it faults. Here it is `count(0)`, at most three times in a minute. The process has the address `s`.
 
 ```ernest
 let limit = RestartLimit(restarts = 3, within = 60000);
 let s = spawn(restarting(limit, fn() = count(0)));
 ```
 
-A client can put `s` in a map or send it to a process on another node, which can pass it on. The runtime keeps no list of the copies. If a new process took over, every copy would name a dead one.
+Every client that holds `s` can go on using it.
 
-There were three other ways.
+## Why
 
-- **A name to look up**, as [in Erlang](https://www.erlang.org/doc/system/ref_man_processes.html#registered-processes). It costs a look-up at every send, and after a death there is a moment when the name has no process. A client that kept the pid is not helped.
-- **A process that forwards** to the current counter. Every message makes an extra hop.
-- **A new process behind the old address**, found by the runtime. That too is a look-up at every send. And a client told that the process had died could not know whether its address was dead.
+Nobody knows who holds an address, so nobody could be told of a new one. An address is a value. A client can put `s` in a map or send it to a process on another node, which can pass it on. The runtime keeps no list of the copies. If a new process took over, every copy would name a dead one.
 
-Each of them would have given us a clean process for free. We clean the old one instead. In return an address names its process directly, and lasts as long as the process does.
+## How
 
-## How a restart cleans the process
+A new process starts clean, and ours must be made clean.
+
+### How a restart cleans the process
 
 The [runtime](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L7441-L7528) does five things, in this order.
 
@@ -43,7 +39,7 @@ The [runtime](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/
 
 Ernest had both wrong at first. It kept the mailbox, and later it told the watchers too early. A test now holds each: [the mailbox](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L266-L305) and [the order](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L193-L231).
 
-## What a client may rely on
+### What a client may rely on
 
 **The address lasts as long as the process.** It works after every restart, on other nodes too, and a service that is offered to other nodes stays offered. A lost connection does not end it: if the process is still alive when the nodes connect again, the address works again. Only the monitors end with the connection, and the client sets them up anew.
 
@@ -71,4 +67,12 @@ let known = Map.map(known, fn(key, held) = Option.withDefault(stockOf(key), held
 
 **A watcher can hold up a restart.** Each watcher supplies a function that turns the notice into a message of its own type. The restart waits until that function has returned for every watcher, [on other nodes too](../report/language.md#87-nodes). One that never returns holds up the restart. Across nodes, losing the connection ends the wait.
 
-**The address dies with the process.** The process ends when its function returns, when it is killed, when its node ends, and when it faults more often than its limit allows, here a fourth time within a minute. Every copy of `s` then names a dead process, and a new counter offered under the same name does not change that. A client that must outlive a service can hold the address of a [`Proxy`](../report/library.md#appendix-g7-libsproxy-namespace-proxy) instead. It is a process that forwards, as in the list above, and it finds the service again. Only the clients that need it pay for the extra hop.
+**The address dies with the process.** The process ends when its function returns, when it is killed, when its node ends, and when it faults more often than its limit allows, here a fourth time within a minute. Every copy of `s` then names a dead process, and a new counter offered under the same name does not change that. A client that must outlive a service can hold the address of a [`Proxy`](../report/library.md#appendix-g7-libsproxy-namespace-proxy) instead. It is a process that forwards each message, and it finds the service again. Only the clients that need it pay for the extra hop.
+
+## Without it
+
+A restart would start a new process, which is clean from the beginning. Its clients would have to find it in one of three ways.
+
+- **A name to look up**, as [in Erlang](https://www.erlang.org/doc/system/ref_man_processes.html#registered-processes). It costs a look-up at every send, and after a death there is a moment when the name has no process. A client that kept the pid is not helped.
+- **A process that forwards** to the new one. Every message makes an extra hop.
+- **The old address, which the runtime leads to the new process.** That too is a look-up at every send. And a client told that the process had died could not know whether its address was dead.
