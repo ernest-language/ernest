@@ -22,7 +22,7 @@ A client can put `s` in a map or send it to a process on another node, which can
 There were three other ways.
 
 - **A name to look up**, as [in Erlang](https://www.erlang.org/doc/system/ref_man_processes.html#registered-processes). It costs a look-up at every send, and after a death there is a moment when the name has no process. A client that kept the pid is not helped.
-- **[A process that forwards](../docs/log/2026-09-27.md#a-sibling-restarts-at-its-next-wait-2026-09-27)** to the current counter. Every message makes an extra hop.
+- **A process that forwards** to the current counter. Every message makes an extra hop.
 - **A new process behind the old address**, found by the runtime. A client could then be told that the process had died, and still get an answer from its address.
 
 With the same process, an address and a monitor always speak of the same thing.
@@ -41,7 +41,7 @@ The [runtime](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/
 
 **Why tell the watchers last?** A watcher may send a request as soon as it hears of the restart. If the mailbox were emptied after that, the request would be thrown away. If the calls were ended after that, the watcher's own call would end.
 
-Ernest had both wrong at first. It [kept the mailbox](../docs/log/2026-09-30.md#a-restart-begins-afresh-2026-09-30), and later it [told the watchers too early](../docs/log/2026-10-24.md#a-restart-empties-before-it-tells-2026-10-24). A test now holds each: [the mailbox](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L266-L305) and [the order](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L193-L231).
+Ernest had both wrong at first. It kept the mailbox, and later it told the watchers too early. A test now holds each: [the mailbox](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L266-L305) and [the order](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L193-L231).
 
 ## What a restart leaves
 

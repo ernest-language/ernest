@@ -2,9 +2,9 @@
 
 *Ernest technical note 1 · Ernest 1.0.1*
 
-We [chose OTP 29](../docs/log/2026-09-20.md#otp-29-and-why-the-terminal-stays-ours-2026-09-20) before we needed it. Ernest was new, so there was no one running it on an older release.
+We chose OTP 29 before we needed it. Ernest was new, so there was no one running it on an older release.
 
-Now we do need it. A supervisor asks a child to restart [by a priority message](../docs/log/2026-09-27.md#a-sibling-restarts-at-its-next-wait-2026-09-27), which OTP 28 introduced. And `Char` calls a function that only OTP 29 has.
+Now we do need it. A supervisor asks a child to restart by a priority message, which OTP 28 introduced. And `Char` calls a function that only OTP 29 has.
 
 This note goes through what Ernest uses of the newer OTP releases, why, and what the alternative was. The most important comes first.
 

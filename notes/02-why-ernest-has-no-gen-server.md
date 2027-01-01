@@ -104,7 +104,7 @@ The strategies are OTP's.
 
 Every child is what OTP calls `transient`: one that returns or is killed leaves the group and is not restarted. The limit is the group's. When its children fault more often than that, the supervisor faults, and the children are killed unless a group above restarts it.
 
-The program calls `spawn` itself, since a fault report names [the place of the `spawn`](../docs/log/2026-09-27.md#the-supervisors-shape-2026-09-27). If the library spawned the children, every report would name the library.
+The program calls `spawn` itself, since a fault report names the place of the `spawn`. If the library spawned the children, every report would name the library.
 
 When `visits` faults under `OneForAll`, `sales` is asked to restart. It does so the next time it waits, in a `receive`, a `Clock.sleep` or a call. `visits` does not run again until `sales` has restarted or ended. [Technical note 1](01-why-ernest-requires-otp-29.md#a-restart-at-the-head-of-the-queue) says how the request gets past a full mailbox.
 
