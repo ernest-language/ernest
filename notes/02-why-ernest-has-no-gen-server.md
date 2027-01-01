@@ -2,7 +2,7 @@
 
 *Ernest technical note 2 · Ernest 1.0.1*
 
-`gen_server` gives an Erlang programmer a loop, a call that waits for its answer, and a place under a supervisor. Ernest has each of these separately, and the compiler checks every message that Ernest code sends. So it has no `gen_server`.
+A `gen_server` takes care of what is hard in an Erlang server, so that the programmer need not. In Ernest the language and the runtime take care of it, for every process. So little is left for a `gen_server` to do, and Ernest has none.
 
 You can still [call one](#calling-a-gen_server-from-ernest) that you already have.
 
@@ -15,23 +15,78 @@ This is what stands in the place of each part of OTP.
 | the loop of a `gen_server` or a `gen_statem` | a function that receives a message and calls itself |
 | `gen_server:call` | `Address.call` |
 | a registered name | a top-level `let` |
+| `handle_info` for a message nobody expected | Ernest code that sends one does not compile |
+| a crash report | the runtime writes one for every process that faults |
 | a supervisor with one child | `restarting` |
 | a supervisor with several children | the `Supervisor` module |
 | `code_change` | a message that carries the new loop |
+| `sys` | nothing |
 
 ## Why
 
-A `gen_server` is three things in one: a loop, a protocol, and a process that can be restarted. Each is useful without the others. A process that only collects events is a loop that answers nobody, and a process need not be a server to be restarted. So we kept the three apart, and a server is what you get when you put them together.
+### What a `gen_server` is for
 
-Ernest could have built its servers on OTP's `gen_server`. They would have had `sys` and `code_change`, and decades of use behind them. But it would have cost us four things.
+A `gen_server` divides a server in two. The generic part is difficult, and is written once by those who know how. The other part is the callback module, which anyone can write. Joe Armstrong's [thesis](https://erlang.org/download/armstrong_thesis_2003.pdf) gives the reason. The generic part should hide concurrency and the handling of faults, and the rest should be "only sequential code with well-defined types".
 
-**There would be more to learn.** A `gen_server` has its callbacks, and each has its own return values. They would come on top of functions, messages and `receive`, and there would be two ways to write the same server.
+We think that is right. But in Ernest the difficult part lies beneath every process, as the table shows, and not in a module that a process has to be written for. This is what is left of a `gen_server` when it is written in Ernest.
 
-**The types would be weaker.** A `gen_server` takes any term, and a wrong one is found when it arrives. An Ernest process has one type of message. Ernest code that sends it anything else does not compile, and the type of each answer is known. Types can be laid over a `gen_server`, but that layer would have to be learned too.
+```ernest
+fn serve(state : s, step : (m, s) -> s) : Unit receiving m =
+    receive {
+        message -> serve(step(message, state), step)
+    }
+```
 
-**Addresses would die.** OTP's supervisor starts a new process after a fault, and every copy of the old address would name a dead one.
+`step` is the callback. It takes a message and the state, and gives the new state. This works, and the compiler checks the messages. But it saves the programmer only a `receive`, and it takes something away.
 
-**The runtime would see less.** When every process of a program waits, and nothing can wake any of them, the program [ends with a fault](../report/language.md#86-program-termination) that says so. This is for a program run by itself. One that is started as a node among others is not checked. The runtime can tell because [every such wait is in Ernest's own code](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L4493-L4552). A process that waits in the loop of a `gen_server` is in OTP's, and has to be taken for one that may still be woken. The processes of the runtime itself are plain loops for the same reason.
+### The loop is worth keeping
+
+What it takes away is the `receive` itself. A callback is given each message as it comes, and has to do something with it there and then.
+
+Take a fork on a table, which one philosopher can hold at a time. In Ernest it is two functions, one for each state.
+
+```ernest
+type ForkMsg = PickUp(Reply(Unit)) | PutDown
+
+fn lying() : Unit receiving ForkMsg =
+    receive {
+        PickUp(reply) -> {
+            answer(reply, Unit);
+            held()
+        }
+    }
+
+fn held() : Unit receiving ForkMsg =
+    receive {
+        PutDown -> lying()
+    }
+```
+
+`held` does not mention `PickUp`. A philosopher who asks for a fork that is held waits, and the request stays in the mailbox until the fork is put down. A `gen_server` has to take the request at once, so it needs a queue of its own.
+
+```erlang
+handle_call(pick_up, _From, free) ->
+    {reply, ok, {held, queue:new()}};
+handle_call(pick_up, From, {held, Waiting}) ->
+    {noreply, {held, queue:in(From, Waiting)}}.
+
+handle_cast(put_down, {held, Waiting}) ->
+    case queue:out(Waiting) of
+        {{value, From}, Rest} ->
+            gen_server:reply(From, ok),
+            {noreply, {held, Rest}};
+        {empty, _} ->
+            {noreply, free}
+    end.
+```
+
+The mailbox was a queue already. With more states and more messages the difference grows. Ulf Wiger [wrote the control of a telephone both ways](https://qconlondon.com/london-2010/qconlondon.com/dl/qcon-london-2010/slides/UlfWiger_DeathByAccidentalComplexity.pdf) in 2010. Without selective receive, it needed a table of what to do with every event in every state. OTP's answer is `gen_statem`, where a callback can [postpone](https://www.erlang.org/doc/system/statem.html#postponing-events) an event.
+
+### Two reasons of Ernest's own
+
+**Each request has its own type of answer.** `handle_call` returns the answer. In Ernest a function has one type of result, but one request may be answered with a number and another with a text. So the request carries a `Reply` of its own type, and the server answers through that. This is why `serve` above says nothing of calls.
+
+**The runtime sees every wait.** When every process of a program waits, and nothing can wake any of them, the program [ends with a fault](../report/language.md#86-program-termination) that says so. The runtime can tell because [every such wait is in Ernest's own code](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L4493-L4552). A process that waits in OTP's loop has to be taken for one that may still be woken. So the runtime's own processes are plain loops too. A node that is started to talk with others is not checked in this way.
 
 ## How
 
@@ -151,6 +206,8 @@ The Erlang modules are built with their own tools. `ern run --libs-dir` [puts th
 ## What it costs
 
 **A known shape.** An Erlang programmer can open any `gen_server` and know where to look for its start, its calls and its casts. An Ernest programmer has to read the protocol and follow the loop.
+
+**An answer that is hard to forget.** `handle_call` returns the answer, as a rule. An Ernest server has to call `answer`. If it forgets, the compiler says nothing, and the client gets `None` when its time runs out.
 
 **`sys`.** Nothing in Ernest suspends a server, shows its state or traces its messages. An operator can [attach a shell](../guide/deployment.md#5-looking-in) and list the processes with `:processes`.
 
