@@ -67,7 +67,7 @@ Ernest [answers `true`](../report/library.md#appendix-e6-charern-namespace-char)
 
 We used to ask the regular expression engine whether a character was a letter. For operations on strings, we used Erlang's `string` module. The two read different Unicode tables, and the engine's were older.
 
-They agreed about Å. When we [checked every Unicode code point](../docs/log/2026-09-30.md#char-reads-the-hosts-tables-2026-09-30), we found 4,644 letters that Erlang's tables knew about and the regular expression engine's tables did not. The letters had been added in Unicode 17.
+They agreed about Å. When we checked every Unicode code point, we found 4,644 letters that Erlang's tables knew about and the regular expression engine's tables did not. The letters had been added in Unicode 17.
 
 [`ern_char`](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_char.erl#L1-L38) now handles the easy ASCII cases directly. For Å it calls `unicode_util:category/1` and gets `{letter, uppercase}`. `Char` and `String` now use the same tables. On the machine we used, testing one character took 0.6 to 3 microseconds with a compiled regular expression and 1 to 30 nanoseconds with the tables.
 
@@ -99,9 +99,9 @@ Retiring the return address cannot undo anything the server has already done.
 
 OTP 21.2 introduced `persistent_term`, `atomics` and `counters`. Ernest uses the first two.
 
-[`persistent_term`](https://www.erlang.org/doc/apps/erts/persistent_term.html) makes a value cheap to read from many processes without copying it to each reader's heap. Replacing or erasing a complex value can make every process on the node look for references to the old one. That is a poor bargain for a value that changes on every request. The shell used to keep its session there and replaced it at every input. With 100,000 processes alive, [each replacement took 99 ms of CPU](../docs/log/2026-10-03.md#the-hardening-built-2026-10-03). The session is now a row in an ETS table.
+[`persistent_term`](https://www.erlang.org/doc/apps/erts/persistent_term.html) makes a value cheap to read from many processes without copying it to each reader's heap. Replacing or erasing a complex value can make every process on the node look for references to the old one. That is a poor bargain for a value that changes on every request. The shell used to keep its session there and replaced it at every input. We measured it with a session of 5,600 words. With 100,000 processes alive, each replacement took 99 ms of CPU. The session is now a row in an ETS table, and writing the row took 0.07 ms.
 
-The alternative was an ETS table for everything. A table copies the value to the reader at every read, which [took 13 ms for a list of a million elements](../docs/log/2026-10-03.md#the-hardening-built-2026-10-03).
+The alternative was an ETS table for everything. A table copies the value to the reader at every read, which took 13 ms for a list of a million elements.
 
 Compiled Ernest code uses persistent terms too. The value of the shell's last input, `it`, has a [generated getter](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/emitter/ern_emitter.erl#L264-L276), and [initializers](https://github.com/ernest-language/ernest/blob/v1.0.1/src/toolchain/emitter/ern_emitter.erl#L880-L910) store top-level values.
 
