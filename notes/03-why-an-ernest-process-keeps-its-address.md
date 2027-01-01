@@ -19,6 +19,14 @@ Every client that holds `s` can go on using it.
 
 Nobody knows who holds an address, so nobody could be told of a new one. An address is a value. A client can put `s` in a map or send it to a process on another node, which can pass it on. The runtime keeps no list of the copies. If a new process took over, every copy would name a dead one.
 
+A new process would be clean from the beginning. But its clients would have to find it, in one of three ways.
+
+- **A name to look up**, as [in Erlang](https://www.erlang.org/doc/system/ref_man_processes.html#registered-processes). The look-up is cheap: on our machine a send took 190 ns by name and 120 ns by pid. But after a death there is a moment when the name has no process, and a client that kept the pid is not helped.
+- **A process that forwards** to the new one. Every message makes an extra hop.
+- **The old address, which the runtime leads to the new process.** Every send would need one more look-up. And a monitor would report a death, though the address still worked.
+
+Ernest has the first two already, for a process that has died. If a restart started a new process, every fault would need one of them.
+
 ## How
 
 A new process starts clean, and ours must be made clean.
@@ -68,11 +76,3 @@ let known = Map.map(known, fn(key, held) = Option.withDefault(stockOf(key), held
 **A watcher can hold up a restart.** Each watcher supplies a function that turns the notice into a message of its own type. The restart waits until that function has returned for every watcher, [on other nodes too](../report/language.md#87-nodes). One that never returns holds up the restart, and no time limit ends the wait. So the function should make the message and do nothing else. Across nodes, losing the connection ends the wait.
 
 **The address dies with the process.** The process ends when its function returns, when it is killed, when its node ends, and when it faults more often than its limit allows, here a fourth time within a minute. Every copy of `s` then names a dead process, and a new counter offered under the same name does not change that. A client that must outlive a service can hold the address of a [`Proxy`](../report/library.md#appendix-g7-libsproxy-namespace-proxy) instead. It is a process that forwards each message, and it finds the service again. Only the clients that need it pay for the extra hop.
-
-## Without it
-
-A restart would start a new process, which is clean from the beginning. Its clients would have to find it in one of three ways. Ernest has the first two already, for a process that has died. Without a restart in place, every fault would need one of them.
-
-- **A name to look up**, as [in Erlang](https://www.erlang.org/doc/system/ref_man_processes.html#registered-processes). The look-up is cheap: on our machine a send took 190 ns by name and 120 ns by pid. But after a death there is a moment when the name has no process, and a client that kept the pid is not helped.
-- **A process that forwards** to the new one. Every message makes an extra hop.
-- **The old address, which the runtime leads to the new process.** Every send would need one more look-up. And a monitor would report a death, though the address still worked.

@@ -23,7 +23,15 @@ This is what stands in the place of each part of OTP.
 
 A `gen_server` is three things in one: a loop, a protocol, and a process that can be restarted. Each is useful without the others. A process that only collects events is a loop that answers nobody, and a process need not be a server to be restarted. So we kept the three apart, and a server is what you get when you put them together.
 
-The compiler then checks a server as it checks any other code. An Ernest process has one type of message. Ernest code that sends it anything else does not compile, and the type of each answer is known.
+Ernest could have built its servers on OTP's `gen_server`. They would have had `sys` and `code_change`, and decades of use behind them. But it would have cost us four things.
+
+**There would be more to learn.** A `gen_server` has its callbacks, and each has its own return values. They would come on top of functions, messages and `receive`, and there would be two ways to write the same server.
+
+**The types would be weaker.** A `gen_server` takes any term, and a wrong one is found when it arrives. An Ernest process has one type of message. Ernest code that sends it anything else does not compile, and the type of each answer is known. Types can be laid over a `gen_server`, but that layer would have to be learned too.
+
+**Addresses would die.** OTP's supervisor starts a new process after a fault, and every copy of the old address would name a dead one.
+
+**The runtime would see less.** When every process of a program waits, and nothing can wake any of them, the program [ends with a fault](../report/language.md#86-program-termination) that says so. This is for a program run by itself. One that is started as a node among others is not checked. The runtime can tell because [every such wait is in Ernest's own code](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L4493-L4552). A process that waits in the loop of a `gen_server` is in OTP's, and has to be taken for one that may still be woken. The processes of the runtime itself are plain loops for the same reason.
 
 ## How
 
@@ -155,15 +163,3 @@ The Erlang modules are built with their own tools. `ern run --libs-dir` [puts th
 **A last word.** When a group stops, its children are killed, not asked to stop. A `gen_server` that traps exits can save what it holds in `terminate`. An Ernest child must be asked to save it before the group is stopped.
 
 **Age.** OTP's supervisors have run in production for decades. Ours are three months old.
-
-## With a `gen_server` instead
-
-Ernest could have built its servers on OTP's `gen_server`. They would have had `sys` and `code_change`, and decades of use behind them. This is what it would have cost.
-
-**There would be more to learn.** A `gen_server` has its callbacks, and each has its own return values. They would come on top of functions, messages and `receive`, and there would be two ways to write the same server.
-
-**The types would be weaker.** A `gen_server` takes any term, and a wrong one is found when it arrives. Types can be laid over it, but that layer would have to be learned too.
-
-**Addresses would die.** OTP's supervisor starts a new process after a fault, and every copy of the old address would name a dead one.
-
-**The runtime would see less.** When every process of a program waits, and nothing can wake any of them, the program [ends with a fault](../report/language.md#86-program-termination) that says so. This is for a program run by itself. A node started with `--config-dir` is not checked. The runtime can tell because [every such wait is in Ernest's own code](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L4493-L4552). A process that waits in the loop of a `gen_server` is in OTP's, and has to be taken for one that may still be woken. The processes of the runtime itself are plain loops for the same reason.
