@@ -2,7 +2,13 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
-## 1.1.0, unreleased
+## 1.0.2, unreleased
+
+Ernest 1.0.2 is a patch of 1.0.1. It builds and runs where Erlang/OTP prints a warning as it starts, as in an image of Debian made without the packages that others recommend. The documents say where Erlang/OTP 29 comes from, and why Ernest requires it. The language is 1.0's, and so is the type of each function the library exports.
+
+A program written for 1.0.1 is built again, since `ern run`, `ern test` and `Code.load` refuse a compiled form another build of `ern` wrote. Its source needs no change. `make install` keeps the installed packages, and `ern install` builds them again. A node of 1.0.2 connects with one of 1.0.1 and with one of 1.0.0, as patches of one minor do: §8.7.
+
+The report of this release is what holds. What changed in it since 1.0.1 is its diff, `git diff v1.0.1 v1.0.2 -- report/`.
 
 What changed:
 
@@ -12,7 +18,7 @@ What changed:
 
 ### The nodes and the installation
 
-- A node starting where Erlang/OTP finds no `libsctp` and prints a warning first, as in an image of Debian made without the packages that others recommend. `ern run`, `ern test` and `ern shell` with `--config-dir` ended in `the host's distribution was not started`: §12.5.
+- A node starting where Erlang/OTP finds no `libsctp` and prints a warning first. `ern run`, `ern test` and `ern shell` with `--config-dir` ended in `the host's distribution was not started`: §12.5.
 - `make` finding the headers of such an Erlang/OTP. It said that there is no `erl_nif.h`: `README.md`.
 
 ### The documents

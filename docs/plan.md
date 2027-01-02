@@ -41,12 +41,11 @@ ernest-lang.org shows 1.0.1's site and runs 1.0.1 in the visitor's shell, its se
 
 ## Milestone 1.0.2 (where OTP 29 comes from, and why Ernest requires it)
 
-The release waits for item 468's macOS, and the site is built from it. `VERSION` and `CHANGES.md`
-name 1.1.0 until the release's own commit.
+The release waits for its review and the user's word, and the site is built from it. macOS is item
+473, of the next release.
 
 - **468. Where OTP 29 comes from**, in the README: the systems that have it as a package, and the
   source for every other. Built (the log's *Where OTP 29 Comes From* and *OTP 29 from Its Source*).
-  The instructions for macOS wait for the user's trial on a Mac.
 - **469. A host that prints a warning as it starts** no longer stops `make`, nor a node. Built (the
   log's *A Host That Prints a Warning as It Starts*).
 - **470. Why Ernest requires OTP 29**, in the FAQ and in a technical note that the README's
@@ -106,3 +105,6 @@ name 1.1.0 until the release's own commit.
   More Lines From the Projects' Reviews, Decided*). §12 of the runtime report states the number
   as a rule, and a program that sizes a pool by it declares a host function today. The tour's
   `Counter.schedulers` does so, and its page needs another host function to show.
+- **473. macOS in the README.** No Mac has run Ernest, so neither README speaks of macOS. After the
+  user's trial on a Mac the README gains its instructions, and `make service`'s checks for launchd are
+  run there. A patch before 1.1.0 carries it where one is made.
