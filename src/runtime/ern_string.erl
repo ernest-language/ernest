@@ -129,22 +129,13 @@ step(Text, Boundary) ->
 -spec slice(binary(), integer(), integer()) -> binary().
 slice(Text, Index, Count) -> unicode:characters_to_binary(string:slice(Text, Index, Count)).
 
-%% Appendix E.5: the string after its first Count graphemes, found by
-%% walking only those, so that `split` costs what it reads; what is after
-%% begins at a grapheme of valid UTF-8, and is the string's own bytes.
+%% Appendix E.5: the string after its first Count graphemes, the host's
+%% slice to the end, which walks only those, so that a scan by it costs
+%% what it reads. What is after is the string's own bytes: the host keeps
+%% the tail of a binary a binary.
 -spec drop(binary(), integer()) -> binary().
 drop(Text, Count) ->
-    Boundary = past(Text, 0, Count),
-    binary:part(Text, Boundary, byte_size(Text) - Boundary).
-
-%% The boundary Count graphemes past Boundary, or the string's end.
-past(_, Boundary, Count) when Count =< 0 ->
-    Boundary;
-past(Text, Boundary, Count) ->
-    case step(Text, Boundary) of
-        Boundary -> Boundary;
-        Next -> past(Text, Next, Count - 1)
-    end.
+    string:slice(Text, max(Count, 0)).
 
 %% Appendix E.5: the string without its last grapheme, and that grapheme,
 %% found from the string's end. No rule of Unicode's segmentation looks

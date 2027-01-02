@@ -671,6 +671,7 @@ string_drop_test() ->
     ?assertEqual(<<>>, Drop(<<>>, 1)),
     ?assertEqual(<<"x">>, Drop(<<"e\x{301}x"/utf8>>, 1)),
     ?assertEqual(<<"x">>, Drop(<<"\r\nx">>, 1)),
+    ?assertEqual(<<"x">>, Drop(<<"\rx">>, 1)),
     [?assertEqual(String(slice)(Text, Index, String(size)(Text)), Drop(Text, Index))
      || Text <- [<<"héllo"/utf8>>, <<"e\x{301}\r\n😀x"/utf8>>, <<>>],
         Index <- lists:seq(-1, 7)].

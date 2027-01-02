@@ -6,9 +6,13 @@ Each release's note, newest first, from 0.7.0 on. The next release's note stands
 
 What changed:
 
+### The library
+
+- `String.drop` taking 0.6 µs for 1,024 graphemes of ASCII, where it took 63. Of text with `å` in it, it takes 12 µs where it took 78. Its answers are the same: Appendix E.5.
+
 ### The compiler and the shell
 
-- A long line that a program prints at the shell's prompt taking a small part of the memory it took. On a terminal of 80 columns, a list of 1,000,000 numbers printed by `Io.println` took the shell to 3.3 GB, and takes it to 470 MB. A line of millions of characters is written more slowly, in 6 s where it took 4.5: §11.2.
+- A long line that a program prints at the shell's prompt taking a small part of the memory it took. On a terminal of 80 columns, a list of 1,000,000 numbers printed by `Io.println` took the shell to 3.3 GB, and takes it to 470 MB. A line of millions of characters is written more slowly, 8 million in 5.7 s where it took 4.5: §11.2.
 
 ### The nodes and the installation
 

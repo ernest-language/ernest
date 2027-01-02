@@ -52,6 +52,8 @@ The release waits for the user's trial on a Mac, and the site is built from it. 
   Built (the log's *A Node Passes Over a Path That Is No Namespace's*).
 - **475. The shell holds a small part of a long line that a program prints.** Built (the log's *A
   Long Line Is Cut a Piece at a Time*).
+- **476. `String.drop` is the host's own slice**, and up to a hundred times faster. Built (the log's
+  *`String.drop` Is the Host's Slice*).
 
 ---
 
