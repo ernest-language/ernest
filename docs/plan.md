@@ -34,8 +34,8 @@ The six projects have released on 1.0.0: ernest-template 1.0.4, ernest-httpd 1.0
 1.0.2 as it stands, and none releases for it. The four libraries stay at 0.x, each until its names
 have settled (the log's *0.18.0 Is Released as 1.0.0*).
 
-ernest-lang.org shows 1.0.1's site and runs 1.0.1 in the visitor's shell, its server ernest-httpd
-1.0.0 on Ernest 1.0.0 (the log's *The Site on 1.0.1*).
+ernest-lang.org shows 1.0.2's site and runs 1.0.2 in the visitor's shell, its server ernest-httpd
+1.0.0 on Ernest 1.0.0 (the log's *The Site on 1.0.2*).
 
 ---
 
