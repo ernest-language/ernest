@@ -39,7 +39,7 @@ ernest-lang.org shows 1.0.2's site and runs 1.0.2 in the visitor's shell, its se
 
 ---
 
-## Milestone 1.0.3 (macOS, a node beside another directory's programs, and a long line at the shell)
+## Milestone 1.0.3 (macOS, a node beside another directory's programs, a long line at the shell, and what a package needs)
 
 The release waits for the user's trial on a Mac, and the site is built from it. `VERSION` and
 `CHANGES.md` name 1.1.0 until the release's review.
@@ -58,6 +58,18 @@ The release waits for the user's trial on a Mac, and the site is built from it. 
   Says Where a Security Hole Goes*).
 - **478. Technical note 1 is corrected by a last cold reading.** Built (the log's *Technical Note 1 Read
   Cold Again*).
+- **479. The Packages page gives all that a package needs** (the log's *What a Package Needs, Planned*).
+  The line of a package links the archive of each package that it needs, directly or through another.
+  Its button copies the entries of those packages with its own, as its manifest gives them.
+- **480. `ern` gives the entry that a manifest lacks** (the same entry of the log). Where a package
+  needs another that the program's manifest does not name, or names too early, the refusal gives the
+  entry to write, with its link and its digest. `ern unpack` refuses so too, where it says nothing
+  today, and `ern install` gives the link.
+- **481. A job that lists what a package needs** (the same entry of the log). Given the directory or the
+  archive of a package, it writes each package needed, its version and its link on standard output, so
+  that `curl` can download them all.
+
+  To decide with the user before it starts: the job's name and the form of its lines.
 
 ---
 
