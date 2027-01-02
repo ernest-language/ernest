@@ -61,6 +61,6 @@ $ rm -rf .git
 $ git init
 ```
 
-Then follow [the last section of its README](https://github.com/ernest-language/ernest-template#beginning-from-the-template). [The guide's §9.6](../guide/language.md#96-packages) shows how to start from an empty directory instead, and how to release a package.
+Then follow [the last section of its README](https://github.com/ernest-language/ernest-template#beginning-from-the-template). [The guide's §9.7](../guide/language.md#97-writing-a-package) shows how to start from an empty directory instead, and how to release a package.
 
 To have your package listed here, [open an issue](https://github.com/ernest-language/ernest/issues/new?template=package.yml) with the address of its repository. The name of a package listed here is taken, so choose another for yours.
