@@ -61,17 +61,30 @@ The release waits for the user's trial on a Mac, and the site is built from it. 
 - **479. The Packages page gives all that a package needs** (the log's *What a Package Needs, Planned*).
   The line of a package links the archive of each package that it needs, directly or through another.
   Its button copies the entries of those packages with its own, as its manifest gives them.
+  The page says that a name listed there is taken, and shows the `.gitignore` that keeps the archives
+  in git (the log's *What Packages Lack, Decided*).
 - **480. `ern` gives the entry that a manifest lacks**, and `ern unpack` refuses too. Built (the log's
   *The Entry a Manifest Lacks, Built*).
-- **481. `ern needs` lists what a package needs** (the log's *What a Package Needs, Decided*). Given the
-  directory or the archive of a package, it writes each package needed on standard output, its version,
-  its link and its digest, so that `curl` can download them all and `sha256sum` check them.
 - **482. `ern unpack --download` takes the whole tree in one run** (the log's *`ern unpack --download`,
   Planned*). It downloads the archive of each package that `package.conf` names and `lib` lacks, holds
   it to its digest and unpacks it. It adds to `package.conf` the entry of each package that those need,
-  a line said for each, and goes on until nothing is missing. It changes no entry that stands.
+  a line said for each, and goes on until nothing is missing. It changes no entry that stands. It is
+  refused where the program names no entry for a package and two packages name it with two digests of
+  one version, or with links to two owners.
 
   To decide with the user before it starts: the sentences of §11.9.
+- **483. `ern unpack` says what it sees amiss, and goes on** (the log's *What Packages Lack, Decided*).
+  It says where a package's C is not built, with the command that builds it. It says where a named
+  package names another archive of a version than the program does, or takes a package from another
+  owner. The guide says how a package with C is released, as source, and advises an author to turn on
+  immutable releases. It is built before 482, which makes the same comparisons.
+
+  To decide with the user before it starts: the sentences of §11.9, and what `ern install` does with
+  such a package.
+- **484. The guide's §9.6 begins with a project** (the log's *`ern needs` Is Left Out*). A project and
+  its packages come first, in three steps. What a program of one file installs follows, and then what an
+  author of a package does. It gains the steps of an upgrade, how an entry that nothing needs is found,
+  and the `.gitignore` that keeps the archives in git. It is built after 482, whose option it shows.
 
 ---
 
