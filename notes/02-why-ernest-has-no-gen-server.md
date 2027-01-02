@@ -8,7 +8,7 @@ You can still [call one](#calling-a-gen_server-from-ernest) that you already hav
 
 ## What
 
-This is what stands in the place of each part of OTP.
+This is what stands in the place of each part of OTP. Ernest's word for a crash is *fault*.
 
 | Erlang/OTP | Ernest |
 |---|---|
@@ -26,9 +26,9 @@ This is what stands in the place of each part of OTP.
 
 ### What a `gen_server` is for
 
-A `gen_server` divides a server in two. The generic part is difficult, and is written once by those who know how. The other part is the callback module, which anyone can write. Joe Armstrong's [thesis](https://erlang.org/download/armstrong_thesis_2003.pdf) gives the reason. The generic part should hide concurrency and the handling of faults, and the rest should be "only sequential code with well-defined types".
+A `gen_server` divides a server in two. The generic part is difficult, and is written once by those who know how. The other part is the callback module, which anyone can write. Joe Armstrong's [thesis](https://erlang.org/download/armstrong_thesis_2003.pdf) gives the reason. The generic part should hide concurrency and the handling of errors, and the rest should be "only sequential code with well-defined types".
 
-We think that is right. But in Ernest the difficult part lies beneath every process, as the table shows, and not in a module that a process has to be written for. This is what is left of a `gen_server` when it is written in Ernest.
+We agree. But in Ernest the difficult part is already there for every process, as the table shows, and no module has to bring it in. This is what is left of a `gen_server` when it is written in Ernest.
 
 ```ernest
 fn serve(state : s, step : (m, s) -> s) : Unit receiving m =
@@ -37,11 +37,13 @@ fn serve(state : s, step : (m, s) -> s) : Unit receiving m =
     }
 ```
 
-`step` is the callback. It takes a message and the state, and gives the new state. This works, and the compiler checks the messages. But it saves the programmer only a `receive`, and it takes something away.
+`receiving m` says that the mailbox takes messages of type `m` and no others. `step` is the callback. It takes a message and the state, and gives the new state.
+
+This works, and the compiler checks the messages. But it saves only a few lines, and it takes something away.
 
 ### The loop is worth keeping
 
-What it takes away is the `receive` itself. A callback is given each message as it comes, and has to do something with it there and then.
+What it takes away is the `receive`. A callback is given each message as it comes, and has to do something with it there and then.
 
 Take a fork on a table, which one philosopher can hold at a time. In Ernest it is two functions, one for each state.
 
@@ -62,7 +64,9 @@ fn held() : Unit receiving ForkMsg =
     }
 ```
 
-`held` does not mention `PickUp`. A philosopher who asks for a fork that is held waits, and the request stays in the mailbox until the fork is put down. A `gen_server` has to take the request at once, so it needs a queue of its own.
+A `PickUp` carries a `Reply`, through which the fork answers. `held` does not mention `PickUp`. So if a philosopher asks for a fork that is held, the request stays in the mailbox until the fork is put down, and the philosopher waits.
+
+A `gen_server` has to take the request at once, so it needs a queue of its own. This is the same fork.
 
 ```erlang
 handle_call(pick_up, _From, free) ->
@@ -86,7 +90,7 @@ The mailbox was a queue already. With more states and more messages the differen
 
 **Each request has its own type of answer.** `handle_call` returns the answer. In Ernest a function has one type of result, but one request may be answered with a number and another with a text. So the request carries a `Reply` of its own type, and the server answers through that. This is why `serve` above says nothing of calls.
 
-**The runtime sees every wait.** When every process of a program waits, and nothing can wake any of them, the program [ends with a fault](../report/language.md#86-program-termination) that says so. The runtime can tell because [every such wait is in Ernest's own code](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L4493-L4552). A process that waits in OTP's loop has to be taken for one that may still be woken. So the runtime's own processes are plain loops too. A node that is started to talk with others is not checked in this way.
+**The runtime sees when a process waits.** When every process of a program waits, and nothing can wake any of them, the program [ends with a fault](../report/language.md#86-program-termination) that says so. The runtime can tell, because such a process waits [in Ernest's own code](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L4493-L4552). A process that waits in OTP's loop has to be taken for one that may still be woken. So the runtime's own processes are plain loops too. A node that is started to talk with others is not checked in this way.
 
 ## How
 
@@ -137,9 +141,9 @@ The second call gets no answer, since the counter faulted. It [ends as soon as t
 
 The state is the argument to `count`. A tail call changes it. A state machine has a function for each state, each with its own `receive`.
 
-The protocol is the type `CounterMsg`. `receiving CounterMsg` says that the mailbox takes those messages and no others. The request carries a `Reply(Int)`, so the type of the answer is checked too.
+The protocol is the type `CounterMsg`, which is also the type of the mailbox. The request carries a `Reply(Int)`, so the type of the answer is checked too.
 
-The name is the top-level `let`, which is [evaluated before `main`](../report/language.md#85-initialization). Nothing is registered, unless the service is offered to other nodes, which find it by a name. A program that needs a counter for each customer has a process that keeps their addresses in a map.
+The name is the top-level `let`, which is [evaluated before `main`](../report/language.md#85-initialization). Nothing is registered, unless the service is [offered to other nodes](../guide/language.md#82-services-across-nodes), which find it by a name. A program that needs a counter for each customer has a process that keeps their addresses in a map.
 
 ### When one server faults
 
@@ -205,6 +209,8 @@ The Erlang modules are built with their own tools. `ern run --libs-dir` [puts th
 
 ## What it costs
 
+This is what an Erlang programmer has with OTP and will miss in Ernest.
+
 **A known shape.** An Erlang programmer can open any `gen_server` and know where to look for its start, its calls and its casts. An Ernest programmer has to read the protocol and follow the loop.
 
 **An answer that is hard to forget.** `handle_call` returns the answer, as a rule. An Ernest server has to call `answer`. If it forgets, the compiler says nothing, and the client gets `None` when its time runs out.
@@ -213,7 +219,7 @@ The Erlang modules are built with their own tools. `ern run --libs-dir` [puts th
 
 **`code_change`.** A server takes new code as a message, as in [the upgrade example](https://github.com/ernest-language/ernest/blob/v1.0.1/examples/upgrade/v1/counter.ern#L35-L46). The process decides when to change and which state to carry over. But [its next restart](../report/language.md#69-death) runs the function it was started with, so the new loop is lost there.
 
-**A time limit on a restart.** OTP gives each sibling a shutdown time, five seconds for a worker by default, and then kills it. Ours waits for a sibling that computes, for as long as it computes. A program that cannot accept that must `kill` the sibling, which then leaves the group.
+**A time limit on a restart.** OTP gives a child that has to stop a shutdown time, five seconds for a worker by default, and then kills it. Ours waits for a child that computes, for as long as it computes. A program that cannot accept that must `kill` the child, which then leaves the group.
 
 **A child that was killed.** OTP restarts it, unless it is `temporary`. Ours is gone from the group, and the program has to start another.
 

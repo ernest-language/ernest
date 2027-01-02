@@ -2,11 +2,11 @@
 
 *Ernest technical note 3 · Ernest 1.0.1*
 
-When an Ernest process faults, the same process can start over, at the same address. An Erlang supervisor starts a new process instead, and a client finds that one by a registered name. [Technical note 2](02-why-ernest-has-no-gen-server.md) shows how a server is written in Ernest.
+When an Ernest process crashes, the same process can start over, at the same address. An address is Ernest's typed pid. An Erlang supervisor starts a new process instead, and a client finds it by a registered name. [Technical note 2](02-why-ernest-has-no-gen-server.md) shows how a server is written in Ernest.
 
 ## What
 
-[`restarting`](../report/language.md#69-death) gives a function that runs another, and runs it again in the same process when it faults. Here the other is `count(0)`, run again at most three times in a minute. The process has the address `s`.
+[`restarting(limit, f)`](../report/language.md#69-death) gives a function that runs `f`, and runs it again in the same process when it faults. *Fault* is Ernest's word for a crash. Here `f` is a counter that starts at zero, `count(0)`. It is run again at most three times in a minute, and `s` is the address of the process.
 
 ```ernest
 let limit = RestartLimit(restarts = 3, within = 60000);
@@ -25,7 +25,7 @@ A new process would be clean from the beginning. But its clients would have to f
 - **A process that forwards** to the new one. Every message makes an extra hop.
 - **The old address, which the runtime leads to the new process.** Every send would need one more look-up. And a monitor would report a death, though the address still worked.
 
-Ernest has the first two already, for a process that has died. If a restart started a new process, every fault would need one of them.
+Ernest has the first two already, for a process that has died. If a restart started a new process, the clients would need one of them after every fault.
 
 ## How
 
@@ -33,29 +33,31 @@ A new process starts clean, and ours must be made clean.
 
 ### How a restart cleans the process
 
-The [runtime](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L7441-L7528) does five things, in this order.
+Each time the function runs we call a *run*. Between the old run and the new one the [runtime](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/ern_rt.erl#L7441-L7528) does five things, in this order.
 
-1. It closes what the old run opened and still owns, such as files and sockets. It cancels the process's alarms and monitors, and kills the helpers that the old run started with `Process.spawnOwned`.
+1. It closes what the old run opened and still owns, such as files and sockets. It cancels the process's timers and monitors, and kills the helpers that the old run started with `Process.spawnOwned`.
 2. It empties the mailbox.
 3. It ends the calls that wait for an answer from the process.
-4. It tells those who watch for restarts.
+4. It tells the watchers, the processes that have asked to hear of restarts.
 5. It runs the function again, from the start.
 
-**Why empty the mailbox?** A caller whose call the restart ends gets `None`, and may try again. If its first request were still in the mailbox, the new run would carry out both. Akka Typed stops a failing actor unless told to restart it. When it restarts one, it [keeps the mailbox](https://doc.akka.io/libraries/akka-core/current/general/supervision.html#what-happens-to-the-mailbox), so that only the message in hand is lost. A caller that tries again has one more thing to think of, which *A request can slip through* below describes.
+**Why empty the mailbox?** A caller whose call the restart ends gets `None`, and may try again. If its first request were still in the mailbox, the new run would carry out both. (A caller that tries again has one more thing to think of, which *A request can slip through* below describes.)
 
-**Why tell the watchers last?** A watcher may send a request as soon as it hears of the restart. If the mailbox were emptied after that, the request would be thrown away. If the calls were ended after that, the watcher's own call would end.
+Akka Typed stops a failing actor unless told to restart it. When it restarts one, it [keeps the mailbox](https://doc.akka.io/libraries/akka-core/current/general/supervision.html#what-happens-to-the-mailbox), so that only the message in hand is lost.
 
-Ernest had both wrong at first. It kept the mailbox, and later it told the watchers too early. A test now holds each: [the mailbox](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L266-L305) and [the order](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L193-L231).
+**Why are the watchers told only then?** A watcher may send a request as soon as it hears of the restart. If the mailbox were emptied after that, the request would be thrown away. If the calls were ended after that, the watcher's own call would end.
+
+Both are easy to get wrong, and we did at first. Now there is a test for each: [the mailbox](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L266-L305) and [the order](https://github.com/ernest-language/ernest/blob/v1.0.1/src/runtime/test/ern_restart_tests.erl#L193-L231).
 
 ### What a client may rely on
 
-**The address lasts as long as the process.** It works after every restart, on other nodes too, and a service that is [offered to other nodes](../guide/language.md#82-services-across-nodes) stays offered. A lost connection does not end it: if the process is still alive when the nodes connect again, the address works again. But the connection takes with it the monitors, the calls that wait for an answer, and what was not yet sent. The client sets its monitors up anew.
+**The address lasts as long as the process.** It works after every restart, on other nodes too, and a service that is [offered to other nodes](../guide/language.md#82-services-across-nodes) stays offered. A lost connection does not end it: if the process is still alive when the nodes connect again, the address works again. But a lost connection takes with it the monitors, the calls that wait for an answer, and what was not yet sent. The client sets its monitors up anew.
 
 **A watcher can hear of each restart.** An ordinary [`monitor`](../guide/language.md#52-monitor-and-down) says nothing of a restart, since the process is alive. [`monitorRestarts`](../report/language.md#69-death) reports it, with the reason `Restarted`, and goes on watching. [A process that lends leases](../guide/language.md#65-a-service) needs this. A borrower that restarts has forgotten its leases, and the lender can take them back.
 
 A watcher that has read `Restarted` may send to the process at once. The notice reaches the watcher before anything that the new run sends.
 
-**An answer does not say which run gave it.** Suppose a watcher asks a store for its stock, gets *seven*, and then reads `Restarted`. The store may have answered before it faulted, or after. [A call takes its answer](../guide/language.md#65-a-service) past the notices that wait in the mailbox, so the watcher cannot tell which. It should ask again, as [the stock example](https://github.com/ernest-language/ernest/blob/v1.0.1/examples/services.ern#L139-L166) does for every item it knows.
+**An answer does not say which run gave it.** Suppose a watcher asks a store for its stock, gets *seven*, and then reads `Restarted`. The store may have answered before it faulted, or after. [A call takes its answer](../guide/language.md#65-a-service) past the notices that wait in the mailbox, so the watcher cannot tell which. It should ask again, as [the stock example](https://github.com/ernest-language/ernest/blob/v1.0.1/examples/services.ern#L139-L166) does for every item it knows. `stockOf` is the question to the store.
 
 ```ernest
 let known = Map.map(known, fn(key, held) = Option.withDefault(stockOf(key), held));
