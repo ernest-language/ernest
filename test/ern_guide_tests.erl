@@ -47,12 +47,14 @@
 %% ern run` names `--config-dir` runs on nodes, and those of the language
 %% guide's §8.1 and §8.2 are tests of their own.
 %%
-%% The language guide's §9.6 makes a package in a reader's directory,
+%% The language guide's §9.7 makes a package in a reader's directory,
 %% installs it into the installation of Ernest and takes it out, and makes
 %% a project that names it, each block a file or a console of commands
 %% beside `ern`: a test of its own replays it over an installation of its
 %% own (packages/0), and the check above passes over every block under its
-%% heading.
+%% heading. So it does over every block of §9.6, whose commands download
+%% packages that others publish: no test reads the network, and they are run
+%% by hand.
 %%
 %% Each block a test here checks is recorded as the test reads it, its
 %% document and its code's first line, for `make unchecked` to read
@@ -79,12 +81,14 @@
 -define(FAQ, "../guide/faq.md").
 -define(DEPLOYMENT, "../guide/deployment.md").
 -define(PACKAGES_PAGE, "../site/packages.md").
-%% The language guide's section that packages/0 replays.
--define(PACKAGES, <<"### 9.6 ">>).
+%% The language guide's section that packages/0 replays, and the one before
+%% it, whose commands download packages.
+-define(PACKAGES, <<"### 9.7 ">>).
+-define(PACKAGES_USED, <<"### 9.6 ">>).
 %% A digest the guide cuts short, its first digits and `…`.
 -define(CUT_DIGEST, "[0-9a-f]+\\x{2026}").
 
-%% The state of a replay of the guide's §9.6 (packages/0): the directory
+%% The state of a replay of the guide's §9.7 (packages/0): the directory
 %% the replay began in, the one its last command left, the `PATH` each
 %% command is given, and each cut digest with the digest the run printed
 %% for it.
@@ -623,7 +627,7 @@ services_across_nodes(Base) ->
     Served(GrownShown, DeskShown),
     Served(AgainShown, DeskAgainShown).
 
-%% guide/language.md §9.6; report §11.1, §11.7, §11.9: the section replayed
+%% guide/language.md §9.7; report §11.1, §11.7, §11.9: the section replayed
 %% in an empty directory as a reader follows it, its blocks in order. Each
 %% `$` line of its consoles is run as shown by `sh`, in the directory the
 %% commands before it left, and prints the lines the console shows after
@@ -674,36 +678,37 @@ packages() ->
 
 %% docs/design/site.md *The other pages*: the program of *Use a package* on
 %% site/packages.md, in a project whose manifest is the page's, builds as
-%% the page says and prints each word once. The package is the
-%% guide's §9.6's, made as its first two blocks make it and put under `lib`
-%% by hand, and the manifest's `…` are filled with a url and a digest of
-%% their form, so it does not cover the page's `ern unpack`, which §9.6
-%% shows and packages/0 runs. Its steps: the first block's three commands,
-%% the build and the run.
+%% the page says and prints what the package answers. The package is one of
+%% the test's own of `http`'s name, whose `Http.date` answers one date, put
+%% under `lib` by hand, and the digest the manifest cuts short is filled. So
+%% it covers neither the page's `ern unpack --download`, whose lines
+%% ern_site_tests:unpack_said_test holds to the guide's §9.6, nor the real
+%% package. Its steps: the build and the run.
 packages_page_test_() ->
-    ern_harness:counted_test({waits, 5}, fun packages_page/0).
+    ern_harness:counted_test({waits, 2}, fun packages_page/0).
 
 packages_page() ->
-    [Made, Leaf | _] = section_blocks(?PACKAGES),
     Page = section_blocks(?PACKAGES_PAGE, <<"## Use a package">>),
     [Manifest] = [Code || #block{info = <<"json">>, code = Code} <- Page],
-    [Before, Between, After] = binary:split(join(Manifest), <<"…"/utf8>>, [global]),
+    [Cut] = cut_digests(join(Manifest)),
     [Main] = [Code || #block{info = <<"ernest">>, code = Code} <- Page],
     Base = tmp(),
     Project = filename:join(Base, "project"),
-    ok = filelib:ensure_path(filename:join(Project, "lib")),
-    lists:foldl(fun replayed/2,
-                #replay{start = Project, dir = Project, path = os:getenv("PATH")}, [Made, Leaf]),
-    ok = file:rename(filename:join(Project, "leaf-1.2.0"), filename:join(Project, "lib/leaf")),
+    Package = filename:join(Project, "lib/http"),
+    Date = <<"Thu, 01 Jan 1970 00:00:00 GMT">>,
+    ok = write(filename:join(Package, "VERSION"), <<"0.6.0\n">>),
+    ok = write(filename:join(Package, "package.conf"),
+               <<"{\"ernest\": \"1.0.0\", \"packages\": []}\n">>),
+    ok = write(filename:join(Package, "src/http.ern"),
+               ["export fn date(_ : Int) : String =\n    \"", Date, "\"\n"]),
     ok = write(filename:join(Project, "package.conf"),
-               [Before, "https://example.org/leaf/leaf-1.2.0.tar.gz", Between,
-                lists:duplicate(64, $0), After]),
+               binary:replace(join(Manifest), Cut, binary:copy(<<"0">>, 64))),
     ok = write(filename:join(Project, "src/main.ern"), join(Main)),
     ran(Project, "build src", []),
-    ran(Project, "run build/main.erc", [<<"to be or not">>]),
+    ran(Project, "run build/main.erc", [Date]),
     ok = file:del_dir_r(Base).
 
-%% A block of §9.6 replayed: a console's commands run, a module and the
+%% A block of §9.7 replayed: a console's commands run, a module and the
 %% manifest written.
 replayed(#block{info = <<"console">>, code = Code}, Replay) ->
     lists:foldl(fun ran_as_shown/2, Replay, replayed_commands(Code));
@@ -1093,7 +1098,7 @@ units(Document) ->
     {ok, Text} = file:read_file(Document),
     Lines = binary:split(Text, <<"\n">>, [global]),
     Blocks = [Block || Block <- blocks(lists:zip(lists:seq(1, length(Lines)), Lines)),
-                       not is_replayed(Document, Block)],
+                       not is_passed_over(Document, Block)],
     group(continued(Blocks, []), #{}).
 
 %% The checked units of a document, or of each of several, each document's
@@ -1111,9 +1116,12 @@ recorded_units(Document) ->
 recorded(Document, Lines) ->
     ok = ern_helpers:record_checked(?MODULE, Document, Lines).
 
-%% Whether a block is the language guide's §9.6, which packages/0 replays.
-is_replayed(?GUIDE, #block{heading = Heading}) -> is_under(?PACKAGES, Heading);
-is_replayed(_, _) -> false.
+%% Whether a block is the language guide's §9.7, which packages/0 replays, or
+%% its §9.6, whose commands download packages and are run by hand.
+is_passed_over(?GUIDE, #block{heading = Heading}) ->
+    is_under(?PACKAGES, Heading) orelse is_under(?PACKAGES_USED, Heading);
+is_passed_over(_, _) ->
+    false.
 
 %% Every fenced block of a document's numbered lines, a #block{}
 %% (ern_helpers:blocks/1).

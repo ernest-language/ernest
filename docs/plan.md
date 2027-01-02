@@ -60,14 +60,10 @@ built from it. `VERSION` and `CHANGES.md` name 1.1.0 until the release's review.
   Amiss, Built*).
 - **482. `ern unpack --download` takes the whole tree in one run.** Built (the log's *`ern unpack
   --download`, Built*).
-- **484. The guide's §9.6 begins with a project** (the log's *`ern needs` Is Left Out*). A project and
-  its packages come first, in three steps. What a program of one file installs follows, and then what an
-  author of a package does. It gains the steps of an upgrade, how an entry that nothing needs is found,
-  and the `.gitignore` that keeps the archives in git. It is built after 482, whose option it shows.
-- **479. The Packages page shows `ern unpack --download`** (the log's *The Packages Page Gets Its Text
-  Alone*). *Use a package* takes its three steps with it, and says what a package with C asks of its
-  user and how the archives are kept in git. *Write a package* says that a name listed there is taken.
-  The list, its links and its button stay. It is built after 482.
+- **484. The guide tells whoever uses packages and whoever writes one each in a section**, §9.6 and
+  §9.7. Built (the log's *The Guide and the Packages Page Show a Real Package*).
+- **479. The Packages page shows `ern unpack --download`.** Built (the log's *The Guide and the Packages
+  Page Show a Real Package*).
 - **473. macOS in the README.** No Mac has run Ernest, so neither README speaks of macOS. First
   `make service`'s checks for launchd are mended here, since they wait for a program's end by a pidfd
   (`ern_waits:number_ended/1`), which Linux alone has. They are run on the Mac in item 485's walk, and

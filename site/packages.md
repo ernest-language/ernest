@@ -12,7 +12,7 @@ These are libraries and programs written in Ernest. They do not come with Ernest
 
 ## Use a package
 
-The package in this example is called `leaf`.
+This example uses the package `http`, and every package is used the same way.
 
 **1. Name it.** The button on the package's line copies its entry. Paste the entry into the list `packages` of the file `package.conf`, in your program's directory. If there is no such file, create it like this, with your version of Ernest, which `ern --version` prints:
 
@@ -20,34 +20,33 @@ The package in this example is called `leaf`.
 {
   "ernest": "1.0.0",
   "packages": [
-    {"name": "leaf", "version": "1.2.0", "url": "…", "sha256": "…"}
+    {"name": "http", "version": "0.6.0", "url": "https://github.com/joagre/ernest-http/releases/download/v0.6.0/http-0.6.0.tar.gz", "sha256": "a41560c5…"}
   ]
 }
 ```
 
-**2. Download it.** `ern unpack` makes the directory `lib` and says what to download to it. Download that, and run `ern unpack` again:
+**2. Download it.** One command downloads the package to the directory `lib`, and every package that it needs:
 
 ```console
-$ ern unpack
-ern unpack: package.conf: leaf 1.2.0 is not under lib; download https://example.org/leaf/leaf-1.2.0.tar.gz to lib/leaf-1.2.0.tar.gz, or run ern unpack --download
-$ curl -fLo lib/leaf-1.2.0.tar.gz https://example.org/leaf/leaf-1.2.0.tar.gz
-$ ern unpack
+$ ern unpack --download
+ern unpack: downloading https://github.com/joagre/ernest-http/releases/download/v0.6.0/http-0.6.0.tar.gz
 ```
 
 **3. Call it.** The package's manual pages show its functions. This is `src/main.ern`, which `ern build src` builds and `ern run build/main.erc` runs:
 
 ```ernest
 export fn main() : Unit =
-    Io.println(String.join(Leaf.words("to be or not to be"), " "))
+    Io.println(Http.date(0))
 ```
 
 Good to know:
 
-- A package that needs another says so on its line. Take the steps for both.
+- The `sha256` above is cut short. The button copies it whole.
 - A package that says Linux on x86-64 holds C compiled for that system. For another system, see its README.
+- A package may hold C that is not compiled. `ern unpack` then shows the command that compiles it.
 - A listing here is not a review. A package's code can do anything your user account can.
-- If you use git, add `lib/` to `.gitignore`.
-- For small programs without a `package.conf`, press Download on the package's line and run `ern install leaf-1.2.0.tar.gz` once. Every such program then finds the package.
+- If you use git, add `lib/` to `.gitignore`. To keep the packages' archives in git instead, so that your program can always be built, see [the guide's §9.6](../guide/language.md#96-packages).
+- For small programs without a `package.conf`, press Download on the package's line and run `ern install http-0.6.0.tar.gz` once. Every such program then finds the package.
 
 [The guide's §9.6](../guide/language.md#96-packages) explains packages in full.
 
@@ -64,4 +63,4 @@ $ git init
 
 Then follow [the last section of its README](https://github.com/ernest-language/ernest-template#beginning-from-the-template). [The guide's §9.6](../guide/language.md#96-packages) shows how to start from an empty directory instead, and how to release a package.
 
-To have your package listed here, [open an issue](https://github.com/ernest-language/ernest/issues/new?template=package.yml) with the address of its repository.
+To have your package listed here, [open an issue](https://github.com/ernest-language/ernest/issues/new?template=package.yml) with the address of its repository. The name of a package listed here is taken, so choose another for yours.

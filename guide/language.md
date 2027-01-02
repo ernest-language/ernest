@@ -3731,7 +3731,103 @@ A program meant to keep running is left to the operating system's service manage
 
 ### 9.6 Packages
 
-A *package* is a directory that holds a *manifest*, the file `package.conf`. The package keeps its Ernest under `src` and its version in the file `VERSION`. `ern install` puts a package into the installation of Ernest once, and a program in any directory then uses it. A *project* is a directory whose manifest names each package it uses, at one version. The project uses those packages alone, and `ern unpack` unpacks each one from its archive under the project's `lib` (report §11.9).
+A *package* is a directory that holds a *manifest*, the file `package.conf`. The manifest names the packages that this one uses. Your own program is a package too once it holds a manifest, and is called a *project* here. The [Packages page](https://ernest-lang.org/packages/) lists packages to use, and §9.7 shows how to write one.
+
+**Three steps.** The package `http` reads and writes HTTP, and this project uses it to write a date. First, name the package in the project's `package.conf`. The button on the package's line of the Packages page copies its entry, which goes into the list `packages`:
+
+```json
+{
+  "ernest": "1.0.0",
+  "packages": [
+    {"name": "http", "version": "0.6.0", "url": "https://github.com/joagre/ernest-http/releases/download/v0.6.0/http-0.6.0.tar.gz", "sha256": "a41560c5…"}
+  ]
+}
+```
+
+The manifest's `ernest` is the least release of Ernest that the project is written for. An entry's `version` is the version the project is built with, its `url` is where the package's archive is downloaded from, and its `sha256` is the digest of the archive. The digest is 64 hexadecimal digits, cut short on this page.
+
+Second, download the package:
+
+```console
+$ ern unpack --download
+ern unpack: downloading https://github.com/joagre/ernest-http/releases/download/v0.6.0/http-0.6.0.tar.gz
+```
+
+The archive is put in the project's `lib`, held to the entry's digest and unpacked as `lib/http`. Without `--download`, `ern unpack` reads no network, and says what to download and where to put it.
+
+Third, call it. The package `http` provides the namespace `Http` and what stands under it, and no other namespace:
+
+```ernest
+// src/main.ern  (namespace Main)
+export fn main() : Unit =
+    Io.println(Http.date(0))
+```
+
+```console
+$ ern build src
+$ ern run build/main.erc
+Thu, 01 Jan 1970 00:00:00 GMT
+```
+
+`ern build` builds each package into its own `build`, here `lib/http/build`, and then the project's `src` into `build`. `ern run`, `ern test` and `ern shell` find a package's modules there.
+
+**What a package needs.** A package may use other packages, and the project's manifest names those too. `ern unpack --download` adds their entries. Here a manifest names `ernest_httpd` alone, a web server that uses `http`:
+
+```console
+$ ern unpack --download
+ern unpack: downloading https://github.com/joagre/ernest-httpd/releases/download/v1.0.0/ernest_httpd-1.0.0.tar.gz
+ern unpack: downloading https://github.com/joagre/ernest-http/releases/download/v0.6.0/http-0.6.0.tar.gz
+ern unpack: package.conf: added http 0.6.0, which ernest_httpd 1.0.0 needs
+```
+
+Each package's manifest names the packages it uses, at the least version it works with, and an entry added is the one that stands there. Where several packages use one, the latest version that any of them names is taken. So the project's manifest holds every package, each at one version, and a build of it takes the same archives on any machine.
+
+An entry that stands in the project's manifest is yours, and no job changes it. Where it is too early for a package that uses the other, `ern unpack` and `ern build` refuse it. The refusal gives the entry to write: `ern unpack: package.conf: ernest_httpd 1.0.0 needs http from 0.6.0, and the entry for http says 0.5.0; write {"name": "http", "version": "0.6.0", "url": "https://github.com/joagre/ernest-http/releases/download/v0.6.0/http-0.6.0.tar.gz", "sha256": "a41560c5…"} in its place`. Where two packages take a package from two owners, `ern unpack --download` does not choose between them. Add the entry of the one you want.
+
+**A new version.** Write the new version's entry in place of the old one, remove the package from `lib`, and download again. The `version`, the `url` and the `sha256` belong together, so replace the whole entry:
+
+```console
+$ rm -r lib/http
+$ ern unpack --download
+```
+
+A package left in `lib` is refused, and nothing is lost: `ern build: package.conf: the entry for http says 0.6.1, and lib/http holds 0.6.0; remove it, and ern unpack puts 0.6.1 there`. What the new version needs is added as above. The old version's archive stays in `lib` until you remove it.
+
+A new version may stop using a package, whose entry then stands for nothing. No job says so. To find out, remove the entry and build the project and its tests. A job refuses a package that is still needed, and the compiler refuses a name of it that the project still calls. Where neither does, remove the package from `lib` too.
+
+**What git keeps.** With this `.gitignore` git keeps the archives, and not what is unpacked or built from them:
+
+```
+/build/
+/lib/*
+!/lib/*.tar.gz
+```
+
+A clone is then complete: `ern unpack` needs no network, and the project can be built when a package is no longer where its `url` says. To keep the archives out of git, write `/lib/` in place of the last two lines.
+
+**What a digest promises.** `ern unpack` unpacks only an archive whose SHA-256 is its entry's, so what it puts under `lib` is what that archive holds. The digest promises nothing of a `lib` filled by hand or changed since. A build reads `lib` as it stands and checks only a package's `VERSION`, and `ern unpack` skips a package that stands at its entry's version. Removing `lib/http` and running `ern unpack` checks the digest again.
+
+**A package that calls C.** Its archive holds C source and no binary, so that one archive serves every machine. No job builds the C. You build it, once the package is unpacked, with the command that `ern unpack` shows: `ern unpack: lib/epx holds C that is not built; make -C lib/epx/c_src builds it`. The package's README names what the build needs, such as a C compiler and the headers of a library. Until the C is built, the first call that reaches it faults, and the host says why it could not load the C (report §11.9, §12.3). A package published earlier may hold a binary instead, which serves only machines like the one that built it.
+
+**A program of one file.** A program without a manifest finds the packages that are installed in Ernest's own installation. Press Download on the package's line of the Packages page, and install the archive once:
+
+```console
+$ ern install http-0.6.0.tar.gz
+```
+
+A program in any directory then uses `Http`, as long as no `package.conf` stands in the directory it is started in. `:load Http` in `ern shell` finds it too. `man Ernest.Http` shows its page where the installation's `bin` is on `PATH`, which `man` reads to find its pages; otherwise `man -M` names the `share/man` beneath the installation's prefix, `man -M ~/.local/share/man Ernest.Http`. A package that needs another is installed after it. Until then `ern install` refuses it and gives the link to download.
+
+The installation stands beneath the prefix Ernest was installed under. An installation under `/usr/local` takes `sudo ern install`. Where `sudo`'s own `PATH` finds no `erl`, as with an OTP built by kerl, the command is `sudo env PATH="$PATH" ern install`. An installation that `make install PREFIX=$HOME/.local` made takes no `sudo`. An `ern` that runs from its checkout holds no installation. It refuses `ern install`, and names the `make install PREFIX=dir` that makes one.
+
+An installation holds one version of a package. `ern install` of another version replaces the installed one and says so, `ern install: http 0.6.1 is installed in place of 0.6.0`. It builds again each installed package that uses the package. Where that build fails, the version that stood is put back. `ern install` shows the command that builds a package's C too, with the package's path in the installation. A package that is installed again loses the C that was built there, since its directory is replaced, and `ern install` shows the command again. `ern uninstall http` takes the package out, its pages with it.
+
+When a new Ernest is installed, it keeps the packages but not their builds, since one `ern` refuses a module that another `ern` compiled. Its `make install` says `kept: http 0.6.0; ern install builds them`. `ern install` with no argument builds them, and names each installed package with its version.
+
+**Started from another directory.** A job reads the manifest of the directory it is started in, and no manifest in a directory above. `--package-dir dir`, of `ern run`, `ern test` and `ern shell`, names the project's directory from elsewhere. A program installed on a machine is started so: its launcher, or its service manager's unit, names the directory that holds its `package.conf` and its `lib` (the deployment guide's [section 1.5](deployment.md#15-under-a-service-manager)).
+
+### 9.7 Writing a package
+
+This section makes a package, `leaf`, installs it, uses it in a project and releases it. The [ernest-template](https://github.com/ernest-language/ernest-template) repository has a layout, a Makefile and checks in place to begin from instead.
 
 **A package.** `leaf` is a library of one module, at version 1.2.0:
 
@@ -3749,9 +3845,9 @@ export fn words(text : String) : List(String) =
     List.unique(String.words(text))
 ```
 
-The manifest's `ernest` is the least release of Ernest the package is written for, and its `packages` names the packages its modules use, here none. The package `leaf` provides the namespace `Leaf` and what stands under it, and no other namespace: its modules are `src/leaf.ern` and the modules under `src/leaf/`.
+The manifest's `packages` names the packages that its modules use, here none. The package `leaf` provides the namespace `Leaf` and what stands under it, and no other namespace: its modules are `src/leaf.ern` and the modules under `src/leaf/`.
 
-**Installed once.** A program of one file uses `Leaf`, with no manifest of its own:
+**Installed.** A program of one file, with no manifest of its own, tries it:
 
 ```ernest
 // words.ern  (namespace Words)
@@ -3766,9 +3862,7 @@ $ ern run words.erc
 to be or not
 ```
 
-`ern install` copies the package's directory into the installation and builds it there. It writes the manual pages of the package's modules beside Ernest's pages, and says nothing. A job started where no `package.conf` stands takes the installation's package as its *root package*. The modules of each installed package then stand on the job's load path. `:load Leaf` in `ern shell` finds `Leaf` too. `man Ernest.Leaf` shows its page where the installation's `bin` is on `PATH`, which `man` reads to find its pages; otherwise `man -M` names the `share/man` beneath the installation's prefix, `man -M ~/.local/share/man Ernest.Leaf`.
-
-The installation stands beneath the prefix Ernest was installed under. An installation under `/usr/local` takes `sudo ern install`. Where `sudo`'s own `PATH` finds no `erl`, as with an OTP built by kerl, the command is `sudo env PATH="$PATH" ern install`. An installation that `make install PREFIX=$HOME/.local` made takes no `sudo`. An `ern` that runs from its checkout holds no installation. It refuses `ern install`, and names the `make install PREFIX=dir` that makes one.
+`ern install` copies the package's directory into the installation and builds it there. It writes the manual pages of the package's modules beside Ernest's pages, and says nothing. A job started where no `package.conf` stands takes the installation's package as its *root package*. The modules of each installed package then stand on the job's load path.
 
 `ern install` with no argument builds the installed packages again and names each with its version:
 
@@ -3779,15 +3873,13 @@ ern install: leaf 1.2.0 is installed
 
 A user who may not write the installation gets the same line where every package is already built, and `ern install` then builds nothing.
 
-An installation holds one version of a package. `ern install` of another version replaces the installed one and says so, `ern install: leaf 1.3.0 is installed in place of 1.2.0`. It builds again each installed package that uses the package. Where that build fails, the version that stood is put back. `ern uninstall leaf` takes the package out, its pages with it:
+`ern uninstall` takes a package out, its pages with it:
 
 ```console
 $ ern uninstall leaf
 $ ern run words.erc
 ern run: no module Leaf, which Words names, on the load path
 ```
-
-When a new Ernest is installed, it keeps the packages but not their builds, since one `ern` refuses a module that another `ern` compiled. Its `make install` says `kept: leaf 1.2.0; ern install builds them`, and `ern install` with no argument builds them.
 
 **An archive.** A package travels as an archive named by the package's name, `-` and its version. The archive holds one directory of that name:
 
@@ -3799,7 +3891,7 @@ bbba7f66…  leaf-1.2.0.tar.gz
 
 The digest is 64 hexadecimal digits, cut short on this page. Yours differs, since `tar` records each file's time and owner. Here `tar` makes a stand-in for this page's steps, and an archive for others to download is made from a tag (*A release*, below). `ern install leaf-1.2.0.tar.gz` installs the package from its archive as from its directory.
 
-**A project.** `chart` is a program, and a package too, since it holds a manifest. Its manifest, `chart/package.conf`, names `leaf`:
+**Used in a project.** The manifest of a project `chart`, `chart/package.conf`, names `leaf`:
 
 ```console
 $ mkdir -p chart/src
@@ -3825,9 +3917,7 @@ export fn main() : Unit =
     Io.println(String.join(Leaf.words("to be or not to be"), " "))
 ```
 
-An entry's `version` is the version the program is built with. Its `url` says where the archive is downloaded from, and its `sha256` is the archive's digest, written whole. Of the program's own manifest, only `ern unpack` reads `url` and `sha256`. It refuses an entry that it must unpack and that has no `sha256`, and where the archive stands in `lib`, the refusal gives the archive's digest.
-
-A job started in `chart` reads its manifest. `chart` is then the job's root package, in place of the installation's package. `leaf` is a *named package*, which stands under the root package's `lib`. No installed package stands on the job's load path. A job refuses a named package that is not there:
+A job started in `chart` reads its manifest. `chart` is then the job's root package, in place of the installation's package. `leaf` is a *named package*, which stands under the root package's `lib`, and no installed package stands on the job's load path. A job refuses a named package that is not there:
 
 ```console
 $ cd chart
@@ -3837,7 +3927,7 @@ $ ern unpack
 ern unpack: package.conf: leaf 1.2.0 is not under lib; download https://example.org/leaf/leaf-1.2.0.tar.gz to lib/leaf-1.2.0.tar.gz, or run ern unpack --download
 ```
 
-`ern unpack` makes `lib` where there is none, and says what to download and where to put it. Without an option it reads no network. Given `--download` it downloads the archive itself, over HTTPS. Here the archive made above stands in for the download:
+`ern unpack` makes `lib` where there is none. Nothing stands at `example.org`, so here the archive made above is copied in place of a download:
 
 ```console
 $ cp ../leaf-1.2.0.tar.gz lib
@@ -3847,27 +3937,17 @@ $ ern run build/main.erc
 to be or not
 ```
 
-`ern unpack` checks the archive's SHA-256 against its entry's, unpacks it as `lib/leaf`, and says nothing. `ern build` builds each named package into its own `build`, `lib/leaf/build`, and then the program's `src` into `build`. `ern run`, `ern test` and `ern shell` find a named package's modules there.
+An entry without a `sha256` is refused, and where the archive stands in `lib`, the refusal gives the archive's digest. So an author can copy the digest from there.
 
-A package's Erlang (§8.6) stands compiled under its `ebin`, with its `priv` beside it. No job compiles it, and `ern run`, `ern test` and `ern shell` put that `ebin` on the load path.
+**A package that calls Erlang.** The Erlang of a package (§8.6) stands compiled under its `ebin`, with its `priv` beside it. No job compiles it, and `ern run`, `ern test` and `ern shell` put that `ebin` on the load path.
 
-**Every package is named in the root.** The root package's manifest names every package the program loads, including those a named package uses. In a named package's manifest, an entry names a package at the least version the named package works with. The root package's entry for the same package says that version or a later one. Where it does not, or where no entry names that package, `ern unpack` and `ern build` refuse. The refusal gives the entry to write: `ern unpack: package.conf: mid 0.4.0 needs leaf from 1.3.0, and the entry for leaf says 1.2.0; write {"name": "leaf", "version": "1.3.0", "url": "https://example.org/leaf/leaf-1.3.0.tar.gz", "sha256": "b7b07d25…"} in its place`.
+**A package that uses another.** `mid`, a package whose modules use `Leaf`, names `leaf` in its own manifest, at the least version that `mid` works with, with its `url` and its `sha256`. A project that uses `mid` takes the entry from there (§9.6). `mid` is built and tested where it stands, as a project is, with an archive of `leaf` under its own `lib`. `ern install` then builds it over the installed `leaf`. Until a `leaf` of that version or later is installed, it refuses `mid`. The refusal gives the link that the manifest of `mid` has for `leaf`: `ern install: mid 0.4.0 needs leaf from 1.3.0, and leaf 1.2.0 is installed; download https://example.org/leaf/leaf-1.3.0.tar.gz, and ern install puts it there`.
 
-The entry is the one in the manifest of `mid`, its link and its digest whole. `ern unpack` says so as soon as `mid` stands under `lib`. The manifest of `mid` names every package that `mid` loads, so one archive tells all that is missing. `ern unpack --download` adds each entry that no entry of the root package's manifest names, with its archive downloaded, and says so: `ern unpack: package.conf: added leaf 1.3.0, which mid 0.4.0 needs`. It changes no entry that is there.
+**A package that calls C.** Its archive holds its C source in `c_src`, with a Makefile, and no binary built from it. No job builds the C: whoever uses the package runs the Makefile, with the command that `ern unpack` and `ern install` show (§9.6). The Makefile copies the NIF or the port program into the package's `priv` last, so that a build that fails leaves no `priv` and `ern` still shows the command.
 
-**A package that uses another.** `mid`, a package whose modules use `Leaf`, names `leaf` in its own manifest at the least version it works with. It is built and tested where it stands, as a project is, with an archive of `leaf` under its own `lib`. `ern install` then builds it over the installed `leaf`. Until a `leaf` of that version or later is installed, it refuses `mid`. The refusal gives the link that the manifest of `mid` has for `leaf`: `ern install: mid 0.4.0 needs leaf from 1.3.0, and leaf 1.2.0 is installed; download https://example.org/leaf/leaf-1.3.0.tar.gz, and ern install puts it there`.
+A C library by another author comes from the system, or the Makefile fetches it. It fetches the library from the library's own publisher, and holds what it fetched to a SHA-256 written in the Makefile. The README of the package names what the build needs, such as a C compiler and the headers of a library.
 
-No job changes the version of an entry. To move to a new version of a package, edit its entry. A job then refuses what stands under `lib`: `ern build: package.conf: the entry for leaf says 1.3.0, and lib/leaf holds 1.2.0; remove it, and ern unpack puts 1.3.0 there`.
-
-**What a digest promises.** `ern unpack` unpacks only an archive whose SHA-256 is its entry's, so what it puts under `lib` is what that archive holds. The digest promises nothing of a `lib` filled by hand or changed since. A build reads `lib` as it stands and checks only a named package's `VERSION`. `ern unpack` skips a package that stands at its entry's version.
-
-So a file changed after it was unpacked is built as it stands, and so is a checkout linked as `lib/leaf` (below). Removing `lib/leaf` and running `ern unpack` checks the digest again.
-
-**A package that calls C.** Its archive holds its C source in `c_src`, with a Makefile, and no binary built from it. One archive then serves every machine. No job builds a package's C. The user builds it, with the command that `ern unpack` shows: `ern unpack: lib/epx holds C that is not built; make -C lib/epx/c_src builds it`. The Makefile copies the NIF or the port program into the package's `priv` last, so that a build that fails leaves no `priv` and `ern` still shows the command. `ern install` shows the command too, with the package's path in the installation. Until the C is built, the first call that reaches it faults, and the host says why it could not load the C (report §11.9, §12.3).
-
-A C library by another author comes from the system, or the Makefile fetches it. It fetches the library from the library's own publisher, and holds what it fetched to a SHA-256 written in the Makefile. The README of the package names what the build needs, such as a C compiler and the headers of a library. A package published earlier may still hold a binary in its `priv`, which serves only machines like the one that built it.
-
-**Started from another directory.** A job reads the manifest of the directory it is started in, and no manifest in a directory above. A job started in another directory refuses a path that stands in the package. So does a job started below the package's own directory, in its `examples` or its `src`:
+**Started from another directory.** A job started in another directory refuses a path that stands in the package. So does a job started below the package's own directory, in its `examples` or its `src`:
 
 ```console
 $ cd ..
@@ -3877,7 +3957,7 @@ $ ern run --package-dir chart chart/build/main.erc
 to be or not
 ```
 
-`--package-dir dir`, of `ern run`, `ern test` and `ern shell`, names the root package in place of the directory the job is started in. A program installed on a machine is started so: its launcher, or its service manager's unit, names the directory that holds its `package.conf` and its `lib` (the deployment guide's [section 1.5](deployment.md#15-under-a-service-manager)). `ern build` and `ern doc` take no `--package-dir`, and are started in the package: `ern build: chart/src stands in the package chart, which ern build did not read; start it in chart: ern build src`. From a directory that holds several packages, `ern build .`, `ern doc .` and `ern test .` are refused the same way, `. holds the package chart`, since each package is built and tested from its own directory.
+`--package-dir dir`, of `ern run`, `ern test` and `ern shell`, names the root package in place of the directory the job is started in (§9.6). `ern build` and `ern doc` take no `--package-dir`, and are started in the package: `ern build: chart/src stands in the package chart, which ern build did not read; start it in chart: ern build src`. From a directory that holds several packages, `ern build .`, `ern doc .` and `ern test .` are refused the same way, `. holds the package chart`, since each package is built and tested from its own directory.
 
 **A package's own examples.** The programs in a package's `examples` stand beside its `src` and are no modules of the package. They are built in the package's directory, against the package's build and into a build root of their own. An example of `leaf`:
 
@@ -3937,7 +4017,7 @@ b7b07d25…  leaf-1.3.0.tar.gz
 $ sha256sum leaf-1.3.0.tar.gz > leaf-1.3.0.tar.gz.sha256
 ```
 
-`git archive` packs the files that git holds at the tag, under the directory that `--prefix` names, and leaves out what a build wrote. The archive that GitHub makes of a tag does not serve as the package's archive. Its directory is named after the repository, and the name of the repository often differs from the name of the package. `ern unpack` refuses such an archive, here one of a repository `ernest-leaf`: `ernest-leaf-1.3.0 stands outside leaf-1.3.0`.
+`git archive` packs the files that git holds at the tag, under the directory that `--prefix` names, and leaves out what a build wrote. The archive that GitHub makes of a tag does not serve as the package's archive. Its directory is named after the repository, and the name of the repository often differs from the name of the package. `ern unpack` refuses such an archive, here one of a repository `ernest-leaf`: `holds ernest-leaf-1.3.0, and no leaf-1.3.0`.
 
 The commit after the tag puts `-dev` back, `1.3.1-dev` or `1.4.0-dev`, so that a build of the checkout never says it is 1.3.0. `ern install` of the checkout installs the package under its `-dev` version, and `ern install` with no argument then says `ern install: leaf 1.4.0-dev is installed`. An archive belongs to a release, and `ern unpack` and `ern install` refuse an archive whose `VERSION` holds `-dev`.
 

@@ -27,6 +27,7 @@ What changed:
 ### The documents
 
 - Where a security hole is reported, said in the README that an installation holds under `share/doc/ernest/`: `README.md`.
+- How a program uses packages, in three steps over a real one, with how it takes a new version and what git keeps: `guide/language.md` §9.6. How a package is written and released is a section of its own, §9.7.
 
 ## 1.0.2, 2027-01-02
 

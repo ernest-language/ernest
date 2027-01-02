@@ -897,8 +897,8 @@ packages_test() ->
 
 %% docs/design/site.md *The other pages*: what `ern unpack` says on
 %% site/packages.md, in *Use a package*, stands word for word in the
-%% guide's §9.6, whose consoles ern_guide_tests:packages_test_ runs, so
-%% that the page shows what the tool says.
+%% guide's §9.6, so that the two show the same. Both show a real package's
+%% download, which no test runs, since no test reads the network.
 unpack_said_test() ->
     Said = fun(Text) ->
                [Line || Line <- binary:split(Text, <<"\n">>, [global]),
