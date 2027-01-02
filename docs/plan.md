@@ -29,7 +29,7 @@ entry that decided it; how it came to be is the log's.
 1.0.2*). A release that breaks a program steps the major number, and nodes of two minors do not
 connect (the log's *What a Version Promises, Said in One Place*).
 
-The six projects have released on 1.0.0: ernest-template 1.0.4, ernest-httpd 1.0.0, ernest-http
+The six projects have released on 1.0.0: ernest-template 1.0.5, ernest-httpd 1.0.0, ernest-http
 0.6.0, ernest-epx 0.9.0, ernest-libsodium 0.4.0 and ernest-matrix 0.6.0. Each passes its tests on
 1.0.2 as it stands, and none releases for it. The four libraries stay at 0.x, each until its names
 have settled (the log's *0.18.0 Is Released as 1.0.0*).
@@ -56,6 +56,8 @@ The release waits for the user's trial on a Mac, and the site is built from it. 
   *`String.drop` Is the Host's Slice*).
 - **477. The archive's README says where a security hole is reported.** Built (the log's *The Archive
   Says Where a Security Hole Goes*).
+- **478. Technical note 1 is corrected by a last cold reading.** Built (the log's *Technical Note 1 Read
+  Cold Again*).
 
 ---
 
