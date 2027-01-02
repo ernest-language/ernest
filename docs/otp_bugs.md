@@ -1730,7 +1730,7 @@ Found by a generator of random well-typed programs in a compiler that emits Erla
 
 ### 29. `file:read_file_info/1,2` gives an inode's low 32 bits
 
-Filed 2026-11-28 as [erlang/otp#12301](https://github.com/erlang/otp/issues/12301). Found on 2026-11-22 (the log's *A Copy Onto Itself*), read in erts and shown with OTP alone on 2026-11-28; the log's *Four More Reports for OTP*. A search of OTP's tracker on 2026-11-28 found no earlier issue. Ernest meets it where it tells that two paths name one file by their device and inode: the shell's two startup files (`ern_shell:is_same_file/2`, a line of [`known_issues.md`](known_issues.md)) and a job's standard error against `JOURNAL_STREAM` (`ern_cli:is_journal/0`).
+Filed 2026-11-28 as [erlang/otp#12301](https://github.com/erlang/otp/issues/12301). Found on 2026-11-22 (the log's *A Copy Onto Itself*), read in erts and shown with OTP alone on 2026-11-28; the log's *Four More Reports for OTP*. A search of OTP's tracker on 2026-11-28 found no earlier issue. Ernest meets it where it tells that two paths name one file by their device and inode: the shell's two startup files, of which it then runs the user's own alone (`ern_shell:is_same_file/2`), and a job's standard error against `JOURNAL_STREAM` (`ern_cli:is_journal/0`).
 
 **Title:** file:read_file_info/1,2 returns the low 32 bits of an inode number
 
@@ -2188,7 +2188,7 @@ OTP 29.1.3, erts 17.1.2, kernel 11.0.4, on Linux x86_64.
 
 ### 32. `dialyzer --raw` ends with `function_clause` on a warning of a module that names no file
 
-Not filed, and no action is planned from us: only `make dialyzer` over Ernest's compiled units meets it, which name no source file (a line of [`known_issues.md`](known_issues.md)). Found on 2026-11-22 by `make dialyzer` over the compiled units (the log's *A Result Never Empty, Counted*), and shown with OTP alone on 2026-11-28; the log's *Four More Reports for OTP*. A search of OTP's tracker on 2026-11-28 found no earlier issue.
+Not filed, and no action is planned from us: only `make dialyzer` over Ernest's compiled units meets it, which name no source file, so that a warning over them gives a line and no module. Found on 2026-11-22 by `make dialyzer` over the compiled units (the log's *A Result Never Empty, Counted*), and shown with OTP alone on 2026-11-28; the log's *Four More Reports for OTP*. A search of OTP's tracker on 2026-11-28 found no earlier issue.
 
 **Title:** dialyzer --raw crashes with function_clause in dialyzer_cl:set_warning_id/2 on a warning from a module whose abstract code has no file attribute
 
@@ -2311,7 +2311,7 @@ OTP 29.1.3, erts 17.1.2, kernel 11.0.4, on Linux x86_64.
 
 ### 37. `re:run/3` at PCRE2's heap limit answers `nomatch`, and ends the process where the match had yielded
 
-Not filed, and no action is planned from us: no Ernest program meets it unless its pattern sets `(*LIMIT_HEAP=n)`. `Regex` passes no limit of its own, and the host's default is 20,000,000 KiB (Appendix G.13; `docs/known_issues.md`). Found on 2026-11-30 by the proposal for `libs/regex`, and shown again that day with the program below; the log's *The Heap Limit's Two Finds, One Report*. A search of OTP's tracker on 2026-11-30 found no earlier issue.
+Not filed, and no action is planned from us: no Ernest program meets it unless its pattern sets `(*LIMIT_HEAP=n)`. `Regex` passes no limit of its own, and the host's default is 20,000,000 KiB (Appendix G.13). Found on 2026-11-30 by the proposal for `libs/regex`, and shown again that day with the program below; the log's *The Heap Limit's Two Finds, One Report*. A search of OTP's tracker on 2026-11-30 found no earlier issue.
 
 **Title:** re:run/3 with report_errors answers nomatch at PCRE2's heap limit, and raises an uncatchable internal_error where the limit is met after the match has yielded
 
