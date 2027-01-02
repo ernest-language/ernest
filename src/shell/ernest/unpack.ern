@@ -3,11 +3,15 @@
 //! `VERSION`, unpacked there from its archive in `lib`, which its entry's
 //! SHA-256 checks, in the manifest's order. The job then holds the manifest
 //! of each named package that stands to the root package's, as `ern build`
-//! does, so that the program's author learns here what else to name. It says
-//! nothing but its refusals, each on standard error after `ern unpack: `, a
-//! link at a package's name it removed and, under `--verbose`, each named
-//! package it unpacked and each that stood at its entry's version, each on
-//! standard error. It says its lines first and then its refusals, each in
+//! does, so that the program's author learns here what else to name.
+//!
+//! It says nothing but its refusals, each on standard error after `ern
+//! unpack: `, and its lines there: each link at a package's name it
+//! removed; each named package that holds C that is not built; each entry
+//! of a named package that takes a package from another owner than the root
+//! package's does, or names another archive of its version; and, under
+//! `--verbose`, each named package it unpacked and each that stood at its
+//! entry's version. It says its lines first and then its refusals, each in
 //! the manifest's order and the build's last, and its status is 1 where it
 //! refused anything.
 //!
@@ -95,16 +99,23 @@ fn locked() : Either(String, Unit) =
 // and their refusals, which the job says after those lines: the refusals
 // of the first two in the manifest's order, then those of a write that
 // failed in the third, in the manifest's order, and last the lines of `ern
-// build`'s rule of a named package's entries. That rule holds the packages
-// that stand under `lib` once the third pass is done, each asked again. A
-// refusal of one named package stops no other.
+// build`'s rule of a named package's entries. A refusal of one named package
+// stops no other.
+//
+// That rule holds the packages that stand under `lib` once the third pass
+// is done, each asked again. Of those the job says too, each kind in the
+// manifest's order, which hold C that is not built and then which entries of
+// theirs differ from the root package's. Those lines are no refusals.
 fn passes(entries : List(Rules.Entry)) : List(String) = {
     let judged = List.map(entries, fn(entry) = judgedEntry(entry, standing(entry)));
     let held = List.map(judged, fn(one) = heldToOthers(one, judged));
     let refused = List.flatMap(held, fn(one) = one.refusals);
     let unwritten = List.flatMap(held, unpackedOne);
-    let names = List.map(List.filter(entries, isStanding), fn(entry) = entry.name);
-    refused <> unwritten <> entriesUnmet(names)
+    let stood = List.filter(entries, isStanding);
+    let onC = List.filterMap(stood, fn(entry) = Rules.cNotBuilt(packagePath(entry)));
+    let #(differing, unmet) = entriesHeld(List.map(stood, fn(entry) = entry.name));
+    List.forEach(onC <> differing, fn(line) = Job.sayAs("ern unpack", line));
+    refused <> unwritten <> unmet
 }
 
 //
@@ -331,7 +342,8 @@ fn unpacking(entry : Rules.Entry,
 foreign fn entries() : List(Rules.Entry) =
     "ern_unpack:entries/0"
 
-// Report §11.9: the lines of `ern build`'s rule of a named package's
-// entries, for the named packages of these names, in the manifest's order.
-foreign fn entriesUnmet(names : List(String)) : List(String) =
-    "ern_unpack:entries_unmet/1"
+// Report §11.9: of the entries of the named packages of these names, the
+// lines of those that differ from the root package's, and the lines of `ern
+// build`'s rule of a named package's entries, each in the manifest's order.
+foreign fn entriesHeld(names : List(String)) : #(List(String), List(String)) =
+    "ern_unpack:entries_held/1"

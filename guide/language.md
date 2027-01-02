@@ -3863,7 +3863,9 @@ No job chooses a version. To move to a new version of a package, edit its entry.
 
 So a file changed after it was unpacked is built as it stands, and so is a checkout linked as `lib/leaf` (below). Removing `lib/leaf` and running `ern unpack` checks the digest again.
 
-**A package that calls C.** Its NIF or its port program stands in its `priv`, built on the machine that made its archive. No job builds a package's C, so the archive serves only a machine with the same processor and operating system, and system libraries no older. On any other machine, the first call that reaches the C faults, and the host says why it could not load the C (report §11.9, §12.3). Such a package says in its README which machines its archive serves, and how it is built and installed on another.
+**A package that calls C.** Its archive holds its C source in `c_src`, with a Makefile, and no binary built from it. One archive then serves every machine. No job builds a package's C. The user builds it, with the command that `ern unpack` shows: `ern unpack: lib/epx holds C that is not built; make -C lib/epx/c_src builds it`. The Makefile copies the NIF or the port program into the package's `priv` last, so that a build that fails leaves no `priv` and `ern` still shows the command. `ern install` shows the command too, with the package's path in the installation. Until the C is built, the first call that reaches it faults, and the host says why it could not load the C (report §11.9, §12.3).
+
+A C library by another author comes from the system, or the Makefile fetches it. It fetches the library from the library's own publisher, and holds what it fetched to a SHA-256 written in the Makefile. The README of the package names what the build needs, such as a C compiler and the headers of a library. A package published earlier may still hold a binary in its `priv`, which serves only machines like the one that built it.
 
 **Started from another directory.** A job reads the manifest of the directory it is started in, and no manifest in a directory above. A job started in another directory refuses a path that stands in the package. So does a job started below the package's own directory, in its `examples` or its `src`:
 
@@ -3947,9 +3949,11 @@ $ ern install leaf-1.3.0.tar.gz
 
 Publish the archive at the address its `url` will give, on GitHub as a file of the tag's release, and beside it the file with its digest, `leaf-1.3.0.tar.gz.sha256`. Never put another archive in its place: other projects' entries hold its digest, so a changed archive is a new version.
 
+On GitHub, turn on *immutable releases* in the repository's settings before the first release. GitHub then lets no one replace or remove a file of a published release, or move its tag. So attach the files before the release is published: make the release a draft, attach the archive and the file with its digest, and then publish it.
+
 The package's README gives the entry for a reader to copy, with its `url`. The README stands in the archive and cannot hold the archive's digest, so the entry says where the digest is: `"sha256": "<the 64 hexadecimal digits of leaf-1.3.0.tar.gz.sha256>"`.
 
-The `ebin` and the `priv` of a package with Erlang or C are built and not held by git, so `git archive` leaves them out. `make release` of [ernest-template](https://github.com/ernest-language/ernest-template) builds them and packs them into the archive. *A package that calls C*, above, says which machines such an archive serves.
+Git holds the `c_src` of a package with C, so `git archive` packs it once `git add` has named it too. The `priv` stays out of the archive, since each user builds it (*A package that calls C*, above). The `ebin` of a package with Erlang is built and not held by git, so `git archive` leaves it out, though the archive must hold it. `make release` of [ernest-template](https://github.com/ernest-language/ernest-template) builds the `ebin` and packs it into the archive.
 
 ## 10. From Erlang
 

@@ -1260,6 +1260,159 @@ other_faults_unsaid_test() ->
                      unpack())
     end).
 
+%% report §11.9: a named package that holds `c_src`, and no `priv` or one
+%% with nothing but a dot file, holds C that is not built, which the job
+%% says with the command that builds it, in the manifest's order, its status
+%% 0: of one it unpacked,
+%% of one that stood, and of one linked by hand. It says nothing of a
+%% package whose `priv` holds a file, of one whose `c_src` is a file, and of
+%% one that holds none. A second run says the same, and the command, run as
+%% it is said, builds the C, after which the job says nothing of it
+c_not_built_test() ->
+    in_root(fun() ->
+        Makefile = <<"all:\n\tmkdir -p ../priv && touch ../priv/nif.so\n">>,
+        Epx = package_archive("epx", "0.2.1", [{<<"epx-0.2.1/c_src/Makefile">>, $0, 8#644,
+                                                Makefile}]),
+        put_archive("epx", "0.2.1", Epx),
+        whole("empty", "1.0.0"),
+        write("lib/empty/c_src/Makefile", Makefile),
+        write("lib/empty/priv/.gitkeep", <<>>),
+        linked_checkout("linked", "1.0.0"),
+        write("checkout/c_src/Makefile", Makefile),
+        whole("built", "1.0.0"),
+        write("lib/built/c_src/Makefile", Makefile),
+        write("lib/built/priv/nif.so", <<"so">>),
+        whole("flat", "1.0.0"),
+        write("lib/flat/c_src", <<"text">>),
+        whole("plain", "1.0.0"),
+        manifest([{"linked", "1.0.0", none, none}, {"built", "1.0.0", none, none},
+                  {"epx", "0.2.1", none, digest(Epx)}, {"flat", "1.0.0", none, none},
+                  {"empty", "1.0.0", none, none}, {"plain", "1.0.0", none, none}]),
+        Said = {0, lines([c_not_built(Name) || Name <- ["linked", "epx", "empty"]])},
+        ?assertEqual(Said, unpack()),
+        ?assertEqual(Said, unpack()),
+        [os:cmd("make -C lib/" ++ Name ++ "/c_src") || Name <- ["linked", "epx"]],
+        ?assertEqual({0, lines([c_not_built("empty")])}, unpack())
+    end).
+
+%% report §11.9: a named package that does not stand under `lib` at its
+%% entry's version, a directory of another version and one whose archive is
+%% refused, is said to hold no C and to differ in no entry: its refusal
+%% alone is said
+other_version_not_compared_test() ->
+    in_root(fun() ->
+        whole("mid", "0.3.0"),
+        write("lib/mid/c_src/Makefile", <<"all:\n">>),
+        write("lib/mid/package.conf",
+              manifest_text([{"leaf", "1.3.0", none, digest(<<"another">>)}])),
+        put_archive("epx", "0.2.1",
+                    package_archive("epx", "0.2.1", [{<<"epx-0.2.1/c_src/Makefile">>, $0, 8#644,
+                                                      <<"all:\n">>},
+                                                     {<<"epx-0.2.1/fifo">>, $6, 8#644, <<>>}])),
+        {ok, Epx} = file:read_file("lib/epx-0.2.1.tar.gz"),
+        whole("leaf", "1.3.0"),
+        manifest([{"mid", "0.4.0", none, none}, {"epx", "0.2.1", none, digest(Epx)},
+                  {"leaf", "1.3.0", none, digest(<<"one">>)}]),
+        ?assertEqual({1, lines(["package.conf: the entry for mid says 0.4.0, and lib/mid holds"
+                                " 0.3.0; remove it, and ern unpack puts 0.4.0 there",
+                                "package.conf: the entry for mid has no sha256",
+                                "package.conf: mid 0.4.0 is not under lib; put mid-0.4.0.tar.gz in"
+                                " lib",
+                                "lib/epx-0.2.1.tar.gz: epx-0.2.1/fifo is neither a directory nor a"
+                                " regular file"])},
+                     unpack())
+    end).
+
+%% report §11.9: an entry of a named package's manifest whose `url` has
+%% another owner than the root package's of the same name is said, whatever
+%% the two versions, its status 0, each owner in lowercase. An owner is the
+%% url's host and, where its path has more than one segment, the first of
+%% them, in either case of their letters. A path of one segment gives no
+%% owner but the host, so two versions of one archive there are one owner's.
+%% A port and a user's name are no part of a host, and an empty segment is
+%% none. An entry with no `url` on either side is not compared
+owners_test() ->
+    Archive = "/leaf/leaf-1.0.0.tar.gz",
+    [?assertEqual({Needed, Own, {0, lines(Lines)}},
+                  {Needed, Own, compared({"leaf", "1.0.0", Needed, none},
+                                         {"leaf", "1.1.0", Own, none})})
+     || {Needed, Own, Lines} <-
+            [{"https://github.com/ada" ++ Archive, "https://github.com/bob" ++ Archive,
+              [other_owner("github.com/ada", "github.com/bob")]},
+             {"https://github.com/Ada" ++ Archive, "https://GitHub.com/ada/leaf-1.1.0.tar.gz", []},
+             {"https://GitHub.com/Ada" ++ Archive, "https://github.com/bob" ++ Archive,
+              [other_owner("github.com/ada", "github.com/bob")]},
+             {"https://a.example.org/ada" ++ Archive, "https://b.example.org/ada" ++ Archive,
+              [other_owner("a.example.org/ada", "b.example.org/ada")]},
+             {"https://a.example.org/leaf-1.0.0.tar.gz", "https://b.example.org/leaf-1.1.0.tar.gz",
+              [other_owner("a.example.org", "b.example.org")]},
+             {"https://example.org/leaf-1.0.0.tar.gz", "https://example.org/leaf-1.1.0.tar.gz", []},
+             {"https://example.org/ada/leaf-1.0.0.tar.gz", "https://example.org/leaf-1.1.0.tar.gz",
+              [other_owner("example.org/ada", "example.org")]},
+             {"https://ada@example.org:8443//ada" ++ Archive, "https://example.org/ada" ++ Archive,
+              []},
+             {"https://example.org", "https://example.org/leaf-1.1.0.tar.gz", []},
+             {none, "https://github.com/bob" ++ Archive, []},
+             {"https://github.com/ada" ++ Archive, none, []},
+             {none, none, []}]].
+
+%% report §11.9: an entry of a named package's manifest that names the root
+%% package's version of a package with another `sha256` is said, its status
+%% 0, and nothing where the versions differ, the digests are one or either
+%% entry has none. Where the owners differ too, the owners' line stands
+%% alone; where one of the two has no `url`, or the owner is one, the
+%% digests are compared
+digests_test() ->
+    {One, Two} = {digest(<<"one">>), digest(<<"two">>)},
+    {Ada, Bob} = {"https://github.com/ada/leaf.tar.gz", "https://github.com/bob/leaf.tar.gz"},
+    Another = ["mid 0.4.0 names another archive of leaf 1.0.0 than package.conf does"],
+    [?assertEqual({Needed, Own, {0, lines(Lines)}}, {Needed, Own, compared(Needed, Own)})
+     || {Needed, Own, Lines} <-
+            [{{"leaf", "1.0.0", none, One}, {"leaf", "1.0.0", none, Two}, Another},
+             {{"leaf", "1.0.0", Ada, One}, {"leaf", "1.0.0", none, Two}, Another},
+             {{"leaf", "1.0.0", Ada, One}, {"leaf", "1.0.0", Ada, Two}, Another},
+             {{"leaf", "1.0.0", none, One}, {"leaf", "1.0.0", none, One}, []},
+             {{"leaf", "1.0.0", none, One}, {"leaf", "1.1.0", none, Two}, []},
+             {{"leaf", "1.0.0", none, none}, {"leaf", "1.0.0", none, Two}, []},
+             {{"leaf", "1.0.0", none, One}, {"leaf", "1.0.0", none, none}, []},
+             {{"leaf", "1.0.0", Ada, One}, {"leaf", "1.0.0", Bob, Two},
+              [other_owner("github.com/ada", "github.com/bob")]}]].
+
+%% report §11.9: the lines on C stand first and those on entries that
+%% differ after them, each kind in the manifest's order, a package's entries
+%% in its own manifest's; all stand after what the job said of its work and
+%% before its refusals, the build's among them
+lines_before_refusals_test() ->
+    in_root(fun() ->
+        {One, Two} = {digest(<<"one">>), digest(<<"two">>)},
+        Mid = needing_archive("mid", "0.4.0",
+                              [{"near", "1.0.0", none, One},
+                               {"leaf", "1.0.0", "https://github.com/ada/leaf.tar.gz", none},
+                               {"codec", "1.1.0", none, none}]),
+        put_archive("mid", "0.4.0", Mid),
+        [begin
+             whole(Name, "1.0.0"),
+             write(["lib/", Name, "/c_src/Makefile"], <<"all:\n">>)
+         end || Name <- ["leaf", "near"]],
+        write("lib/near/package.conf", manifest_text([{"gone", "1.0.0", none, One}])),
+        manifest([{"gone", "1.0.0", none, Two}, {"near", "1.0.0", none, Two},
+                  {"mid", "0.4.0", none, digest(Mid)},
+                  {"leaf", "1.0.0", "https://github.com/bob/leaf.tar.gz", none}]),
+        Refused = ["package.conf: gone 1.0.0 is not under lib; put gone-1.0.0.tar.gz in lib",
+                   "package.conf: mid 0.4.0 needs codec from 1.1.0, and no entry names codec; add"
+                   " {\"name\": \"codec\", \"version\": \"1.1.0\"}"],
+        Lines = lines([c_not_built("near"), c_not_built("leaf"),
+                       "near 1.0.0 names another archive of gone 1.0.0 than package.conf does",
+                       "mid 0.4.0 names another archive of near 1.0.0 than package.conf does",
+                       other_owner("github.com/ada", "github.com/bob")
+                       | Refused]),
+        ?assertEqual({1, iolist_to_binary(["lib/near stands at 1.0.0\n"
+                                           "unpacked lib/mid-0.4.0.tar.gz as lib/mid\n"
+                                           "lib/leaf stands at 1.0.0\n", Lines])},
+                     said(["unpack", "--verbose"])),
+        ?assertEqual({1, Lines}, unpack())
+    end).
+
 %% report §11.9: the job says its lines first, in the manifest's order, and
 %% then its refusals; an entry refused for a directory of another version,
 %% first in the manifest, stops neither the package after it, unpacked over
@@ -1587,6 +1740,18 @@ whole(Name, Version) ->
     write(["lib/", Name, "/package.conf"], manifest_text([])),
     write(["lib/", Name, "/VERSION"], [Version, "\n"]).
 
+%% What the job says in a root package of its own where `mid` 0.4.0, whose
+%% manifest holds the entry Needed, and the package of the root package's
+%% entry Own stand under `lib`, each entry as manifest/1 takes one.
+compared(Needed, {Name, Version, _, _} = Own) ->
+    in_root(fun() ->
+        whole("mid", "0.4.0"),
+        write("lib/mid/package.conf", manifest_text([Needed])),
+        whole(Name, Version),
+        manifest([{"mid", "0.4.0", none, none}, Own]),
+        unpack()
+    end).
+
 %% A checkout of the package Name at Version, `checkout` in the working
 %% directory, linked at Name under `lib` by its absolute path, which is
 %% given.
@@ -1618,6 +1783,15 @@ said(Args) ->
 %% Refusals as the job writes them, each after its name.
 lines(Lines) ->
     iolist_to_binary([["ern unpack: ", Line, "\n"] || Line <- Lines]).
+
+%% What the job says of the package Name that holds C that is not built, and
+%% of `leaf`, which `mid` 0.4.0 takes from Owner and the root package from
+%% RootOwner.
+c_not_built(Name) ->
+    "lib/" ++ Name ++ " holds C that is not built; make -C lib/" ++ Name ++ "/c_src builds it".
+
+other_owner(Owner, RootOwner) ->
+    "mid 0.4.0 takes leaf from " ++ Owner ++ ", and package.conf from " ++ RootOwner.
 
 %% The names in Dir, sorted.
 names(Dir) ->

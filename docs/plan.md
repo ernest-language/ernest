@@ -41,13 +41,9 @@ ernest-lang.org shows 1.0.2's site and runs 1.0.2 in the visitor's shell, its se
 
 ## Milestone 1.0.3 (macOS, a node beside another directory's programs, a long line at the shell, and what a package needs)
 
-The release waits for the user's trial on a Mac, and the site is built from it. `VERSION` and
-`CHANGES.md` name 1.1.0 until the release's review.
+The release waits until packages are seen to work on Linux and on a Mac (item 485), and the site is
+built from it. `VERSION` and `CHANGES.md` name 1.1.0 until the release's review.
 
-- **473. macOS in the README.** No Mac has run Ernest, so neither README speaks of macOS. After the
-  user's trial on a Mac the README gains its instructions, and `make service`'s checks for launchd are
-  run there. They are mended first, since they wait for a program's end by a pidfd
-  (`ern_waits:number_ended/1`), which Linux alone has.
 - **474. A node starts beside a directory that no module's name can hold**, such as `old-tries/`.
   Built (the log's *A Node Passes Over a Path That Is No Namespace's*).
 - **475. The shell holds a small part of a long line that a program prints.** Built (the log's *A
@@ -58,33 +54,35 @@ The release waits for the user's trial on a Mac, and the site is built from it. 
   Says Where a Security Hole Goes*).
 - **478. Technical note 1 is corrected by a last cold reading.** Built (the log's *Technical Note 1 Read
   Cold Again*).
-- **479. The Packages page gives all that a package needs** (the log's *What a Package Needs, Planned*).
-  The line of a package links the archive of each package that it needs, directly or through another.
-  Its button copies the entries of those packages with its own, as its manifest gives them.
-  The page says that a name listed there is taken, and shows the `.gitignore` that keeps the archives
-  in git (the log's *What Packages Lack, Decided*).
 - **480. `ern` gives the entry that a manifest lacks**, and `ern unpack` refuses too. Built (the log's
   *The Entry a Manifest Lacks, Built*).
+- **483. `ern unpack` says what it sees amiss, and goes on.** Built (the log's *What `ern unpack` Sees
+  Amiss, Built*).
 - **482. `ern unpack --download` takes the whole tree in one run** (the log's *`ern unpack --download`,
-  Planned*). It downloads the archive of each package that `package.conf` names and `lib` lacks, holds
+  Decided*). It downloads the archive of each package that `package.conf` names and `lib` lacks, holds
   it to its digest and unpacks it. It adds to `package.conf` the entry of each package that those need,
   a line said for each, and goes on until nothing is missing. It changes no entry that stands. It is
   refused where the program names no entry for a package and two packages name it with two digests of
   one version, or with links to two owners.
-
-  To decide with the user before it starts: the sentences of §11.9.
-- **483. `ern unpack` says what it sees amiss, and goes on** (the log's *What Packages Lack, Decided*).
-  It says where a package's C is not built, with the command that builds it. It says where a named
-  package names another archive of a version than the program does, or takes a package from another
-  owner. The guide says how a package with C is released, as source, and advises an author to turn on
-  immutable releases. It is built before 482, which makes the same comparisons.
-
-  To decide with the user before it starts: the sentences of §11.9, and what `ern install` does with
-  such a package.
 - **484. The guide's §9.6 begins with a project** (the log's *`ern needs` Is Left Out*). A project and
   its packages come first, in three steps. What a program of one file installs follows, and then what an
   author of a package does. It gains the steps of an upgrade, how an entry that nothing needs is found,
   and the `.gitignore` that keeps the archives in git. It is built after 482, whose option it shows.
+- **479. The Packages page shows `ern unpack --download`** (the log's *The Packages Page Gets Its Text
+  Alone*). *Use a package* takes its three steps with it, and says what a package with C asks of its
+  user and how the archives are kept in git. *Write a package* says that a name listed there is taken.
+  The list, its links and its button stay. It is built after 482.
+- **473. macOS in the README.** No Mac has run Ernest, so neither README speaks of macOS. First
+  `make service`'s checks for launchd are mended here, since they wait for a program's end by a pidfd
+  (`ern_waits:number_ended/1`), which Linux alone has. They are run on the Mac in item 485's walk, and
+  the README gains its instructions after it.
+- **485. Packages are walked on Linux and on a Mac, and then 1.0.3 is released** (the log's *The Packages
+  Page Gets Its Text Alone*). On each, from the archive of the release to be: Ernest is installed,
+  ernest_httpd is taken by the three steps, and each package with C is unpacked, built by its `make`,
+  called, and installed by `ern install`. Linux is a machine, or a container, that has none of this
+  repository's tools. The packages with C are trial archives, made here from their checkouts as source
+  and published nowhere. Their own releases follow 1.0.3, after ernest-template's (its issue 79). The
+  Mac is the user's.
 
 ---
 

@@ -21,7 +21,9 @@
 %%
 %% `ern unpack` holds the packages that stand, once it has unpacked what it
 %% can, to one of the build's rules, that of a named package's entries,
-%% whose lines one function makes for every job (entries_unmet/3, unmet/3).
+%% whose lines one function makes for every job (unmet/3), and compares
+%% those entries with the root package's, which no other job does
+%% (differing/3). It reads each manifest once for both (entries_held/3).
 %%
 %% `ern format` reads no root package, and holds the running `ern` to the
 %% `ernest` of its working directory's manifest alone (release_held/1).
@@ -32,7 +34,7 @@
 -module(ern_package).
 
 -export([read/4, release_held/1, is_sticky_open/1, written_earlier/1, packages/1, entries/1,
-         entries_unmet/3, entries_read/1, installed_versions/0, named_in/1, built_order/1,
+         entries_held/3, entries_read/1, installed_versions/0, named_in/1, built_order/1,
          said/1, version_held/1, version_of/1, version_limit/0, is_name/1, taken_by/1,
          segments_taken/0, running_release/0, earlier_line/4]).
 
@@ -157,7 +159,7 @@ read(Dir, Place, Job, Given) ->
     %% report §11.9: of a project's jobs `ern build` alone reads the named
     %% packages' manifests here, each under `lib`, which its rules hold and
     %% its builds follow; `ern unpack` reads them once it has unpacked
-    %% (entries_unmet/3). The installation's package's are read by `ern
+    %% (entries_held/3). The installation's package's are read by `ern
     %% install` and `ern uninstall`, which alone build them
     Builds = case Installed of
                  false -> Job =:= "build";
@@ -365,21 +367,67 @@ packages(#package{packages = Packages}) ->
 entries(#package{entries = Entries}) ->
     Entries.
 
-%% Report §11.9: the lines of the build's rule of a named package's entries
-%% (unmet/3), in `ern build`'s words, for the packages Names alone, which
-%% stand under the `lib` of the root package Dir at their entries'
-%% versions. Entries are the root package's, as entries/1 gives them, so
-%% each is of its form. `ern unpack` says them once it has unpacked what it
-%% can, and nothing of any other fault of such a package's manifest, which
-%% is held in its entries of their form.
--spec entries_unmet(file:filename(), [entry()], [string()]) -> [string()].
-entries_unmet(Dir, Entries, Names) ->
-    Words = {manifest, ern_job:shown(filename:join(Dir, "package.conf"))},
+%% Report §11.9: what `ern unpack` says of the entries of the packages
+%% Names, which stand under the `lib` of the root package Dir at their
+%% entries' versions: the lines of the entries that differ from the root
+%% package's (differing/3), and the lines of the build's rule of a named
+%% package's entries (unmet/3), in `ern build`'s words. Entries are the root
+%% package's, as entries/1 gives them, so each is of its form. The job says
+%% them once it has unpacked what it can, and nothing of any other fault of
+%% such a package's manifest, which is held in its entries of their form.
+-spec entries_held(file:filename(), [entry()], [string()]) -> {[string()], [string()]}.
+entries_held(Dir, Entries, Names) ->
+    Shown = ern_job:shown(filename:join(Dir, "package.conf")),
+    Words = {manifest, Shown},
     Named = [{Name, Version} || #package_entry{name = Name, version = Version} <- Entries],
     Root = #form{named = Named, entries = Entries, names = [Name || {Name, _} <- Named]},
     Held = [placed_package(Words, Name, Version, filename:join([Dir, "lib", Name]))
             || {Name, Version} <- Named, lists:member(Name, Names)],
-    [Line || {_, Line} <- unmet(Words, Root, Held)].
+    {differing(Shown, Entries, Held), [Line || {_, Line} <- unmet(Words, Root, Held)]}.
+
+%% Report §11.9: a line for each entry of the named packages Manifests that
+%% names a package the root package's Entries name too, and takes it from
+%% another owner or names another archive of its version, in the order of
+%% the packages and, within one, of its manifest. Shown is the root
+%% package's manifest.
+differing(Shown, Entries, Manifests) ->
+    [lists:flatten([Name, " ", Version, " ", Difference])
+     || #placed_package{name = Name, version = Version, form = Form} <- Manifests,
+        #package_entry{name = Needed} = Entry <- Form#form.entries,
+        #package_entry{} = RootEntry <- [lists:keyfind(Needed, #package_entry.name, Entries)],
+        Difference <- difference(Shown, Entry, RootEntry)].
+
+%% Report §11.9: how Entry, a named package's, differs from RootEntry, the
+%% root package's of the same name, or nothing: two owners first, which say
+%% why two archives are not one, and else one version with two digests. An
+%% entry with no `url` has no owner to compare, and one with no `sha256` no
+%% digest.
+difference(Shown, #package_entry{name = Name, version = Version, url = Url, sha256 = Sha256},
+           #package_entry{version = RootVersion, url = RootUrl, sha256 = RootSha256}) ->
+    case {owner(Url), owner(RootUrl)} of
+        {Owner, RootOwner} when Owner =/= none, RootOwner =/= none, Owner =/= RootOwner ->
+            [["takes ", Name, " from ", Owner, ", and ", Shown, " from ", RootOwner]];
+        _ when Version =:= RootVersion, Sha256 =/= none, RootSha256 =/= none,
+               Sha256 =/= RootSha256 ->
+            [["names another archive of ", Name, " ", Version, " than ", Shown, " does"]];
+        _ ->
+            []
+    end.
+
+%% Report §11.9: the owner of the archive at Url, a `url` of its form or
+%% none: its host and, where its path has more than one segment, the first
+%% of them, `github.com/ada`, in lowercase, since letters of either case are
+%% one. A port and a user's name are no part of the host (RFC 3986), an
+%% empty segment names nothing, and an encoded character stands as written.
+owner(none) ->
+    none;
+owner(Url) ->
+    #{host := Host, path := Path} = uri_string:parse(Url),
+    Owner = case binary:split(Path, <<"/">>, [global, trim_all]) of
+                [First, _ | _] -> [Host, "/", First];
+                _ -> Host
+            end,
+    string:lowercase(unicode:characters_to_list(Owner)).
 
 %% Report §11.9: the entries of the manifest Manifest, a file that is
 %% there, of their form, the first of each name, in its order, as entries/1

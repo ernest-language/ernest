@@ -3,12 +3,12 @@
 //! members judged, a package's `ebin` held to the host's modules and to the
 //! other packages', a package written into a `lib` under a name that begins
 //! with a dot and renamed, what a run left beside a package's name removed,
-//! and the job's lock. What the two jobs differ in each function is given:
-//! the `lib` and how its paths are written, the path a refusal names and
-//! whose version an archive is held to, and the modes a package is written
-//! with. The host reads an archive, as its `erl_tar` reads one, a piece at
-//! a time, holds the lock and knows its own modules; the rest is Ernest
-//! over `Fs`.
+//! C that is not built said, and the job's lock. What the two jobs differ
+//! in each function is given: the `lib` and how its paths are written, the
+//! path a refusal names and whose version an archive is held to, and the
+//! modes a package is written with. The host reads an archive, as its
+//! `erl_tar` reads one, a piece at a time, holds the lock and knows its own
+//! modules; the rest is Ernest over `Fs`.
 
 use Ernest.Shell.Job
 
@@ -458,6 +458,47 @@ export fn refusedAt(path : Path, result : Either(Io.Error, a)) : Either(String, 
 /// The refusal of a path for a file call's error, in `Io.errorText`'s words.
 export fn refusal(path : Path, error : Io.Error) : String =
     "\{path}: \{Io.errorText(error)}"
+
+//
+// A package's C
+//
+
+/// Report §11.9: the line of the package at `package` that holds C that is
+/// not built, with the command that builds it, its `c_src` a word of the
+/// command (§11.7, `Job.commandWord`), and none for any other package. The
+/// command is left out where the job escapes a character of the path. A
+/// `c_src` that is no directory holds no C.
+export fn cNotBuilt(package : Path) : Option(String) = {
+    let source = package <> Path("c_src");
+    match Fs.stat(source, Job.fileMs) {
+        Right(found) when found.kind == Fs.Directory && hasNoPriv(package) -> {
+            let command = match Job.commandWord(Path.toString(source)) {
+                Some(word) -> "; make -C \{word} builds it"
+              | None -> ""
+            };
+            Some("\{package} holds C that is not built\{command}")
+        }
+      | _ ->
+            None
+    }
+}
+
+/// Report §11.9: whether a package's directory holds no `priv`, or one with
+/// no name but those that begin with a dot: an empty one, which a Makefile
+/// that fails may have made, and one that git keeps by a `.gitkeep`. One
+/// the job cannot list is taken to hold something.
+export fn hasNoPriv(package : Path) : Bool =
+    match Fs.list(package <> Path("priv"), Job.fileMs) {
+        Right(held) -> List.all(held, fn(entry) = isDotNamed(entry.path))
+      | Left(error) -> error == Io.NotFound
+    }
+
+/// Report §11.9: whether a path's last segment begins with a dot.
+export fn isDotNamed(path : Path) : Bool =
+    match Path.name(path) {
+        Some(name) -> String.startsWith(name, ".")
+      | None -> false
+    }
 
 //
 // The lock

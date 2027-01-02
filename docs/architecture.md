@@ -450,7 +450,7 @@ Every lookup by namespace asks `looked_in/3` where to look, a module found out o
 - the path a line shows (`shown/1`), which names a file `ern install` copied by the file it was copied from while the copy is built (`named_as_given/3`, §11.9), as `--verbose`'s lines do not (`shown_in_place/1`);
 - a shell's access to its source root (`read_through/2`).
 
-`ern_cli:root_package/3` looks for a manifest's name once, as a job that reads one begins, and gives the job's options its root package. The options carry the named packages, and the lines `--verbose` says, as data. `ern_package:read/4` reads the package and refuses it whole. It refuses a running `ern` earlier than the package's `ernest` first and alone, but in the installation's package (`held_to_release/3`). Of these jobs `ern build` alone holds the package to the build's rules as it reads it. `ern unpack` holds it to the rule of a named package's entries once it has unpacked (`entries_unmet/3`).
+`ern_cli:root_package/3` looks for a manifest's name once, as a job that reads one begins, and gives the job's options its root package. The options carry the named packages, and the lines `--verbose` says, as data. `ern_package:read/4` reads the package and refuses it whole. It refuses a running `ern` earlier than the package's `ernest` first and alone, but in the installation's package (`held_to_release/3`). Of these jobs `ern build` alone holds the package to the build's rules as it reads it. `ern unpack` holds it to the rule of a named package's entries once it has unpacked, and compares those entries with the root package's (`entries_held/3`).
 
 A job that reads no manifest of the working directory, but `ern unpack`, reads the installation's package's, `ern_tree:build("package")`; a job with neither loads nothing more (§11.9). A path such a job is given that stands in a package is refused by the manifest's name alone (`ern_cli:package_above/1`, §11.1, §11.2). `ern install` and `ern uninstall` read the installation's package with the build's rules, in their own words (`rule_words/3`).
 
@@ -511,7 +511,7 @@ The shell is an Ernest program over `Terminal`: `src/shell/ernest/shell.ern`, th
 `ern_unpack` answers the program's `foreign fn`s:
 
 - the entries (`entries/0`);
-- the lines of the build's rule of a named package's entries, for the packages that the program finds standing under `lib` once it has unpacked (`entries_unmet/1`). `ern_package` makes them as it makes `ern build`'s (`entries_unmet/3`, `unmet/3`);
+- the lines on the entries of the packages that the program finds standing under `lib` once it has unpacked (`entries_held/1`). `ern_package:entries_held/3` reads each package's manifest once for both kinds. The lines of the build's rule of a named package's entries it makes as it makes `ern build`'s (`unmet/3`). The lines of the entries that take a package from another owner than the root package's, or name another archive of its version, are this job's alone (`differing/3`, `owner/1`);
 - an archive's members and its regular files' bytes, as `erl_tar` reads them from memory, the regular files alone extracted (`members/1`, `files/2`). `erl_tar` reads through a reader of the module's own (`read/3`), which gives it a sparse file's header as a named pipe's (`header_judged/2`) and at most 4 MiB of an archive's pax records and long names together (`counted/2`). A name longer than 4,096 bytes refuses the archive as its members are listed (`short_named/1`). What `erl_tar` raises is the archive's refusal;
 - the lock on `lib/.unpack`, which `ern_os:job_locked/1`'s helper holds for the program's process until that process ends (`hold/1`);
 - whether a `.beam` names a module the host finds first (`is_found_first/1`);
@@ -527,6 +527,7 @@ What `ern install` shares with `ern unpack` is `Ernest.Unpack.Rules`, `src/shell
 - a `VERSION` read;
 - a package staged under a dot name, and withdrawn where it fails;
 - the leftovers removed;
+- the line of a package that holds C that is not built (`cNotBuilt`);
 - the lock.
 
 `ern install` and `ern uninstall` are `Ernest.Install`, `src/shell/ernest/install.ern`, over `ern_installation`, which answers what must be Erlang:
@@ -542,7 +543,7 @@ What `ern install` shares with `ern unpack` is `Ernest.Unpack.Rules`, `src/shell
 
 An archive's name is read in `install.ern`, its package's name and version tested by `ern_package:is_name/1` and `ern_build:is_version/1`.
 
-The rest is Ernest over `Fs`: the copy of a package's directory, what is kept aside under `.<name>-` and put back where the build fails, and the last lines. Its tests are `src/shell/test/ern_installation_tests.erl`, which run each job by the launcher of an installation made under the test's directory (`ern_helpers:installation/2`).
+The rest is Ernest over `Fs`: the copy of a package's directory, its `c_src` among it where its C is not built (`Rules.hasNoPriv`), what is kept aside under `.<name>-` and put back where the build fails, and the last lines. Its tests are `src/shell/test/ern_installation_tests.erl`, which run each job by the launcher of an installation made under the test's directory (`ern_helpers:installation/2`).
 
 ### The site's generator
 

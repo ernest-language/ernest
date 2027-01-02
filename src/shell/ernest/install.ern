@@ -9,11 +9,12 @@
 //! `.erc` the build removed, that its change stands though its build did
 //! not pass, each file at the top of a package's directory that `ern
 //! install` left out for its mode, the version it replaced by another or by
-//! other files, and, `ern install` with no argument, each installed package
-//! with its version, or that none is installed. Its status is 1 where it
-//! refused anything or its build did not pass; under `--verbose` it says
-//! what `ern build` says of the build, each manual page it wrote or
-//! removed, and the package it installed or uninstalled.
+//! other files, each installed package that holds C that is not built,
+//! which `ern install` alone says, and, `ern install` with no argument,
+//! each installed package with its version, or that none is installed. Its
+//! status is 1 where it refused anything or its build did not pass; under
+//! `--verbose` it says what `ern build` says of the build, each manual page
+//! it wrote or removed, and the package it installed or uninstalled.
 //!
 //! Once the build has passed, or the change stands, each writes the
 //! packages' pages into `share/man/man3`, of each module that compiled, and
@@ -118,16 +119,19 @@ type Entered = Entered(name : String, stays : String, directory : Option(Path))
 type WhenRefused = PutBack(Entered) | LetStand
 
 // Report §11.9: what the job `job` says of its change once it stands.
-// Under `--verbose`, `verbose`. A line for each file `leftOut`. And, last,
-// `change`, that the change was made: where a package did not build; where a
-// page is refused, `pagesLeft` after it, how the pages are then written;
-// and, where every package built and every page was written, only where the
-// change put a package in place of another version of it, or of other files
-// at its version, `isReplacing`.
+// Under `--verbose`, `verbose`. A line for each file `leftOut`. A line for
+// each of the packages `installed` that holds C that is not built: `ern
+// uninstall`, which says none, gives none. And, last, `change`, that the
+// change was made: where a package did not build; where a page is refused,
+// `pagesLeft` after it, how the pages are then written; and, where every
+// package built and every page was written, only where the change put a
+// package in place of another version of it, or of other files at its
+// version, `isReplacing`.
 type Lines =
     Lines(job : String,
           verbose : String,
           leftOut : List(Path),
+          installed : List(Rules.Entry),
           change : String,
           pagesLeft : String,
           isReplacing : Bool)
@@ -145,7 +149,7 @@ export fn main() : Unit = {
         Right(_) ->
             Unit
       | Left(lines) -> {
-            List.forEach(lines, fn(line) = Job.sayAs(job, line));
+            sayEach(job, lines);
             Os.exit(1)
         }
     }
@@ -280,16 +284,16 @@ fn asList(result : Either(String, a)) : Either(List(String), a) =
 
 // Report §11.9: `ern install` with no argument where the job may not write
 // what it would write, `refusals` saying why: where each package of the
-// manifest has its `build`, the line that names the packages, and nothing
-// built, locked or written; the refusals otherwise, where a package is to
-// be built, and where the manifest cannot be read.
+// manifest has its `build`, the lines that end the job (`installedLines`),
+// and nothing built, locked or written; the refusals otherwise, where a
+// package is to be built, and where the manifest cannot be read.
 fn listedAlone(package : Path, refusals : List(String)) : Either(List(String), Unit) =
     match readManifest() {
         Right(entries) when List.all(entries, fn(entry) = isBuilt(package, entry)) ->
             if List.isEmpty(entries) then
                 noneInstalled()
             else {
-                Job.sayAs("ern install", installedLine(libOf(package), entries));
+                sayEach("ern install", installedLines(libOf(package), entries));
                 Right(Unit)
             }
       | _ ->
@@ -315,32 +319,49 @@ fn noneInstalled() : Either(List(String), Unit) = {
 // build is not there among them, with nothing to put back; a package that
 // does not build stands as it is, and its line says so. The manual pages
 // are written of each package that built, and of no module that did not
-// compile or was left uncompiled (§11.4). The last line names the
-// installed packages (`installedLine`), after the refusal of a page and the
-// lines of the packages that did not build, which make the status 1, and
-// alone with status 0 where there is neither. Where the build refuses, its
-// refusals are the last lines, and no package is named.
+// compile or was left uncompiled (§11.4). The last lines name the packages
+// whose C is not built and the installed packages (`installedLines`), after
+// the refusal of a page and the lines of the packages that did not build,
+// which make the status 1, and alone with status 0 where there is neither.
+// Where the build refuses, its refusals are the last lines, and no package
+// is named.
 fn rebuilt(place : Place) : Either(List(String), Unit) = {
-    let installed = installedLine(place.lib, place.entries);
+    let installed = installedLines(place.lib, place.entries);
     match built(None, false) {
         Passed ->
             match manualsWritten(manualPages([], [])) {
                 Right(_) -> {
-                    Job.sayAs("ern install", installed);
+                    sayEach("ern install", installed);
                     Right(Unit)
                 }
               | Left(refusals) ->
-                    Left(refusals <> [installed])
+                    Left(refusals <> installed)
             }
       | Refused(lines) ->
             Left(lines)
       | Failed(=broken, =uncompiled) -> {
             let lines = List.map(broken, fn(name) = unbuilt(place, name));
             let refusals = refusalsOf(manualsWritten(manualPages(broken, uncompiled)));
-            Left(refusals <> lines <> [installed])
+            Left(refusals <> lines <> installed)
         }
     }
 }
+
+// Lines of the job `job`, each said after its name.
+fn sayEach(job : String, lines : List(String)) : Unit =
+    List.forEach(lines, fn(line) = Job.sayAs(job, line))
+
+// Report §11.9: what ends `ern install` with no argument: a line for each
+// installed package that holds C that is not built, and the line that names
+// the installed packages.
+fn installedLines(lib : Path, entries : List(Rules.Entry)) : List(String) =
+    linesOnC(lib, entries) <> [installedLine(lib, entries)]
+
+// Report §11.9: a line for each of the packages `entries` name under `lib`
+// that holds C that is not built (`Rules.cNotBuilt`), in order by name.
+fn linesOnC(lib : Path, entries : List(Rules.Entry)) : List(String) =
+    List.filterMap(List.sortBy(entries, fn(entry) = entry.name),
+                   fn(entry) = Rules.cNotBuilt(lib <> Path(entry.name)))
 
 // Report §11.9: the last line of `ern install` with no argument, each
 // installed package named with the version its `VERSION` holds under `lib`
@@ -463,8 +484,10 @@ fn fromDirectory(place : Place, path : String) : Either(List(String), Entering) 
       | None -> []
     };
     let sorted = List.sortBy(top, fn(entry) = Path.toString(entry.path));
+    let copied = ["src", "ebin", "priv"] <> (if Rules.hasNoPriv(directory) then ["c_src"] else []);
     let copies =
-        List.map(List.filter(sorted, isCopiedAtTop), fn(entry) = #(entry.path, judgedAtTop(entry)));
+        List.map(List.filter(sorted, fn(entry) = isCopiedAtTop(entry, copied)),
+                 fn(entry) = #(entry.path, judgedAtTop(entry, copied)));
     let uncopied = List.flatMap(copies, fn(#(_, #(uncopied, _))) = List.map(uncopied, refusalOf));
     let closed =
         List.filterMap(copies,
@@ -494,7 +517,8 @@ fn fromDirectory(place : Place, path : String) : Either(List(String), Entering) 
                            =asWritten,
                            =unpacked,
                            source = Rules.FromDirectory(directory),
-                           leftOut = List.map(List.filter(sorted, isLeftOut),
+                           leftOut = List.map(List.filter(sorted,
+                                                          fn(entry) = isLeftOut(entry, copied)),
                                               fn(entry) = entry.path)))
       | _ ->
             Left(refusals)
@@ -522,22 +546,24 @@ fn isRead(entry : Fs.Entry) : Bool =
             false
     }
 
-// Report §11.9: whether the copy of a package's directory takes an entry
-// at its top: `src`, `ebin` and `priv`, and `VERSION` and a `package.conf`
-// that is no directory, which `fromDirectory` refuses, whatever stands at
-// them, so that each is refused there where it is not what it must be
-// (`judgedAtTop`), and every other regular file whose name begins with no
-// dot and that every user may read, the package's license and its notices
-// among them, but one named `build`, in any case of its letters, where the
-// installation builds the package. Any other entry there is passed over,
-// so that the copy makes no file readable that was not as the job listed
-// it.
-fn isCopiedAtTop(entry : Fs.Entry) : Bool =
+// Report §11.9: whether the copy of a package's directory takes an entry at
+// its top: the directories `copied` names, `src`, `ebin` and `priv`, and
+// `c_src` where `priv` does not hold what the C builds (`Rules.hasNoPriv`);
+// and `VERSION` and a `package.conf` that is no directory, which
+// `fromDirectory` refuses, whatever stands at them, so that each is refused
+// there where it is not what it must be (`judgedAtTop`), and every other
+// regular file whose name begins with no dot and that every user may read,
+// the package's license and its notices among them, but one named `build`,
+// in any case of its letters, where the installation builds the package.
+// Any other entry there is passed over, so that the copy makes no file
+// readable that was not as the job listed it.
+fn isCopiedAtTop(entry : Fs.Entry, copied : List(String)) : Bool =
     match Path.name(entry.path) {
         Some("package.conf") ->
             entry.kind != Fs.Directory
       | Some(name) ->
-            List.contains(["VERSION", "src", "ebin", "priv"], name)
+            name == "VERSION"
+                || List.contains(copied, name)
                 || isKept(entry) && Int.bitAnd(entry.mode, 0o004) != 0
       | None ->
             false
@@ -556,17 +582,17 @@ fn isKept(entry : Fs.Entry) : Bool =
 
 // Report §11.9: whether a file the package keeps at its directory's top is
 // left out since not every user may read it, which the job says.
-fn isLeftOut(entry : Fs.Entry) : Bool =
-    isKept(entry) && !isCopiedAtTop(entry)
+fn isLeftOut(entry : Fs.Entry, copied : List(String)) : Bool =
+    isKept(entry) && !isCopiedAtTop(entry, copied)
 
-// Report §11.9: an entry at the top of a package's directory judged: an
-// `ebin` or a `priv` that is a regular file is refused with the line a
-// `src` that is one is refused with (`topNamespace`), since each must be
-// a directory; every other entry as `judged` judges it, a link or any
-// other entry that is neither a directory nor a regular file refused.
-fn judgedAtTop(entry : Fs.Entry) : #(List(Uncopied), List(Rules.Unpacked)) =
+// Report §11.9: an entry at the top of a package's directory judged: one of
+// the directories `copied` names that is a regular file is refused with the
+// line a `src` that is one is refused with by `topNamespace`; every other
+// entry as `judged` judges it, a link or any other entry that is neither a
+// directory nor a regular file refused.
+fn judgedAtTop(entry : Fs.Entry, copied : List(String)) : #(List(Uncopied), List(Rules.Unpacked)) =
     match #(Path.name(entry.path), entry.kind) {
-        #(Some("ebin"), Fs.File) or #(Some("priv"), Fs.File) ->
+        #(Some(name), Fs.File) when name != "src" && List.contains(copied, name) ->
             #([Uncopied("\{entry.path}: not a directory")], [])
       | _ ->
             judged(entry, nameOf(entry.path))
@@ -603,7 +629,7 @@ fn judged(entry : Fs.Entry, segments : List(String)) : #(List(Uncopied), List(Ru
             match Fs.list(entry.path, Job.fileMs) {
                 Right(entries) -> {
                     let sorted =
-                        List.sortBy(List.filter(entries, fn(one) = !isDotNamed(one.path)),
+                        List.sortBy(List.filter(entries, fn(one) = !Rules.isDotNamed(one.path)),
                                     fn(one) = Path.toString(one.path));
                     let each =
                         List.map(sorted, fn(one) = judged(one, segments <> nameOf(one.path)));
@@ -648,13 +674,6 @@ fn opening(closed : List(Path)) : List(String) = {
     else
         ["chmod -R go+rX \{String.join(words, ' ')} lets every user read everything there"]
 }
-
-// Report §11.9: whether a path's last segment begins with a dot.
-fn isDotNamed(path : Path) : Bool =
-    match Path.name(path) {
-        Some(name) -> String.startsWith(name, ".")
-      | None -> false
-    }
 
 // Report §11.9: a package's archive, named as `ern unpack` reads one,
 // `epx-0.3.0.tar.gz`, whose name gives the package's name and version, and
@@ -809,6 +828,7 @@ fn written(place : Place, entering : Entering) : Either(List(String), Unit) = {
              Lines(job = "ern install",
                    verbose = "installed \{name} \{asWritten} as \{package}",
                    leftOut = entering.leftOut,
+                   installed = replaced(place.entries, entry),
                    =change,
                    pagesLeft = "ern install writes its pages",
                    isReplacing = Option.isSome(replacing)))
@@ -1060,10 +1080,10 @@ fn withChanged(name : String,
 // namespace, or under it, that is none of them removed; under `--verbose`,
 // its line of `said`; and a line for each file left out for its mode. Then
 // `lines`, the build's refusals or the lines of the packages that did not
-// build, the refusals of pages, and last the line that says the change was
-// made, with how the pages are written where one is refused. Where every
-// package built and every page was written, that line is said of a package
-// replaced, and nothing else.
+// build, the refusals of pages, a line for each package that holds C that
+// is not built, and last the line that says the change was made, with how
+// the pages are written where one is refused. Where every package built and
+// every page was written, the last line is said of a package replaced alone.
 fn changeStands(kept : Kept,
                 pages : List(Page),
                 lines : List(String),
@@ -1075,15 +1095,16 @@ fn changeStands(kept : Kept,
     List.forEach(said.leftOut,
                  fn(path) =
                      Job.sayAs(said.job, "\{path} is left out, since not every user may read it"));
+    let onC = linesOnC(kept.place.lib, said.installed);
     match #(lines, unwritten <> unremoved) {
         #([], []) -> {
-            if said.isReplacing then Job.sayAs(said.job, said.change) else Unit;
+            sayEach(said.job, onC <> (if said.isReplacing then [said.change] else []));
             Right(Unit)
         }
       | #(_, []) ->
-            Left(lines <> [said.change])
+            Left(lines <> onC <> [said.change])
       | #(_, refusals) ->
-            Left(lines <> refusals <> ["\{said.change}; \{said.pagesLeft}"])
+            Left(lines <> refusals <> onC <> ["\{said.change}; \{said.pagesLeft}"])
     }
 }
 
@@ -1192,6 +1213,7 @@ fn uninstalled(name : String) : Either(List(String), Unit) = {
              Lines(job = "ern uninstall",
                    verbose = "uninstalled \{gone}",
                    leftOut = [],
+                   installed = [],
                    change = "\{gone} is uninstalled",
                    pagesLeft = "ern install writes the pages",
                    isReplacing = false))

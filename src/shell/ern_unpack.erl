@@ -3,16 +3,16 @@
 %% `Ernest.Unpack.Rules` (src/shell/ernest/unpack/rules.ern), the rules it
 %% shares with `ern install`, which do the rest over `Fs` and `Crypto`: the
 %% root package's entries, which the command read (ern_cli:unpack/3), and
-%% the lines of `ern build`'s rule of a named package's entries; an
-%% archive's members, a regular file's bytes and its regular files written
-%% under a directory, as the host's `erl_tar` reads them, a piece at a time
-%% (read/3); the job's lock on `lib/.unpack`, held by the helper
-%% (ern_os:job_locked/1); whether a `.beam` is named as a module §11.2 finds
-%% first; and a `VERSION`'s form, by the one test `ern build` holds a named
-%% package to (ern_package).
+%% the lines on the named packages' entries, those that differ from the root
+%% package's and those of `ern build`'s rule; an archive's members, a
+%% regular file's bytes and its regular files written under a directory, as
+%% the host's `erl_tar` reads them, a piece at a time (read/3); the job's
+%% lock on `lib/.unpack`, held by the helper (ern_os:job_locked/1); whether
+%% a `.beam` is named as a module §11.2 finds first; and a `VERSION`'s form,
+%% by the one test `ern build` holds a named package to (ern_package).
 -module(ern_unpack).
 
--export([given/1, verbose/1, entries/0, entries_unmet/1, is_verbose/0, members/1, files/2,
+-export([given/1, verbose/1, entries/0, entries_held/1, is_verbose/0, members/1, files/2,
          extracted/3, hold/1, is_found_first/1, held_version/1, version_of/1]).
 
 -include_lib("builder/include/ern_build.hrl").
@@ -87,15 +87,17 @@ entries() ->
      || #package_entry{name = Name, version = Version, url = Url, sha256 = Sha256}
             <- entries_given()].
 
-%% Report §11.9: the lines of `ern build`'s rule of a named package's
-%% entries for the packages Names, which stand under the working
-%% directory's `lib`, the working directory being the root package
-%% (ern_package:entries_unmet/3).
--spec entries_unmet([binary()]) -> [binary()].
-entries_unmet(Names) ->
-    [unicode:characters_to_binary(Line)
-     || Line <- ern_package:entries_unmet(".", entries_given(),
-                                          [binary_to_list(Name) || Name <- Names])].
+%% Report §11.9: the lines on the entries of the packages Names, which
+%% stand under the working directory's `lib`, the working directory being
+%% the root package: those of the entries that differ from the root
+%% package's, and those of `ern build`'s rule of a named package's entries
+%% (ern_package:entries_held/3).
+-spec entries_held([binary()]) -> {[binary()], [binary()]}.
+entries_held(Names) ->
+    {Differing, Unmet} = ern_package:entries_held(".", entries_given(),
+                                                  [binary_to_list(Name) || Name <- Names]),
+    {[unicode:characters_to_binary(Line) || Line <- Differing],
+     [unicode:characters_to_binary(Line) || Line <- Unmet]}.
 
 %% The entries given/1 was given.
 entries_given() ->

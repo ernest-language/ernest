@@ -1442,6 +1442,184 @@ installed_application() ->
                  ern(Tree, Work, "run --libs-dir erl main.erc")).
 
 %%
+%% C that is not built
+%%
+
+%% report §11.9, §11.7: a package's directory that holds `c_src`, and no
+%% `priv` or an empty one, is installed with its `c_src`, a name there that
+%% begins with a dot left out, and the job says that its C is not built, with
+%% the path in the installation, a word of the command between quotes where
+%% it holds a blank. `ern install` with no argument says it before the line
+%% that names the packages. The command, run as it is said, builds the C,
+%% after which the job says nothing of it. An install over that package says
+%% it before its last line, and `ern uninstall` never
+c_not_built_test_() ->
+    {timeout, 120, fun c_not_built/0}.
+
+c_not_built() ->
+    Tree = ern_helpers:installation(filename:join(tmp(), "my prefix"), none),
+    Work = tmp(),
+    Leaf = package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    write(Leaf, "c_src/Makefile", makefile()),
+    write(Leaf, "c_src/leaf.c", <<"int one;\n">>),
+    write(Leaf, "c_src/.hidden", <<"x">>),
+    Installed = lib(Tree) ++ "/leaf",
+    Command = "make -C '" ++ Installed ++ "/c_src'",
+    Said = Installed ++ " holds C that is not built; " ++ Command ++ " builds it",
+    Held = ["VERSION", "build", "build/leaf.erc", "c_src", "c_src/Makefile", "c_src/leaf.c",
+            "package.conf"],
+    ?assertEqual({0, "", lines([Said])}, ern(Tree, Work, "install leaf")),
+    ?assertEqual(Held ++ ["src", "src/leaf.ern"], every_name(Installed)),
+    write(Leaf, "VERSION", "1.1.0\n"),
+    ok = file:make_dir(Leaf ++ "/priv"),
+    ok = file:change_mode(Leaf ++ "/priv", 8#755),
+    ?assertEqual({0, "", lines([Said, "leaf 1.1.0 is installed in place of 1.0.0"])},
+                 ern(Tree, Work, "install leaf")),
+    ?assertEqual(Held ++ ["priv", "src", "src/leaf.ern"], every_name(Installed)),
+    ?assertEqual({0, "", lines([Said, "leaf 1.1.0 is installed"])}, ern(Tree, Work, "install")),
+    os:cmd(Command),
+    ?assertEqual(["nif.so"], names(Installed ++ "/priv")),
+    ?assertEqual({0, "", lines(["leaf 1.1.0 is installed"])}, ern(Tree, Work, "install")),
+    ?assertEqual({0, "", lines([Said, "leaf 1.1.0 is installed in place of another 1.1.0"])},
+                 ern(Tree, Work, "install leaf")),
+    package(Work, "mid", "0.1.0", [], "export fn two() : Int =\n    2\n"),
+    ?assertEqual({0, "", lines([Said])}, ern(Tree, Work, "install mid")),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "uninstall mid")),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "uninstall leaf")).
+
+%% report §11.9: where the job escapes a character of the path, no command
+%% can be typed from its line, and the line names none
+c_not_built_escaped_test_() ->
+    {timeout, 120, fun c_not_built_escaped/0}.
+
+c_not_built_escaped() ->
+    Tree = ern_helpers:installation(filename:join(tmp(), "a\eb"), none),
+    Work = tmp(),
+    Leaf = package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    write(Leaf, "c_src/Makefile", makefile()),
+    Shown = string:replace(lib(Tree), "\e", "\\x1B"),
+    ?assertEqual({0, "", lines([[Shown, "/leaf holds C that is not built"]])},
+                 ern(Tree, Work, "install leaf")).
+
+%% report §11.9: `ern install` says each installed package whose C is not
+%% built, in order by name and not by the manifest's, entered from an
+%% archive too: after the line of a package that does not build, after the
+%% refusal of a page, and before its last line, with an argument and with
+%% none, and where it may not write the installation, with status 0
+c_not_built_lines_test_() ->
+    {timeout, 120, fun c_not_built_lines/0}.
+
+c_not_built_lines() ->
+    Tree = installation(),
+    Work = tmp(),
+    tar(Work ++ "/leaf-1.0.0.tar.gz",
+        [{"leaf-1.0.0/package.conf", manifest_text([])},
+         {"leaf-1.0.0/VERSION", <<"1.0.0\n">>},
+         {"leaf-1.0.0/src/leaf.ern", <<"export fn one() : Int =\n    1\n">>},
+         {"leaf-1.0.0/c_src/Makefile", makefile()}]),
+    Bar = package(Work, "bar", "0.2.0", [], "export fn three() : Int =\n    3\n"),
+    write(Bar, "c_src/Makefile", makefile()),
+    OnLeaf = not_built(Tree, "leaf"),
+    OnC = [not_built(Tree, "bar"), OnLeaf],
+    ?assertEqual({0, "", lines([OnLeaf])}, ern(Tree, Work, "install leaf-1.0.0.tar.gz")),
+    ?assertEqual({0, "", lines(OnC)}, ern(Tree, Work, "install bar")),
+    Named = {0, "", lines(OnC ++ ["bar 0.2.0 and leaf 1.0.0 are installed"])},
+    ?assertEqual(Named, ern(Tree, Work, "install")),
+    Package = Tree ++ "/build/package",
+    ok = file:change_mode(Package, 8#555),
+    try
+        ?assertEqual(Named, ern(Tree, Work, "install"))
+    after
+        ok = file:change_mode(Package, 8#755)
+    end,
+    Page = man3(Tree) ++ "/Ernest.Bar.3ern",
+    ok = file:delete(Page),
+    ok = filelib:ensure_path(Page),
+    Unwritten = Page ++ ": the wrong kind of file",
+    ?assertEqual({1, "", lines([Unwritten | OnC] ++ ["bar 0.2.0 and leaf 1.0.0 are installed"])},
+                 ern(Tree, Work, "install")),
+    ?assertEqual({1, "", lines([Unwritten | OnC] ++ ["bar 0.2.0 is installed; ern install writes"
+                                                     " its pages"])},
+                 ern(Tree, Work, "install bar")),
+    ok = file:del_dir(Page),
+    write(lib(Tree), "leaf/src/leaf.ern", "export fn one() : Int =\n    \"one\"\n"),
+    Unbuilt = "leaf 1.0.0 does not build; ern uninstall leaf, or ern install a version that does",
+    {1, "", All} = ern(Tree, Work, "install"),
+    ?assertEqual(lines([Unbuilt | OnC] ++ ["bar 0.2.0 and leaf 1.0.0 are installed"]),
+                 last_lines(All, 4)),
+    write(Bar, "VERSION", "0.3.0\n"),
+    {1, "", Given} = ern(Tree, Work, "install bar"),
+    ?assertEqual(lines([Unbuilt | OnC] ++ ["bar 0.3.0 is installed in place of 0.2.0"]),
+                 last_lines(Given, 4)).
+
+%% report §11.9: `ern install` says nothing of C that is not built where its
+%% change does not stand, the package entered's or an installed one's, and
+%% where the build refuses, with an argument and with none
+c_not_built_unsaid_test_() ->
+    {timeout, 120, fun c_not_built_unsaid/0}.
+
+c_not_built_unsaid() ->
+    Tree = installation(),
+    Work = tmp(),
+    Leaf = package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    write(Leaf, "c_src/Makefile", makefile()),
+    ?assertEqual({0, "", lines([not_built(Tree, "leaf")])}, ern(Tree, Work, "install leaf")),
+    Bar = package(Work, "bar", "0.2.0", [], "export fn three() : Int =\n    \"three\"\n"),
+    write(Bar, "c_src/Makefile", makefile()),
+    {1, "", Said} = ern(Tree, Work, "install bar"),
+    ?assertEqual("ern install: bar 0.2.0 does not build, and no bar is installed",
+                 last_line(Said)),
+    ?assertEqual(nomatch, string:find(Said, "holds C")),
+    write(lib(Tree), "leaf/package.conf", later_manifest_text()),
+    Refused = {1, "", lines([written_later("leaf 1.0.0")])},
+    ?assertEqual(Refused, ern(Tree, Work, "install")),
+    write(Bar, "src/bar.ern", "export fn three() : Int =\n    3\n"),
+    ?assertEqual(Refused, ern(Tree, Work, "install bar")).
+
+%% report §11.9: a `c_src` that the job copies is held to the rules of an
+%% `ebin` and a `priv`: one that holds a link, a link itself or a regular
+%% file is refused, and one that not every user may read, with the command
+%% that opens it. Where a `priv` holds a file, no `c_src` is copied and
+%% nothing of it is refused, and a regular file of that name is copied as
+%% any at the top is
+c_src_copied_test_() ->
+    {timeout, 120, fun c_src_copied/0}.
+
+c_src_copied() ->
+    Tree = installation(),
+    Work = tmp(),
+    Leaf = package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    Source = Leaf ++ "/c_src",
+    Refuses = fun(Lines) ->
+                  ?assertEqual({1, "", lines(Lines)}, ern(Tree, Work, "install leaf")),
+                  ?assertEqual([".unpack"], names(lib(Tree)))
+              end,
+    Kind = " is neither a directory nor a regular file",
+    write(Leaf, "c_src/Makefile", makefile()),
+    ok = file:make_symlink("Makefile", Source ++ "/GNUmakefile"),
+    Refuses(["leaf/c_src/GNUmakefile" ++ Kind]),
+    write(Leaf, "priv/nif.so", <<"so">>),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "install leaf")),
+    ?assertEqual(["VERSION", "build", "package.conf", "priv", "src"],
+                 names(lib(Tree) ++ "/leaf")),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "uninstall leaf")),
+    ok = file:del_dir_r(Leaf ++ "/priv"),
+    ok = file:delete(Source ++ "/GNUmakefile"),
+    ok = file:change_mode(Source ++ "/Makefile", 8#600),
+    Refuses(["leaf/c_src/Makefile may not be read by every user",
+             "chmod -R go+rX leaf/c_src lets every user read everything there"]),
+    ok = file:rename(Source, Leaf ++ "/native"),
+    ok = file:make_symlink("native", Source),
+    Refuses(["leaf/c_src" ++ Kind]),
+    ok = file:delete(Source),
+    write(Leaf, "c_src", <<"text">>),
+    Refuses(["leaf/c_src: not a directory"]),
+    write(Leaf, "priv/nif.so", <<"so">>),
+    ?assertEqual({0, "", ""}, ern(Tree, Work, "install leaf")),
+    ?assertEqual(["VERSION", "build", "c_src", "package.conf", "priv", "src"],
+                 names(lib(Tree) ++ "/leaf")).
+
+%%
 %% With no argument
 %%
 
@@ -2226,6 +2404,16 @@ written_later(Package) ->
     [Name, _Version] = string:split(Package, " "),
     Package ++ " is written for ern from " ++ later() ++ ", and this is ern "
         ++ ern_release:version_text() ++ "; ern uninstall " ++ Name.
+
+%% A package's Makefile in `c_src` that builds `priv/nif.so` of no C; and
+%% what `ern install` says of the package Name of the installation's tree
+%% Tree, whose C is not built.
+makefile() ->
+    <<"all:\n\tmkdir -p ../priv && touch ../priv/nif.so\n">>.
+
+not_built(Tree, Name) ->
+    Package = lib(Tree) ++ "/" ++ Name,
+    Package ++ " holds C that is not built; make -C " ++ Package ++ "/c_src builds it".
 
 %% The package `leaf` 1.0.0 under Dir, which needs none, its modules
 %% `Leaf`, whose `one()` gives 1, and `Leaf.Inner`.
