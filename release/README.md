@@ -51,6 +51,8 @@ Beside them:
 
 The repository, https://github.com/ernest-language/ernest, holds what an installation does not: the source of the toolchain and of the standard library, and the project's own documents.
 
+Report a security hole privately, through the *Security* tab of [the repository](https://github.com/ernest-language/ernest), *Report a vulnerability*, and not in an issue.
+
 ## License
 
 Ernest is released under the Zero-Clause BSD license, 0BSD, the terms in `share/doc/ernest/LICENSE`. Third-party components are listed, with their licenses, in `share/doc/ernest/THIRD_PARTY_LICENSES`.

@@ -18,6 +18,10 @@ What changed:
 
 - A node starting beside a directory that no module's name can hold, such as `old-tries/` or an unpacked `ern-1.0.2/`. `ern run`, `ern test` and `ern shell` with `--config-dir` were refused where a `.erc` lay in one beneath a root of the load path, and pass it over: §11.2.
 
+### The documents
+
+- Where a security hole is reported, said in the README that an installation holds under `share/doc/ernest/`: `README.md`.
+
 ## 1.0.2, 2027-01-02
 
 Ernest 1.0.2 is a patch of 1.0.1. It builds and runs where Erlang/OTP prints a warning as it starts, as in an image of Debian made without the packages that others recommend. The documents say where Erlang/OTP 29 comes from, and why Ernest requires it. The language is 1.0's, and so is the type of each function the library exports.

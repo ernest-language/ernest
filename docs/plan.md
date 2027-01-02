@@ -54,6 +54,8 @@ The release waits for the user's trial on a Mac, and the site is built from it. 
   Long Line Is Cut a Piece at a Time*).
 - **476. `String.drop` is the host's own slice**, and up to a hundred times faster. Built (the log's
   *`String.drop` Is the Host's Slice*).
+- **477. The archive's README says where a security hole is reported.** Built (the log's *The Archive
+  Says Where a Security Hole Goes*).
 
 ---
 
