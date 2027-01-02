@@ -3589,18 +3589,16 @@ shell_not_built() ->
 
 %% Report §11.2: the namespace of a compiled module of the load path, which
 %% stands at the path of its namespace under its root; one at another
-%% module's path is refused as a program's load refuses it: a path that
-%% breaks §11.1's shape by the component that breaks it, and one of the
-%% shape naming the file and the module it holds (held_chunk/4), and not
-%% as the module its namespace names, missing at its own path.
+%% module's path is refused as a program's load refuses it, naming the file
+%% and the module it holds (held_chunk/4), and not as the module its
+%% namespace names, missing at its own path. Its path is a namespace's,
+%% since the node passes over any other (ern_build:compiled_on/1).
 placed(Root, File, Beam, Namespace) ->
     case filename:join(Root, ern_namespace:module_path(Namespace) ++ ".erc") =:= File of
         true ->
             Namespace;
         false ->
-            Relative = ern_job:relative(File, Root),
-            ern_build:shaped_under(File, Relative),
-            Components = filename:split(filename:rootname(Relative)),
+            Components = filename:split(filename:rootname(ern_job:relative(File, Root))),
             _ = held_chunk(ern_namespace:namespace(Components), File, Beam, config_dir),
             Namespace
     end.

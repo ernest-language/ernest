@@ -98,6 +98,7 @@ A line leaves by its kind (the log's *What Becomes of a Known Issue*). Where the
 - Where a module of a named package fails to compile and the source of another of that package's modules is gone, a second build reports the first alone, and says nothing of a package that uses the module that is gone. Its status is 1 both times. A build from nothing reports both. Shown 2026-12-31 by the release review before 1.0.0, *C5-6*.
 - A build lists a directory of compiled modules again for each name it refuses under that directory's namespace, since it writes such modules as it goes. 400 modules that each name `App.typoo`, with `App` a directory of 400 compiled modules on the load path, take 2.4 s to refuse. A namespace of sources is listed once. Shown 2026-12-31 by the release review before 1.0.0, *W3*.
 - `ern test` of a directory lists the load path again for each module with a doc example that names no module. 400 modules with one such example each take 16 s. The examples of one module share one listing. Shown 2026-12-31 by the release review before 1.0.0, *W4*.
+- A node is refused at its start, `a name that is not UTF-8: old\xFF`, where a directory of such a name beneath a root of its load path holds a `.erc`. §11.2 has the node pass over a `.erc` whose path is no namespace's. The walk that finds the files refuses the name before a path is read (`ern_job:compiled_under/1`). Shown 2027-01-02 by the build of item 474.
 
 ## The toolchain's other jobs
 

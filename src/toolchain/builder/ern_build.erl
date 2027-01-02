@@ -15,7 +15,7 @@
          package_said/2, modules_of/4, hiding/6, hidden_library/3, library_modules/1, taken_from/2,
          form_hiding/5, taken_hiding/5, outside_package/3, form_out_of_place/3,
          found_out_of_place/4, installed_ending/2, library_name/1, compiled_in_order/3, module_of/2,
-         module_of/3, placed_root/2, shaped_under/2, shape/2, parse_all/3, source_module/4, order/2,
+         module_of/3, placed_root/2, shape/2, parse_all/3, source_module/4, order/2,
          module_cycle/3, resolved_module/2, namespace_test/2, compiled_dependencies/1,
          source_root/3, build_root/2, doc_root/2, is_stdlib_root/1, taken_namespaces/0,
          compiled_against/1, is_standing/3, checked/4, checked/5, module_types/3, refused_once/1,
@@ -1382,21 +1382,14 @@ placed_root(File, Namespace) ->
     Absolute = ern_job:absolute(File),
     Root = ern_job:root_of(Absolute, Namespace),
     Relative = ern_job:relative(Absolute, Root),
-    shaped_under(File, Relative),
+    Shown = ern_job:shown(File),
+    lists:foreach(fun(Component) -> shape(Shown, Component) end,
+                  filename:split(filename:rootname(Relative))),
     Placed = ern_namespace:module_path(Namespace) ++ ".erc",
     Relative =:= Placed
         orelse ern_job:fail([File, " is not at ", Placed, ", the path of its namespace ",
                              ern_namespace:text(Namespace)]),
     Root.
-
-%% Report §11.1, §11.2: each component of a `.erc`'s path from its root,
-%% Relative, of the path shape, the refusal naming the file from the
-%% working directory (§11.5).
--spec shaped_under(file:filename(), file:filename()) -> ok.
-shaped_under(File, Relative) ->
-    Shown = ern_job:shown(File),
-    lists:foreach(fun(Component) -> shape(Shown, Component) end,
-                  filename:split(filename:rootname(Relative))).
 
 %% Report §11.1: each component of a file's path is words joined by single
 %% `_`, a word a lowercase letter, then lowercase letters and digits
@@ -4037,16 +4030,25 @@ is_build(Root, Named) ->
 %% package's namespace under any root, which a node's start finds as a
 %% lookup does (looked_in/3) and refuses where it stands outside the
 %% package's build (found_out_of_place/4). A node's start reads them so.
+%%
+%% Report §11.2: a `.erc` whose path from its root is no namespace's, such
+%% as `old-tries/hello.erc`, is none of them, since no name finds it, and
+%% is left out before anything reads it.
 -spec compiled_on(load_path()) -> [{file:filename(), file:filename()}].
 compiled_on(#load_path{roots = Roots, named = Named}) ->
     [{Root, File} || Root <- Roots, File <- ern_job:compiled_under(Root),
-                     is_provided(Root, File, Named)].
+                     Path <- [filename:rootname(ern_job:relative(File, Root))],
+                     is_namespace_path(Path), is_provided(Root, Path, Named)].
 
-is_provided(_Root, _File, []) ->
+%% Report §4.2, §11.1: whether a path from a root, without its extension,
+%% is a namespace's, each of its components of the path shape.
+is_namespace_path(Path) ->
+    lists:all(fun ern_namespace:is_component/1, filename:split(Path)).
+
+is_provided(_Root, _Path, []) ->
     true;
-is_provided(Root, File, Named) ->
-    package_at(filename:rootname(ern_job:relative(File, Root)), Named) =/= none
-        orelse not is_build(Root, Named).
+is_provided(Root, Path, Named) ->
+    package_at(Path, Named) =/= none orelse not is_build(Root, Named).
 
 added({load_path, Dir}) -> [ern_job:absolute(Dir)];
 added({libs_dir, Dir}) -> application_ebins(Dir);

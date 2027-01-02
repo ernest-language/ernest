@@ -48,12 +48,8 @@ The release waits for the user's trial on a Mac, and the site is built from it. 
   user's trial on a Mac the README gains its instructions, and `make service`'s checks for launchd are
   run there. They are mended first, since they wait for a program's end by a pidfd
   (`ern_waits:number_ended/1`), which Linux alone has.
-- **474. A node starts beside a directory that no module's name can hold** (the log's *A Node Beside
-  Another Directory's Programs*). `ern run --config-dir n1 hello.erc` and `ern test --config-dir` read
-  every `.erc` beneath the program's root. They are refused where one lies in a directory such as
-  `old-tries/` or the unpacked `ern-1.0.2/`, `path component ... must be words joined by`. A module is
-  found by its namespace (§11.2), and none is written so, so the node passes such a file over. §11.2
-  gains the sentence. A file that holds another module than its path names is refused as it is now.
+- **474. A node starts beside a directory that no module's name can hold**, such as `old-tries/`.
+  Built (the log's *A Node Passes Over a Path That Is No Namespace's*).
 - **475. The shell holds a small part of a long line that a program prints.** Built (the log's *A
   Long Line Is Cut a Piece at a Time*).
 

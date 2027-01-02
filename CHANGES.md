@@ -10,6 +10,10 @@ What changed:
 
 - A long line that a program prints at the shell's prompt taking a small part of the memory it took. On a terminal of 80 columns, a list of 1,000,000 numbers printed by `Io.println` took the shell to 3.3 GB, and takes it to 470 MB. A line of millions of characters is written more slowly, in 6 s where it took 4.5: §11.2.
 
+### The nodes and the installation
+
+- A node starting beside a directory that no module's name can hold, such as `old-tries/` or an unpacked `ern-1.0.2/`. `ern run`, `ern test` and `ern shell` with `--config-dir` were refused where a `.erc` lay in one beneath a root of the load path, and pass it over: §11.2.
+
 ## 1.0.2, 2027-01-02
 
 Ernest 1.0.2 is a patch of 1.0.1. It builds and runs where Erlang/OTP prints a warning as it starts, as in an image of Debian made without the packages that others recommend. The documents say where Erlang/OTP 29 comes from, and why Ernest requires it. The language is 1.0's, and so is the type of each function the library exports.

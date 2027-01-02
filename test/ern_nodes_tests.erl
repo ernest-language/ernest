@@ -880,17 +880,17 @@ misplaced_module(Base) ->
                  finished(["cd ", Build, " && ", ?ERN, " run --config-dir ", filename:absname(Lone),
                            " main.erc 2>&1"])).
 
-%% report §11.2, §11.1, §8.7: a node, which reads every module of its load
-%% path, refuses a `.erc` whose path from its root breaks §11.1's shape by
-%% the component that breaks it, before anything runs: a directory that is
-%% not lowercase, which would otherwise read as the namespace the file
-%% holds, and one that is no words joined by `_`. A regression test,
-%% written after the fix (the full review found the first
-%% refused as a module missing at its own path and the second as a file
-%% holding another module); it does not cover a file's own name, which
-%% the program's own load refuses the same way.
+%% report §11.2, §4.2, §8.7: a node, which reads every module of its load
+%% path at its start, passes over a `.erc` whose path from its root is no
+%% namespace's, and the program runs: one in a directory that is not
+%% lowercase, one in a directory that is no words joined by `_`, and one
+%% whose own name is none. The second cannot be read, which shows that the
+%% node does not read it. A regression test, written before the fix, where
+%% the node was refused. It assumes a user the file's mode binds, which
+%% root is not, and does not cover `ern test` or `ern shell`, whose node
+%% starts by the same function
 misshapen_load_path_test_() ->
-    ern_harness:nodes_test({waits, 3}, fun misshapen_load_path/1).
+    ern_harness:nodes_test({waits, 4}, fun misshapen_load_path/1).
 
 misshapen_load_path(Base) ->
     Lone = ern_harness:made(Base, "lone", none),
@@ -906,22 +906,16 @@ misshapen_load_path(Base) ->
     Http = filename:join([Build, "net", "http.erc"]),
     Upper = filename:join([Base, "upper", "Net", "http.erc"]),
     Dashed = filename:join([Base, "dashed", "bad-dir", "x.erc"]),
+    Named = filename:join([Base, "named", "net", "http-old.erc"]),
     [begin
          ok = filelib:ensure_dir(File),
          {ok, _} = file:copy(Http, File)
-     end || File <- [Upper, Dashed]],
-    Run = fun(Root) ->
-              finished([?ERN, " run --config-dir ", Lone, " --load-path ",
-                        filename:join(Base, Root), " ", Main, " 2>&1"])
-          end,
-    ?assertEqual({1, "ern run: " ++ ern_job:shown(Upper)
-                     ++ ": path component `Net` must be lowercase\n"},
-                 Run("upper")),
-    ?assertEqual({1, "ern run: " ++ ern_job:shown(Dashed)
-                     ++ ": path component `bad-dir` must be words joined by `_`, each a lowercase"
-                        " letter, then lowercase letters and digits; a module of several words is"
-                        " `word_count.ern`\n"},
-                 Run("dashed")),
+     end || File <- [Upper, Dashed, Named]],
+    ok = file:change_mode(Dashed, 8#000),
+    [?assertEqual({Root, {0, "ran\n"}},
+                  {Root, finished([?ERN, " run --config-dir ", Lone, " --load-path ",
+                                   filename:join(Base, Root), " ", Main, " 2>&1"])})
+     || Root <- ["upper", "dashed", "named"]],
     ?assertNot(filelib:is_regular(filename:join(Lone, "ernest.pid"))).
 
 %% report §11, §11.2, §8.7: a node, which reads every module of its load
