@@ -54,12 +54,8 @@ The release waits for the user's trial on a Mac, and the site is built from it. 
   `old-tries/` or the unpacked `ern-1.0.2/`, `path component ... must be words joined by`. A module is
   found by its namespace (§11.2), and none is written so, so the node passes such a file over. §11.2
   gains the sentence. A file that holds another module than its path names is refused as it is now.
-- **475. The shell holds a small part of a long line that a program prints** (the log's *The Known
-  Issues Read for 1.0.3*). On a terminal of 80 columns, `Io.println(Io.show(List.range(1, 1000000)))`
-  takes the shell to 3.3 GB, and a list of 100,000 to 400 MB. `Ernest.Shell.Region.filled` takes the
-  whole line apart into graphemes before it cuts the line into rows, and is to cut it as it goes. In
-  the same code, a program that prints 4,000 escape sequences alone on a line it does not end takes
-  34 s.
+- **475. The shell holds a small part of a long line that a program prints.** Built (the log's *A
+  Long Line Is Cut a Piece at a Time*).
 
 ---
 

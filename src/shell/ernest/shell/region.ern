@@ -59,6 +59,10 @@ let styleLimit = 16
 // is longer is text.
 let sequenceLimit = 128
 
+// The most graphemes of a line taken apart at a time: a line may hold
+// millions, and a list of them takes many times the line's own memory.
+let pieceSize = 1024
+
 /// A region at the foot of a terminal of that size.
 export fn new(size : Terminal.Size) : Region =
     Region(writing = "",
@@ -488,17 +492,19 @@ fn clipping(graphemes : List(String),
 // force (`styled`), so that it is painted as it would have been unbroken in
 // the fewest bytes.
 fn filled(line : String, width : Int) : #(List(String), String) =
-    if width < 1 then #([], line) else filling(String.graphemes(line), width, 0, "", [], [])
+    if width < 1 then #([], line) else filling([], line, width, 0, "", [], [])
 
 fn filling(graphemes : List(String),
+           ahead : String,
            width : Int,
            used : Int,
            row : String,
            style : List(String),
-           rows : List(String)) : #(List(String), String) =
+           rows : List(String)) : #(List(String), String) = {
+    let #(graphemes, ahead) = atHand(graphemes, ahead);
     match sequence(graphemes) {
         Some(#(escape, remaining)) ->
-            filling(remaining, width, used, row <> escape, styled(style, escape), rows)
+            filling(remaining, ahead, width, used, row <> escape, styled(style, escape), rows)
       | None ->
             match graphemes {
                 [] ->
@@ -510,9 +516,10 @@ fn filling(graphemes : List(String),
                         Terminal.width(grapheme);
                     if used > 0
                         && (used >= width || grapheme != "\t" && used + columns > width) then
-                        filling(graphemes, width, 0, inForce(style), style, row :: rows)
+                        filling(graphemes, ahead, width, 0, inForce(style), style, row :: rows)
                     else
                         filling(rest,
+                                ahead,
                                 width,
                                 Int.min(used + columns, width),
                                 row <> grapheme,
@@ -520,6 +527,30 @@ fn filling(graphemes : List(String),
                                 rows)
                 }
             }
+    }
+}
+
+// The graphemes of a line at hand and the text ahead of them, which is not
+// taken apart yet, with as many taken from it as the next step reads: one,
+// or at an `ESC` one more than a sequence holds, which tells a sequence
+// from text that is longer. A grapheme that ends a piece is whole, since
+// what follows a boundary between two never moves it. Text of no more bytes
+// than a piece has graphemes is the last piece, and is not walked to find
+// where one ends.
+fn atHand(graphemes : List(String), ahead : String) : #(List(String), String) =
+    if String.isEmpty(ahead) || isEnough(graphemes) then
+        #(graphemes, ahead)
+    else if Bytes.size(String.toUtf8(ahead)) <= pieceSize then
+        #(graphemes <> String.graphemes(ahead), "")
+    else
+        atHand(graphemes <> String.graphemes(String.slice(ahead, 0, pieceSize)),
+               String.drop(ahead, pieceSize))
+
+fn isEnough(graphemes : List(String)) : Bool =
+    match graphemes {
+        [] -> false
+      | "\u{1b}" :: _ -> !List.isEmpty(List.drop(graphemes, sequenceLimit))
+      | _ -> true
     }
 
 // Report §11.2 *Printing*: the style after a sequence, the sequences in
@@ -601,18 +632,23 @@ fn writtenOver(#(line, style) : #(Shown, List(String)), part : String) : #(Shown
 // Whether a text holds more than escape sequences, and the style in force
 // after it, that before it given.
 fn read(text : String, style : List(String)) : #(Bool, List(String)) =
-    reading(String.graphemes(text), false, style)
+    reading([], text, false, style)
 
-fn reading(graphemes : List(String), isText : Bool, style : List(String)) : #(Bool, List(String)) =
+fn reading(graphemes : List(String),
+           ahead : String,
+           isText : Bool,
+           style : List(String)) : #(Bool, List(String)) = {
+    let #(graphemes, ahead) = atHand(graphemes, ahead);
     match sequence(graphemes) {
         Some(#(escape, remaining)) ->
-            reading(remaining, isText, styled(style, escape))
+            reading(remaining, ahead, isText, styled(style, escape))
       | None ->
             match graphemes {
                 [] -> #(isText, style)
-              | _ :: rest -> reading(rest, true, style)
+              | _ :: rest -> reading(rest, ahead, true, style)
             }
     }
+}
 
 //
 // The tests (report Appendix E.24, §11.2), run by `ern test`, which `make test-shell` does.
@@ -1036,6 +1072,49 @@ let sequenceTooLong =
                    #(["\{longest}b", "> "], true, ""))
     })
 
+// Report §11.2 *Printing*: a line of more graphemes than are taken apart at
+// a time fills the rows it would fill taken apart whole, wherever a piece of
+// it ends: in a sequence, one unfinished, one as long as may be, one longer
+// or one that holds another, in a cluster, and at a wide grapheme or a tab.
+let longLine =
+    Test.Case(name = "a line longer than a piece fills the rows it would fill whole", run = fn() = {
+        let texts =
+            ["\u{1b}[31mbcdefghijkl\u{1b}[0mm",
+             "\u{1b}",
+             "\u{1b}[3",
+             "\u{1b}[\{String.repeat('1', 125)}mbcdefghijkl",
+             "\u{1b}[\{String.repeat('1', 126)}mbcdefghijkl",
+             "\u{1b}[\{String.repeat('1', 126)}",
+             "\u{1b}[\{String.repeat('1', 127)}",
+             "\u{1b}[3\u{1b}[1mbcdefghijkl",
+             "e\u{301}bcdefghijkl",
+             "\u{1f1f8}\u{1f1ea}\u{1f1f3}\u{1f1f4}bcdefghijkl",
+             "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}bcdefghijkl",
+             "中中中中中中",
+             "\tb\tc"];
+        Test.equal(List.flatMap(texts, cutWrong), [])
+    })
+
+// Report §11.2 *Printing*: a line of more graphemes than are taken apart at
+// a time, written over by the text after a carriage return, leaves it its
+// styles, wherever a piece ends in a sequence, and a part of sequences
+// alone, as long, replaces nothing.
+let longLineWrittenOver =
+    Test.Case(name = "a line longer than a piece leaves its styles to what is written over it",
+              run = fn() = {
+                  let red = "\u{1b}[31m";
+                  let wrong = List.filter(List.range(0, String.size(red)), fn(offset) = {
+                      let line = "\{String.repeat('a', pieceSize - offset)}\{red}b\rc";
+                      let expected = Shown(text = "\{red}c", isReturned = false);
+                      shown(line) != expected || shown("x\r\{line}") != expected
+                  });
+                  let sequences = String.repeat("\u{1b}[K", pieceSize);
+                  Test.equal(#(wrong, shown("x\r\{sequences}"), shown("x\r\{sequences}c")),
+                             #([],
+                               Shown(text = "x\{sequences}", isReturned = true),
+                               Shown(text = "\{sequences}c", isReturned = false)))
+              })
+
 // A regression test: an ended line was cut off at the screen's edge.
 let endedRows = Test.Case(name = "an ended line is committed as each row it fills", run = fn() = {
     let #(region, bytes) =
@@ -1282,6 +1361,24 @@ fn promptedOn(rows : Int, columns : Int) : Region = {
 fn begun() : Region = {
     let #(region, _) = wrote(promptedOn(12, 80), "t1\nt2\nt3\nt4\nt5");
     region
+}
+
+// The text after rows of `a` that end near a piece's end, where it does not
+// fill the rows it fills after none: once for each of its characters, each
+// the first past the piece's end, and once with the whole text before it.
+fn cutWrong(text : String) : List(String) = {
+    let room = 200;
+    let full = List.repeat(String.repeat("a", 10), (pieceSize - room) / 10);
+    let before = pieceSize - 10 * List.size(full);
+    List.filterMap(List.range(0, List.size(String.toList(text))), fn(offset) = {
+        let end = String.repeat("b", before - offset) <> text;
+        let #(rows, last) = filled(String.join(full, "") <> end, 10);
+        let #(endRows, endLast) = filled(end, 10);
+        if rows == full <> endRows && last == endLast then
+            None
+        else
+            Some("\{Io.show(text)} cut at \{offset}")
+    })
 }
 
 // An input of that many lines, each its number.

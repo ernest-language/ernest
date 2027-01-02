@@ -189,3 +189,38 @@ in_session(Asked) ->
         persistent_term:erase({ern_shell, loaded})
     end,
     receive {answered, Answered} -> Answered end.
+
+%% report §11.2's **Printing**: the region cuts a line into the rows it
+%% fills a small part of the line at a time, in a process whose heap may not
+%% pass 32 times the line: a line of letters, one of sequences, and one that
+%% text after a carriage return replaces. The rows and the bytes written of
+%% them take up to 16, as lines of a row each do. A regression test: the line
+%% was taken apart whole, which took more than 64, and a line of 8 MB took
+%% the shell to 3 GB
+long_line_cut_within_bound_test() ->
+    Letters = binary:copy(<<"a">>, 2000000),
+    Styled = binary:copy(<<"\e[31mab\e[0m", 16#e5/utf8>>, 2000000 div 13),
+    Lines = [Letters, Styled, <<Letters/binary, "\rb">>],
+    Self = self(),
+    Init = fun() -> lists:foreach(fun initialized/1, ['ern@ansi', 'ern@ernest@shell@region']) end,
+    ok = ern_rt:run_main(fun() -> Self ! {ended, [long_line_cut(Line) || Line <- Lines]} end,
+                         <<"main">>, #{init => Init, stdout => fun(_) -> ok end}),
+    receive {ended, Ended} -> ?assertEqual([cut, cut, cut], Ended) end.
+
+%% A unit loaded and its top-level bindings evaluated, as a run's start
+%% evaluates them (report §8.5).
+initialized(Unit) ->
+    {module, Unit} = ern_code:ensure_loaded(Unit),
+    ern_program:init(Unit).
+
+%% `cut` where the region wrote Line within the bound, and `killed` where
+%% the host ended the process that did.
+long_line_cut(Line) ->
+    Region = ern_named:functions('ern@ernest@shell@region'),
+    Empty = (Region(new))({'Size', 24, 80}),
+    Wrote = Region(wrote),
+    Limit = #{size => 32 * byte_size(Line) div erlang:system_info(wordsize),
+              kill => true, error_logger => false},
+    {Pid, Monitor} = spawn_opt(fun() -> Wrote(Empty, Line), exit(cut) end,
+                               [monitor, {max_heap_size, Limit}]),
+    receive {'DOWN', Monitor, process, Pid, Reason} -> Reason end.
