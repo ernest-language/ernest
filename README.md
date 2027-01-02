@@ -133,6 +133,8 @@ The archive's own README says where to begin, how to install without `sudo` and 
 
 ### Getting Erlang/OTP 29
 
+Either [download the source](https://www.erlang.org/downloads) and [build and install it](https://www.erlang.org/doc/system/install.html), with OpenSSL, which Ernest needs. Or install a package that is built already:
+
 | The system | Erlang/OTP 29 | make and a C compiler |
 |---|---|---|
 | Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04 | from the RabbitMQ team, as below | `build-essential` |
@@ -140,7 +142,7 @@ The archive's own README says where to begin, how to install without `sudo` and 
 | Red Hat Enterprise Linux 8, 9 and 10 and the systems built from it, Fedora | from the RabbitMQ team, as below | `make` and `gcc` |
 | Arch Linux | `sudo pacman -Syu erlang` | `make` and `gcc` |
 | Alpine Linux edge | `erlang29` and `erlang29-dev`, from `testing` | `make`, `gcc` and `musl-dev` |
-| another Linux | [from source](https://www.erlang.org/doc/system/install.html), with OpenSSL | its own packages |
+| another Linux | from source | its own packages |
 
 The RabbitMQ team, whose server is written in Erlang, publishes OTP 29 for systems that have an older one. These commands install it on Debian and Ubuntu, on x86-64:
 
