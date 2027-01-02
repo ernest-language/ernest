@@ -74,7 +74,7 @@ built from it. `VERSION` and `CHANGES.md` name 1.1.0 until the release's review.
   called, and installed by `ern install`. Linux is a machine, or a container, that has none of this
   repository's tools. The packages with C are trial archives, made here from their checkouts as source
   and published nowhere. Their own releases follow 1.0.3, after ernest-template's (its issue 79). The
-  Mac is the user's.
+  Mac is the user's. Linux is walked (the log's *Packages Walked on Linux*), and the Mac is left.
 
 ---
 
