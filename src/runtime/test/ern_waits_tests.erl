@@ -130,3 +130,32 @@ returned_ended_test() ->
     ?assertEqual(ended, ern_waits:returned(Pid, Traced, fun() -> Pid ! go end)),
     ?assertEqual(ended, ern_waits:returned(Pid, Traced, fun() -> error(ran) end)),
     ?assertEqual({traced, false}, erlang:trace_info({lists, reverse, 1}, traced)).
+
+%% number_stopped/2 answers once a process of the operating system's is
+%% stopped, and not before, the signal sent here once the wait waits; it
+%% reads a state past a command's name that holds a parenthesis and a
+%% letter of its own; and it raises for a process that is gone. Written
+%% with the function; a process of more threads than one is not covered
+number_stopped_test() ->
+    Self = self(),
+    Sh = open_port({spawn_executable, os:find_executable("sh")},
+                   [{args, ["-c", "printf 'a) R (b' > /proc/$$/comm; echo ready; read line"]},
+                    binary]),
+    receive {Sh, {data, <<"ready\n">>}} -> ok end,
+    {os_pid, Pid} = erlang:port_info(Sh, os_pid),
+    Number = integer_to_list(Pid),
+    Watcher = ern_waits:number_watched(Number),
+    try
+        Waiter = spawn(fun() ->
+                           ok = ern_waits:number_stopped(Number, fun() -> ok end),
+                           Self ! {stopped, file:read_file("/proc/" ++ Number ++ "/stat")}
+                       end),
+        ?assertEqual(ok, ern_waits:waiting(Waiter)),
+        [] = os:cmd("kill -STOP " ++ Number),
+        {ok, Stat} = receive {stopped, Read} -> Read end,
+        ?assertNotEqual(nomatch, binary:match(Stat, <<"(a) R (b) T ">>))
+    after
+        os:cmd("kill -KILL " ++ Number)
+    end,
+    ended = ern_waits:number_ended(Watcher),
+    ?assertError({gone, Number}, ern_waits:number_stopped(Number, fun() -> ok end)).

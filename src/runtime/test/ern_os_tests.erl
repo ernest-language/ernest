@@ -804,7 +804,8 @@ helper_ended_under_a_write_test() ->
                %% watched before the forker stops, which a watch's start needs
                Watcher = ern_waits:number_watched(integer_to_list(Helper)),
                Met = try
-                         commanded(Shell, ["kill -STOP ", Forker]),
+                         ok = ern_waits:number_stopped(
+                                Forker, fun() -> commanded(Shell, ["kill -STOP ", Forker]) end),
                          commanded(Shell, ["kill -KILL ", Helper]),
                          ended = ern_waits:number_ended(Watcher),
                          WriteReply = alias(),
@@ -1437,7 +1438,7 @@ close_input_waiting_is_no_deadlock() ->
                     {'Right', Sh} = start_terminal(<<"sh">>, [<<"-c">>, ?IGNORING_HANGUP], ?SIZE),
                     _ = read_until(Sh, <<"ready\r\n">>, <<>>),
                     Number = integer_to_list(helper_number(Sh)),
-                    [] = os:cmd("kill -STOP " ++ Number),
+                    ok = ern_waits:number_stopped(Number),
                     Observer ! {closing, self(), Number},
                     close_input(Sh)
                 end, <<"main">>, ern_helpers:quiet()),
@@ -1454,7 +1455,7 @@ closer(Program, Tag) ->
 %% that what it answers comes without the helper.
 stopped(Program, Then) ->
     Number = integer_to_list(helper_number(Program)),
-    [] = os:cmd("kill -STOP " ++ Number),
+    ok = ern_waits:number_stopped(Number),
     try Then() after os:cmd("kill -CONT " ++ Number) end.
 
 %% How many descriptors of a terminal's master the process of Number holds,
@@ -2924,7 +2925,7 @@ held_at_its_port_test() ->
                ern_rt:timed(),
                ok = ern_waits:waiting(Program),
                Before = activity_of(Program),
-               _ = os:cmd("kill -STOP " ++ Number),
+               ok = ern_waits:number_stopped(Number),
                Held = try
                           port_filled(Program, Bytes),
                           activity_of(Program)
@@ -3098,7 +3099,7 @@ program_memory_counts_its_writer_test() ->
                %% one counts as timed so that it is no deadlock (§8.6)
                ern_rt:timed(),
                ok = ern_waits:waiting(Program),
-               _ = os:cmd("kill -STOP " ++ Number),
+               ok = ern_waits:number_stopped(Number),
                Counted = try
                              write_waiting(Program, binary:copy(<<0>>, Size)),
                              Writer = writer_of(Program),

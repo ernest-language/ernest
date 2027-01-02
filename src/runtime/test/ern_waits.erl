@@ -7,8 +7,9 @@
 %% (called/3, returned/3); having sent another a message (sent/3); the
 %% reaper having looked (looked/1); the deliveries to a process delivered
 %% (delivered/1); processes ended (ended/1); a process of the operating
-%% system's ended, by its number (number_ended/1, number_watched/1); a run
-%% waiting for a job's lock (lock_awaited/2). All but the last four trace
+%% system's ended, by its number (number_ended/1, number_watched/1), or
+%% stopped, every thread of it (number_stopped/1, number_stopped/2); a run
+%% waiting for a job's lock (lock_awaited/2). All but the last six trace
 %% the process (traced/3) and stop as they return.
 %%
 %% Beside them: a heap with room (with_room/1), whether a process holds a
@@ -32,8 +33,9 @@
 
 -export([with_room/1, until/2, traces_arrived/1, freed/2, references/2, waiting/1, running/1,
          calling/1, watching/2, unwatched/2, queued/2, called/3, returned/3, sent/3, looked/1,
-         delivered/1, ended/1, number_ended/1, number_watched/1, lock_awaited/2, timers/3,
-         armed_again/2, forever/0, wait/1, flushed/1, reaper_held/2, told/1, standing/1]).
+         delivered/1, ended/1, number_ended/1, number_watched/1, number_stopped/1,
+         number_stopped/2, lock_awaited/2, timers/3, armed_again/2, forever/0, wait/1, flushed/1,
+         reaper_held/2, told/1, standing/1]).
 
 -include_lib("kernel/include/file.hrl").
 
@@ -424,6 +426,58 @@ number_watched(Number) ->
     receive
         {Watcher, {data, {eol, <<"watching">>}}} -> Watcher;
         {Watcher, {exit_status, Status}} -> erlang:error({unwatched, Status})
+    end.
+
+%% The process of the operating system's of Number, a string, stopped by
+%% `SIGSTOP`, sent here, or by Stop, and answered once every thread of it
+%% is stopped; an error where the process is gone. `kill` returns once the
+%% signal is sent, and each thread stops as it next runs, so on a loaded
+%% machine the process runs on for a moment after. It goes on by `SIGCONT`,
+%% which the caller sends.
+%%
+%% The kernel shows a thread stopped as the state `T` of its `stat` under
+%% /proc. Nothing tells that a thread has stopped, so the states are read
+%% again each millisecond, the least the host's timer waits. The threads are
+%% listed again once each listed is stopped, since one not yet stopped may
+%% have started another. The tests need Linux (docs/development.md's
+%% *Building*).
+-spec number_stopped(string()) -> ok.
+number_stopped(Number) ->
+    number_stopped(Number, fun() -> [] = os:cmd("kill -STOP " ++ Number) end).
+
+-spec number_stopped(string(), fun(() -> term())) -> ok.
+number_stopped(Number, Stop) ->
+    _ = Stop(),
+    threads_stopped(Number, 0).
+
+threads_stopped(Number, Ms) ->
+    receive after Ms -> ok end,
+    Threads = threads(Number),
+    States = [thread_state(Number, Thread) || Thread <- Threads],
+    case lists:all(fun(State) -> State =:= $T end, States) andalso threads(Number) =:= Threads of
+        true ->
+            ok;
+        false ->
+            thread_state(Number, Number) =/= $Z orelse erlang:error({gone, Number}),
+            threads_stopped(Number, 1)
+    end.
+
+threads(Number) ->
+    case file:list_dir(["/proc/", Number, "/task"]) of
+        {ok, Threads} -> lists:sort(Threads);
+        {error, _} -> erlang:error({gone, Number})
+    end.
+
+%% The letter of a thread's state, which follows its command's name in
+%% parentheses, where the name may hold spaces and parentheses of its own;
+%% `gone` where the thread has ended.
+thread_state(Number, Thread) ->
+    case file:read_file(["/proc/", Number, "/task/", Thread, "/stat"]) of
+        {ok, Stat} ->
+            [_, <<" ", State, _/binary>>] = string:split(Stat, ")", trailing),
+            State;
+        {error, _} ->
+            gone
     end.
 
 %% Watcher unlinked and closed, its exit status and its exit, where either

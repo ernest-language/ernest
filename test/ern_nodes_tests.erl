@@ -4196,7 +4196,7 @@ foreign fn calling(process : Process) : Foreign.Term = \"ern_waits:calling/1\"
     ern_harness:prints(Store, "ready"),
     {DeskInput, WaitDesk} = ern_harness:started(Desk, Program, []),
     ern_harness:prints(Desk, "held"),
-    _ = os:cmd("kill -STOP " ++ pid(Store)),
+    ok = ern_waits:number_stopped(pid(Store)),
     true = port_command(DeskInput, "stopped\n"),
     ern_harness:prints(Desk, "asked"),
     lost(Store, WaitStore),
@@ -11380,7 +11380,7 @@ silence(Base) ->
     ern_harness:prints(Store, "offered"),
     {DeskPort, WaitDesk} = ern_harness:started(Desk, DeskProgram, ["silence"]),
     ern_harness:prints(Desk, "now stop the store"),
-    _ = os:cmd("kill -STOP " ++ pid(Store)),
+    ok = ern_waits:number_stopped(pid(Store)),
     true = port_command(DeskPort, "go\n"),
     %% the desk's word comes once the detector has given the store up
     ern_harness:prints(Desk, "now let the store run", ?WAIT_MS + ?DETECTOR_MS),
@@ -11679,7 +11679,7 @@ wait_ended_by_a_loss(Base) ->
     {DeskInput, WaitDesk} = ern_harness:started(Desk, Program, ["wait"]),
     ern_harness:prints(Desk, "found"),
     StoreNumber = pid(Store),
-    _ = os:cmd("kill -STOP " ++ StoreNumber),
+    ok = ern_waits:number_stopped(StoreNumber),
     try
         true = port_command(DeskInput, "go\n"),
         ern_harness:prints(Desk, "the host says the sender waits in a send"),
@@ -11759,7 +11759,7 @@ waited_in_its_send(Base, Ask) ->
     {DeskInput, WaitDesk} = ern_harness:started(Desk, Program, [Ask]),
     ern_harness:prints(Desk, "found"),
     StoreNumber = pid(Store),
-    _ = os:cmd("kill -STOP " ++ StoreNumber),
+    ok = ern_waits:number_stopped(StoreNumber),
     try
         true = port_command(DeskInput, "go\n"),
         %% the desk's word comes once the loss has ended the ask's wait
@@ -11819,7 +11819,7 @@ gateway_waits_on_no_peer(Base) ->
     {DeskInput, WaitDesk} = ern_harness:started(Desk, Program, ["gateway"]),
     ern_harness:prints(Desk, "found"),
     StoreNumber = pid(Store),
-    _ = os:cmd("kill -STOP " ++ StoreNumber),
+    ok = ern_waits:number_stopped(StoreNumber),
     try
         true = port_command(DeskInput, "go\n"),
         ern_harness:prints(Desk, "the host says the sender waits in a send"),
@@ -12618,7 +12618,7 @@ reload_waits_on_no_stopped_peer(Base) ->
                                                   ["asker", ern_harness:name(Maker)]),
     ern_harness:prints(Asker, "found: "),
     ThirdNumber = pid(Third),
-    _ = os:cmd("kill -STOP " ++ ThirdNumber),
+    ok = ern_waits:number_stopped(ThirdNumber),
     try
         true = port_command(MakerInput, "flood\n"),
         ern_harness:prints(Maker, "the host holds the flooder in its send to the third"),
