@@ -156,8 +156,6 @@ sudo apt update
 sudo apt install erlang-nox erlang-dev
 ```
 
-In a container image made with `--no-install-recommends`, install `libsctp1` too. Without it OTP prints a warning each time it starts.
-
 This command installs it on Red Hat Enterprise Linux 9. Write `el8`, `el10` or `fc42` in place of `el9` for version 8, version 10 or Fedora:
 
 ```
