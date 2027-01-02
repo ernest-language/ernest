@@ -142,7 +142,7 @@ Erlang is more generous: its nodes connect [across at least two releases](https:
 
 ### Why does Ernest have packages and no package manager?
 
-A package is a directory with a manifest. `ern install` puts a package into the installation of Ernest, and the installation's own manifest names the package. A program outside a project uses the package from the installation. A project's manifest names the packages the project uses, each an archive that `ern unpack` unpacks under the project's `lib` (the guide's §9.6). No job resolves a version, and there is no lockfile and no registry.
+A package is a directory with a manifest. `ern install` puts a package into the installation of Ernest, and the installation's own manifest names the package. A program outside a project uses the package from the installation. A project's manifest names the packages the project uses, each an archive that `ern unpack` unpacks under the project's `lib`, and downloads first when it is given `--download` (the guide's §9.6). There is no lockfile and no registry.
 
 Three things then hold of every program, and its files show each:
 
@@ -150,13 +150,13 @@ Three things then hold of every program, and its files show each:
 - The manifest names every package the program loads, including the packages reached through another package.
 - The manifest names each package at the version the program is built with.
 
-So a package that brings a thousand others costs its user a thousand entries.
+So a package that brings a thousand others costs its user a thousand entries, though `ern unpack --download` writes them.
 
-Nothing chooses a version. `ern build` and `ern install` hold the manifests to each other, and refuse a package that needs another package at a later version than the program's manifest names.
+No job changes the version of an entry. `ern unpack --download` adds an entry for a package that the manifest does not name, at the latest version that another package's manifest names. It looks for no later one. `ern build` and `ern install` hold the manifests to each other, and refuse a package that needs another package at a later version than the program's manifest names.
 
-No job runs code of a package while it unpacks, installs or builds it. `ern unpack` and `ern install` read no network, and a package's code first runs under `ern run`, `ern test` or `ern shell`.
+No job runs code of a package while it unpacks, installs or builds it. Of these jobs only `ern unpack --download` reads the network, and it keeps an archive only where its digest is its entry's. A package's code first runs under `ern run`, `ern test` or `ern shell`.
 
-The three things have a cost. To take a new version of a package that other packages use, the author edits the program's manifest by hand, or installs the version by hand, since nothing resolves it.
+The three things have a cost. To take a new version of a package that other packages use, the author edits the program's manifest by hand, or installs the version by hand, since no job does it.
 
 None of this makes a package safe to run. A named package's `ebin` holds compiled Erlang, and `--libs-dir` lets in any library of the host's. What holds is that no package is loaded unnamed.
 

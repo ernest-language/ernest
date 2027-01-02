@@ -950,8 +950,9 @@ install_refused() ->
 %% reads one: the archive copied into `lib`, the package unpacked there,
 %% and the entry holding the archive's SHA-256; an archive not so named,
 %% one that holds no manifest, one whose `VERSION` says another version than
-%% its name and one that holds a name longer than 4,096 bytes are refused,
-%% naming the archive given, and the archive path that names nothing as §11
+%% its name, one that holds nothing of the package's directory, in one line,
+%% and one that holds a name longer than 4,096 bytes are refused, naming the
+%% archive given, and the archive path that names nothing as §11
 %% refuses it
 archive_test_() ->
     {timeout, 120, fun archive_form/0}.
@@ -979,6 +980,12 @@ archive_form() ->
     ?assertEqual({1, "", lines(["tip-1.0.0.tar.gz: holds no package.conf",
                                 "tip-1.0.0.tar.gz: holds tip 1.1.0, and its name says 1.0.0"])},
                  ern(Tree, Work, "install tip-1.0.0.tar.gz")),
+    tar(Work ++ "/tag-1.0.0.tar.gz",
+        [{"ernest-tag-1.0.0/package.conf", manifest_text([])},
+         {"ernest-tag-1.0.0/VERSION", <<"1.0.0\n">>}]),
+    ?assertEqual({1, "", "ern install: tag-1.0.0.tar.gz: holds ernest-tag-1.0.0, and no"
+                         " tag-1.0.0\n"},
+                 ern(Tree, Work, "install tag-1.0.0.tar.gz")),
     tar(Work ++ "/long-1.0.0.tar.gz",
         [{"long-1.0.0/package.conf", manifest_text([])},
          {"long-1.0.0/VERSION", <<"1.0.0\n">>},

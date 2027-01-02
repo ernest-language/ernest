@@ -1,21 +1,44 @@
 %% Report §11.9: the host half of `ern unpack`, the foreign functions of
-%% `Ernest.Unpack` (src/shell/ernest/unpack.ern), the job's Ernest, and of
-%% `Ernest.Unpack.Rules` (src/shell/ernest/unpack/rules.ern), the rules it
-%% shares with `ern install`, which do the rest over `Fs` and `Crypto`: the
-%% root package's entries, which the command read (ern_cli:unpack/3), and
-%% the lines on the named packages' entries, those that differ from the root
-%% package's and those of `ern build`'s rule; an archive's members, a
-%% regular file's bytes and its regular files written under a directory, as
-%% the host's `erl_tar` reads them, a piece at a time (read/3); the job's
-%% lock on `lib/.unpack`, held by the helper (ern_os:job_locked/1); whether
-%% a `.beam` is named as a module §11.2 finds first; and a `VERSION`'s form,
-%% by the one test `ern build` holds a named package to (ern_package).
+%% `Ernest.Unpack` (src/shell/ernest/unpack.ern), the job's Ernest, of
+%% `Ernest.Unpack.Tree` (src/shell/ernest/unpack/tree.ern), what the named
+%% packages need, and of `Ernest.Unpack.Rules`
+%% (src/shell/ernest/unpack/rules.ern), the rules it shares with `ern
+%% install`, which do the rest over `Fs` and `Crypto`. What `--download`
+%% reads over the network is ern_download's.
+%%
+%% It answers the root package's entries, which the command read
+%% (ern_cli:unpack/3); the entries of a named package's manifest, and the
+%% lines on them, those that differ from the root package's and those of
+%% `ern build`'s rule; what `--download` asks of an entry, and the root
+%% package's manifest written with the entries it adds; an archive's
+%% members, a regular file's bytes and its regular files written under a
+%% directory, as the host's `erl_tar` reads them, a piece at a time
+%% (read/3); the job's lock on `lib/.unpack`, held by the helper
+%% (ern_os:job_locked/1); whether a `.beam` is named as a module §11.2 finds
+%% first; and a `VERSION`'s form, by the one test `ern build` holds a named
+%% package to (ern_package).
 -module(ern_unpack).
 
--export([given/1, verbose/1, entries/0, entries_held/1, is_verbose/0, members/1, files/2,
-         extracted/3, hold/1, is_found_first/1, held_version/1, version_of/1]).
+-export([given/1, verbose/1, downloading/1, entries/0, is_downloading/0, entries_under/1,
+         entries_in/1, entries_held/2, choice/2, taken/2, is_later/2, entry_text/1,
+         entries_written/2, is_verbose/0, members/1, files/2, extracted/3, hold/1,
+         is_found_first/1, held_version/1, version_of/1]).
 
 -include_lib("builder/include/ern_build.hrl").
+
+%% Report §11.9: an entry of a manifest, as `Ernest.Unpack.Rules.Entry`, its
+%% name, its version, and its `url` and its `sha256` where it has them.
+-type entry() :: {'Entry', binary(), binary(), ern_rt:option(binary()), ern_rt:option(binary())}.
+
+%% Report §11.9: a package and the entries its manifest holds, as
+%% `Ernest.Unpack.Tree.Package`, and an entry with the package whose
+%% manifest holds it, as `Ernest.Unpack.Tree.Needed`.
+-type package() :: {'Package', binary(), binary(), [entry()]}.
+-type needed() :: {'Needed', entry(), package()}.
+
+%% Report §11.9: the root package is the working directory, so its manifest
+%% is named so.
+-define(MANIFEST, "package.conf").
 
 %% Report §11.9: what a package holds of its `VERSION`, as
 %% `Ernest.Unpack.Rules.Held`.
@@ -77,31 +100,106 @@ given(Entries) ->
 verbose(IsVerbose) ->
     persistent_term:put({?MODULE, verbose}, IsVerbose).
 
-%% Report §11.9: the entries as `Ernest.Unpack.Rules.Entry` values, each its name,
-%% its version, and its `url` and its `sha256` where it has them.
--spec entries() -> [{'Entry', binary(), binary(), ern_rt:option(binary()),
-                     ern_rt:option(binary())}].
+%% Report §11.9: whether `ern unpack` was given `--download`. Set once a job,
+%% as given/1.
+-spec downloading(boolean()) -> ok.
+downloading(IsDownloading) ->
+    persistent_term:put({?MODULE, downloading}, IsDownloading).
+
+%% Report §11.9: the root package's entries, as given/1 was given them.
+-spec entries() -> [entry()].
 entries() ->
+    values(persistent_term:get({?MODULE, given}, [])).
+
+%% Report §11.9: whether the job downloads what `lib` lacks (downloading/1).
+-spec is_downloading() -> boolean().
+is_downloading() ->
+    persistent_term:get({?MODULE, downloading}, false).
+
+%% The entries as `Ernest.Unpack.Rules.Entry` values, and one such value as
+%% ern_package takes an entry.
+values(Entries) ->
     [{'Entry', list_to_binary(Name), list_to_binary(Version), ern_rt:option(Url),
       ern_rt:option(Sha256)}
-     || #package_entry{name = Name, version = Version, url = Url, sha256 = Sha256}
-            <- entries_given()].
+     || #package_entry{name = Name, version = Version, url = Url, sha256 = Sha256} <- Entries].
 
-%% Report §11.9: the lines on the entries of the packages Names, which
-%% stand under the working directory's `lib`, the working directory being
-%% the root package: those of the entries that differ from the root
+entry({'Entry', Name, Version, Url, Sha256}) ->
+    #package_entry{name = binary_to_list(Name), version = binary_to_list(Version),
+                   url = given_or_none(Url), sha256 = given_or_none(Sha256)}.
+
+given_or_none({'Some', Value}) -> Value;
+given_or_none('None') -> none.
+
+%% Report §11.9: the entries of their form that the manifest of the package's
+%% directory Package holds, and that an archive's manifest holds, by its
+%% text.
+-spec entries_under({'Path', binary()}) -> [entry()].
+entries_under({'Path', Package}) ->
+    values(ern_package:entries_under(unicode:characters_to_list(Package))).
+
+-spec entries_in(binary()) -> [entry()].
+entries_in(Text) ->
+    values(ern_package:entries_in(Text)).
+
+%% Report §11.9: the lines on the entries of Packages, where the root
+%% package's are Entries: those of the entries that differ from the root
 %% package's, and those of `ern build`'s rule of a named package's entries
 %% (ern_package:entries_held/3).
--spec entries_held([binary()]) -> {[binary()], [binary()]}.
-entries_held(Names) ->
-    {Differing, Unmet} = ern_package:entries_held(".", entries_given(),
-                                                  [binary_to_list(Name) || Name <- Names]),
-    {[unicode:characters_to_binary(Line) || Line <- Differing],
-     [unicode:characters_to_binary(Line) || Line <- Unmet]}.
+-spec entries_held([entry()], [package()]) -> {[binary()], [binary()]}.
+entries_held(Entries, Packages) ->
+    {Differing, Unmet} = ern_package:entries_held(
+                           ?MANIFEST, [entry(Entry) || Entry <- Entries],
+                           [{binary_to_list(Name), binary_to_list(Version),
+                             [entry(Need) || Need <- Needs]}
+                            || {'Package', Name, Version, Needs} <- Packages]),
+    {[text(Line) || Line <- Differing], [text(Line) || Line <- Unmet]}.
 
-%% The entries given/1 was given.
-entries_given() ->
-    persistent_term:get({?MODULE, given}, []).
+%% Report §11.9: the line that refuses to choose between two entries of one
+%% package, and none where there is nothing to choose (ern_package:choice/3).
+-spec choice(needed(), needed()) -> ern_rt:option(binary()).
+choice({'Needed', Entry, By}, {'Needed', OtherEntry, OtherBy}) ->
+    case ern_package:choice(?MANIFEST, {said(By), entry(Entry)},
+                            {said(OtherBy), entry(OtherEntry)}) of
+        none -> 'None';
+        Line -> {'Some', text(Line)}
+    end.
+
+said({'Package', Name, Version, _Needs}) ->
+    binary_to_list(Name) ++ " " ++ binary_to_list(Version).
+
+%% Report §11.9, §4.2: the refusal of Entry, which By's manifest holds,
+%% where it names a namespace no package may take (ern_package:taken/2).
+-spec taken(entry(), package()) -> ern_rt:option(binary()).
+taken({'Entry', Name, Version, _Url, _Sha256}, By) ->
+    case ern_package:taken([{binary_to_list(Name), binary_to_list(Version)}], said(By)) of
+        [] -> 'None';
+        [Line] -> {'Some', text(Line)}
+    end.
+
+%% Report §11.9: whether the version Version is later than Other.
+-spec is_later(binary(), binary()) -> boolean().
+is_later(Version, Other) ->
+    ern_release:release(binary_to_list(Version)) > ern_release:release(binary_to_list(Other)).
+
+%% Report §11.9: an entry as a manifest writes one (ern_package:entry_text/1).
+-spec entry_text(entry()) -> binary().
+entry_text(Entry) ->
+    text(ern_package:entry_text(entry(Entry))).
+
+%% Report §11.9: the root package's manifest written with Text, which holds
+%% Entries, or why it is not (ern_package:entries_written/2).
+-spec entries_written(binary(), [entry()]) -> {'Right', 'Unit'} | {'Left', binary()}.
+entries_written(Text, Entries) ->
+    try ern_package:entries_written(?MANIFEST, {Text, [entry(Entry) || Entry <- Entries]}) of
+        ok -> {'Right', 'Unit'};
+        changed -> {'Left', text([?MANIFEST, ": changed as ern unpack worked, so no entry is added;"
+                                  " run it again"])}
+    catch
+        throw:{cli_error, Refusal} -> {'Left', text(Refusal)}
+    end.
+
+text(Text) ->
+    unicode:characters_to_binary(Text).
 
 %% Report §11.9: whether the job writes `--verbose`'s lines (verbose/1).
 -spec is_verbose() -> boolean().
@@ -149,10 +247,11 @@ kind(_) -> 'Other'.
 %% Names, which members/1 listed, as `erl_tar` extracts them into memory, in
 %% the archive's order, a name given twice given twice; a reason as
 %% members/1 answers one. Each file is held whole, and the job asks for its
-%% `VERSION` alone, where no member of its name is longer than 4 KiB. No
-%% other member is extracted, since in memory `erl_tar` faults on a regular
-%% file after one whose name begins with `/`, a name §11.9 reads as any
-%% other.
+%% `VERSION` alone, where no member of its name is longer than 4 KiB, and,
+%% given `--download`, for its `package.conf`, where none is longer than 1
+%% MiB. No other member is extracted, since in memory `erl_tar` faults on a
+%% regular file after one whose name begins with `/`, a name §11.9 reads as
+%% any other.
 -spec files(binary(), [binary()]) -> {'Right', [{binary(), binary()}]} | {'Left', binary()}.
 files(Bytes, Names) ->
     Files = [unicode:characters_to_list(Name) || Name <- Names],

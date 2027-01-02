@@ -1,0 +1,179 @@
+//! What a root package's named packages need (report §11.9): the packages
+//! that `ern unpack --download` finds from the manifests it has read, and
+//! the entries that the root package's manifest lacks for them, each at the
+//! latest version a manifest names.
+//!
+//! It reads and writes nothing. `Ernest.Unpack` asks it again after each
+//! manifest it has read, until no manifest is missing.
+
+use Ernest.Unpack.Rules
+
+/// A package whose manifest was read, and the entries the manifest holds.
+export type Package = Package(name : String, version : String, needs : List(Rules.Entry))
+
+/// An entry of a named package's manifest, and the package.
+export type Needed = Needed(entry : Rules.Entry, by : Package)
+
+/// What is found of the packages that the root package's entries lead to:
+/// the entries to add to its manifest, in the order the packages name them;
+/// the refusals of a package there is no one entry for; and the packages
+/// that need another which neither the manifest nor an entry to add gives
+/// them, a root package's entry that is too early among those, whose lines
+/// are `ern build`'s.
+export type Tree = Tree(added : List(Needed), refusals : List(String), lacking : List(Package))
+
+/// Report §11.9: what the root package's `entries` lead to, by the packages
+/// `read`, each once at a version.
+export fn found(entries : List(Rules.Entry), read : List(Package)) : Tree =
+    settled(entries, read, Map.empty)
+
+// The packages reached through the entries `latest`, by their names, hold
+// entries of their own, which may name a later version or another package.
+// Each step takes the later, so the steps end: a package that an entry no
+// longer leads to has raised a version for good.
+fn settled(entries : List(Rules.Entry),
+           read : List(Package),
+           latest : Map(String, Needed)) : Tree = {
+    let packages = reached(entries, read, latest);
+    let needed =
+        List.filter(List.flatMap(packages, neededBy),
+                    fn(one) = Option.isNone(entryOf(entries, one.entry.name)));
+    let raised = List.foldLeft(needed, latest, withLater);
+    if raised == latest then
+        judged(entries, packages, needed, latest)
+    else
+        settled(entries, read, raised)
+}
+
+fn neededBy(package : Package) : List(Needed) =
+    List.map(package.needs, fn(entry) = Needed(=entry, by = package))
+
+fn entryOf(entries : List(Rules.Entry), name : String) : Option(Rules.Entry) =
+    List.find(entries, fn(entry) = entry.name == name)
+
+// Report §11.9: the entry of the latest version, the first of them, and of
+// one version the first that can be downloaded.
+fn withLater(acc : Map(String, Needed), needed : Needed) : Map(String, Needed) =
+    match Map.get(acc, needed.entry.name) {
+        Some(held) when !isPreferred(needed.entry, held.entry) -> acc
+      | _ -> Map.put(acc, needed.entry.name, needed)
+    }
+
+fn isPreferred(entry : Rules.Entry, held : Rules.Entry) : Bool =
+    isLater(entry.version, held.version)
+        || entry.version == held.version && isWhole(entry) && !isWhole(held)
+
+// Report §11.9: whether an entry has the `url` and the `sha256` without
+// which its archive is not downloaded.
+fn isWhole(entry : Rules.Entry) : Bool =
+    Option.isSome(entry.url) && Option.isSome(entry.sha256)
+
+// The packages of `read` that the root package's entries lead to, its own
+// first and in its order, then each where a package before it first names it.
+fn reached(entries : List(Rules.Entry),
+           read : List(Package),
+           latest : Map(String, Needed)) : List(Package) =
+    walked(List.filterMap(entries, fn(entry) = packageOf(read, entry)), [], read, latest)
+
+fn walked(waiting : List(Package),
+          acc : List(Package),
+          read : List(Package),
+          latest : Map(String, Needed)) : List(Package) =
+    match waiting {
+        [] ->
+            List.reverse(acc)
+      | package :: rest -> {
+            let met = waiting <> acc;
+            let next = List.filterMap(package.needs, fn(need) = {
+                let needed <- Map.get(latest, need.name);
+                let named <- packageOf(read, needed.entry);
+                if List.any(met, fn(one) = one.name == named.name) then None else Some(named)
+            });
+            walked(rest <> next, package :: acc, read, latest)
+        }
+    }
+
+fn packageOf(read : List(Package), entry : Rules.Entry) : Option(Package) =
+    List.find(read, fn(package) = package.name == entry.name && package.version == entry.version)
+
+// The tree of `packages`, whose entries that the root package's manifest
+// lacks are `needed`, and of each package so needed the one in `latest`.
+fn judged(entries : List(Rules.Entry),
+          packages : List(Package),
+          needed : List(Needed),
+          latest : Map(String, Needed)) : Tree = {
+    let names = List.unique(List.map(needed, fn(one) = one.entry.name));
+    let taken =
+        List.map(List.filterMap(names, fn(name) = Map.get(latest, name)),
+                 fn(one) = #(one, refusalOf(one, needed)));
+    let refusals = List.filterMap(taken, fn(#(_, refusal)) = refusal);
+    let isMet = fn(need : Rules.Entry) = match entryOf(entries, need.name) {
+        Some(entry) ->
+            !isLater(need.version, entry.version)
+      | None ->
+            List.any(taken,
+                     fn(#(one, refusal)) =
+                         one.entry.name == need.name
+                             && (isWhole(one.entry) || Option.isSome(refusal)))
+    };
+    Tree(added = List.filterMap(taken,
+                                fn(#(one, refusal)) =
+                                    if isWhole(one.entry) && Option.isNone(refusal) then
+                                        Some(one)
+                                    else
+                                        None),
+         =refusals,
+         lacking = List.filter(packages, fn(package) = !List.all(package.needs, isMet)))
+}
+
+// Report §11.9: why the entry taken of a package is not added though it
+// could be downloaded: two entries that name the package, of two owners or
+// of its version with two digests, between which the job does not choose; or
+// a namespace that no package may take.
+fn refusalOf(taken : Needed, needed : List(Needed)) : Option(String) = {
+    let entry = taken.entry;
+    let rivals =
+        List.filterMap(needed,
+                       fn(one) =
+                           if one.entry.name != entry.name then
+                               None
+                           else if one.entry.version == entry.version then
+                               Some(one)
+                           else
+                               // an earlier version is not taken, whatever its digest
+                               Some(Needed(..one,
+                                           entry = Rules.Entry(..one.entry, sha256 = None))));
+    match refusalOfTaken(entry, taken.by) {
+        Some(refusal) -> Some(refusal)
+      | None -> firstChoice(rivals)
+    }
+}
+
+fn firstChoice(rivals : List(Needed)) : Option(String) =
+    match rivals {
+        [] ->
+            None
+      | one :: rest ->
+            match List.filterMap(rest, fn(other) = choice(one, other)) {
+                refusal :: _ -> Some(refusal)
+              | [] -> firstChoice(rest)
+            }
+    }
+
+//
+// The host
+//
+
+// Report §11.9: whether a version is later than another.
+foreign fn isLater(version : String, other : String) : Bool =
+    "ern_unpack:is_later/2"
+
+// Report §11.9: the refusal to choose between two entries of one package,
+// and none where their owners are one and so are their digests.
+foreign fn choice(needed : Needed, other : Needed) : Option(String) =
+    "ern_unpack:choice/2"
+
+// Report §11.9, §4.2: the refusal of an entry that names a namespace no
+// package may take, the package whose manifest holds the entry named.
+foreign fn refusalOfTaken(entry : Rules.Entry, by : Package) : Option(String) =
+    "ern_unpack:taken/2"

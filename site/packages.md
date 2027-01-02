@@ -29,7 +29,7 @@ The package in this example is called `leaf`.
 
 ```console
 $ ern unpack
-ern unpack: package.conf: leaf 1.2.0 is not under lib; download https://example.org/leaf/leaf-1.2.0.tar.gz to lib/leaf-1.2.0.tar.gz
+ern unpack: package.conf: leaf 1.2.0 is not under lib; download https://example.org/leaf/leaf-1.2.0.tar.gz to lib/leaf-1.2.0.tar.gz, or run ern unpack --download
 $ curl -fLo lib/leaf-1.2.0.tar.gz https://example.org/leaf/leaf-1.2.0.tar.gz
 $ ern unpack
 ```

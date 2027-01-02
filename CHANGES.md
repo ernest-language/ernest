@@ -21,6 +21,8 @@ What changed:
 - `ern install` giving the link to download where a package needs another that is not installed, or is installed too early: §11.9.
 - `ern unpack` saying which of the packages under `lib` hold C that is not built, each with the command that builds it. A package's C stands in its `c_src`, whose Makefile builds it into `priv`. `ern install` says the same of the installed packages. Given a directory whose C is not built, it copies the `c_src` too, which it left out: §11.9.
 - `ern unpack` saying where a package under `lib` takes another package from another owner than the program's manifest does, as its link names the owner, `github.com/ada`. It says too where the two name one version with two digests. Neither is a refusal: §11.9.
+- `ern unpack --download` downloading the archives that `lib` lacks, over HTTPS, and then those of the packages that the named packages need. It adds the entry of each package that the program's manifest does not name, and says so. An archive is kept only where its digest is its entry's and it holds the package at the entry's version. Without the option `ern unpack` reads no network, and its refusal of an archive that is not there names the option: §11.9.
+- `ern unpack` and `ern install` refusing an archive that holds nothing of the package's directory in one line, `holds http-0.5.0, and no http-0.6.0`. They said a line for each member: §11.9.
 
 ### The documents
 

@@ -1,0 +1,45 @@
+//! Entries added to the text of a manifest (report §11.9), its author's own
+//! text, of which `ern unpack --download` changes nothing else. It reads and
+//! writes no file, and finds the list's end by what a manifest of its form
+//! holds. Whoever writes the text reads it back first.
+
+/// Report §11.9: the manifest `text`, whose `packages` holds an entry or
+/// more, with `entries` after its last, each as a manifest writes one, on a
+/// line of its own. It is indented as the last entry's line is, or by four
+/// spaces where that entry does not begin its line.
+///
+/// Of a manifest's strings a `url` alone may hold a `]`, in an address of
+/// its host, and none a `{`, and only its `ernest` may stand after the list.
+/// So the last `]` ends the list, and the last `{` begins the last entry. A
+/// text that holds no such list stands as it is.
+export fn withEntries(text : Bytes, entries : List(String)) : Bytes = {
+    let added = {
+        let close <- Bytes.lastIndexOf(text, String.toUtf8("]"));
+        let begun <- Bytes.lastIndexOf(text, String.toUtf8("{"));
+        let end = contentEnd(text, close);
+        let indent = indentation(Bytes.slice(text, 0, begun));
+        let lines = List.map(entries, fn(entry) = ",\n\{indent}\{entry}");
+        let held = Bytes.slice(text, 0, end);
+        Some(held <> String.toUtf8(String.join(lines, "")) <> Bytes.drop(text, end))
+    };
+    Option.withDefault(added, text)
+}
+
+// Where the white space that ends at `end` begins.
+fn contentEnd(text : Bytes, end : Int) : Int =
+    match Bytes.get(text, end - 1) {
+        Some(0x20) or Some(0x09) or Some(0x0A) or Some(0x0D) -> contentEnd(text, end - 1)
+      | _ -> end
+    }
+
+// The indentation of what follows `before`: the spaces and the tabs that
+// begin its line, or four spaces where anything else stands before it there.
+fn indentation(before : Bytes) : String = {
+    let start = match Bytes.lastIndexOf(before, String.toUtf8("\n")) {
+        Some(index) -> index + 1
+      | None -> 0
+    };
+    let line = String.fromUtf8Lossy(Bytes.drop(before, start));
+    let isBlank = List.all(String.toList(line), fn(char) = char == $\s || char == $\t);
+    if isBlank then line else "    "
+}

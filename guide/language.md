@@ -3666,7 +3666,7 @@ The tools are one command, `ern`, and a mode for Emacs. `ern --help` lists the j
 - `ern doc file.ern` writes the module's documentation to standard output as CommonMark (report §11.4). It reads the compiled forms of the modules that the module uses, under the build's roots. So after the directory build above, it is given both roots: `ern doc --source-root src --build-root build src/file.ern`. `ern doc src` writes a page for each module under `src` and an `_index.md` that lists them. For the standard library's root, it writes a `prelude.md` as well.
 - `ern doc --man` renders a manual page instead. For one module it writes the page to standard output, and for a directory it writes a file for each module into the `man3` of the doc root. `ern doc --man --build-root build src` writes the page of a module `Shapes` as `build/man3/Ernest.Shapes.3ern`, and `man -M build Ernest.Shapes` shows it.
 - `ern format file.ern` lays the module out in the one layout report §11.6 states, within 100 columns where it can. `ern format src` lays out every module under `src`. Only line breaks and spaces change, and one spelling changes too: a field given its own name is written as a pun. Every comment stays where it was. `ern format --check src` names each module not laid out and changes none. `ern format - < file.ern` writes the module as `ern format` would lay it out, to standard output, and changes nothing.
-- `ern unpack` unpacks each package that the program's manifest names, from the package's archive into `lib`, once the archive's digest matches the package's entry. It reads no network (§9.6).
+- `ern unpack` unpacks each package that the program's manifest names, from the package's archive into `lib`, once the archive's digest matches the package's entry. Given `--download` it downloads the archives first (§9.6).
 - `ern install leaf-1.2.0` puts a package from its directory into the installation of Ernest, and builds it there. `ern install leaf-1.2.0.tar.gz` does the same from the package's archive. `ern uninstall leaf` takes it out, and `ern install` alone builds every installed package again (§9.6).
 
 ### 9.2 Running
@@ -3834,10 +3834,10 @@ $ cd chart
 $ ern build src
 ern build: package.conf: leaf 1.2.0 is not under lib; ern unpack puts it there
 $ ern unpack
-ern unpack: package.conf: leaf 1.2.0 is not under lib; download https://example.org/leaf/leaf-1.2.0.tar.gz to lib/leaf-1.2.0.tar.gz
+ern unpack: package.conf: leaf 1.2.0 is not under lib; download https://example.org/leaf/leaf-1.2.0.tar.gz to lib/leaf-1.2.0.tar.gz, or run ern unpack --download
 ```
 
-`ern unpack` reads no network: it makes `lib` where there is none, and says what to download and where to put it. Here the archive made above stands in for the download:
+`ern unpack` makes `lib` where there is none, and says what to download and where to put it. Without an option it reads no network. Given `--download` it downloads the archive itself, over HTTPS. Here the archive made above stands in for the download:
 
 ```console
 $ cp ../leaf-1.2.0.tar.gz lib
@@ -3853,11 +3853,11 @@ A package's Erlang (§8.6) stands compiled under its `ebin`, with its `priv` bes
 
 **Every package is named in the root.** The root package's manifest names every package the program loads, including those a named package uses. In a named package's manifest, an entry names a package at the least version the named package works with. The root package's entry for the same package says that version or a later one. Where it does not, or where no entry names that package, `ern unpack` and `ern build` refuse. The refusal gives the entry to write: `ern unpack: package.conf: mid 0.4.0 needs leaf from 1.3.0, and the entry for leaf says 1.2.0; write {"name": "leaf", "version": "1.3.0", "url": "https://example.org/leaf/leaf-1.3.0.tar.gz", "sha256": "b7b07d25…"} in its place`.
 
-The entry is the one in the manifest of `mid`, its link and its digest whole. `ern unpack` says so as soon as `mid` stands under `lib`. The manifest of `mid` names every package that `mid` loads, so one archive tells all that is missing.
+The entry is the one in the manifest of `mid`, its link and its digest whole. `ern unpack` says so as soon as `mid` stands under `lib`. The manifest of `mid` names every package that `mid` loads, so one archive tells all that is missing. `ern unpack --download` adds each entry that no entry of the root package's manifest names, with its archive downloaded, and says so: `ern unpack: package.conf: added leaf 1.3.0, which mid 0.4.0 needs`. It changes no entry that is there.
 
 **A package that uses another.** `mid`, a package whose modules use `Leaf`, names `leaf` in its own manifest at the least version it works with. It is built and tested where it stands, as a project is, with an archive of `leaf` under its own `lib`. `ern install` then builds it over the installed `leaf`. Until a `leaf` of that version or later is installed, it refuses `mid`. The refusal gives the link that the manifest of `mid` has for `leaf`: `ern install: mid 0.4.0 needs leaf from 1.3.0, and leaf 1.2.0 is installed; download https://example.org/leaf/leaf-1.3.0.tar.gz, and ern install puts it there`.
 
-No job chooses a version. To move to a new version of a package, edit its entry. A job then refuses what stands under `lib`: `ern build: package.conf: the entry for leaf says 1.3.0, and lib/leaf holds 1.2.0; remove it, and ern unpack puts 1.3.0 there`.
+No job changes the version of an entry. To move to a new version of a package, edit its entry. A job then refuses what stands under `lib`: `ern build: package.conf: the entry for leaf says 1.3.0, and lib/leaf holds 1.2.0; remove it, and ern unpack puts 1.3.0 there`.
 
 **What a digest promises.** `ern unpack` unpacks only an archive whose SHA-256 is its entry's, so what it puts under `lib` is what that archive holds. The digest promises nothing of a `lib` filled by hand or changed since. A build reads `lib` as it stands and checks only a named package's `VERSION`. `ern unpack` skips a package that stands at its entry's version.
 

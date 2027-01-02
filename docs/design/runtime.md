@@ -325,6 +325,7 @@ The host's persistent terms, each put once at a job's start, a launch or a reloa
 - Each system process's pid, under its name, put at each launch (§8.2).
 - `{ern_rt, at_once}`, put where a termination once a launch's end had begun ended it at once, and erased at each launch, after which the job writes out nothing more (§8.6).
 - `{ern_unpack, given}`, the root package's entries, put as `ern unpack` starts, which its program reads (§11.9).
+- `{ern_unpack, downloading}`, whether the job was given `--download`, put as `ern unpack` starts, which its program reads (§11.9).
 - `{ern_unpack, verbose}`, whether the job was given `--verbose`, put as `ern unpack`, `ern install` and `ern uninstall` start, which the rules they share read (§11.9).
 - `{ern_installation, given}`, the command and the device the build writes on, put as `ern install` or `ern uninstall` starts, which its program reads (§11.9).
 - `{ern_peer, names}`, `{ern_peer, nodes}`, `{ern_peer, named}`, `{ern_peer, services}`, `{ern_carrier, configuration}` and `{ern_carrier, peers}`, a node's configuration, peers and services, put as it starts and again at each reload (§8.7, §12.5).

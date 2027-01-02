@@ -5,14 +5,21 @@
 //! of each named package that stands to the root package's, as `ern build`
 //! does, so that the program's author learns here what else to name.
 //!
+//! Given `--download` it first downloads each archive that `lib` lacks, and
+//! then those of the packages that the named packages need, whose entries it
+//! adds to the root package's manifest, in one write, where it refuses
+//! nothing (`Ernest.Unpack.Tree`, `Ernest.Unpack.Manifest`). Without it the
+//! job reads no network and writes no manifest.
+//!
 //! It says nothing but its refusals, each on standard error after `ern
-//! unpack: `, and its lines there: each link at a package's name it
-//! removed; each named package that holds C that is not built; each entry
-//! of a named package that takes a package from another owner than the root
-//! package's does, or names another archive of its version; and, under
-//! `--verbose`, each named package it unpacked and each that stood at its
-//! entry's version. It says its lines first and then its refusals, each in
-//! the manifest's order and the build's last, and its status is 1 where it
+//! unpack: `, and its lines there: each archive it downloads, as it begins,
+//! and each entry it added; each link at a package's name it removed; each
+//! named package that holds C that is not built; each entry of a named
+//! package that takes a package from another owner than the root package's
+//! does, or names another archive of its version; and, under `--verbose`,
+//! each named package it unpacked and each that stood at its entry's
+//! version. It says its lines first and then its refusals, each in the
+//! manifest's order and the build's last, and its status is 1 where it
 //! refused anything.
 //!
 //! It holds `lib/.unpack` locked while it works, and works in three passes
@@ -20,11 +27,13 @@
 //! and judged, and each archive judged whole unpacked. Every archive is
 //! judged before one is unpacked, since an archive's `.beam` files are held
 //! to the other packages'. The host reads an archive, as its `erl_tar` reads
-//! one, holds the lock and knows its own modules; the rest is Ernest over
-//! `Fs` and `Crypto`.
+//! one, and the network, by its `httpc`, holds the lock and knows its own
+//! modules; the rest is Ernest over `Fs` and `Crypto`.
 
 use Ernest.Shell.Job
+use Ernest.Unpack.Manifest
 use Ernest.Unpack.Rules
+use Ernest.Unpack.Tree
 
 // What stands at an entry's name under `lib`: its package at the entry's
 // version, with that version as its `VERSION` writes it, nothing, a link
@@ -33,10 +42,13 @@ use Ernest.Unpack.Rules
 type Standing = Stands(String) | Absent | Linked | Refused(String)
 
 // An entry judged: what stands at its name, its archive where it has one
-// that is read, and its refusals so far, in the order they are said.
+// that is read, what a refusal names that archive by, its path under `lib`,
+// or its `url` where it was downloaded and is not kept, and its refusals so
+// far, in the order they are said.
 type Judged =
     Judged(entry : Rules.Entry,
            standing : Standing,
+           named : String,
            archive : Option(Rules.Archive),
            refusals : List(String))
 
@@ -102,20 +114,117 @@ fn locked() : Either(String, Unit) =
 // build`'s rule of a named package's entries. A refusal of one named package
 // stops no other.
 //
-// That rule holds the packages that stand under `lib` once the third pass
-// is done, each asked again. Of those the job says too, each kind in the
+// Given `--download`, the first two passes take the packages needed too,
+// after the named ones, and where nothing is refused the manifest is
+// written with their entries before the third, which unpacks them with the
+// others. Otherwise the third takes the named packages alone.
+//
+// The rule holds the packages that stand under `lib` once the third pass is
+// done, each asked again, and each package needed that needs another which
+// nothing gives it. Of those that stand the job says too, each kind in the
 // manifest's order, which hold C that is not built and then which entries of
 // theirs differ from the root package's. Those lines are no refusals.
 fn passes(entries : List(Rules.Entry)) : List(String) = {
-    let judged = List.map(entries, fn(entry) = judgedEntry(entry, standing(entry)));
+    let named = List.map(entries, judgedEntry);
+    let #(tree, needed) = if isDownloading() then
+        wholeTree(entries, [], List.filterMap(named, packageRead))
+    else
+        #(Tree.Tree(added = [], refusals = [], lacking = []), []);
+    let judged = named <> needed;
     let held = List.map(judged, fn(one) = heldToOthers(one, judged));
-    let refused = List.flatMap(held, fn(one) = one.refusals);
-    let unwritten = List.flatMap(held, unpackedOne);
-    let stood = List.filter(entries, isStanding);
+    let refused = List.flatMap(held, fn(one) = one.refusals) <> tree.refusals;
+    let isWhole = List.isEmpty(refused) && List.isEmpty(tree.lacking);
+    let #(added, unadded) = if isWhole && !List.isEmpty(tree.added) then
+        entriesAdded(entries, tree.added)
+    else
+        #([], []);
+    let all = entries <> added;
+    let unwritten = List.flatMap(List.take(held, List.size(all)), unpackedOne);
+    let stood = List.filter(all, isStanding);
     let onC = List.filterMap(stood, fn(entry) = Rules.cNotBuilt(packagePath(entry)));
-    let #(differing, unmet) = entriesHeld(List.map(stood, fn(entry) = entry.name));
+    let unnamed =
+        List.filter(tree.lacking,
+                    fn(package) = !List.any(entries, fn(entry) = entry.name == package.name));
+    let #(differing, unmet) = entriesHeld(all, List.map(stood, packageStanding) <> unnamed);
     List.forEach(onC <> differing, fn(line) = Job.sayAs("ern unpack", line));
-    refused <> unwritten <> unmet
+    refused <> unadded <> unwritten <> unmet
+}
+
+//
+// What the packages need
+//
+
+// Report §11.9: what the packages `read` and those they need lead to, and
+// each package needed judged, in the order the tree adds them. `judged` are
+// the packages needed met so far. One that gave way to a later version is
+// left out with its refusals, since no entry names it.
+fn wholeTree(entries : List(Rules.Entry),
+             judged : List(Judged),
+             read : List(Tree.Package)) : #(Tree.Tree, List(Judged)) = {
+    let tree = Tree.found(entries, read);
+    let met =
+        fn(needed : Tree.Needed) =
+            List.find(judged,
+                      fn(one) =
+                          one.entry.name == needed.entry.name
+                              && one.entry.version == needed.entry.version);
+    match List.filter(tree.added, fn(needed) = Option.isNone(met(needed))) {
+        [] ->
+            #(tree, List.filterMap(tree.added, met))
+      | missing -> {
+            let more = List.map(missing, fn(needed) = judgedEntry(needed.entry));
+            wholeTree(entries, judged <> more, read <> List.filterMap(more, packageRead))
+        }
+    }
+}
+
+// Report §11.9: a package judged and the entries of its manifest, read where
+// the package stands, or from its archive where that passed every check; of
+// one refused nothing is read.
+fn packageRead(judged : Judged) : Option(Tree.Package) =
+    match #(judged.standing, judged.archive, judged.refusals) {
+        #(Stands(_), _, _) ->
+            Some(packageStanding(judged.entry))
+      | #(_, Some(archive), []) -> {
+            let needs = Option.map(Rules.manifestText(archive), entriesIn);
+            Some(Tree.Package(name = judged.entry.name,
+                              version = judged.entry.version,
+                              needs = Option.withDefault(needs, [])))
+        }
+      | _ ->
+            None
+    }
+
+fn packageStanding(entry : Rules.Entry) : Tree.Package =
+    Tree.Package(name = entry.name,
+                 version = entry.version,
+                 needs = entriesUnder(packagePath(entry)))
+
+// Report §11.9: the entries needed added to the root package's manifest, in
+// one write, each said, and given; or none, with the refusal, where it
+// cannot be written. The manifest is read again, since its author may have
+// written it while the job downloaded.
+fn entriesAdded(entries : List(Rules.Entry),
+                needed : List(Tree.Needed)) : #(List(Rules.Entry), List(String)) = {
+    let added = List.map(needed, fn(one) = one.entry);
+    let written = {
+        let text <- Rules.refusedAt(Path(manifest), Fs.read(Path(manifest), Job.fileMs));
+        entriesWritten(Manifest.withEntries(text, List.map(added, entryText)), entries <> added)
+    };
+    match written {
+        Left(refusal) ->
+            #([], [refusal])
+      | Right(_) -> {
+            List.forEach(needed, sayAdded);
+            #(added, [])
+        }
+    }
+}
+
+fn sayAdded(needed : Tree.Needed) : Unit = {
+    let Tree.Needed(=entry, =by) = needed;
+    let added = "\{manifest}: added \{entry.name} \{entry.version}";
+    Job.sayAs("ern unpack", "\{added}, which \{by.name} \{by.version} needs")
 }
 
 //
@@ -182,40 +291,96 @@ fn isStanding(entry : Rules.Entry) : Bool =
 // not stand at its entry's version, one refused for what stands at its name
 // among them, whose archive's refusals are said after that refusal and
 // which is not unpacked.
-fn judgedEntry(entry : Rules.Entry, standing : Standing) : Judged =
+fn judgedEntry(entry : Rules.Entry) : Judged = {
+    let standing = standing(entry);
     match standing {
         Stands(_) ->
-            Judged(=entry, =standing, archive = None, refusals = [])
+            Judged(=entry, =standing, named = archivePath(entry), archive = None, refusals = [])
       | Refused(refusal) -> {
-            let #(refusals, archive) = read(entry);
-            Judged(=entry, =standing, =archive, refusals = refusal :: refusals)
+            let judged = read(entry, standing);
+            Judged(..judged, refusals = refusal :: judged.refusals)
         }
-      | _ -> {
-            let #(refusals, archive) = read(entry);
-            Judged(=entry, =standing, =archive, =refusals)
-        }
+      | _ ->
+            read(entry, standing)
     }
+}
 
 // The entry's archive, `lib/<name>-<version>.tar.gz`, read and checked by
 // its digest, which an entry with no `sha256` cannot be and which an archive
 // that fails is read no further past; then its members judged by `ern
-// unpack`'s rules, which hold its `VERSION` to the entry's version.
-fn read(entry : Rules.Entry) : #(List(String), Option(Rules.Archive)) = {
+// unpack`'s rules, which hold its `VERSION` to the entry's version. Given
+// `--download`, one that is not there is downloaded first, where the entry
+// says from where and has the digest it is held to.
+fn read(entry : Rules.Entry, standing : Standing) : Judged = {
     let path = archivePath(entry);
-    match #(Fs.read(Path(path), Job.fileMs), entry.sha256) {
-        #(Right(bytes), None) ->
-            #(["\{noDigest(entry)}; \{path} has \{digest(bytes)}"], None)
-      | #(Right(bytes), Some(expected)) ->
-            if digest(bytes) == expected then
-                Rules.judged(path, bytes, entry.name, entry.version, "the entry for \{entry.name}")
-            else
-                #(["\{path}: its sha256 is \{digest(bytes)}, and the entry for \{entry.name} "
-                       <> "says \{expected}"],
-                  None)
-      | #(Left(error), sha256) -> {
+    let refused = fn(refusals) = Judged(=entry, =standing, named = path, archive = None, =refusals);
+    match #(Fs.read(Path(path), Job.fileMs), entry.sha256, entry.url) {
+        #(Right(bytes), None, _) ->
+            refused(["\{noDigest(entry)}; \{path} has \{digest(bytes)}"])
+      | #(Right(bytes), Some(expected), _) ->
+            match membersJudged(path, bytes, entry, expected) {
+                Right(#(refusals, archive)) ->
+                    Judged(=entry, =standing, named = path, =archive, =refusals)
+              | Left(refusal) ->
+                    refused([refusal])
+            }
+      | #(Left(Io.NotFound), Some(expected), Some(url)) when isDownloading() ->
+            downloaded(entry, standing, url, expected)
+      | #(Left(error), sha256, _) -> {
             let unchecked = if Option.isNone(sha256) then [noDigest(entry)] else [];
-            #(unchecked <> [unread(entry, path, error)], None)
+            refused(unchecked <> [unread(entry, path, error)])
         }
+    }
+}
+
+// Report §11.9: the archive `bytes`, which `named` names in each refusal,
+// held to the digest of its entry and then judged, or the digest's refusal.
+fn membersJudged(named : String,
+                 bytes : Bytes,
+                 entry : Rules.Entry,
+                 expected : String) : Either(String, #(List(String), Option(Rules.Archive))) = {
+    let held = digest(bytes);
+    let says = "the entry for \{entry.name}";
+    if held == expected then
+        Right(Rules.judged(named, bytes, entry.name, entry.version, says))
+    else
+        Left("\{named}: its sha256 is \{held}, and \{says} says \{expected}")
+}
+
+// Report §11.9: the entry's archive downloaded and judged, in `lib` under
+// its name once it is whole, its digest is the entry's and nothing it holds
+// is refused. Until then it stands under a name that begins with a dot,
+// `lib/.leaf-1.2.0.tar.gz`, as what else a run leaves beside the package
+// does, which is removed first, and a refusal names its `url`. Where the
+// job refuses it, it removes what came, or leaves it to the next run, which
+// does.
+fn downloaded(entry : Rules.Entry,
+              standing : Standing,
+              url : String,
+              expected : String) : Judged = {
+    let path = archivePath(entry);
+    let arriving = Path(lib) <> Path(".\{archiveName(entry)}.tar.gz");
+    let arrived = {
+        let _ <- Rules.leftoversRemoved(Path(lib), entry.name);
+        Job.sayAs("ern unpack", "downloading \{url}");
+        let _ <- fetched(url, arriving);
+        let bytes <- Rules.refusedAt(arriving, Fs.read(arriving, Job.fileMs));
+        let #(refusals, archive) <- membersJudged(url, bytes, entry, expected);
+        let _ <- if List.isEmpty(refusals) then
+            Rules.refusedAt(arriving, Fs.rename(arriving, Path(path), Job.fileMs))
+        else
+            Right(Unit);
+        Right(#(refusals, archive))
+    };
+    let #(refusals, archive) = match arrived {
+        Left(refusal) -> #([refusal], None)
+      | Right(judged) -> judged
+    };
+    if List.isEmpty(refusals) then
+        Judged(=entry, =standing, named = path, =archive, =refusals)
+    else {
+        let _ = Fs.remove(arriving, Job.fileMs);
+        Judged(=entry, =standing, named = url, =archive, =refusals)
     }
 }
 
@@ -223,14 +388,17 @@ fn noDigest(entry : Rules.Entry) : String =
     "\{manifest}: the entry for \{entry.name} has no sha256"
 
 // Report §11.9: an archive that is not there is said with where to put it,
-// and what to download where the entry has a `url`; any other is refused
-// with the host's reason, as §11 words one that reaches no regular file.
+// and, where the entry has a `url`, with what to download and the option
+// that downloads it, which a job given it does not name: the entry has no
+// `sha256` then. Any other is refused with the host's reason, as §11 words
+// one that reaches no regular file.
 fn unread(entry : Rules.Entry, path : String, error : Io.Error) : String =
     match error {
         Io.NotFound -> {
             let package = "\{manifest}: \{entry.name} \{entry.version} is not under \{lib}";
             match entry.url {
-                Some(url) -> "\{package}; download \{url} to \{path}"
+                Some(url) when isDownloading() -> "\{package}; download \{url} to \{path}"
+              | Some(url) -> "\{package}; download \{url} to \{path}, or run ern unpack --download"
               | None -> "\{package}; put \{archiveName(entry)}.tar.gz in \{lib}"
             }
         }
@@ -264,7 +432,7 @@ fn heldToOthers(one : Judged, judged : List(Judged)) : Judged =
         Some(archive) -> {
             let others = List.filter(judged, fn(other) = other.entry.name != one.entry.name);
             let shared =
-                Rules.sharedBeams(archivePath(one.entry),
+                Rules.sharedBeams(one.named,
                                   archive.ebin,
                                   List.map(others,
                                            fn(other) = #(other.entry.name, ebinHeld(other))));
@@ -342,8 +510,35 @@ fn unpacking(entry : Rules.Entry,
 foreign fn entries() : List(Rules.Entry) =
     "ern_unpack:entries/0"
 
-// Report §11.9: of the entries of the named packages of these names, the
-// lines of those that differ from the root package's, and the lines of `ern
-// build`'s rule of a named package's entries, each in the manifest's order.
-foreign fn entriesHeld(names : List(String)) : #(List(String), List(String)) =
-    "ern_unpack:entries_held/1"
+// Report §11.9: whether the job was given `--download`.
+foreign fn isDownloading() : Bool =
+    "ern_unpack:is_downloading/0"
+
+// Report §11.9: of the entries of `packages`, the lines of those that differ
+// from the root package's, `entries`, and the lines of `ern build`'s rule of
+// a named package's entries, each in the packages' order.
+foreign fn entriesHeld(entries : List(Rules.Entry),
+                       packages : List(Tree.Package)) : #(List(String), List(String)) =
+    "ern_unpack:entries_held/2"
+
+// Report §11.9: the entries of their form that a package's manifest holds,
+// by the package's directory, and by the text of the one in its archive.
+foreign fn entriesUnder(package : Path) : List(Rules.Entry) =
+    "ern_unpack:entries_under/1"
+
+foreign fn entriesIn(text : Bytes) : List(Rules.Entry) =
+    "ern_unpack:entries_in/1"
+
+// Report §11.9: an entry as a manifest writes one.
+foreign fn entryText(entry : Rules.Entry) : String =
+    "ern_unpack:entry_text/1"
+
+// Report §11.9: the root package's manifest written with `text`, which is
+// read back first and holds `entries`, or the refusal.
+foreign fn entriesWritten(text : Bytes, entries : List(Rules.Entry)) : Either(String, Unit) =
+    "ern_unpack:entries_written/2"
+
+// Report §11.9: what the server answers at the `url` written at the path,
+// where nothing stands, or the refusal.
+foreign fn fetched(url : String, path : Path) : Either(String, Unit) =
+    "ern_download:downloaded/2"

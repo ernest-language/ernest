@@ -118,9 +118,9 @@ src/libs/          the first-party libraries, each a source root whose build end
 src/shell/         the shell as Ernest source under ernest/, its host half
                    ern_shell.erl, whose tests stand under test/, and README.md, which
                    guides a reader through the code; beside the shell, ern unpack's
-                   Ernest, ernest/unpack.ern, over its host half ern_unpack.erl, and
-                   ern install's and ern uninstall's, ernest/install.ern, over
-                   ern_installation.erl
+                   Ernest, ernest/unpack.ern, over its host half ern_unpack.erl and
+                   its client ern_download.erl, and ern install's and ern
+                   uninstall's, ernest/install.ern, over ern_installation.erl
 editors/emacs/     ernest-mode.el, the Emacs major mode, and its tests under test/
 release/           the release archive's own files, Makefile and README.md, which
                    tools/install.sh fills with the version

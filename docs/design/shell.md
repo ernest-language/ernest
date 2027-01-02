@@ -10,7 +10,8 @@ The shell is an Ernest program over a front end in Erlang. Its source is a tree 
 
 The tree holds beside the shell the Ernest of `ern unpack`, `ern install` and `ern uninstall` (§11.9):
 
-- `Ernest.Unpack`, over `ern_unpack.erl`, is `ern unpack`.
+- `Ernest.Unpack`, over `ern_unpack.erl` and `ern_download.erl`, is `ern unpack`.
+- `Ernest.Unpack.Tree` and `Ernest.Unpack.Manifest` are what `ern unpack --download` adds: what the named packages need, and their entries in the manifest's text.
 - `Ernest.Install`, over `ern_installation.erl`, is `ern install` and `ern uninstall`.
 - `Ernest.Unpack.Rules` is the rules `ern unpack` shares with `ern install`.
 

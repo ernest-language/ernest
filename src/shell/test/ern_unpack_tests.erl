@@ -6,11 +6,17 @@
 
 %% An archive of members given header by header, and a host that refuses to
 %% change a mode, which the tests of `ern install` use too
-%% (ern_installation_tests).
--export([modes_refused/2, archive/1]).
+%% (ern_installation_tests); and a root package, its archives and what a run
+%% says and leaves, which those of `--download` use (ern_download_tests).
+-export([modes_refused/2, archive/1, needing_archive/3, put_archive/3, digest/1, in_root/1,
+         manifest/1, manifest_text/1, write/2, said/1, lines/1, names/1, held/1]).
 
 -include_lib("eunit/include/eunit.hrl").
 -include_lib("kernel/include/file.hrl").
+
+%% An entry of a manifest as the tests give one: a name, a version, and a
+%% `url` and a `sha256` or none.
+-type named() :: {string(), string(), iodata() | none, iodata() | none}.
 
 %%
 %% What is unpacked
@@ -488,8 +494,9 @@ no_manifest_test() ->
 
 %% report §11.9: an entry with no `sha256`, its archive's SHA-256 given where
 %% the archive is there, and an archive that is not there, said with where to
-%% put it and, where the entry has a `url`, what to download; a line each, in
-%% the manifest's order, and a refusal of one stops no other
+%% put it and, where the entry has a `url`, what to download and the option
+%% that does; a line each, in the manifest's order, and a refusal of one
+%% stops no other
 no_digest_and_no_archive_test() ->
     in_root(fun() ->
         Archive = package_archive("leaf", "1.2.0", []),
@@ -508,7 +515,7 @@ no_digest_and_no_archive_test() ->
                                 "package.conf: bare 0.1.0 is not under lib; put"
                                 " bare-0.1.0.tar.gz in lib",
                                 "package.conf: epx 0.2.1 is not under lib; download " ++ Url
-                                ++ " to lib/epx-0.2.1.tar.gz",
+                                ++ " to lib/epx-0.2.1.tar.gz, or run ern unpack --download",
                                 "package.conf: mid 0.4.0 is not under lib; put"
                                 " mid-0.4.0.tar.gz in lib"])},
                      unpack()),
@@ -581,6 +588,47 @@ members_test() ->
                                    "lib/leaf-1.2.0.tar.gz: leaf-1.2.0/e\\x1Bsc" ++ Neither])},
                      unpack()),
         ?assertEqual([".unpack", "leaf-1.2.0.tar.gz"], names("lib"))
+    end).
+
+%% report §11.9: an archive that holds nothing of the package's directory is
+%% refused in one line, which gives the first segment of its first member's
+%% name and stands in place of every other refusal of its content: one that
+%% packs the files with no directory, whose first member, `./`, names
+%% nothing, the one GitHub makes of a tag, whose directory has the
+%% repository's name, after a header the host does not know, and one whose
+%% first name climbs. One with a member or more in the directory, one whose
+%% every name is refused and one that holds no member have a line for each
+%% refusal
+other_directory_test() ->
+    in_root(fun() ->
+        File = fun(Name, Bytes) -> {iolist_to_binary(Name), $0, 8#644, Bytes} end,
+        Package = fun(Dir) -> [File([Dir, "package.conf"], manifest_text([])),
+                               File([Dir, "VERSION"], <<"1.0.0\n">>)] end,
+        Given = [{"bare", [{<<"./">>, $5, 8#755, <<>>} | Package("./")]},
+                 {"tag", [{<<"pax_global_header">>, $g, 8#644, pax_record(<<"comment">>, <<"c0">>)},
+                          {<<"ernest-tag-1.0.0/">>, $5, 8#755, <<>>},
+                          {<<"ernest-tag-1.0.0/link">>, $2, 8#777, <<>>}
+                          | Package("ernest-tag-1.0.0/")]},
+                 {"climbs", [File("../x", <<>>) | Package("/other/")]},
+                 {"few", [File("other/x", <<>>), {<<"few-1.0.0/">>, $5, 8#755, <<>>}]},
+                 {"up", [File("../x", <<>>)]},
+                 {"none", []}],
+        Entries = [begin
+                       put_archive(Name, "1.0.0", archive(Members)),
+                       {Name, "1.0.0", none, digest(archive(Members))}
+                   end || {Name, Members} <- Given],
+        manifest(Entries),
+        Holds = fun(Name) ->
+                    [["lib/", Name, "-1.0.0.tar.gz: holds no ", Lacked]
+                     || Lacked <- ["package.conf", "VERSION"]]
+                end,
+        ?assertEqual({1, lines(["lib/bare-1.0.0.tar.gz: holds package.conf, and no bare-1.0.0",
+                                "lib/tag-1.0.0.tar.gz: holds ernest-tag-1.0.0, and no tag-1.0.0",
+                                "lib/climbs-1.0.0.tar.gz: holds other, and no climbs-1.0.0",
+                                "lib/few-1.0.0.tar.gz: other/x stands outside few-1.0.0"]
+                               ++ Holds("few") ++ ["lib/up-1.0.0.tar.gz: ../x is no member's name"]
+                               ++ Holds("up") ++ Holds("none"))},
+                     unpack())
     end).
 
 %% report §11.9: a member's name is parted at each `/`, before a combining
@@ -1451,7 +1499,7 @@ no_lib_test() ->
         Url = "https://example.org/http/http-0.2.0.tar.gz",
         manifest([{"http", "0.2.0", Url, digest(<<"x">>)}]),
         ?assertEqual({1, lines(["package.conf: http 0.2.0 is not under lib; download " ++ Url
-                                ++ " to lib/http-0.2.0.tar.gz"])},
+                                ++ " to lib/http-0.2.0.tar.gz, or run ern unpack --download"])},
                      unpack()),
         ?assertEqual([".unpack"], names("lib"))
     end).
@@ -1660,6 +1708,7 @@ package_archive(Name, Version, Members) ->
 
 %% The archive of the package Name at Version, its manifest naming Needed,
 %% each as manifest/1 takes an entry, and its `VERSION`.
+-spec needing_archive(string(), string(), [named()]) -> binary().
 needing_archive(Name, Version, Needed) ->
     Dir = list_to_binary([Name, "-", Version]),
     archive([{<<Dir/binary, "/package.conf">>, $0, 8#644, manifest_text(Needed)},
@@ -1698,10 +1747,12 @@ deflated(Stream, {Name, {zeros, Size}}) ->
 deflated(Stream, {Name, Type, Mode, Bytes}) ->
     zlib:deflate(Stream, member({Name, Type, Mode, Bytes})).
 
+-spec put_archive(string(), string(), binary()) -> ok.
 put_archive(Name, Version, Bytes) ->
     write(["lib/", Name, "-", Version, ".tar.gz"], Bytes).
 
 %% Report §11.9: an archive's SHA-256 as a manifest writes one.
+-spec digest(binary()) -> string().
 digest(Bytes) ->
     binary_to_list(binary:encode_hex(crypto:hash(sha256, Bytes), lowercase)).
 
@@ -1711,6 +1762,7 @@ digest(Bytes) ->
 
 %% Run Run in a root package of its own, the working directory, which holds
 %% an empty `lib`.
+-spec in_root(fun(() -> Result)) -> Result.
 in_root(Run) ->
     Dir = ern_helpers:tmp("ern_unpack_"),
     ok = filelib:ensure_path(filename:join(Dir, "lib")),
@@ -1720,9 +1772,11 @@ in_root(Run) ->
 
 %% The root package's manifest, naming Entries, each a name, a version, and
 %% a `url` and a `sha256` or none.
+-spec manifest([named()]) -> ok.
 manifest(Entries) ->
     write("package.conf", manifest_text(Entries)).
 
+-spec manifest_text([named()]) -> binary().
 manifest_text(Entries) ->
     {Release, _} = lists:splitwith(fun(Char) -> Char =/= $- andalso Char =/= $+ end,
                                    ern_release:version_text()),
@@ -1762,6 +1816,7 @@ linked_checkout(Name, Version) ->
     ok = file:make_symlink(Checkout, ["lib/", Name]),
     Checkout.
 
+-spec write(iodata(), iodata()) -> ok.
 write(Path, Bytes) ->
     ok = filelib:ensure_dir(Path),
     ok = file:write_file(Path, Bytes).
@@ -1775,12 +1830,14 @@ write(Path, Bytes) ->
 unpack() ->
     said(["unpack"]).
 
+-spec said([string()]) -> {non_neg_integer(), binary()}.
 said(Args) ->
     Device = ern_helpers:device(),
     Status = ern_cli:ern(Args, Device),
     {Status, ern_helpers:device_bytes(Device)}.
 
 %% Refusals as the job writes them, each after its name.
+-spec lines([iodata()]) -> binary().
 lines(Lines) ->
     iolist_to_binary([["ern unpack: ", Line, "\n"] || Line <- Lines]).
 
@@ -1794,6 +1851,7 @@ other_owner(Owner, RootOwner) ->
     "mid 0.4.0 takes leaf from " ++ Owner ++ ", and package.conf from " ++ RootOwner.
 
 %% The names in Dir, sorted.
+-spec names(file:filename()) -> [file:filename()].
 names(Dir) ->
     {ok, Names} = file:list_dir(Dir),
     lists:sort(Names).
@@ -1815,6 +1873,7 @@ tree(Path) ->
 %% Every name at and under Path with its kind, its mode, its inode, and a
 %% regular file's bytes or a link's target: what a run that writes nothing
 %% leaves as it was.
+-spec held(file:filename()) -> [tuple()].
 held(Path) ->
     {ok, #file_info{type = Type, mode = Mode, inode = Inode}} = file:read_link_info(Path),
     Below = case Type of

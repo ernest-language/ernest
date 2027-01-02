@@ -24,6 +24,9 @@
 %% whose lines one function makes for every job (unmet/3), and compares
 %% those entries with the root package's, which no other job does
 %% (differing/3). It reads each manifest once for both (entries_held/3).
+%% Given `--download`, it asks the same comparison of two named packages'
+%% entries (choice/3), and the manifest of a package in its archive is read
+%% by this module's reader too (entries_in/1).
 %%
 %% `ern format` reads no root package, and holds the running `ern` to the
 %% `ernest` of its working directory's manifest alone (release_held/1).
@@ -34,9 +37,10 @@
 -module(ern_package).
 
 -export([read/4, release_held/1, is_sticky_open/1, written_earlier/1, packages/1, entries/1,
-         entries_held/3, entries_read/1, installed_versions/0, named_in/1, built_order/1,
-         said/1, version_held/1, version_of/1, version_limit/0, is_name/1, taken_by/1,
-         segments_taken/0, running_release/0, earlier_line/4]).
+         entries_held/3, entries_under/1, entries_in/1, manifest_limit/0, choice/3,
+         entries_written/2, entries_read/1, installed_versions/0, named_in/1, built_order/1,
+         said/1, version_held/1, version_of/1, version_limit/0, is_name/1, taken/2, taken_by/1,
+         segments_taken/0, running_release/0, earlier_line/4, entry_text/1]).
 
 -include_lib("kernel/include/file.hrl").
 -include_lib("builder/include/ern_build.hrl").
@@ -367,23 +371,70 @@ packages(#package{packages = Packages}) ->
 entries(#package{entries = Entries}) ->
     Entries.
 
-%% Report §11.9: what `ern unpack` says of the entries of the packages
-%% Names, which stand under the `lib` of the root package Dir at their
-%% entries' versions: the lines of the entries that differ from the root
-%% package's (differing/3), and the lines of the build's rule of a named
-%% package's entries (unmet/3), in `ern build`'s words. Entries are the root
-%% package's, as entries/1 gives them, so each is of its form. The job says
-%% them once it has unpacked what it can, and nothing of any other fault of
-%% such a package's manifest, which is held in its entries of their form.
--spec entries_held(file:filename(), [entry()], [string()]) -> {[string()], [string()]}.
-entries_held(Dir, Entries, Names) ->
-    Shown = ern_job:shown(filename:join(Dir, "package.conf")),
+%% Report §11.9: what `ern unpack` says of the entries of Packages, each a
+%% package's name, its version and the entries its manifest holds, of their
+%% form: the lines of the entries that differ from the root package's
+%% (differing/3), and the lines of the build's rule of a named package's
+%% entries (unmet/3), in `ern build`'s words. Shown is the root package's
+%% manifest, and Entries are its own, each of its form. The job says them
+%% once it has unpacked what it can, and nothing of any other fault of such
+%% a package's manifest.
+-spec entries_held(string(), [entry()], [{string(), string(), [entry()]}]) ->
+          {[string()], [string()]}.
+entries_held(Shown, Entries, Packages) ->
     Words = {manifest, Shown},
     Named = [{Name, Version} || #package_entry{name = Name, version = Version} <- Entries],
     Root = #form{named = Named, entries = Entries, names = [Name || {Name, _} <- Named]},
-    Held = [placed_package(Words, Name, Version, filename:join([Dir, "lib", Name]))
-            || {Name, Version} <- Named, lists:member(Name, Names)],
+    Held = [#placed_package{name = Name, version = Version, directory = filename:join("lib", Name),
+                            form_lines = [], form = #form{entries = Needed}}
+            || {Name, Version, Needed} <- Packages],
     {differing(Shown, Entries, Held), [Line || {_, Line} <- unmet(Words, Root, Held)]}.
+
+%% Report §11.9: the entries of their form that the manifest of the package
+%% Package holds, a directory, as entries/1 gives a root package's, whatever
+%% else is wrong with the manifest; none where it holds no manifest.
+-spec entries_under(file:filename()) -> [entry()].
+entries_under(Package) ->
+    #form{entries = Entries} = manifest(filename:join(Package, "package.conf")),
+    Entries.
+
+%% Report §11.9: the same of a manifest that is no file of its own, a member
+%% of an archive, by its text, which is no longer than manifest_limit/0.
+-spec entries_in(binary()) -> [entry()].
+entries_in(Text) ->
+    #form{entries = Entries} = form(Text),
+    Entries.
+
+%% Report §11.9: the most a job reads of a manifest, 1 MiB, which `ern
+%% unpack` holds an archive's to before it extracts it.
+-spec manifest_limit() -> pos_integer().
+manifest_limit() ->
+    ?MANIFEST_LIMIT.
+
+%% Report §11.9: the line that refuses to choose between the entries of one
+%% package that two others name, each given with its package's name and
+%% version, `mid 0.4.0`, where the two entries' owners differ, or where they
+%% name one version with two digests (difference/3); none for any other two.
+%% Shown is the root package's manifest.
+-spec choice(string(), {string(), entry()}, {string(), entry()}) -> string() | none.
+choice(Shown, {Package, Entry}, {OtherPackage, OtherEntry}) ->
+    case difference(OtherPackage, Entry, OtherEntry) of
+        [] -> none;
+        [Difference] -> lists:flatten([Shown, ": ", Package, " ", Difference,
+                                       "; add the entry of the one to use"])
+    end.
+
+%% Report §11.9: the manifest Manifest written whole with Text, where Text
+%% is a manifest of its form that holds Entries and no other, in their
+%% order, and `changed` where it is not, and nothing written. Its mode is
+%% kept, and a link is followed (ern_job:write_whole/2). A file that cannot
+%% be written is refused.
+-spec entries_written(file:filename(), {binary(), [entry()]}) -> ok | changed.
+entries_written(Manifest, {Text, Entries}) ->
+    case form(Text) of
+        #form{faults = [], entries = Entries} -> ern_job:write_whole(Manifest, Text);
+        #form{} -> changed
+    end.
 
 %% Report §11.9: a line for each entry of the named packages Manifests that
 %% names a package the root package's Entries name too, and takes it from
@@ -776,7 +827,9 @@ is_digest(Text) ->
 %%
 
 %% Report §11.9, §4.2: each entry whose namespace §4.2 takes, or a library
-%% of the toolchain's own provides, refused in the manifest's order.
+%% of the toolchain's own provides, refused in the manifest's order, Shown
+%% being whose entries they are.
+-spec taken([{string(), string()}], string()) -> [string()].
 taken(Named, Shown) ->
     [lists:flatten([Shown, ": the entry for ", Name, " names ", Segment, Whose])
      || {Name, _} <- Named, {Segment, Whose} <- [taken_by(Name)]].
@@ -1101,6 +1154,7 @@ installed_by(Url, _What) -> ["download ", binary_to_list(Url), ", and ern instal
 %% Report §11.9: an entry as a manifest writes one, on one line, with the
 %% fields it has. Each is of its form, which holds no character that JSON
 %% escapes (is_name/1, is_url/1, is_digest/1, ern_build:is_version/1).
+-spec entry_text(entry()) -> iolist().
 entry_text(#package_entry{name = Name, version = Version, url = Url, sha256 = Sha256}) ->
     Fields = [{"name", Name}, {"version", Version}]
         ++ [{Field, binary_to_list(Value)}

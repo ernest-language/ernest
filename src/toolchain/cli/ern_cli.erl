@@ -234,7 +234,7 @@ jobs() ->
      {"reload", signal_options("the node that reads its configuration again"), "",
       fun reload/3},
      {"stop", signal_options("the node that ends"), "", fun stop/3},
-     {"unpack", [verbose_option(), help_option()], "", fun unpack/3},
+     {"unpack", unpack_options(), "", fun unpack/3},
      {"install", [verbose_option(), help_option()], "[dir | name-version.tar.gz]", fun install/3},
      {"uninstall", [verbose_option(), help_option()], "name", fun uninstall/3}].
 
@@ -1975,17 +1975,26 @@ stop(Options, [], _ErrorDevice) ->
     ern_node:stopped(required_config_dir(Options)),
     0.
 
+%% Report §11.9: `ern unpack` takes `--download`, without which it reads no
+%% network and writes no manifest.
+unpack_options() ->
+    [{download, undefined, "download", undefined,
+      "first download the packages that lib lacks, and those that they need, which are added to"
+      " package.conf"},
+     verbose_option(), help_option()].
+
 %% Report §11.9: `ern unpack`, started in its root package, the working
-%% directory, whose manifest's entries and `--verbose` the job's Erlang
-%% half holds (ern_unpack:given/1, ern_unpack:verbose/1) for its Ernest,
-%% `Ernest.Unpack`, which the shell's build holds and is loaded as the
-%% shell's is, and runs as `ern run` runs an entry point; started where
-%% there is no manifest it is refused. Its status is 1 where it refused
-%% anything (§11.8), which its `Os.exit` gives.
+%% directory, whose manifest's entries and `--download` and `--verbose` the
+%% job's Erlang half holds (ern_unpack:given/1, ern_unpack:downloading/1,
+%% ern_unpack:verbose/1) for its Ernest, `Ernest.Unpack`, which the shell's
+%% build holds and is loaded as the shell's is, and runs as `ern run` runs
+%% an entry point; started where there is no manifest it is refused. Its
+%% status is 1 where it refused anything (§11.8), which its `Os.exit` gives.
 unpack(Options, [], ErrorDevice) ->
     lists:keymember(root_package, 1, Options)
         orelse ern_job:refused("package.conf", enoent),
     ern_unpack:given([Entry || {package_entry, Entry} <- Options]),
+    ern_unpack:downloading(lists:member(download, Options)),
     ern_unpack:verbose(lists:member(verbose, Options)),
     run_toolchain(['Ernest', 'Unpack'], [], ErrorDevice).
 

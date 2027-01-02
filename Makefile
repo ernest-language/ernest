@@ -319,8 +319,9 @@ version:
 # reader knows, naming no release later than the tag's, and make site
 # stops at one that is not. Each package's release HEAD's names is
 # downloaded by curl before the generator runs, since ern unpack reads no
-# network (report §11.9), into the export's site/lib, where the export's
-# ern unpack unpacks it; in each package ern build compiles its build
+# network without --download (report §11.9), which the tag's ern may not
+# know, into the export's site/lib, where the export's ern unpack unpacks
+# it; in each package ern build compiles its build
 # anew, which ern doc reads as it stands, and ern doc writes its pages into
 # build/projects/<project>/, a project being a package's repository on
 # GitHub. The directory keeps its name so that make site still builds a tag
@@ -716,7 +717,7 @@ units: all
 # gives, and where a function ends only by raising without a spec that
 # says so.
 DIALYZER_APPS = erts kernel stdlib compiler syntax_tools crypto public_key asn1 parsetools \
-		os_mon ssl
+		os_mon ssl inets
 build/dialyzer.plt: Makefile
 	@mkdir -p build
 	@dialyzer --build_plt -Wno_unknown --output_plt $@.new --apps $(DIALYZER_APPS)

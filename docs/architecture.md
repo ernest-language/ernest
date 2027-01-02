@@ -50,7 +50,7 @@ The modules of `cli`, under `src/toolchain/cli/`:
 | `ern_signals` | the handler of termination and hangup (§8.6, §11.2) |
 | `getopt` | the vendored option parser, each job's options a spec of its own |
 
-The shell's host half is `ern_shell`, the shell's front end, beside its Ernest in `src/shell/` (§11.2, *The shell*). `ern unpack`'s is `ern_unpack`, and `ern install`'s and `ern uninstall`'s is `ern_installation`, each beside its Ernest there (§11.9, *The unpacking*). A node's modules stand under `src/nodes/`:
+The shell's host half is `ern_shell`, the shell's front end, beside its Ernest in `src/shell/` (§11.2, *The shell*). `ern unpack`'s is `ern_unpack`, with `ern_download`, the client of its `--download`, and `ern install`'s and `ern uninstall`'s is `ern_installation`, each beside its Ernest there (§11.9, *The unpacking*). A node's modules stand under `src/nodes/`:
 
 | Module | Job |
 |---|---|
@@ -506,12 +506,15 @@ The shell is an Ernest program over `Terminal`: `src/shell/ernest/shell.ern`, th
 
 `ern unpack` is an Ernest program beside the shell: `src/shell/ernest/unpack.ern`, the module `Ernest.Unpack`, compiled into `build/shell` with the shell and against `libs/crypto`, whose `sha256` checks an archive (§11.9). It shares two modules with the shell, `Ernest.Shell.Refusal`, the words of a refusal, and `Ernest.Shell.Job`, how a job says a line and waits for a file. No node holds it.
 
-`ern_package:read/4` reads the root package's manifest for the job, and `ern_package:entries/1` gives each entry of its form with its `url` and its `sha256`. `ern_cli:unpack/3` hands the entries to `ern_unpack:given/1`, and whether the job was given `--verbose` to `ern_unpack:verbose/1`, before it runs the program.
+`ern_package:read/4` reads the root package's manifest for the job, and `ern_package:entries/1` gives each entry of its form with its `url` and its `sha256`. `ern_cli:unpack/3` hands the entries to `ern_unpack:given/1`, and whether the job was given `--download` and `--verbose` to `ern_unpack:downloading/1` and `ern_unpack:verbose/1`, before it runs the program.
 
 `ern_unpack` answers the program's `foreign fn`s:
 
-- the entries (`entries/0`);
-- the lines on the entries of the packages that the program finds standing under `lib` once it has unpacked (`entries_held/1`). `ern_package:entries_held/3` reads each package's manifest once for both kinds. The lines of the build's rule of a named package's entries it makes as it makes `ern build`'s (`unmet/3`). The lines of the entries that take a package from another owner than the root package's, or name another archive of its version, are this job's alone (`differing/3`, `owner/1`);
+- the entries (`entries/0`), and whether the job was given `--download` (`is_downloading/0`);
+- the entries of a package's manifest, by its directory or by the text of the one in its archive (`entries_under/1`, `entries_in/1`);
+- the lines on those entries, of the packages that the program finds standing under `lib` once it has unpacked (`entries_held/2`). `ern_package:entries_held/3` makes both kinds. The lines of the build's rule of a named package's entries it makes as it makes `ern build`'s (`unmet/3`). The lines of the entries that take a package from another owner than the root package's, or name another archive of its version, are this job's alone (`differing/3`, `owner/1`);
+- of an entry that `--download` may add: whether its version is later than another's (`is_later/2`), the refusal to choose between it and another (`choice/2`) and the refusal of its namespace (`taken/2`);
+- an entry's text (`entry_text/1`), and the root package's manifest written, once its new text reads back as the entries it should hold (`entries_written/2`);
 - an archive's members and its regular files' bytes, as `erl_tar` reads them from memory, the regular files alone extracted (`members/1`, `files/2`). `erl_tar` reads through a reader of the module's own (`read/3`), which gives it a sparse file's header as a named pipe's (`header_judged/2`) and at most 4 MiB of an archive's pax records and long names together (`counted/2`). A name longer than 4,096 bytes refuses the archive as its members are listed (`short_named/1`). What `erl_tar` raises is the archive's refusal;
 - the lock on `lib/.unpack`, which `ern_os:job_locked/1`'s helper holds for the program's process until that process ends (`hold/1`);
 - whether a `.beam` names a module the host finds first (`is_found_first/1`);
@@ -520,11 +523,19 @@ The shell is an Ernest program over `Terminal`: `src/shell/ernest/shell.ern`, th
 
 The rest is Ernest over `Fs`. It reads what stands under `lib`, and judges each archive whole before any is unpacked. It unpacks each into `lib/.<name>-<version>` and renames it, and by a walk over `Fs.list` and `Fs.remove` it removes what a run left. Its tests are `src/shell/test/ern_unpack_tests.erl`, which write each archive header by header.
 
+Given `--download`, `Ernest.Unpack` downloads each archive that it does not find, and looks for what the packages need before it unpacks any (`wholeTree`):
+
+- `Ernest.Unpack.Tree`, `src/shell/ernest/unpack/tree.ern`, is pure. Given the root package's entries and the manifests read so far, it answers the entries to add, the refusals, and the packages that need what nothing gives them. It is asked again after each round of manifests until none is missing. An entry of a later version takes the place of an earlier one, whose own needs then no longer count.
+- `Ernest.Unpack.Manifest`, `src/shell/ernest/unpack/manifest.ern`, is pure too. It adds the entries to the manifest's text, and every other byte stands. `ern_job:write_whole/2` writes the file, as it writes `ern config`'s.
+- `ern_download`, `src/shell/ern_download.erl`, is the client, over the host's `httpc`. It follows redirects itself, `https` alone, reads `https_proxy` and `no_proxy`, and writes an archive a piece at a time at `lib/.<name>-<version>.tar.gz`. The program checks the digest, judges what the archive holds and renames the file, or removes it where it refuses it (`downloaded`). Its wait is foreign code in progress to the deadlock look (§8.6).
+
+No other job loads `ern_download` or `inets`. Its tests are `src/shell/test/ern_download_tests.erl`, against a server of their own over HTTPS, whose authority `public_key`'s variable `cacerts_path` names.
+
 What `ern install` shares with `ern unpack` is `Ernest.Unpack.Rules`, `src/shell/ernest/unpack/rules.ern`, over `ern_unpack` too:
 
-- an archive judged;
+- an archive judged, one that holds nothing of the package's directory in one line (`heldInstead`);
 - an `ebin` held to the host's modules and to the other packages';
-- a `VERSION` read;
+- a `VERSION` read, and an archive's `package.conf` for `--download` (`manifestText`);
 - a package staged under a dot name, and withdrawn where it fails;
 - the leftovers removed;
 - the line of a package that holds C that is not built (`cNotBuilt`);

@@ -58,12 +58,8 @@ built from it. `VERSION` and `CHANGES.md` name 1.1.0 until the release's review.
   *The Entry a Manifest Lacks, Built*).
 - **483. `ern unpack` says what it sees amiss, and goes on.** Built (the log's *What `ern unpack` Sees
   Amiss, Built*).
-- **482. `ern unpack --download` takes the whole tree in one run** (the log's *`ern unpack --download`,
-  Decided*). It downloads the archive of each package that `package.conf` names and `lib` lacks, holds
-  it to its digest and unpacks it. It adds to `package.conf` the entry of each package that those need,
-  a line said for each, and goes on until nothing is missing. It changes no entry that stands. It is
-  refused where the program names no entry for a package and two packages name it with two digests of
-  one version, or with links to two owners.
+- **482. `ern unpack --download` takes the whole tree in one run.** Built (the log's *`ern unpack
+  --download`, Built*).
 - **484. The guide's §9.6 begins with a project** (the log's *`ern needs` Is Left Out*). A project and
   its packages come first, in three steps. What a program of one file installs follows, and then what an
   author of a package does. It gains the steps of an upgrade, how an entry that nothing needs is found,
