@@ -48,6 +48,10 @@ A sentence that belongs to another kind of document goes there, and a link point
   This binds a sentence you write or rewrite. `make sentences` lists those past 35, and a
   test holds the ceiling of 45. Both leave out the report, the log, the proposals and the
   released notes of `CHANGES.md`.
+- **A short sentence can hold too much too.** An idea hung on at the end after a comma gets a
+  sentence of its own. "Build it, with OpenSSL, which Ernest needs" hides the step that can go
+  wrong.
+- **Steps stand in the order the reader does them.**
 - **A gloss alone is a definition.** A term explained in passing, or a list of examples,
   reads as the whole truth once it stands in a sentence of its own. Check it against the
   section that owns it, or keep "such as".
