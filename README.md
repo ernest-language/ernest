@@ -100,7 +100,7 @@ The [releases page](https://github.com/ernest-language/ernest/releases) names th
 
 The front page of [ernest-lang.org](https://ernest-lang.org) runs a shell in the browser, where you can try Ernest before installing anything.
 
-Ernest needs Erlang/OTP 29 with its C headers, GNU make and a C compiler. Start `erl`, and its first line says which release you have. If it is not 29, begin with [*Getting Erlang/OTP 29*](#getting-erlangotp-29). [A technical note](notes/01-why-ernest-requires-otp-29.md) says why it must be 29.
+Ernest needs Erlang/OTP 29 with its C headers, GNU make and a C compiler. Start `erl`, and its first line says which release you have. If it is not 29, begin with [*Getting Erlang/OTP 29*](#getting-erlangotp-29). A [technical note](notes/01-why-ernest-requires-otp-29.md) says why it must be OTP 29.
 
 Ernest is tested on Linux.
 
@@ -133,37 +133,15 @@ The archive's own README says where to begin, how to install without `sudo` and 
 
 ### Getting Erlang/OTP 29
 
-Either [download the source](https://www.erlang.org/downloads) and [build and install it](https://www.erlang.org/doc/system/install.html), with OpenSSL, which Ernest needs. Or install a package that is built already:
+Some systems have it as a package:
 
 | The system | Erlang/OTP 29 | make and a C compiler |
 |---|---|---|
-| Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04 | from the RabbitMQ team, as below | `build-essential` |
 | Debian testing and unstable, Ubuntu 26.10 | `sudo apt install erlang-nox erlang-dev` | `build-essential` |
-| Red Hat Enterprise Linux 8, 9 and 10 and the systems built from it, Fedora | from the RabbitMQ team, as below | `make` and `gcc` |
 | Arch Linux | `sudo pacman -Syu erlang` | `make` and `gcc` |
 | Alpine Linux edge | `erlang29` and `erlang29-dev`, from `testing` | `make`, `gcc` and `musl-dev` |
-| another Linux | from source | its own packages |
 
-The RabbitMQ team, whose server is written in Erlang, publishes OTP 29 for systems that have an older one. These commands install it on Debian and Ubuntu, on x86-64:
-
-```
-sudo apt install curl gnupg build-essential
-curl -fsSL https://keys.openpgp.org/vks/v1/by-fingerprint/0A9AF2115F4687BD29803A206B73A36E6026DFCA |
-    gpg --dearmor | sudo tee /usr/share/keyrings/com.rabbitmq.team.gpg > /dev/null
-. /etc/os-release
-echo "deb [arch=amd64 signed-by=/usr/share/keyrings/com.rabbitmq.team.gpg]" \
-    "https://deb1.rabbitmq.com/rabbitmq-erlang/$ID/$VERSION_CODENAME $VERSION_CODENAME main" |
-    sudo tee /etc/apt/sources.list.d/rabbitmq-erlang.list
-sudo apt update
-sudo apt install erlang-nox erlang-dev
-```
-
-This command installs it on Red Hat Enterprise Linux 9. Write `el8`, `el10` or `fc42` in place of `el9` for version 8, version 10 or Fedora:
-
-```
-sudo dnf install make gcc \
-    https://github.com/rabbitmq/erlang-rpm/releases/download/v29.2.1/erlang-29.2.1-1.el9.x86_64.rpm
-```
+On any other Linux, [download the source](https://www.erlang.org/downloads) and [build and install it](https://www.erlang.org/doc/system/install.html), with OpenSSL, which Ernest needs.
 
 ## License
 

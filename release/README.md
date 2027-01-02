@@ -12,9 +12,9 @@
 
 ## Installing
 
-From the archive. Ernest is tested on Linux, where a node needs a kernel of 5.3 or later. It needs Erlang/OTP 29 on your `PATH` with its C headers, GNU make, and a C compiler. [The repository's README](https://github.com/ernest-language/ernest#installing) says how each comes on Debian, Ubuntu, Red Hat Enterprise Linux, Fedora, Arch Linux and Alpine Linux. The compiler is for the two parts of Ernest in C, the helper that runs another program for `Os.run` and the library that opens a file for `Fs`.
+From the archive. Ernest is tested on Linux, where a node needs a kernel of 5.3 or later. It needs Erlang/OTP 29 on your `PATH` with its C headers, GNU make, and a C compiler. [The repository's README](https://github.com/ernest-language/ernest#installing) says which systems have OTP 29 as a package. The compiler is for the two parts of Ernest in C, the helper that runs another program for `Os.run` and the library that opens a file for `Fs`.
 
-OTP 29 can also be built from its source at [erlang.org/downloads](https://www.erlang.org/downloads), with `./configure`, `make` and `sudo make install`. On Debian and Ubuntu its `configure` wants the headers in the packages `libncurses-dev` and `libssl-dev`. A version manager such as kerl is one more way.
+On any other system, build OTP 29 from its source at [erlang.org/downloads](https://www.erlang.org/downloads), with `./configure`, `make` and `sudo make install`. On Debian and Ubuntu its `configure` wants the headers in the packages `libncurses-dev` and `libssl-dev`. A version manager such as kerl is one more way.
 
 With these in place, install Ernest:
 

@@ -44,8 +44,9 @@ ernest-lang.org shows 1.0.1's site and runs 1.0.1 in the visitor's shell, its se
 The release waits for item 468's macOS, and the site is built from it. `VERSION` and `CHANGES.md`
 name 1.1.0 until the release's own commit.
 
-- **468. Where OTP 29 comes from**, for each Linux system, in the README. Built (the log's *Where
-  OTP 29 Comes From*). The instructions for macOS wait for the user's trial on a Mac.
+- **468. Where OTP 29 comes from**, in the README: the systems that have it as a package, and the
+  source for every other. Built (the log's *Where OTP 29 Comes From* and *OTP 29 from Its Source*).
+  The instructions for macOS wait for the user's trial on a Mac.
 - **469. A host that prints a warning as it starts** no longer stops `make`, nor a node. Built (the
   log's *A Host That Prints a Warning as It Starts*).
 - **470. Why Ernest requires OTP 29**, in the FAQ and in a technical note that the README's
@@ -54,7 +55,7 @@ name 1.1.0 until the release's own commit.
   Foreign Code Leaves on a Process*).
 - **472. The README's *Installing* begins with what most readers do**: the release downloaded, built
   and tried, and then where OTP 29 comes from. What the archive's own README or the deployment guide
-  says is said there alone. Built.
+  says is said there alone. Built (the log's *OTP 29 from Its Source*).
 
 ---
 

@@ -17,7 +17,7 @@ What changed:
 
 ### The documents
 
-- Where Erlang/OTP 29 comes from on Debian, Ubuntu, Red Hat Enterprise Linux, Fedora, Arch Linux and Alpine Linux, with the commands, each run with 1.0.1: `README.md`.
+- Where Erlang/OTP 29 comes from, the systems that have it as a package and the source for every other: `README.md`.
 - Why Ernest requires Erlang/OTP 29, with a technical note: `guide/faq.md`.
 
 ## 1.0.1, 2027-01-01
