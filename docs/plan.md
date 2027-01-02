@@ -25,7 +25,7 @@ entry that decided it; how it came to be is the log's.
 ## Where we are
 
 **Ernest 1.0.2 is the last release**, of 2027-01-02, a patch of 1.0.1, and the checkout works toward
-1.1.0. The tag is `v1.0.2` at `bff0e76a`, published on GitHub with its archive (the log's *Ernest
+1.0.3. The tag is `v1.0.2` at `bff0e76a`, published on GitHub with its archive (the log's *Ernest
 1.0.2*). A release that breaks a program steps the major number, and nodes of two minors do not
 connect (the log's *What a Version Promises, Said in One Place*).
 
@@ -36,6 +36,23 @@ have settled (the log's *0.18.0 Is Released as 1.0.0*).
 
 ernest-lang.org shows 1.0.2's site and runs 1.0.2 in the visitor's shell, its server ernest-httpd
 1.0.0 on Ernest 1.0.0 (the log's *The Site on 1.0.2*).
+
+---
+
+## Milestone 1.0.3 (macOS, and a node beside another directory's programs)
+
+The release waits for the user's trial on a Mac, and the site is built from it. `VERSION` and
+`CHANGES.md` name 1.1.0 until the release's review.
+
+- **473. macOS in the README.** No Mac has run Ernest, so neither README speaks of macOS. After the
+  user's trial on a Mac the README gains its instructions, and `make service`'s checks for launchd are
+  run there.
+- **474. A node starts beside a directory that no module's name can hold** (the log's *A Node Beside
+  Another Directory's Programs*). `ern run --config-dir n1 hello.erc` and `ern test --config-dir` read
+  every `.erc` beneath the program's root. They are refused where one lies in a directory such as
+  `old-tries/` or the unpacked `ern-1.0.2/`, `path component ... must be words joined by`. A module is
+  found by its namespace (§11.2), and none is written so, so the node passes such a file over. §11.2
+  gains the sentence. A file that holds another module than its path names is refused as it is now.
 
 ---
 
@@ -86,6 +103,3 @@ ernest-lang.org shows 1.0.2's site and runs 1.0.2 in the visitor's shell, its se
   More Lines From the Projects' Reviews, Decided*). §12 of the runtime report states the number
   as a rule, and a program that sizes a pool by it declares a host function today. The tour's
   `Counter.schedulers` does so, and its page needs another host function to show.
-- **473. macOS in the README.** No Mac has run Ernest, so neither README speaks of macOS. After the
-  user's trial on a Mac the README gains its instructions, and `make service`'s checks for launchd are
-  run there. A patch before 1.1.0 carries it where one is made.
