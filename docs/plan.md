@@ -24,37 +24,18 @@ entry that decided it; how it came to be is the log's.
 
 ## Where we are
 
-**Ernest 1.0.1 is the last release**, of 2027-01-01, a patch of 1.0.0, and the checkout works toward
-1.0.2. The tag is `v1.0.1` at `c32f422d`, published on GitHub with its archive (the log's *Ernest
-1.0.1*). A release that breaks a program steps the major number, and nodes of two minors do not
+**Ernest 1.0.2 is the last release**, of 2027-01-02, a patch of 1.0.1, and the checkout works toward
+1.1.0. The tag is `v1.0.2` at `bff0e76a`, published on GitHub with its archive (the log's *Ernest
+1.0.2*). A release that breaks a program steps the major number, and nodes of two minors do not
 connect (the log's *What a Version Promises, Said in One Place*).
 
 The six projects have released on 1.0.0: ernest-template 1.0.4, ernest-httpd 1.0.0, ernest-http
 0.6.0, ernest-epx 0.9.0, ernest-libsodium 0.4.0 and ernest-matrix 0.6.0. Each passes its tests on
-1.0.1 as it stands, and none releases for it. The four libraries stay at 0.x, each until its names
+1.0.2 as it stands, and none releases for it. The four libraries stay at 0.x, each until its names
 have settled (the log's *0.18.0 Is Released as 1.0.0*).
 
 ernest-lang.org shows 1.0.1's site and runs 1.0.1 in the visitor's shell, its server ernest-httpd
 1.0.0 on Ernest 1.0.0 (the log's *The Site on 1.0.1*).
-
----
-
-## Milestone 1.0.2 (where OTP 29 comes from, and why Ernest requires it)
-
-The release waits for its review and the user's word, and the site is built from it. macOS is item
-473, of the next release.
-
-- **468. Where OTP 29 comes from**, in the README: the systems that have it as a package, and the
-  source for every other. Built (the log's *Where OTP 29 Comes From* and *OTP 29 from Its Source*).
-- **469. A host that prints a warning as it starts** no longer stops `make`, nor a node. Built (the
-  log's *A Host That Prints a Warning as It Starts*).
-- **470. Why Ernest requires OTP 29**, in the FAQ and in a technical note that the README's
-  *Installing* links. Built (the log's *The Technical Notes* and *OTP 29 for Its Unicode Tables*).
-- **471. What foreign code leaves on a process at a restart**, said in §6.9. Built (the log's *What
-  Foreign Code Leaves on a Process*).
-- **472. The README's *Installing* begins with what most readers do**: the release downloaded, built
-  and tried, and then where OTP 29 comes from. What the archive's own README or the deployment guide
-  says is said there alone. Built (the log's *OTP 29 from Its Source*).
 
 ---
 
