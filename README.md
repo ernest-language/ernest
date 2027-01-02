@@ -100,22 +100,49 @@ The [releases page](https://github.com/ernest-language/ernest/releases) names th
 
 The front page of [ernest-lang.org](https://ernest-lang.org) runs a shell in the browser, where you can try Ernest before installing anything.
 
-Ernest is tested on Linux, where a node started with `--config-dir` needs a kernel of 5.3 or later. Instructions for macOS are on their way. Ernest needs Erlang/OTP 29 with its C headers, GNU make and a C compiler:
+Ernest needs Erlang/OTP 29 with its C headers, GNU make and a C compiler. Start `erl`, and its first line says which release you have. If it is not 29, begin with [*Getting Erlang/OTP 29*](#getting-erlangotp-29). [A technical note](notes/01-why-ernest-requires-otp-29.md) says why it must be 29.
+
+Ernest is tested on Linux. Instructions for macOS are on their way.
+
+### Installing Ernest
+
+Download the newest release, 1.0.1, and install it:
+
+```
+curl -LO https://github.com/ernest-language/ernest/releases/download/v1.0.1/ern-1.0.1.tar.gz
+curl -LO https://github.com/ernest-language/ernest/releases/download/v1.0.1/ern-1.0.1.tar.gz.sha256
+sha256sum -c ern-1.0.1.tar.gz.sha256
+tar xzf ern-1.0.1.tar.gz
+cd ern-1.0.1
+make                        # compiles the two parts in C
+sudo make install           # into /usr/local
+```
+
+Check that it works:
+
+```
+cp /usr/local/share/doc/ernest/examples/hello.ern .
+ern build hello.ern         # writes hello.erc, the compiled module
+ern run hello.erc           # hello, world
+ern shell                   # :quit to leave
+man ern                     # the toolchain
+man Ernest.List             # a module
+```
+
+The archive's own README says where to begin, how to install without `sudo` and how to uninstall. Every release is on the [releases page](https://github.com/ernest-language/ernest/releases), and [`CHANGES.md`](CHANGES.md) says what each one changes.
+
+### Getting Erlang/OTP 29
 
 | The system | Erlang/OTP 29 | make and a C compiler |
 |---|---|---|
-| Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04 | the packages of the RabbitMQ team, as below | `build-essential` |
+| Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04 | from the RabbitMQ team, as below | `build-essential` |
 | Debian testing and unstable, Ubuntu 26.10 | `sudo apt install erlang-nox erlang-dev` | `build-essential` |
-| Red Hat Enterprise Linux 8, 9 and 10 and the systems built from it, Fedora | the RPM of the RabbitMQ team, as below | `make` and `gcc` |
+| Red Hat Enterprise Linux 8, 9 and 10 and the systems built from it, Fedora | from the RabbitMQ team, as below | `make` and `gcc` |
 | Arch Linux | `sudo pacman -Syu erlang` | `make` and `gcc` |
 | Alpine Linux edge | `erlang29` and `erlang29-dev`, from `testing` | `make`, `gcc` and `musl-dev` |
-| another Linux | built from its source, as below | its own packages |
+| another Linux | [from source](https://www.erlang.org/doc/system/install.html), with OpenSSL | its own packages |
 
-Ernest 1.0.1 has been installed and run on each of the named systems, on x86-64, with Rocky Linux standing in for Red Hat Enterprise Linux.
-
-Why OTP 29, and nothing older? [A technical note](notes/01-why-ernest-requires-otp-29.md) says why, and what it costs.
-
-Debian 12 and 13 and Ubuntu 22.04 to 26.04 have an older OTP of their own. The RabbitMQ team, whose server is written in Erlang, publishes OTP 29 for them on x86-64:
+The RabbitMQ team, whose server is written in Erlang, publishes OTP 29 for systems that have an older one. These commands install it on Debian and Ubuntu, on x86-64:
 
 ```
 sudo apt install curl gnupg build-essential
@@ -129,59 +156,14 @@ sudo apt update
 sudo apt install erlang-nox erlang-dev
 ```
 
-An image made with `--no-install-recommends` needs the package `libsctp1` too. Without it OTP prints a warning on standard output each time it starts.
+In a container image made with `--no-install-recommends`, install `libsctp1` too. Without it OTP prints a warning each time it starts.
 
-On Red Hat Enterprise Linux 9 it is one package, and `el8`, `el10` or `fc42` stands for `el9` on version 8, version 10 or Fedora:
+This command installs it on Red Hat Enterprise Linux 9. Write `el8`, `el10` or `fc42` in place of `el9` for version 8, version 10 or Fedora:
 
 ```
 sudo dnf install make gcc \
     https://github.com/rabbitmq/erlang-rpm/releases/download/v29.2.1/erlang-29.2.1-1.el9.x86_64.rpm
 ```
-
-To install the newest release, 1.0.1, check its archive, unpack it, build it and install it:
-
-```
-curl -LO https://github.com/ernest-language/ernest/releases/download/v1.0.1/ern-1.0.1.tar.gz
-curl -LO https://github.com/ernest-language/ernest/releases/download/v1.0.1/ern-1.0.1.tar.gz.sha256
-sha256sum -c ern-1.0.1.tar.gz.sha256
-tar xzf ern-1.0.1.tar.gz
-cd ern-1.0.1
-make
-sudo make install           # into /usr/local
-cp /usr/local/share/doc/ernest/examples/hello.ern .
-ern build hello.ern         # writes hello.erc, the compiled module
-ern run hello.erc           # hello, world
-ern shell                   # :quit to leave
-man ern                     # the toolchain
-man Ernest.List             # a module
-```
-
-The archive holds Ernest compiled, and a README that says where to begin. `make` compiles the two parts of Ernest in C for your machine. Every release is on the [releases page](https://github.com/ernest-language/ernest/releases). [`CHANGES.md`](CHANGES.md) says what each release changes, and what a program written for the previous release must change.
-
-To build OTP 29 from its source, download the source archive from [erlang.org/downloads](https://www.erlang.org/downloads), unpack it, and run these commands in the directory the archive unpacks to:
-
-```
-./configure
-make
-sudo make install           # into /usr/local
-```
-
-OTP's `configure` wants the headers of ncurses and of OpenSSL, on Debian and Ubuntu the packages `libncurses-dev` and `libssl-dev`. Without OpenSSL's headers, OTP builds no `crypto` and no `ssl`, and Ernest needs both. A version manager such as kerl is one more way to get OTP 29. `erl -noshell -eval 'io:format("~s~n", [erlang:system_info(otp_release)]), halt().'` prints the release of the OTP on `PATH`.
-
-From a clone, to work on Ernest itself:
-
-```
-git clone https://github.com/ernest-language/ernest.git
-cd ernest
-make
-sudo make install           # into /usr/local
-```
-
-A clone is a development build, which connects only to nodes of the same build. For nodes on several machines, install a release (the deployment guide's [§2.2](guide/deployment.md#22-the-connection)). A clone's `bin/ern` runs in place, with nothing installed.
-
-Two nodes on one machine take four more forms of `ern`. `ern config --config-dir` makes a node's directory with its key, and takes `--listen address:port` for a node that is dialed, as `foo` above is. `ern config --peer-dir` lists the other node in the file of the node that `--config-dir` names. `ern run --config-dir` starts a node that is no shell, such as `foo` above. `ern stop --config-dir` ends the node that `ern run --config-dir` started from the same directory. [The deployment guide](guide/deployment.md) walks through them.
-
-`make install PREFIX=$HOME/.local` installs Ernest for you alone, with no `sudo`, provided `~/.local/bin` is on your `PATH`. `make uninstall`, with the same `PREFIX`, removes it. The Emacs mode is installed with the rest, as `share/emacs/site-lisp/ernest-mode.el`, and [`editors/emacs/README.md`](editors/emacs/README.md) says how to turn it on. There is no language server, so Ernest has no mode for another editor.
 
 ## License
 

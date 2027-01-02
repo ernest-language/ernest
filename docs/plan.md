@@ -52,6 +52,9 @@ name 1.1.0 until the release's own commit.
   *Installing* links. Built (the log's *The Technical Notes* and *OTP 29 for Its Unicode Tables*).
 - **471. What foreign code leaves on a process at a restart**, said in §6.9. Built (the log's *What
   Foreign Code Leaves on a Process*).
+- **472. The README's *Installing* begins with what most readers do**: the release downloaded, built
+  and tried, and then where OTP 29 comes from. What the archive's own README or the deployment guide
+  says is said there alone. Built.
 
 ---
 
