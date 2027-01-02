@@ -16,7 +16,10 @@ What a release runs to be ready, and nothing else. Between releases an item clos
 
 **The number is also the nodes'.** Nodes of two patches connect, and nodes of two minors do not ([`design/nodes.md`](../design/nodes.md), *Why the floor is one minor release*). So an addition to the standard library is a minor's however small it is, and so is a changed frame. A user reads the rule in the FAQ's question on a version number, in the README's *Where it stands* and in the deployment guide's §6.4, and a change of the rule changes all three with the report's §8.7, §11.9 and §12.5.
 
-**What a patch may add** is a function of a library of Appendix G, written in Ernest alone: no `foreign fn` beneath it is new, and no Erlang that it rests on has changed. Its code crosses to a node of the earlier patch as a program's does. That node lacks a new function of the standard library, which is called by its name, and new Erlang (the log's *A Patch May Add a Library's Function*).
+**What a patch may add** is one of two things:
+
+- a function of a library of Appendix G, written in Ernest alone: no `foreign fn` beneath it is new, and no Erlang that it rests on has changed. Its code crosses to a node of the earlier patch as a program's does. That node lacks a new function of the standard library, which is called by its name, and new Erlang (the log's *A Patch May Add a Library's Function*);
+- a job of `ern`, or an option of one, that changes nothing two nodes share. No program calls a job, and it runs on one machine (the log's *A Patch May Add a Job*).
 
 **A minor or a major** runs step 3's reader of the known issues whatever else its review runs, the patch rule's steps among them (the log's *The Known Issues Read at Each Minor*).
 

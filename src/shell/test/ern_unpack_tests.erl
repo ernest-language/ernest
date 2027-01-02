@@ -1154,6 +1154,112 @@ refused_link_test() ->
         ?assertEqual(["VERSION", "package.conf"], names("checkout"))
     end).
 
+%% report §11.9: a fresh project that names `mid` alone, whose manifest
+%% needs `codec` and `leaf`: once `mid` is unpacked the job says the entries
+%% to add, each whole as `mid`'s manifest has it, its url and its digest
+%% among them, in `ern build`'s words with its own name, its status 1. A
+%% second run, which unpacks nothing, says the same and writes nothing. The
+%% entries added and their archives there, it says nothing
+entries_lacking_test() ->
+    in_root(fun() ->
+        Codec = package_archive("codec", "1.1.0", []),
+        Leaf = package_archive("leaf", "1.2.0", []),
+        Url = "https://example.org/codec-1.1.0.tar.gz",
+        Needed = [{"codec", "1.1.0", Url, digest(Codec)}, {"leaf", "1.2.0", none, digest(Leaf)}],
+        Mid = needing_archive("mid", "0.4.0", Needed),
+        put_archive("mid", "0.4.0", Mid),
+        Own = {"mid", "0.4.0", none, digest(Mid)},
+        manifest([Own]),
+        Refused = {1, lines(["package.conf: mid 0.4.0 needs codec from 1.1.0, and no entry names"
+                             " codec; add {\"name\": \"codec\", \"version\": \"1.1.0\", \"url\": \""
+                             ++ Url ++ "\", \"sha256\": \"" ++ digest(Codec) ++ "\"}",
+                             "package.conf: mid 0.4.0 needs leaf from 1.2.0, and no entry names"
+                             " leaf; add {\"name\": \"leaf\", \"version\": \"1.2.0\","
+                             " \"sha256\": \"" ++ digest(Leaf) ++ "\"}"])},
+        ?assertEqual(Refused, unpack()),
+        ?assertEqual([".unpack", "mid", "mid-0.4.0.tar.gz"], names("lib")),
+        Before = held("lib"),
+        ?assertEqual(Refused, unpack()),
+        ?assertEqual(Before, held("lib")),
+        put_archive("codec", "1.1.0", Codec),
+        put_archive("leaf", "1.2.0", Leaf),
+        manifest([Own | Needed]),
+        ?assertEqual({0, <<>>}, unpack())
+    end).
+
+%% report §11.9: the build's lines stand after every other refusal, in the
+%% manifest's order, a link that stands at its entry's version held as a
+%% directory is, and an entry too early said with the one to write in its
+%% place
+entries_lacking_last_test() ->
+    in_root(fun() ->
+        linked_checkout("mid", "0.4.0"),
+        write("checkout/package.conf", manifest_text([{"leaf", "1.3.0", none, none}])),
+        whole("near", "1.0.0"),
+        write("lib/near/package.conf", manifest_text([{"codec", "1.1.0", none, none}])),
+        manifest([{"mid", "0.4.0", none, none}, {"near", "1.0.0", none, none},
+                  {"leaf", "1.2.0", none, digest(<<>>)}]),
+        ?assertEqual({1, lines(["package.conf: leaf 1.2.0 is not under lib; put"
+                                " leaf-1.2.0.tar.gz in lib",
+                                "package.conf: mid 0.4.0 needs leaf from 1.3.0, and the entry for"
+                                " leaf says 1.2.0; write {\"name\": \"leaf\", \"version\":"
+                                " \"1.3.0\"} in its place",
+                                "package.conf: near 1.0.0 needs codec from 1.1.0, and no entry"
+                                " names codec; add {\"name\": \"codec\", \"version\":"
+                                " \"1.1.0\"}"])},
+                     unpack())
+    end).
+
+%% report §11.9: a named package that stands at another version, a directory
+%% or a link, is not held to the build's rule: its own refusal is said, and
+%% nothing of what its manifest needs. The latest version of a package
+%% needed is counted without it, so the line of the one that is held gives
+%% the entry, though the others need a later version
+other_version_not_held_test() ->
+    in_root(fun() ->
+        Later = manifest_text([{"codec", "2.0.0", none, none}]),
+        linked_checkout("far", "0.9.0"),
+        write("checkout/package.conf", Later),
+        whole("mid", "0.3.0"),
+        write("lib/mid/package.conf", Later),
+        whole("near", "1.0.0"),
+        write("lib/near/package.conf", manifest_text([{"codec", "1.1.0", none, none}])),
+        manifest([{"far", "1.0.0", none, digest(<<>>)}, {"mid", "0.4.0", none, digest(<<>>)},
+                  {"near", "1.0.0", none, none}]),
+        ?assertEqual({1, lines(["package.conf: far 1.0.0 is not under lib; put far-1.0.0.tar.gz in"
+                                " lib",
+                                "package.conf: the entry for mid says 0.4.0, and lib/mid holds"
+                                " 0.3.0; remove it, and ern unpack puts 0.4.0 there",
+                                "package.conf: mid 0.4.0 is not under lib; put mid-0.4.0.tar.gz in"
+                                " lib",
+                                "package.conf: near 1.0.0 needs codec from 1.1.0, and no entry"
+                                " names codec; add {\"name\": \"codec\", \"version\":"
+                                " \"1.1.0\"}"])},
+                     unpack())
+    end).
+
+%% report §11.9: of any other fault of a named package's manifest the job
+%% says nothing: a package that holds none, one whose manifest is not JSON,
+%% one written for a later `ern`, and a cycle. A manifest with faults of its
+%% form is held in its entries that are of their form
+other_faults_unsaid_test() ->
+    in_root(fun() ->
+        [whole(Name, "1.0.0") || Name <- ["bare", "broken", "late", "mid"]],
+        ok = file:delete("lib/bare/package.conf"),
+        write("lib/broken/package.conf", "{"),
+        write("lib/late/package.conf",
+              "{\"ernest\": \"999.0.0\", \"packages\": [{\"name\": \"late\", \"version\":"
+              " \"1.0.0\"}]}\n"),
+        manifest([{Name, "1.0.0", none, none} || Name <- ["bare", "broken", "late", "mid"]]),
+        ?assertEqual({0, <<>>}, unpack()),
+        write("lib/mid/package.conf",
+              "{\"x\": 1, \"packages\": [{\"name\": \"leaf\", \"version\": \"1.0\"},"
+              " {\"name\": \"codec\", \"version\": \"1.1.0\"}]}\n"),
+        ?assertEqual({1, lines(["package.conf: mid 1.0.0 needs codec from 1.1.0, and no entry names"
+                                " codec; add {\"name\": \"codec\", \"version\": \"1.1.0\"}"])},
+                     unpack())
+    end).
+
 %% report §11.9: the job says its lines first, in the manifest's order, and
 %% then its refusals; an entry refused for a directory of another version,
 %% first in the manifest, stops neither the package after it, unpacked over
@@ -1398,6 +1504,13 @@ package_archive(Name, Version, Members) ->
     archive([{<<Dir/binary, "/package.conf">>, $0, 8#644, manifest_text([])},
              {<<Dir/binary, "/VERSION">>, $0, 8#644, list_to_binary([Version, "\n"])}
              | Members]).
+
+%% The archive of the package Name at Version, its manifest naming Needed,
+%% each as manifest/1 takes an entry, and its `VERSION`.
+needing_archive(Name, Version, Needed) ->
+    Dir = list_to_binary([Name, "-", Version]),
+    archive([{<<Dir/binary, "/package.conf">>, $0, 8#644, manifest_text(Needed)},
+             {<<Dir/binary, "/VERSION">>, $0, 8#644, list_to_binary([Version, "\n"])}]).
 
 %% The archive of the package Name at Version, its manifest and its
 %% `VERSION` followed by a file `zeros` of Size zero bytes, a multiple of a

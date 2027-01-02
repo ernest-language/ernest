@@ -35,7 +35,8 @@
 
 %% An entry of a manifest of its form (report §11.9): its name, its
 %% version, and its `url` and its `sha256` where it has them, none where it
-%% has not, which `ern unpack` alone uses (ern_package, ern_unpack).
+%% has not. `ern unpack` unpacks by them, and a refusal repeats a named
+%% package's (ern_package, ern_unpack).
 -record(package_entry, {name :: string(), version :: string(), url :: binary() | none,
                         sha256 :: binary() | none}).
 

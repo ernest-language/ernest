@@ -3825,7 +3825,7 @@ export fn main() : Unit =
     Io.println(String.join(Leaf.words("to be or not to be"), " "))
 ```
 
-An entry's `version` is the version the program is built with. Its `url` says where the archive is downloaded from, and its `sha256` is the archive's digest, written whole. Only `ern unpack` reads `url` and `sha256`. It refuses an entry that it must unpack and that has no `sha256`, and where the archive stands in `lib`, the refusal gives the archive's digest.
+An entry's `version` is the version the program is built with. Its `url` says where the archive is downloaded from, and its `sha256` is the archive's digest, written whole. Of the program's own manifest, only `ern unpack` reads `url` and `sha256`. It refuses an entry that it must unpack and that has no `sha256`, and where the archive stands in `lib`, the refusal gives the archive's digest.
 
 A job started in `chart` reads its manifest. `chart` is then the job's root package, in place of the installation's package. `leaf` is a *named package*, which stands under the root package's `lib`. No installed package stands on the job's load path. A job refuses a named package that is not there:
 
@@ -3851,9 +3851,11 @@ to be or not
 
 A package's Erlang (§8.6) stands compiled under its `ebin`, with its `priv` beside it. No job compiles it, and `ern run`, `ern test` and `ern shell` put that `ebin` on the load path.
 
-**Every package is named in the root.** The root package's manifest names every package the program loads, including those a named package uses. In a named package's manifest, an entry names a package at the least version the named package works with. The root package's entry for the same package says that version or a later one. `ern build` refuses a build where it does not: `ern build: package.conf: mid 0.4.0 needs leaf from 1.3.0, and the entry for leaf says 1.2.0`.
+**Every package is named in the root.** The root package's manifest names every package the program loads, including those a named package uses. In a named package's manifest, an entry names a package at the least version the named package works with. The root package's entry for the same package says that version or a later one. Where it does not, or where no entry names that package, `ern unpack` and `ern build` refuse. The refusal gives the entry to write: `ern unpack: package.conf: mid 0.4.0 needs leaf from 1.3.0, and the entry for leaf says 1.2.0; write {"name": "leaf", "version": "1.3.0", "url": "https://example.org/leaf/leaf-1.3.0.tar.gz", "sha256": "b7b07d25…"} in its place`.
 
-**A package that uses another.** `mid`, a package whose modules use `Leaf`, names `leaf` in its own manifest at the least version it works with. It is built and tested where it stands, as a project is, with an archive of `leaf` under its own `lib`. `ern install` then builds it over the installed `leaf`. Until a `leaf` of that version or later is installed, it refuses `mid`: `ern install: mid 0.4.0 needs leaf from 1.3.0, and leaf 1.2.0 is installed; ern install puts a later one there`.
+The entry is the one in the manifest of `mid`, its link and its digest whole. `ern unpack` says so as soon as `mid` stands under `lib`. The manifest of `mid` names every package that `mid` loads, so one archive tells all that is missing.
+
+**A package that uses another.** `mid`, a package whose modules use `Leaf`, names `leaf` in its own manifest at the least version it works with. It is built and tested where it stands, as a project is, with an archive of `leaf` under its own `lib`. `ern install` then builds it over the installed `leaf`. Until a `leaf` of that version or later is installed, it refuses `mid`. The refusal gives the link that the manifest of `mid` has for `leaf`: `ern install: mid 0.4.0 needs leaf from 1.3.0, and leaf 1.2.0 is installed; download https://example.org/leaf/leaf-1.3.0.tar.gz, and ern install puts it there`.
 
 No job chooses a version. To move to a new version of a package, edit its entry. A job then refuses what stands under `lib`: `ern build: package.conf: the entry for leaf says 1.3.0, and lib/leaf holds 1.2.0; remove it, and ern unpack puts 1.3.0 there`.
 

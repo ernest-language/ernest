@@ -1,12 +1,15 @@
 //! `ern unpack` (report §11.9): each named package of the root package's
 //! manifest that does not stand under `lib` at its entry's version, by its
 //! `VERSION`, unpacked there from its archive in `lib`, which its entry's
-//! SHA-256 checks, in the manifest's order. The job says nothing but its
-//! refusals, each on standard error after `ern unpack: `, a link at a
-//! package's name it removed and, under `--verbose`, each named package it
-//! unpacked and each that stood at its entry's version, each on standard
-//! error. It says its lines first and then its refusals, each in the
-//! manifest's order, and its status is 1 where it refused anything.
+//! SHA-256 checks, in the manifest's order. The job then holds the manifest
+//! of each named package that stands to the root package's, as `ern build`
+//! does, so that the program's author learns here what else to name. It says
+//! nothing but its refusals, each on standard error after `ern unpack: `, a
+//! link at a package's name it removed and, under `--verbose`, each named
+//! package it unpacked and each that stood at its entry's version, each on
+//! standard error. It says its lines first and then its refusals, each in
+//! the manifest's order and the build's last, and its status is 1 where it
+//! refused anything.
 //!
 //! It holds `lib/.unpack` locked while it works, and works in three passes
 //! over the entries: what stands at each name under `lib`, each archive read
@@ -40,9 +43,9 @@ let manifest = "package.conf"
 let lib = "lib"
 
 /// Report §11.9, §11.8: the job, its refusals said after its lines, in the
-/// manifest's order, those of a write that failed last, and its status 1
-/// where it made one. The lock is held by this process, and goes as it
-/// ends.
+/// manifest's order, those of a write that failed after the others and the
+/// build's last, and its status 1 where it made one. The lock is held by
+/// this process, and goes as it ends.
 export fn main() : Unit = {
     let packages = entries();
     let refusals = match Either.andThen(libMade(packages), fn(_) = locked()) {
@@ -91,12 +94,17 @@ fn locked() : Either(String, Unit) =
 // Report §11.9: the three passes, the third saying its lines as it goes,
 // and their refusals, which the job says after those lines: the refusals
 // of the first two in the manifest's order, then those of a write that
-// failed in the third, in the manifest's order. A refusal of one named
-// package stops no other.
+// failed in the third, in the manifest's order, and last the lines of `ern
+// build`'s rule of a named package's entries. That rule holds the packages
+// that stand under `lib` once the third pass is done, each asked again. A
+// refusal of one named package stops no other.
 fn passes(entries : List(Rules.Entry)) : List(String) = {
     let judged = List.map(entries, fn(entry) = judgedEntry(entry, standing(entry)));
     let held = List.map(judged, fn(one) = heldToOthers(one, judged));
-    List.flatMap(held, fn(one) = one.refusals) <> List.flatMap(held, unpackedOne)
+    let refused = List.flatMap(held, fn(one) = one.refusals);
+    let unwritten = List.flatMap(held, unpackedOne);
+    let names = List.map(List.filter(entries, isStanding), fn(entry) = entry.name);
+    refused <> unwritten <> entriesUnmet(names)
 }
 
 //
@@ -146,6 +154,14 @@ fn directoryStanding(entry : Rules.Entry, path : Path) : Standing =
 fn heldOtherwise(entry : Rules.Entry, held : String) : String =
     "\{manifest}: the entry for \{entry.name} says \{entry.version}, and \{held}; remove it, and "
         <> "ern unpack puts \{entry.version} there"
+
+// Report §11.9: whether the entry's package stands under `lib` at the
+// entry's version, a link among them.
+fn isStanding(entry : Rules.Entry) : Bool =
+    match standing(entry) {
+        Stands(_) -> true
+      | _ -> false
+    }
 
 //
 // Each archive judged
@@ -314,3 +330,8 @@ fn unpacking(entry : Rules.Entry,
 // Report §11.9: the root package's entries, which the command read.
 foreign fn entries() : List(Rules.Entry) =
     "ern_unpack:entries/0"
+
+// Report §11.9: the lines of `ern build`'s rule of a named package's
+// entries, for the named packages of these names, in the manifest's order.
+foreign fn entriesUnmet(names : List(String)) : List(String) =
+    "ern_unpack:entries_unmet/1"

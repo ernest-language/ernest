@@ -17,6 +17,8 @@ What changed:
 ### The nodes and the installation
 
 - A node starting beside a directory that no module's name can hold, such as `old-tries/` or an unpacked `ern-1.0.2/`. `ern run`, `ern test` and `ern shell` with `--config-dir` were refused where a `.erc` lay in one beneath a root of the load path, and pass it over: §11.2.
+- `ern build` giving the entry that the program's manifest lacks. The entry is of a package that another package needs, and that the manifest does not name or names too early. The refusal ends with it, its link and its digest as the needing package's own manifest has them. `ern unpack` refuses so too once it has unpacked that package, where it said nothing: §11.9.
+- `ern install` giving the link to download where a package needs another that is not installed, or is installed too early: §11.9.
 
 ### The documents
 

@@ -783,6 +783,44 @@ needs() ->
     ?assertEqual(Manifest, read(manifest(Tree))),
     ?assertEqual([".unpack", "leaf"], names(lib(Tree))).
 
+%% report §11.9: where the entry of the package that needs another has a
+%% `url`, the line ends with what to download in place of `ern install`
+%% alone, for a package not installed and for one too early, each line with
+%% its own entry's `url`: two installed packages whose manifests, changed by
+%% hand, each need `leaf` at 1.2.0 from another place. The line that says
+%% what stays gives no `url`
+needs_url_test_() ->
+    {timeout, 120, fun needs_url/0}.
+
+needs_url() ->
+    Tree = installation(),
+    Work = tmp(),
+    Needing = fun(Least, Url) ->
+                  binary:replace(manifest_text([{"leaf", Least}]), <<"\"}]">>,
+                                 iolist_to_binary(["\", \"url\": \"", Url, "\"}]"]))
+              end,
+    Near = "https://example.org/near/leaf.tar.gz",
+    Far = "https://example.org/far/leaf.tar.gz",
+    Mid = package(Work, "mid", "0.1.0", [], "export fn two() : Int =\n    2\n"),
+    write(Mid, "package.conf", Needing("1.0.0", Near)),
+    ?assertEqual({1, "", lines(["mid 0.1.0 needs leaf from 1.0.0, and no leaf is installed;"
+                                " download " ++ Near ++ ", and ern install puts it there"])},
+                 ern(Tree, Work, "install mid")),
+    package(Work, "leaf", "1.0.0", [], "export fn one() : Int =\n    1\n"),
+    package(Work, "top", "0.1.0", [], "export fn three() : Int =\n    3\n"),
+    [?assertEqual({0, "", ""}, ern(Tree, Work, "install " ++ Name))
+     || Name <- ["leaf", "mid", "top"]],
+    package(Work, "leaf", "0.9.0", [], "export fn one() : Int =\n    1\n"),
+    ?assertEqual({1, "", lines(["mid 0.1.0 needs leaf from 1.0.0, and the installed leaf 1.0.0"
+                                " stays"])},
+                 ern(Tree, Work, "install leaf")),
+    write(lib(Tree), "mid/package.conf", Needing("1.2.0", Near)),
+    write(lib(Tree), "top/package.conf", Needing("1.2.0", Far)),
+    ?assertEqual({1, "", lines([Name ++ " 0.1.0 needs leaf from 1.2.0, and leaf 1.0.0 is"
+                                " installed; download " ++ Url ++ ", and ern install puts it there"
+                                || {Name, Url} <- [{"mid", Near}, {"top", Far}]])},
+                 ern(Tree, Work, "install")).
+
 %% report §11.9: a package of the installation that is not under its `lib` is
 %% refused by `ern install` and `ern uninstall` in the two jobs' words, with
 %% no manifest and with the command that takes its entry out; that command

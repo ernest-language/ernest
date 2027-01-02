@@ -19,6 +19,10 @@
 %% namespace it takes by its tests (entries_read/1, named_in/1, is_name/1,
 %% ern_build:is_version/1, taken_by/1).
 %%
+%% `ern unpack` holds the packages that stand, once it has unpacked what it
+%% can, to one of the build's rules, that of a named package's entries,
+%% whose lines one function makes for every job (entries_unmet/3, unmet/3).
+%%
 %% `ern format` reads no root package, and holds the running `ern` to the
 %% `ernest` of its working directory's manifest alone (release_held/1).
 %%
@@ -28,9 +32,9 @@
 -module(ern_package).
 
 -export([read/4, release_held/1, is_sticky_open/1, written_earlier/1, packages/1, entries/1,
-         entries_read/1, installed_versions/0, named_in/1, built_order/1, said/1, version_held/1,
-         version_of/1, version_limit/0, is_name/1, taken_by/1, segments_taken/0,
-         running_release/0, earlier_line/4]).
+         entries_unmet/3, entries_read/1, installed_versions/0, named_in/1, built_order/1,
+         said/1, version_held/1, version_of/1, version_limit/0, is_name/1, taken_by/1,
+         segments_taken/0, running_release/0, earlier_line/4]).
 
 -include_lib("kernel/include/file.hrl").
 -include_lib("builder/include/ern_build.hrl").
@@ -87,6 +91,15 @@
                          form_lines :: [string()],
                          form :: #form{}}).
 
+%% Report §11.9: an entry of the named package Package's manifest that the
+%% root package's manifest does not meet: what the line says of the package
+%% and what the root package's manifest lacks, no entry of that name or one
+%% too early, whose version the line gives.
+-record(unmet_entry, {package :: string(),
+                      said :: string(),
+                      entry :: entry(),
+                      lacks :: none | {early, string()}}).
+
 -opaque package() :: #package{}.
 -export_type([package/0, entry/0]).
 
@@ -141,19 +154,18 @@ read(Dir, Place, Job, Given) ->
               || Job =/= "unpack", {Name, Version, _} <- Unplaced],
     Under = [Line || Job =:= "build" orelse Job =:= "doc", GivenPath <- Given,
                      Line <- given_under_lib(Job, GivenPath, Lib, Named, builder(Installed))],
-    %% report §11.9: `ern build` alone reads the named packages' manifests,
-    %% each under `lib`, which its rules hold and its builds follow, and
-    %% none of the installation's package's, which `ern install` and `ern
-    %% uninstall` alone build
+    %% report §11.9: of a project's jobs `ern build` alone reads the named
+    %% packages' manifests here, each under `lib`, which its rules hold and
+    %% its builds follow; `ern unpack` reads them once it has unpacked
+    %% (entries_unmet/3). The installation's package's are read by `ern
+    %% install` and `ern uninstall`, which alone build them
     Builds = case Installed of
                  false -> Job =:= "build";
                  true -> is_installing(Job)
              end,
     Words = rule_words(Shown, Installed, Given),
-    Manifests = [#placed_package{name = Name, version = Version, directory = Package,
-                                 form_lines = FormLines, form = PackageForm}
-                 || Builds, {Name, Version, Package} <- Placed,
-                    {FormLines, PackageForm} <- [named_manifest(Words, Package)]],
+    Manifests = [placed_package(Words, Name, Version, Package)
+                 || Builds, {Name, Version, Package} <- Placed],
     Rules = case Builds of
                 true -> rules(Words, RootForm, Manifests);
                 false -> []
@@ -352,6 +364,22 @@ packages(#package{packages = Packages}) ->
 -spec entries(package()) -> [entry()].
 entries(#package{entries = Entries}) ->
     Entries.
+
+%% Report §11.9: the lines of the build's rule of a named package's entries
+%% (unmet/3), in `ern build`'s words, for the packages Names alone, which
+%% stand under the `lib` of the root package Dir at their entries'
+%% versions. Entries are the root package's, as entries/1 gives them, so
+%% each is of its form. `ern unpack` says them once it has unpacked what it
+%% can, and nothing of any other fault of such a package's manifest, which
+%% is held in its entries of their form.
+-spec entries_unmet(file:filename(), [entry()], [string()]) -> [string()].
+entries_unmet(Dir, Entries, Names) ->
+    Words = {manifest, ern_job:shown(filename:join(Dir, "package.conf"))},
+    Named = [{Name, Version} || #package_entry{name = Name, version = Version} <- Entries],
+    Root = #form{named = Named, entries = Entries, names = [Name || {Name, _} <- Named]},
+    Held = [placed_package(Words, Name, Version, filename:join([Dir, "lib", Name]))
+            || {Name, Version} <- Named, lists:member(Name, Names)],
+    [Line || {_, Line} <- unmet(Words, Root, Held)].
 
 %% Report §11.9: the entries of the manifest Manifest, a file that is
 %% there, of their form, the first of each name, in its order, as entries/1
@@ -777,7 +805,8 @@ given_under_lib(Job, {How, Path}, Lib, Named, Builder) ->
 rules(Words, RootForm, Manifests) ->
     Running = running(),
     Root = root_release_rule(Words, RootForm#form.ernest, Manifests, Running),
-    lists:append([package_rules(Words, RootForm, PlacedPackage, Running, Root)
+    Unmet = unmet(Words, RootForm, Manifests),
+    lists:append([package_rules(Words, PlacedPackage, Running, Root, Unmet)
                   || PlacedPackage <- Manifests])
         ++ cycles(said_by(Words), Manifests).
 
@@ -832,21 +861,25 @@ earlier_remedy(false, Name) -> "; name a later release of " ++ Name.
 %% Report §11.9: a named package's lines: its manifest's form first, then
 %% the rules in the report's order, its `VERSION`, its `ernest` held to the
 %% running `ern`'s release, the line of the root package's `ernest`, Root,
-%% where it names this package, its entries in its manifest's order, and
-%% its modules, each by its path.
-package_rules(Words, RootForm, #placed_package{name = Name, version = Version, directory = Package,
-                                               form_lines = FormLines, form = Form},
-              Running, Root) ->
-    Said = lists:flatten([said_by(Words), Name, " ", version_named(Words, Package, Version)]),
-    Later = written_for(Said ++ " is written for ern from ", Form#form.ernest, Running),
+%% where it names this package, its entries' among the lines of every
+%% package's, Unmet, and its modules, each by its path.
+package_rules(Words, #placed_package{name = Name, version = Version, directory = Package,
+                                     form_lines = FormLines, form = Form} = PlacedPackage,
+              Running, Root, Unmet) ->
+    Later = written_for(package_said(Words, PlacedPackage) ++ " is written for ern from ",
+                        Form#form.ernest, Running),
     FormLines
         ++ version_rule(Words, Name, Version, Package)
         ++ [Line ++ removed_by(Words, Name) || Line <- Later]
         ++ [Line || {Named, Line} <- [Root], Named =:= Name]
-        ++ [lists:flatten([Said, " needs ", Needed, " from ", Least, ", and ", Unmet])
-            || {Needed, Least} <- Form#form.named,
-               Unmet <- unmet(Words, filename:dirname(Package), Needed, Least, RootForm)]
+        ++ [Line || {Named, Line} <- Unmet, Named =:= Name]
         ++ modules_outside(Name, Package).
+
+%% Report §11.9: how a rule's line begins that names the named package
+%% PlacedPackage: after what the job's words begin with, its name and its
+%% version.
+package_said(Words, #placed_package{name = Name, version = Version, directory = Package}) ->
+    lists:flatten([said_by(Words), Name, " ", version_named(Words, Package, Version)]).
 
 %% Report §11.9: the version by which a rule's line names the package at
 %% Package, whose entry's version is Version: the entry's in `ern build`'s
@@ -896,6 +929,13 @@ removed_by({installed, {Name, _Stays}}, Name) -> "";
 removed_by({installed, _}, Name) -> "; ern uninstall " ++ Name;
 removed_by({manifest, _}, _Name) -> "".
 
+%% Report §11.9: the named package Name, whose entry's version is Version,
+%% at Package under `lib`, with its manifest as read.
+placed_package(Words, Name, Version, Package) ->
+    {FormLines, Form} = named_manifest(Words, Package),
+    #placed_package{name = Name, version = Version, directory = Package, form_lines = FormLines,
+                    form = Form}.
+
 %% Report §11.9: a named package's manifest read as the root package's is,
 %% each fault of its form naming its file, and the manifest as read; a
 %% package that holds no name `package.conf` holds no manifest.
@@ -938,34 +978,87 @@ version_rule(Words, Name, Version, Package) ->
                             ern_job:shown(Package), " holds ", Held, "; ", WayOut])]
     end.
 
-%% Report §11.9: what the root package's manifest, RootForm, lacks of an
-%% entry of a named package's that names Needed from the version Least: an
-%% entry of that name whose version is Least or a later one, said of the
-%% manifest's entries, or, in the installation's package, of what is
-%% installed under its `lib`, Lib, with the way out, or, where the entry too
-%% early is the package the job entered, which it takes out again, of what
-%% stays. An entry of the name whose version is not of its form lacks
-%% nothing here, since its own fault is said.
-unmet(Words, Lib, Needed, Least, #form{named = Named, names = Names}) ->
-    case lists:keyfind(Needed, 1, Named) of
-        {_, Given} ->
-            [unmet_text(Words, Needed,
-                        {early, version_named(Words, filename:join(Lib, Needed), Given)})
-             || ern_release:release(Given) < ern_release:release(Least)];
-        false ->
-            [unmet_text(Words, Needed, none) || not lists:member(Needed, Names)]
-    end.
+%% Report §11.9: the lines of the rule of the entries of the named packages
+%% Manifests, each with its package's name, in the order of the packages
+%% and, within one, of its manifest. In `ern build`'s words the first line
+%% of a package needed that names the latest version those lines name of it
+%% ends with the entry to write, so that what is pasted from them names no
+%% package twice. Every job's lines of the rule are made here.
+unmet(Words, RootForm, Manifests) ->
+    Unmet = lists:append([entries_lacking(Words, RootForm, PlacedPackage)
+                          || PlacedPackage <- Manifests]),
+    Latest = latest_needed(Unmet),
+    [{Package, lists:flatten([Said, " needs ", Needed, " from ", Least, ", and ",
+                              unmet_text(Words, Entry, Lacks,
+                                         element(2, maps:get(Needed, Latest)) =:= Package)])}
+     || #unmet_entry{package = Package, said = Said, lacks = Lacks,
+                     entry = #package_entry{name = Needed, version = Least} = Entry} <- Unmet].
 
-unmet_text({manifest, _}, Needed, {early, Given}) ->
-    "the entry for " ++ Needed ++ " says " ++ Given;
-unmet_text({manifest, _}, Needed, none) ->
-    "no entry names " ++ Needed;
-unmet_text({installed, {Needed, Stays}}, Needed, {early, _Given}) ->
+%% Report §11.9: the entries of the named package PlacedPackage's manifest
+%% that the root package's, RootForm, does not meet: it holds no entry of
+%% that name, or one of an earlier version, said of the manifest's entries
+%% or, in the installation's package, of what is installed under its `lib`.
+%% An entry of the name whose version is not of its form lacks nothing
+%% here, since its own fault is said.
+entries_lacking(Words, #form{named = Named, names = Names},
+                #placed_package{name = Name, directory = Package, form = Form} = PlacedPackage) ->
+    Said = package_said(Words, PlacedPackage),
+    Lacking = fun(Needed, Least) ->
+                  case lists:keyfind(Needed, 1, Named) of
+                      {_, Given} ->
+                          Placed = filename:join(filename:dirname(Package), Needed),
+                          [{early, version_named(Words, Placed, Given)}
+                           || ern_release:release(Given) < ern_release:release(Least)];
+                      false ->
+                          [none || not lists:member(Needed, Names)]
+                  end
+              end,
+    [#unmet_entry{package = Name, said = Said, entry = Entry, lacks = Lacks}
+     || #package_entry{name = Needed, version = Least} = Entry <- Form#form.entries,
+        Lacks <- Lacking(Needed, Least)].
+
+%% Report §11.9: of each package that the entries Unmet name, by its name,
+%% the latest version they name, as its release, and the named package
+%% whose entry names it first.
+latest_needed(Unmet) ->
+    lists:foldl(fun(#unmet_entry{package = Package,
+                                 entry = #package_entry{name = Needed, version = Least}}, Acc) ->
+                    Release = ern_release:release(Least),
+                    case Acc of
+                        #{Needed := {Latest, _}} when Latest >= Release -> Acc;
+                        _ -> Acc#{Needed => {Release, Package}}
+                    end
+                end, #{}, Unmet).
+
+%% Report §11.9: what a line says the root package lacks of Entry, a named
+%% package's, and the way out. In `ern build`'s words that is the entry to
+%% write, where the line Gives it. In the two jobs' it is `ern install`,
+%% after what to download where Entry has a `url`, or, where the package too
+%% early is the one the job entered, which it takes out again, what stays.
+unmet_text({manifest, _}, #package_entry{name = Needed} = Entry, none, Gives) ->
+    ["no entry names ", Needed, [["; add ", entry_text(Entry)] || Gives]];
+unmet_text({manifest, _}, #package_entry{name = Needed} = Entry, {early, Given}, Gives) ->
+    ["the entry for ", Needed, " says ", Given,
+     [["; write ", entry_text(Entry), " in its place"] || Gives]];
+unmet_text({installed, {Needed, Stays}}, #package_entry{name = Needed}, {early, _Given}, _Gives) ->
     Stays;
-unmet_text({installed, _}, Needed, {early, Given}) ->
-    Needed ++ " " ++ Given ++ " is installed; ern install puts a later one there";
-unmet_text({installed, _}, Needed, none) ->
-    "no " ++ Needed ++ " is installed; ern install puts it there".
+unmet_text({installed, _}, #package_entry{name = Needed, url = Url}, none, _Gives) ->
+    ["no ", Needed, " is installed; ", installed_by(Url, "it")];
+unmet_text({installed, _}, #package_entry{name = Needed, url = Url}, {early, Given}, _Gives) ->
+    [Needed, " ", Given, " is installed; ", installed_by(Url, "a later one")].
+
+installed_by(none, What) -> ["ern install puts ", What, " there"];
+installed_by(Url, _What) -> ["download ", binary_to_list(Url), ", and ern install puts it there"].
+
+%% Report §11.9: an entry as a manifest writes one, on one line, with the
+%% fields it has. Each is of its form, which holds no character that JSON
+%% escapes (is_name/1, is_url/1, is_digest/1, ern_build:is_version/1).
+entry_text(#package_entry{name = Name, version = Version, url = Url, sha256 = Sha256}) ->
+    Fields = [{"name", Name}, {"version", Version}]
+        ++ [{Field, binary_to_list(Value)}
+            || {Field, Value} <- [{"url", Url}, {"sha256", Sha256}], Value =/= none],
+    ["{", lists:join(", ", [["\"", Field, "\": \"", Value, "\""] || {Field, Value} <- Fields]),
+     "}"].
 
 %% Report §11.9, §11.1: each module under a named package's `src` that does
 %% not stand at the namespace of the package's name or under it, by its

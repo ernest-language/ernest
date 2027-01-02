@@ -18131,8 +18131,87 @@ package_build_trial_no_entry_test() ->
                  fun() ->
                      trial(),
                      ?assertEqual(refusal("build", "package.conf: mid 1.0.0 needs leaf from 1.1.0,"
-                                                   " and no entry names leaf"),
+                                                   " and no entry names leaf; add {\"name\":"
+                                                   " \"leaf\", \"version\": \"1.1.0\"}"),
                                   trial_built([{"mid", "1.0.0"}]))
+                 end).
+
+%% report §11.9: the entry a line gives is the named package's own, with
+%% the fields it has, on one line, in the order name, version, url and
+%% sha256 whatever the manifest's, and its digest whole: one with both, and
+%% one with a `url` alone, each absent from the root package's manifest and
+%% too early in it
+package_build_entry_given_test() ->
+    Digest = lists:duplicate(32, "7f"),
+    Needed = ["{\"sha256\": \"", Digest, "\", \"url\": \"https://example.org/codec-1.1.0.tar.gz\","
+              "\n \"version\": \"1.1.0\", \"name\": \"codec\"},"
+              " {\"name\": \"leaf\", \"url\": \"HTTPS://example.org/leaf?v=1.3\", \"version\":"
+              " \"1.3.0\"}"],
+    Codec = ["{\"name\": \"codec\", \"version\": \"1.1.0\", \"url\":"
+             " \"https://example.org/codec-1.1.0.tar.gz\", \"sha256\": \"", Digest, "\"}"],
+    Leaf = "{\"name\": \"leaf\", \"version\": \"1.3.0\", \"url\":"
+        " \"HTTPS://example.org/leaf?v=1.3\"}",
+    in_directory(tmp(),
+                 fun() ->
+                     whole_package("mid", "1.0.0", []),
+                     write(".", "lib/mid/package.conf",
+                           ["{\"ernest\": \"", element(1, running_release()),
+                            "\", \"packages\": [", Needed, "]}\n"]),
+                     write(".", "main.ern", hello()),
+                     write(".", "package.conf", manifest_of([{"mid", "1.0.0"}])),
+                     ?assertEqual(refused_lines("build",
+                                                [["package.conf: mid 1.0.0 needs codec from 1.1.0,"
+                                                  " and no entry names codec; add ", Codec],
+                                                 ["package.conf: mid 1.0.0 needs leaf from 1.3.0,"
+                                                  " and no entry names leaf; add ", Leaf]]),
+                                  said(["build", "main.ern"])),
+                     whole_package("codec", "1.0.9", []),
+                     whole_package("leaf", "1.2.0", []),
+                     write(".", "package.conf", manifest_of([{"mid", "1.0.0"}, {"codec", "1.0.9"},
+                                                             {"leaf", "1.2.0"}])),
+                     ?assertEqual(refused_lines("build",
+                                                [["package.conf: mid 1.0.0 needs codec from 1.1.0,"
+                                                  " and the entry for codec says 1.0.9; write ",
+                                                  Codec, " in its place"],
+                                                 ["package.conf: mid 1.0.0 needs leaf from 1.3.0,"
+                                                  " and the entry for leaf says 1.2.0; write ",
+                                                  Leaf, " in its place"]]),
+                                  said(["build", "main.ern"]))
+                 end).
+
+%% report §11.9: where several lines are of one package needed, the first
+%% that names its latest version alone gives the entry, versions compared
+%% as numbers: `codec`, that no entry names, at 1.9.0, at 1.10.0 and at
+%% 1.10.0, and `leaf`, named too early, at 1.3.0 and at 1.2.0
+package_build_entry_given_once_test() ->
+    Needs = fun(Package, Needed, Least, Unmet) ->
+                lists:flatten(["package.conf: ", Package, " 1.0.0 needs ", Needed, " from ", Least,
+                               ", and ", Unmet])
+            end,
+    in_directory(tmp(),
+                 fun() ->
+                     whole_package("ea", "1.0.0", [{"codec", "1.9.0"}, {"leaf", "1.3.0"}]),
+                     whole_package("eb", "1.0.0", [{"codec", "1.10.0"}, {"leaf", "1.2.0"}]),
+                     whole_package("ec", "1.0.0", [{"codec", "1.10.0"}]),
+                     whole_package("leaf", "1.1.0", []),
+                     write(".", "package.conf", manifest_of([{"ea", "1.0.0"}, {"eb", "1.0.0"},
+                                                             {"ec", "1.0.0"}, {"leaf", "1.1.0"}])),
+                     write(".", "main.ern", hello()),
+                     ?assertEqual(refused_lines("build",
+                                                [Needs("ea", "codec", "1.9.0",
+                                                       "no entry names codec"),
+                                                 Needs("ea", "leaf", "1.3.0",
+                                                       "the entry for leaf says 1.1.0; write"
+                                                       " {\"name\": \"leaf\", \"version\":"
+                                                       " \"1.3.0\"} in its place"),
+                                                 Needs("eb", "codec", "1.10.0",
+                                                       "no entry names codec; add {\"name\":"
+                                                       " \"codec\", \"version\": \"1.10.0\"}"),
+                                                 Needs("eb", "leaf", "1.2.0",
+                                                       "the entry for leaf says 1.1.0"),
+                                                 Needs("ec", "codec", "1.10.0",
+                                                       "no entry names codec")]),
+                                  said(["build", "main.ern"]))
                  end).
 
 %% report §11.9: a root package's entry of an earlier version than a named
@@ -18145,7 +18224,9 @@ package_build_trial_entry_earlier_test() ->
                      trial(),
                      ?assertEqual(refused_lines("build",
                                                 ["package.conf: mid 1.0.0 needs leaf from 1.1.0,"
-                                                 " and the entry for leaf says 1.0.0",
+                                                 " and the entry for leaf says 1.0.0; write"
+                                                 " {\"name\": \"leaf\", \"version\": \"1.1.0\"}"
+                                                 " in its place",
                                                  "package.conf: the entry for leaf says 1.0.0, and"
                                                  " lib/leaf holds 1.2.0; remove it, and ern unpack"
                                                  " puts 1.0.0 there"]),
@@ -18266,9 +18347,11 @@ package_build_rules_said() ->
                                 " remove it, and ern unpack puts 1.0.0 there",
                                 "package.conf: ra 1.0.0 is written for ern from " ++ Later
                                 ++ ", and this is ern " ++ Running,
-                                "package.conf: ra 1.0.0 needs zz from 1.0.0, and no entry names zz",
+                                "package.conf: ra 1.0.0 needs zz from 1.0.0, and no entry names zz;"
+                                " add {\"name\": \"zz\", \"version\": \"1.0.0\"}",
                                 "package.conf: ra 1.0.0 needs rb from 3.0.0, and the entry for rb"
-                                " says 2.0.0",
+                                " says 2.0.0; write {\"name\": \"rb\", \"version\": \"3.0.0\"}"
+                                " in its place",
                                 "lib/ra/src/other/deep.ern" ++ Provides,
                                 "lib/ra/src/stray.ern" ++ Provides,
                                 "package.conf: lib/rb holds no package.conf",
@@ -18392,7 +18475,8 @@ package_build_root_earlier_one_line_test() ->
                                                  ++ ", and alpha 2.0.0 from " ++ Release
                                                  ++ "; write \"ernest\": \"" ++ Release ++ "\"",
                                                  "package.conf: alpha 2.0.0 needs codec from 1.0.0,"
-                                                 " and no entry names codec"]),
+                                                 " and no entry names codec; add {\"name\":"
+                                                 " \"codec\", \"version\": \"1.0.0\"}"]),
                                   said(["build", "main.ern"]))
                  end).
 
@@ -18490,7 +18574,8 @@ package_build_dev_lines(Checkout) ->
     write(Checkout, "src/leaf.ern", Source),
     write(Checkout, "package.conf", manifest_of([{"codec", "1.0.0"}])),
     ?assertEqual(refusal("build", "package.conf: leaf 1.2.0 needs codec from 1.0.0, and no entry"
-                                  " names codec"),
+                                  " names codec; add {\"name\": \"codec\", \"version\":"
+                                  " \"1.0.0\"}"),
                  said(["build", "main.ern"])),
     write(Checkout, "package.conf", manifest_of([])).
 
@@ -18573,7 +18658,8 @@ package_build_named_manifest() ->
     write(".", Manifest, manifest_of([{"x", "1.0.0"}, {"x", "1.0.0"}])),
     ?assertEqual(refused_lines("build", ["lib/leaf/package.conf: two entries name x",
                                          "package.conf: leaf 1.2.0 needs x from 1.0.0, and no"
-                                         " entry names x"]),
+                                         " entry names x; add {\"name\": \"x\", \"version\":"
+                                         " \"1.0.0\"}"]),
                  said(["build", "main.ern"])).
 
 %% report §11.9, §11: a named package holds a `VERSION` of its form, one
@@ -18629,7 +18715,8 @@ package_build_named_entries_test() ->
                                                 ["package.conf: gone 1.0.0 is not under lib; ern"
                                                  " unpack puts it there",
                                                  "package.conf: leaf 1.2.0 needs io from 1.0.0, and"
-                                                 " no entry names io"]),
+                                                 " no entry names io; add {\"name\": \"io\","
+                                                 " \"version\": \"1.0.0\"}"]),
                                   said(["build", "main.ern"]))
                  end).
 
@@ -18707,9 +18794,9 @@ package_doc_given_package_erc() ->
     {0, Page} = said(["doc", "lib/gl_epx/build/gl_epx.erc"]),
     ?assertMatch({_, _}, binary:match(Page, <<"# Ernest module GlEpx\n">>)).
 
-%% report §11.9: `ern build` alone reads the named packages' manifests:
-%% `ern run`, `ern test` and `ern doc` in a root package whose named
-%% package breaks the build's rules do their work
+%% report §11.9: `ern run`, `ern test` and `ern doc` read no named package's
+%% manifest: in a root package whose named package breaks the build's rules
+%% they do their work
 package_rules_build_alone_test_() ->
     {timeout, 60, fun() -> in_directory(tmp(), fun package_rules_build_alone/0) end}.
 
@@ -19435,14 +19522,16 @@ package_build_entry_not_of_form_test() ->
                                                  " three numbers joined by `.`, none written with a"
                                                  " leading zero: \"1.0\"",
                                                  "package.conf: leaf 1.0.0 needs codec from 1.0.0,"
-                                                 " and no entry names codec"]),
+                                                 " and no entry names codec; add {\"name\":"
+                                                 " \"codec\", \"version\": \"1.0.0\"}"]),
                                   said(["build", "main.ern"]))
                  end).
 
 %% The lines the build's rules say of placed_packages/0's, Modules standing
 %% in the place of `leaf`'s modules.
 placed_lines(Modules) ->
-    ["package.conf: leaf 1.0.0 needs codec from 1.0.0, and no entry names codec"
+    ["package.conf: leaf 1.0.0 needs codec from 1.0.0, and no entry names codec; add"
+     " {\"name\": \"codec\", \"version\": \"1.0.0\"}"
      | Modules] ++ ["package.conf: the entry for mid says 1.0.0, and lib/mid holds 1.1.0;"
                     " remove it, and ern unpack puts 1.0.0 there"].
 

@@ -450,7 +450,7 @@ Every lookup by namespace asks `looked_in/3` where to look, a module found out o
 - the path a line shows (`shown/1`), which names a file `ern install` copied by the file it was copied from while the copy is built (`named_as_given/3`, §11.9), as `--verbose`'s lines do not (`shown_in_place/1`);
 - a shell's access to its source root (`read_through/2`).
 
-`ern_cli:root_package/3` looks for a manifest's name once, as a job that reads one begins, and gives the job's options its root package. The options carry the named packages, and the lines `--verbose` says, as data. `ern_package:read/4` reads the package and refuses it whole. It refuses a running `ern` earlier than the package's `ernest` first and alone, but in the installation's package (`held_to_release/3`). Of these jobs `ern build` alone holds the package to the build's rules.
+`ern_cli:root_package/3` looks for a manifest's name once, as a job that reads one begins, and gives the job's options its root package. The options carry the named packages, and the lines `--verbose` says, as data. `ern_package:read/4` reads the package and refuses it whole. It refuses a running `ern` earlier than the package's `ernest` first and alone, but in the installation's package (`held_to_release/3`). Of these jobs `ern build` alone holds the package to the build's rules as it reads it. `ern unpack` holds it to the rule of a named package's entries once it has unpacked (`entries_unmet/3`).
 
 A job that reads no manifest of the working directory, but `ern unpack`, reads the installation's package's, `ern_tree:build("package")`; a job with neither loads nothing more (§11.9). A path such a job is given that stands in a package is refused by the manifest's name alone (`ern_cli:package_above/1`, §11.1, §11.2). `ern install` and `ern uninstall` read the installation's package with the build's rules, in their own words (`rule_words/3`).
 
@@ -506,11 +506,12 @@ The shell is an Ernest program over `Terminal`: `src/shell/ernest/shell.ern`, th
 
 `ern unpack` is an Ernest program beside the shell: `src/shell/ernest/unpack.ern`, the module `Ernest.Unpack`, compiled into `build/shell` with the shell and against `libs/crypto`, whose `sha256` checks an archive (§11.9). It shares two modules with the shell, `Ernest.Shell.Refusal`, the words of a refusal, and `Ernest.Shell.Job`, how a job says a line and waits for a file. No node holds it.
 
-`ern_package:read/4` reads the root package's manifest for the job, and `ern_package:entries/1` gives each entry of its form with its `url` and its `sha256`. `ern_cli:unpack/3` hands the entries to `ern_unpack:given/2`, with whether the job was given `--verbose`, before it runs the program.
+`ern_package:read/4` reads the root package's manifest for the job, and `ern_package:entries/1` gives each entry of its form with its `url` and its `sha256`. `ern_cli:unpack/3` hands the entries to `ern_unpack:given/1`, and whether the job was given `--verbose` to `ern_unpack:verbose/1`, before it runs the program.
 
 `ern_unpack` answers the program's `foreign fn`s:
 
-- the entries;
+- the entries (`entries/0`);
+- the lines of the build's rule of a named package's entries, for the packages that the program finds standing under `lib` once it has unpacked (`entries_unmet/1`). `ern_package` makes them as it makes `ern build`'s (`entries_unmet/3`, `unmet/3`);
 - an archive's members and its regular files' bytes, as `erl_tar` reads them from memory, the regular files alone extracted (`members/1`, `files/2`). `erl_tar` reads through a reader of the module's own (`read/3`), which gives it a sparse file's header as a named pipe's (`header_judged/2`) and at most 4 MiB of an archive's pax records and long names together (`counted/2`). A name longer than 4,096 bytes refuses the archive as its members are listed (`short_named/1`). What `erl_tar` raises is the archive's refusal;
 - the lock on `lib/.unpack`, which `ern_os:job_locked/1`'s helper holds for the program's process until that process ends (`hold/1`);
 - whether a `.beam` names a module the host finds first (`is_found_first/1`);

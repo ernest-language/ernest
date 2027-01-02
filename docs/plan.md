@@ -61,15 +61,17 @@ The release waits for the user's trial on a Mac, and the site is built from it. 
 - **479. The Packages page gives all that a package needs** (the log's *What a Package Needs, Planned*).
   The line of a package links the archive of each package that it needs, directly or through another.
   Its button copies the entries of those packages with its own, as its manifest gives them.
-- **480. `ern` gives the entry that a manifest lacks** (the same entry of the log). Where a package
-  needs another that the program's manifest does not name, or names too early, the refusal gives the
-  entry to write, with its link and its digest. `ern unpack` refuses so too, where it says nothing
-  today, and `ern install` gives the link.
-- **481. A job that lists what a package needs** (the same entry of the log). Given the directory or the
-  archive of a package, it writes each package needed, its version and its link on standard output, so
-  that `curl` can download them all.
+- **480. `ern` gives the entry that a manifest lacks**, and `ern unpack` refuses too. Built (the log's
+  *The Entry a Manifest Lacks, Built*).
+- **481. `ern needs` lists what a package needs** (the log's *What a Package Needs, Decided*). Given the
+  directory or the archive of a package, it writes each package needed on standard output, its version,
+  its link and its digest, so that `curl` can download them all and `sha256sum` check them.
+- **482. `ern unpack --download` takes the whole tree in one run** (the log's *`ern unpack --download`,
+  Planned*). It downloads the archive of each package that `package.conf` names and `lib` lacks, holds
+  it to its digest and unpacks it. It adds to `package.conf` the entry of each package that those need,
+  a line said for each, and goes on until nothing is missing. It changes no entry that stands.
 
-  To decide with the user before it starts: the job's name and the form of its lines.
+  To decide with the user before it starts: the sentences of §11.9.
 
 ---
 
