@@ -102,7 +102,7 @@ The front page of [ernest-lang.org](https://ernest-lang.org) runs a shell in the
 
 Ernest needs Erlang/OTP 29 with its C headers, GNU make and a C compiler. Start `erl`, and its first line says which release you have. If it is not 29, begin with [*Getting Erlang/OTP 29*](#getting-erlangotp-29). [A technical note](notes/01-why-ernest-requires-otp-29.md) says why it must be 29.
 
-Ernest is tested on Linux. Instructions for macOS are on their way.
+Ernest is tested on Linux.
 
 ### Installing Ernest
 
