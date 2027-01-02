@@ -141,7 +141,7 @@ Some systems have it as a package:
 | Arch Linux | `sudo pacman -Syu erlang` | `make` and `gcc` |
 | Alpine Linux edge | `erlang29` and `erlang29-dev`, from `testing` | `make`, `gcc` and `musl-dev` |
 
-On any other Linux, [download the source](https://www.erlang.org/downloads) and [build and install it](https://www.erlang.org/doc/system/install.html), with OpenSSL, which Ernest needs.
+On any other Linux, build Erlang/OTP 29 from source. Install OpenSSL's development files first, since Erlang's `crypto` needs them and Ernest needs `crypto`. Then [download the source](https://www.erlang.org/downloads) and follow [Erlang's instructions](https://www.erlang.org/doc/system/install.html).
 
 ## License
 
