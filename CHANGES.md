@@ -2,7 +2,7 @@
 
 Each release's note, newest first, from 0.7.0 on. The next release's note stands first while it is written. A note says what the release is, what a program written for the release before changes, and each change in one line naming the section where it is read.
 
-## 1.0.2, unreleased
+## 1.0.2, 2027-01-02
 
 Ernest 1.0.2 is a patch of 1.0.1. It builds and runs where Erlang/OTP prints a warning as it starts, as in an image of Debian made without the packages that others recommend. The documents say where Erlang/OTP 29 comes from, and why Ernest requires it. The language is 1.0's, and so is the type of each function the library exports.
 

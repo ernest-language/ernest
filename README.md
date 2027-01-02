@@ -106,14 +106,14 @@ Ernest is tested on Linux.
 
 ### Installing Ernest
 
-Download the newest release, 1.0.1, and install it:
+Download the newest release, 1.0.2, and install it:
 
 ```
-curl -LO https://github.com/ernest-language/ernest/releases/download/v1.0.1/ern-1.0.1.tar.gz
-curl -LO https://github.com/ernest-language/ernest/releases/download/v1.0.1/ern-1.0.1.tar.gz.sha256
-sha256sum -c ern-1.0.1.tar.gz.sha256
-tar xzf ern-1.0.1.tar.gz
-cd ern-1.0.1
+curl -LO https://github.com/ernest-language/ernest/releases/download/v1.0.2/ern-1.0.2.tar.gz
+curl -LO https://github.com/ernest-language/ernest/releases/download/v1.0.2/ern-1.0.2.tar.gz.sha256
+sha256sum -c ern-1.0.2.tar.gz.sha256
+tar xzf ern-1.0.2.tar.gz
+cd ern-1.0.2
 make                        # compiles the two parts in C
 sudo make install           # into /usr/local
 ```
