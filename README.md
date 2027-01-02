@@ -100,7 +100,7 @@ The [releases page](https://github.com/ernest-language/ernest/releases) names th
 
 The front page of [ernest-lang.org](https://ernest-lang.org) runs a shell in the browser, where you can try Ernest before installing anything.
 
-Ernest needs Erlang/OTP 29 with its C headers, GNU make and a C compiler. Start `erl`, and its first line says which release you have. If it is not 29, begin with [*Getting Erlang/OTP 29*](#getting-erlangotp-29). A [technical note](notes/01-why-ernest-requires-otp-29.md) says why it must be OTP 29.
+Ernest needs Erlang/OTP 29 with its C headers, GNU make and a C compiler. [*Getting Erlang/OTP 29*](#getting-erlangotp-29) below says where to find it, and a [technical note](notes/01-why-ernest-requires-otp-29.md) why it must be OTP 29.
 
 Ernest is tested on Linux.
 
